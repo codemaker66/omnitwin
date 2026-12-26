@@ -12,7 +12,7 @@ import type { LivePresenceUser } from "./live-protocol.js";
 export type DeviceKind = "wall" | "phone" | "desk";
 
 export interface PresenceLineOptions {
-  /** The venue's "now" window in seconds, or null when it has set none. */
+  /** The venue's "now" window in seconds; null when it was not read, or by an older API's answer. */
   readonly nowWindowSeconds: number | null;
   readonly selfUserId: string | null;
 }

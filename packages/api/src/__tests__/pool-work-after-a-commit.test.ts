@@ -48,7 +48,6 @@ const STANDING: readonly Standing[] = [
   { file: "services/event-mission-control.ts", where: "startEventMission", then: ["getEventMissionBoard"], why: "The mission has started; starting it again is answered as the same start." },
   { file: "services/requests.ts", where: "handoverShiftCore", then: ["transitionRequestCore"], why: "Each request is handed over on its own; those handed over stand, and pressing again hands over the rest." },
   { file: "services/conversations.ts", where: "sendClientMessageCore", then: ["sendMessageCore"], why: "The conversation is opened and the message is not sent; sending it again finds the conversation and sends it once." },
-  { file: "services/conversations.ts", where: "presentMessages", then: ["receiptsFor"], why: "A page of messages is marked delivered and not shown; asking again shows it." },
   { file: "routes/competitor-watch.ts", where: "POST /page-checks", then: ["loadCompetitorWatch"], why: "The checks fetch pages, so no transaction may hold them; they stand, and the desk shows them when it is opened again." },
   { file: "services/competitor-watch-data.ts", where: "runPageChecks", then: ["transaction"], why: "A page is claimed, fetched, then its result written; a result that cannot be written is read again once the claim lapses." },
   { file: "routes/venue-team.ts", where: "POST /invitations", then: ["deliverInvitation"], why: "The answer says whether the e-mail went, so it waits for it: 201, \"the email did not go out\", and the page sends it again." },
@@ -57,6 +56,7 @@ const STANDING: readonly Standing[] = [
   // --- The change is still announced or answered ---
   { file: "services/conversation-commands.ts", where: "executeConversationCommand", then: ["record", "readRecorded", "replay", "record", "readRecorded", "replay"], why: "A socket command's ledger row. The applied change is announced and acknowledged even when its row cannot be written; the first three follow a refusal, when nothing was written." },
   { file: "routes/public-configs.ts", where: "POST /configurations", then: ["insert(layoutAliases)"], why: "Its failure is caught and said, and the plan is answered as made: its address is found without these rows." },
+  { file: "routes/event-day-ops.ts", where: "PATCH /:id/status", then: ["taskFor"], why: "The room's name before the task's title, for a page that asks. Its failure is caught and said, and the tick is answered as saved, in the task's own words." },
 
   // --- Nothing was written where it reads: the walk cannot tell ---
   { file: "routes/placed-objects.ts", where: "POST /batch", then: ["loadRevisionChange"], why: "Read only for a save refused as a conflict, which is rolled back." },

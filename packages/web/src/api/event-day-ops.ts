@@ -1,6 +1,7 @@
 import {
+  BOARD_EVERY_ROOM,
+  BOARD_ROOMS_HEADER,
   CreateEventDayIssueInputSchema,
-  EventDayChangesSinceLastHandoffSchema,
   EventDayIssueSchema,
   EventDayOpsBoardSchema,
   OpsTaskSchema,
@@ -9,7 +10,6 @@ import {
   UpdateEventDayIssueInputSchema,
   UpdateOpsTaskStatusInputSchema,
   type CreateEventDayIssueInput,
-  type EventDayChangesSinceLastHandoff,
   type EventDayIssue,
   type EventDayOpsBoard,
   type OpsTask,
@@ -27,12 +27,14 @@ import { api } from "./client.js";
  *  it holds for the issue (EventDayOpsPage, changeIssue). */
 const AS_WRITTEN = { headers: { [STAFF_WORDS_HEADER]: STAFF_WORDS_AS_WRITTEN } };
 
-export async function getEventDayOpsBoard(eventId: string): Promise<EventDayOpsBoard> {
-  return api.get(`/events/${eventId}/ops-board`, EventDayOpsBoardSchema, undefined, AS_WRITTEN);
-}
-
-export async function getChangesSinceLastHandoff(eventId: string): Promise<EventDayChangesSinceLastHandoff> {
-  return api.get(`/events/${eventId}/changes-since-last-handoff`, EventDayChangesSinceLastHandoffSchema);
+/** The event's board with the tasks of every room, each named by its room; or,
+ *  `forLayout`, with the handoff of that layout's own room, which is what its
+ *  setup sheet reads. Asked for in a header, as a page from before it refuses
+ *  such a board. An API from before it ignores the header and answers with the
+ *  event's newest handoff alone, which reads as it always did. */
+export async function getEventDayOpsBoard(eventId: string, forLayout?: string): Promise<EventDayOpsBoard> {
+  return api.get(`/events/${eventId}/ops-board`, EventDayOpsBoardSchema, undefined,
+    { headers: { ...AS_WRITTEN.headers, [BOARD_ROOMS_HEADER]: forLayout ?? BOARD_EVERY_ROOM } });
 }
 
 export async function updateOpsTaskStatus(
@@ -40,7 +42,8 @@ export async function updateOpsTaskStatus(
   input: UpdateOpsTaskStatusInput,
 ): Promise<OpsTask> {
   const payload = UpdateOpsTaskStatusInputSchema.parse(input);
-  return api.patch(`/ops-tasks/${opsTaskId}/status`, payload, OpsTaskSchema);
+  // The answer takes the row's place on the board, so it is asked for with the room's name, as the board lists it.
+  return api.patch(`/ops-tasks/${opsTaskId}/status`, payload, OpsTaskSchema, { headers: { [BOARD_ROOMS_HEADER]: BOARD_EVERY_ROOM } });
 }
 
 export async function createEventDayIssue(

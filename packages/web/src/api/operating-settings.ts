@@ -7,7 +7,8 @@ import { api } from "./client.js";
 
 // ---------------------------------------------------------------------------
 // The venue's operating settings (goal 19 S7): windows, quiet hours, the
-// duty admin, the wall's day boundary. Null when the venue has set none.
+// duty admin, the wall's day boundary. A venue that has set none reads the
+// house's; null comes only from an API from before that.
 // ---------------------------------------------------------------------------
 
 const MaybeSettings = VenueOperatingSettingsSchema.nullable();

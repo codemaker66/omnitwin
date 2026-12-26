@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Booking, CalendarBookingEntry, CalendarRoom } from "@omnitwin/types";
-import { ApiError } from "../../../../api/client.js";
+import { ApiError, api } from "../../../../api/client.js";
 import { roomStanding } from "../../lib/lifecycle-ending.js";
 import { BookingDrawer } from "../BookingDrawer.js";
 
@@ -13,8 +13,9 @@ import { BookingDrawer } from "../BookingDrawer.js";
 // written together with its event, in one transaction, so the drawer no
 // longer starts, attaches or detaches a plan: that two-write path could
 // orphan an event. The section opens the event's plan; interest only is told
-// when its plan starts. events.js stays mocked so any call to create an
-// event from the drawer would be caught.
+// when its plan starts. The case below watches every write that leaves by the
+// client, and the change of a booking beside them, so an event made from the
+// drawer would be caught.
 // ---------------------------------------------------------------------------
 
 const {
@@ -23,7 +24,6 @@ const {
   transitionBookingMock,
   convertEnquiryMock,
   bookViewingMock,
-  createEventMock,
   getBookingMock,
 } = vi.hoisted(() => ({
   createBookingMock: vi.fn(),
@@ -31,7 +31,6 @@ const {
   transitionBookingMock: vi.fn(),
   convertEnquiryMock: vi.fn(),
   bookViewingMock: vi.fn(),
-  createEventMock: vi.fn(),
   getBookingMock: vi.fn(),
 }));
 
@@ -48,10 +47,6 @@ vi.mock("../../../../api/diary.js", async (importOriginal) => ({
   convertEnquiry: (...args: unknown[]): unknown => convertEnquiryMock(...args.slice(0, 1)),
   bookViewing: bookViewingMock,
   getBooking: getBookingMock,
-}));
-
-vi.mock("../../../../api/events.js", () => ({
-  createEvent: createEventMock,
 }));
 
 const VENUE = "00000000-0000-4000-8000-000000000001";
@@ -122,6 +117,15 @@ function renderEdit(
   return { onSaved };
 }
 
+/** The last minute of the last year of four digits: with this `max`, the year
+ *  typed into a date-and-time field ends after its fourth digit. */
+const LATEST = "9999-12-31T23:59";
+
+/** The `max` of every date-and-time field on the page, in reading order. */
+function dateTimeLimits(): readonly (string | null)[] {
+  return Array.from(document.querySelectorAll('input[type="datetime-local"]'), (field) => field.getAttribute("max"));
+}
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -144,15 +148,26 @@ describe("BookingDrawer — floor plan section (the bind)", () => {
   });
 
   it("has no start, attach or detach step: the plan is made with the booking, in one write", () => {
-    for (const entry of [booking({ eventId: EVENT_ID }), booking({ kind: "hold", state: "hold", rank: 1, eventId: EVENT_ID })]) {
-      renderEdit(entry);
-      expect(screen.queryByRole("button", { name: /floor plan|Detach/u })).toBeNull();
-      expect(screen.queryByText(/attached|Start a floor plan/u)).toBeNull();
-      cleanup();
+    // Every way the client has to write, answered here so that none is sent.
+    const writes = [
+      vi.spyOn(api, "post").mockResolvedValue(undefined),
+      vi.spyOn(api, "put").mockResolvedValue(undefined),
+      vi.spyOn(api, "patch").mockResolvedValue(undefined),
+      vi.spyOn(api, "delete").mockResolvedValue(undefined),
+    ];
+    try {
+      for (const entry of [booking({ eventId: EVENT_ID }), booking({ kind: "hold", state: "hold", rank: 1, eventId: EVENT_ID })]) {
+        renderEdit(entry);
+        expect(screen.queryByRole("button", { name: /floor plan|Detach/u })).toBeNull();
+        expect(screen.queryByText(/attached|Start a floor plan/u)).toBeNull();
+        cleanup();
+      }
+      // Nothing in the drawer writes an event or a booking's link on its own.
+      for (const write of writes) expect(write).not.toHaveBeenCalled();
+      expect(updateBookingMock).not.toHaveBeenCalled();
+    } finally {
+      for (const write of writes) write.mockRestore();
     }
-    // Nothing in the drawer writes an event or a booking's link on its own.
-    expect(createEventMock).not.toHaveBeenCalled();
-    expect(updateBookingMock).not.toHaveBeenCalled();
   });
 
   it("tells interest only when its plan starts, and offers no control for it", () => {
@@ -611,6 +626,25 @@ describe("BookingDrawer — making interest only provisional asks for the hold (
     expect(transitionBookingMock).not.toHaveBeenCalled();
   });
 
+  it("says to somebody who hears the page which of its fields are required, and that the option is not", () => {
+    renderProspect();
+    fireEvent.click(screen.getByRole("button", { name: "Make it provisional…" }));
+    const panel = screen.getByRole("group", { name: "Make Law Society dinner provisional?" });
+    for (const field of ["Decision date", "Next action", "Next action due"]) {
+      expect(within(panel).getByLabelText(field).getAttribute("aria-required"), field).toBe("true");
+    }
+    expect(within(panel).getByLabelText("Option").hasAttribute("aria-required")).toBe(false);
+  });
+
+  it("ends the year at four digits in both of its date fields, as in the form's own", () => {
+    renderProspect();
+    fireEvent.click(screen.getByRole("button", { name: "Make it provisional…" }));
+    // The question's decision date and next action due, then the form's Starts and Ends.
+    const limits = dateTimeLimits();
+    expect(limits).toHaveLength(4);
+    expect(limits).toEqual([LATEST, LATEST, LATEST, LATEST]);
+  });
+
   it("makes it provisional with what was given, and says where it stands", async () => {
     transitionBookingMock.mockResolvedValue({ booking: { ...prospect, kind: "hold", state: "hold", rank: 2 }, promotedToFirst: [] });
     const onSaved = renderProspect();
@@ -910,6 +944,24 @@ describe("BookingDrawer — viewings (migration 0100)", () => {
     expect(screen.getByText("A provisional date for Elaine Fraser. The enquiry stays at the stage it is at.")).toBeTruthy();
     expect(screen.getByRole("spinbutton", { name: "Option" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Hold the date" })).toBeTruthy();
+  });
+
+  it("ends the year at four digits in every date field of the form that holds a date", () => {
+    renderConvert(true);
+    // Starts, Ends, Decision date, Next action due.
+    const limits = dateTimeLimits();
+    expect(limits).toHaveLength(4);
+    expect(limits).toEqual([LATEST, LATEST, LATEST, LATEST]);
+  });
+
+  it("says what the enquiry's hold still needs, and calls no empty date invalid", () => {
+    renderConvert(true);
+    fireEvent.click(screen.getByRole("button", { name: "Hold the date" }));
+    expect(screen.getByText("A provisional hold needs a decision date.")).toBeDefined();
+    expect(screen.getByText("Write the next action.")).toBeDefined();
+    expect(screen.getByText("A provisional hold needs a date for its next action.")).toBeDefined();
+    expect(screen.queryByText("Enter a valid date and time.")).toBeNull();
+    expect(convertEnquiryMock).not.toHaveBeenCalled();
   });
 
   it("books a viewing for the enquiry: an hour from the same start, its own words, and no hold", async () => {

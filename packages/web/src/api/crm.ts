@@ -263,11 +263,6 @@ export async function getPipeline(query: PipelineQuery = {}): Promise<PipelineSu
   return api.get(search === "" ? "/crm/pipeline" : `/crm/pipeline?${search}`, PipelineSchema);
 }
 
-export async function listOpportunities(stage?: string): Promise<Opportunity[]> {
-  const query = stage !== undefined ? `?stage=${encodeURIComponent(stage)}` : "";
-  return api.get(`/opportunities${query}`, z.array(OpportunitySchema));
-}
-
 export async function createOpportunity(input: CreateOpportunityInput): Promise<OpportunityCreateResult> {
   return api.post("/opportunities", input, undefined, OpportunityCreateResultSchema);
 }

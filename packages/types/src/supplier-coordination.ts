@@ -269,14 +269,17 @@ export const SupplierSafePackViewSchema = z.object({
   safeStatus: z.literal("supplier_safe_operations_handoff"),
   issuedAt: z.iso.datetime().nullable(),
   expiresAt: z.iso.datetime().nullable(),
+  /** The venue's own record of the plan: this and `changesSincePreviousHandoff`.
+   *  The supplier's page reads neither. Both are optional so that the API can
+   *  stop sending them once every page in use opens without them. */
   source: z.object({
     sourceLabel: SupplierCoordinationTextSchema,
     handoffVersion: z.number().int().positive(),
     compiledAt: z.iso.datetime(),
     snapshotHashPrefix: z.string().regex(/^[a-f0-9]{8,16}$/u),
     sourceDigest: z.string().regex(SHA256_HEX),
-  }).strict(),
-  changesSincePreviousHandoff: SupplierSafeChangeSummarySchema,
+  }).strict().optional(),
+  changesSincePreviousHandoff: SupplierSafeChangeSummarySchema.optional(),
   items: z.array(SupplierSafePackItemSchema),
   acknowledgements: z.array(SupplierSafeAcknowledgementSchema),
   supplierNotice: SupplierCoordinationTextSchema,

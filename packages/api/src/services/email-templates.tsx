@@ -1241,8 +1241,8 @@ export async function holdDecisionReminder(
 // ---------------------------------------------------------------------------
 // requestEscalation — sent to the venue administrator when a request marked
 // "now" has been sitting unanswered for longer than the venue's own window
-// (Ship Friday slice 10). The window is read from venue_settings, never from
-// a constant, so this email follows whatever the venue has decided.
+// (Ship Friday slice 10). The window is the venue's own, or the house's where
+// the venue has set none, so this email follows whatever the venue has decided.
 //
 // Claim-safe copy: it reports what was asked and how long it has waited. It
 // asserts nothing about safety, staffing or what anyone ought to do next.

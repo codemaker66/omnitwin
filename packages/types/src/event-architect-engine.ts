@@ -543,6 +543,22 @@ function guestFlowEvidence(
   });
 }
 
+/** The most a layout's name may hold: `CanonicalLayoutSnapshotV0Schema`'s
+ *  `layoutName` and the column of saved layouts (`configurations.name`) both
+ *  hold 200. */
+const LAYOUT_NAME_MAX = 200;
+
+/** The event's name with the plan's kind behind it. Where the two together are
+ *  too long the event's name is cut, never the kind, which is what tells the
+ *  three layouts apart; and never inside a character that takes two units. */
+function layoutNameFor(eventName: string, strategy: EventArchitectStrategy): string {
+  const whole = `${eventName} — ${strategy}`;
+  if (whole.length <= LAYOUT_NAME_MAX) return whole;
+  const ending = `… — ${strategy}`;
+  const cut = eventName.slice(0, LAYOUT_NAME_MAX - ending.length).replace(/[\uD800-\uDBFF]$/u, "").trimEnd();
+  return `${cut}${ending}`;
+}
+
 function snapshotForCandidate(input: {
   readonly request: EventArchitectRequest;
   readonly requestDigest: string;
@@ -558,7 +574,7 @@ function snapshotForCandidate(input: {
     configurationId: deterministicEventArchitectUuid(`${input.requestDigest}:${input.strategy}:configuration`),
     venueId: input.request.room.venueId,
     spaceId: input.request.room.spaceId,
-    layoutName: `${input.request.brief.eventName} — ${input.strategy}`,
+    layoutName: layoutNameFor(input.request.brief.eventName, input.strategy),
     layoutStyle: input.request.brief.layoutStyle,
     visibility: "private",
     guestCount: input.request.brief.guestCount,

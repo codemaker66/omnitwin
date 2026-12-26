@@ -73,7 +73,6 @@ export interface ClerkUserUpdate {
 export interface ClerkWebhookPersistence {
   readonly resolveCreatedUser: (clerkId: string, email: string) => Promise<{ readonly id: string } | null>;
   readonly updateUserById: (userId: string, values: ClerkUserUpdate) => Promise<void>;
-  readonly updateUserByClerkId: (clerkId: string, values: ClerkUserUpdate) => Promise<void>;
   readonly unlinkUser: (clerkId: string, updatedAt: Date) => Promise<void>;
 }
 
@@ -286,9 +285,6 @@ export function databasePersistence(db: Database): ClerkWebhookPersistence {
     },
     updateUserById: async (userId, values) => {
       await db.update(users).set(values).where(eq(users.id, userId));
-    },
-    updateUserByClerkId: async (clerkId, values) => {
-      await db.update(users).set(values).where(eq(users.clerkId, clerkId));
     },
     unlinkUser: async (clerkId, updatedAt) => {
       // One transaction: the row is never unlinked without the record that

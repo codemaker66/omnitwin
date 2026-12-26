@@ -106,6 +106,7 @@ import { bookingRoutes } from "./routes/bookings.js";
 import { calendarRoutes } from "./routes/calendar.js";
 import { roomLayoutTimelineRoutes } from "./routes/room-layout-timeline.js";
 import { phaseLayoutSnapshotRoutes } from "./routes/phase-layout-snapshots.js";
+import { proposalShareLinkRoutes } from "./routes/proposal-share-links.js";
 import { proposalRoutes, proposalShareRoutes, publicProposalRoutes } from "./routes/proposals.js";
 import { quoteRoutes } from "./routes/quotes.js";
 import {
@@ -711,6 +712,7 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   for (const warning of environmentWarnings(env)) server.log.warn(warning);
   await server.register(aiAssistantRoutes, { env, db, aiUsage, prefix: "/ai" });
   await server.register(proposalRoutes, { db, prefix: "/proposals" });
+  await server.register(proposalShareLinkRoutes, { db, prefix: "/proposals" });
   await server.register(proposalMessageDraftRoutes, { db, env, aiUsage, prefix: "/proposals" });
   await server.register(enquirySummaryDraftRoutes, { db, env, aiUsage, prefix: "/enquiries" });
   await server.register(decisionRoutes, { db, prefix: "/decisions" });

@@ -68,9 +68,11 @@ function verifyBoard(board: EventDayOpsBoard, eventId: string, venueId: string):
 /** How often an open sheet reads the event's operations updates again. */
 export const OPS_READ_INTERVAL_MS = 60_000;
 
-/** The board as this layout may show it. The event's latest pack may belong to
- *  another room/configuration: its checklist is not this room's work, even
- *  when the event is correct. */
+/** The board as this layout may show it. The sheet asks for its own room's
+ *  pack, and the answer may still be another configuration's: a newer layout of
+ *  the same room, or, from an API that does not know the question, the event's
+ *  latest pack, whichever room it is for. Its checklist is not this sheet's
+ *  work, even when the event is correct. */
 function boardForLayout(board: EventDayOpsBoard, configId: string): Pick<HallkeeperVerifiedContext, "board" | "opsError"> {
   const pack = board.handoffPack?.pack;
   return pack !== undefined && pack.configId !== configId
@@ -105,7 +107,7 @@ async function loadContext(configId: string, requestedEventId: string, isCurrent
   const [graphResult, layoutsResult, boardResult] = await Promise.allSettled([
     getEventPhaseGraph(requestedEventId),
     resolveEventLinkedLayouts({ eventId: requestedEventId, venueSlug: venue.slug, spaceSlug: null, isCurrent }),
-    getEventDayOpsBoard(requestedEventId),
+    getEventDayOpsBoard(requestedEventId, configId),
   ]);
   assertCurrent();
   if (graphResult.status === "rejected") throw new Error("The linked event's schedule could not be loaded. Your setup sheet is still available.");
@@ -224,7 +226,7 @@ export function useHallkeeperContext(configId: string | null | undefined, eventI
       latest += 1;
       const mine = latest;
       unanswered = true;
-      void getEventDayOpsBoard(requestedEventId).then((next) => {
+      void getEventDayOpsBoard(requestedEventId, configId).then((next) => {
         verifyBoard(next, requestedEventId, venueId);
         if (mine !== latest) return;
         unanswered = false;

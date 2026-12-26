@@ -49,6 +49,8 @@ default (`dayBoundaryHour` in the venue's operating settings, changed by an admi
 02:00 stays on today's board, the hours after midnight are drawn, and the wall rolls once, at
 04:00 on the wall clock, with one redraw. Between midnight and the boundary the new calendar day
 is one step ahead on the paper register ("Next day").
+At a venue where nobody has saved a setting yet the day still ends at midnight; the first setting
+that is saved brings the 04:00 with it.
 The wall needs no restart for a new day, a bank holiday or a clock change: the rollover follows the
 wall clock across both daylight-saving Sundays.
 

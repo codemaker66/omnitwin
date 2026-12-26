@@ -3,8 +3,6 @@
 //
 // Built for the offline hallkeeper tablet, where we need to:
 //
-//   - Store the /v2 JSON payload for the current config so the sheet
-//     renders instantly on next mount even when the WiFi dropped.
 //   - Queue progress PATCH calls that failed because the tablet was
 //     offline, then flush them on reconnect.
 //

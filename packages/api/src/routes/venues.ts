@@ -256,7 +256,8 @@ export async function venueRoutes(
   });
 
   // GET /venues/:id/operating-settings — anyone who works the venue (goal 19 S7).
-  // Null when the venue has never set them: no windows, nothing escalates.
+  // What the venue runs by: its own row, or the house's settings where it has
+  // set nothing. Never null, and reading it writes nothing.
   server.get("/:id/operating-settings", { preHandler: [authenticate] }, async (request, reply) => {
     const params = IdParam.safeParse(request.params);
     if (!params.success) {

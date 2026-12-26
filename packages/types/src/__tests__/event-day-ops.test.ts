@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  BOARD_EVERY_ROOM,
+  BOARD_ROOMS_HEADER,
   CreateEventDayIssueInputSchema,
   EventDayIssueSchema,
   EventDayOpsBoardSchema,
@@ -238,6 +240,25 @@ describe("event-day ops contracts", () => {
       .toBe("00000000-0000-4000-8000-000000001050");
     expect(CreateEventDayIssueInputSchema.parse(report).id).toBeUndefined();
     expect(CreateEventDayIssueInputSchema.safeParse({ ...report, id: "issue-made-on-the-device" }).success).toBe(false);
+  });
+
+  // Sent only to a page that asked for every room (BOARD_ROOMS_HEADER): a page
+  // from before the key refuses a board that has it, so no other page gets it.
+  it("reads a board with its rooms, and one without", () => {
+    const rooms = [
+      { handoffPackId: "00000000-0000-4000-8000-000000001060", configId: "00000000-0000-4000-8000-000000001061",
+        roomName: "Grand Hall", version: 3, sourceLabel: "Approved configuration snapshot v2" },
+      { handoffPackId: "00000000-0000-4000-8000-000000001062", configId: "00000000-0000-4000-8000-000000001063",
+        roomName: "S".repeat(200), version: 1, sourceLabel: "Approved configuration snapshot v1" },
+    ];
+    expect(EventDayOpsBoardSchema.parse({ ...boardFixture(), roomPacks: rooms }).roomPacks).toEqual(rooms);
+    expect(EventDayOpsBoardSchema.parse({ ...boardFixture(), roomPacks: [] }).roomPacks).toEqual([]);
+    expect("roomPacks" in EventDayOpsBoardSchema.parse(boardFixture())).toBe(false);
+    for (const wrong of [{ ...rooms[0], guests: 120 }, { ...rooms[0], roomName: " " }, { ...rooms[0], roomName: "S".repeat(201) }, { ...rooms[0], version: 0 }]) {
+      expect(EventDayOpsBoardSchema.safeParse({ ...boardFixture(), roomPacks: [wrong] }).success).toBe(false);
+    }
+    // The question's own words: a released page sends them, so they never change.
+    expect([BOARD_ROOMS_HEADER, BOARD_EVERY_ROOM]).toEqual(["x-board-rooms", "every-room"]);
   });
 
   it("requires valid snapshot hashes in changes since handoff", () => {

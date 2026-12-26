@@ -159,7 +159,7 @@ describe("which unanswered request is due to escalate", () => {
     expect(selectDueRequestEscalations([{ ...base, escalatedAt: now }], now)).toEqual([]);
   });
 
-  it("never escalates a venue that has set no window", () => {
+  it("never escalates a request that has no due time", () => {
     expect(selectDueRequestEscalations([{ ...base, escalationDueAt: null }], now)).toEqual([]);
   });
 });

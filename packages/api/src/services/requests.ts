@@ -77,9 +77,9 @@ import { pokeEscalationScheduler } from "./escalation-wake.js";
 //   recorded there as a system message, so "Elaine has this" reaches the
 //   person who asked without a second mechanism.
 //
-// Escalation is DATA: the window comes from the venue's `venue_settings` row.
-// A venue with no row never escalates — there is no fallback constant, by
-// design, so the people matrix replaces data rather than code.
+// Escalation is DATA: the window comes from the venue's `venue_settings` row,
+// and a venue that has set none runs by the house's settings
+// (services/venue-operating-settings.ts). No window is written down here.
 // ---------------------------------------------------------------------------
 
 export type RequestActor = Pick<JwtUser, "id" | "name" | "role" | "venueId" | "platformRole">;
@@ -288,17 +288,15 @@ interface RequestSeed {
 /** The insert both doors share: the row, its first step of history, the
  *  inbox copies and the thread, in one transaction. */
 async function insertRequest(db: Database, actor: RequestActor, seed: RequestSeed): Promise<CreateRequestOk | RequestDeny> {
-  // Every urgency has its own window now (goal 19 S7); a venue with no
-  // settings row still has none and never escalates.
+  // Every urgency has its own window (goal 19 S7), at every venue: its own, or
+  // the house's where it has set none. So every request is made with a due time.
   const settings = await readOperatingSettings(db, seed.venueId);
   const audienceRoles = audienceForNewRequest();
   const now = new Date();
   // The asker's name as the request, its history and its thread keep it:
   // a name longer than their columns is kept to them, never refused.
   const actorName = clipName(actor.name);
-  const escalationDueAt = settings === null
-    ? null
-    : new Date(now.getTime() + escalationWindowSeconds(settings, seed.urgency) * 1000);
+  const escalationDueAt = new Date(now.getTime() + escalationWindowSeconds(settings, seed.urgency) * 1000);
 
   const outcome = await db.transaction(async (tx) => {
     const insertedRows = await tx
@@ -668,10 +666,9 @@ export async function transitionRequestCore(
       patch.handedOverAt = now;
       patch.handoverToUserId = target?.id ?? null;
       patch.handoverToName = target === null ? null : clipName(target.name);
-      // The relief has the venue's window to take it, or it escalates (S7);
-      // a venue with no settings row sets no deadline, as with every window.
+      // The relief has the venue's window to take it, or it escalates (S7).
       const settings = await readOperatingSettings(db, row.venueId);
-      patch.handoverDueAt = settings === null ? null : new Date(now.getTime() + settings.handoverReliefSeconds * 1000);
+      patch.handoverDueAt = new Date(now.getTime() + settings.handoverReliefSeconds * 1000);
       // An earlier escalation (while unowned, or an earlier relief) is spent:
       // an absent relief escalates this handover on its own (people matrix §2).
       patch.escalatedAt = null;
@@ -696,7 +693,7 @@ export async function transitionRequestCore(
       // the venue's window for its urgency, from now. An earlier escalation
       // is spent, as on a handover; the email key is per escalation.
       const settings = await readOperatingSettings(db, row.venueId);
-      patch.escalationDueAt = settings === null ? null : new Date(now.getTime() + escalationWindowSeconds(settings, row.urgency) * 1000);
+      patch.escalationDueAt = new Date(now.getTime() + escalationWindowSeconds(settings, row.urgency) * 1000);
       patch.escalatedAt = null;
       patch.escalationEmailedAt = null;
       patch.reopenedAt = now;
@@ -1099,9 +1096,9 @@ export interface DutyAdmin {
 export async function dutyAdminsFor(
   db: Pick<Database, "select">,
   venueId: string,
-  settings: { readonly dutyAdminUserId: string | null } | null,
+  settings: { readonly dutyAdminUserId: string | null },
 ): Promise<readonly DutyAdmin[]> {
-  if (settings?.dutyAdminUserId !== null && settings?.dutyAdminUserId !== undefined) {
+  if (settings.dutyAdminUserId !== null) {
     const named = await db
       .select({ id: users.id, name: users.name, email: users.email })
       .from(users)
@@ -1132,8 +1129,8 @@ export function venueHasSomebodyToTell(): SQL {
   return sql`exists (select 1 from users as told where told.venue_id = ${outerColumn(requests.venueId)} and told.role in ('admin', 'manager'))`;
 }
 
-function quietHoursOf(settings: { readonly quietHoursStart: string; readonly quietHoursEnd: string } | null): { start: string; end: string } | null {
-  return settings === null ? null : { start: settings.quietHoursStart, end: settings.quietHoursEnd };
+function quietHoursOf(settings: { readonly quietHoursStart: string; readonly quietHoursEnd: string }): { start: string; end: string } {
+  return { start: settings.quietHoursStart, end: settings.quietHoursEnd };
 }
 
 interface EscalationEmailTarget {
@@ -1375,7 +1372,7 @@ export async function runRequestEscalationPass(
     // per request and person, so nobody hears twice). Either way the request
     // is escalated, with its inbox copy, and is announced.
     const quiet = quietHoursOf(settings);
-    const emailDeferred = quiet !== null && withinQuietHours(now.getTime(), quiet);
+    const emailDeferred = withinQuietHours(now.getTime(), quiet);
     let emailedAdmins = 0;
     if (admins.length === 0) {
       // The venue has neither an administrator nor a manager, so nobody was
@@ -1462,7 +1459,7 @@ export async function runEscalationEmailPass(
         settingsByVenue.set(row.venueId, settings);
       }
       const quiet = quietHoursOf(settings);
-      if (quiet !== null && withinQuietHours(now.getTime(), quiet)) continue;
+      if (withinQuietHours(now.getTime(), quiet)) continue;
 
       // Send first, mark after: each email is keyed per request and person in
       // email_sends, so a second process sends nothing twice, and a send that

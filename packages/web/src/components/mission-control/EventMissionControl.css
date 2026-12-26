@@ -833,6 +833,24 @@
   width: 100%;
 }
 
+/* The point the slider stands at: on its way, or not loaded. */
+.mission-point-opening {
+  font-size: 0.8125rem;
+  margin-top: 8px;
+}
+
+.mission-point-failed {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  justify-content: space-between;
+}
+
+.mission-point-failed p {
+  margin: 0;
+}
+
 .mission-timeline li {
   align-items: center;
   border-left: 1px solid rgba(107, 137, 99, 0.22);

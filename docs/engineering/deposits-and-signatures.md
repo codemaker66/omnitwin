@@ -59,9 +59,12 @@ at the merge slot, and in production since. Deposits stay off there until the St
   (`currencyReceived`, sent only then), is said as that.
 - **Money held blocks the next request.** A request with a payment that is processing, paid or partly refunded
   cannot be withdrawn, and no new request is made on the proposal (`DEPOSIT_HELD`) until it is refunded in full.
-- **The client always sees what they paid.** Their link shows the request in force, or else the latest withdrawn
-  request that a payment settled on, read only (`payable: false`). An accepted proposal the team archived shows
+- **The client always sees what they paid.** While it stands, their link shows the request in force, or else the latest
+  withdrawn request that a payment settled on, read only (`payable: false`). An accepted proposal the team archived shows
   its deposit and contract read only.
+- **A client's link can be withdrawn, one at a time.** The venue's commercial team does it by the link's id
+  (`routes/proposal-share-links.ts`). The proposal, the contract and the deposit stay as they are, and the client sees them
+  again through a new link. A Stripe page already open can still be paid, and the payment is recorded as ever.
 - **No share token reaches Stripe.** Stripe keeps `success_url` and `cancel_url` and shows the way back on its page,
   so both are `/deposit-return?outcome=…`. The tab that left keeps the token in session storage and returns to the
   proposal once (`DepositReturnPage`).

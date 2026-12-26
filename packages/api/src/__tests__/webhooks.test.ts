@@ -135,7 +135,6 @@ describe("Clerk webhook runtime contract", () => {
         Object.assign(applied, values);
         return Promise.resolve();
       },
-      updateUserByClerkId: (): Promise<void> => { throw new Error("Profile sync must resolve local account first"); },
       unlinkUser: (): Promise<void> => Promise.resolve(),
     } satisfies ClerkWebhookPersistence;
     const now = new Date("2026-07-10T00:00:00.000Z");
@@ -183,7 +182,6 @@ describe("Clerk webhook runtime contract", () => {
         written.push(values);
         return Promise.resolve();
       },
-      updateUserByClerkId: (): Promise<void> => { throw new Error("Profile sync must resolve the local account first"); },
       unlinkUser: (): Promise<void> => Promise.resolve(),
     } satisfies ClerkWebhookPersistence;
     await processClerkWebhookEvent(parsed.event, persistence, new Date("2026-11-11T00:00:00.000Z"));
@@ -229,7 +227,6 @@ describe("Clerk webhook runtime contract", () => {
     const nobody = {
       resolveCreatedUser: (): Promise<{ readonly id: string } | null> => Promise.resolve(null),
       updateUserById: (): Promise<void> => { throw new Error("Nobody is to be written"); },
-      updateUserByClerkId: (): Promise<void> => { throw new Error("Nobody is to be written"); },
       unlinkUser: (): Promise<void> => Promise.resolve(),
     } satisfies ClerkWebhookPersistence;
     expect(await processClerkWebhookEvent(eventFor("verified"), nobody, new Date()))

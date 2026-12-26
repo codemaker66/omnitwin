@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook } from "@testing-library/react";
+import { OPERATING_SETTINGS_DEFAULTS } from "@omnitwin/types";
 import { msToWallInput } from "../../../diary/lib/board-time.js";
 import { nextTickMs } from "../use-board-clock.js";
 import { boardDayAnchorMs, boardDayRange, nextBoardRolloverMs, soonerOf, useDayBoundary, useDayBoundaryHour } from "../board-day.js";
@@ -79,6 +80,13 @@ describe("the board's day", () => {
     settings.get.mockReturnValueOnce(new Promise(() => undefined));
     hook.rerender({ venue: "venue-2" });
     expect(hook.result.current.state).toBe("reading");
+  });
+
+  it("keeps midnight for a venue that runs by the house's settings", async () => {
+    settings.get.mockResolvedValueOnce({ ...OPERATING_SETTINGS_DEFAULTS, dayBoundaryHour: 0 });
+    const hook = renderHook(() => useDayBoundary("venue-1"));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(hook.result.current).toEqual({ hour: 0, state: "known" });
   });
 
   it("soonerOf takes the earlier instant and tolerates no slot boundary", () => {

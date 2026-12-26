@@ -3,7 +3,6 @@ import {
   EventConfigurationLinkSchema,
   EventPhaseGraphSchema,
   EventPhaseMoveResultSchema,
-  type CreateEvent,
   type CreateEventConfigurationLink,
   type EventConfigurationLink,
   type EventPhaseGraph,
@@ -23,15 +22,6 @@ import { api } from "./client.js";
  *  layout each phase froze and when, never the frozen objects themselves. */
 export async function getEventPhaseGraph(eventId: string, signal?: AbortSignal): Promise<EventPhaseGraph> {
   return api.get(`/events/${eventId}/phase-graph?snapshotPayloads=omit`, EventPhaseGraphSchema, signal);
-}
-
-/**
- * Create an event and its default phase scaffold. The server answers with the
- * whole phase graph, so the caller gets the new event's id without a second
- * round trip — that id is what links a Diary booking to its floor plan.
- */
-export async function createEvent(input: CreateEvent): Promise<EventPhaseGraph> {
-  return api.post("/events", input, undefined, EventPhaseGraphSchema);
 }
 
 /**

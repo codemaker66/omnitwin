@@ -63,8 +63,10 @@ describe.skipIf(testUrl === undefined)("operating settings (0092)", () => {
     await pool.end();
   });
 
-  it("reads null for a venue with no row, and the defaults with the change on top after the first write", async () => {
-    expect(await readOperatingSettings(db, VENUE)).toBeNull();
+  it("a venue that has set nothing runs by the house's settings, and reading them writes nothing", async () => {
+    // The day of such a venue turns at midnight, not at the default hour.
+    expect(await readOperatingSettings(db, VENUE)).toEqual({ ...OPERATING_SETTINGS_DEFAULTS, dayBoundaryHour: 0 });
+    expect((await pool.query("SELECT 1 FROM venue_settings WHERE venue_id = $1", [VENUE])).rowCount).toBe(0);
     const written = await writeOperatingSettings(db, VENUE, { escalationSoonSeconds: 240 });
     expect(written).toEqual({ ok: true, settings: { ...OPERATING_SETTINGS_DEFAULTS, escalationSoonSeconds: 240 } });
     expect(await readOperatingSettings(db, VENUE)).toEqual({ ...OPERATING_SETTINGS_DEFAULTS, escalationSoonSeconds: 240 });

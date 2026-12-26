@@ -393,9 +393,9 @@ export function DiaryBoardPage(): ReactElement {
     [live.presence, userId],
   );
   // The venue's "now" window, for the line about the screens (S7). Read
-  // once per venue by those who may read it (the API's canManageVenue); a
-  // venue that has set none, or a read that fails, says only that no
-  // hallkeeper screen is on.
+  // once per venue by those who may read it (the API's canManageVenue); while
+  // it is null (not read, or an older API's answer), the line says only that
+  // no hallkeeper screen is on.
   const mayReadWindows = user?.platformRole === "admin" || hasRole(VENUE_FLOOR_ROLES, user?.role);
   const [nowWindowSeconds, setNowWindowSeconds] = useState<number | null>(null);
   useEffect(() => {

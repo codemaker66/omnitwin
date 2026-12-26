@@ -101,16 +101,6 @@ export async function getEventConversation(
   );
 }
 
-export async function sendEventMessage(eventId: string, input: SendMessage): Promise<Message> {
-  return api.post(
-    `/events/${encodeURIComponent(eventId)}/conversation/messages`,
-    input,
-    false,
-    MessageSchema,
-    { idempotencyKey: input.idempotencyKey },
-  );
-}
-
 export async function createEventRequest(eventId: string, input: ClientCreateRequest): Promise<VenueRequest> {
   return api.post(
     `/events/${encodeURIComponent(eventId)}/requests`,

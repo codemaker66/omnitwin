@@ -28,7 +28,8 @@ import {
 
 // The gates that only real rows can prove: venue tenancy, the audience fixed
 // at creation, the idempotency replay, two phones racing on the same request,
-// and the escalation window read from venue_settings rather than from code.
+// and the escalation window read from the venue's own row, or the house's
+// where it has none.
 //
 // Never loads .env and never falls back to DATABASE_URL. The target must be an
 // explicitly named disposable cluster on this machine.
@@ -429,7 +430,7 @@ describe.skipIf(target === undefined)("requests on migrated PostgreSQL", () => {
     expect("status" in again && again.status).toBe(409);
   });
 
-  it("reads the escalation window from the venue's row, not from code", async () => {
+  it("reads the escalation window from the venue's own row, and the house's where it has none", async () => {
     const withWindow = await fixture(180);
     const urgent = await createRequestCore(db, withWindow.hallkeeper, withWindow.venueId, press(withWindow));
     if (!("request" in urgent)) throw new Error("expected a request");
@@ -441,7 +442,7 @@ describe.skipIf(target === undefined)("requests on migrated PostgreSQL", () => {
     const noWindow = await fixture(null);
     const unwatched = await createRequestCore(db, noWindow.hallkeeper, noWindow.venueId, press(noWindow));
     if (!("request" in unwatched)) throw new Error("expected a request");
-    expect(unwatched.request.escalationDueAt).toBeNull();
+    expect(Date.parse(unwatched.request.escalationDueAt ?? "") - Date.parse(unwatched.request.createdAt)).toBe(120_000);
   });
 
   it("gives soon and routine requests their own windows from the venue's row (goal 19 S7)", async () => {

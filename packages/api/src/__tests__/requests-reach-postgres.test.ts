@@ -1,12 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
+import Fastify, { type FastifyInstance } from "fastify";
 import { Pool, type PoolClient } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { STAFF_AUDIENCE_ROLES, type UserRole } from "@omnitwin/types";
+import { OPERATING_SETTINGS_DEFAULTS, STAFF_AUDIENCE_ROLES, type UserRole } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
+import { spaceRoutes } from "../routes/spaces.js";
+import { venueRoutes } from "../routes/venues.js";
 import { executeConversationCommand } from "../services/conversation-commands.js";
 import { EMAIL_RETRY_MS, planNextWake } from "../services/escalation-scheduler.js";
 import { pushForRequestReopened } from "../services/push-triggers.js";
@@ -26,7 +29,8 @@ import {
 // A request on the floor reaches the right person, stays with whoever took
 // it, and never goes quiet (T-1034), on migrated PostgreSQL: what two people,
 // or a person and the escalation sweep, do to one request in the same moment;
-// who an escalation reaches; which page of the list a request is on.
+// who an escalation reaches; which page of the list a request is on; and by
+// whose times a venue runs that has set nothing of its own (T-1111).
 //
 // Never loads .env and never falls back to DATABASE_URL. The target is the
 // explicitly named disposable cluster the request tests use. The sweep is
@@ -34,6 +38,8 @@ import {
 // 2001, before any other suite's request can be due, and leaves nothing due.
 // ---------------------------------------------------------------------------
 
+// The venue and space routes below authenticate with the test-mode bearer.
+process.env["NODE_ENV"] = "test";
 const target = process.env["VENVIEWER_REQUESTS_TEST_DATABASE_URL"];
 if (target !== undefined) {
   const parsed = new URL(target);
@@ -54,9 +60,12 @@ function granted<T>(result: T | RequestDeny): Exclude<T, RequestDeny> {
 const NOON = new Date("2001-01-10T12:00:00.000Z");
 const after = (from: Date, ms: number): Date => new Date(from.getTime() + ms);
 
+const OUTLINE = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }];
+
 describe.skipIf(target === undefined)("a request reaches the right person and stays with them", () => {
   let pool: Pool;
   let db: ReturnType<typeof drizzle<typeof schema>>;
+  let server: FastifyInstance;
   const venues: string[] = [];
 
   beforeAll(async () => {
@@ -69,6 +78,10 @@ describe.skipIf(target === undefined)("a request reaches the right person and st
     expect(name).toBe("venviewer_lane9_test");
     await migrate(drizzle(pool), { migrationsFolder: resolve(import.meta.dirname, "../../drizzle") });
     db = drizzle(pool, { schema });
+    server = Fastify();
+    await server.register(venueRoutes, { db, prefix: "/venues" });
+    await server.register(spaceRoutes, { db, prefix: "/venues/:venueId/spaces" });
+    await server.ready();
   }, 120_000);
 
   // The sweep and its plan read every venue: nothing of a case is left due, or
@@ -79,25 +92,29 @@ describe.skipIf(target === undefined)("a request reaches the right person and st
     venues.length = 0;
   });
 
-  afterAll(async () => { await pool.end(); });
+  afterAll(async () => {
+    await server.close();
+    await pool.end();
+  });
 
   type Label = "admin" | "manager" | "hallkeeper" | "staff";
   const NAMES: Readonly<Record<Label, string>> = { admin: "The administrator", manager: "Isla", hallkeeper: "Elaine", staff: "Fiona" };
 
+  const addressOf = (id: string): string => `${id}@reach.invalid`;
+
   async function person(venueId: string, role: UserRole, name: string): Promise<RequestActor> {
     const id = randomUUID();
-    await db.insert(schema.users).values({ id, venueId, name, email: `${id}@reach.invalid`, role });
+    await db.insert(schema.users).values({ id, venueId, name, email: addressOf(id), role });
     return { id, name, role, venueId, platformRole: "none" };
   }
 
   async function fixture(roles: readonly Label[] = ["admin", "manager", "hallkeeper", "staff"]) {
     const venueId = randomUUID(), roomId = randomUUID(), otherRoomId = randomUUID(), eventId = randomUUID(), bookingId = randomUUID();
-    const outline = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }];
     venues.push(venueId);
     await db.insert(schema.venues).values({ id: venueId, name: "TEST ONLY reach", slug: venueId, address: "Disposable fixture" });
     await db.insert(schema.spaces).values([
-      { id: roomId, venueId, name: "Grand Hall", slug: "grand-hall", widthM: "21", lengthM: "10", heightM: "7", floorPlanOutline: outline },
-      { id: otherRoomId, venueId, name: "Saloon", slug: "saloon", widthM: "12", lengthM: "8", heightM: "5", floorPlanOutline: outline },
+      { id: roomId, venueId, name: "Grand Hall", slug: "grand-hall", widthM: "21", lengthM: "10", heightM: "7", floorPlanOutline: OUTLINE },
+      { id: otherRoomId, venueId, name: "Saloon", slug: "saloon", widthM: "12", lengthM: "8", heightM: "5", floorPlanOutline: OUTLINE },
     ]);
     const people = {} as Record<Label, RequestActor>;
     for (const role of roles) people[role] = await person(venueId, role, NAMES[role]);
@@ -110,11 +127,19 @@ describe.skipIf(target === undefined)("a request reaches the right person and st
     return { venueId, roomId, otherRoomId, eventId, bookingId, people };
   }
   type Fixture = Awaited<ReturnType<typeof fixture>>;
+  /** What asking needs of a venue: a room, whoever asks, and a booking and its event where there are any. */
+  interface Floor {
+    readonly venueId: string;
+    readonly roomId: string;
+    readonly bookingId: string | null;
+    readonly eventId: string | null;
+    readonly people: { readonly hallkeeper: RequestActor };
+  }
 
-  function press(f: Fixture, over: Partial<Parameters<typeof createRequestCore>[3]> = {}): Parameters<typeof createRequestCore>[3] {
+  function press(f: Floor, over: Partial<Parameters<typeof createRequestCore>[3]> = {}): Parameters<typeof createRequestCore>[3] {
     return { roomId: f.roomId, bookingId: f.bookingId, eventId: f.eventId, kind: "chairs", quantity: 6, urgency: "now", detail: null, idempotencyKey: randomUUID(), ...over };
   }
-  const ask = async (f: Fixture, over: Partial<Parameters<typeof createRequestCore>[3]> = {}): Promise<string> =>
+  const ask = async (f: Floor, over: Partial<Parameters<typeof createRequestCore>[3]> = {}): Promise<string> =>
     granted(await createRequestCore(db, f.people.hallkeeper, f.venueId, press(f, over))).request.id;
   const step = async (actor: RequestActor, id: string, to: Parameters<typeof transitionRequestCore>[3]) =>
     granted(await transitionRequestCore(db, actor, id, to));
@@ -124,7 +149,7 @@ describe.skipIf(target === undefined)("a request reaches the right person and st
     return row;
   };
   const dueAt = (id: string, at: Date) => db.update(schema.requests).set({ escalationDueAt: at }).where(eq(schema.requests.id, id));
-  const inboxOf = (f: Fixture) => db.select().from(schema.eventPlanNotifications).where(eq(schema.eventPlanNotifications.venueId, f.venueId));
+  const inboxOf = (f: Floor) => db.select().from(schema.eventPlanNotifications).where(eq(schema.eventPlanNotifications.venueId, f.venueId));
 
   /** One pass at `now`: what it did for one request, and the letters it sent. */
   async function sweep(id: string, now: Date) {
@@ -592,5 +617,238 @@ describe.skipIf(target === undefined)("a request reaches the right person and st
     // A phone that has rung for one reopening rings for the next.
     await reopen(f.people.staff);
     expect(pushed.slice(2).map((ring) => ring.endpoint)).toEqual([elaine]);
+  });
+
+  // --- A venue that has set nothing of its own ------------------------------------------
+
+  const as = (who: Omit<RequestActor, "name">): { authorization: string } => ({
+    authorization: `Bearer ${JSON.stringify({ ...who, email: addressOf(who.id), name: "Fixture person" })}`,
+  });
+
+  async function postedId(url: string, by: Omit<RequestActor, "name">, payload: Record<string, unknown>): Promise<string> {
+    const res = await server.inject({ method: "POST", url, headers: as(by), payload });
+    expect(res.statusCode, res.body).toBe(201);
+    return (JSON.parse(res.body) as { data: { id: string } }).data.id;
+  }
+
+  /** A venue the way the product makes one: Venviewer makes it, its
+   *  administrator adds the room, and nobody has set anything. */
+  async function newVenue() {
+    const venueId = await postedId("/venues", { id: randomUUID(), role: "admin", venueId: null, platformRole: "admin" }, {
+      name: "TEST ONLY reach, nothing set", slug: randomUUID(), address: "Disposable fixture",
+    });
+    venues.push(venueId);
+    const people = {
+      admin: await person(venueId, "admin", NAMES.admin),
+      secondAdmin: await person(venueId, "admin", "The second administrator"),
+      hallkeeper: await person(venueId, "hallkeeper", NAMES.hallkeeper),
+      staff: await person(venueId, "staff", NAMES.staff),
+    };
+    const roomId = await postedId(`/venues/${venueId}/spaces`, people.admin, {
+      name: "Grand Hall", slug: "grand-hall", heightM: 7, floorPlanOutline: OUTLINE, sortOrder: 0,
+    });
+    return { venueId, roomId, bookingId: null, eventId: null, people };
+  }
+
+  const settingsRowsOf = (f: Floor) => db.select().from(schema.venueSettings).where(eq(schema.venueSettings.venueId, f.venueId));
+
+  /** As if it had been asked for at `at`: the wait it was given moves with it,
+   *  and a request that was given none still has none. */
+  const askedForAt = (id: string, at: Date) => db.update(schema.requests).set({
+    createdAt: at,
+    updatedAt: at,
+    escalationDueAt: sql`${schema.requests.escalationDueAt} - (${schema.requests.createdAt} - ${at.toISOString()}::timestamptz)`,
+  }).where(eq(schema.requests.id, id));
+
+  const addressesOf = (...people: readonly RequestActor[]): readonly string[] => people.map((who) => addressOf(who.id)).sort();
+  /** Which of these people a pass wrote to, once for each letter. */
+  const lettersTo = (letters: readonly { readonly to: string }[], ...people: readonly RequestActor[]): readonly string[] =>
+    letters.map((letter) => letter.to).filter((to) => addressesOf(...people).includes(to)).sort();
+  const stillWaitingIn = async (f: Floor): Promise<readonly (string | null)[]> =>
+    (await inboxOf(f)).filter((row) => row.title.startsWith("Still waiting")).map((row) => row.recipientUserId).sort();
+
+  it("gives a request at a venue that has set nothing the house's time", async () => {
+    const f = await newVenue();
+    expect(await settingsRowsOf(f)).toEqual([]);
+    for (const [urgency, seconds] of [["now", 120], ["soon", 300], ["routine", 900]] as const) {
+      const row = await rowOf(await ask(f, { urgency }));
+      expect(row.escalationDueAt, urgency).toEqual(after(row.createdAt, seconds * 1_000));
+    }
+    expect(await settingsRowsOf(f)).toEqual([]);
+  });
+
+  it("gives a relief there the house's five minutes, and a request opened again a new wait", async () => {
+    const f = await newVenue();
+    const handed = await ask(f);
+    await step(f.people.hallkeeper, handed, { to: "accepted" });
+    await step(f.people.hallkeeper, handed, { to: "handed-over", toUserId: f.people.staff.id });
+    const relief = await rowOf(handed);
+    expect(relief.handoverDueAt).toEqual(after(relief.handedOverAt ?? NOON, 300_000));
+    await db.update(schema.requests).set({ handoverDueAt: after(NOON, -1_000) }).where(eq(schema.requests.id, handed));
+    expect((await sweep(handed, NOON)).escalated.map((item) => item.reason)).toEqual(["handover"]);
+
+    // Finished long after its first wait had run out, and opened again.
+    const again = await ask(f, { urgency: "routine" });
+    await dueAt(again, after(NOON, -1_000));
+    await step(f.people.hallkeeper, again, { to: "resolved", outcome: "done" });
+    await step(f.people.staff, again, { to: "reopened", note: "Still short." });
+    const opened = await rowOf(again);
+    expect(opened.escalationDueAt).toEqual(after(opened.reopenedAt ?? NOON, 900_000));
+  });
+
+  it("tells every administrator there once nobody has taken it, in the inbox and by email, once", async () => {
+    const f = await newVenue();
+    const { admin, secondAdmin } = f.people;
+    const id = await ask(f);
+    await askedForAt(id, after(NOON, -120_000));
+    expect(await planNextWake(db, after(NOON, -120_000).getTime())).toBe(NOON.getTime());
+
+    const early = await sweep(id, after(NOON, -1_000));
+    expect(early.escalated).toEqual([]);
+    expect(lettersTo(early.letters, admin, secondAdmin)).toEqual([]);
+    expect(await stillWaitingIn(f)).toEqual([]);
+
+    const { escalated, letters } = await sweep(id, NOON);
+    expect(escalated.map((item) => [item.reason, [...item.recipientUserIds].sort(), item.emailedAdmins, item.emailDeferred]))
+      .toEqual([["unowned", [admin.id, secondAdmin.id].sort(), 2, false]]);
+    expect(lettersTo(letters, admin, secondAdmin)).toEqual(addressesOf(admin, secondAdmin));
+    expect(await stillWaitingIn(f)).toEqual([admin.id, secondAdmin.id].sort());
+    expect((await rowOf(id)).escalationEmailedAt).toEqual(NOON);
+
+    const second = await sweep(id, after(NOON, 60_000));
+    expect(second.escalated).toEqual([]);
+    expect(lettersTo(second.letters, admin, secondAdmin)).toEqual([]);
+    expect(await stillWaitingIn(f)).toHaveLength(2);
+  });
+
+  it("keeps the emails there until seven in the morning, and tells the inbox at once", async () => {
+    const night = new Date("2001-01-10T22:30:00.000Z"), seven = new Date("2001-01-11T07:00:00.000Z");
+    const f = await newVenue();
+    const { admin, secondAdmin } = f.people;
+    const id = await ask(f);
+    await askedForAt(id, after(night, -120_000));
+
+    const { escalated, letters } = await sweep(id, night);
+    expect(escalated.map((item) => [item.emailDeferred, item.emailedAdmins])).toEqual([[true, 0]]);
+    expect(await stillWaitingIn(f)).toEqual([admin.id, secondAdmin.id].sort());
+    expect(lettersTo(letters, admin, secondAdmin)).toEqual([]);
+    expect(await planNextWake(db, night.getTime())).toBe(seven.getTime());
+
+    const emailPassAt = async (now: Date): Promise<readonly string[]> => {
+      const sent: { readonly to: string }[] = [];
+      await runEscalationEmailPass(db, { now, send: (letter) => { sent.push({ to: letter.to }); return Promise.resolve(true); } });
+      return lettersTo(sent, admin, secondAdmin);
+    };
+    expect(await emailPassAt(after(seven, -60_000))).toEqual([]);
+    expect(await emailPassAt(seven)).toEqual(addressesOf(admin, secondAdmin));
+    expect(await emailPassAt(after(seven, 60_000))).toEqual([]);
+    expect((await rowOf(id)).escalationEmailedAt).toEqual(seven);
+  });
+
+  it("leaves a venue that has times and quiet hours of its own with them", async () => {
+    const night = new Date("2001-01-10T22:30:00.000Z");
+    const own = await fixture(), plain = await newVenue();
+    await db.update(schema.venueSettings).set({ quietHoursStart: "23:00", quietHoursEnd: "06:00" }).where(eq(schema.venueSettings.venueId, own.venueId));
+    const [ours, theirs] = [await ask(own), await ask(plain)];
+    const made = await rowOf(ours);
+    expect(made.escalationDueAt).toEqual(after(made.createdAt, 180_000));
+
+    await askedForAt(ours, after(night, -180_000));
+    await askedForAt(theirs, after(night, -120_000));
+    const { escalated, letters } = await sweep(ours, night);
+    expect(escalated.map((item) => [item.emailDeferred, item.emailedAdmins])).toEqual([[false, 1]]);
+    expect(lettersTo(letters, own.people.admin, plain.people.admin, plain.people.secondAdmin)).toEqual(addressesOf(own.people.admin));
+    expect(await rowOf(ours)).toMatchObject({ escalatedAt: night, escalationEmailedAt: night });
+    // The other venue's went to its inbox in the same pass; its letters wait for the morning.
+    expect(await rowOf(theirs)).toMatchObject({ escalatedAt: night, escalationEmailedAt: null });
+  });
+
+  it("leaves a request from before a venue had any time where it is, until somebody opens it again or hands it on", async () => {
+    const f = await newVenue();
+    const { hallkeeper, staff, secondAdmin } = f.people;
+    const [untaken, handedOn] = [await ask(f), await ask(f, { kind: "cleaning" })];
+    await step(hallkeeper, handedOn, { to: "accepted" });
+    await step(hallkeeper, handedOn, { to: "handed-over", toUserId: staff.id });
+    // Both as such a request stands in the table: raised long ago, with no due time.
+    const longAgo = after(NOON, -30 * 86_400_000);
+    await db.update(schema.requests).set({ escalationDueAt: null, createdAt: longAgo, updatedAt: longAgo }).where(inArray(schema.requests.id, [untaken, handedOn]));
+    await db.update(schema.requests).set({ handedOverAt: longAgo, handoverDueAt: null }).where(eq(schema.requests.id, handedOn));
+
+    expect(wakesForOurs(await planNextWake(db, NOON.getTime()))).toBe(false);
+    const pass = await runRequestEscalationPass(db, { now: NOON, send: () => Promise.resolve(true) });
+    expect(pass.escalated.filter((item) => item.request.venueId === f.venueId)).toEqual([]);
+    expect(await stillWaitingIn(f)).toEqual([]);
+    for (const id of [untaken, handedOn]) {
+      expect(await rowOf(id)).toMatchObject({ escalationDueAt: null, handoverDueAt: null, escalatedAt: null });
+    }
+    const open = granted(await listRequestsForVenue(db, hallkeeper, f.venueId, { status: "open", limit: 50 }));
+    expect(open.map((item) => item.id).sort()).toEqual([untaken, handedOn].sort());
+
+    // From here on somebody asks again, or hands on, and that step begins a wait.
+    await step(hallkeeper, untaken, { to: "resolved", outcome: "done" });
+    await step(staff, untaken, { to: "reopened", note: "Still short." });
+    const opened = await rowOf(untaken);
+    expect(opened.escalationDueAt).toEqual(after(opened.reopenedAt ?? NOON, 120_000));
+    await step(hallkeeper, handedOn, { to: "handed-over", toUserId: secondAdmin.id });
+    const relief = await rowOf(handedOn);
+    expect(relief.handoverDueAt).toEqual(after(relief.handedOverAt ?? NOON, 300_000));
+  });
+
+  it("sends nobody a letter for a pile of old requests, and wakes for none of them, while a new one beside them goes out", async () => {
+    const f = await newVenue();
+    const { admin, secondAdmin, hallkeeper, staff } = f.people;
+    // Twelve that nobody has taken, as they stand from before the venue had any time: raised between
+    // more than a year ago and this morning, unseen, seen or handed on, and none with a due time.
+    const pile: string[] = [];
+    for (const days of [400, 30, 1, 0]) {
+      for (const how of ["unseen", "seen", "handed on"] as const) {
+        const id = await ask(f, { urgency: how === "unseen" ? "now" : "soon" });
+        if (how === "seen") await step(staff, id, { to: "acknowledged" });
+        if (how === "handed on") {
+          await step(hallkeeper, id, { to: "accepted" });
+          await step(hallkeeper, id, { to: "handed-over", toUserId: staff.id });
+        }
+        const at = after(NOON, -days * 86_400_000 - 3_600_000);
+        await db.update(schema.requests).set({
+          createdAt: at, updatedAt: at, escalationDueAt: null, handoverDueAt: null, ...(how === "handed on" ? { handedOverAt: at } : {}),
+        }).where(eq(schema.requests.id, id));
+        pile.push(id);
+      }
+    }
+    expect(wakesForOurs(await planNextWake(db, NOON.getTime()))).toBe(false);
+
+    const asked = await ask(f);
+    await askedForAt(asked, after(NOON, -120_000));
+    const letters: { readonly to: string }[] = [];
+    const send = (letter: { readonly to: string }): Promise<boolean> => { letters.push({ to: letter.to }); return Promise.resolve(true); };
+    const pass = await runRequestEscalationPass(db, { now: NOON, send });
+    expect(pass.failed).toEqual([]);
+    expect(pass.escalated.filter((item) => item.request.venueId === f.venueId).map((item) => item.request.id)).toEqual([asked]);
+    await runEscalationEmailPass(db, { now: after(NOON, 60_000), send });
+
+    // One letter to each administrator, for the new one, and one line in each inbox.
+    expect(lettersTo(letters, admin, secondAdmin, hallkeeper, staff)).toEqual(addressesOf(admin, secondAdmin));
+    expect(await stillWaitingIn(f)).toEqual([admin.id, secondAdmin.id].sort());
+    for (const id of pile) {
+      expect(await rowOf(id)).toMatchObject({ escalationDueAt: null, handoverDueAt: null, escalatedAt: null, escalationEmailedAt: null });
+    }
+    expect(wakesForOurs(await planNextWake(db, after(NOON, 60_000).getTime()))).toBe(false);
+  });
+
+  it("answers what a venue runs by", async () => {
+    const f = await newVenue();
+    const url = `/venues/${f.venueId}/operating-settings`;
+    const read = await server.inject({ method: "GET", url, headers: as(f.people.hallkeeper) });
+    expect(read.statusCode, read.body).toBe(200);
+    expect(JSON.parse(read.body)).toEqual({ data: { ...OPERATING_SETTINGS_DEFAULTS, dayBoundaryHour: 0 } });
+    expect(await settingsRowsOf(f)).toEqual([]);
+
+    // The first thing the venue sets makes its row, with the defaults round it.
+    const saved = await server.inject({ method: "PATCH", url, headers: as(f.people.admin), payload: { escalationNowSeconds: 90 } });
+    expect(saved.statusCode, saved.body).toBe(200);
+    const reread = await server.inject({ method: "GET", url, headers: as(f.people.hallkeeper) });
+    expect(JSON.parse(reread.body)).toEqual({ data: { ...OPERATING_SETTINGS_DEFAULTS, escalationNowSeconds: 90, dayBoundaryHour: 4 } });
+    const next = await rowOf(await ask(f));
+    expect(next.escalationDueAt).toEqual(after(next.createdAt, 90_000));
   });
 });

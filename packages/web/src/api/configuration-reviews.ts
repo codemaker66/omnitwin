@@ -53,17 +53,11 @@ const SnapshotEnvelopeSchema = z.object({
 
 export type SnapshotEnvelope = z.infer<typeof SnapshotEnvelopeSchema>;
 
-/** Fully-typed snapshot — use when you actually need to render the sheet. */
-export function parseSnapshot(envelope: SnapshotEnvelope): ConfigurationSheetSnapshot {
-  return ConfigurationSheetSnapshotSchema.parse(envelope);
-}
-
 /**
  * Safely narrow an envelope to a full ConfigurationSheetSnapshot. Returns
  * null if the payload doesn't match HallkeeperSheetV2Schema — renderers
  * should handle null by showing a "sheet payload is invalid" error state
- * rather than rendering partial data. Prefer this over `parseSnapshot`
- * when the component needs to survive a contract-drift production bug.
+ * rather than rendering partial data.
  */
 export function safeParseSnapshot(
   envelope: SnapshotEnvelope,
@@ -364,6 +358,8 @@ export interface PendingReviewEntry {
   readonly id: string;
   readonly name: string;
   readonly venueId: string;
+  /** The venue's name: null when it is not known, and absent from an API that does not name it yet. */
+  readonly venueName?: string | null | undefined;
   readonly spaceId: string;
   readonly userId: string | null;
   readonly reviewStatus: ConfigurationReviewStatus;
@@ -396,6 +392,7 @@ const PendingReviewEntrySchema = z.object({
   guestCount: z.number().int().nonnegative(),
   // The desk's row facts (roadmap X2). An API from before them says nothing,
   // and the desk then shows none rather than a guess.
+  venueName: z.string().nullable().optional(),
   spaceName: z.string().nullable().default(null),
   plannerName: z.string().nullable().default(null),
   eventStartsAt: z.iso.datetime().nullable().default(null),

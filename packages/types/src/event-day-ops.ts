@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { EventIdSchema, EventPhaseIdSchema, EventPhaseSchema, EventSchema } from "./event-phase-graph.js";
-import { HandoffPackIdSchema, OpsHandoffPackBundleSchema, OpsTaskIdSchema, OpsTaskSchema, OpsTaskStatusSchema, SafeOpsTextSchema, SupplierInstructionIdSchema, type OpsTask } from "./ops-compiler.js";
+import { HandoffPackIdSchema, HandoffPackSchema, OpsHandoffPackBundleSchema, OpsTaskIdSchema, OpsTaskSchema, OpsTaskStatusSchema, SafeOpsTextSchema, SupplierInstructionIdSchema, type OpsTask } from "./ops-compiler.js";
 import { UserIdSchema } from "./user.js";
 
 // ---------------------------------------------------------------------------
@@ -116,6 +116,17 @@ const SafeTextInputSchema = EventDaySafeTextSchema.superRefine(refuseUnstorable)
 export const STAFF_WORDS_HEADER = "x-staff-words";
 export const STAFF_WORDS_AS_WRITTEN = "as-written";
 
+/**
+ * The request header by which a page says which rooms of the event it wants
+ * the board for. Its value is BOARD_EVERY_ROOM, or the id of a layout, whose
+ * room's own handoff pack the board then holds (a setup sheet asks so). With
+ * none, or anything else, the board holds the event's newest pack alone, as it
+ * did before an event in two rooms was read whole: a page from before this
+ * refuses tasks of more than one pack, and a key it does not know.
+ */
+export const BOARD_ROOMS_HEADER = "x-board-rooms";
+export const BOARD_EVERY_ROOM = "every-room";
+
 export const EventDayIssueSchema = z.object({
   id: EventDayIssueIdSchema,
   eventId: EventIdSchema,
@@ -230,6 +241,16 @@ export const EventDayChangesSinceLastHandoffSchema = z.object({
 }).strict();
 export type EventDayChangesSinceLastHandoff = z.infer<typeof EventDayChangesSinceLastHandoffSchema>;
 
+/** A room of the event on its board: the handoff pack that stands for it. */
+export const EventDayRoomPackSchema = z.object({
+  handoffPackId: HandoffPackSchema.shape.id,
+  configId: HandoffPackSchema.shape.configId,
+  roomName: z.string().trim().min(1).max(200),
+  version: HandoffPackSchema.shape.version,
+  sourceLabel: HandoffPackSchema.shape.sourceLabel,
+}).strict();
+export type EventDayRoomPack = z.infer<typeof EventDayRoomPackSchema>;
+
 export const EventDayOpsBoardSchema = z.object({
   event: EventSchema,
   phases: z.array(EventPhaseSchema),
@@ -246,6 +267,10 @@ export const EventDayOpsBoardSchema = z.object({
   escalationNotes: z.array(EventDayStaffTextSchema),
   changesSinceLastHandoff: EventDayChangesSinceLastHandoffSchema,
   sourceStatus: z.enum(["ready", "missing_handoff"]),
+  /** Every room whose tasks the board holds, in the venue's order. Sent only
+   *  to a page that asked for every room (BOARD_ROOMS_HEADER): a page from
+   *  before it refuses a board that has it. */
+  roomPacks: z.array(EventDayRoomPackSchema).optional(),
 }).strict();
 export type EventDayOpsBoard = z.infer<typeof EventDayOpsBoardSchema>;
 

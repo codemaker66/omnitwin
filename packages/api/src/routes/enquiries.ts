@@ -19,7 +19,7 @@ import {
   type RecordFirstResponseResult,
   type ReplyAlarm,
 } from "@omnitwin/types";
-import { enquiries, enquiryStatusHistory, configurations, generalAuditLog, pricingRules, spaces, users, venues } from "../db/schema.js";
+import { enquiries, enquiryStatusHistory, configurations, generalAuditLog, spaces, users, venues } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { besideTheRequest } from "../db/connection-wait.js";
 import { authenticate, isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
@@ -27,7 +27,6 @@ import { paginate } from "../utils/pagination.js";
 import { reportFailureAfterWrite } from "../observability/report-failure.js";
 import { canAccessResource, canManageCommercial, canManageVenue, isVenueCommercialMember } from "../utils/query.js";
 import { canTransition, enquiryKind, ENQUIRY_STATES, isCustomerMove } from "../state-machines/enquiry.js";
-import { calculatePrice, type PricingRuleInput } from "../services/price-calculator.js";
 import { sendEmailAsync } from "../services/email.js";
 import { enquiryApproved, enquiryRejected } from "../services/email-templates.js";
 import { enquiryAddress } from "../services/enquiry-contact.js";
@@ -842,71 +841,6 @@ export async function enquiryRoutes(
       .orderBy(enquiryStatusHistory.createdAt);
 
     return { data: movesAsSeenBy(request.user, enquiry.venueId, history) };
-  });
-
-  // GET /enquiries/:id/quote — calculate price for an enquiry
-  server.get("/:id/quote", { preHandler: [authenticate] }, async (request, reply) => {
-    const params = IdParam.safeParse(request.params);
-    if (!params.success) {
-      return reply.status(400).send({ error: "Invalid ID", code: "VALIDATION_ERROR" });
-    }
-
-    const [enquiry] = await db.select().from(enquiries)
-      .where(eq(enquiries.id, params.data.id))
-      .limit(1);
-
-    if (enquiry === undefined) {
-      return reply.status(404).send({ error: "Enquiry not found", code: "NOT_FOUND" });
-    }
-
-    // A quote is a price worked from every active rule, dated and
-    // suggestion-born rates included, so only the roles that work the pipeline
-    // see it (Blake, 17 October 2026). The enquirer asks for a quote and the
-    // venue's team sends one; owning the enquiry, whose date and guests its
-    // owner may change while it is a draft, never turns this into a price
-    // calculator. A hallkeeper, who can open the enquiry, does not see it
-    // either (decision 6b).
-    if (!canManageCommercial(request.user, enquiry.venueId)) {
-      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
-    }
-
-    // Fetch active pricing rules for this venue
-    const rules = await db.select().from(pricingRules)
-      .where(and(
-        eq(pricingRules.venueId, enquiry.venueId),
-        eq(pricingRules.isActive, true),
-        isNull(pricingRules.deletedAt),
-      ));
-
-    const ruleInputs: PricingRuleInput[] = rules.map((r) => ({
-      name: r.name,
-      type: r.type as PricingRuleInput["type"],
-      amount: parseFloat(r.amount),
-      currency: r.currency,
-      minHours: r.minHours,
-      minGuests: r.minGuests,
-      tiers: r.tiers as PricingRuleInput["tiers"],
-      dayOfWeekModifiers: r.dayOfWeekModifiers as PricingRuleInput["dayOfWeekModifiers"],
-      seasonalModifiers: r.seasonalModifiers as PricingRuleInput["seasonalModifiers"],
-      validFrom: r.validFrom,
-      validTo: r.validTo,
-      isActive: r.isActive,
-      spaceId: r.spaceId,
-      appliesFrom: r.appliesFrom,
-      appliesUntil: r.appliesUntil,
-    }));
-
-    const result = calculatePrice({
-      rules: ruleInputs,
-      spaceId: enquiry.spaceId,
-      eventDate: enquiry.preferredDate ?? new Date().toISOString().split("T")[0] ?? "",
-      startTime: "10:00",
-      endTime: "22:00",
-      guestCount: enquiry.estimatedGuests ?? 0,
-    });
-
-    reply.header("Cache-Control", "private, no-store");
-    return { data: result };
   });
 
   // v1 per-enquiry hallkeeper-sheet routes removed. The new approval

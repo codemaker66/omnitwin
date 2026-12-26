@@ -22,7 +22,7 @@ import { useToastStore } from "../../stores/toast-store.js";
 import { ActivityStatus } from "../shared/Activity.js";
 import { deskGreeting, venueYear } from "./enquiries/enquiry-desk-format.js";
 import {
-  countStages, orderQueue, queueSummary, STATUS_IN_WORDS, type ReviewFilter,
+  countStages, hallkeepersEmailed, orderQueue, queueSummary, STATUS_IN_WORDS, type ReviewFilter,
 } from "./reviews/review-desk-format.js";
 import { ReviewStages } from "./reviews/ReviewStages.js";
 import { ReviewLedger } from "./reviews/ReviewLedger.js";
@@ -66,11 +66,14 @@ function reviewMovedOn(error: unknown): boolean {
   return error instanceof ApiError && error.status === 409 && REVIEW_MOVED_CODES.has(error.code);
 }
 
-function approvalOutcome(policy: ReviewNotificationPolicy | undefined, hasPlanner: boolean): string {
+/** `hallkeepers`: whom the approval emails at the venue, for somebody who sees
+ *  every venue; null for a venue's own reviewer (hallkeepersEmailed). */
+function approvalOutcome(policy: ReviewNotificationPolicy | undefined, hasPlanner: boolean, hallkeepers: string | null): string {
   if (policy === "suppressed_demo") return "Approved. Nobody was emailed.";
+  const atTheVenue = hallkeepers ?? "your hallkeepers";
   return hasPlanner
-    ? "Approved. The planner and your hallkeepers are being emailed."
-    : "Approved. Your hallkeepers are being emailed.";
+    ? `Approved. The planner and ${atTheVenue} are being emailed.`
+    : `Approved. ${atTheVenue.charAt(0).toUpperCase()}${atTheVenue.slice(1)} are being emailed.`;
 }
 
 const FAILURE_WORDS: Readonly<Record<ReviewMove, string>> = {
@@ -145,6 +148,8 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
   const addToast = useToastStore((s) => s.addToast);
   const userName = useAuthStore((s) => s.user?.name ?? null);
   const viewerId = useAuthStore((s) => s.user?.id ?? null);
+  // Only a platform admin's queue holds more than one venue's layouts, so only they are told whose each one is.
+  const acrossVenues = useAuthStore((s) => s.user?.platformRole === "admin");
   const [queue, setQueue] = useState<QueueState>({ status: "loading", entries: [], message: null, readAt: null, behind: false });
   // A read the reader asked for shows it is reading; a quiet one (each minute,
   // and when the tab is looked at again) keeps the queue current unseen.
@@ -178,6 +183,8 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
   const openingRef = useRef<string | null>(null);
   const savingIdRef = useRef<string | null>(null);
   const askedAtRef = useRef<number | null>(null);
+  // How often the desk has learnt where a review stands by other means than reading the queue: an answer asked for before may be older.
+  const learntRef = useRef(0);
   // Reviews with a press that no answer came to, where each stood when it was
   // made, and whether it has been read since: what it becomes next may be that press.
   const unheardRef = useRef(new Map<string, { readonly at: ConfigurationReviewStatus; readonly read: boolean }>());
@@ -200,10 +207,17 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
     else if (unanswered) setQueue((previous) => notRead(previous, "no answer has come yet."));
     // Counted from the first read with no answer, so that asking again does not hide the wait.
     if (!reload.quiet || askedAtRef.current === null) askedAtRef.current = Date.now();
+    const learntWhenAsked = learntRef.current;
     void listPendingReviews()
       .then((entries) => {
         if (!current) return;
         askedAtRef.current = null;
+        // Something was learnt while this read was out, so its answer may be the
+        // older of the two. Nothing of it is laid down: the queue is asked for again.
+        if (learntRef.current !== learntWhenAsked) {
+          setReload((previous) => ({ count: previous.count + 1, quiet: true }));
+          return;
+        }
         const open = selectedIdRef.current;
         const departed = open === null || entries.some((entry) => entry.id === open) || savingIdRef.current === open
           ? undefined : entriesRef.current.find((entry) => entry.id === open);
@@ -447,6 +461,7 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
   /** Moves a review to a status in the queue: kept with its new stage, or
    *  taken out with a record of what happened when it has left the queue. */
   function applyStatus(entry: PendingReviewEntry, next: ConfigurationReviewStatus, leaving: Omit<Recorded, "id" | "name">): void {
+    learntRef.current += 1;
     const stays = PENDING.has(next);
     setQueue((previous) => ({
       ...previous,
@@ -601,6 +616,8 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
     setMovedNotice(null);
     setAnnouncement(null);
     const hasPlanner = entry.userId !== null;
+    // Whom the person was told they would email when they pressed.
+    const hallkeepers = hallkeepersEmailed(entry, acrossVenues);
     try {
       let next: ConfigurationReviewStatus;
       let outcome: string;
@@ -613,7 +630,7 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
           const demoEligible = context.id === entry.id && context.value?.demoEligible === true;
           const result = await approveLayout(entry.id, undefined, demoEligible ? input.notifyTeam : undefined, judged);
           next = result.reviewStatus;
-          outcome = approvalOutcome(result.notificationPolicy, hasPlanner);
+          outcome = approvalOutcome(result.notificationPolicy, hasPlanner, hallkeepers);
           break;
         }
         case "changes_requested":
@@ -778,7 +795,7 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
             </div>
           )}
 
-          <ReviewLedger rows={rows} selectedId={selectedId} nowMs={nowMs} year={year} onOpen={open} />
+          <ReviewLedger rows={rows} selectedId={selectedId} nowMs={nowMs} year={year} acrossVenues={acrossVenues} onOpen={open} />
         </section>
       )}
 
@@ -788,6 +805,7 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
           entry={selected}
           nowMs={nowMs}
           readerName={userName}
+          acrossVenues={acrossVenues}
           context={panelContext}
           snapshot={snapshot.id === selected.id ? snapshot.state : { status: "loading" }}
           decision={{
@@ -813,6 +831,7 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
           unread={unread}
           next={longestWaiting}
           nowMs={nowMs}
+          acrossVenues={acrossVenues}
           recorded={recorded}
           after={recorded === null ? null : nextWaiting()}
           navigation={recorded === null ? null : navigation}

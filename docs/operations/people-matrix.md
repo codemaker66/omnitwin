@@ -72,11 +72,15 @@ the hallkeeper who takes it sees the client's words only inside that request.
 
 ## 3. Escalation windows and quiet hours
 
-| Urgency | Default window before escalation | Production today |
-|---|---|---|
-| now | 2 minutes | 180 seconds, "now" only (`venue_settings.request_escalation_seconds`, migration 0077) |
-| soon | 5 minutes | does not escalate |
-| routine | 15 minutes | does not escalate |
+| Urgency | Window before escalation, until the venue sets its own |
+|---|---|
+| now | 2 minutes |
+| soon | 5 minutes |
+| routine | 15 minutes |
+
+These are the house's own times. A venue that has set nothing runs by them, by the quiet hours
+below and by the relief window of section 2; `venue_settings` has no row for it until somebody
+sets something.
 
 - Escalation order: the duty admin in the product (slab ring, inbox, push once S7 lands),
   then Resend email to the duty admin **outside quiet hours only**.
@@ -100,7 +104,8 @@ the hallkeeper who takes it sees the client's words only inside that request.
 
 Shows room, event title, state, time and this hallkeeper's next action. Never shows guest
 names, dietary or access notes. Venue-configurable; the conservative default is on.
-Day boundary (when "today" rolls over on a wall left on): **04:00** venue time.
+Day boundary (when "today" rolls over on a wall left on): **04:00** venue time. A venue that has
+set nothing keeps midnight until it does.
 
 ## 6. Columns S7 adds to `venue_settings`
 

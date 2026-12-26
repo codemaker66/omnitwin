@@ -6595,7 +6595,7 @@ export const quizRuns = pgTable("quiz_runs", {
 // `venue_settings` holds the venue's operating settings; the first is the
 // escalation window, so how long an unanswered "now" request waits before the
 // venue administrator hears about it is DATA, not a constant in code. A venue
-// with no row never escalates.
+// with no row runs by the house's settings (services/venue-operating-settings.ts).
 //
 // `requests` carries its audience as a list written once at creation. No code
 // path widens it: the read filter reads the stored list, and the transition

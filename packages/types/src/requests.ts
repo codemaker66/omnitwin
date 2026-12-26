@@ -218,7 +218,7 @@ export const VenueRequestSchema = z.object({
   outcome: RequestOutcomeSchema.nullable(),
   outcomeNote: z.string().max(500).nullable(),
   /** When an unanswered "now" request reaches the venue administrator. Null
-   *  when the venue has not set an escalation window. */
+   *  for a request from before its venue had a time. */
   escalationDueAt: IsoInstant.nullable(),
   escalatedAt: IsoInstant.nullable(),
   acknowledgedAt: IsoInstant.nullable(),

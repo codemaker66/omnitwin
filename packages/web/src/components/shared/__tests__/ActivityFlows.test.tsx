@@ -62,8 +62,9 @@ describe("shared operation feedback", () => {
     const large = new File([new Uint8Array(10 * 1024 * 1024 + 1)], "too-large.jpg", { type: "image/jpeg" });
     fireEvent.change(input, { target: { files: [large, new File(["image"], "hall.jpg", { type: "image/jpeg" })] } });
     expect(await screen.findByText("Done")).toBeTruthy();
-    expect(useToastStore.getState().toasts.map(({ message, person }) => ({ message, person }))).toEqual([
-      { message: "too-large.jpg exceeds 10 MB limit", person: UPLOADER.id },
+    // No row is made for it, so the notice is all there is: it stays until it is dismissed.
+    expect(useToastStore.getState().toasts.map(({ message, person, stays }) => ({ message, person, stays }))).toEqual([
+      { message: "too-large.jpg exceeds 10 MB limit", person: UPLOADER.id, stays: true },
     ]);
     expect(vi.mocked(uploadFile).mock.calls.map((call) => call[0].name)).toEqual(["hall.jpg"]);
   });
@@ -76,29 +77,29 @@ describe("shared operation feedback", () => {
     if (input === null) throw new Error("Upload input missing");
     const file = (name: string, type: string, bytes = 1): File => new File([new Uint8Array(bytes)], name, { type });
     const OVER = 10 * 1024 * 1024 + 1;
-    const notices = (): readonly (readonly [string, string | null | undefined])[] => useToastStore.getState().toasts.map(({ message, person }) => [message, person]);
+    const notices = (): readonly (readonly [string, string | undefined, true | undefined])[] => useToastStore.getState().toasts.map(({ message, person, stays }) => [message, person, stays]);
     fireEvent.change(input, { target: { files: [
       file("holiday.heic", "image/heic"), file("hall.jpg", "image/jpeg"), file("plan.pdf", "application/pdf"),
       file("a.gif", "image/gif"), file("b.gif", "image/gif"), file("wide.png", "image/png", OVER), file("tall.png", "image/png", OVER),
     ] } });
     expect(await screen.findByText("Done")).toBeTruthy();
     expect(notices()).toEqual([
-      ["Skipped holiday.heic, plan.pdf and 2 others: use JPEG, PNG or WebP photographs.", UPLOADER.id],
-      ["wide.png and tall.png exceed the 10 MB limit", UPLOADER.id],
+      ["Skipped holiday.heic, plan.pdf and 2 others: use JPEG, PNG or WebP photographs.", UPLOADER.id, true],
+      ["wide.png and tall.png exceed the 10 MB limit", UPLOADER.id, true],
     ]);
     expect(vi.mocked(uploadFile).mock.calls.map((call) => call[0].name)).toEqual(["hall.jpg"]);
 
     useToastStore.setState({ toasts: [] });
     fireEvent.change(input, { target: { files: [file("holiday.heic", "image/heic")] } });
-    expect(notices()).toEqual([["Skipped holiday.heic: use JPEG, PNG or WebP photographs.", UPLOADER.id]]);
+    expect(notices()).toEqual([["Skipped holiday.heic: use JPEG, PNG or WebP photographs.", UPLOADER.id, true]]);
   });
 
   it("says that nothing was added when what was dropped is no file", () => {
     act(() => { useAuthStore.getState().setUser(UPLOADER); });
     render(<FileUploader context="venue" contextId="venue-1" onUploaded={vi.fn()} />);
     fireEvent.drop(screen.getByRole("button", { name: "Upload photos" }), { dataTransfer: { files: [] } });
-    expect(useToastStore.getState().toasts.map(({ message, person }) => [message, person])).toEqual([
-      ["Nothing was added: that was not a file. Use JPEG, PNG or WebP photographs of up to 10 MB each.", UPLOADER.id],
+    expect(useToastStore.getState().toasts.map(({ message, person, stays }) => [message, person, stays])).toEqual([
+      ["Nothing was added: that was not a file. Use JPEG, PNG or WebP photographs of up to 10 MB each.", UPLOADER.id, true],
     ]);
   });
 
@@ -122,7 +123,8 @@ describe("shared operation feedback", () => {
       act(() => { useAuthStore.getState().setUser(UPLOADER); });
       const failIt = startUpload();
       await failIt(new Error("Connection lost"));
-      expect(useToastStore.getState().toasts.map((toast) => [toast.message, toast.person])).toEqual([["Failed to upload hall.jpg", "u1"]]);
+      // Its row says the same and stays, so the notice goes by itself.
+      expect(useToastStore.getState().toasts.map((toast) => [toast.message, toast.person, toast.stays])).toEqual([["Failed to upload hall.jpg", "u1", undefined]]);
     });
 
     it("shows it to nobody once another person has signed in by the time it fails", async () => {
