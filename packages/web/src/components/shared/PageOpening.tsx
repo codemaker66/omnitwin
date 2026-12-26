@@ -56,13 +56,16 @@ export function useLongWait(): boolean {
  */
 export function PageOpening({ router }: { readonly router: AppRouter }): ReactElement | null {
   // The router knows where the press leads at once; the address this renders
-  // with changes only as the next page is shown.
+  // with changes only as the next page is shown. Until the router has said
+  // where it is going, nothing is waited for. Two moves are never heard here:
+  // the first page's own, when it leads on before this begins to listen, and
+  // another router's (a test that draws the app's pages in its own).
   const { pathname: shown } = useLocation();
-  const [asked, setAsked] = useState(shown);
+  const [asked, setAsked] = useState<string | null>(null);
   const [wait, setWait] = useState<"short" | "late" | "slow">("short");
   useEffect(() => router.subscribe((state) => { setAsked(state.location.pathname); }), [router]);
 
-  const waiting = asked !== shown && !isPlannerArrivalPath(asked);
+  const waiting = asked !== null && asked !== shown && !isPlannerArrivalPath(asked);
   useEffect(() => {
     if (!waiting) return;
     const timers = [
