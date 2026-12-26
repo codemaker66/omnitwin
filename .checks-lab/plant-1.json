@@ -1,0 +1,30 @@
+[
+ {
+  "name": "fifty of a page of two hundred are recorded",
+  "file": "packages/api/src/services/conversations.ts",
+  "old": "    .orderBy(desc(messages.cursor))\n    .limit(SNAPSHOT_LIMIT);",
+  "new": "    .orderBy(desc(messages.cursor))\n    .limit(50);",
+  "cwd": "packages/api",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/conversations-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "another client's message is recorded as this one's",
+  "file": "packages/api/src/services/conversations.ts",
+  "old": "await recordDelivered(db, actor, inEventThreads, after);",
+  "new": "await recordDelivered(db, actor, inArray(messages.threadId, db.select({ id: threads.id }).from(threads).where(and(eq(threads.venueId, event.venueId), eq(threads.audience, \"client-facing\")))), after);",
+  "cwd": "packages/api",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/conversations-postgres.test.ts"
+  ]
+ }
+]

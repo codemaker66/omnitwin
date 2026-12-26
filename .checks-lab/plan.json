@@ -1,0 +1,28 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "api-tests-that-reach-the-change-with-a-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh pnpm --filter @omnitwin/api exec vitest run --no-file-parallelism src/__tests__/admin-jobs-postgres.test.ts src/__tests__/conversation-commands-postgres.test.ts src/__tests__/conversation-reply-push-postgres.test.ts src/__tests__/conversations-postgres.test.ts src/__tests__/crowded-day-postgres.test.ts src/__tests__/db-client-connection-wait-neon-postgres.test.ts src/__tests__/db-client-connection-wait-postgres.test.ts src/__tests__/db-client-refused-begin-neon-postgres.test.ts src/__tests__/db-client-refused-begin-postgres.test.ts src/__tests__/health-readiness-postgres.test.ts src/__tests__/jobs-runtime-postgres.test.ts src/__tests__/observations-postgres.test.ts src/__tests__/phase-layout-snapshot-postgres.test.ts src/__tests__/push-postgres.test.ts src/__tests__/requests-living-postgres.test.ts src/__tests__/requests-offline-replay-postgres.test.ts src/__tests__/requests-postgres.test.ts src/__tests__/requests-reach-postgres.test.ts src/__tests__/requests-reopen-escalation-postgres.test.ts src/__tests__/room-day-postgres.test.ts src/__tests__/room-delete-writers-postgres.test.ts src/__tests__/window-proposals-postgres.test.ts"
+    },
+    {
+     "name": "what-was-skipped",
+     "dir": ".",
+     "run": "sed 's/\\x1b\\[[0-9;]*m//g' \"$LAB_OUT\"/api-tests-that-reach-the-change-with-a-database.log | grep -E 'src/__tests__/.*skipped' || echo 'nothing was skipped'"
+    },
+    {
+     "name": "planted-faults",
+     "dir": ".",
+     "run": "python3 .checks-lab/plant.py \"$PWD\" .checks-lab/plant-1.json"
+    }
+   ]
+  }
+ }
+}
