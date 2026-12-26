@@ -1,0 +1,133 @@
+import { useEffect, useRef, useState, type ReactElement } from "react";
+import type { DecisionEmail, SentEmail } from "@omnitwin/types";
+import { sendDecisionEmailAgain, type Enquiry } from "../../../api/enquiries.js";
+import { useAuthStore } from "../../../stores/auth-store.js";
+import { useToastStore } from "../../../stores/toast-store.js";
+import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
+import { enquiryAddress } from "./enquiry-desk-format.js";
+import { enquiryName } from "./EnquiryLedger.js";
+import { notSentAgainSaid, saidWhen, whyNot } from "./letters-said.js";
+import type { WatchedRead } from "./use-watched-read.js";
+import "./EnquiryReplyComposer.css";
+
+// ---------------------------------------------------------------------------
+// What became of the email that tells a client of a decision (T-1025), said
+// under the decision itself: it went, or it did not, why, and the one next
+// step. "Send it again" sends that same email, once; it decides nothing.
+// ---------------------------------------------------------------------------
+
+/** What is known of the email, in one sentence; null while it is on its way. */
+function toldSaid(email: SentEmail, nowMs: number): string | null {
+  switch (email.state) {
+    case "sent":
+      return `The email telling them went${email.sentAt === null ? "" : saidWhen(email.sentAt, nowMs)}.`;
+    case "not_sent":
+      return `The email telling them did not go.${whyNot(email)}`;
+    case "unknown":
+      return `Nobody can tell whether the email telling them went.${email.canSendAgain
+        ? " Sent again, it is the same email, and they get it once." : " Ask them whether they have it."}`;
+    case "going":
+      return null;
+  }
+}
+
+export function EnquiryDecisionEmail({ enquiry, read, nowMs, onWrite }: {
+  readonly enquiry: Enquiry;
+  readonly read: WatchedRead<DecisionEmail>;
+  readonly nowMs: number;
+  /** Opens a letter to them in this panel; null for somebody who sends none from here. */
+  readonly onWrite: (() => void) | null;
+}): ReactElement | null {
+  const [sending, setSending] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const addToast = useToastStore((state) => state.addToast);
+  const person = useAuthStore((state) => state.user?.id ?? null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const saidRef = useRef<HTMLParagraphElement>(null);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => { here.current = false; };
+  }, []);
+
+  // Read again on asking, the button goes with the failure: focus goes to what is said.
+  const retried = useRef(false);
+  const known = read.value !== null;
+  useEffect(() => {
+    if (!known || !retried.current) return;
+    retried.current = false;
+    if (document.activeElement === document.body) saidRef.current?.focus();
+  }, [known]);
+
+  if (read.status === "off" || read.status === "waiting") return null;
+  const address = enquiryAddress(enquiry);
+  const phone = enquiry.guestPhone?.trim() ?? "";
+
+  const sendAgain = async (): Promise<void> => {
+    if (sending) return;
+    setSending(true);
+    setFailure(null);
+    const name = enquiryName(enquiry);
+    try {
+      const told = await sendDecisionEmailAgain(enquiry.id);
+      read.take(() => told);
+      const state = told.email?.state;
+      if (here.current) {
+        // The button has gone with what it was for: focus goes to what is said instead, or to where it will be.
+        if (told.email?.canSendAgain !== true) (state === "going" ? boxRef : saidRef).current?.focus();
+      } else if (state === "not_sent" || state === "unknown") {
+        addToast(state === "unknown" ? `Nobody can tell whether the email telling ${name} of the decision went.` : `The email telling ${name} of the decision did not go.`,
+          "error", { person, stay: true });
+      }
+    } catch (error) {
+      const says = notSentAgainSaid(error);
+      if (here.current) setFailure(says);
+      else addToast(`For ${name}: ${says}`, "error", { person, stay: true });
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const { value } = read;
+  if (value === null) {
+    return (
+      <div className="enq-told">
+        {read.status === "failed" ? (
+          <>
+            <p>What became of the email telling them could not be read.</p>
+            <button type="button" className="enq-quiet" aria-disabled={read.reading} onClick={() => {
+              if (read.reading) return;
+              retried.current = true;
+              read.again();
+            }}>
+              {read.reading && <ActivityIndicator size={16} />}
+              Try again
+            </button>
+          </>
+        ) : <ActivityStatus>Reading whether the email telling them went…</ActivityStatus>}
+      </div>
+    );
+  }
+  if (value.decision === null) return null;
+  const { email } = value;
+  const again = email !== null && email.canSendAgain;
+  const said = email !== null ? toldSaid(email, nowMs)
+    : address !== null ? "Nobody was emailed about this decision."
+      : `No email was sent: they gave no address.${phone === "" ? "" : ` Ring ${phone} to tell them.`}`;
+  const untold = email === null || email.state === "not_sent" || email.state === "unknown";
+  return (
+    <div ref={boxRef} tabIndex={-1} className="enq-told" data-tone={email !== null && untold ? "alarm" : undefined}>
+      {said === null && <ActivityStatus>The email telling them is on its way…</ActivityStatus>}
+      <div role="status">{said !== null && <p ref={saidRef} tabIndex={-1}>{said}</p>}</div>
+      {again ? (
+        <button type="button" className="enq-quiet" aria-disabled={sending} aria-busy={sending} onClick={() => { void sendAgain(); }}>
+          {sending && <ActivityIndicator size={16} />}
+          {sending ? "Sending it again…" : "Send it again"}
+        </button>
+      ) : untold && address !== null && (onWrite !== null
+        ? <button type="button" className="enq-quiet" onClick={onWrite}>Write to them</button>
+        : <a className="enq-quiet" href={`mailto:${address}`}>Write to them</a>)}
+      <div role="alert">{failure !== null && <p className="enq-confirm__error">{failure}</p>}</div>
+    </div>
+  );
+}

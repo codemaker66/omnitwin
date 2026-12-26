@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { Resend } from "resend";
 import { emailSends } from "../db/schema.js";
 import type { Database } from "../db/client.js";
@@ -52,7 +52,13 @@ import { TEST_MAIL_ADDRESS } from "./test-venue.js";
 //      the row says "not_sent" and no provider is called. When the venue
 //      cannot be read, nothing goes: not knowing is no reason to send.
 //
-// Known gaps (documented rather than hidden):
+// A send with `once` (OnceOnlySend) keeps a sixth: pressed again after an
+// answer nobody got, it is still one email. The provider is given its key,
+// so a try it took and never answered is answered on the next, and a row
+// left "pending" by a try that ended badly may be taken over while the
+// provider still remembers the key.
+//
+// Known gaps of a send without `once` (documented rather than hidden):
 //   - If a process crashes between the INSERT and the Resend call, the
 //     row stays at status="pending". No future attempt will retry it;
 //     a human has to inspect and requeue. The same holds when the provider
@@ -120,6 +126,9 @@ export interface SendOptions {
    *  longer the one to tell). The send stops there, recorded as failed, so a
    *  later replay decides afresh. Absent, every retry goes. */
   readonly stillWanted?: () => Promise<boolean>;
+  /** A send that goes once, however often it is asked for (OnceOnlySend).
+   *  `limit` and `stillWanted` are not read for it. */
+  readonly once?: OnceOnlySend;
   /** Told when an earlier send under this key had already settled it (sent,
    *  begun and not finished, or held back), so nothing went this time. Not
    *  finished may mean never: see the known gaps above. The answer stays
@@ -128,6 +137,51 @@ export interface SendOptions {
 }
 
 const RETRY_DELAYS_MS: readonly number[] = [250, 500, 1000, 2000];
+
+// ---------------------------------------------------------------------------
+// A send that goes once, however often it is asked for
+//
+// A letter somebody wrote and pressed Send on: a second copy in the same inbox
+// is worse than a delay. Without this, a try the provider took but never
+// answered was followed by another, and both arrived. So the provider is given
+// the send's own key (its Idempotency-Key): for 24 hours it answers the same
+// key with the email it already took, sends nothing more, and keeps no memory
+// of a request it refused.
+//
+// Its row then tells four things apart, for whoever reads it by its key
+// (services/email-standing.ts):
+//
+//   sent                     the provider took it
+//   failed                   the provider refused it: nothing went
+//   pending, `last_error`    every try ended without an answer that says
+//                            whether it was taken
+//   pending, no `last_error` on its way, or, once it has been still for
+//                            ONCE_QUIET_SECONDS, left behind by a process that
+//                            stopped
+//
+// Asked for again, a send that did not go is begun afresh, and one nobody can
+// tell of is handed over under the same key for ONCE_KNOWN_HOURS after it was
+// begun (`first_tried_at`), while the provider still remembers it. After that
+// it is never handed over again.
+// ---------------------------------------------------------------------------
+
+export interface OnceOnlySend {
+  /** Asked in the transaction that begins the send, before its row is written.
+   *  What it locks is held until that commits, so a row that names somebody is
+   *  never written behind an erasure of them. False: what the email is about
+   *  has gone, so nothing is recorded and nothing is sent. */
+  readonly stillThere: (tx: EmailTransaction) => Promise<boolean>;
+  /** Run in the transaction that records the email as sent, before its row is
+   *  written: what is true only once the email has gone. */
+  readonly whenSent: (tx: EmailTransaction) => Promise<void>;
+}
+
+/** Longer than every try of one send takes: a row still for this long has nobody working on it. */
+export const ONCE_QUIET_SECONDS = 75;
+/** Inside the provider's 24 hours. */
+export const ONCE_KNOWN_HOURS = 23;
+/** How long one try waits for the provider; its library waits without end. */
+const ONCE_TRY_MS = 10_000;
 
 // ---------------------------------------------------------------------------
 // Sender identity — EMAIL_FROM / EMAIL_REPLY_TO
@@ -218,9 +272,46 @@ function statusCodeOf(err: unknown): number | undefined {
  */
 function isTransientError(err: unknown): boolean {
   if (err === null || err === undefined) return false;
+  if (providerErrorName(err) === STILL_IN_PROGRESS) return true;
   const code = statusCodeOf(err);
   if (code === undefined) return true; // no statusCode → network/timeout
   return code >= 500 || code === 429;
+}
+
+/** The provider's own name for what went wrong; null when it gave none. */
+function providerErrorName(err: unknown): string | null {
+  if (err === null || typeof err !== "object") return null;
+  const name = (err as { name?: unknown }).name;
+  return typeof name === "string" && /^[a-z_]+$/u.test(name) ? name : null;
+}
+
+/** Answers only a send whose key the provider has can meet: an earlier try
+ *  with the key is not finished; or the key came back with other contents. */
+const STILL_IN_PROGRESS = "concurrent_idempotent_requests";
+const OTHER_CONTENTS = "invalid_idempotent_request";
+
+/** Whether the provider may have taken the email on a try that failed: it gave
+ *  no answer, it met a fault of its own, or it knows the key from an earlier
+ *  try. Any other answer is a refusal, for good or for now. */
+function mayHaveTaken(err: unknown): boolean {
+  const name = providerErrorName(err);
+  if (name === STILL_IN_PROGRESS || name === OTHER_CONTENTS) return true;
+  const code = statusCodeOf(err);
+  return code === undefined || code >= 500;
+}
+
+/**
+ * How a send that goes once is left when its last try fails. "failed" only
+ * when the provider itself says that nothing went: every try was refused, or
+ * the last refused the contents, which it would have refused each time. The
+ * provider's number and name for it go first, for whoever says why.
+ */
+function onceLeftAs(err: unknown, lastError: string, untold: boolean): { readonly status: "failed" | "pending"; readonly lastError: string } {
+  const code = statusCodeOf(err);
+  const name = providerErrorName(err);
+  const contentsRefused = (code === 400 || code === 422) && !mayHaveTaken(err);
+  const named = [...(code === undefined ? [] : [String(code)]), ...(name === null ? [] : [name])].join(" ");
+  return { status: untold && !contentsRefused ? "pending" : "failed", lastError: named === "" ? lastError : `${named}: ${lastError}` };
 }
 
 // Read for the log and for `email_sends.last_error`. A drizzle failure's
@@ -272,7 +363,7 @@ export async function sendEmail(
   asked: EmailPayload,
   options: SendOptions,
 ): Promise<boolean> {
-  const { db, idempotencyKey } = options;
+  const { db, idempotencyKey, once } = options;
   const logger = options.logger ?? NOOP_LOGGER;
   const sleep = options.sleep ?? defaultSleep;
 
@@ -292,6 +383,8 @@ export async function sendEmail(
   if (testMailTo !== null && !TEST_MAIL_ADDRESS.test(testMailTo)) {
     return recordNotSent(db, logger, asked, idempotencyKey);
   }
+  // Whether an earlier try may have reached the provider, whatever this one's end.
+  let untold = false;
   const payload: EmailPayload = testMailTo === null
     ? asked
     : { to: testMailTo, subject: `${TEST_VENUE_SUBJECT} ${asked.subject}`, html: asked.html };
@@ -300,7 +393,22 @@ export async function sendEmail(
   // a limit is decided and recorded in one transaction (SendLimit).
   let recorded: RecordedAs = "pending";
   try {
-    recorded = await recordSend(db, payload, idempotencyKey, options.limit);
+    if (once === undefined) {
+      recorded = await recordSend(db, payload, idempotencyKey, options.limit);
+    } else {
+      const begun = await beginOnce(db, payload, idempotencyKey, once);
+      if (begun === "gone") {
+        logger.info({ event: "email.record_gone", idempotencyKey }, "email.record_gone");
+        return false;
+      }
+      if (begun === "settled") {
+        logger.info({ event: "email.dedup_skip", idempotencyKey }, "email.dedup_skip");
+        options.onSettledBefore?.();
+        return true;
+      }
+      untold = begun === "resumed";
+      if (begun !== "new") logger.info({ event: "email.retry_after_failure", idempotencyKey }, "email.retry_after_failure");
+    }
   } catch (err) {
     if (!isUniqueViolation(err)) {
       logger.error({
@@ -387,7 +495,7 @@ export async function sendEmail(
     let failed = false;
     let event: "email.send_exception" | "email.send_attempt_failed" = "email.send_attempt_failed";
     try {
-      result = await client.emails.send({
+      const message = {
         from: emailFrom,
         to: payload.to,
         subject: payload.subject,
@@ -395,7 +503,10 @@ export async function sendEmail(
         // Omitted entirely when unset so Resend keeps its own default
         // (replies go to From) rather than receiving an empty header.
         ...(replyTo === null ? {} : { replyTo }),
-      });
+      };
+      result = once === undefined
+        ? await client.emails.send(message)
+        : await answeredWithin(ONCE_TRY_MS, client.emails.send(message, { idempotencyKey }));
       // Resend's SDK returns `{ data, error }` — inspect error first.
       providerError = (result as { error?: unknown }).error;
       failed = providerError !== null && providerError !== undefined;
@@ -424,26 +535,21 @@ export async function sendEmail(
           ended = "No longer to be sent: asked again before a retry";
         }
       }
+      untold ||= mayHaveTaken(providerError);
       if (ended === null) continue;
-      await recordFailure(db, logger, idempotencyKey, ended, attempt);
+      const outcome = once === undefined ? { status: "failed", lastError: ended } as const : onceLeftAs(providerError, ended, untold);
+      await recordFailure(db, logger, idempotencyKey, { ...outcome, attempt });
       return false;
     }
 
     const messageId = (result as { data?: { id?: string } | null }).data?.id ?? null;
     try {
-      await db.update(emailSends)
-        .set({
-          status: "sent",
-          providerMessageId: messageId,
-          sentAt: new Date(),
-          attemptCount: attempt + 1,
-          updatedAt: new Date(),
-        })
-        .where(eq(emailSends.idempotencyKey, idempotencyKey));
+      await recordSent(db, idempotencyKey, { messageId, attempts: attempt + 1 }, once);
     } catch (recordError) {
       // Delivered but not recorded. The row stays "pending", which no replay
       // takes over, so the email is never sent twice; someone reconciles it
-      // from this record (see "Known gaps" above).
+      // from this record (see "Known gaps" above). One that goes once is taken
+      // over when it is asked for again, and the provider answers for it.
       logger.error({
         event: "email.sent_unrecorded",
         idempotencyKey,
@@ -519,6 +625,77 @@ async function recordSend(
   });
 }
 
+/** How a send that goes once stands when it is asked for: "new"; "again", one
+ *  that did not go; "resumed", one an earlier try may have handed over; already
+ *  "settled" (sent, or on its way now, or too old to be sure of); or "gone". */
+type Begun = "new" | "again" | "resumed" | "settled" | "gone";
+
+/** Begins a send that goes once, or says why there is nothing to begin. Every
+ *  way in is one statement on the row, so of two at once one hands it over. */
+async function beginOnce(db: Database, payload: EmailPayload, idempotencyKey: string, once: OnceOnlySend): Promise<Begun> {
+  return db.transaction(async (tx) => {
+    if (!await once.stillThere(tx)) return "gone";
+    const begun = { recipient: payload.to, subject: payload.subject, status: "pending", lastError: null, updatedAt: sql`now()` };
+    const [written] = await tx.insert(emailSends)
+      .values({ ...begun, idempotencyKey, firstTriedAt: sql`now()` })
+      .onConflictDoNothing({ target: emailSends.idempotencyKey })
+      .returning({ id: emailSends.id });
+    if (written !== undefined) return "new";
+    const own = eq(emailSends.idempotencyKey, idempotencyKey);
+    // Refused, or handed to nobody: the provider holds nothing under the key.
+    const [again] = await tx.update(emailSends).set({ ...begun, firstTriedAt: sql`now()` })
+      .where(and(own, inArray(emailSends.status, ["failed", "dev_mode", "not_sent"])))
+      .returning({ id: emailSends.id });
+    if (again !== undefined) return "again";
+    const [resumed] = await tx.update(emailSends).set(begun)
+      .where(and(
+        own,
+        eq(emailSends.status, "pending"),
+        or(isNotNull(emailSends.lastError), sql`${emailSends.updatedAt} < now() - make_interval(secs => ${ONCE_QUIET_SECONDS})`),
+        sql`${emailSends.firstTriedAt} > now() - make_interval(hours => ${ONCE_KNOWN_HOURS})`,
+      ))
+      .returning({ id: emailSends.id });
+    return resumed === undefined ? "settled" : "resumed";
+  });
+}
+
+/** What the provider answers within the time, or an error that says it did not:
+ *  the try itself may still land, which is what its key is for. */
+async function answeredWithin<T>(ms: number, asked: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      asked,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => { reject(new Error(`The provider did not answer within ${String(ms)} ms`)); }, ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Records that the provider took the email. For one that goes once, what is
+ *  true only now is written in the same transaction and before the row, so
+ *  that the record it is about is locked first, as an erasure locks it. */
+async function recordSent(
+  db: Database,
+  idempotencyKey: string,
+  sent: { readonly messageId: string | null; readonly attempts: number },
+  once: OnceOnlySend | undefined,
+): Promise<void> {
+  const taken = { status: "sent", providerMessageId: sent.messageId, attemptCount: sent.attempts } as const;
+  if (once === undefined) {
+    await db.update(emailSends).set({ ...taken, sentAt: new Date(), updatedAt: new Date() }).where(eq(emailSends.idempotencyKey, idempotencyKey));
+    return;
+  }
+  await db.transaction(async (tx) => {
+    await once.whenSent(tx);
+    await tx.update(emailSends).set({ ...taken, lastError: null, sentAt: sql`now()`, updatedAt: sql`now()` })
+      .where(eq(emailSends.idempotencyKey, idempotencyKey));
+  });
+}
+
 /** Whether a send may go, decided under its limit's lock: "pending" when it
  *  may, "suppressed" when the limit refuses it. The lock lasts until the
  *  transaction ends, so the row written next is seen by the next to ask. */
@@ -552,18 +729,19 @@ async function reclaimFailedSend(
 }
 
 /** The provider did not take the email. Mark the row failed so a replay may
- *  try again; if even that write fails, say so rather than throw. */
+ *  try again; if even that write fails, say so rather than throw. A send that
+ *  goes once and may have been taken stays "pending", with why. */
 async function recordFailure(
   db: Database,
   logger: EmailLogger,
   idempotencyKey: string,
-  lastError: string,
-  attempt: number,
+  { status, lastError, attempt }: { readonly status: "failed" | "pending"; readonly lastError: string; readonly attempt: number },
 ): Promise<void> {
   try {
+    // Never over a later try's "sent", should this one have been taken for dead.
     await db.update(emailSends)
-      .set({ status: "failed", lastError, attemptCount: attempt + 1, updatedAt: new Date() })
-      .where(eq(emailSends.idempotencyKey, idempotencyKey));
+      .set({ status, lastError, attemptCount: attempt + 1, updatedAt: new Date() })
+      .where(and(eq(emailSends.idempotencyKey, idempotencyKey), eq(emailSends.status, "pending")));
   } catch (recordError) {
     logger.error({
       event: "email.failure_unrecorded",
@@ -572,12 +750,13 @@ async function recordFailure(
       error: errorMessage(recordError),
     }, "email.failure_unrecorded");
   }
+  const event = status === "failed" ? "email.send_failed" : "email.send_untold";
   logger.error({
-    event: "email.send_failed",
+    event,
     idempotencyKey,
     attempt,
     error: lastError,
-  }, "email.send_failed");
+  }, event);
 }
 
 // ---------------------------------------------------------------------------

@@ -57,6 +57,21 @@ describe("words typed in a desk's form", () => {
     expect(recallWords("u1", "email", "h2")?.body).toBe("Two");
   });
 
+  it("in a reply to an enquiry are named once a person has changed it, or while nobody can tell whether it went", () => {
+    const reply: DeskWords["reply"] = {
+      enquiryId: "e1", title: "Fiona Baird", subject: "Your enquiry", body: "Dear Fiona,", touched: false, said: null, checkedAtMs: null,
+      seen: { replyIds: [], firstResponseAt: null, status: "submitted" }, clientKey: "00000000-0000-4000-8000-0000000000c1", step: null, earlier: null, since: null,
+    };
+    keepWords("u1", "reply", "e1", reply);
+    expect(unsavedWordsNamed("u1")).toEqual([]);
+    expect(reloadHeld()).toBe(false);
+    keepWords("u1", "reply", "e1", { ...reply, touched: true });
+    expect(unsavedWordsNamed("u1")).toEqual(["a reply to an enquiry"]);
+    expect(reloadHeld()).toBe(true);
+    keepWords("u1", "reply", "e2", { ...reply, enquiryId: "e2", earlier: "unanswered" });
+    expect(unsavedWordsNamed("u1")).toEqual(["2 replies to enquiries"]);
+  });
+
   it("on the rota are named at Sign Out with the rest, and found again by the record they are about", () => {
     const staff: DeskWords["staff"] = { title: "Callum Reid's record", changes: [{ field: "phone", was: "", now: "07700 900123" }], sending: false, toldOf: null };
     const leave: DeskWords["leave"] = { title: "Leave for Callum Reid", draft: { from: "2026-10-07", to: "2026-10-08", reason: "leave", note: "" }, sending: false };

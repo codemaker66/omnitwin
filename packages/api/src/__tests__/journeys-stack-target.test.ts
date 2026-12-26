@@ -129,6 +129,8 @@ describe("the journeys' stack: what its API may see", () => {
     CLERK_SECRET_KEY: "a-clerk-key",
     RESEND_API_KEY: "a-mail-key",
     RESEND_BASE_URL: "https://mail.example.test",
+    EMAIL_FROM: "Another Venue <office@sender.example.test>",
+    EMAIL_REPLY_TO: "office@sender.example.test",
     STRIPE_SECRET_KEY: "a-payments-key",
     SENTRY_DSN: "https://reports.example.test/1",
     AI_ASSISTANT_API_KEY: "a-model-key",
@@ -149,6 +151,7 @@ describe("the journeys' stack: what its API may see", () => {
       FRONTEND_URL: JOURNEYS_WEB_ORIGIN,
       RESEND_API_KEY: MAIL_STAND_IN_KEY,
       RESEND_BASE_URL: JOURNEYS_CONTROL_ORIGIN,
+      EMAIL_FROM: "Journey House <events@venue.test>",
       JOBS_WORKER: "off",
       DOTENV_CONFIG_PATH: NO_ENV_FILE,
       DOTENV_KEY: "",
@@ -157,7 +160,7 @@ describe("the journeys' stack: what its API may see", () => {
 
   it("lets no key, address or mode of the machine through, whatever it is called", () => {
     const said = JSON.stringify(stackEnvironment(TARGET, machine, NO_ENV_FILE));
-    for (const value of ["a-real-password", "a-clerk-key", "a-mail-key", "mail.example.test", "a-payments-key", "reports.example.test", "a-model-key", "production", "else.js"]) {
+    for (const value of ["a-real-password", "a-clerk-key", "a-mail-key", "mail.example.test", "sender.example.test", "a-payments-key", "reports.example.test", "a-model-key", "production", "else.js"]) {
       expect(said).not.toContain(value);
     }
   });

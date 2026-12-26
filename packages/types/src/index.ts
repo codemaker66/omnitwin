@@ -2796,6 +2796,11 @@ export * from "./competitor-watch.js";
 // proposal link visits, and engagement attached to an enquiry or a proposal.
 export * from "./enquiry-funnel.js";
 export * from "./enquiry-intake.js";
+// The letter an enquiry is answered with, and whom a letter greets (T-1025).
+export * from "./greetable-name.js";
+export * from "./enquiry-letter.js";
+// ...and the reply sent from the desk: what its routes take and answer, and what is known of an email that was sent.
+export * from "./enquiry-reply.js";
 // Field web vitals (goal 07): a sampled page load's LCP, INP, CLS and TTFB by
 // route pattern and device class, for p75 on production.
 export * from "./web-vitals.js";

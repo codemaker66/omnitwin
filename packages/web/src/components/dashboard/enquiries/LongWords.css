@@ -1,0 +1,25 @@
+/* Somebody's words, a few lines of them until the rest is asked for. */
+.enq-shortened {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  line-clamp: 6;
+}
+.enq-more-words {
+  justify-self: start;
+  min-height: 24px;
+  margin: 8px 0 0;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+@media (pointer: coarse) { .enq-more-words { min-height: 44px; } }

@@ -29,11 +29,11 @@ const IsoInstantSchema = z.iso.datetime({ offset: true });
 //
 // enquiries.first_response_* holds the earliest reply Venviewer knows of: when
 // it was made, who made it, how, and when Venviewer learned of it. Two kinds of
-// reply reach it. Venviewer sees its own: a proposal marked sent, and the
-// enquiry's approval or decline emailed to the guest. A person reports the
-// rest, sent or said outside Venviewer (an email from the venue's own mailbox,
-// a call). The automatic acknowledgement a guest receives on sending is never
-// a reply. An earlier reply reported later replaces a later one, so the stamp
+// reply reach it. Venviewer sees its own: a proposal marked sent; and a letter
+// sent from the desk (as "email") and the enquiry's approval or decline, each
+// once its email has gone. A person reports the rest, sent or said outside
+// Venviewer (an email from the venue's own mailbox, a call). The automatic
+// acknowledgement a guest receives on sending is never a reply. An earlier reply reported later replaces a later one, so the stamp
 // only ever moves earlier and concurrent writers agree on the earliest.
 // ---------------------------------------------------------------------------
 
@@ -129,7 +129,8 @@ export const ENQUIRY_REPLY_ALARM_FROM = "2026-11-16T00:00:00.000Z";
  *  first, as the desk lists them; the count covers them all. */
 export const ENQUIRY_REPLY_ALARM_LIST_LIMIT = 200;
 /** The stages in which an enquiry still waits on the venue: a decision is
- *  itself a reply, and a withdrawn or archived one waits on nobody. */
+ *  itself a reply once its email has gone (the alarm also counts one whose
+ *  email did not), and a withdrawn or archived one waits on nobody. */
 export const ENQUIRY_REPLY_AWAITING_STATES = ["submitted", "under_review"] as const;
 
 export const ReplyAlarmEnquirySchema = z.object({

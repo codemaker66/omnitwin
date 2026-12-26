@@ -1355,6 +1355,21 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. The server is a stand-in in the browser that keeps what it is sent and takes the author of a write from the token it came with, as the real one does; the sign-in is the suite's own, not the provider's, and no live channel runs. The device's clock is held. The listing covers this one spec file, so a re-listing reproduces these identities, not this hash."
+    },
+    {
+      "date": "2026-12-26",
+      "reason": "A call is written down while the caller is still on the line, and the words exist nowhere else until they are kept (T-1024). Whether a call whose answer was lost is kept once, and whether it can be written, put right and logged without a mouse, is only true if the real box, the real list and a real keyboard agree, so two browser cases hold it: a call logged on a phone whose answer never came, offered again from the list and kept once; and a call written, corrected and logged with the keyboard alone, where Escape keeps what was typed.",
+      "sourceCommit": "be425c0ccafc77b4807f91c31f35f374315f198e",
+      "sourceFile": "packages/web/e2e/enquiries-log-call.spec.ts",
+      "sourceFileGitBlobSha256": "e05d00cc026a9a6f6c91efe1838600f46c0ca49848f93695893c4d72792aee4b",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/enquiries-log-call.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "34b5aaf16aed0c95a7d779cc6767d4197a409bdac8b55dd68ff96b7828a0a391",
+      "caseIds": [
+        "7726687b6e640c626aa2-1cd9bb06a8feb9f08b01",
+        "7726687b6e640c626aa2-87ea07c53e4f0828652f"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. The server is a stand-in in the browser that keeps what it is sent and answers a second press of the same call with the first; the reading of the note is the stand-in's, the sign-in is the suite's own, not the provider's. The listing covers this one spec file, so a re-listing reproduces these identities, not this hash."
     }
   ],
   "cases": [
@@ -6618,6 +6633,28 @@
       "suitePath": [
         "floor-work-its-author.spec.ts",
         "One tablet, two people in turn, on a desk"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "7726687b6e640c626aa2-1cd9bb06a8feb9f08b01",
+      "file": "enquiries-log-call.spec.ts",
+      "title": "keeps a call whose answer was lost on a phone, offers it from the list, and logs it once",
+      "suitePath": [
+        "enquiries-log-call.spec.ts",
+        "Log a call on the Enquiries desk"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "7726687b6e640c626aa2-87ea07c53e4f0828652f",
+      "file": "enquiries-log-call.spec.ts",
+      "title": "is written, put right and logged with the keyboard alone, and Escape keeps what was typed",
+      "suitePath": [
+        "enquiries-log-call.spec.ts",
+        "Log a call on the Enquiries desk"
       ],
       "project": "chromium",
       "expectedStatus": "passed"

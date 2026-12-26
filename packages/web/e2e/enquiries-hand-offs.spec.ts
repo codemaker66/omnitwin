@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { Booking, CalendarBookingEntry } from "@omnitwin/types";
 import type { Enquiry } from "../src/api/enquiries.js";
 import type { Opportunity } from "../src/api/crm.js";
+import { repliesAnswered } from "./support/enquiry-replies.js";
 
 // ---------------------------------------------------------------------------
 // E2E: the Enquiries desk hands a lead on (roadmap N6).
@@ -73,6 +74,7 @@ async function openDesk(page: Page): Promise<Presses> {
   }, { venueId: VENUE_ID, staffId: STAFF_ID });
   const presses: Presses = { made: 0, answered: [], holdRequests: [], holds: [] };
   await page.route(`${API}/**`, (route) => {
+    if (repliesAnswered(route)) return;
     const request = route.request();
     const url = new URL(request.url());
     if (url.pathname === "/calendar") {

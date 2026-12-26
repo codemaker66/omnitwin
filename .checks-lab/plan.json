@@ -1,0 +1,264 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/enquiries-desk-truth.spec.ts e2e/enquiries-diary-answer.spec.ts e2e/enquiries-hand-offs.spec.ts e2e/enquiries-list-paging.spec.ts e2e/enquiries-log-call.spec.ts e2e/enquiries-reply-from-here.spec.ts e2e/journeys/instrument/scoreboard.check.ts e2e/journeys/job-02-reply-to-an-enquiry.journey.ts e2e/journeys/support/stack.ts e2e/support/enquiry-replies.ts e2e/support/letters-house.ts src/api/__tests__/enquiry-replies-api.test.ts src/api/enquiries.ts src/components/dashboard/EnquiriesView.tsx src/components/dashboard/__tests__/DashboardAsyncAccessibility.test.tsx src/components/dashboard/__tests__/EnquiriesCommercialGate.test.tsx src/components/dashboard/__tests__/EnquiriesKeptWork.test.tsx src/components/dashboard/__tests__/EnquiriesLogCall.test.tsx src/components/dashboard/__tests__/EnquiriesReplyAlarm.test.tsx src/components/dashboard/__tests__/EnquiriesReplyFromHere.test.tsx src/components/dashboard/__tests__/EnquiriesView.test.tsx src/components/dashboard/__tests__/desk-words.test.ts src/components/dashboard/desk-words.ts src/components/dashboard/enquiries/EnquiryDecisionEmail.tsx src/components/dashboard/enquiries/EnquiryPanel.tsx src/components/dashboard/enquiries/EnquiryReply.tsx src/components/dashboard/enquiries/EnquiryReplyComposer.tsx src/components/dashboard/enquiries/LongWords.tsx src/components/dashboard/enquiries/SentReplyRow.tsx src/components/dashboard/enquiries/__tests__/letter-day.test.ts src/components/dashboard/enquiries/__tests__/letters-said.test.ts src/components/dashboard/enquiries/__tests__/reply-letter.test.ts src/components/dashboard/enquiries/__tests__/reply-words.test.ts src/components/dashboard/enquiries/__tests__/send-letter.test.ts src/components/dashboard/enquiries/__tests__/use-watched-read.test.ts src/components/dashboard/enquiries/enquiry-standing.ts src/components/dashboard/enquiries/letter-day.ts src/components/dashboard/enquiries/letters-said.ts src/components/dashboard/enquiries/reply-letter.ts src/components/dashboard/enquiries/reply-words.ts src/components/dashboard/enquiries/send-letter.ts src/components/dashboard/enquiries/use-venue-rooms.ts src/components/dashboard/enquiries/use-watched-read.ts src/test/replies-from-here.ts"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js emails/enquiry-reply.tsx src/__tests__/email-palette.test.ts src/__tests__/email-standing.test.ts src/__tests__/enquiry-email-failure-postgres.test.ts src/__tests__/enquiry-funnel-postgres.test.ts src/__tests__/enquiry-replies-migration.test.ts src/__tests__/enquiry-replies-postgres.test.ts src/__tests__/enquiry-reply-email.test.ts src/__tests__/journeys-stack-lock.test.ts src/__tests__/journeys-stack-target.test.ts src/__tests__/log-a-call-postgres.test.ts src/__tests__/notices-after-a-move-postgres.test.ts src/__tests__/notices-beside-the-request.test.ts src/__tests__/pool-work-after-a-commit.test.ts src/__tests__/routes-inventory.test.ts src/__tests__/test-venue-messages.test.ts src/__tests__/test-venue-postgres.test.ts src/db/schema.ts src/index.ts src/routes/enquiries.ts src/routes/enquiry-replies.ts src/scripts/journeys-seed.ts src/scripts/journeys-stack-target.ts src/scripts/journeys-stack.ts src/scripts/run-platform-postgres-tests.ts src/services/email-standing.ts src/services/email-templates.tsx src/services/email-venue.ts src/services/email.ts src/services/enquiry-decision-email.ts src/services/enquiry-replies.ts src/services/enquiry-reply-email.tsx src/services/greetable-name.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/enquiry-letter.test.ts src/__tests__/enquiry-reply.test.ts src/enquiry-funnel.ts src/enquiry-letter.ts src/enquiry-reply.ts src/greetable-name.ts src/index.ts"
+        },
+        {
+          "name": "planted-faults-j",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs j"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-reply.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-reply.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-reply.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/enquiries-reply-from-here.spec.ts e2e/enquiries-desk-truth.spec.ts e2e/enquiries-diary-answer.spec.ts e2e/enquiries-hand-offs.spec.ts e2e/enquiries-list-paging.spec.ts e2e/enquiries-log-call.spec.ts --reporter=list --retries=0"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs h"
+        },
+        {
+          "name": "planted-faults-i",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs i"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "types",
+        "names": [
+          "a-couple-is-greeted-by-one-of-them",
+          "free-without-saying-it-is-not-held",
+          "another-days-reading-is-believed",
+          "a-room-the-diary-does-not-know-is-passed-over",
+          "a-day-that-has-passed-is-still-to-come",
+          "how-many-comes-before-another-date",
+          "signed-with-an-address",
+          "written-again-for-somebody-answered",
+          "another-room-offered-is-taken-and-nothing-said",
+          "a-hold-of-theirs-is-passed-over",
+          "a-hold-that-is-gone-is-not-news",
+          "another-room-is-offered-as-if-it-were-kept",
+          "a-bank-is-greeted-as-a-person",
+          "a-subject-of-two-lines",
+          "an-address-of-the-pages-own-is-let-by"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "web",
+        "names": [
+          "a-second-option-is-theirs",
+          "a-confirmed-booking-in-their-time-is-nothing",
+          "only-the-room-asked-for-knows-what-is-ahead",
+          "today-in-another-zone",
+          "half-an-answer-is-one",
+          "an-unanswered-press-has-not-gone",
+          "a-colleagues-untold-letter-was-sent",
+          "answered-since-says-yours-has-not-gone",
+          "a-test-venues-letter-went-to-them",
+          "a-refusal-says-nothing-ever-went",
+          "on-its-way-is-said-to-have-gone",
+          "changed-words-keep-the-pressed-key",
+          "one-nobody-can-tell-of-is-not-listed",
+          "the-diary-is-not-read-once-more",
+          "sent-in-the-name-of-somebody-signed-out",
+          "words-come-back-after-signing-out",
+          "a-lost-answer-takes-a-new-key",
+          "the-doubt-is-forgotten-when-somebody-answered",
+          "told-and-stopped-again-for-the-same",
+          "a-key-that-sent-other-words-is-kept",
+          "an-older-read-writes-over-what-a-press-said",
+          "asked-for-ever",
+          "the-last-enquirys-letters-under-this-one"
+        ]
+      }
+    },
+    "i": {
+      "steps": [],
+      "faults": {
+        "against": "against-i.txt",
+        "pkg": "web",
+        "names": [
+          "pressed-twice-it-is-two",
+          "the-page-turns-over-as-it-goes",
+          "send-it-again-is-another-letter",
+          "on-its-way-is-said-to-be-sent",
+          "the-keyboard-is-taken-when-it-has-gone",
+          "a-lost-answer-is-not-looked-for",
+          "a-press-meant-for-the-letter-before",
+          "whoever-has-gone-on-is-told-nothing",
+          "a-test-venue-says-it-emails-them",
+          "the-refusal-comes-after-the-press",
+          "written-over-by-the-rules",
+          "an-email-that-never-went-stands-as-the-reply",
+          "a-decision-nobody-was-told-of-says-nothing",
+          "a-room-off-the-list-hides-what-has-changed",
+          "the-desk-does-not-learn-of-the-reply"
+        ]
+      }
+    },
+    "j": {
+      "steps": [],
+      "faults": {
+        "against": "against-j.txt",
+        "pkg": "api",
+        "names": [
+          "the-providers-key-is-left-out",
+          "a-try-waits-without-end",
+          "answered-before-it-has-gone",
+          "a-refused-try-may-have-gone",
+          "handed-over-after-the-provider-forgot",
+          "a-stopped-send-is-on-its-way-for-hours",
+          "the-old-address-again",
+          "other-words-under-a-sent-key",
+          "two-presses-are-not-one-after-the-other",
+          "a-second-letter-goes-unknowing",
+          "a-letter-nobody-can-tell-of-was-sent",
+          "yours-has-not-gone-though-it-may-have",
+          "one-that-did-not-go-is-an-answer",
+          "another-venues-enquiry",
+          "anybody-at-the-venue-writes-to-its-clients",
+          "written-from-the-platforms-address",
+          "a-page-that-runs-away",
+          "the-decision-is-the-reply-before-its-email",
+          "whoever-sent-it-again-decided",
+          "decided-and-untold-waits-for-nobody",
+          "a-decision-with-no-record-waits-for-nobody",
+          "decided-this-moment-is-untold",
+          "nobody-to-write-to-is-untold",
+          "one-that-could-not-be-written-tells-nobody",
+          "a-letter-that-knows-no-venue",
+          "nobody-can-tell-and-again-for-ever",
+          "a-review-is-news-to-a-letter",
+          "an-erasure-does-not-find-its-email",
+          "a-letter-is-not-being-in-touch",
+          "a-leaver-takes-their-letters-along",
+          "the-stand-in-forgets-its-keys"
+        ]
+      }
+    }
+  }
+}

@@ -1,12 +1,25 @@
 import { z } from "zod";
 import {
+  AnsweredSinceRefusalSchema,
+  DecisionEmailSchema,
+  EnquiryRepliesSchema,
   ReplyAlarmSchema,
+  ReplyKeyReusedSchema,
   RecordFirstResponseResultSchema,
+  SentEmailSchema,
+  SentEnquiryReplySchema,
+  type AnsweredSinceRefusal,
+  type DecisionEmail,
+  type EnquiryReplies,
   type RecordFirstResponseInput,
   type RecordFirstResponseResult,
   type ReplyAlarm,
+  type ReplyKeyReused,
+  type SendEnquiryReplyInput,
+  type SentEmail,
+  type SentEnquiryReply,
 } from "@omnitwin/types";
-import { api } from "./client.js";
+import { ApiError, api } from "./client.js";
 
 // ---------------------------------------------------------------------------
 // Response schemas — Zod validation at the API boundary.
@@ -179,11 +192,69 @@ export async function getEnquiry(id: string, signal?: AbortSignal): Promise<Enqu
   return api.get(`/enquiries/${id}`, EnquirySchema, signal);
 }
 
+/** An enquiry as a move left it, with what is known of the email that tells
+ *  its client of a decision: null when nobody was written to. Undefined when
+ *  the answer did not say (an API older than this page), which is not the same. */
+export type MovedEnquiry = Enquiry & { readonly decisionEmail?: SentEmail | null | undefined };
+
+const MovedEnquirySchema = z.object({
+  data: EnquirySchema,
+  // The move is made whatever is said of its email: words about it that cannot be read never hide that.
+  email: SentEmailSchema.nullable().optional().catch(undefined),
+}).transform(({ data, email }): MovedEnquiry => (email === undefined ? data : { ...data, decisionEmail: email }));
+
 /** `from` is the status the screen showed when the person decided: a move
  *  from any other is refused (ENQUIRY_STATUS_CHANGED), so a screen read
  *  before a colleague's decision never decides the enquiry again. */
-export async function transitionEnquiry(id: string, status: string, note?: string, from?: string): Promise<Enquiry> {
-  return api.post(`/enquiries/${id}/transition`, { status, note, from }, undefined, EnquirySchema);
+export async function transitionEnquiry(id: string, status: string, note?: string, from?: string): Promise<MovedEnquiry> {
+  return api.post(`/enquiries/${id}/transition`, { status, note, from }, undefined, MovedEnquirySchema, { keepEnvelope: true });
+}
+
+// --- Replies sent from the desk (T-1025) ------------------------------------
+
+/** The letters the venue's team has sent about an enquiry, what became of each,
+ *  and whether one can be sent from here. Read by the venue's commercial team only. */
+export async function getEnquiryReplies(id: string, signal?: AbortSignal): Promise<EnquiryReplies> {
+  return api.get(`/enquiries/${id}/replies`, EnquiryRepliesSchema, signal);
+}
+
+/** How long a letter's answer is waited for: past the time the API waits for the email service itself. */
+const REPLY_GIVE_UP_MS = 30_000;
+
+/**
+ * Sends a letter to an enquiry's client. `clientKey` is the letter's own: the
+ * same letter pressed again, after an answer that never came or an email that
+ * did not go, keeps it and is one letter; other words need a key of their own.
+ * An answer means that the letter is kept, not that it went: `reply.email` says
+ * what is known of that.
+ */
+export async function sendEnquiryReply(id: string, letter: SendEnquiryReplyInput): Promise<SentEnquiryReply> {
+  return api.post(`/enquiries/${id}/replies`, letter, undefined, SentEnquiryReplySchema, {
+    // The API goes by the key in the letter; here it says that asking twice is safe.
+    idempotencyKey: letter.clientKey, signal: AbortSignal.timeout(REPLY_GIVE_UP_MS),
+  });
+}
+
+/**
+ * Why a letter was not sent, where the API says more than its words: somebody
+ * answered the enquiry since the page read it (sent again with the refusal's
+ * `seen`, it goes), or its key had already sent other words. Told apart by
+ * `code`; null for every other failure.
+ */
+export function replyHeldBack(error: unknown): AnsweredSinceRefusal | ReplyKeyReused | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  const refusal = z.union([AnsweredSinceRefusalSchema, ReplyKeyReusedSchema]).safeParse(error.body);
+  return refusal.success ? refusal.data : null;
+}
+
+/** What became of the email of the decision an enquiry stands at. */
+export async function getDecisionEmail(id: string, signal?: AbortSignal): Promise<DecisionEmail> {
+  return api.get(`/enquiries/${id}/decision-email`, DecisionEmailSchema, signal);
+}
+
+/** Sends that same email again where it did not go. It decides nothing, and pressed twice it is still one email. */
+export async function sendDecisionEmailAgain(id: string): Promise<DecisionEmail> {
+  return api.post(`/enquiries/${id}/decision-email`, undefined, undefined, DecisionEmailSchema, { signal: AbortSignal.timeout(REPLY_GIVE_UP_MS) });
 }
 
 /** Report a reply made outside Venviewer (a call, the venue's own mailbox, a

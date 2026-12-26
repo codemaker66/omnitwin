@@ -39,7 +39,8 @@ vi.mock("../../../api/diary.js", () => ({
   listEnquiryBookings: mocks.listEnquiryBookings,
 }));
 
-vi.mock("../../../api/enquiries.js", () => ({
+vi.mock("../../../api/enquiries.js", async () => ({
+  ...(await import("../../../test/replies-from-here.js")).noRepliesFromHere,
   COUNTED_ENQUIRY_STATES: ["submitted", "under_review", "approved", "rejected", "withdrawn"],
   countEnquiryStages: mocks.countEnquiryStages,
   getEnquiry: mocks.getEnquiry,
@@ -947,6 +948,18 @@ describe("EnquiriesView decisions", () => {
     drafts.open = true;
     fireEvent(drafts, new Event("toggle"));
     expect(screen.getAllByText("AI draft").map((panel) => panel.getAttribute("data-use-case"))).toEqual(["enquiry_summary"]);
+  });
+
+  it.each([["a logged call", "phone", 1], ["an enquiry from the website", "public_form", 0]])("says whether a note of a call is left out of the AI's reading: %s", async (_what, source, told) => {
+    mocks.listEnquiryPage.mockResolvedValue(page([{ ...enquiry(4), source, message: "Rang about June" }], {}));
+    render(<EnquiriesView canDraftWithAI />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 4,/u }));
+    const drafts = screen.getByText("Draft with AI").closest("details");
+    if (drafts === null) throw new Error("Expected the drafting disclosure");
+    drafts.open = true;
+    fireEvent(drafts, new Event("toggle"));
+    expect(await screen.findByRole("button", { name: "Ask for the draft" })).not.toBeNull();
+    expect(screen.queryAllByText(/note of the call is not sent to AI/u)).toHaveLength(told);
   });
 
   // Release audit ai-1: the summary's context was built here and sent as it

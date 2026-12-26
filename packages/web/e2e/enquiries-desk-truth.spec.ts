@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Enquiry } from "../src/api/enquiries.js";
 import { unreadableText } from "./support/readability.js";
+import { repliesAnswered } from "./support/enquiry-replies.js";
 
 // ---------------------------------------------------------------------------
 // E2E: the Enquiries desk tells the truth about a lead (roadmap N6).
@@ -85,6 +86,7 @@ async function openDesk(page: Page): Promise<void> {
   }, { venueId: VENUE_ID });
   const rows = [ROOMLESS, PLANNED];
   await page.route(`${API}/**`, (route) => {
+    if (repliesAnswered(route)) return;
     const url = new URL(route.request().url());
     const single = /^\/enquiries\/([^/]+)(\/history)?$/u.exec(url.pathname);
     if (url.pathname === "/enquiries") {

@@ -10,7 +10,7 @@ import type { JourneyPerson, JourneysManifest } from "./journeys-seed.js";
 import {
   journeysDatabaseUrl, requireMailStandIn, requireStackDatabase, stackEnvironment, stackMode,
   JOURNEYS_API_ORIGIN, JOURNEYS_API_PORT, JOURNEYS_CONTROL_ORIGIN, JOURNEYS_CONTROL_PORT, JOURNEYS_DATABASE,
-  JOURNEYS_DATABASE_VARIABLE, JOURNEYS_HOST, JOURNEYS_WEB_ORIGIN,
+  JOURNEYS_DATABASE_VARIABLE, JOURNEYS_HOST, JOURNEYS_MAIL_FROM, JOURNEYS_WEB_ORIGIN,
 } from "./journeys-stack-target.js";
 import type { FUZZ_DATABASE } from "./fuzz/target.js";
 import { startedWithThisFile } from "../lib/operator-script.js";
@@ -44,7 +44,7 @@ import { startedWithThisFile } from "../lib/operator-script.js";
 //
 // --check instead reads each seeded record back through the routes the
 // journeys end on, as the people they sign in as, and does the server's half
-// of the two journeys that write. It needs no browser, and it never says it is
+// of the journeys that write. It needs no browser, and it never says it is
 // ready, so no journey can start against the records it changes.
 // ---------------------------------------------------------------------------
 
@@ -87,6 +87,9 @@ interface KeptMessage {
   readonly from: unknown;
   readonly to: unknown;
   readonly subject: unknown;
+  readonly html: unknown;
+  /** The send's own key, when it was given one. */
+  readonly key: string | null;
 }
 
 /** The stack's control port: held for the stack's whole life, it is also the stack's lock on this machine. */
@@ -134,6 +137,8 @@ const HELD_ELSEWHERE = `Another journeys' stack, or another program, holds ${JOU
  * says whether the stack is ready: not until a serving stack's API is.
  */
 export function claimStack(): Promise<Control> {
+  /** What was taken under each key, for as long as the stack stands. */
+  const takenUnder = new Map<string, { readonly text: string; readonly answered: unknown }>();
   const server = createServer((request, response) => {
     const path = new URL(request.url ?? "/", JOURNEYS_CONTROL_ORIGIN).pathname;
     if (request.method === "GET" && path === "/journeys/ready") {
@@ -145,13 +150,25 @@ export function claimStack(): Promise<Control> {
       answer(response, 200, { messages: control.messages });
     } else if (request.method === "POST" && (path === "/emails" || path === "/emails/batch")) {
       readBody(request).then((text) => {
+        const given = request.headers["idempotency-key"];
+        const key = typeof given === "string" && given !== "" ? given : null;
+        // As the provider does for a day: a key it knows, with the same words, is answered with the email it took and
+        // makes no other; with other words it is refused.
+        const before = key === null ? undefined : takenUnder.get(key);
+        if (before !== undefined) {
+          if (before.text === text) answer(response, 200, before.answered);
+          else answer(response, 409, { statusCode: 409, name: "invalid_idempotent_request", message: "This key was used for another message" });
+          return;
+        }
         const parsed: unknown = JSON.parse(text);
         const kept = (Array.isArray(parsed) ? parsed : [parsed]).map((message: unknown): KeptMessage => {
           const fields: Record<string, unknown> = typeof message === "object" && message !== null ? { ...message } : {};
-          return { id: randomUUID(), at: new Date().toISOString(), from: fields["from"], to: fields["to"], subject: fields["subject"] };
+          return { id: randomUUID(), at: new Date().toISOString(), from: fields["from"], to: fields["to"], subject: fields["subject"], html: fields["html"], key };
         });
         control.messages.push(...kept);
-        answer(response, 200, Array.isArray(parsed) ? { data: kept.map((message) => ({ id: message.id })) } : { id: kept[0]?.id });
+        const answered = Array.isArray(parsed) ? { data: kept.map((message) => ({ id: message.id })) } : { id: kept[0]?.id };
+        if (key !== null) takenUnder.set(key, { text, answered });
+        answer(response, 200, answered);
       }).catch(() => { answer(response, 400, { name: "validation_error", message: "The stand-in could not read that message" }); });
     } else {
       answer(response, 404, { name: "not_found", message: "The journeys' stand-in answers only what the stack uses" });
@@ -237,7 +254,7 @@ function fieldOf(value: unknown, name: string): unknown {
 
 /**
  * Reads the seed back through the API as the journeys will, and does the
- * server's half of the two journeys that write. Returns what failed; none
+ * server's half of the journeys that write. Returns what failed; none
  * means every record answers.
  */
 async function checkStack(manifest: JourneysManifest, control: Control): Promise<readonly string[]> {
@@ -255,6 +272,28 @@ async function checkStack(manifest: JourneysManifest, control: Control): Promise
   const health = await ask(null, "GET", "/health/ready");
   hold("the API answers that its database is reached and migrated", health.status === 200, health);
   hold("a request with no identity is refused", (await ask(null, "GET", calendar("2031-06-13T23:00:00.000Z", "2031-06-14T23:00:00.000Z"))).status === 401);
+
+  // Job 2: the enquiry waiting for its answer, then the server's half of the reply, pressed twice as after a lost answer.
+  const { replyToAnEnquiry } = manifest;
+  const letters = `/enquiries/${replyToAnEnquiry.enquiryId}/replies`;
+  const waiting = await ask(people.sales, "GET", letters);
+  const sending = fieldOf(dataOf(waiting), "sending");
+  hold("job 2: nobody has written to them yet, and sales may", waiting.status === 200 && rowsOf(fieldOf(dataOf(waiting), "replies")).length === 0
+    && fieldOf(sending, "refusal") === null && fieldOf(sending, "to") === replyToAnEnquiry.email && fieldOf(sending, "testVenue") === false, waiting);
+  for (const outsider of [people.hallkeeper, people.client]) {
+    hold(`job 2: the ${outsider.role} may not read what the venue wrote`, (await ask(outsider, "GET", letters)).status === 403);
+  }
+  const letter = { clientKey: randomUUID(), subject: "Your enquiry", body: "Dear Isla,\n\nThank you.", seen: fieldOf(dataOf(waiting), "seen") };
+  const wrote = await ask(people.sales, "POST", letters, letter);
+  const reply = fieldOf(dataOf(wrote), "reply");
+  hold("job 2: sales send the reply, and its email has gone", wrote.status === 201 && fieldOf(fieldOf(reply, "email"), "state") === "sent", wrote);
+  const wroteAgain = await ask(people.sales, "POST", letters, letter);
+  hold("job 2: the same press again finds the letter it made", wroteAgain.status === 200 && fieldOf(dataOf(wroteAgain), "replay") === true
+    && fieldOf(fieldOf(dataOf(wroteAgain), "reply"), "id") === fieldOf(reply, "id"), wroteAgain);
+  const [message] = control.messages;
+  hold("job 2: one message, to them, in the venue's name, under the letter's own key", control.messages.length === 1
+    && message?.to === replyToAnEnquiry.email && message.from === JOURNEYS_MAIL_FROM
+    && message.key === `enquiry-reply:${replyToAnEnquiry.enquiryId}:${String(fieldOf(reply, "id"))}`, control.messages);
 
   // Job 3: one day across the rooms, as the venue's admin reads it back and as sales asks it.
   const { checkADate, moveAHold, today } = manifest;
@@ -336,7 +375,7 @@ async function checkStack(manifest: JourneysManifest, control: Control): Promise
     facts.length === 1 && facts[0]?.["kind"] === "set" && facts[0]["bookingId"] === today.confirmed.bookingId
     && facts[0]["actorUserId"] === people.hallkeeper.id && facts[0]["actorRole"] === "hallkeeper", facts);
 
-  hold("no message was handed to the mail provider by any of this", control.messages.length === 0, control.messages.length);
+  hold("no message but that reply was handed to the mail provider by any of this", control.messages.length === 1, control.messages.length);
   return failures;
 }
 
@@ -390,7 +429,7 @@ export async function runJourneysStack(argv: readonly string[]): Promise<number>
   }
 
   if (checking) {
-    // A check writes (it moves a hold and records a fact), so it never says it is ready: no journey starts against it.
+    // A check writes (it sends a reply, moves a hold and records a fact), so it never says it is ready: no journey starts against it.
     say(`The journeys' stack is up for its own check on this machine: API ${JOURNEYS_API_ORIGIN}.`);
     let failures: readonly string[];
     try {

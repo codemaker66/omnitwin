@@ -6,7 +6,9 @@ import { JOURNEYS_CONTROL_ORIGIN, JOURNEYS_DATABASE_TARGET, JOURNEYS_DATABASE_VA
 // One journeys' stack at a time (scripts/journeys-stack.ts). A stack empties
 // its database as it starts, so a second one started beside a running one
 // must be refused before it changes anything; and a stack tells the journeys
-// it is ready only when it serves them, never while it checks itself.
+// it is ready only when it serves them, never while it checks itself. The port
+// it holds is also the stand-in mail provider, which answers a key it knows as
+// the provider does.
 //
 // None of this reaches a database: the refusals come before any connection.
 // ---------------------------------------------------------------------------
@@ -58,5 +60,51 @@ describe("the journeys' stack: ready only when it serves", () => {
     expect(await ready.json()).toEqual({ ready: false });
     const manifest = await fetch(`${JOURNEYS_CONTROL_ORIGIN}/journeys/manifest`);
     expect(manifest.status).toBe(503);
+  });
+});
+
+describe("the journeys' stack: its stand-in mail provider", () => {
+  const LETTER = { from: "Journey House <events@venue.test>", to: "isla.marchbank@example.test", subject: "Your enquiry", html: "<p>Dear Isla,</p>" };
+
+  async function send(message: Readonly<Record<string, string>>, key?: string): Promise<{ readonly status: number; readonly body: unknown }> {
+    const answered = await fetch(`${JOURNEYS_CONTROL_ORIGIN}/emails`, {
+      method: "POST", headers: { "content-type": "application/json", ...(key === undefined ? {} : { "idempotency-key": key }) }, body: JSON.stringify(message),
+    });
+    return { status: answered.status, body: await answered.json() };
+  }
+
+  it("keeps a message with its words and its key, and hands it back to the journeys", async () => {
+    const stack = await claimStack();
+    held.push(stack);
+    const taken = await send(LETTER, "reply:1");
+    expect(taken.status).toBe(200);
+    const answered: unknown = await (await fetch(`${JOURNEYS_CONTROL_ORIGIN}/journeys/messages`)).json();
+    expect(answered).toEqual({ messages: [expect.objectContaining({ ...LETTER, key: "reply:1" })] });
+    expect(taken.body).toEqual({ id: stack.messages[0]?.id });
+  });
+
+  it("answers a key it knows with the message it took, and keeps no second one", async () => {
+    const stack = await claimStack();
+    held.push(stack);
+    const first = await send(LETTER, "reply:1");
+    expect(await send(LETTER, "reply:1")).toEqual(first);
+    expect(stack.messages).toHaveLength(1);
+  });
+
+  it("refuses a key it knows with other words, and keeps nothing of them", async () => {
+    const stack = await claimStack();
+    held.push(stack);
+    await send(LETTER, "reply:1");
+    const refused = await send({ ...LETTER, html: "<p>Something else</p>" }, "reply:1");
+    expect(refused).toMatchObject({ status: 409, body: { statusCode: 409, name: "invalid_idempotent_request" } });
+    expect(stack.messages).toHaveLength(1);
+  });
+
+  it("takes the same words twice when no key says that they are one message", async () => {
+    const stack = await claimStack();
+    held.push(stack);
+    await send(LETTER);
+    await send(LETTER);
+    expect(stack.messages.map((message) => message.key)).toEqual([null, null]);
   });
 });

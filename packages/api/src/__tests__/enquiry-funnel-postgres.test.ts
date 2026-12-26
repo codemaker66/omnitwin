@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { Pool, type PoolClient, type QueryConfig, type QueryResult, type QueryResultRow } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   ENQUIRY_REPLY_ALARM_DEFAULT_HOURS,
   ENQUIRY_REPLY_ALARM_FROM,
@@ -23,7 +23,20 @@ import { enquiryRoutes } from "../routes/enquiries.js";
 import { publicEnquiryRoutes } from "../routes/public-enquiries.js";
 import { proposalRoutes, proposalShareRoutes } from "../routes/proposals.js";
 import { bookingRoutes } from "../routes/bookings.js";
+import { __resetResendClientForTests } from "../services/email.js";
 import { removeExpiredEngagementEvents, stampFirstResponse } from "../services/enquiry-funnel.js";
+
+/** The email service's client is a stand-in that takes every email but one, so nothing leaves the process. */
+const provider = vi.hoisted(() => ({ refuses: false }));
+vi.mock("resend", () => ({
+  Resend: class {
+    readonly emails = {
+      send: () => Promise.resolve(provider.refuses
+        ? { data: null, error: { name: "validation_error", statusCode: 422, message: "TEST ONLY: refused" } }
+        : { data: { id: "test-only-email" }, error: null }),
+    };
+  },
+}));
 
 // ---------------------------------------------------------------------------
 // The enquiry funnel (migration 0100) at the boundary that owns each
@@ -113,6 +126,7 @@ describe.skipIf(testUrl === undefined)("the enquiry funnel on migrated PostgreSQ
   } as const;
   const savedTwinSlugs = process.env["TWIN_PUBLIC_VENUE_SLUGS"];
   const savedSignals = process.env["ENQUIRY_FUNNEL_BROWSER_SIGNALS"];
+  const savedResendKey = process.env["RESEND_API_KEY"];
 
   let pool: Pool;
   let db: Database;
@@ -224,6 +238,9 @@ describe.skipIf(testUrl === undefined)("the enquiry funnel on migrated PostgreSQ
     process.env["TWIN_PUBLIC_VENUE_SLUGS"] = TRADES_HALL_ENQUIRY_VENUE_SLUG;
     // The suite reads what a browser sends; one case turns it off again.
     process.env["ENQUIRY_FUNNEL_BROWSER_SIGNALS"] = "on";
+    // A test value: the client above is a stand-in.
+    process.env["RESEND_API_KEY"] = "re_test_only_not_a_key";
+    __resetResendClientForTests();
     pool = new Pool({ connectionString: testUrl, application_name: `enquiry_funnel_${run}`, max: 24 });
     const target = await pool.query<{ database: string }>("SELECT current_database() AS database");
     expect(target.rows[0]?.database).toBe("venviewer_enquiry_funnel_test");
@@ -278,6 +295,9 @@ describe.skipIf(testUrl === undefined)("the enquiry funnel on migrated PostgreSQ
     else process.env["TWIN_PUBLIC_VENUE_SLUGS"] = savedTwinSlugs;
     if (savedSignals === undefined) delete process.env["ENQUIRY_FUNNEL_BROWSER_SIGNALS"];
     else process.env["ENQUIRY_FUNNEL_BROWSER_SIGNALS"] = savedSignals;
+    if (savedResendKey === undefined) delete process.env["RESEND_API_KEY"];
+    else process.env["RESEND_API_KEY"] = savedResendKey;
+    __resetResendClientForTests();
     await server?.close();
     await pool?.end();
   }, 60_000);
@@ -845,6 +865,65 @@ describe.skipIf(testUrl === undefined)("the enquiry funnel on migrated PostgreSQ
     const res = await report(asSales(), enquiryId, { channel: "phone", respondedAt: earlier.toISOString() });
     expect(res.body["data"]).toMatchObject({ changed: true });
     expect((await stampOf(enquiryId)).first_response_channel).toBe("phone");
+  });
+
+  it("does not call a decision a reply when its email did not go, and still counts it as waiting", async () => {
+    const enquiryId = await newEnquiry({ state: "under_review", createdAt: new Date(Date.now() - 30 * 3_600_000) });
+    const alarmed = async (): Promise<string[]> => {
+      const { body } = await call("GET", "/enquiries/reply-alarm", asStaff());
+      return (body["data"] as { enquiries: { id: string }[] }).enquiries.map((each) => each.id);
+    };
+    provider.refuses = true;
+    try {
+      const decline = await call("POST", `/enquiries/${enquiryId}/transition`, asStaff(), { status: "rejected" });
+      expect(decline.status).toBe(200);
+      expect(decline.body["data"]).toMatchObject({ state: "rejected", firstResponseAt: null, firstResponseChannel: null });
+      expect(decline.body["email"]).toMatchObject({ state: "not_sent", canSendAgain: true });
+    } finally {
+      provider.refuses = false;
+    }
+    expect((await stampOf(enquiryId)).first_response_at).toBeNull();
+    expect(await alarmed()).toContain(enquiryId);
+    // Told another way, and recorded: it waits no longer.
+    expect((await call("POST", `/enquiries/${enquiryId}/first-response`, asStaff(), { channel: "phone" })).status).toBe(200);
+    expect(await alarmed()).not.toContain(enquiryId);
+  });
+
+  it("still counts a decision as waiting when nothing at all is recorded of its email", async () => {
+    // The API stopped after the decision was made and before a word of its email was written down.
+    const decidedWithNoRecord = async (email: string | null): Promise<string> => {
+      const enquiryId = await newEnquiry({ state: "under_review", createdAt: new Date(Date.now() - 30 * 3_600_000) });
+      provider.refuses = true;
+      try {
+        expect((await call("POST", `/enquiries/${enquiryId}/transition`, asStaff(), { status: "rejected" })).status).toBe(200);
+      } finally {
+        provider.refuses = false;
+      }
+      const { rowCount } = await pool.query("DELETE FROM email_sends WHERE idempotency_key = $1", [`enquiry-rejected:${enquiryId}`]);
+      expect(rowCount).toBe(1);
+      await pool.query("UPDATE enquiries SET email = $2, guest_phone = '0141 496 0000' WHERE id = $1", [enquiryId, email]);
+      return enquiryId;
+    };
+    const alarmed = async (): Promise<string[]> => {
+      const { body } = await call("GET", "/enquiries/reply-alarm", asStaff());
+      return (body["data"] as { enquiries: { id: string }[] }).enquiries.map((each) => each.id);
+    };
+    const untold = await decidedWithNoRecord("guest@example.test");
+    const nobodyToWriteTo = await decidedWithNoRecord(null);
+    const onlySpaces = await decidedWithNoRecord("  ");
+    // Decided this moment, its email may be about to go.
+    expect(await alarmed()).not.toContain(untold);
+
+    await pool.query(
+      "UPDATE enquiry_status_history SET created_at = now() - interval '2 minutes' WHERE enquiry_id = ANY($1::uuid[]) AND to_status = 'rejected'",
+      [[untold, nobodyToWriteTo, onlySpaces]],
+    );
+    const flagged = await alarmed();
+    expect(flagged).toContain(untold);
+    for (const id of [nobodyToWriteTo, onlySpaces]) expect(flagged).not.toContain(id);
+    // Told another way, and recorded: it waits no longer.
+    expect((await call("POST", `/enquiries/${untold}/first-response`, asStaff(), { channel: "phone" })).status).toBe(200);
+    expect(await alarmed()).not.toContain(untold);
   });
 
   it("names nobody when a Venviewer operator, not the venue's team, makes the decision", async () => {

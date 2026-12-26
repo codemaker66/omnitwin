@@ -44,6 +44,8 @@ export const JOURNEYS_CONTROL_ORIGIN = `http://${JOURNEYS_HOST}:${String(JOURNEY
 
 /** What the stand-in mail provider is given as its key: a fixed word, not a credential. */
 export const MAIL_STAND_IN_KEY = "journeys-stand-in";
+/** Whom the journeys' venue writes as: a sending address of its own, without which no reply goes from its desk. */
+export const JOURNEYS_MAIL_FROM = "Journey House <events@venue.test>";
 
 const REFUSAL = `The journeys' stack requires its disposable ${JOURNEYS_HOST}:${JOURNEYS_DATABASE_PORT}/${JOURNEYS_DATABASE} target, written exactly as its README gives it, with the fixture's user and password and without URL parameters`;
 
@@ -117,6 +119,7 @@ export function stackEnvironment(target: string, inherited: NodeJS.ProcessEnv, n
     // Mail leaves through the provider's client, which is pointed at the stand-in on this machine.
     RESEND_API_KEY: MAIL_STAND_IN_KEY,
     RESEND_BASE_URL: JOURNEYS_CONTROL_ORIGIN,
+    EMAIL_FROM: JOURNEYS_MAIL_FROM,
     JOBS_WORKER: "off",
     DOTENV_CONFIG_PATH: noEnvFile,
     DOTENV_KEY: "",

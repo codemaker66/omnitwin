@@ -855,6 +855,40 @@ describe("the UNOWNED rail and the next action", () => {
   });
 });
 
+describe("a booking titled by whoever asked", () => {
+  it("is called by what it is, in its own slot and in the words of the one after it", () => {
+    const response = baseResponse();
+    response.turnaroundRules = RULES;
+    response.entries = [
+      booking(-240, -30, { title: "0141 552 2418 — Wedding", eventType: "wedding" }),
+      booking(60, 240, { id: BOOKING_2 }),
+    ];
+    const board = deriveDayBoard(response, NOW, "Europe/London", []);
+    const slots = board.lanes.find((lane) => lane.room.id === GRAND_HALL)?.slots ?? [];
+    expect(slots.map((slot) => slot.title)).toEqual(["Wedding", "Chamber dinner"]);
+    expect(JSON.stringify(board)).not.toContain("552");
+  });
+
+  it.each([["warning", "turnaroundWarning"], ["blocking", "exceptionDetail"]] as const)(
+    "is called so in the words on a short changeover too, on both its cards: %s", (severity, said) => {
+      const words = (one: string, other: string): string =>
+        `Only 10 minutes between "${one}" and "${other}" in this space — the applicable turnaround guideline is 60 minutes (Dinner).`;
+      const response = baseResponse();
+      response.entries = [
+        booking(-30, 90, { title: "0141 552 2418 — Wedding", eventType: "wedding" }),
+        booking(100, 200, { id: BOOKING_2, title: "0141 552 2419 ext 4 — $& party", eventType: null }),
+      ];
+      response.conflicts.conflicts = [{
+        id: "conflict-1", type: "insufficient_turnaround", severity, spaceId: GRAND_HALL,
+        entryIds: [BOOKING, BOOKING_2], explanation: words("0141 552 2418 — Wedding", "0141 552 2419 ext 4 — $& party"),
+      }];
+      const slots = deriveDayBoard(response, NOW, "Europe/London", []).lanes.find((lane) => lane.room.id === GRAND_HALL)?.slots ?? [];
+      expect(slots.map((slot) => slot.title)).toEqual(["Wedding", "$& party"]);
+      expect(slots.map((slot) => slot[said])).toEqual([words("Wedding", "$& party"), words("Wedding", "$& party")]);
+    },
+  );
+});
+
 describe("requests reaching the board", () => {
   it("attaches a booking's own requests to its slot and nobody else's", () => {
     const response = baseResponse();

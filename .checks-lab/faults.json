@@ -1,0 +1,422 @@
+{
+ "a-couple-is-greeted-by-one-of-them": {
+  "file": "packages/types/src/enquiry-letter.ts",
+  "from": "  if (keys.includes(\"and\")) return null;\n",
+  "to": ""
+ },
+ "free-without-saying-it-is-not-held": {
+  "file": "packages/types/src/enquiry-letter.ts",
+  "from": ". I have not held it for you: tell me if you would like me to.`",
+  "to": ".`"
+ },
+ "another-days-reading-is-believed": {
+  "file": "packages/types/src/enquiry-letter.ts",
+  "from": "toCome !== null && facts.day?.iso === toCome ? facts.day : null",
+  "to": "toCome !== null ? facts.day : null"
+ },
+ "a-room-the-diary-does-not-know-is-passed-over": {
+  "file": "packages/types/src/enquiry-letter.ts",
+  "from": "  if (room === undefined && roomId !== null) return null;\n",
+  "to": ""
+ },
+ "a-day-that-has-passed-is-still-to-come": {
+  "file": "packages/types/src/enquiry-letter.ts",
+  "from": "{ iso, passed: iso < today }",
+  "to": "{ iso, passed: false }"
+ },
+ "how-many-comes-before-another-date": {
+  "file": "packages/types/src/enquiry-letter.ts",
+  "from": "return \"Would another date suit you?\";",
+  "to": "return (facts.enquiry.guests ?? 0) <= 0 ? \"About how many guests do you expect?\" : \"Would another date suit you?\";"
+ },
+ "signed-with-an-address": {
+  "file": "packages/types/src/enquiry-letter.ts",
+  "from": "(signedBy === \"\" || signedBy.includes(\"@\") ? [] : [signedBy])",
+  "to": "(signedBy === \"\" ? [] : [signedBy])"
+ },
+ "written-again-for-somebody-answered": {
+  "file": "packages/types/src/enquiry-letter.ts",
+  "from": "if (enquiry.answered || !WAITING.includes(enquiry.status))",
+  "to": "if (!WAITING.includes(enquiry.status))"
+ },
+ "another-room-offered-is-taken-and-nothing-said": {
+  "file": "packages/types/src/enquiry-letter.ts",
+  "from": "const spokenOf = [room, ...others];",
+  "to": "const spokenOf = [room];"
+ },
+ "a-hold-of-theirs-is-passed-over": {
+  "file": "packages/types/src/enquiry-letter.ts",
+  "from": "? undefined : others.find((each) => each.standing === \"held_for_them\");",
+  "to": "? undefined : undefined;"
+ },
+ "a-hold-that-is-gone-is-not-news": {
+  "file": "packages/types/src/enquiry-letter.ts",
+  "from": "[held] : [room, held]",
+  "to": "[held] : [room]"
+ },
+ "another-room-is-offered-as-if-it-were-kept": {
+  "file": "packages/types/src/enquiry-letter.ts",
+  "from": "words: `${words}${offer}`, anyFree: true };",
+  "to": "words, anyFree: true };"
+ },
+ "a-bank-is-greeted-as-a-person": {
+  "file": "packages/types/src/enquiry-letter.ts",
+  "from": "  \"bank\", \"design\", \"architects\", \"solicitors\", \"opera\", \"rotary\", \"wedding\", \"party\",\n",
+  "to": ""
+ },
+ "a-subject-of-two-lines": {
+  "file": "packages/types/src/enquiry-reply.ts",
+  "from": ".max(ENQUIRY_REPLY_LIMITS.subject).regex(ONE_LINE)",
+  "to": ".max(ENQUIRY_REPLY_LIMITS.subject)"
+ },
+ "an-address-of-the-pages-own-is-let-by": {
+  "file": "packages/types/src/enquiry-reply.ts",
+  "from": "  seen: RepliesSeenSchema,\n}).strict();",
+  "to": "  seen: RepliesSeenSchema,\n});"
+ },
+ "a-second-option-is-theirs": {
+  "file": "packages/web/src/components/dashboard/enquiries/reply-letter.ts",
+  "from": "if (first || (theirs.length > 0 && others.length === 0)) return",
+  "to": "if (first || theirs.length > 0) return"
+ },
+ "a-confirmed-booking-in-their-time-is-nothing": {
+  "file": "packages/web/src/components/dashboard/enquiries/reply-letter.ts",
+  "from": " && !room.behind.includes(booking.id)",
+  "to": ""
+ },
+ "only-the-room-asked-for-knows-what-is-ahead": {
+  "file": "packages/web/src/components/dashboard/enquiries/enquiry-standing.ts",
+  "from": "aheadOf(booking, room) !== null",
+  "to": "aheadOf(booking) !== null"
+ },
+ "today-in-another-zone": {
+  "file": "packages/web/src/components/dashboard/enquiries/reply-letter.ts",
+  "from": "today: venueCalendarDate(now) ?? now.slice(0, 10),",
+  "to": "today: now.slice(0, 10),"
+ },
+ "half-an-answer-is-one": {
+  "file": "packages/web/src/components/dashboard/enquiries/letter-day.ts",
+  "from": "    listEnquiryBookings(enquiry.id, signal),",
+  "to": "    listEnquiryBookings(enquiry.id, signal).catch(() => []),"
+ },
+ "an-unanswered-press-has-not-gone": {
+  "file": "packages/web/src/components/dashboard/enquiries/letters-said.ts",
+  "from": "return typeof earlier === \"string\" || earlier.email.state !== \"not_sent\";",
+  "to": "return typeof earlier === \"object\" && earlier.email.state !== \"not_sent\";"
+ },
+ "a-colleagues-untold-letter-was-sent": {
+  "file": "packages/web/src/components/dashboard/enquiries/letters-said.ts",
+  "from": "wrote them a letter${at}, and nobody can tell yet whether it went${so(",
+  "to": "sent them a letter${at}${so("
+ },
+ "answered-since-says-yours-has-not-gone": {
+  "file": "packages/web/src/components/dashboard/enquiries/letters-said.ts",
+  "from": "=> unsure ? `. Nobody can tell",
+  "to": "=> unsure && since.byName === null ? `. Nobody can tell"
+ },
+ "a-test-venues-letter-went-to-them": {
+  "file": "packages/web/src/components/dashboard/enquiries/letters-said.ts",
+  "from": "  if (sending?.testVenue === true) return `Sent${at} to the venue’s own address and not to ${to}: this is a test venue.`;\n",
+  "to": ""
+ },
+ "a-refusal-says-nothing-ever-went": {
+  "file": "packages/web/src/components/dashboard/enquiries/letters-said.ts",
+  "from": "  const doubt = mayHaveGone(earlier);",
+  "to": "  const doubt = mayHaveGone(null);"
+ },
+ "on-its-way-is-said-to-have-gone": {
+  "file": "packages/web/src/components/dashboard/enquiries/letters-said.ts",
+  "from": "return `${done}. The email telling them is on its way.`;",
+  "to": "return `${done}, and the email telling them has gone.`;"
+ },
+ "changed-words-keep-the-pressed-key": {
+  "file": "packages/web/src/components/dashboard/enquiries/reply-words.ts",
+  "from": "clientKey: words.earlier === null ? words.clientKey : key,",
+  "to": "clientKey: words.clientKey,"
+ },
+ "one-nobody-can-tell-of-is-not-listed": {
+  "file": "packages/web/src/components/dashboard/enquiries/reply-words.ts",
+  "from": "return earlier.email.state === \"not_sent\" || earlier.email.state === \"unknown\";",
+  "to": "return earlier.email.state === \"not_sent\";"
+ },
+ "the-diary-is-not-read-once-more": {
+  "file": "packages/web/src/components/dashboard/enquiries/send-letter.ts",
+  "from": "> DAY_READ_AGAIN_MS) {",
+  "to": "> 60 * DAY_READ_AGAIN_MS) {"
+ },
+ "sent-in-the-name-of-somebody-signed-out": {
+  "file": "packages/web/src/components/dashboard/enquiries/send-letter.ts",
+  "from": "      if (recallWords(person, \"reply\", enquiryId) === null) return { kind: \"day_unread\" };\n",
+  "to": ""
+ },
+ "words-come-back-after-signing-out": {
+  "file": "packages/web/src/components/dashboard/enquiries/send-letter.ts",
+  "from": "    if (recallWords(person, \"reply\", enquiryId) !== null) keepWords(",
+  "to": "    keepWords("
+ },
+ "a-lost-answer-takes-a-new-key": {
+  "file": "packages/web/src/components/dashboard/enquiries/send-letter.ts",
+  "from": "settle({ ...going, earlier: \"unanswered\" });",
+  "to": "settle({ ...going, earlier: \"unanswered\", clientKey: crypto.randomUUID() });"
+ },
+ "the-doubt-is-forgotten-when-somebody-answered": {
+  "file": "packages/web/src/components/dashboard/enquiries/send-letter.ts",
+  "from": "earlier: unsure ? going.earlier ?? \"unanswered\" : null, since: answered",
+  "to": "earlier: null, since: answered"
+ },
+ "told-and-stopped-again-for-the-same": {
+  "file": "packages/web/src/components/dashboard/enquiries/send-letter.ts",
+  "from": "since: answered, seen: nowSeen });",
+  "to": "since: answered });"
+ },
+ "a-key-that-sent-other-words-is-kept": {
+  "file": "packages/web/src/components/dashboard/enquiries/send-letter.ts",
+  "from": "settle({ ...going, earlier: null, clientKey: crypto.randomUUID() });",
+  "to": "settle({ ...going, earlier: null });"
+ },
+ "an-older-read-writes-over-what-a-press-said": {
+  "file": "packages/web/src/components/dashboard/enquiries/use-watched-read.ts",
+  "from": "    letGo.current?.();\n",
+  "to": ""
+ },
+ "asked-for-ever": {
+  "file": "packages/web/src/components/dashboard/enquiries/use-watched-read.ts",
+  "from": "    if (watched.current >= WATCH_AT_MOST) return;\n",
+  "to": ""
+ },
+ "the-last-enquirys-letters-under-this-one": {
+  "file": "packages/web/src/components/dashboard/enquiries/use-watched-read.ts",
+  "from": "known !== null && known.key === key ? known.value : null",
+  "to": "known !== null ? known.value : null"
+ },
+ "pressed-twice-it-is-two": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryReplyComposer.tsx",
+  "from": "    if (letter === null || (recallWords(person, \"reply\", enquiry.id)?.step ?? null) !== null) return;",
+  "to": "    if (letter === null) return;"
+ },
+ "the-page-turns-over-as-it-goes": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "  const [replyLeads] = useState(() => answers !== null && address !== null && (enquiry.firstResponseAt ?? null) === null\n    && (enquiry.state === \"submitted\" || enquiry.state === \"under_review\"));",
+  "to": "  const replyLeads = answers !== null && address !== null && (enquiry.firstResponseAt ?? null) === null\n    && (enquiry.state === \"submitted\" || enquiry.state === \"under_review\");"
+ },
+ "send-it-again-is-another-letter": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryReplyComposer.tsx",
+  "from": "void send(again ? { ...letter, clientKey: crypto.randomUUID(), earlier: null } : letter);",
+  "to": "void send({ ...letter, clientKey: crypto.randomUUID(), earlier: null });"
+ },
+ "on-its-way-is-said-to-be-sent": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryReplyComposer.tsx",
+  "from": "else if (end.email.state === \"going\") fold(null, true);",
+  "to": "else if (end.email.state === \"going\") fold(reply, true);"
+ },
+ "the-keyboard-is-taken-when-it-has-gone": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryReplyComposer.tsx",
+  "from": "    if (inside || nowhere) headingRef.current?.focus({",
+  "to": "    headingRef.current?.focus({"
+ },
+ "a-lost-answer-is-not-looked-for": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryReplyComposer.tsx",
+  "from": ": kept.earlier === \"unanswered\" ? known?.replies.find((reply) => isThisLetter(reply, kept, person)) : undefined;",
+  "to": ": undefined;"
+ },
+ "a-press-meant-for-the-letter-before": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryReplyComposer.tsx",
+  "from": "    if (kept === null && Date.now() - changedAtMs.current < JUST_CHANGED_MS) return;\n",
+  "to": ""
+ },
+ "whoever-has-gone-on-is-told-nothing": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryReplyComposer.tsx",
+  "from": "(here.current ? saidHere : saidAway)(end, words);",
+  "to": "saidHere(end, words);"
+ },
+ "a-test-venue-says-it-emails-them": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryReplyComposer.tsx",
+  "from": "const testVenue = known?.sending.testVenue === true;",
+  "to": "const testVenue = known === null;"
+ },
+ "the-refusal-comes-after-the-press": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryReplyComposer.tsx",
+  "from": "      {!going && kept === null && refusal !== null ? (",
+  "to": "      {!going && kept !== null && refusal !== null ? ("
+ },
+ "written-over-by-the-rules": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryReplyComposer.tsx",
+  "from": "  const letter = kept ?? fresh;",
+  "to": "  const letter = kept !== null && kept.touched && fresh !== null ? { ...kept, body: fresh.body } : kept ?? fresh;"
+ },
+ "an-email-that-never-went-stands-as-the-reply": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "correction={stampCorrected(enquiry, told.value)}",
+  "to": "correction={null}"
+ },
+ "a-decision-nobody-was-told-of-says-nothing": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "if (!stillOpen() && (decisionEmail?.state === \"not_sent\" || decisionEmail?.state === \"unknown\")) {",
+  "to": "if (!stillOpen() && decisionEmail?.state === \"unknown\") {"
+ },
+ "a-room-off-the-list-hides-what-has-changed": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryReplyComposer.tsx",
+  "from": "const askedRoomId = askedRoom?.id ?? null;",
+  "to": "const askedRoomId = enquiry.roomChosen === false ? null : enquiry.spaceId;"
+ },
+ "the-desk-does-not-learn-of-the-reply": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryReplyComposer.tsx",
+  "from": "  useEffect(() => { if (behind) answeredRef.current(); }, [behind]);\n",
+  "to": ""
+ },
+ "the-providers-key-is-left-out": {
+  "file": "packages/api/src/services/email.ts",
+  "from": "client.emails.send(message, { idempotencyKey })",
+  "to": "client.emails.send(message)"
+ },
+ "a-try-waits-without-end": {
+  "file": "packages/api/src/services/email.ts",
+  "from": "await answeredWithin(ONCE_TRY_MS, client.emails.send(message, { idempotencyKey }));",
+  "to": "await client.emails.send(message, { idempotencyKey });"
+ },
+ "answered-before-it-has-gone": {
+  "file": "packages/api/src/services/enquiry-replies.ts",
+  "from": "stillThere: (tx) => enquiryHeld(tx, asked.enquiryId, asked.venueId),",
+  "to": "stillThere: async (tx) => { await answeredByReply(tx, log, asked, sent.reply.id); return enquiryHeld(tx, asked.enquiryId, asked.venueId); },"
+ },
+ "a-refused-try-may-have-gone": {
+  "file": "packages/api/src/services/email.ts",
+  "from": "return code === undefined || code >= 500;\n}\n\n/**\n * How a send that goes once",
+  "to": "return code === undefined || code >= 400;\n}\n\n/**\n * How a send that goes once"
+ },
+ "handed-over-after-the-provider-forgot": {
+  "file": "packages/api/src/services/email.ts",
+  "from": "export const ONCE_KNOWN_HOURS = 23;",
+  "to": "export const ONCE_KNOWN_HOURS = 25;"
+ },
+ "a-stopped-send-is-on-its-way-for-hours": {
+  "file": "packages/api/src/services/email.ts",
+  "from": "export const ONCE_QUIET_SECONDS = 75;",
+  "to": "export const ONCE_QUIET_SECONDS = 7_500;"
+ },
+ "the-old-address-again": {
+  "file": "packages/api/src/services/enquiry-replies.ts",
+  "from": "const to = made.email.state === \"not_sent\" ? enquiryAddress(enquiry) ?? made.to : made.to;",
+  "to": "const to = made.to;"
+ },
+ "other-words-under-a-sent-key": {
+  "file": "packages/api/src/services/enquiry-replies.ts",
+  "from": "if (made.enquiryId !== enquiryId || made.subject !== letter.subject || made.body !== letter.body) return keyReused(made);",
+  "to": "if (made.enquiryId !== enquiryId) return keyReused(made);"
+ },
+ "two-presses-are-not-one-after-the-other": {
+  "file": "packages/api/src/services/enquiry-replies.ts",
+  "from": ".where(ofVenue(enquiryId, venueId)).limit(1).for(\"no key update\");",
+  "to": ".where(ofVenue(enquiryId, venueId)).limit(1);"
+ },
+ "a-second-letter-goes-unknowing": {
+  "file": "packages/api/src/services/enquiry-replies.ts",
+  "from": "happenedSince(tx, enquiry, replies, letter.seen, null)",
+  "to": "happenedSince(tx, enquiry, replies, seenOf(enquiry, replies), null)"
+ },
+ "a-letter-nobody-can-tell-of-was-sent": {
+  "file": "packages/api/src/services/enquiry-replies.ts",
+  "from": "const what = reply.email.state === \"sent\" ? \"replied\" : \"written\";",
+  "to": "const what = \"replied\";"
+ },
+ "yours-has-not-gone-though-it-may-have": {
+  "file": "packages/api/src/services/enquiry-replies.ts",
+  "from": "return answeredSince(since, enquiry, replies, made.email.state === \"unknown\");",
+  "to": "return answeredSince(since, enquiry, replies, false);"
+ },
+ "one-that-did-not-go-is-an-answer": {
+  "file": "packages/api/src/services/enquiry-replies.ts",
+  "from": "replies.filter((reply) => reply.email.state !== \"not_sent\").map((reply) => reply.id)",
+  "to": "replies.map((reply) => reply.id)"
+ },
+ "another-venues-enquiry": {
+  "file": "packages/api/src/services/enquiry-replies.ts",
+  "from": "=> and(eq(enquiries.id, enquiryId), eq(enquiries.venueId, venueId));",
+  "to": "=> and(eq(enquiries.id, enquiryId), sql`${venueId}::uuid IS NOT NULL`);"
+ },
+ "anybody-at-the-venue-writes-to-its-clients": {
+  "file": "packages/api/src/routes/enquiry-replies.ts",
+  "from": "return user.venueId !== null && isVenueCommercialMember(user, user.venueId) ? user.venueId : null;",
+  "to": "return user.venueId;"
+ },
+ "written-from-the-platforms-address": {
+  "file": "packages/api/src/services/enquiry-replies.ts",
+  "from": "  if (isDefaultEmailFrom()) {",
+  "to": "  if (isDefaultEmailFrom() && enquiry.state === \"draft\") {"
+ },
+ "a-page-that-runs-away": {
+  "file": "packages/api/src/services/enquiry-replies.ts",
+  "from": "(lately?.sent ?? 0) >= ENQUIRY_REPLIES_AN_HOUR",
+  "to": "(lately?.sent ?? 0) >= 10 * ENQUIRY_REPLIES_AN_HOUR"
+ },
+ "the-decision-is-the-reply-before-its-email": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "      if (parsed.data.status !== \"approved\") return row;",
+  "to": "      await stampFirstResponse(tx, { enquiryId: row.id, venueId: row.venueId, at: \"now\", byUserId: request.user.id, channel: \"decision\" });\n      if (parsed.data.status !== \"approved\") return row;"
+ },
+ "whoever-sent-it-again-decided": {
+  "file": "packages/api/src/services/enquiry-decision-email.ts",
+  "from": "byUserId: byTheTeam ? made.byUserId : null },",
+  "to": "byUserId: null },"
+ },
+ "decided-and-untold-waits-for-nobody": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "or(inArray(enquiries.state, [...ENQUIRY_REPLY_AWAITING_STATES]), decidedButUntold()),",
+  "to": "inArray(enquiries.state, [...ENQUIRY_REPLY_AWAITING_STATES]),"
+ },
+ "a-decision-with-no-record-waits-for-nobody": {
+  "file": "packages/api/src/services/enquiry-decision-email.ts",
+  "from": "sql`NOT EXISTS (${itsEmail})`,",
+  "to": "sql`false`,"
+ },
+ "decided-this-moment-is-untold": {
+  "file": "packages/api/src/services/enquiry-decision-email.ts",
+  "from": "AND made.to_status = ${outerColumn(enquiries.state)}) < ${aWhileAgo}`,",
+  "to": "AND made.to_status = ${outerColumn(enquiries.state)}) <= now()`,"
+ },
+ "nobody-to-write-to-is-untold": {
+  "file": "packages/api/src/services/enquiry-decision-email.ts",
+  "from": "sql`concat(${enquiries.guestEmail}, ${enquiries.email}) ~ '[^[:space:]]'`,",
+  "to": "sql`true`,"
+ },
+ "one-that-could-not-be-written-tells-nobody": {
+  "file": "packages/api/src/services/enquiry-decision-email.ts",
+  "from": "      await recordNotPrepared(db, { key, to }, once.stillThere);\n",
+  "to": ""
+ },
+ "a-letter-that-knows-no-venue": {
+  "file": "packages/api/src/services/email-venue.ts",
+  "from": "  [\"enquiry-reply\", enquiryVenue],\n",
+  "to": ""
+ },
+ "nobody-can-tell-and-again-for-ever": {
+  "file": "packages/api/src/services/email-standing.ts",
+  "from": "state: \"unknown\", canSendAgain: record.known };",
+  "to": "state: \"unknown\", canSendAgain: true };"
+ },
+ "a-review-is-news-to-a-letter": {
+  "file": "packages/api/src/services/enquiry-replies.ts",
+  "from": "  [\"rejected\", \"declined\"],\n",
+  "to": "  [\"rejected\", \"declined\"],\n  [\"under_review\", \"approved\"],\n"
+ },
+ "an-erasure-does-not-find-its-email": {
+  "file": "packages/api/src/services/enquiry-replies.ts",
+  "from": "`enquiry-reply:${enquiryId}:${replyId}`;",
+  "to": "`enquiry-reply:${replyId}:${replyId}`;"
+ },
+ "a-letter-is-not-being-in-touch": {
+  "file": "packages/api/src/services/enquiry-replies.ts",
+  "from": "tx.update(enquiries).set({ updatedAt: sql`now()` }).where(ofVenue(enquiryId, venueId))",
+  "to": "tx.update(enquiries).set({ updatedAt: sql`updated_at` }).where(ofVenue(enquiryId, venueId))"
+ },
+ "a-leaver-takes-their-letters-along": {
+  "file": "packages/api/drizzle/0125_enquiry_replies.sql",
+  "from": "sent_by_user_id uuid REFERENCES users(id) ON DELETE SET NULL,",
+  "to": "sent_by_user_id uuid REFERENCES users(id) ON DELETE CASCADE,"
+ },
+ "the-stand-in-forgets-its-keys": {
+  "file": "packages/api/src/scripts/journeys-stack.ts",
+  "from": "        if (key !== null) takenUnder.set(key, { text, answered });\n",
+  "to": ""
+ }
+}

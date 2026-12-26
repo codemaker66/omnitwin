@@ -78,6 +78,8 @@ export interface StandingRoom {
   readonly figure: string | null;
   readonly free: boolean;
   readonly lines: readonly StandingLine[];
+  /** The enquiry's own bookings here, by id, that something else is ahead of. */
+  readonly behind: readonly string[];
 }
 
 export interface EnquiryStanding {
@@ -176,16 +178,16 @@ export function enquiryStanding(input: StandingInput): EnquiryStanding {
   const shownAnywhere = (bookingId: string): boolean => day?.rooms.some((room) => shownIn(room, bookingId)) ?? false;
   const startsOnDay = (booking: Booking): boolean => day !== null
     && Date.parse(booking.startsAt) >= day.startMs && Date.parse(booking.startsAt) < day.endMs;
-  // What is ahead of the enquiry's own booking in the room asked for: the
-  // first confirmed booking that has any of a hold's time, whether the day's
-  // list shows the hold beside it (it has part) or leaves the hold out (it has
+  // What is ahead of the enquiry's own booking in its room: the first
+  // confirmed booking that has any of a hold's time, whether the day's list
+  // shows the hold beside it (it has part) or leaves the hold out (it has
   // all); and for interest only, the first of anything that has. One that
   // only meets it, or is over before it, is not ahead of it.
-  const aheadOf = (booking: Booking): string | null => {
+  const aheadOf = (booking: Booking, room = askedRoom): string | null => {
     if (booking.kind !== "hold" && booking.kind !== "prospect") return null;
     const startMs = Date.parse(booking.startsAt);
     const endMs = Date.parse(booking.endsAt);
-    return askedRoom?.taken.find((other) => other.line.bookingId !== booking.id
+    return room?.taken.find((other) => other.line.bookingId !== booking.id
       && (booking.kind === "prospect" || other.line.kind === "confirmed")
       && other.startMs < endMs && other.endMs > startMs)?.line.text ?? null;
   };
@@ -219,6 +221,7 @@ export function enquiryStanding(input: StandingInput): EnquiryStanding {
         lines: room.lines.map((line) => ({
           key: line.key, kind: line.kind, text: line.text, own: line.bookingId !== null && ownIds.has(line.bookingId),
         })),
+        behind: held.filter((booking) => booking.spaceId === room.id && aheadOf(booking, room) !== null).map((booking) => booking.id),
       };
     });
   const elsewhere = own.filter((booking) => !shownAnywhere(booking.id))
