@@ -106,7 +106,8 @@ import { recordsGivenOnBy } from "./records-given-on.js";
 // waits for the erasure or is seen by it. Residues the doc names: a decision
 // prepared on one of their bookings in the same moment keeps its reason; an
 // answer on someone else's proposal written after the reads counts as written
-// after the erasure; a booking written, a deal or proposal made for them, one
+// after the erasure; a booking written, a deal or proposal made for them, a
+// layout made or taken over under their account, one
 // of their records linked to an event, or one of their enquiries edited (its name, an address, its guest's
 // details, whose it is), between the reads and the locks makes the erasure
 // answer RETRY itself (ErasureMovedOn, not a deadlock); and these
@@ -480,7 +481,9 @@ export async function heldByOthers(
  * An account is theirs by its sign-in address: one on their own record here,
  * that no other live person at the venue holds. One that stands only on an
  * enquiry of theirs is not enough: whoever plans for them may have sent it
- * from an account of their own. One on this venue's own team, and a platform
+ * from an account of their own. A record made from such an enquiry has that
+ * address on it, though, and nothing here can tell: the office looks at whose
+ * addresses stand on a record first (the same document). An account on this venue's own team, and a platform
  * administrator's, is left out: its layouts are the house's, made for other
  * people's events, where somebody on the team is rightly named. Those are read
  * by hand (docs/operations/erasure-requests.md).
@@ -817,15 +820,15 @@ export async function eventsTheyPointAt(conn: PeopleConn, venueId: string, recor
   }).own;
 }
 
-/** A booking was written, one of their records was linked to an event, or one
- *  of their enquiries was edited, between the erasure's reads and its locks:
+/** A booking was written, a layout came under their account, one of their records
+ *  was linked to an event, or one of their enquiries was edited, between the erasure's reads and its locks:
  *  it would be locked out of order, or its text missed, so the erasure is
  *  rolled back and answered RETRY (SQLSTATE 40001, as lockConflictOf reads
  *  it), or tried again the next night. */
 export class ErasureMovedOn extends Error {
   readonly code = "40001";
   constructor() {
-    super("A booking, an event link or an enquiry of theirs was written while the erasure was finding their records; try again");
+    super("A booking, a layout, an event link or an enquiry of theirs was written while the erasure was finding their records; try again");
     this.name = "ErasureMovedOn";
   }
 }
@@ -1837,6 +1840,9 @@ async function notesToKeep(tx: PeopleTx, records: ErasureRecords): Promise<{ rea
 /** The name the join gives an event when its record gives none. */
 const UNNAMED_EVENT = "Event";
 
+/** Saved versions of layouts read and reworded together. One holds a whole room, about 70 KB with 150 pieces. */
+const REVISIONS_AT_ONCE = 40;
+
 /** What the join of old records named an event made for an enquiry, and its
  *  client, from the enquiry's name: the name trimmed as JavaScript's trim()
  *  trims (the join's js_whitespace is that set) and cut to 200 characters (the
@@ -2408,15 +2414,19 @@ async function rewordLayouts(tx: PeopleTx, records: ErasureRecords, names: reado
     changed.push(`plan_documents:${plan.configurationId}`);
     touched.add(plan.configurationId);
   }
-  const revisions = records.revisionIds.length === 0 ? [] : await tx
-    .select({ id: configurationLayoutRevisions.id, configurationId: configurationLayoutRevisions.configurationId, payload: configurationLayoutRevisions.payload })
-    .from(configurationLayoutRevisions).where(inArray(configurationLayoutRevisions.id, [...records.revisionIds])).for("no key update");
-  for (const revision of revisions) {
-    const payload = planRevisionWithoutNames(revision.payload, documentWithoutThem(revision.payload, names, records.phones), names);
-    if (payload === revision.payload) continue;
-    await tx.update(configurationLayoutRevisions).set({ payload }).where(eq(configurationLayoutRevisions.id, revision.id));
-    changed.push(`configuration_layout_revisions:${revision.id}`);
-    touched.add(revision.configurationId);
+  // A few at a time: every save is kept, whole, and an account can have thousands.
+  for (let from = 0; from < records.revisionIds.length; from += REVISIONS_AT_ONCE) {
+    const revisions = await tx
+      .select({ id: configurationLayoutRevisions.id, configurationId: configurationLayoutRevisions.configurationId, payload: configurationLayoutRevisions.payload })
+      .from(configurationLayoutRevisions).where(inArray(configurationLayoutRevisions.id, records.revisionIds.slice(from, from + REVISIONS_AT_ONCE)))
+      .for("no key update");
+    for (const revision of revisions) {
+      const payload = planRevisionWithoutNames(revision.payload, documentWithoutThem(revision.payload, names, records.phones), names);
+      if (payload === revision.payload) continue;
+      await tx.update(configurationLayoutRevisions).set({ payload }).where(eq(configurationLayoutRevisions.id, revision.id));
+      changed.push(`configuration_layout_revisions:${revision.id}`);
+      touched.add(revision.configurationId);
+    }
   }
   const sheets = await tx
     .select({ id: configurationSheetSnapshots.id, configurationId: configurationSheetSnapshots.configurationId, payload: configurationSheetSnapshots.payload })

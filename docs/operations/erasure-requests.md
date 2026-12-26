@@ -125,9 +125,10 @@ keeps the erased person past the privacy page's promise that backups lose them w
   `configurations.removals`. The database refuses a change to such a layout's
   pieces (`VP001`) unless the transaction has first said which writer it is:
   `select set_config('venviewer.plan_rows_writer', 'erasure', true)`.
-- **An account, if they have one:** run the route first. It finds the layouts under the account by its id, and deleting
-  the user in Clerk takes that id off every one of them: nothing leads to them after that. For a person the route
-  refuses, note the ids of those layouts first (`configurations.user_id`) and reword them by hand, as above. Then:
+- **An account, if they have one:** run the route first. It finds the account by its sign-in address, which the second
+  step below blanks. For a person the route refuses, reword the layouts under the account by hand first, as above
+  (`configurations.user_id`). Closing an account leaves a customer's own layouts under it, so somebody who closed theirs before
+  they asked is still found; one that had a role at a venue or on the platform loses them. Then:
   1. delete the user in Clerk (the webhook unlinks it);
   2. then set the `users` row's `email` to `erased-<user id>@erased.invalid`, `name` to `Erased`, and
      `display_name`, `phone` and `organization_name` to null;
@@ -142,6 +143,19 @@ keeps the erased person past the privacy page's promise that backups lose them w
 3. Close the entry in the erasure log with the date.
 
 ## The erasure route
+
+**Before you run it, look at whose addresses, numbers and names stand on the record.** A record made from an enquiry has the
+address and the number it was sent with, under the name of the client. When a planner or a PA sent it, those are the planner's:
+the route would then take the planner's account for the client's, clear the planner as the day-of contact of every layout made
+under it and of the sheets issued from those, and take their address out of the rest. It answers with its counts, and none of it can be undone. The
+name on each enquiry filed under the record counts as theirs as well, and the enquiry is deleted, whichever client it was about.
+- Where an address, a number or a name on the record or on its enquiries is somebody else's, first add that person to the People
+  Book here with it, as a record of their own. The route then leaves it alone everywhere, with the account and the layouts under it.
+- Where an enquiry filed under the record is about somebody else altogether, the route deletes it all the same: keep what the venue
+  still needs of it first.
+
+**Somebody with an account and no record here** (they made a plan and never enquired, or the 24-month pass below erased their record
+and left their plans) answers 404. Add them to the People Book with their sign-in address, and run the route on that record.
 
 `POST /people/:personId/erase` (the venue's administrators and managers; another venue's person is not found; a
 record merged into someone else answers `MERGED` with who to erase instead) erases, in one transaction:
@@ -175,8 +189,8 @@ record merged into someone else answers `MERGED` with who to erase instead) eras
 - the layouts at this venue that an account of theirs owns, whether or not an enquiry, a proposal or an event leads to
   one, such as a plan they made and never sent, or one they deleted: only their name and addresses leave those. The
   layout stays, and so does the account (step 3's last item). An account is theirs when its sign-in address is on their
-  own record here and on no other live person's. An address that stands only on an enquiry of theirs does not count,
-  since whoever plans for them may have sent it;
+  own record here and on no other live person's. An address that stands only on an enquiry of theirs does not count.
+  But a record made from an enquiry has the address it was sent from, which can be a planner's: look first, as said above;
 - their full name and addresses, wherever they appear as whole words in the text the venue keeps: deal titles, next
   actions and stage notes, the calls and notes kept on any of these or on an organisation they lead, Diary bookings and their events (name, client name, notes, phase notes),
   a supplier's contact and the office's note on those bookings (the supplier's name and the door's marks stay), proposal titles and the versions sent (title and message; another person's proposal with a contract or deposit
@@ -268,7 +282,8 @@ those minutes;
 a saved layout with their name in its own (`configurations.name`) that is tied to
 no enquiry, proposal or event, and that no account of theirs owns: one started from an event's link that was never linked to
 the event (T-960), one made by somebody who was not signed in, one that another account has taken over, a
-plan somebody named by hand; the layouts under an account with an address that is not on their record here; those under an
+plan somebody named by hand; the layouts under an account with an address that is not on their record here, or that another
+live person here holds too (a couple's one inbox); those under an
 account on this venue's own team, or a platform administrator's (somebody on the team who is erased as a client: the
 house's layouts name them as the one to ring, and the route leaves those alone); a phone number of theirs typed into free text, such as a call or a note, or a supplier arrival's
 contact or note (the route takes out names and addresses, and a number only where it is what they are filed under); an

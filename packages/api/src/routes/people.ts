@@ -17,6 +17,7 @@ import {
 import type { Database } from "../db/client.js";
 import { contacts } from "../db/schema.js";
 import { authenticate, isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
+import { allowSilence } from "../middleware/long-request.js";
 import { canErasePeople, canManageCommercial } from "../utils/query.js";
 import { eraseLockedPerson } from "../services/people-erasure.js";
 import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
@@ -267,6 +268,8 @@ export async function peopleRoutes(
     const params = PersonParams.safeParse(request.params);
     if (!params.success) return reply.status(400).send(INVALID_ID);
     const actor = request.user;
+    // It searches every saved version of every layout it reaches. Cut off in the middle, it would go through with nobody told.
+    allowSilence(request);
 
     let outcome;
     try {

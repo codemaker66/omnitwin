@@ -768,6 +768,23 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person and the plans t
     });
   });
 
+  it("takes it out of every saved version of their plan, more of them than are read together, and counts one removal", async () => {
+    const name = "Ishbel Manysaves";
+    const who = await person(name);
+    const plan = await planOf(await account(who.email), name);
+    const table = randomUUID();
+    await f.db.insert(schema.configurationLayoutRevisions).values(Array.from({ length: 95 }, (_, index) => ({ configurationId: plan, revision: index + 1,
+      source: "authenticated_batch", payload: { objects: [{ id: table, metadata: { displayLabel: `Table ${String(index + 1)} for ${name}` } }] } })));
+    const before = await planRow(plan);
+
+    const erased = await post(`/people/${who.id}/erase`, "admin");
+    expect(erased.statusCode, erased.body).toBe(200);
+
+    expect(await everyCopy(plan)).not.toContain("Manysaves");
+    expect(await count("configuration_layout_revisions WHERE configuration_id = $1 AND payload::text LIKE '%for Erased%'", [plan])).toBe(95);
+    expect((await planRow(plan)).removals).toBe(before.removals + 1);
+  });
+
   it("takes it out of a plan they made here with the account they work with at another venue", async () => {
     const name = "Una Otherteam";
     const who: Person = { id: await f.addPerson({ name, emails: [`otherstaff-${f.venueId}@example.test`] }), name, email: `otherstaff-${f.venueId}@example.test` };
