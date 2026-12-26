@@ -28,7 +28,8 @@ with no account. Stage 1 of "A Door for Everyone Outside" (October 2026).
   event, its link does not open. No migration backfills the column.
 - **One live link per pass.** Making a link closes the earlier ones. The pass
   row is locked while the link is made, so a withdrawal that lands first wins.
-- **Fresh pass, not edit.** A pass's content never changes. When the plan moves
+- **Fresh pass, not edit.** A pass's content never changes, but for a name that an
+  erasure takes out of its words. When the plan moves
   on, staff make a fresh pass that names the one it replaces
   (`supersedesPackId`): only the same venue, the same event and the same holder
   (same supplier on file, or same name when neither is on file). The earlier

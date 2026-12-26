@@ -212,6 +212,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/people-erasure-postgres.test.ts",
   // ...and what was theirs once: a deal, a proposal or a date's event given on since loses their name and stays the other client's.
   "src/__tests__/people-erasure-given-on-postgres.test.ts",
+  // ...and out of suppliers' briefs and passes, missions' timelines, and the Event Architect's comparisons.
+  "src/__tests__/people-erasure-copies-postgres.test.ts",
   // Deal writes during a merge or undo: never to the closed record, no deadlock, RETRY on a lock conflict.
   "src/__tests__/opportunity-merge-race-postgres.test.ts",
   // Two stage moves of one deal at once: one stands, the other writes nothing (audit dash-commercial-6).

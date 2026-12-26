@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  EventArchitectCandidateSchema, EventArchitectRequestSchema, EventArchitectRunSchema,
   EventInstructionsSchema, HallkeeperSheetV2Schema, ProposalVersionPayloadSchema, PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION, SETUP_PHASES,
+  EventMissionEventPayloadSchema,
   emptyDietarySummary, emptyEventInstructions, type EventInstructions, type HallkeeperSheetV2, type ProposalVersionPayload,
+  runEventArchitect,
 } from "@omnitwin/types";
-import { readableProposalVersion, readableSheet, withReadableEventDetails } from "../services/people-erasure-documents.js";
+import { planningPolicyBundle, planningTolerancePolicy } from "../services/layout-planning-policy.js";
+import {
+  readableComparedLayout, readableComparison, readableComparisonRequest, readableMissionEntry, readableProposalVersion, readableSheet,
+  withReadableEventDetails,
+} from "../services/people-erasure-documents.js";
 import { deepWithoutNames, namesToErase, withoutNames } from "../services/people-erasure-text.js";
 
 // ---------------------------------------------------------------------------
@@ -20,6 +27,13 @@ const names = namesToErase([NAME]);
 const filled = (length: number): string => `${NAME} ${"x".repeat(length - NAME.length - 1)}`;
 /** What is left of it: reworded, and cut to the length it had. */
 const cut = (length: number): string => (withoutNames(filled(length), names) ?? "").slice(0, length);
+/** One that its reader could not read before is given back as it was reworded, the very same: nothing in it is cut. */
+function leavesTheUnread(readable: (before: object, after: object) => object, document: object): void {
+  const older = { ...document, later: `${NAME} said so` };
+  const reworded = deepWithoutNames(older, names);
+  expect(readable(older, reworded)).toBe(reworded);
+  expect(reworded.later).toBe("Erased said so");
+}
 
 const DETAILS: EventInstructions = EventInstructionsSchema.parse({
   ...emptyEventInstructions(),
@@ -135,5 +149,64 @@ describe("a proposal version an erasure has reworded", () => {
       quote: { ...PROPOSAL.quote, lineItems: [{ description: "Dinner for Erased", quantity: 1, unitAmountMinor: 100, lineTotalMinor: 100 }] },
       facts: { ...PROPOSAL.facts, occasion: cut(200) },
     });
+  });
+});
+
+describe("an entry of a mission's timeline an erasure has reworded", () => {
+  it("can still be read, every text at its length, and one that did not read before is otherwise left as it was", () => {
+    const at = "2027-06-05T18:00:00.000Z";
+    const entry = EventMissionEventPayloadSchema.parse({ kind: "incident_created", incident: {
+      id: "11111111-1111-4111-8111-111111111111", missionId: "22222222-2222-4222-8222-222222222222", eventId: "33333333-3333-4333-8333-333333333333",
+      phaseId: null, missionTaskId: null, title: filled(180), detail: filled(4000), status: "open", severity: "urgent", spatialAnchor: null, assignedTo: null,
+      reportedBy: null, revision: 1, resolvedAt: null, createdAt: at, updatedAt: at,
+    } });
+    if (entry.kind !== "incident_created") throw new Error("Another kind of entry");
+    const reworded = deepWithoutNames(entry, names);
+    expect(EventMissionEventPayloadSchema.safeParse(reworded).success).toBe(false);
+    expect(EventMissionEventPayloadSchema.parse(readableMissionEntry(entry, reworded)))
+      .toEqual({ ...entry, incident: { ...entry.incident, title: cut(180), detail: cut(4000) } });
+    leavesTheUnread(readableMissionEntry, entry);
+  });
+});
+
+describe("a comparison of the Event Architect an erasure has reworded", () => {
+  const request = EventArchitectRequestSchema.parse({
+    configurationId: "11111111-1111-4111-8111-111111111111", createdBy: null,
+    configurationUpdatedAt: "2027-01-05T10:00:00.000Z", snapshotCreatedAt: "2027-01-05T10:00:00.000Z",
+    brief: { eventName: filled(200), eventType: filled(120), guestCount: 20, layoutStyle: "dinner-rounds", budgetLimitMinor: null, preferredDate: "2027-06-05",
+      startTime: null, endTime: null, serviceModel: "none", accessibilityRequirements: [], planningPrompt: filled(2000) },
+    room: { venueId: "22222222-2222-4222-8222-222222222222", venueSlug: "test-only-hall", spaceId: "33333333-3333-4333-8333-333333333333", spaceSlug: "room",
+      spaceName: "TEST ONLY room", floorPlanOutline: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 10 }, { x: 0, y: 10 }], floorPlanOutlineDigest: null,
+      spaceDimensions: { width: 20, length: 10, height: 6 }, roomGeometrySource: "space_floor_plan_outline", runtimeVenueManifestDigest: null, runtimePackageId: null },
+    policyBundle: planningPolicyBundle(), tolerancePolicy: planningTolerancePolicy(),
+    validatorPolicy: { minPrimaryFurnitureClearanceM: 1.2, clearanceWarningMarginM: 0.2 }, pricingCatalogue: null,
+  });
+  // The longest name whose three layouts are named within their field.
+  const run = EventArchitectRunSchema.parse(runEventArchitect({ ...request, brief: { ...request.brief, eventName: filled(183) } }));
+  const layoutAfter = (layout: (typeof run.candidates)[number]): typeof layout => ({ ...layout, snapshot: { ...layout.snapshot,
+    layoutName: (withoutNames(layout.snapshot.layoutName, names) ?? "").slice(0, 200), eventMetadata: { ...layout.snapshot.eventMetadata, eventType: cut(120) } } });
+
+  it("keeps a brief that can be read, every text at its length, and one that did not read before is otherwise left as it was", () => {
+    const reworded = deepWithoutNames(request, names);
+    expect(EventArchitectRequestSchema.safeParse(reworded).success).toBe(false);
+    expect(EventArchitectRequestSchema.parse(readableComparisonRequest(request, reworded)))
+      .toEqual({ ...request, brief: { ...request.brief, eventName: cut(200), eventType: cut(120), planningPrompt: cut(2000) } });
+    leavesTheUnread(readableComparisonRequest, request);
+  });
+
+  it("can still be opened with its three layouts, and one that did not read before is otherwise left as it was", () => {
+    const reworded = deepWithoutNames(run, names);
+    expect(EventArchitectRunSchema.safeParse(reworded).success).toBe(false);
+    expect(EventArchitectRunSchema.parse(readableComparison(run, reworded))).toEqual({ ...run, candidates: run.candidates.map(layoutAfter) });
+    leavesTheUnread(readableComparison, run);
+  });
+
+  it("keeps each layout's own row one that can be read, and one that did not read before is otherwise left as it was", () => {
+    for (const layout of run.candidates) {
+      const reworded = deepWithoutNames(layout, names);
+      expect(EventArchitectCandidateSchema.safeParse(reworded).success).toBe(false);
+      expect(EventArchitectCandidateSchema.parse(readableComparedLayout(layout, reworded))).toEqual(layoutAfter(layout));
+      leavesTheUnread(readableComparedLayout, layout);
+    }
   });
 });

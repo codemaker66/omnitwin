@@ -1,0 +1,43 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "api-types",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/api typecheck"
+    },
+    {
+     "name": "api-changed-files-linted",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/people-erasure-copies-postgres.test.ts src/__tests__/people-erasure-documents.test.ts src/scripts/run-platform-postgres-tests.ts src/services/people-erasure-copies.ts src/services/people-erasure-documents.ts src/services/people-erasure.ts"
+    },
+    {
+     "name": "api-tests-that-reach-the-change",
+     "dir": "packages/api",
+     "run": "pnpm exec vitest related --run src/__tests__/people-erasure-copies-postgres.test.ts src/__tests__/people-erasure-documents.test.ts src/scripts/run-platform-postgres-tests.ts src/services/people-erasure-copies.ts src/services/people-erasure-documents.ts src/services/people-erasure.ts"
+    },
+    {
+     "name": "api-tests-that-reach-the-change-with-a-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh bash .checks-lab/own-databases.sh pnpm --filter @omnitwin/api exec vitest related --run --no-file-parallelism src/__tests__/people-erasure-copies-postgres.test.ts src/__tests__/people-erasure-documents.test.ts src/scripts/run-platform-postgres-tests.ts src/services/people-erasure-copies.ts src/services/people-erasure-documents.ts src/services/people-erasure.ts"
+    },
+    {
+     "name": "planted-faults",
+     "dir": ".",
+     "run": "python3 .checks-lab/plant.py \"$PWD\" .checks-lab/plant-1.json"
+    },
+    {
+     "name": "what-was-skipped",
+     "dir": ".",
+     "run": "sed 's/\\x1b\\[[0-9;]*m//g' \"$LAB_OUT\"/api-tests-that-reach-the-change-with-a-database.log | grep -E 'src/__tests__/.*skipped' || echo 'nothing was skipped'"
+    }
+   ]
+  }
+ }
+}

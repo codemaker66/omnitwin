@@ -50,6 +50,7 @@ import { declarePlanRowsWriter } from "../lib/plan-rows-guard.js";
 import { lockGuestLead } from "./guest-lead-lock.js";
 import { eraseFromNights } from "./night-erasure.js";
 import { NOTE_ON } from "./note-links.js";
+import { eraseFromCopies } from "./people-erasure-copies.js";
 import { readableProposalVersion, readableSheet, withReadableEventDetails } from "./people-erasure-documents.js";
 import { pieceDetailsWithoutNames, planDocumentWithoutNames, planRevisionWithoutNames, sheetPayloadWithoutNames } from "./people-erasure-plan.js";
 import { deepWithoutNames, ERASED_TEXT, isAddress, isNumberForAName, isOnlyName, jsonTextPatterns, mentionPatterns, namesToErase, withoutNames } from "./people-erasure-text.js";
@@ -113,8 +114,9 @@ import { recordsGivenOnBy } from "./records-given-on.js";
 // answer RETRY itself (ErasureMovedOn, not a deadlock); and these
 // can still meet it in a circle, which PostgreSQL ends by rolling one side
 // back: two erasures of one household's members at once, the demo layout
-// review, and an enquiry the person sends from their own public-preview
-// layout (its foreign key holds the layout while it waits for their record).
+// review, the choice of an Event Architect layout, and an enquiry the person
+// sends from their own public-preview layout (its foreign key holds the
+// layout while it waits for their record).
 // When the erasure is rolled back it answers RETRY; when the other side is,
 // the erasure completes, and such an enquiry is kept with no person (the
 // doc's by-hand list).
@@ -1494,7 +1496,7 @@ export async function lastInTouch(tx: PeopleTx, records: ErasureRecords): Promis
 // Taking their names out of kept text
 // ---------------------------------------------------------------------------
 
-interface Reword {
+export interface Reword {
   readonly table: string;
   /** Column name → its length limit (null for text). */
   readonly columns: Readonly<Record<string, number | null>>;
@@ -1745,6 +1747,8 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
   // Photographs go from their own bookings alone, and stay when only a kept person's old enquiry goes: that erases nobody.
   const pictured = ofAKeptPerson(records) ? [] : records.bookingIds;
   for (const key of await eraseFromNights(tx, { venueId, names, bookingIds: pictured })) changed.add(key);
+  // Suppliers' briefs and passes, missions' timelines, the Event Architect's comparisons, and the organisations they lead.
+  for (const key of await eraseFromCopies(tx, { venueId, names, eventIds, layoutIds: records.layoutIds, accountIds: records.accountIds }, reword)) changed.add(key);
   const retitled = [...changed].flatMap((key) => (key.startsWith("proposals:") ? [key.slice("proposals:".length)] : []));
   const staying = await notesToKeep(tx, records);
 

@@ -1,0 +1,282 @@
+[
+ {
+  "name": "the call is not there",
+  "file": "packages/api/src/services/people-erasure.ts",
+  "old": "  for (const key of await eraseFromCopies(tx, { venueId, names, eventIds, layoutIds: records.layoutIds, accountIds: records.accountIds }, reword)) changed.add(key);\n",
+  "new": "",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "bash",
+   ".checks-lab/own-databases.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/people-erasure-copies-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "packs are not found by their event",
+  "file": "packages/api/src/services/people-erasure-copies.ts",
+  "old": "or(inArray(handoffPacks.eventId, [...eventIds]), inArray(handoffPacks.configId, [...layoutIds]))",
+  "new": "inArray(handoffPacks.configId, [...layoutIds])",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "bash",
+   ".checks-lab/own-databases.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/people-erasure-copies-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "packs are not found by their layout",
+  "file": "packages/api/src/services/people-erasure-copies.ts",
+  "old": "or(inArray(handoffPacks.eventId, [...eventIds]), inArray(handoffPacks.configId, [...layoutIds]))",
+  "new": "inArray(handoffPacks.eventId, [...eventIds])",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "bash",
+   ".checks-lab/own-databases.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/people-erasure-copies-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a layout's instructions are left out",
+  "file": "packages/api/src/services/people-erasure-copies.ts",
+  "old": "\"snapshot.layoutName\", \"snapshot.eventMetadata.eventType\", \"snapshot.eventMetadata.specialInstructions\",",
+  "new": "\"snapshot.layoutName\", \"snapshot.eventMetadata.eventType\",",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "bash",
+   ".checks-lab/own-databases.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/people-erasure-copies-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "an organisation's name is not cut to its column",
+  "file": "packages/api/src/services/people-erasure-copies.ts",
+  "old": "columns: { name: 200, notes: null }",
+  "new": "columns: { name: null, notes: null }",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "bash",
+   ".checks-lab/own-databases.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/people-erasure-copies-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "comparisons are looked for in the case that was typed",
+  "file": "packages/api/src/services/people-erasure-copies.ts",
+  "old": "lower((${eventArchitectRuns.requestPayload} -> 'brief')::text) like lower(${pattern})",
+  "new": "(${eventArchitectRuns.requestPayload} -> 'brief')::text like ${pattern}",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "bash",
+   ".checks-lab/own-databases.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/people-erasure-copies-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "comparisons of every venue are looked at",
+  "file": "packages/api/src/services/people-erasure-copies.ts",
+  "old": "and(eq(eventArchitectRuns.venueId, venueId), named)",
+  "new": "named",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "bash",
+   ".checks-lab/own-databases.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/people-erasure-copies-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a household is taken for an organisation",
+  "file": "packages/api/src/services/people-erasure-copies.ts",
+  "old": "and(inArray(clientAccounts.id, [...accountIds]), eq(clientAccounts.kind, \"organisation\")) ?? sql`false`",
+  "new": "inArray(clientAccounts.id, [...accountIds])",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "bash",
+   ".checks-lab/own-databases.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/people-erasure-copies-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a phase's name is left out",
+  "file": "packages/api/src/services/people-erasure-copies.ts",
+  "old": "phase_status_changed: [\"note\", \"phase.name\"]",
+  "new": "phase_status_changed: [\"note\"]",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "bash",
+   ".checks-lab/own-databases.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/people-erasure-copies-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a marker's label is left out",
+  "file": "packages/api/src/services/people-erasure-copies.ts",
+  "old": "\"task.detail\", \"task.spatialAnchors.*.label\"]",
+  "new": "\"task.detail\"]",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "bash",
+   ".checks-lab/own-databases.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/people-erasure-copies-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a step of a timeline is not made readable",
+  "file": "packages/api/src/services/people-erasure-copies.ts",
+  "old": "readableMissionEntry(entry.payload, wordsWithoutNames(entry.payload, MISSION_WORDS[entry.kind], names))",
+  "new": "wordsWithoutNames(entry.payload, MISSION_WORDS[entry.kind], names)",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "bash",
+   ".checks-lab/own-databases.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/people-erasure-copies-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a comparison is not made readable",
+  "file": "packages/api/src/services/people-erasure-copies.ts",
+  "old": "readableComparison(run.run, wordsWithoutNames(run.run, RUN_WORDS, names))",
+  "new": "wordsWithoutNames(run.run, RUN_WORDS, names)",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "bash",
+   ".checks-lab/own-databases.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/people-erasure-copies-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a layout of a comparison is not made readable",
+  "file": "packages/api/src/services/people-erasure-copies.ts",
+  "old": "readableComparedLayout(layout.payload, wordsWithoutNames(layout.payload, LAYOUT_WORDS, names))",
+  "new": "wordsWithoutNames(layout.payload, LAYOUT_WORDS, names)",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "bash",
+   ".checks-lab/own-databases.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/people-erasure-copies-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a brief is not cut to its length",
+  "file": "packages/api/src/services/people-erasure-copies.ts",
+  "old": "columns: { detail: SUPPLIER_NOTE_MAX },\n    where: inArray(supplierInstructions.handoffPackId, packIds)",
+  "new": "columns: { detail: null },\n    where: inArray(supplierInstructions.handoffPackId, packIds)",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "bash",
+   ".checks-lab/own-databases.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/people-erasure-copies-postgres.test.ts"
+  ]
+ }
+]

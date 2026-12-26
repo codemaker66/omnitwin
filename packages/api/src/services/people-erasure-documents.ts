@@ -1,4 +1,7 @@
-import { EventInstructionsSchema, HallkeeperSheetV2Schema, ProposalVersionPayloadSchema } from "@omnitwin/types";
+import {
+  EventArchitectCandidateSchema, EventArchitectRequestSchema, EventArchitectRunSchema, EventInstructionsSchema, EventMissionEventPayloadSchema,
+  HallkeeperSheetV2Schema, ProposalVersionPayloadSchema,
+} from "@omnitwin/types";
 import type { z } from "zod";
 import { cutToCharacters } from "../lib/cut-text.js";
 import { isRecord } from "../lib/guest-plan-notes.js";
@@ -13,7 +16,9 @@ import { isRecord } from "../lib/guest-plan-notes.js";
 // read back whole by its schema, and one text too long makes all of it
 // unreadable: a layout's Event details then open empty, and the next save
 // drops the rest of them, another guest's allergy among it; an approved sheet
-// or a proposal a client was sent cannot be opened at all.
+// or a proposal a client was sent cannot be opened at all, nor can the
+// timeline and the replay of an event's mission, nor a comparison the Event
+// Architect made, whose layouts can then be neither reviewed nor compiled.
 //
 // So a document that could be read before is put right where its own schema
 // refuses it now: a text over its field's length is cut to it, at its end, and
@@ -71,6 +76,10 @@ function readableAgain<T>(reader: Reader, before: unknown, after: T): T {
 
 const readsEventDetails = readerOf(EventInstructionsSchema);
 const readsProposalVersion = readerOf(ProposalVersionPayloadSchema);
+const readsMissionEntry = readerOf(EventMissionEventPayloadSchema);
+const readsComparisonRequest = readerOf(EventArchitectRequestSchema);
+const readsComparison = readerOf(EventArchitectRunSchema);
+const readsComparedLayout = readerOf(EventArchitectCandidateSchema);
 const readsSheet: Reader = (payload) =>
   // A sheet frozen before it was approved has no stamp; its reader adds the empty one (layout-coordinate-space.ts).
   readerOf(HallkeeperSheetV2Schema)(isRecord(payload) && !Object.hasOwn(payload, "approval") ? { ...payload, approval: null } : payload);
@@ -91,4 +100,24 @@ export function readableSheet<T>(before: T, after: T): T {
 /** A reworded proposal version that its page can still show. */
 export function readableProposalVersion<T>(before: T, after: T): T {
   return readableAgain(readsProposalVersion, before, after);
+}
+
+/** A reworded entry of a mission's timeline that the timeline and the replay can read. */
+export function readableMissionEntry<T>(before: T, after: T): T {
+  return readableAgain(readsMissionEntry, before, after);
+}
+
+/** A reworded request of an Event Architect comparison, with the brief it was given. */
+export function readableComparisonRequest<T>(before: T, after: T): T {
+  return readableAgain(readsComparisonRequest, before, after);
+}
+
+/** A reworded comparison that its page can show, its three layouts in it. */
+export function readableComparison<T>(before: T, after: T): T {
+  return readableAgain(readsComparison, before, after);
+}
+
+/** A reworded layout of a comparison, on a row of its own, that its review and a compile can read. */
+export function readableComparedLayout<T>(before: T, after: T): T {
+  return readableAgain(readsComparedLayout, before, after);
 }
