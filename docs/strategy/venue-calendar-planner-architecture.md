@@ -139,7 +139,7 @@ Additive nullable `spaceId uuid → spaces (set null)` + index. Phases become ro
 House two-layer pattern (the `proposal.ts` refinement):
 
 - **Structural matrix** in `@omnitwin/types` `booking.ts`: `VALID_BOOKING_TRANSITIONS`, `isValidBookingTransition`, `deriveBookingState`, `bookingStateToColumns`.
-- **Role policy** in `api/src/state-machines/booking.ts`: `canTransitionBooking(current, next, role)`, `getAvailableBookingTransitions`, admin override, drift-guard key export.
+- **Role policy** in `api/src/state-machines/booking.ts`: `canTransitionBooking(current, next, role)`, admin override, drift-guard key export.
 
 | From \ To | hold | ink | released | expired | cancelled | lost |
 |---|---|---|---|---|---|---|

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "ignoreExportsUsedInFile": true,
+  "workspaces": {
+    ".": { "entry": [".github/scripts/*.mjs", ".github/gpu/**/*.mjs", "scripts/*", "tools/zod4-modernize.mjs", "tools/deployment/*.mjs"], "project": [".github/**/*.mjs", "tools/*.mjs", "tools/deployment/**", "venviewer_training/*.ts"] },
+    "packages/api": { "entry": ["src/index.ts", "src/scripts/*.ts", "scripts/**/*.{ts,mjs}", "drizzle.config.ts", "src/db/seed.ts", "src/db/schema.ts", "emails/**/*.tsx", "vitest.config.ts", "vitest.integration.config.ts", "src/**/*.test.ts"], "project": ["src/**/*.{ts,tsx}", "emails/**/*.{ts,tsx}", "scripts/**/*"] },
+    "packages/types": { "entry": ["src/index.ts", "src/**/*.test.ts"], "project": ["src/**/*.ts"] },
+    "packages/reconstruction-foundry": { "entry": ["src/index.ts", "src/**/*.test.ts"], "project": ["src/**/*.ts"] },
+    "packages/web": { "entry": ["index.html", "src/main.tsx", "vite.config.ts", "vitest.config.ts", "playwright*.ts", "e2e/**/*.ts", "scripts/**/*.{mjs,ts,js}", "server/*.mjs", "api/*.js", "src/**/*.test.{ts,tsx}"], "project": ["src/**/*.{ts,tsx}", "e2e/**/*.ts", "scripts/**/*.{mjs,ts}", "server/**/*.mjs", "api/*.js"] },
+    "tools/capture-factory": { "entry": ["src/cli.ts", "src/**/*.test.ts"], "project": ["src/**/*.ts"] },
+    "tools/credit-runner": { "entry": ["src/sandbox/cli-entry.ts", "src/**/*.test.ts", "sandbox/**/*"], "project": ["src/**/*.ts", "sandbox/**/*"] },
+    "tools/reconstruction-foundry": { "entry": ["src/index.ts", "src/entry.ts", "src/lcc2-frontier-entry.ts", "src/**/*.test.ts"], "project": ["src/**/*.ts"] },
+    "tools/twin-forge": { "entry": ["src/cli.ts", "*.mts", "scripts/*", "src/**/*.test.ts"], "project": ["src/**/*.ts", "*.mts", "scripts/*"] },
+    "tools/xgrids-lcc2": { "entry": ["src/cli.ts", "src/**/*.test.ts"], "project": ["src/**/*.ts"] }
+  },
+  "ignoreWorkspaces": ["packages/studio"]
+}

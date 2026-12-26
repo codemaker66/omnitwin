@@ -45,4 +45,4 @@ Resolved:
 - Sentry issue or logs linked where available.
 - Uptime monitor evidence linked where available.
 - Data integrity checked if DB, storage, or migration paths were involved.
-- Follow-up tasks created in `docs/state/tasks.md`.
+- Follow-up tasks opened as their own files in `docs/state/tasks/`.

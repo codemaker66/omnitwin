@@ -51,8 +51,8 @@ const ONCE_SHARED: readonly { readonly what: string; readonly text: string }[] =
   { what: "the setup cards' picture rule", text: "/models/furniture/setup-" },
   { what: "the spring the stage squares up on", text: "stiffness:300,damping:30" },
 ];
-/** The vendor files the build's own configuration names (vite.config.ts, manualChunks). */
-const VENDOR: readonly string[] = ["react-vendor", "three", "three-webgpu", "clerk"];
+/** The files everyone shares that the build's own configuration names (vite.config.ts, manualChunks). */
+const VENDOR: readonly string[] = ["react-vendor", "three", "three-webgpu", "clerk", "zod", "app-shared"];
 
 /** A built file's name without its hash and ending: "hud-scene-DqQUCszP.js" is "hud-scene". */
 function plainName(file: string): string {
@@ -203,12 +203,42 @@ describe("the planner HUD in the built bundle (T-723)", () => {
 
   it.skipIf(!hasHudBuild)("brings no vendor file of its own", () => {
     const { reached, flagOnly } = reach();
-    // The vendor files are the four the build's configuration names: one of each, all sent without a flag.
+    // These are the six the build's configuration names: one of each, all sent without a flag.
     for (const name of VENDOR) {
       const files = scripts.filter((file) => plainName(file) === name);
       expect(files, name).toHaveLength(1);
       expect(reached.has(files[0] ?? ""), name).toBe(true);
     }
     expect(flagOnly.map(plainName).filter((name) => VENDOR.includes(name))).toEqual([]);
+  });
+});
+
+// The page's own files are kept for a year under names made from their
+// contents, so a returning visitor downloads again only what a release changed
+// (T-1058; the rules are in lib/shared-chunk.ts, and lib/__tests__/
+// shared-chunk.test.ts builds a small site to show what each is worth).
+describe("what a release makes a returning visitor download again", () => {
+  /** The entry's own file: the one script the page names. */
+  function entryFile(): string {
+    const entries = Array.from(readFileSync(resolve(DIST, "index.html"), "utf-8").matchAll(/<script type="module"[^>]*src="\/assets\/([^"]+\.js)"/g), (match) => match[1] ?? "");
+    expect(entries).toHaveLength(1);
+    return entries[0] ?? "";
+  }
+
+  // The entry names every page's file, so it changes whenever any page does.
+  it.skipIf(!hasHudBuild)("is not every page: none imports the entry, which changes with each of them", () => {
+    const entry = entryFile();
+    const importers = scripts.filter((file) => file !== entry
+      && [...read(file).matchAll(IMPORTED), ...read(file).matchAll(ON_DEMAND)].some((match) => match[1] === entry));
+    expect(importers).toEqual([]);
+    // What the entry shares with the pages is in a file of its own, or there would be nothing to keep.
+    expect(scripts.map(plainName).filter((name) => name === "app-shared")).toHaveLength(1);
+  });
+
+  // Vite writes the object out where a source uses it whole. The sign-in library does, to look its own settings up;
+  // our own code names the one it wants. What names the release is left out of the object (lib/release-meta-plugin.ts).
+  it.skipIf(!hasHudBuild)("is not every script: none carries its release, and none of ours the build's settings whole", () => {
+    expect(scripts.filter((file) => /SENTRY_RELEASE\s*=\s*\{|\bVITE_(?:VERCEL_\w+|SENTRY_RELEASE)"?:\s*["'`]/u.test(read(file)))).toEqual([]);
+    expect(scripts.filter((file) => /\bBASE_URL"?:/u.test(read(file))).map(plainName).filter((name) => name !== "clerk")).toEqual([]);
   });
 });
