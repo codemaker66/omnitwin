@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { hasLikelyClerkSession } from "../clerk-session-hint.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { hasBeenToSignIn, hasLikelyClerkSession } from "../clerk-session-hint.js";
 
 describe("hasLikelyClerkSession", () => {
   beforeEach(() => {
@@ -32,5 +32,23 @@ describe("hasLikelyClerkSession", () => {
   it("ignores unrelated cookies", () => {
     document.cookie = "unrelated=1756725000";
     expect(hasLikelyClerkSession()).toBe(false);
+  });
+});
+
+describe("hasBeenToSignIn", () => {
+  function withCookies(cookies: string): void {
+    vi.spyOn(document, "cookie", "get").mockReturnValue(cookies);
+  }
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it.each([
+    ["signed in", "theme=light; __client_uat=1756725000", true],
+    ["signed out again, which Clerk marks with 0", "__client_uat=0", true],
+    ["with only the marker that carries the instance's name", "__client_uat_05kXmNMF=0", true],
+    ["never there", "theme=light; consent=__client_uat", false],
+    ["with no cookies at all", "", false],
+  ])("a browser %s", (_what, cookies, been) => {
+    withCookies(cookies);
+    expect(hasBeenToSignIn()).toBe(been);
   });
 });

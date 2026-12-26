@@ -28,7 +28,7 @@ command below can work it out again:
 pg=venviewer-pg-$(git rev-parse --show-toplevel | cksum | cut -d' ' -f1)
 docker run -d --name "$pg" --init -e POSTGRES_PASSWORD=postgres \
   -p 127.0.0.1:55476:5432 -p 127.0.0.1:55477:5432 postgres:16 &&
-  timeout 90 bash -c 'until docker exec "$1" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; do sleep 1; done' _ "$pg" &&
+  PG=$pg timeout 90 bash -c 'until docker exec "$PG" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; do sleep 1; done' &&
   echo "ready: $pg"
 ```
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { DiaryCommand, DiaryCommandAck } from "@omnitwin/types";
 import { API_URL } from "../../../config/env.js";
+import { forgetAnswersAhead } from "../../../api/answers-ahead.js";
 import { getAuthToken } from "../../../api/client.js";
 import { observeServerNow } from "../../../lib/clock-offset.js";
 import {
@@ -173,6 +174,9 @@ export function useDiaryLive(
         // D9: every hello and every frame carries the server's clock.
         const clock = (message as { readonly serverNowMs?: number }).serverNowMs;
         if (clock !== undefined) observeServerNow(clock);
+        // The page takes its next read as everything up to now: one that was
+        // asked for before this moment must not stand in for it.
+        if (message.type === "hello" || message.type === "diary.event") forgetAnswersAhead();
         if (message.type === "hello") {
           const why: DiaryLiveRefresh = hadConnection ? "rejoined" : "joined";
           hadConnection = true;

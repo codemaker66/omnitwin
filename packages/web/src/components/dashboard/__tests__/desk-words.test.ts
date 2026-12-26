@@ -3,6 +3,7 @@ import type { PromotionDraft } from "@omnitwin/types";
 import { letPageGo } from "../../../lib/page-leave.js";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 import { forgetProposalMemory, rememberReply } from "../proposals/proposal-memory.js";
+import { venueWords } from "../venue-settings-form.js";
 import {
   amendWords, forgetAllDeskWords, forgetDeskWords, hasUnsavedWords, keepWords, recallWords, unsavedRecords, unsavedWordsNamed, type DeskWords,
 } from "../desk-words.js";
@@ -69,6 +70,16 @@ describe("words typed in a desk's form", () => {
     forgetDeskWords("u1");
     expect(unsavedRecords("u1", "leave")).toEqual([]);
     expect(unsavedRecords("u2", "staff")).toHaveLength(1);
+  });
+
+  it("in the venue's details are named only while a box says something not stored", () => {
+    const words = venueWords({ id: "v1", name: "Trades Hall", slug: "trades-hall", address: "85 Glassford Street", logoUrl: null, brandColour: null, spaces: [] });
+    keepWords("u1", "venue", "v1", words);
+    expect(unsavedWordsNamed("u1")).toEqual([]);
+    keepWords("u1", "venue", "v1", { ...words, desk: { ...words.desk, form: { ...words.desk.form, name: "The Hall" } } });
+    expect(unsavedWordsNamed("u1")).toEqual(["the venue's details"]);
+    forgetDeskWords("u1");
+    expect(recallWords("u1", "venue", "v1")).toBeNull();
   });
 
   it("can be changed by a late answer only while they are still kept", () => {

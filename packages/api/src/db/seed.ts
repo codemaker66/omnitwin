@@ -1,11 +1,19 @@
 import "dotenv/config";
-import { inArray } from "drizzle-orm";
-import { type FloorPlanPoint, polygonBoundingBox, ACCESSORY_RULES, TRADES_HALL_ROOM_FLOORS } from "@omnitwin/types";
+import { and, count, eq, inArray, min } from "drizzle-orm";
+import {
+  type FloorPlanPoint,
+  polygonBoundingBox,
+  rotaLocalDate,
+  ACCESSORY_RULES,
+  TRADES_HALL_ENQUIRY_VENUE_SLUG,
+  TRADES_HALL_ROOM_FLOORS,
+} from "@omnitwin/types";
 import { validateEnv } from "../env.js";
-import { insertBoundBookings } from "../services/event-binding.js";
-import { createDb, isLocalDatabaseUrl } from "./client.js";
+import { type BindConn, insertBoundBookings } from "../services/event-binding.js";
+import { createDbConnection, isLocalDatabaseUrl } from "./client.js";
 import { GRAND_HALL_E57_INTERIOR } from "./grand-hall-e57.js";
 import { seedCanonicalAssets } from "./seed-canonical-assets.js";
+import { seedClock, seedWeekOf } from "./seed-week.js";
 import {
   venues,
   spaces,
@@ -21,7 +29,29 @@ import {
 // ---------------------------------------------------------------------------
 // Seed — populates database with Trades Hall data
 // Run: pnpm --filter @omnitwin/api db:seed
+//
+// All of it is written in one transaction, or none of it: a run that fails or
+// is cut off leaves the database as it was, and the next run starts afresh. A
+// run looks before it writes. Where the venue and its demo week are there
+// already, a second run writes nothing, says so and exits 0. Where the venue
+// is there without the week, it writes nothing, says why and exits 1: nobody
+// can tell the seed's rows from a person's, so it neither completes nor
+// clears such a database.
+//
+// The diary's week is that of Monday 14 September 2026, unless SEED_WEEK_OF
+// names another Monday for this one run, for example SEED_WEEK_OF=2027-01-11.
+// That default stays, though it is over, because the live browser tests
+// (packages/web/e2e) read the week by its date. A Monday at least five weeks
+// ahead leaves every hold's decision date still to come. A database that is
+// seeded already keeps the week it has.
 // ---------------------------------------------------------------------------
+
+// Every booking of the demo week, and every event made for one, is a fixture
+// and says so. Without the marker the only way to tell the demo week from real
+// ink was to match its titles, which would also match a real Kerr wedding;
+// with it, "what did the seed write" is an exact query. Nothing but this file
+// sets the column, and a real booking leaves it null (migration 0073).
+const FIXTURE_SOURCE = "seed:trades-hall-demo";
 
 /** Rectangular floor plan centred at origin, for the rooms that are
  *  rectangles. The polygon is the source of truth; the seed derives
@@ -56,10 +86,48 @@ async function seed(): Promise<void> {
     process.exit(1);
   }
 
-  const db = createDb(env.DATABASE_URL);
+  const askedWeek = process.env["SEED_WEEK_OF"];
+  const monday = seedWeekOf(askedWeek);
+  if (monday === null) {
+    console.error("SEED_WEEK_OF must be a Monday, written like 2026-09-14. Nothing was written.");
+    process.exitCode = 1;
+    return;
+  }
 
-  console.log("Seeding database...");
+  const { db, close } = createDbConnection(env.DATABASE_URL);
+  try {
+    const [seeded] = await db
+      .select({ bookings: count(bookings.id), firstStartsAt: min(bookings.startsAt) })
+      .from(venues)
+      .leftJoin(bookings, and(eq(bookings.venueId, venues.id), eq(bookings.fixtureSource, FIXTURE_SOURCE)))
+      .where(eq(venues.slug, TRADES_HALL_ENQUIRY_VENUE_SLUG))
+      .groupBy(venues.id);
 
+    if (seeded === undefined) {
+      console.log("Seeding database, all or nothing: what follows is kept only if it ends with \"Seed complete.\".");
+      await db.transaction((tx) => writeTradesHall(tx, monday));
+      console.log("\nSeed complete.");
+    } else if (seeded.firstStartsAt === null) {
+      console.error(
+        "This database holds Trades Hall Glasgow, but not the demo week: an older seed run was cut off, or the venue was made by hand. Nothing was written. Seed a new, empty database instead.",
+      );
+      process.exitCode = 1;
+    } else {
+      const firstDay = rotaLocalDate(seeded.firstStartsAt.getTime(), "Europe/London");
+      console.log(
+        `Already seeded: Trades Hall Glasgow is here with the demo week's ${String(seeded.bookings)} bookings, the first on ${firstDay}. Nothing was written.`,
+      );
+      if (askedWeek !== undefined && askedWeek !== "") {
+        console.log("SEED_WEEK_OF was not used: the week is chosen when an empty database is seeded.");
+      }
+    }
+  } finally {
+    await close();
+  }
+}
+
+/** Every write of the seed, on one transaction: seed() decides whether to make it. */
+async function writeTradesHall(db: BindConn, monday: string): Promise<void> {
   // --- 1. Venue ---
   const [venue] = await db.insert(venues).values({
     name: "Trades Hall Glasgow",
@@ -154,15 +222,10 @@ async function seed(): Promise<void> {
     }
   }
 
-  // Idempotent by replacement, not by ON CONFLICT: there is no unique key on
-  // (parent, name, depth) to conflict against, and 0009's header has claimed
-  // "re-running the seed is safe" since the day it was written without that
-  // ever being true — a second run simply added a second copy of every rule.
-  // The seed owns every row it writes here, so it clears its own parents first
-  // and rewrites them. A rule the seed has stopped emitting therefore
-  // disappears on the next run instead of lingering. A database that is never
-  // re-seeded keeps the rows it holds: removing those is a deletion of live
-  // catalogue data, held for its own decision (decision 20).
+  // A second run never gets here (seed() looks first). The seed still clears
+  // its own pieces' rules before it writes them: a migration may have
+  // registered those pieces already, and no unique key on (parent, name,
+  // depth) would refuse a second copy of a rule.
   const seededParentIds = insertedAssets.map((asset) => asset.id);
   if (seededParentIds.length > 0) {
     await db.delete(assetAccessories).where(inArray(assetAccessories.parentAssetId, seededParentIds));
@@ -354,18 +417,14 @@ async function seed(): Promise<void> {
   // deliberately shorter than the applicable turnaround rule so the calendar
   // shows real, honest warnings out of the box.
   //
-  // Times: the week of Mon 14 Sep 2026, expressed as Europe/London wall
-  // clock (BST, UTC+1 all week) and stored as UTC instants.
-  // Every row this seed writes is a fixture and now says so. Without the
-  // marker the only way to tell the demo week from real ink was to match its
-  // titles, which would also match a real Kerr wedding; with it, "what did the
-  // seed write" is an exact query. Nothing but this file sets the column, and
-  // a real booking leaves it null (migration 0073).
-  const FIXTURE_SOURCE = "seed:trades-hall-demo";
-
-  const weekLabel = "week of Mon 14 Sep 2026";
-  const bst = (day: number, hour: number, minute = 0): Date =>
-    new Date(Date.UTC(2026, 8, 14 + day, hour - 1, minute));
+  // Times: the week of `monday`, expressed as Europe/London wall clock (summer
+  // or winter time, whichever each day has) and stored as UTC instants. Day 0
+  // is the Monday, and the holds' decision dates lie before it. The week is
+  // that of Mon 14 Sep 2026, which the live browser tests read by its date,
+  // unless SEED_WEEK_OF names another, for example SEED_WEEK_OF=2027-01-11; a
+  // Monday at least five weeks ahead leaves every decision date still to come.
+  const weekLabel = `week of ${monday}`;
+  const at = seedClock(monday);
 
   const adminUser = insertedUsers.find((u) => u.role === "admin");
   if (adminUser === undefined) throw new Error("Diary seed requires the admin user");
@@ -401,8 +460,8 @@ async function seed(): Promise<void> {
     name: "Mackenzie–Ross wedding",
     eventType: "wedding",
     status: "in_planning",
-    startsAt: bst(5, 13, 0),
-    endsAt: bst(6, 0, 30),
+    startsAt: at(5, 13, 0),
+    endsAt: at(6, 0, 30),
     guestCount: 120,
     clientName: "Mackenzie & Ross",
     headcountGuaranteed: 110,
@@ -419,7 +478,7 @@ async function seed(): Promise<void> {
       templateKey: null,
       name: "Setup",
       sortOrder: 0,
-      startsAt: bst(5, 9, 0),
+      startsAt: at(5, 9, 0),
       durationMinutes: 240,
     },
     {
@@ -428,7 +487,7 @@ async function seed(): Promise<void> {
       templateKey: null,
       name: "Ceremony & reception",
       sortOrder: 1,
-      startsAt: bst(5, 13, 0),
+      startsAt: at(5, 13, 0),
       durationMinutes: 690,
     },
     {
@@ -437,8 +496,9 @@ async function seed(): Promise<void> {
       templateKey: null,
       name: "Teardown",
       sortOrder: 2,
-      startsAt: bst(6, 0, 30),
-      durationMinutes: 90,
+      startsAt: at(6, 0, 30),
+      // To the end of the hall's booking, also in a week when the clocks change.
+      durationMinutes: (at(6, 2, 0).getTime() - at(6, 0, 30).getTime()) / 60_000,
     },
   ]);
   console.log(`  Event footprint: ${weddingEvent.name} (3 Grand Hall phases)`);
@@ -461,109 +521,109 @@ async function seed(): Promise<void> {
     // --- Grand Hall ---------------------------------------------------------
     {
       venueId: venue.id, spaceId: grandHall, kind: "ink", title: "Chamber of Commerce conference",
-      eventType: "conference", startsAt: bst(0, 9, 0), endsAt: bst(0, 17, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
+      eventType: "conference", startsAt: at(0, 9, 0), endsAt: at(0, 17, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
     },
     {
       // 90-minute gap after the conference vs the 120-minute Grand Hall reset
       // rule → an honest turnaround warning in the seeded calendar.
       venueId: venue.id, spaceId: grandHall, kind: "ink", title: "Charity ceilidh",
-      eventType: "ceilidh", startsAt: bst(0, 18, 30), endsAt: bst(0, 23, 30), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
+      eventType: "ceilidh", startsAt: at(0, 18, 30), endsAt: at(0, 23, 30), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
     },
     {
       venueId: venue.id, spaceId: grandHall, kind: "prospect", title: "Design fair enquiry",
-      eventType: "exhibition", startsAt: bst(1, 10, 0), endsAt: bst(1, 16, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
+      eventType: "exhibition", startsAt: at(1, 10, 0), endsAt: at(1, 16, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
     },
     {
       venueId: venue.id, spaceId: grandHall, kind: "hold", rank: 1, title: "MacLeod wedding",
-      eventType: "wedding", startsAt: bst(4, 17, 0), endsAt: bst(4, 23, 30), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
-      ...hygiene(new Date("2026-08-21T12:00:00.000Z"), "Call Fiona MacLeod about the decision date."),
+      eventType: "wedding", startsAt: at(4, 17, 0), endsAt: at(4, 23, 30), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
+      ...hygiene(at(-24, 13), "Call Fiona MacLeod about the decision date."),
     },
     {
       venueId: venue.id, spaceId: grandHall, kind: "hold", rank: 2, title: "Robertson ceilidh",
-      eventType: "ceilidh", startsAt: bst(4, 18, 0), endsAt: bst(4, 23, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
-      ...hygiene(new Date("2026-08-28T12:00:00.000Z"), "Confirm band availability with the Robertsons."),
+      eventType: "ceilidh", startsAt: at(4, 18, 0), endsAt: at(4, 23, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
+      ...hygiene(at(-17, 13), "Confirm band availability with the Robertsons."),
     },
     {
       venueId: venue.id, spaceId: grandHall, eventId: weddingEvent.id, kind: "ink",
       title: "Mackenzie–Ross wedding", eventType: "wedding",
-      startsAt: bst(5, 9, 0), endsAt: bst(6, 2, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
+      startsAt: at(5, 9, 0), endsAt: at(6, 2, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
     },
     {
       venueId: venue.id, spaceId: grandHall, kind: "hold", rank: 1, jointFlag: true,
       title: "Kerr wedding", eventType: "wedding",
-      startsAt: bst(6, 14, 0), endsAt: bst(6, 23, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
-      ...hygiene(new Date("2026-08-14T12:00:00.000Z"), "Offer the Kerrs first-to-confirm terms."),
+      startsAt: at(6, 14, 0), endsAt: at(6, 23, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
+      ...hygiene(at(-31, 13), "Offer the Kerrs first-to-confirm terms."),
     },
     {
       venueId: venue.id, spaceId: grandHall, kind: "hold", rank: 1, jointFlag: true,
       title: "Nairn wedding", eventType: "wedding",
-      startsAt: bst(6, 14, 0), endsAt: bst(6, 23, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
-      ...hygiene(new Date("2026-08-14T12:00:00.000Z"), "Offer the Nairns first-to-confirm terms."),
+      startsAt: at(6, 14, 0), endsAt: at(6, 23, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
+      ...hygiene(at(-31, 13), "Offer the Nairns first-to-confirm terms."),
     },
     // --- Saloon --------------------------------------------------------------
     {
       venueId: venue.id, spaceId: saloon, kind: "ink", title: "Conference drinks reception",
-      eventType: "reception", startsAt: bst(0, 17, 30), endsAt: bst(0, 19, 30), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
+      eventType: "reception", startsAt: at(0, 17, 30), endsAt: at(0, 19, 30), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
     },
     {
       venueId: venue.id, spaceId: saloon, kind: "internal_block", title: "Floor maintenance",
-      startsAt: bst(2, 8, 0), endsAt: bst(2, 12, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
+      startsAt: at(2, 8, 0), endsAt: at(2, 12, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
     },
     {
       venueId: venue.id, spaceId: saloon, kind: "hold", rank: 1, title: "Sinclair anniversary",
-      eventType: "dinner", startsAt: bst(3, 18, 0), endsAt: bst(3, 23, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
-      ...hygiene(new Date("2026-09-01T12:00:00.000Z"), "Send the Sinclairs the dinner menu options."),
+      eventType: "dinner", startsAt: at(3, 18, 0), endsAt: at(3, 23, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
+      ...hygiene(at(-13, 13), "Send the Sinclairs the dinner menu options."),
     },
     // --- Reception Room ------------------------------------------------------
     {
       venueId: venue.id, spaceId: receptionRoom, kind: "ink", title: "Board strategy morning",
-      eventType: "meeting", startsAt: bst(1, 8, 0), endsAt: bst(1, 12, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
+      eventType: "meeting", startsAt: at(1, 8, 0), endsAt: at(1, 12, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
     },
     {
       // 30-minute gap vs the 90-minute house default → turnaround warning.
       venueId: venue.id, spaceId: receptionRoom, kind: "ink", title: "Alumni dinner",
-      eventType: "dinner", startsAt: bst(1, 12, 30), endsAt: bst(1, 17, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
+      eventType: "dinner", startsAt: at(1, 12, 30), endsAt: at(1, 17, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
     },
     {
       venueId: venue.id, spaceId: receptionRoom, kind: "hold", rank: 1, title: "Wedding breakfast option",
-      eventType: "wedding", startsAt: bst(5, 10, 0), endsAt: bst(5, 16, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
-      ...hygiene(new Date("2026-08-25T12:00:00.000Z"), "Check whether the couple wants the smaller room."),
+      eventType: "wedding", startsAt: at(5, 10, 0), endsAt: at(5, 16, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
+      ...hygiene(at(-20, 13), "Check whether the couple wants the smaller room."),
     },
     // --- Robert Adam Room ----------------------------------------------------
     {
       venueId: venue.id, spaceId: robertAdam, kind: "ink", title: "Trustees meeting",
-      eventType: "meeting", startsAt: bst(2, 9, 0), endsAt: bst(2, 11, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
+      eventType: "meeting", startsAt: at(2, 9, 0), endsAt: at(2, 11, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
     },
     {
       venueId: venue.id, spaceId: robertAdam, kind: "hold", rank: 1, title: "Portrait workshop",
-      eventType: "workshop", startsAt: bst(2, 10, 0), endsAt: bst(2, 13, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
-      ...hygiene(new Date("2026-09-04T12:00:00.000Z"), "Confirm easel count with the tutor."),
+      eventType: "workshop", startsAt: at(2, 10, 0), endsAt: at(2, 13, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
+      ...hygiene(at(-10, 13), "Confirm easel count with the tutor."),
     },
     {
       venueId: venue.id, spaceId: robertAdam, kind: "prospect", title: "Podcast recording enquiry",
-      startsAt: bst(2, 10, 30), endsAt: bst(2, 12, 30), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
+      startsAt: at(2, 10, 30), endsAt: at(2, 12, 30), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
     },
     {
       venueId: venue.id, spaceId: robertAdam, kind: "ink", title: "Whisky tasting",
-      eventType: "tasting", startsAt: bst(4, 19, 0), endsAt: bst(4, 22, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
+      eventType: "tasting", startsAt: at(4, 19, 0), endsAt: at(4, 22, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
     },
     // --- Galleries -----------------------------------------------------------
     {
       venueId: venue.id, spaceId: northGallery, kind: "ink", title: "Craft exhibition install",
-      eventType: "exhibition", startsAt: bst(2, 9, 0), endsAt: bst(2, 17, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
+      eventType: "exhibition", startsAt: at(2, 9, 0), endsAt: at(2, 17, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
     },
     {
       venueId: venue.id, spaceId: northGallery, kind: "ink", title: "Craft exhibition",
-      eventType: "exhibition", startsAt: bst(3, 9, 0), endsAt: bst(5, 8, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
+      eventType: "exhibition", startsAt: at(3, 9, 0), endsAt: at(5, 8, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
     },
     {
       venueId: venue.id, spaceId: southGallery, kind: "hold", rank: 1, title: "Photography backdrop",
-      eventType: "photography", startsAt: bst(1, 9, 0), endsAt: bst(1, 13, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
-      ...hygiene(new Date("2026-08-30T12:00:00.000Z"), "Ask the photographer for the shot list."),
+      eventType: "photography", startsAt: at(1, 9, 0), endsAt: at(1, 13, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
+      ...hygiene(at(-15, 13), "Ask the photographer for the shot list."),
     },
     {
       venueId: venue.id, spaceId: southGallery, kind: "ink", title: "Wedding photography overflow",
-      eventType: "wedding", startsAt: bst(5, 12, 0), endsAt: bst(5, 23, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
+      eventType: "wedding", startsAt: at(5, 12, 0), endsAt: at(5, 23, 0), createdBy: adminUser.id, fixtureSource: FIXTURE_SOURCE,
     },
   ];
 
@@ -575,8 +635,6 @@ async function seed(): Promise<void> {
   // seed ran (scripts/run-integration-postgres-tests.ts, seedPlan).
   const insertedBookings = await insertBoundBookings(db, diaryWeek);
   console.log(`  Diary bookings: ${String(insertedBookings.length)} created (${weekLabel}), each hold and confirmed booking with its event`);
-
-  console.log("\nSeed complete.");
 }
 
 seed().catch((err: unknown) => {

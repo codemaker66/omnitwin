@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import { NO_TIME_TO_SET, PHASE_METADATA, PLANNER_TIME_NO_BOOKING, formatTableLabels, readyByWords, sheetClock, sheetTimes, type HallkeeperSheetV2, type OpsTask } from "@omnitwin/types";
+import { Link } from "react-router-dom";
+import { NO_LONGER_GOING_AHEAD, NO_TIME_TO_SET, PHASE_METADATA, PLANNER_TIME_NO_BOOKING, formatTableLabels, readyByWords, sheetClock, sheetTimes, type HallkeeperSheetV2, type OpsTask } from "@omnitwin/types";
 import { ArrowLeft, ArrowRight, Check, ClipboardList, MapPin, Printer, Users, X } from "lucide-react";
 import { useFocusTrap } from "../../lib/use-focus-trap.js";
 import { getHallkeeperRoomPlan, HALLKEEPER_PLAN_VENUE_SLUG } from "../../data/hallkeeper-room-plans.js";
@@ -11,7 +11,7 @@ import { InteractiveFloorPlan } from "./InteractiveFloorPlan.js";
 import { ApprovalBand, ApprovalStamp } from "./ApprovalBand.js";
 import { KeepInView } from "./KeepInView.js";
 import { deviceZone, venueDay, zoneNote } from "./sheet-facts.js";
-import { useHallkeeperContext, type HallkeeperVerifiedContext, type HallkeeperContextResult } from "./useHallkeeperContext.js";
+import type { HallkeeperVerifiedContext, HallkeeperContextResult } from "./useHallkeeperContext.js";
 import { useSheetReviewStatus } from "./useSheetReviewStatus.js";
 import "../../styles/hallkeeper-register.css";
 import "./hallkeeper-workspace.css";
@@ -28,6 +28,8 @@ type Stage = typeof STAGES[number]["id"];
 
 export interface HallkeeperWorkspaceProps {
   readonly data: HallkeeperSheetV2;
+  /** The event the sheet was opened for, read once by the page around it (useHallkeeperContext). */
+  readonly eventContext: HallkeeperContextResult;
   readonly checks: Readonly<Record<string, boolean>>;
   readonly onToggle: (key: string) => void;
   readonly highlightedRowKey: string | null;
@@ -36,6 +38,8 @@ export interface HallkeeperWorkspaceProps {
   /** The checklist is the venue crew's record (release audit tenancy-f-2):
    *  the layout's customer sees what is ticked and ticks nothing. */
   readonly checksReadOnly?: boolean;
+  /** Said on a row, by its key: a change to it that waits on this device. */
+  readonly rowNotes?: ReadonlyMap<string, string>;
   readonly notices: ReactNode;
   readonly details: ReactNode;
   readonly downloadBusy: boolean;
@@ -44,9 +48,7 @@ export interface HallkeeperWorkspaceProps {
 }
 
 /** View selection is navigation only; operational states always come from their owning API. */
-export function HallkeeperWorkspace({ data, checks, onToggle, highlightedRowKey, onHighlight, disabled, checksReadOnly = false, notices, details, downloadBusy, onDownload, onPrint }: HallkeeperWorkspaceProps): React.ReactElement {
-  const [params] = useSearchParams();
-  const result = useHallkeeperContext(data.config.id, params.get("eventId"));
+export function HallkeeperWorkspace({ data, eventContext: result, checks, onToggle, highlightedRowKey, onHighlight, disabled, checksReadOnly = false, rowNotes, notices, details, downloadBusy, onDownload, onPrint }: HallkeeperWorkspaceProps): React.ReactElement {
   const context = result.context;
   const reviewStatus = useSheetReviewStatus(data.config.id);
   const [stage, setStage] = useState<Stage>("setup");
@@ -131,7 +133,7 @@ export function HallkeeperWorkspace({ data, checks, onToggle, highlightedRowKey,
               setup works to, as the printed sheet gives it. */}
           <div className="hkf-time-card">
             {data.timing === null
-              ? <><span>{plannedAt !== null ? "Planned start" : context?.notGoingAhead === true ? "No longer going ahead" : "Not in the Diary yet"}</span><strong>{time(plannedAt)}</strong></>
+              ? <><span>{plannedAt !== null ? "Planned start" : context?.notGoingAhead === true ? NO_LONGER_GOING_AHEAD : "Not in the Diary yet"}</span><strong>{time(plannedAt)}</strong></>
               : <dl className="hkf-times">
                 <div><dt>Setup from</dt><dd className={times.noTimeToSet ? "hkf-time-late" : undefined}>{times.setupFrom === null ? <span className="hkf-time-unset">Not set</span> : clock(times.setupFrom)}</dd></div>
                 <div><dt>Ready by</dt><dd className={readyAfterGuests ? "hkf-time-late" : undefined}>{times.readyBy === null ? "Not provided" : clock(times.readyBy)}</dd></div>
@@ -155,8 +157,8 @@ export function HallkeeperWorkspace({ data, checks, onToggle, highlightedRowKey,
         <div className="hkf-work-area" data-phone-view={phoneView}>
           <section className="hkf-plan" aria-label="Room plan">
             <div className="hkf-panel-heading"><div><span className="hkf-overline">{reference ? "Room reference" : "Saved event layout"}</span><h2>{data.space.name}</h2></div><div className="hkf-segment" aria-label="Plan view"><button type="button" aria-pressed={!reference} onClick={() => { setReference(false); }}>Event layout</button><button type="button" aria-pressed={reference} onClick={() => { setReference(true); }}>Room plan</button></div></div>
-            {reference ? (roomReference !== null ? <RoomPlanReference room={roomReference} compact /> : <div className="hkf-reference-preview"><MapPin size={30} /><h3>{result.status === "loading" ? "Room reference" : result.status === "error" ? "Room reference unavailable" : "No room reference linked"}</h3><p>{result.status === "loading" ? "Verifying the selected room." : "No supplied architectural drawing is linked to this verified room."}</p><Link className="hkf-primary" to="/hallkeeper/rooms">Open room library <ArrowRight size={16} /></Link></div>) : <div className="hkf-drawing"><InteractiveFloorPlan floorPlan={data.floorPlan} room={data.space} phases={data.phases} highlightedRowKey={highlightedRowKey} onMarkerClick={locate} /></div>}
-            <div className="hkf-plan-footer"><span>{highlightedRowKey === null ? "Select furniture to find its setup check" : "Selected furniture is highlighted"}</span>{highlightedRowKey !== null && <button type="button" onClick={() => { onHighlight(null); }}>Clear selection</button>}<button type="button" onClick={() => { setShowDetails(true); }}><ClipboardList size={15} /> Brief</button></div>
+            {reference ? (roomReference !== null ? <RoomPlanReference room={roomReference} compact /> : <div className="hkf-reference-preview"><MapPin size={30} /><h3>{result.status === "loading" ? "Room reference" : result.status === "error" ? "Room reference unavailable" : "No room reference linked"}</h3><p>{result.status === "loading" ? "Verifying the selected room." : result.status === "error" ? "The room could not be checked. Retry context in Keep in view above to see its drawing." : "No supplied architectural drawing is linked to this verified room."}</p><Link className="hkf-primary" to="/hallkeeper/rooms">Open room library <ArrowRight size={16} /></Link></div>) : <div className="hkf-drawing"><InteractiveFloorPlan floorPlan={data.floorPlan} room={data.space} phases={data.phases} highlightedRowKey={highlightedRowKey} onMarkerClick={locate} /></div>}
+            <div className="hkf-plan-footer"><span>{reference ? "" : highlightedRowKey === null ? "Select furniture to find its setup check" : "Selected furniture is highlighted"}</span>{highlightedRowKey !== null && <button type="button" onClick={() => { onHighlight(null); }}>Clear selection</button>}<button type="button" onClick={() => { setShowDetails(true); }}><ClipboardList size={15} /> Brief</button></div>
           </section>
           <section className={`hkf-work-panel hkf-work-${stage}`} aria-label={`${STAGES.find((item) => item.id === stage)?.name ?? "Setup"} workspace`}>
             {stage === "setup" || (stage === "checks" && phase?.phase === "final") ? <>
@@ -165,7 +167,7 @@ export function HallkeeperWorkspace({ data, checks, onToggle, highlightedRowKey,
               <div className="hkf-category"><label>Setup category<select value={category} onChange={(event) => { const selected = data.phases.find((entry) => entry.phase === event.target.value); if (selected !== undefined) setCategory(selected.phase); setStage("setup"); setPage(0); }}>{data.phases.map((entry) => <option key={entry.phase} value={entry.phase}>{PHASE_METADATA[entry.phase].label}</option>)}</select></label><label className="hkf-remaining"><input type="checkbox" checked={remaining} onChange={(event) => { setRemaining(event.target.checked); setPage(0); }} /> Remaining</label></div>
               <input className="hkf-search" type="search" aria-label="Find a setup item" placeholder="Find an item or zone…" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} />
               <div className="hkf-task-list">{visibleRows.map((row) => <div key={row.key} className={`hkf-task ${highlightedRowKey === row.key ? "hkf-highlighted" : ""}`}>
-                <button type="button" role="checkbox" aria-checked={checks[row.key] === true} aria-disabled={disabled} aria-readonly={checksReadOnly || undefined} disabled={disabled} data-row-key={row.key} className="hkf-check-task" onClick={() => { if (!checksReadOnly) onToggle(row.key); }}><span className="hkf-checkbox">{checks[row.key] === true && <Check size={15} />}</span><span><strong>{row.name}</strong><small>{row.zone}{(row.labels ?? []).length > 0 ? ` · ${formatTableLabels(row.labels ?? [])}` : ""}{row.afterDepth > 0 ? " · after preceding items" : ""}</small>{row.notes.length > 0 && <small>{row.notes}</small>}</span><b>×{row.qty}</b></button>
+                <button type="button" role="checkbox" aria-checked={checks[row.key] === true} aria-disabled={disabled} aria-readonly={checksReadOnly || undefined} disabled={disabled} data-row-key={row.key} className="hkf-check-task" onClick={() => { if (!checksReadOnly) onToggle(row.key); }}><span className="hkf-checkbox">{checks[row.key] === true && <Check size={15} />}</span><span><strong>{row.name}</strong><small>{row.zone}{(row.labels ?? []).length > 0 ? ` · ${formatTableLabels(row.labels ?? [])}` : ""}{row.afterDepth > 0 ? " · after preceding items" : ""}</small>{row.notes.length > 0 && <small>{row.notes}</small>}{rowNotes?.has(row.key) === true && <small className="hkf-kept-note">{rowNotes.get(row.key)}</small>}</span><b>×{row.qty}</b></button>
                 {(row.positions.length) > 0 && <button className="hkf-locate" type="button" aria-label={`Locate ${row.name} on floor plan`} onClick={() => { showOnPlan(row.key); }}><MapPin size={16} /></button>}
               </div>)}{visibleRows.length === 0 && <div className="hkf-empty"><Check size={24} /><h3>{rows.length === 0 && remaining ? "Nothing remaining in this view" : "No setup items in this view"}</h3><p>{allRows.length === 0 ? "The planner has not placed any items in this layout." : "Choose another category or adjust the filter."}</p></div>}</div>
               <div className="hkf-pagination"><span>{rows.length === 0 ? "0 items" : `${String(currentPage * 5 + 1)}–${String(Math.min((currentPage + 1) * 5, rows.length))} of ${String(rows.length)} checks`}</span><button type="button" aria-label="Previous setup items" disabled={currentPage === 0} onClick={() => { setPage(currentPage - 1); }}><ArrowLeft size={16} /></button><button type="button" aria-label="Next setup items" disabled={(currentPage + 1) * 5 >= rows.length} onClick={() => { setPage(currentPage + 1); }}><ArrowRight size={16} /></button></div>

@@ -1,6 +1,9 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import type { FastifyInstance } from "fastify";
-import { composePromotionDraft, composePromotionNotice, jointlyPromoted } from "../services/hold-promotion.js";
+import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import Fastify, { type FastifyInstance } from "fastify";
+import {
+  announcePromotionNotices, composeFreedNotice, composePromotionDraft, composePromotionNotice, composeTakenBackNotice, jointlyPromoted, type HoldExit,
+} from "../services/hold-promotion.js";
+import { __resetRegistryForTests, subscribe } from "../observability/event-bus.js";
 
 process.env["DATABASE_URL"] = "postgresql://mock:mock@localhost/mock";
 process.env["JWT_SECRET"] = "test-jwt-secret-that-is-at-least-32-characters-long";
@@ -61,14 +64,114 @@ describe("composePromotionNotice", () => {
     expect(unowned.body).not.toContain("drafted email");
   });
 
+  it.each([
+    ["released", "released"], ["expired", "marked as lapsed"], ["lost", "marked as lost"], ["cancelled", "cancelled"],
+    ["prospect", "put back to interest only"], ["internal_block", "made a house block"], ["hold", "put back to provisional"],
+    ["moved_time", "moved to another time"], ["moved_room", "moved to another room"], ["later_option", "given a later option"],
+  ] as const satisfies readonly (readonly [HoldExit, string])[])("says how the hold ahead went when it was %s", (exit, words) => {
+    expect(composePromotionNotice({ ...base, exit }).body).toContain(`The hold ahead of it was ${words} by Moira Stewart.`);
+    expect(composePromotionNotice({ ...base, exit, movedBy: null }).body).toContain(`The hold ahead of it was ${words}. A drafted email`);
+  });
+
+  it("names three confirmed bookings with one and, and the office when it has nobody by name", () => {
+    expect(composePromotionNotice({ ...base, confirmedOver: ["Morning fair", "Chamber lunch", "Guild dinner"] }).body)
+      .toContain("Morning fair, Chamber lunch and Guild dinner are confirmed for some or all of that time");
+    expect(composePromotionNotice({ ...base, officeContact: "the office (a member of staff or an administrator)" }).body)
+      .toContain("When the client answers, the office (a member of staff or an administrator) will confirm or release the hold.");
+  });
+
   it("uses no system words", () => {
     const text = JSON.stringify([
+      composeFreedNotice({ ...base, gone: { title: "Chamber dinner", exit: "cancelled" } }),
       composePromotionNotice({ ...base, officeContact: "Moira Stewart" }),
       composePromotionNotice({ ...base, confirmedOver: ["Chamber dinner"] }),
     ]);
     for (const word of ["rank", "ladder", "pencil", " ink", "resequence", "hash", "snapshot", "token"]) {
       expect(text.toLowerCase()).not.toContain(word);
     }
+  });
+});
+
+describe("composeFreedNotice", () => {
+  const base = {
+    holdTitle: "MacLeod wedding",
+    spaceName: "Grand Hall",
+    venueDay: "Saturday 15 June 2030",
+    joint: false,
+    gone: { title: "Chamber dinner", exit: "cancelled" as const },
+    movedBy: "Moira Stewart",
+    officeContact: null,
+    owned: true,
+  };
+
+  it("tells a 1st option's owner that the booking over it has gone, and that the date can be offered", () => {
+    expect(composeFreedNotice(base)).toEqual({
+      title: "Free to offer: Saturday 15 June 2030, Grand Hall",
+      body: "Chamber dinner was cancelled by Moira Stewart, so nothing is confirmed over MacLeod wedding any more. It is 1st option. "
+        + "A drafted email to your client is ready for you to read, change and send from your own email. Nothing has been sent.",
+    });
+  });
+
+  it("says who confirms it, that it shares its option, and gives an unowned one a way forward", () => {
+    const shared = composeFreedNotice({ ...base, joint: true, movedBy: null, officeContact: "Moira Stewart", gone: { title: "Chamber dinner", exit: "moved_room" } });
+    expect(shared.body).toContain("Chamber dinner was moved to another room, so nothing is confirmed over MacLeod wedding any more. It is joint 1st option.");
+    expect(shared.body).toContain("When the client answers, Moira Stewart in the office will confirm or release the hold.");
+    const unowned = composeFreedNotice({ ...base, owned: false });
+    expect(unowned.title).toBe("Free to offer, no owner: Saturday 15 June 2030, Grand Hall");
+    expect(unowned.body).toContain("Nobody owns this hold now. Give it an owner in the Diary so the client hears from someone; a drafted email is ready.");
+  });
+});
+
+describe("composeTakenBackNotice", () => {
+  const base = {
+    holdTitle: "MacLeod wedding",
+    spaceName: "Grand Hall",
+    venueDay: "Saturday 15 June 2030",
+    rank: 2,
+    joint: false,
+    back: "Fraser wedding",
+    movedBy: "Moira Stewart",
+    owned: true,
+  };
+
+  it("tells an owner whose hold was 1st option for a moment which it is again, and what to put right", () => {
+    expect(composeTakenBackNotice(base)).toEqual({
+      title: "No longer 1st option: Saturday 15 June 2030, Grand Hall",
+      body: "Fraser wedding was moved back by Moira Stewart, so MacLeod wedding is 2nd option again. "
+        + "If you have told your client that they are 1st option, let them know that this has changed.",
+      drafts: false,
+    });
+  });
+
+  it("says that it shares its option, and tells the office of one nobody owns", () => {
+    expect(composeTakenBackNotice({ ...base, rank: 3, joint: true, movedBy: null }).body)
+      .toContain("Fraser wedding was moved back, so MacLeod wedding is joint 3rd option again.");
+    // Made with no option number, it had moved up all the same.
+    expect(composeTakenBackNotice({ ...base, rank: null }).body)
+      .toContain("Fraser wedding was moved back by Moira Stewart, so MacLeod wedding has no option number again.");
+    const unowned = composeTakenBackNotice({ ...base, owned: false });
+    expect(unowned.title).toBe("No longer 1st option, no owner: Saturday 15 June 2030, Grand Hall");
+    expect(unowned.body).toContain("Nobody owns this hold now. If its client has been told that they are 1st option, let them know that this has changed.");
+  });
+});
+
+describe("announcePromotionNotices", () => {
+  afterEach(() => { __resetRegistryForTests(); });
+
+  it("tells the screens of each hold's notice once, at its venue, and of none when there is none", () => {
+    const heard: unknown[] = [];
+    subscribe("notification.created", { name: "test", handle: (payload) => { heard.push(payload); } });
+    const { log } = Fastify({ logger: false });
+    announcePromotionNotices(log, []);
+    expect(heard).toEqual([]);
+    const notice = { bookingId: "booking-1", venueId: "venue-1", notificationIds: ["n1", "n2"], recipientUserIds: ["u1"], audienceRoles: ["staff"] as const,
+      title: "Now 1st option: Saturday 15 June 2030, Grand Hall" };
+    // The last one's venue has nobody who could be told: nothing was written for it, and nothing is announced.
+    announcePromotionNotices(log, [notice, { ...notice, bookingId: "booking-2", notificationIds: ["n3"] }, { ...notice, bookingId: "booking-3", notificationIds: [] }]);
+    expect(heard).toEqual([
+      expect.objectContaining({ venueId: "venue-1", notificationIds: ["n1", "n2"], recipientUserIds: ["u1"], audienceRoles: ["staff"], title: notice.title }),
+      expect.objectContaining({ venueId: "venue-1", notificationIds: ["n3"] }),
+    ]);
   });
 });
 
@@ -131,8 +234,22 @@ describe("jointlyPromoted", () => {
     expect(jointlyPromoted([hold("a", 2, true, 9, 11), hold("b", 2, true, 18, 22)]).size).toBe(0);
   });
 
-  it("needs both flags and the same original rank", () => {
-    expect(jointlyPromoted([hold("a", 2, true, 10, 14), hold("b", 2, false, 10, 14)]).size).toBe(0);
+  it("does not call holds joint that only touch, nor any that has no option", () => {
+    // One ends at two as the other begins: a changeover, not one time.
+    expect(jointlyPromoted([hold("a", 2, true, 10, 14), hold("b", 2, true, 14, 18)]).size).toBe(0);
+    expect(jointlyPromoted([hold("a", 2, true, 14, 18), hold("b", 2, true, 10, 14)]).size).toBe(0);
+    expect(jointlyPromoted([hold("a", null, true, 10, 14), hold("b", null, true, 10, 14)]).size).toBe(0);
+  });
+
+  it("names only the holds that share, of a ladder with others in it", () => {
+    const ladder = [hold("a", 1, false, 10, 14), hold("b", 2, true, 10, 14), hold("c", 2, true, 12, 16), hold("d", 3, true, 10, 16)];
+    expect([...jointlyPromoted(ladder)].sort()).toEqual(["b", "c"]);
+  });
+
+  it("needs one flag of the two, and the same original rank", () => {
+    // The Diary marks only the one made beside the other.
+    expect([...jointlyPromoted([hold("a", 2, true, 10, 14), hold("b", 2, false, 10, 14)])].sort()).toEqual(["a", "b"]);
+    expect(jointlyPromoted([hold("a", 2, false, 10, 14), hold("b", 2, false, 10, 14)]).size).toBe(0);
     expect(jointlyPromoted([hold("a", 2, true, 10, 14), hold("b", 3, true, 10, 14)]).size).toBe(0);
     expect(jointlyPromoted([hold("a", 2, true, 10, 14)]).size).toBe(0);
   });

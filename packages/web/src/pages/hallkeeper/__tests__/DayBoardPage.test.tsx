@@ -10,6 +10,7 @@ import { DAY_BOARD_LEGEND, DAY_BOARD_RING_LEGEND, formatMinutes } from "../lib/d
 import { boardRange, formatWallTime, msToWallInput, wallInputToMs } from "../../diary/lib/board-time.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { __resetClockForTests, observeServerNow } from "../../../lib/clock-offset.js";
+import { forgetUnsentWords } from "../../../lib/unsent-words.js";
 import { CALENDAR_REUSE_MS, NEIGHBOUR_CALM_MS } from "../../diary/hooks/useCalendar.js";
 import { SLOT_REQUESTS_UNAVAILABLE, SlotRequestsContext, type SlotRequestsApi, type WaitingStep } from "../../../components/requests/requests-context.js";
 import { ApiError } from "../../../api/client.js";
@@ -853,6 +854,50 @@ describe("DayBoardPage", () => {
       .toEqual(["Live", "Done"]);
   });
 
+  it("never calls a kept tap recorded that the server refused, also once it was discarded", async () => {
+    const offline = new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
+    const refused = new ApiError(400, "That is outside the booking's time.", "OBSERVED_OUTSIDE_BOOKING");
+    seen.record.mockRejectedValue(offline);
+    getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
+    renderBoard();
+    await openSlot("Chamber dinner");
+    const press = async (name: string): Promise<void> => {
+      fireEvent.click(within(await screen.findByRole("group", { name: "Record what the room is doing" })).getByRole("button", { name }));
+    };
+    const said = (): string | null | undefined => document.querySelector(".dayboard-seen-status")?.textContent;
+    await press("Live");
+    await screen.findByText("Live · queued, sends when the connection is back");
+
+    // The connection is back, and the server does not take it.
+    seen.record.mockRejectedValue(refused);
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await screen.findByText("Live · not recorded: it is named above, to copy or discard");
+    const discard = await screen.findByRole("button", { name: /^Discard: “Live”/u });
+
+    // The same fact again, taken this time, with the refused one still there.
+    seen.record.mockRejectedValue(offline);
+    await press("Live");
+    await screen.findByText("Live · queued, sends when the connection is back");
+    seen.record.mockImplementation((venueId, input) => Promise.resolve({ ...dinnerSeen("live", 1), ...(input as Record<string, unknown>), venueId }));
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await screen.findByText("Live · recorded");
+    expect(await listPendingEventDayOps()).toEqual([]);
+
+    // A third is refused again, and discarded: nothing says that it was recorded.
+    seen.record.mockRejectedValue(offline);
+    await press("Done");
+    await screen.findByText("Done · queued, sends when the connection is back");
+    seen.record.mockRejectedValue(refused);
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await screen.findByText("Done · not recorded: it is named above, to copy or discard");
+    fireEvent.click(await screen.findByRole("button", { name: /^Discard: “Done”/u }));
+    await waitFor(() => { expect(screen.queryByRole("button", { name: /^Discard: “Done”/u })).toBeNull(); });
+    expect(said()).toBe("");
+    fireEvent.click(discard);
+    await waitFor(() => { expect(screen.queryByRole("button", { name: /^Discard:/u })).toBeNull(); });
+    expect(said()).toBe("");
+  });
+
   it("keeps the margin fact on a slab the clock has ended, where the verb does not say it (goal 19 S5)", async () => {
     const booking = {
       ...liveBooking(),
@@ -1024,7 +1069,7 @@ describe("DayBoardPage", () => {
     working.unmount();
 
     const failed = renderWithRequests(requestsLane([request], {
-      failure: { on: "request", requestId: request.id, message: "Graham took this first." },
+      failure: { requestId: request.id, message: "Graham took this first." },
     }));
     await screen.findByText("Chamber dinner");
     const alert = within(failed.container.querySelector<HTMLElement>(".dayboard-next") as HTMLElement).getByRole("alert");
@@ -4094,6 +4139,110 @@ describe("DayBoardPage: who comes to the building", () => {
     const again = await screen.findByRole("region", { name: "Suppliers" });
     expect(within(again).queryByRole("form", { name: "Change Govan Hire" })).toBeNull();
     expect(within(again).getByRole("button", { name: "Change Govan Hire" })).toBeTruthy();
+  });
+
+  describe("the board come back to before the venue's night hours are read", () => {
+    const LATE = "00000000-0000-4000-8000-0000000000b9";
+    const settle = async (): Promise<void> => { for (let round = 0; round < 8; round += 1) await act(async () => { await Promise.resolve(); }); };
+    /** An instant after midnight tonight: on today's board once its hours are known to run to 04:00. */
+    const afterMidnight = (clock: string): string => {
+      const tomorrow = new Date(Date.parse(`${msToWallInput(Date.now(), "Europe/London").slice(0, 10)}T12:00:00.000Z`) + 86_400_000).toISOString().slice(0, 10);
+      const ms = wallInputToMs(`${tomorrow}T${clock}`, "Europe/London");
+      if (ms === null) throw new Error(`No ${clock} tonight`);
+      return new Date(ms).toISOString();
+    };
+    const open = async (booking: RegExp): Promise<HTMLElement> => {
+      fireEvent.click(screen.getByRole("button", { name: booking }));
+      await settle();
+      return screen.getByRole("region", { name: "Suppliers" });
+    };
+    /** The board left, and opened again on a line where the venue's settings cannot be read at first. */
+    const comeBack = async (): Promise<void> => {
+      cleanup();
+      settingsMock.get.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+      renderBoard();
+      await settle();
+    };
+    const hoursArrive = async (): Promise<void> => {
+      await act(async () => { await vi.advanceTimersByTimeAsync(BOUNDARY_RETRY_MS); });
+      await settle();
+    };
+    /** Each read answers with what falls in it, as the server does. */
+    const answerEachRead = (entries: () => CalendarResponse["entries"], arrivals: readonly Record<string, unknown>[] = []): void => {
+      getCalendarMock.mockImplementation((_venueId, _from, to) => Promise.resolve(calendarFixture(entries().filter((entry) => Date.parse(entry.startsAt) < Date.parse(to)))));
+      arrivalsApi.list.mockImplementation((_venueId, fromMs, toMs) => Promise.resolve(arrivals.filter((one) => {
+        const dueMs = Date.parse(String(one["arrivesAt"]));
+        return dueMs >= fromMs && dueMs < toMs;
+      })));
+    };
+
+    beforeEach(() => {
+      const user = useAuthStore.getState().user;
+      if (user === null) throw new Error("Expected test user");
+      useAuthStore.getState().setUser({ ...user, role: "admin" });
+      const midday = Date.now();
+      vi.useRealTimers();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: midday });
+      settingsMock.get.mockResolvedValue({ dayBoundaryHour: 4 });
+    });
+    afterEach(() => { cleanup(); forgetUnsentWords(); });
+
+    it("keeps a change half written on a supplier due after midnight", async () => {
+      const porter = { ...arrival(FLOWERS, "Night porter", 0), arrivesAt: afterMidnight("00:30") };
+      answerEachRead(day, [porter]);
+      arrivalsApi.listBooking.mockResolvedValue({ booking: { startsAt: at(60), endsAt: at(300) }, arrivals: [porter] });
+      const note = (): HTMLTextAreaElement => within(screen.getByRole("form", { name: "Change Night porter" })).getByLabelText<HTMLTextAreaElement>("Note");
+      renderBoard();
+      await settle();
+      fireEvent.click(within(await open(/^Dinner,/u)).getByRole("button", { name: "Change Night porter" }));
+      fireEvent.change(note(), { target: { value: "Keys at the desk" } });
+
+      await comeBack();
+      await open(/^Dinner,/u);
+      expect(screen.queryByText(/no longer on the board/u)).toBeNull();
+      await hoursArrive();
+      expect(note().value).toBe("Keys at the desk");
+    });
+
+    it("keeps a supplier half written on a booking that begins after midnight, with no slot opened", async () => {
+      const shoot = { ...liveBooking(), id: LATE, spaceId: SALOON, title: "Night shoot", startsAt: afterMidnight("00:30"), endsAt: afterMidnight("02:00") } as CalendarResponse["entries"][number];
+      answerEachRead(() => [...day(), shoot]);
+      const supplier = (): HTMLInputElement => within(screen.getByRole("form", { name: "Add a supplier" })).getByLabelText<HTMLInputElement>("Supplier");
+      renderBoard();
+      await settle();
+      fireEvent.click(within(await open(/^Night shoot,/u)).getByRole("button", { name: "Add a supplier" }));
+      fireEvent.change(supplier(), { target: { value: "Ferry Road Cakes" } });
+
+      await comeBack();
+      expect(screen.queryByRole("button", { name: /^Night shoot,/u })).toBeNull();
+      expect(screen.queryByText(/no longer on this day/u)).toBeNull();
+      await hoursArrive();
+      expect(screen.queryByText(/no longer on this day/u)).toBeNull();
+      await open(/^Night shoot,/u);
+      expect(supplier().value).toBe("Ferry Road Cakes");
+    });
+
+    it("says that a form's booking has left the day once the hours are read, and keeps the keyboard on the page until then", async () => {
+      let moved = false;
+      // A venue that has set no hours: nothing is read again when that is known.
+      settingsMock.get.mockResolvedValue(null);
+      answerEachRead(() => day().filter((entry) => !moved || entry.id !== DINNER));
+      const words = "Dinner is no longer on this day, so Ferry Road Cakes was not added.";
+      const notice = (_: string, element: Element | null): boolean => element?.tagName === "P" && element.textContent === words;
+      await comeBack();
+      fireEvent.click(within(await open(/^Dinner,/u)).getByRole("button", { name: "Add a supplier" }));
+      const supplier = within(screen.getByRole("form", { name: "Add a supplier" })).getByLabelText("Supplier");
+      act(() => { supplier.focus(); });
+      fireEvent.change(supplier, { target: { value: "Ferry Road Cakes" } });
+      moved = true;
+      act(() => { liveUpdate.current?.(); });
+      await settle();
+      expect(screen.queryByRole("region", { name: "Suppliers" })).toBeNull();
+      expect(screen.queryByText(notice)).toBeNull();
+      expect(document.activeElement).not.toBe(document.body);
+      await hoursArrive();
+      expect(screen.getByText(notice)).toBeTruthy();
+    });
   });
 
   it("keeps last night's supplier whose arrival was taken back by mistake listed when the slot is closed and opened again, for as long as the page", async () => {

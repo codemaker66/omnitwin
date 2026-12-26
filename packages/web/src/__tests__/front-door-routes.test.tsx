@@ -1,6 +1,7 @@
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider, type RouteObject } from "react-router-dom";
+import { codeForAddress } from "../lib/route-ahead.js";
 
 // ---------------------------------------------------------------------------
 // The public addresses Blake settled on 26 September 2026 (T-616), driven
@@ -39,6 +40,82 @@ describe("the retired home pages", () => {
     expect(screen.getByTestId("enquiry-composer")).toBeTruthy();
     router.dispose();
   });
+});
+
+// Every page is a chunk of its own. A public page's links ask for the next
+// page's code as someone reaches for them, which is what brings the page inside
+// half a second of the press (lib/route-ahead.ts); a link whose route names no
+// code quietly goes back to starting its download with the press. The Plan
+// links are whole-page loads with a way of their own (lib/planner-intent.ts),
+// and a room's own page is its scan in 3D, which brings itself.
+describe("the public pages' links", () => {
+  it.each([
+    ["the front door", "/", "Grand Hall", ["/login", "/venues/trades-hall/twin", "/fresh", "/privacy", "/terms"]],
+    ["the about page", "/fresh", /lit for/u, ["/", "/login", "/tour", "/privacy"]],
+    ["the privacy policy", "/privacy", "Privacy Policy", ["/", "/terms", "/accessibility"]],
+  ] as const)("on %s each name the code of the page they open", async (_page, address, heading, main) => {
+    // Where the browser is counts: a page's links to itself need no code.
+    window.history.replaceState(null, "", address);
+    const router = createMemoryRouter(routes, { initialEntries: [address] });
+    render(<RouterProvider router={router} />);
+    await screen.findByRole("heading", { name: heading, level: 1 }, FIRST_RENDER);
+    const addresses = [...document.querySelectorAll<HTMLAnchorElement>("a[href^='/']")]
+      .map((link) => link.getAttribute("href") ?? "")
+      .filter((href) => !href.startsWith("/plan") && !href.startsWith("/room/"));
+    expect(addresses).toEqual(expect.arrayContaining([...main]));
+    for (const href of addresses) expect(codeForAddress(routes, href), href).not.toEqual([]);
+    router.dispose();
+  });
+});
+
+// Its photograph is most of a public page's first screen, and is asked for beside the code.
+describe("the photograph a public page opens on", () => {
+  const asked: HTMLImageElement[] = [];
+  beforeEach(() => {
+    asked.length = 0;
+    vi.stubGlobal("Image", function Asked() {
+      const image = document.createElement("img");
+      asked.push(image);
+      return image;
+    });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it.each([
+    ["the front door", "/", "/privacy", "img.rooms__heroPoster"],
+    ["the about page", "/fresh", "/", "img.fr-hero-photo"],
+  ] as const)("of %s is the very one the page then shows, asked for once however often someone reaches for the link", async (_page, address, from, shown) => {
+    window.history.replaceState(null, "", from);
+    for (const reach of [1, 2]) {
+      for (const code of codeForAddress(routes, address)) await code.preloadAhead();
+      expect(asked, `after reaching ${String(reach)} times`).toHaveLength(1);
+    }
+    const router = createMemoryRouter(routes, { initialEntries: [address] });
+    render(<RouterProvider router={router} />);
+    await waitFor(() => { expect(document.querySelector(shown)).not.toBeNull(); }, FIRST_RENDER);
+    for (const name of ["src", "srcset", "sizes"]) expect(asked[0]?.getAttribute(name), name).toBe(document.querySelector(shown)?.getAttribute(name));
+    router.dispose();
+  });
+
+  it("is the upright one where the about page shows that", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(max-width: 760px)", addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    const { aboutPicture } = await import("../pages/fresh/FreshPage.js");
+    const router = createMemoryRouter(routes, { initialEntries: ["/fresh"] });
+    render(<RouterProvider router={router} />);
+    await waitFor(() => { expect(document.querySelector(".fr-hero-frame source")).not.toBeNull(); }, FIRST_RENDER);
+    const upright = document.querySelector(".fr-hero-frame source");
+    expect(upright?.getAttribute("media")).toBe("(max-width: 760px)");
+    expect(aboutPicture()).toEqual({ srcSet: upright?.getAttribute("srcset"), sizes: upright?.getAttribute("sizes") });
+    router.dispose();
+  });
+});
+
+describe("the staff pages' addresses", () => {
+  // The header's buttons and links (DashboardLayout.tsx) name these.
+  it.each(["/dashboard?view=enquiries", "/diary", "/hallkeeper", "/hallkeeper/today", "/hallkeeper/a-layout", "/pricing"])(
+    "%s names its page's code", (address) => {
+      expect(codeForAddress(routes, address)).not.toEqual([]);
+    });
 });
 
 // The not-found page's tab title and robots tag are written by its effect,

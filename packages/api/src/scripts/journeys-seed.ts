@@ -264,6 +264,12 @@ async function seedTheClientsHistory(db: Database): Promise<void> {
   });
 }
 
+/** When a seeded hold is decided: the time asked for, or its start when that
+ *  comes sooner. The API refuses a hold decided after it has begun. */
+export function decidedBy(startsAt: Date, wishedMs: number): Date {
+  return new Date(Math.min(wishedMs, startsAt.getTime()));
+}
+
 /**
  * Writes the journeys' venue into an empty, migrated database and returns its
  * manifest. `nowMs` is the clock today's records are anchored on.
@@ -318,7 +324,7 @@ export async function seedJourneys(db: Database, nowMs: number): Promise<Journey
   const movedHold = {
     ...base, id: id(33), spaceId: ROOMS.gardenRoom.id, kind: "hold", title: "Hartley reception", eventType: "reception",
     startsAt: new Date(rotaInstant(movedDay, 12 * 60, VENUE_TIME_ZONE)), endsAt: new Date(rotaInstant(movedDay, 17 * 60, VENUE_TIME_ZONE)),
-    ...held(new Date(nowMs + 5 * DAY_MS), PEOPLE.staff, "Send the menu choices"),
+    ...held(decidedBy(new Date(rotaInstant(movedDay, 12 * 60, VENUE_TIME_ZONE)), nowMs + 5 * DAY_MS), PEOPLE.staff, "Send the menu choices"),
   } satisfies BookingInsert;
 
   // Jobs 16 and 17. Today, whatever day the stack is started on: a dinner under way in the hall and a hold later
@@ -331,7 +337,7 @@ export async function seedJourneys(db: Database, nowMs: number): Promise<Journey
   const todayHold = {
     ...base, id: id(35), spaceId: ROOMS.gardenRoom.id, kind: "hold", title: "Guild committee meeting", eventType: "meeting",
     startsAt: new Date(anchor - HOUR_MS), endsAt: new Date(anchor + 3 * HOUR_MS),
-    ...held(new Date(anchor + 7 * DAY_MS), PEOPLE.sales, "Confirm the room layout"),
+    ...held(decidedBy(new Date(anchor - HOUR_MS), anchor + 7 * DAY_MS), PEOPLE.sales, "Confirm the room layout"),
   } satisfies BookingInsert;
 
   // Job 10. The client's two functions, each booked from the enquiry that asked for it: one past, one to come.

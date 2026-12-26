@@ -139,6 +139,36 @@ describe("POST /venues/:venueId/pricing — venue administration", () => {
 // Integrations — venue administration; planner removed, venue admin added
 // ---------------------------------------------------------------------------
 
+describe("GET /integrations and GET /embed-configs — venue administration", () => {
+  // What a venue is connected to, and by which reference to its credentials.
+  const lists = ["/integrations", "/embed-configs"];
+
+  it("returns 401 without an identity, and 403 for every venue role that may not change them", async () => {
+    for (const url of lists) {
+      expect((await server.inject({ method: "GET", url })).statusCode, url).toBe(401);
+      for (const role of ["hallkeeper", "sales", "caterer", "planner", "client"]) {
+        const res = await server.inject({ method: "GET", url, headers: auth(role) });
+        expect(res.statusCode, `${url} for ${role}`).toBe(403);
+      }
+    }
+  });
+
+  it("returns 403 for an admin naming another venue", async () => {
+    for (const url of lists) {
+      const res = await server.inject({ method: "GET", url: `${url}?venueId=${OTHER_VENUE_ID}`, headers: auth("admin") });
+      expect(res.statusCode, url).toBe(403);
+    }
+  });
+
+  it("lets an admin, a manager and the office through to the database, as the writes do", async () => {
+    for (const url of lists) {
+      for (const role of ["admin", "manager", "staff"]) {
+        expectAllowedThrough((await server.inject({ method: "GET", url, headers: auth(role) })).statusCode);
+      }
+    }
+  });
+});
+
 describe("POST /integrations — venue administration", () => {
   const validBody = { venueId: VENUE_ID, provider: "calendar", label: "Room calendar" };
 

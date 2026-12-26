@@ -60,21 +60,26 @@ export interface RequestWords {
   readonly label: string;
   /** What the sender asks for, in the panel's large type. */
   readonly ask: string;
-  /** What happens next, under the actions. */
-  readonly next: string;
 }
 
 const REQUEST_WORDS: Readonly<Record<RequestKind, RequestWords>> = {
   access: {
     label: "Access request",
     ask: "Asks to join this venue’s workspace on Venviewer.",
-    next: "Venviewer administrators send workspace invitations, from Clients & access. Nothing is emailed from here.",
   },
   venviewer: {
     label: "Venviewer enquiry",
     ask: "Asks about Venviewer for their own venue.",
-    next: "It asks about Venviewer itself, not a date here. Nothing is emailed from here.",
   },
+};
+
+/** Who reads an access request: somebody who can invite the person themselves, a Venviewer administrator, or a colleague. */
+export type AccessReader = "inviter" | "venviewer" | "colleague";
+
+const ACCESS_NEXT: Readonly<Record<AccessReader, string>> = {
+  inviter: "If they work for this venue, invite them from Team with their email address. Nothing is emailed from here.",
+  venviewer: "Venviewer administrators send workspace invitations, from Clients & access. Nothing is emailed from here.",
+  colleague: "The venue’s administrators invite people to its team, from Team. Nothing is emailed from here.",
 };
 
 /** What a request asks for, or null for a booking enquiry. */
@@ -88,6 +93,12 @@ export function requestKind(eventType: string | null): RequestKind | null {
 
 export function requestWords(kind: RequestKind): RequestWords {
   return REQUEST_WORDS[kind];
+}
+
+/** What happens next with a request, under its actions. */
+export function requestNext(kind: RequestKind, reader: AccessReader): string {
+  return kind === "access" ? ACCESS_NEXT[reader]
+    : "It asks about Venviewer itself, not a date here. Nothing is emailed from here.";
 }
 
 const SOURCE_WORDS: Readonly<Record<string, string>> = {

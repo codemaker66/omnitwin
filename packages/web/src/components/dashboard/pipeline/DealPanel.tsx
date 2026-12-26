@@ -953,6 +953,15 @@ function WithWhom({ contact, onOpenClient }: {
   );
 }
 
+/** " · version 3", and the version the client was last sent where that is
+ *  another: a newer one may have been saved since. */
+function proposalVersionWords({ currentVersion, sentVersion }: Pick<StaffProposal, "currentVersion" | "sentVersion">): string {
+  if (currentVersion <= 0) return "";
+  const last = sentVersion ?? null;
+  const sent = last === null || last === currentVersion ? "" : `, the client was sent version ${last.toLocaleString("en-GB")}`;
+  return ` · version ${currentVersion.toLocaleString("en-GB")}${sent}`;
+}
+
 function Proposals({ proposals, onOpenProposal }: {
   readonly proposals: readonly StaffProposal[];
   readonly onOpenProposal: (proposalId: string) => void;
@@ -968,7 +977,7 @@ function Proposals({ proposals, onOpenProposal }: {
             <button type="button" className="cl-item" onClick={() => { onOpenProposal(proposal.id); }}>
               <span className="cl-item__title">{proposal.title}</span>
               <span className="cl-item__detail">
-                {proposalStatusWords(proposal.status)}{proposal.currentVersion > 0 ? ` · version ${proposal.currentVersion.toLocaleString("en-GB")}` : ""}
+                {proposalStatusWords(proposal.status)}{proposalVersionWords(proposal)}
               </span>
               <ArrowUpRight size={16} aria-hidden="true" className="cl-item__go" />
             </button>

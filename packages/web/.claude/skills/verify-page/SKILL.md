@@ -41,6 +41,15 @@ Do it at both sizes, 1440 by 900 and 390 by 844, and open the pictures: a page t
 other. Then go through [what done means](../../../../../AGENTS.md#what-done-means) for the person: the connection drops,
 the sign-in has expired, the answer comes too late, they press twice.
 
+## As CI runs it
+
+CI's cases open the app built once, not the development server. A case that passes here and fails there is run the same way:
+
+```bash
+pnpm --filter @omnitwin/web exec vite build --config e2e/vite.built.config.ts --mode development
+E2E_WEB_SERVER=built E2E_PORT=$port pnpm --filter @omnitwin/web e2e e2e/<spec>.spec.ts
+```
+
 ## As the live site serves it
 
 What the live site serves is a release build, not the development server. For its size, its first load or anything that

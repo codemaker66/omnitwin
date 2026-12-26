@@ -3,8 +3,10 @@ import {
   allergyFacts,
   buildProtectedPremisesSummary,
   careTables,
+  EVENT_NOT_GOING_AHEAD,
   formatTableLabels,
   NO_BOOKING,
+  NO_LONGER_GOING_AHEAD,
   NO_TIME_TO_SET,
   otherMeals,
   PLANNER_TIME_NO_BOOKING,
@@ -47,19 +49,19 @@ const W = PAGE.contentWidth;
 
 // --------------------------------------------------------------- words ----
 
-function clock(iso: string, timeZone: string): string {
+export function clock(iso: string, timeZone: string): string {
   return new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone });
 }
 
-function shortDay(iso: string, timeZone: string): string {
+export function shortDay(iso: string, timeZone: string): string {
   return new Date(iso).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone });
 }
 
-function longDay(iso: string, timeZone: string): string {
+export function longDay(iso: string, timeZone: string): string {
   return new Date(iso).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone });
 }
 
-function layoutWords(style: string): string {
+export function layoutWords(style: string): string {
   const words = style.replace(/[-_]/gu, " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
@@ -69,7 +71,7 @@ function metres(value: number): string {
 }
 
 /** The first line of `text` that fits `width`, with an ellipsis when cut. */
-function oneLine(doc: Doc, style: TextStyle, text: string, width: number): string {
+export function oneLine(doc: Doc, style: TextStyle, text: string, width: number): string {
   const lines = wrapLines(doc, style, text, width);
   if (lines.length <= 1) return lines[0] ?? "";
   let cut = lines[0] ?? "";
@@ -86,6 +88,8 @@ export interface CopyMarks {
   readonly caption: string;
   /** "v7, issued 16 Oct 14:02, printed 17 Oct 06:02" (describeSheetCopy). */
   readonly copyLine: string;
+  /** The event the sheet was opened for is cancelled or lost. The sheet's own data does not hold it: it can be a frozen, approved copy. */
+  readonly eventNotGoingAhead: boolean;
 }
 
 const QR_SIZE = 62;
@@ -124,6 +128,7 @@ export function header(flow: Flow, sheet: HallkeeperSheetV2, marks: CopyMarks): 
   drawLine(doc, TYPE.overline, oneLine(doc, TYPE.overline, `Hallkeeper sheet · ${sheet.venue.name}`, textW), X, top);
   let y = drawBlock(doc, TYPE.title, sheet.config.name, X, top + 11, textW);
   y = drawBlock(doc, TYPE.lede, ledeWords(sheet, false), X, y + 3, textW);
+  if (marks.eventNotGoingAhead) y = drawBlock(doc, TYPE.ledeAlert, EVENT_NOT_GOING_AHEAD, X, y + 3, textW);
   const status = statusOf(sheet, marks.copyLine);
   y = drawBlock(doc, status.style, status.text, X, y + 6, textW);
   if (marks.qr !== null) {
@@ -135,7 +140,7 @@ export function header(flow: Flow, sheet: HallkeeperSheetV2, marks: CopyMarks): 
 
 // --------------------------------------------------------------- facts ----
 
-interface Fact {
+export interface Fact {
   readonly label: string;
   readonly value: string;
   readonly caption: string;
@@ -145,7 +150,7 @@ interface Fact {
 }
 
 /** A time's caption, led by its day when that is not the day guests come in ("Fri 13 Nov · 13 h to set the room"). */
-function onGuestsDay(iso: string, words: string, guestsIn: string | null, timeZone: string): string {
+export function onGuestsDay(iso: string, words: string, guestsIn: string | null, timeZone: string): string {
   if (guestsIn === null || shortDay(iso, timeZone) === shortDay(guestsIn, timeZone)) return words;
   return words.length === 0 ? shortDay(iso, timeZone) : `${shortDay(iso, timeZone)} · ${words}`;
 }
@@ -155,12 +160,16 @@ function onGuestsDay(iso: string, words: string, guestsIn: string | null, timeZo
  * when the setup window opens, when the room must be ready (the planner's
  * final time, else when guests come in, sheetTimes), when guests come in, how
  * many and where. A ready-by time after guests come in is set in brick and says
- * so; it is the planner's time and is never moved.
+ * so; it is the planner's time and is never moved. When the event the sheet
+ * was opened for is cancelled or lost and no booking holds the room, the facts
+ * say that where they would ask for a booking and its time. A booking's hours
+ * and a planner's own time stay as they are.
  */
-function factsOf(sheet: HallkeeperSheetV2): Fact[] {
+export function factsOf(sheet: HallkeeperSheetV2, eventNotGoingAhead = false): Fact[] {
   const timeZone = sheet.venue.timezone;
   const timing = sheet.timing;
   const times = sheetTimes(sheet);
+  const nothingToConfirm = eventNotGoingAhead && timing === null;
   const setup: Fact = times.setupFrom === null
     ? { label: "Setup from", value: "—", caption: timing === null ? "" : "No changeover time for this room", tone: timing === null ? "plain" : "alert" }
     : {
@@ -170,7 +179,7 @@ function factsOf(sheet: HallkeeperSheetV2): Fact[] {
       tone: times.noTimeToSet ? "alert" : "plain",
     };
   const ready: Fact = times.readyBy === null
-    ? { label: "Ready by", value: "—", caption: NO_BOOKING, tone: "alert" }
+    ? { label: "Ready by", value: "—", caption: nothingToConfirm ? NO_LONGER_GOING_AHEAD : NO_BOOKING, tone: "alert" }
     : timing === null
       ? { label: "Ready by", value: clock(times.readyBy, timeZone), caption: PLANNER_TIME_NO_BOOKING, tone: "alert" }
       : {
@@ -183,7 +192,7 @@ function factsOf(sheet: HallkeeperSheetV2): Fact[] {
     setup,
     ready,
     timing === null
-      ? { label: "Guests in", value: "—", caption: "Confirm the time first", tone: "plain" }
+      ? { label: "Guests in", value: "—", caption: nothingToConfirm ? "" : "Confirm the time first", tone: "plain" }
       : { label: "Guests in", value: clock(timing.eventStart, timeZone), caption: `${shortDay(timing.eventStart, timeZone)} · ${venueZoneLabel(timeZone)}`, tone: "plain" },
     { label: "Guests", value: String(sheet.config.guestCount), caption: layoutWords(sheet.config.layoutStyle), tone: "plain" },
     { label: "Room", value: sheet.space.name, caption: `${metres(sheet.space.widthM)} × ${metres(sheet.space.lengthM)} m · ${metres(sheet.space.heightM)} m high`, tone: "plain", name: true },
@@ -215,8 +224,8 @@ const FACT_WIDTHS = [108, 126, 96, 74] as const;
  */
 const FACT_GAP = 8;
 
-const captionStyle = (fact: Fact): TextStyle => (fact.tone === "alert" ? TYPE.labelAlert : TYPE.label);
-const numeralStyle = (fact: Fact): TextStyle => (fact.tone === "alert" ? TYPE.numeralAlert : fact.tone === "accent" ? TYPE.numeralAccent : TYPE.numeral);
+export const captionStyle = (fact: Fact): TextStyle => (fact.tone === "alert" ? TYPE.labelAlert : TYPE.label);
+export const numeralStyle = (fact: Fact): TextStyle => (fact.tone === "alert" ? TYPE.numeralAlert : fact.tone === "accent" ? TYPE.numeralAccent : TYPE.numeral);
 
 /** The room's name at the largest size that fits `width`, shrinking in half points as it always has. */
 function nameStyle(doc: Doc, name: string, width: number): TextStyle {
@@ -239,7 +248,7 @@ function dotParts(caption: string): readonly [string, string] | null {
  * middle dot when both parts fit; else wrapped and evened out, so no word
  * sits alone (balancedLines).
  */
-function captionLines(doc: Doc, style: TextStyle, caption: string, width: number): readonly string[] {
+export function captionLines(doc: Doc, style: TextStyle, caption: string, width: number): readonly string[] {
   if (caption.length === 0) return [];
   if (textWidth(doc, style, caption) <= width) return [caption];
   const parts = dotParts(caption);
@@ -299,12 +308,12 @@ function factCells(doc: Doc, all: readonly Fact[]): FactCell[] {
   });
 }
 
-export function facts(flow: Flow, sheet: HallkeeperSheetV2): void {
+export function facts(flow: Flow, sheet: HallkeeperSheetV2, eventNotGoingAhead = false): void {
   const { doc } = flow;
   const top = flow.y;
   const numeralTop = top + 18;
   const captionTop = numeralTop + TYPE.numeral.size + 2;
-  const all = factsOf(sheet);
+  const all = factsOf(sheet, eventNotGoingAhead);
   const cells = factCells(doc, all);
   const captions = all.map((fact, index) => captionLines(doc, captionStyle(fact), fact.caption, cells[index]?.width ?? 0));
   const bottom = all.reduce((lowest, fact, index) => Math.max(lowest, captionTop + (captions[index]?.length ?? 0) * lineHeight(doc, captionStyle(fact), fact.caption)), captionTop);
@@ -335,7 +344,7 @@ export function facts(flow: Flow, sheet: HallkeeperSheetV2): void {
 type DayContact = NonNullable<NonNullable<HallkeeperSheetV2["instructions"]>["dayOfContact"]>;
 
 /** One care fact: its place set apart from its words when the planner wrote "place: words". */
-interface CareLine { readonly place: string | null; readonly words: string }
+export interface CareLine { readonly place: string | null; readonly words: string }
 
 /** A note's sentences: a break after ".", "!" or "?" where a capital or a digit follows. */
 function sentences(text: string): string[] {
@@ -354,9 +363,18 @@ function careLine(sentence: string): CareLine {
   return place.length > 0 && words.length > 0 ? { place, words } : { place: null, words: sentence };
 }
 
-interface CareFacts {
+/** A note as the day's cover lists it: each line the writer typed is read by itself, so a second table's place is set apart too. */
+function typedCareLines(text: string): CareLine[] {
+  return text.split(/[\r\n]+/u).flatMap((line) => sentences(line)).map((sentence) => careLine(sentence));
+}
+
+export interface CareFacts {
   /** The allergy notes, then the access needs: one fact a line, in the words Keep in view uses on screen. */
   readonly lines: readonly CareLine[];
+  /** For the day's cover: the allergy notes alone, a typed line never run on into the next. */
+  readonly allergies: readonly CareLine[];
+  /** For the day's cover: the access needs, the same way. */
+  readonly access: readonly CareLine[];
   /** The meals made for allergens: "2 nut-free and 6 gluten-free meals". */
   readonly counts: string | null;
   /** "Other meals: 14 vegetarian · 4 vegan". */
@@ -366,17 +384,20 @@ interface CareFacts {
   readonly onDuty: string | null;
 }
 
-function careFacts(sheet: HallkeeperSheetV2): CareFacts {
+export function careFacts(sheet: HallkeeperSheetV2): CareFacts {
   const instructions = sheet.instructions;
   const allergies = allergyFacts(instructions?.dietary ?? null);
   const meals = otherMeals(instructions?.dietary ?? null);
   const leadName = instructions?.protectedPremises?.dutyLead?.name?.trim() ?? "";
   const leadRole = instructions?.protectedPremises?.dutyLead?.role?.trim() ?? "";
+  const needs = accessNeeds(instructions?.accessibility ?? null);
   return {
     lines: [
       ...sentences(allergies?.notes ?? "").map((sentence) => careLine(sentence)),
-      ...accessNeeds(instructions?.accessibility ?? null).flatMap((need) => sentences(need)).map((sentence) => careLine(sentence)),
+      ...needs.flatMap((need) => sentences(need)).map((sentence) => careLine(sentence)),
     ],
+    allergies: typedCareLines(allergies?.notes ?? ""),
+    access: needs.flatMap((need) => typedCareLines(need)),
     counts: allergies === null || allergies.counts.length === 0 ? null : `${allergies.counts.join(" and ")} ${allergies.noun}`,
     meals: meals === null ? null : `Other meals: ${meals}`,
     contact: instructions?.dayOfContact ?? null,
@@ -384,11 +405,11 @@ function careFacts(sheet: HallkeeperSheetV2): CareFacts {
   };
 }
 
-const PANEL_PAD = 11;
+export const PANEL_PAD = 11;
 
 /** How a tinted panel looks: its wash, and the bar down its left edge, if any. */
-interface PanelLook { readonly fill: string; readonly bar: string | null }
-const BRICK_PANEL: PanelLook = { fill: INK.brickWash, bar: INK.alert };
+export interface PanelLook { readonly fill: string; readonly bar: string | null }
+export const BRICK_PANEL: PanelLook = { fill: INK.brickWash, bar: INK.alert };
 const RAIL_PANEL: PanelLook = { fill: INK.rail, bar: null };
 
 /** How far each slice's wash reaches under the next, so no seam shows where they meet. */
@@ -398,7 +419,7 @@ const SLICE_OVERLAP = 0.5;
  * A slice of a tinted panel: its share of the wash and the bar, then what it
  * draws. Slices stack without gaps, so a panel can run on overleaf.
  */
-function panelUnit(doc: Doc, look: PanelLook, x: number, width: number, height: number, draw: (y: number) => void, need?: number): Unit {
+export function panelUnit(doc: Doc, look: PanelLook, x: number, width: number, height: number, draw: (y: number) => void, need?: number): Unit {
   return {
     height,
     ...(need === undefined ? {} : { need }),
@@ -411,7 +432,7 @@ function panelUnit(doc: Doc, look: PanelLook, x: number, width: number, height: 
 }
 
 /** Words inside a panel, one slice a line, the lines evened out; `after` is the space below the last line. */
-function panelText(doc: Doc, look: PanelLook, style: TextStyle, text: string, x: number, width: number, after = 0): Unit[] {
+export function panelText(doc: Doc, look: PanelLook, style: TextStyle, text: string, x: number, width: number, after = 0): Unit[] {
   const height = lineHeight(doc, style, text);
   const lines = balancedLines(doc, style, text, width - PANEL_PAD * 2);
   return lines.map((line, index) => panelUnit(doc, look, x, width, height + (index === lines.length - 1 ? after : 0), (y) => {
@@ -420,13 +441,13 @@ function panelText(doc: Doc, look: PanelLook, style: TextStyle, text: string, x:
 }
 
 /** An overline inside a panel, kept with the line below it. */
-function panelHeading(doc: Doc, look: PanelLook, style: TextStyle, label: string, x: number, width: number, above: number): Unit {
+export function panelHeading(doc: Doc, look: PanelLook, style: TextStyle, label: string, x: number, width: number, above: number): Unit {
   const height = above + 13;
   return panelUnit(doc, look, x, width, height, (y) => { drawLine(doc, style, label, x + PANEL_PAD, y + above); }, height + 14);
 }
 
 /** The space that closes a panel. */
-function panelEnd(doc: Doc, look: PanelLook, x: number, width: number): Unit {
+export function panelEnd(doc: Doc, look: PanelLook, x: number, width: number): Unit {
   return panelUnit(doc, look, x, width, PANEL_PAD, () => undefined);
 }
 
@@ -703,10 +724,10 @@ interface Column { readonly x: number; readonly width: number; readonly height: 
 /**
  * Page 1's word on where the planner's notes went, in the first column that
  * still has room for it on this page, or null when neither has. It names the
- * page when both columns end on this one, since the setup then opens the next.
+ * page when both columns end on this one, since the setup then opens the next:
+ * `next`, counted from the sheet's own first page.
  */
-function notesPointer(doc: Doc, parts: BriefParts, room: number, columns: readonly [Column, Column]): { readonly lane: 0 | 1; readonly unit: Unit } | null {
-  const next = doc.bufferedPageRange().count + 1;
+function notesPointer(doc: Doc, parts: BriefParts, next: number, room: number, columns: readonly [Column, Column]): { readonly lane: 0 | 1; readonly unit: Unit } | null {
   for (const lane of [0, 1] as const) {
     const own = columns[lane];
     const other = columns[lane === 0 ? 1 : 0];
@@ -750,7 +771,7 @@ export function brief(flow: Flow, sheet: HallkeeperSheetV2): PlannerNotesLeft {
   const beside = notes.length > 0 && leftH + unitsHeight(notes) <= Math.max(rightH, flow.room);
   const fitsBelow = notes.length > 0 && !beside && Math.max(leftH, rightH) + 14 + notesFlowingHeight(doc, parts) <= flow.room;
   const deferred = notes.length > 0 && !beside && !fitsBelow && sheetSetupSteps(sheet).length > 0;
-  const pointer = deferred ? notesPointer(doc, parts, flow.room, [{ x: X, width: leftW, height: leftH }, { x: rightX, width: rightW, height: rightH }]) : null;
+  const pointer = deferred ? notesPointer(doc, parts, flow.pages + 1, flow.room, [{ x: X, width: leftW, height: leftH }, { x: rightX, width: rightW, height: rightH }]) : null;
   if (beside) left.push(...notes);
   if (pointer !== null) (pointer.lane === 0 ? left : right).push(pointer.unit);
   flow.lanes([left, right]);
@@ -1174,15 +1195,17 @@ const SPILL_SHARE = 0.4;
 
 /**
  * The head of the setup's own page, for the crew handed it alone: which
- * event, when, where and for how many, and whether this copy is approved.
+ * event, when, where and for how many, a warning when that event is no longer
+ * going ahead, and whether this copy is approved.
  * Page 1 keeps the paper check's code; every page's footer names the copy.
  */
-function setupHeader(flow: Flow, sheet: HallkeeperSheetV2, copyLine: string): void {
+function setupHeader(flow: Flow, sheet: HallkeeperSheetV2, copyLine: string, eventNotGoingAhead: boolean): void {
   const { doc } = flow;
   const top = flow.y;
   drawLine(doc, TYPE.overline, oneLine(doc, TYPE.overline, `Hallkeeper sheet · ${sheet.venue.name}`, W), X, top);
   let y = drawBlock(doc, TYPE.runningTitle, sheet.config.name, X, top + 11, W);
   y = drawBlock(doc, TYPE.lede, ledeWords(sheet, true), X, y + 2, W);
+  if (eventNotGoingAhead) y = drawBlock(doc, TYPE.ledeAlert, EVENT_NOT_GOING_AHEAD, X, y + 3, W);
   const status = statusOf(sheet, copyLine);
   y = drawBlock(doc, status.style, status.text, X, y + 4, W);
   hairline(doc, X, y + 8, X + W, INK.ruleStrong, 0.7);
@@ -1200,7 +1223,7 @@ function setupHeader(flow: Flow, sheet: HallkeeperSheetV2, copyLine: string): vo
  * overleaf and left most of that page empty, the setup starts there instead
  * of a page later. A layout with nothing placed says so where it stands.
  */
-export function setupPage(flow: Flow, sheet: HallkeeperSheetV2, copyLine: string, plannerNotes: PlannerNotesLeft = "none"): void {
+export function setupPage(flow: Flow, sheet: HallkeeperSheetV2, copyLine: string, plannerNotes: PlannerNotesLeft = "none", eventNotGoingAhead = false): void {
   const { doc } = flow;
   const steps = sheetSetupSteps(sheet);
   if (steps.length === 0) {
@@ -1220,19 +1243,21 @@ export function setupPage(flow: Flow, sheet: HallkeeperSheetV2, copyLine: string
   }
   // Under the brief there is no chairs line, so it claims none of its chairs' notes (sheetSetupSteps).
   const whole = stepUnits(doc, sheet, sheetSetupSteps(sheet, { chairsLine: false }), X, W, true);
-  if (plannerNotes === "none" && doc.bufferedPageRange().count === 1 && flow.y + railHeight(sheet, steps) + unitsHeight(whole) <= flow.bottom) {
+  if (plannerNotes === "none" && flow.pages === 1 && flow.y + railHeight(sheet, steps) + unitsHeight(whole) <= flow.bottom) {
     ruleAbove(flow);
     progressRail(flow, sheet, steps);
     flow.lanes([whole]);
     flow.y += 12;
     return;
   }
-  const spilled = doc.bufferedPageRange().count > 1 && flow.y - flow.top <= flow.pageRoom * SPILL_SHARE;
+  const spilled = flow.pages > 1 && flow.y - flow.top <= flow.pageRoom * SPILL_SHARE;
   if (spilled) {
     ruleAbove(flow);
+    // No head here to carry it, and this page can be handed out alone too.
+    if (eventNotGoingAhead) flow.y = drawBlock(doc, TYPE.ledeAlert, EVENT_NOT_GOING_AHEAD, X, flow.y, W) + 10;
   } else {
     if (flow.y > flow.top) flow.newPage();
-    setupHeader(flow, sheet, copyLine);
+    setupHeader(flow, sheet, copyLine, eventNotGoingAhead);
   }
   const railW = Math.round(W * RAIL_SHARE);
   const gutter = 16;
@@ -1372,16 +1397,21 @@ function martynsFlowing(flow: Flow, sheet: HallkeeperSheetV2): void {
 
 // ------------------------------------------------------------- footers ----
 
-/** Every page: which event and room, which copy, which page. */
-export function footers(doc: Doc, sheet: HallkeeperSheetV2, copyLine: string): void {
+/**
+ * Every page of the sheet, from `firstPage` (its own first page when it was
+ * drawn after other pages) to the document's last: which event and room,
+ * which copy, which page of the sheet.
+ */
+export function footers(doc: Doc, sheet: HallkeeperSheetV2, copyLine: string, firstPage: number = doc.bufferedPageRange().start): void {
   const range = doc.bufferedPageRange();
-  const total = range.count;
+  const last = range.start + range.count - 1;
+  const total = last - firstPage + 1;
   const when = sheet.timing === null ? "" : ` · ${shortDay(sheet.timing.eventStart, sheet.venue.timezone)}`;
-  for (let index = range.start; index < range.start + total; index++) {
+  for (let index = firstPage; index <= last; index++) {
     doc.switchToPage(index);
     const y = PAGE.footerTop;
     hairline(doc, X, y - 7, X + W, INK.rule, 0.5);
-    const page = `Page ${String(index - range.start + 1)} of ${String(total)}`;
+    const page = `Page ${String(index - firstPage + 1)} of ${String(total)}`;
     const pageW = textWidth(doc, TYPE.footerStrong, page);
     drawLine(doc, TYPE.footerStrong, page, X + W - pageW, y);
     const copyW = textWidth(doc, TYPE.footerStrong, copyLine);

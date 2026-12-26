@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { Profiler } from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CaptureIntakeOperatorStatus } from "@omnitwin/types";
@@ -78,6 +78,28 @@ const unavailable: CaptureIntakeOperatorStatus = {
   caveats: ["INSPECTION_NOT_CONFIGURED"],
   roots: { sourceRoot: null, stagingRoot: null },
 };
+
+const inspected: Extract<CaptureIntakeOperatorStatus, { status: "inspected" }> = {
+  status: "inspected",
+  consistencyStatus: "inspection_valid",
+  qaStatus: "requires_review",
+  inspection: status.inspection,
+  stageManifest: null,
+  caveats: ["STAGE_MANIFEST_NOT_CONFIGURED"],
+  roots: null,
+};
+
+/** Each intake stage: the words a reader gets, in their order, and the icon drawn beside them. */
+function stages(): readonly { readonly reads: string; readonly icon: string }[] {
+  const flow = within(screen.getByRole("region", { name: "Intake stages" }));
+  return flow.getAllByRole("listitem").map((stage) => {
+    const icons = [...stage.querySelectorAll("svg")];
+    return {
+      reads: [...stage.children].filter((part) => part.getAttribute("aria-hidden") !== "true").map((part) => part.textContent).join(" "),
+      icon: icons.map((icon) => (icon.classList.contains("lucide-check") ? "tick" : icon.classList.contains("lucide-arrow-right") ? "arrow" : "another")).join(" and "),
+    };
+  });
+}
 
 /** The four figures at the head of the result, each as it reads beside its own label. */
 function figures(): Readonly<Record<string, string | null | undefined>> {
@@ -249,6 +271,29 @@ describe("CaptureIntakePage", () => {
       "candidate-source bytes": "0 B",
       "manifest entries": "0",
     });
+  });
+
+  it.each([
+    { ledger: "no ledger read", answer: unavailable, done: 0 },
+    { ledger: "an inspected and unstaged ledger", answer: inspected, done: 2 },
+    { ledger: "a staged ledger", answer: status, done: 4 },
+  ])("gives a tick, and the word done, only to the stages that are done: $ledger", async ({ answer, done }) => {
+    mocks.getStatus.mockResolvedValue(answer);
+    render(<MemoryRouter><CaptureIntakePage /></MemoryRouter>);
+
+    await screen.findByRole("heading", { name: "Intake stages" });
+    expect(stages()).toEqual([
+      "01 Read-only inventory",
+      "02 Evidence-led classification",
+      "03 Digest-addressed staging",
+      "04 Immutable manifest",
+      "05 Runtime derivation + review",
+    ].map((stage, index) => (index < done ? { reads: `${stage} done`, icon: "tick" } : { reads: `${stage} not done`, icon: "arrow" })));
+    expect(document.querySelectorAll(".capture-intake-flow li[data-complete='true']")).toHaveLength(done);
+    // Whoever sees the icon needs no word beside it.
+    const said = screen.getAllByText(/^(?:not )?done$/u);
+    expect(said).toHaveLength(5);
+    for (const word of said) expect(word.classList.contains("vv-sr-only")).toBe(true);
   });
 
   it.each([

@@ -26,6 +26,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 // A slot opened from its own room's card moves nothing: the card is still
 // there, with the keyboard on it.
 //
+// Where the board is one column, what opened stands far below the list. Closed
+// by the person (`close`), the place they come back to is brought into sight
+// with the keyboard. Closed by anything else, the page stays where it is: they
+// may be reading there.
+//
 // In a layout effect, before the paint: the next key may be pressed at once.
 // It is the page's own, and runs after those of the cards inside: a card that
 // keeps its own keyboard's place (useKeptFocus) has done so by then.
@@ -58,6 +63,9 @@ export interface OpenedPlaceApi {
   readonly follow: (line: HTMLElement) => void;
   /** The person has turned to something else: nothing is waited for. */
   readonly stop: () => void;
+  /** The person closes what is open: nothing is waited for, and the place that
+   *  has the keyboard next is to be in sight. */
+  readonly close: () => void;
 }
 
 /** A press whose answer is not on the page yet. */
@@ -109,6 +117,7 @@ export function useOpenedPlace(
   const held = useRef<Held | null>(null);
   const pressed = useRef<Pressed | null>(null);
   const before = useRef(opened);
+  const closing = useRef(false);
   const [, drawAgain] = useState(0);
 
   useEffect(() => {
@@ -137,6 +146,8 @@ export function useOpenedPlace(
   useLayoutEffect(() => {
     const was = before.current;
     before.current = opened;
+    const closedHere = closing.current;
+    closing.current = false;
     const board = boardRef.current;
     if (board === null) return;
     const active = document.activeElement;
@@ -146,6 +157,7 @@ export function useOpenedPlace(
       const there = place ?? board.querySelector<HTMLElement>(`${LIST} .dayboard-rail-title`);
       if (there === null) focusTheDay();
       else there.focus({ preventScroll: true });
+      if (closedHere && there !== null && typeof there.scrollIntoView === "function") there.scrollIntoView({ block: "nearest" });
     };
     const intoWhatOpened = (): void => { goTo(board.querySelector<HTMLElement>(OPENED)); };
 
@@ -191,5 +203,9 @@ export function useOpenedPlace(
     drawAgain((count) => count + 1);
   }, []);
   const stop = useCallback((): void => { pressed.current = null; }, []);
-  return { follow, stop };
+  const close = useCallback((): void => {
+    pressed.current = null;
+    closing.current = before.current.slot !== null || before.current.request !== null;
+  }, []);
+  return { follow, stop, close };
 }

@@ -44,6 +44,15 @@ describe("web startup guardrails", () => {
     }
   });
 
+  it("reads the code that sends kept work as optional code, so that a page somebody writes on is never reloaded for it", async () => {
+    const module = 'import("../../lib/send-kept-work.js")';
+    for (const file of ["src/components/auth/kept-work-at-sign-in.ts", "src/components/auth/sign-out-kept-work.tsx"]) {
+      const source = await readFile(resolve(file), "utf-8");
+      expect(source.split(module), file).toHaveLength(2);
+      expect(source, file).toContain(`loadOptional(() => ${module})`);
+    }
+  });
+
   it("keeps external @imports out of stylesheets", async () => {
     // A failed @import fails its stylesheet's <link>; for a lazy route Vite then
     // rejects the import and the page errors (the quiz did whenever Google

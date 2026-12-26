@@ -10,9 +10,11 @@ import {
   bookingKindNeedsEvent,
   defaultEventPhaseInputs,
   deriveEventStatus,
+  diarySpeaksForEvent,
   EnquiryStatusSchema,
   enquiryMayBecomeEvent,
   eventNameFor,
+  statusOfEmptiedEvent,
   summariseEventBookings,
   type EventStatus,
 } from "@omnitwin/types";
@@ -72,8 +74,10 @@ import type { MadeForKind } from "./events-made-for.js";
 // booking, a viewing) takes FOR KEY SHARE on it through the foreign key, and
 // FOR UPDATE waits on that share, then deadlocks when its holder wants the
 // same row. The enquiry is locked before any row referencing it is inserted
-// in the same transaction. updateEventCore locks the event and only reads
-// bookings, so the two never wait on each other in a cycle. A booking moved
+// in the same transaction. updateEventCore takes the event's enquiries and its
+// deal first when it carries a number to them, then the event, all FOR NO KEY
+// UPDATE, and only reads bookings, so the two never wait on each other in a
+// cycle. A booking moved
 // to another event locks both events before it writes the booking, so it
 // takes its enquiry before them (lockEnquiryOfMovedBooking), ahead of the
 // read of the enquiry's link that follows the write (followBookingToEvent).
@@ -712,7 +716,7 @@ export async function movePhasesWithBooking(conn: BindConn, move: BookingMove): 
  * FOR UPDATE conflicts with that: two writers adding bookings to one event at
  * once would each hold a key share and wait for the other's, a deadlock.
  * FOR NO KEY UPDATE still serialises the syncs with each other and with
- * updateEventCore's FOR UPDATE, which is all the status needs.
+ * updateEventCore, which takes the event the same way; that is all the status needs.
  *
  * A name createEventFor made carries the day the event started on then
  * ("Wedding, 14 March 2027"), so it moves with the start, under the same
@@ -720,8 +724,12 @@ export async function movePhasesWithBooking(conn: BindConn, move: BookingMove): 
  * start, it is made again for the new one. A name a person gave is left as
  * it is, unless it is word for word the name made for the old start, which
  * cannot be told from one; so is a name made before the event had a start.
+ *
+ * `gaveAway` says that a booking of this event has just been given to another.
+ * When it was the last, the event has ended (statusOfEmptiedEvent): it may not
+ * stay confirmed, with its plan in the room, and nothing booked.
  */
-export async function syncEventStatus(conn: BindConn, eventId: string): Promise<EventStatusChange | null> {
+export async function syncEventStatus(conn: BindConn, eventId: string, gaveAway = false): Promise<EventStatusChange | null> {
   const [event] = await conn.select({
     id: events.id,
     venueId: events.venueId,
@@ -746,7 +754,8 @@ export async function syncEventStatus(conn: BindConn, eventId: string): Promise<
   })
     .from(bookings)
     .where(eq(bookings.eventId, eventId));
-  const to = deriveEventStatus(from, summariseEventBookings(rows));
+  const summary = summariseEventBookings(rows);
+  const to = gaveAway && !diarySpeaksForEvent(summary) ? statusOfEmptiedEvent(from) : deriveEventStatus(from, summary);
   const span = eventSpanFromBookings(rows);
   const spanMoved = span !== null && (event.startsAt?.getTime() !== span.startsAt.getTime()
     || event.endsAt?.getTime() !== span.endsAt.getTime());
@@ -779,15 +788,17 @@ async function nameForMovedStart(
   return renamed === event.name ? null : renamed;
 }
 
-/** syncEventStatus for each distinct event, in id order (a stable lock order). */
+/** syncEventStatus for each distinct event, in id order (a stable lock order).
+ *  `gaveAway` is the event of these that a booking has just left for another. */
 export async function syncEventStatuses(
   conn: BindConn,
   eventIds: Iterable<string | null>,
+  gaveAway: string | null = null,
 ): Promise<EventStatusChange[]> {
   const ids = [...new Set([...eventIds].filter((id): id is string => id !== null))].sort();
   const changes: EventStatusChange[] = [];
   for (const id of ids) {
-    const change = await syncEventStatus(conn, id);
+    const change = await syncEventStatus(conn, id, id === gaveAway);
     if (change !== null) changes.push(change);
   }
   return changes;

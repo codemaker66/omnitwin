@@ -1276,6 +1276,99 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs on one public page, signed out, in Chromium, against the development server, whose first file is /src/main.tsx: the finished pages, which the build writes, are read by public-copy-sweep.test.ts. The file is broken off by the test itself. It does not cover a file that never comes, a visitor who leaves meanwhile, Safari, Edge or Firefox, which were measured by hand on hosted machines and are written up in the task's record. The listing's bytes carry absolute paths and its start time, so a re-listing reproduces this identity, not this hash. Every current case still requires fresh observed results in the browser verification of the change."
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "The Day Board gains a button that saves the whole day's sheets as one PDF (T-696). Whether one press gives one file under the server's own name, whether a second press asks again, whether the keyboard goes to Cancel while it prepares and back afterwards, and whether a dropped connection and a refusal are said beside the button on a phone are the browser's own to show.",
+      "sourceCommit": "10a04089f0dffc7e0e7226d1b5ca5898a9e24756",
+      "sourceFile": "packages/web/e2e/day-board.spec.ts",
+      "sourceFileGitBlobSha256": "59e43dd0be52ad060d6fece865dfeee2a250cd6c6a0b7d55590686cded455c73",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/day-board.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "251f6e32e57e595e145fabd9afbbe431e0efa58ca007bfb7692566efdebf6fdb",
+      "caseIds": [
+        "1b07f1b6eeb3a7bdbe8c-45cae18ab63914d06db7"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs at one phone size, 390 by 844, as a member of staff against intercepted answers with the clock held at 13:00, and the file it saves is a stand-in: what the server puts in the day's PDF and whom it refuses are the server's own tests, against PostgreSQL. It does not cover the wait that ends by itself after a minute, Cancel, or a day with too many sheets, which the component tests hold. The listing covers this one spec file, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "In a page the browser had translated, going to another day on the Day Board lost the whole page: translation takes each text out and puts its own element there, and React then failed to remove a text that had gone. What the browser's own tree refuses is the browser's to show, so one browser case steps the board forward and back in a translated page, and ticks a check there: its count is a text that React changes and the translation had replaced.",
+      "sourceCommit": "06fc3872d2d26329b6a74bdb0dd339d35b032a18",
+      "sourceFile": "packages/web/e2e/day-board.spec.ts",
+      "sourceFileGitBlobSha256": "b003e3fd5c7ce7e9d1e399e9a46a06b3ab4502078709df257a8396bb36796d3c",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/day-board.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "678e6cf2baa88f49d683e331796b4f0deb35456f75cb521b781a58948952edf6",
+      "caseIds": [
+        "1b07f1b6eeb3a7bdbe8c-268a291c304373d1dce8"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. The case imitates what a translation does to the page's texts; no browser's own translation runs in it. It runs at one desk size, 1000 by 900, as a hallkeeper against intercepted answers with the clock held at 13:00. The listing covers this one spec file, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "While a release switches over, the new page can be answered for one of its files by the build before, which has not got it, and that answer said to keep it for a year (T-1083). The browser then handed the page \"no such file\" out of its own store at every reload and every later visit. What a browser keeps, whether a question can be answered from its store alone, and what it hands to the next page are the browser's to show, so one browser case holds that such a page opens by itself.",
+      "sourceCommit": "de54d00f8594a537a06fd0f136ce0b94df329d51",
+      "sourceFile": "packages/web/e2e/navigation.spec.ts",
+      "sourceFileGitBlobSha256": "718e2afe4d48aaac018fb02d001f28a7c6e45b011d4eb5c3172562b780a1fe97",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/navigation.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "c8690396bac53b06f973ab98bcd926413fb90c5e046389cdf67c801716c98a7e",
+      "caseIds": [
+        "5d2868f7d23420c27cca-b0f5d2bd01c3cbd177aa"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. A route of the test's own would switch the browser's store off, so a small server on this machine plays the site: the first script out of index.html, and one file that it refuses once. It runs in Chromium over http, without the app. The built site over https in Chromium, Firefox and WebKit was played by hand on a hosted machine and is written up in the task's record; Safari on a Mac was not. The listing covers this one spec file, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "A plan that was saved in Trades Hall Studio opens there from its one address (T-1089). Whether the page gives its place to Studio, so that Back goes to where the link was, whether the plan still opens when the browser asks first and the person stays, and whether work kept on the device survives a whole visit to Studio and back are the browser's own to show.",
+      "sourceCommit": "e6f4453b213812e2cfae3cf73f14fbbdc580661b",
+      "sourceFile": "packages/web/e2e/planner-opens-in-studio.spec.ts",
+      "sourceFileGitBlobSha256": "6614ee6338157ebc1b0719868310c96de7318744187935b9e31d85f1430ce5ca",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/planner-opens-in-studio.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "58f11f722e06dcbd80fc7bf00bd3db840376d876fd20804a2c7c1121964874bf",
+      "caseIds": [
+        "4017dff0163ed13a06f1-3a2addd0ecad7300c9f4",
+        "4017dff0163ed13a06f1-bc6d4b7c4e047c459596",
+        "4017dff0163ed13a06f1-d1d0c3c04f8098c88bac"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. They run in Chromium at its default size and once at a phone's, over a made-up platform; Studio is a page of one line. They do not cover Studio itself, its way back, a real sign-in, or a plan opened through an event's or a venue's address. The listing covers this one spec file, so a re-listing reproduces these identities, not this hash."
+    },
+    {
+      "date": "2026-12-26",
+      "reason": "A tablet on the floor goes from hand to hand, and what one person does on it with no connection must go out under that person and nobody else (T-1049). Whose work waits is kept in the browser's own database, outlives a sign-out and a reload, and is read by three pages that never see one another. Whether the next person's sign-in leaves it alone, and the first person's sends each piece once with its own key and time, is only true if the real store, a real sign-in and real pages agree, so eight browser cases hold it: a task and an issue, a fact about a room, checks on the setup sheet, and work that no name is with, each on a phone and at a desk.",
+      "sourceCommit": "1fb91d629ad7af03e82a3a62c855dd512fba2cb0",
+      "sourceFile": "packages/web/e2e/floor-work-its-author.spec.ts",
+      "sourceFileGitBlobSha256": "09fd2928a6c5f15f8ceae4f1f649d8096bfa985a0d6424b3c71d2ee62a57aebc",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/floor-work-its-author.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "c7b01bdafb2cb2f50af40826e50d4612092ae7776dd022714fc2c37b44db2f4e",
+      "caseIds": [
+        "1c53bf9b7defc5b8f4b3-3ad48d60756aa5a0c833",
+        "1c53bf9b7defc5b8f4b3-6481afdc2ef78d6617bb",
+        "1c53bf9b7defc5b8f4b3-6e16d926008ad722e328",
+        "1c53bf9b7defc5b8f4b3-799a39f9e736260dd07b",
+        "1c53bf9b7defc5b8f4b3-cc1a5416403efd29edfc",
+        "1c53bf9b7defc5b8f4b3-cf5055d9c6de848346af",
+        "1c53bf9b7defc5b8f4b3-d5d4131bdf41fb11f0ac",
+        "1c53bf9b7defc5b8f4b3-e4861ca634c357c60d57"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. The server is a stand-in in the browser that keeps what it is sent and takes the author of a write from the token it came with, as the real one does; the sign-in is the suite's own, not the provider's, and no live channel runs. The device's clock is held. The listing covers this one spec file, so a re-listing reproduces these identities, not this hash."
+    },
+    {
+      "date": "2026-12-26",
+      "reason": "A download of the building's model that broke used to take the public tour's page with it. Now the walk goes on, and the dollhouse asks once more, says so and offers another try. The model's loader throws inside the canvas and keeps its failure, so that the page stands, that an old failure does not answer a new press, and that the keyboard keeps its place are the browser's own to show.",
+      "sourceCommit": "fca0a3c65acfc5b8f226f846b098c13f358d404e",
+      "sourceFile": "packages/web/e2e/twin-walk.spec.ts",
+      "sourceFileGitBlobSha256": "1af29511d98dce5fec985dff2dc1cb3fa0ad766f91220b43390198a071174118",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/twin-walk.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "fbb533bf1be0ff5e47140bd94a015355b0e2902b76f52baa3ac1fbbbf7b13abe",
+      "caseIds": [
+        "13a7f61ee2630e1495c4-3272121268a355550526"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs on the public tour, signed out, in Chromium, at one phone size, 390 by 844, with stand-ins for every picture and an empty model, and the test itself breaks the line. It does not cover a computer, where the walk asks for the model by itself, a download that hangs, a model that cannot be read, or a real phone; the component tests hold the walk. The listing covers this one spec file, so a re-listing reproduces this identity, not this hash. Every current case still requires fresh observed results in the browser verification of the change."
     }
   ],
   "cases": [
@@ -6388,6 +6481,168 @@
       "suitePath": [
         "navigation.spec.ts",
         "Navigation"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1b07f1b6eeb3a7bdbe8c-45cae18ab63914d06db7",
+      "file": "day-board.spec.ts",
+      "title": "saves the day's sheets under their own name on one press, and says so when they do not arrive or may not be had",
+      "suitePath": [
+        "day-board.spec.ts",
+        "Day Board"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1b07f1b6eeb3a7bdbe8c-268a291c304373d1dce8",
+      "file": "day-board.spec.ts",
+      "title": "goes on from day to day in a page the browser has translated",
+      "suitePath": [
+        "day-board.spec.ts",
+        "Day Board"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "5d2868f7d23420c27cca-b0f5d2bd01c3cbd177aa",
+      "file": "navigation.spec.ts",
+      "title": "a file that the browser was told to keep as missing is asked for anew, and the page opens by itself",
+      "suitePath": [
+        "navigation.spec.ts",
+        "Navigation"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "4017dff0163ed13a06f1-3a2addd0ecad7300c9f4",
+      "file": "planner-opens-in-studio.spec.ts",
+      "title": "a link to a plan that Studio saved opens Studio, and Back goes to where the link was",
+      "suitePath": [
+        "planner-opens-in-studio.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "4017dff0163ed13a06f1-d1d0c3c04f8098c88bac",
+      "file": "planner-opens-in-studio.spec.ts",
+      "title": "a link to a plan that Studio saved, and the person stays when the browser asks before it leaves: the plan opens here",
+      "suitePath": [
+        "planner-opens-in-studio.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "4017dff0163ed13a06f1-bc6d4b7c4e047c459596",
+      "file": "planner-opens-in-studio.spec.ts",
+      "title": "work kept here on a plan that Studio has saved since: the refused save leads there, and the way back arrives with the work",
+      "suitePath": [
+        "planner-opens-in-studio.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1c53bf9b7defc5b8f4b3-cc1a5416403efd29edfc",
+      "file": "floor-work-its-author.spec.ts",
+      "title": "a task and an issue wait for Elaine, are told to Graham, and go under her name",
+      "suitePath": [
+        "floor-work-its-author.spec.ts",
+        "One tablet, two people in turn, on a phone"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1c53bf9b7defc5b8f4b3-799a39f9e736260dd07b",
+      "file": "floor-work-its-author.spec.ts",
+      "title": "a fact about a room waits for Elaine, is told to Graham in its slot, and goes under her name with the time of her tap",
+      "suitePath": [
+        "floor-work-its-author.spec.ts",
+        "One tablet, two people in turn, on a phone"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1c53bf9b7defc5b8f4b3-cf5055d9c6de848346af",
+      "file": "floor-work-its-author.spec.ts",
+      "title": "checks on the sheet wait for Elaine, are told to Graham on their rows, and go under her name",
+      "suitePath": [
+        "floor-work-its-author.spec.ts",
+        "One tablet, two people in turn, on a phone"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1c53bf9b7defc5b8f4b3-d5d4131bdf41fb11f0ac",
+      "file": "floor-work-its-author.spec.ts",
+      "title": "work that nobody’s name is with goes on a person’s word, and old work is asked about",
+      "suitePath": [
+        "floor-work-its-author.spec.ts",
+        "One tablet, two people in turn, on a phone"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1c53bf9b7defc5b8f4b3-6e16d926008ad722e328",
+      "file": "floor-work-its-author.spec.ts",
+      "title": "a task and an issue wait for Elaine, are told to Graham, and go under her name",
+      "suitePath": [
+        "floor-work-its-author.spec.ts",
+        "One tablet, two people in turn, on a desk"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1c53bf9b7defc5b8f4b3-e4861ca634c357c60d57",
+      "file": "floor-work-its-author.spec.ts",
+      "title": "a fact about a room waits for Elaine, is told to Graham in its slot, and goes under her name with the time of her tap",
+      "suitePath": [
+        "floor-work-its-author.spec.ts",
+        "One tablet, two people in turn, on a desk"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1c53bf9b7defc5b8f4b3-3ad48d60756aa5a0c833",
+      "file": "floor-work-its-author.spec.ts",
+      "title": "checks on the sheet wait for Elaine, are told to Graham on their rows, and go under her name",
+      "suitePath": [
+        "floor-work-its-author.spec.ts",
+        "One tablet, two people in turn, on a desk"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1c53bf9b7defc5b8f4b3-6481afdc2ef78d6617bb",
+      "file": "floor-work-its-author.spec.ts",
+      "title": "work that nobody’s name is with goes on a person’s word, and old work is asked about",
+      "suitePath": [
+        "floor-work-its-author.spec.ts",
+        "One tablet, two people in turn, on a desk"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "13a7f61ee2630e1495c4-3272121268a355550526",
+      "file": "twin-walk.spec.ts",
+      "title": "a building model that does not come leaves the tour standing, says so, and comes when it is asked for again",
+      "suitePath": [
+        "twin-walk.spec.ts",
+        "on a phone, where only the visitor asks for the building's model"
       ],
       "project": "chromium",
       "expectedStatus": "passed"

@@ -33,12 +33,15 @@ import { captureBoundaryError } from "./observability/sentry.js";
 //
 // What none of this can answer for is the app's own first file: the first
 // script in index.html does, by the same rules and with the same words. It
-// also has Safari let go of a broken file, or the reload would be handed the
-// same one again (T-1066).
+// also has Safari let go of a broken file (T-1066), and any browser of a "no
+// such file" that it has kept (T-1083), or the reload would be handed the same
+// answer again. The reload here waits for that.
 //
 // Vite's own preload failure (`vite:preloadError`) takes the same one reload,
 // asked for the same way, except a script's failure while optional code loads
-// (loadOptional): a measurement that will not load costs only itself. It never
+// (loadOptional): a measurement that will not load costs only itself; and the
+// failure of a page asked for before anyone has opened it (loadAhead): the page
+// in use must not reload because a pointer rested on a link. It never
 // prevents the default: whether a reload would be served is known only once
 // the server has answered, so the import fails on into whoever asked for it.
 // For a page that is the route boundary, which waits on the same answer.
@@ -70,10 +73,15 @@ function isScriptLoadError(error: unknown): boolean {
   return error instanceof Error && SCRIPT_LOAD_FAILURE.test(error.message);
 }
 
+/** True for the error when a page's stylesheet will not load: Vite's, and that of lib/page-styles.ts. */
+function isStylesheetLoadError(error: unknown): boolean {
+  return error instanceof Error && STYLESHEET_PRELOAD_FAILURE.test(error.message);
+}
+
 /** True for the errors raised when a code-split chunk will not load: the
  *  browser's own for a script, and Vite's for a page's stylesheet. */
 export function isChunkLoadError(error: unknown): boolean {
-  return isScriptLoadError(error) || (error instanceof Error && STYLESHEET_PRELOAD_FAILURE.test(error.message));
+  return isScriptLoadError(error) || isStylesheetLoadError(error);
 }
 
 /** Whether this tab's one reload is free: none taken in the last minute, and
@@ -149,6 +157,8 @@ let pendingReload: Promise<ReloadOutcome> | null = null;
 
 async function askThenReload(): Promise<ReloadOutcome> {
   const answered = leaving !== null || await originAnswers();
+  // Five seconds at the most, and nothing to wait for unless the browser had kept a refusal.
+  await window.__vvFilesMended?.();
   // A reload now would take the visitor back from where they are going.
   if (leaving !== null) {
     await leaving;
@@ -196,13 +206,45 @@ export async function loadOptional<T>(load: () => Promise<T>): Promise<T> {
   }
 }
 
+/** How many loads of pages nobody has opened yet are under way, and what those that failed failed with. */
+let aheadLoads = 0;
+const failedAhead = new WeakSet();
+
+/**
+ * Loads a page's code before anyone has opened the page (lazy-with-preload.ts).
+ * Its failure takes no reload: whoever is reading or typing on the present page
+ * keeps it. If the page is opened after all, its own failure reaches the route
+ * boundary, which takes that same one reload.
+ */
+export async function loadAhead<T>(load: () => Promise<T>): Promise<T> {
+  aheadLoads += 1;
+  try {
+    return await load();
+  } catch (error) {
+    if (typeof error === "object" && error !== null) failedAhead.add(error);
+    throw error;
+  } finally {
+    aheadLoads -= 1;
+  }
+}
+
 /** Vite's preload failure: the same one reload, once the server has answered,
- *  except a script's failure while optional code loads (loadOptional). */
+ *  except a script's failure while optional code loads (loadOptional) and the
+ *  failure of a page that was loading ahead (loadAhead). */
 export function installStaleChunkReload(target: Window = window): void {
-  target.addEventListener("vite:preloadError", (event) => {
-    if (optionalLoads > 0 && isScriptLoadError(event.payload)) return;
-    if (!browserSaysOnline() || !staleChunkReloadFree(Date.now())) return;
-    void reloadIfServed();
+  target.addEventListener("vite:preloadError", ({ payload }) => {
+    if (optionalLoads > 0 && isScriptLoadError(payload)) return;
+    const reload = (): void => {
+      if (!browserSaysOnline() || !staleChunkReloadFree(Date.now())) return;
+      void reloadIfServed();
+    };
+    if (aheadLoads === 0) {
+      reload();
+      return;
+    }
+    // Vite tells before it throws, so whose failure it is shows a moment later. Counting alone would not do: one
+    // load ahead that hangs on a dead line would keep every other failure from its reload for as long.
+    setTimeout(() => { if (!failedAhead.has(payload)) reload(); });
   });
   // The other browsers go on loading until the next page is there, and need no listener.
   if (/Firefox\//u.test(navigator.userAgent)) target.addEventListener("beforeunload", noteLeaving);

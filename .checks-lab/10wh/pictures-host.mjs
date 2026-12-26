@@ -1,5 +1,5 @@
 // The tour's pictures, served as their public host serves them: another address than the site, HTTP/2, strong ETag, ranges, any origin, four hours in the cache for a picture.
-// node pictures-host.mjs <folder> <port> <port for orders> [how]     how it sends when several are asked for at once: "pieces" (a piece of each in turn, the default), "whole" (each to its end, first come first served), "heeds" (what the browser calls more urgent goes first, HTTP's own Priority header; among equals first come first served).
+// node pictures-host.mjs <folder> <port> <port for orders> [how]     how it sends when several are asked for at once: "pieces" (a piece of each in turn, the default), "whole" (each to its end, first come first served), "heeds" (what the browser calls more urgent goes first, HTTP's own Priority header; among equals first come first served), "public" (as the tour's public host was seen to send on 25 December 2026: heeds, but after every 131 kB of the urgent ones 49 kB of the others).
 // orders: GET /missing?picture=scan_007/equirect_4096   (answers 404 for it; empty = none), /portal?picture=... (answers 200 with a sign-in page in its place)
 import fs from "node:fs"; import http from "node:http"; import http2 from "node:http2"; import path from "node:path"; import { createHash } from "node:crypto"; import { brotliCompressSync } from "node:zlib";
 const [folder, port, orders, how = "pieces"] = process.argv.slice(2); const LAB = process.env.TENX_HOME; let missing = "", portal = ""; const kept = new Map();
@@ -8,11 +8,11 @@ const read = (name) => { let one = kept.get(name); if (one === undefined) { cons
 const lines = new WeakMap();
 function send(stream, body, priority = "") {
   if (how === "whole") { stream.end(body); return; }
-  if (how === "heeds") { let line = lines.get(stream.session); if (line === undefined) { line = { jobs: [], busy: false }; lines.set(stream.session, line); } line.jobs.push({ stream, body, at: 0, urgency: Number(/u=(\d)/u.exec(priority)?.[1] ?? 3), turns: /(^|[,\s])i($|[,;\s])/u.test(priority) }); stream.once("close", () => { next(line); }); next(line); return; }
+  if (how === "heeds" || how === "public") { let line = lines.get(stream.session); if (line === undefined) { line = { jobs: [], busy: false, run: 0 }; lines.set(stream.session, line); } line.jobs.push({ stream, body, at: 0, urgency: Number(/u=(\d)/u.exec(priority)?.[1] ?? 3) }); stream.once("close", () => { next(line); }); next(line); return; }
   let at = 0; const more = () => { while (!stream.destroyed) { const piece = body.subarray(at, at + 16_384); at += piece.length; if (at >= body.length) { stream.end(piece); return; } if (!stream.write(piece)) { stream.once("drain", more); return; } } }; more(); }
 function next(line) {
   line.jobs = line.jobs.filter((j) => !j.stream.destroyed && j.at < j.body.length); if (line.busy !== false && !line.busy.destroyed) return; line.busy = false; if (line.jobs.length === 0) return;
-  const urgent = Math.min(...line.jobs.map((j) => j.urgency)); const job = line.jobs.find((j) => j.urgency === urgent); if (job.turns) { line.jobs.splice(line.jobs.indexOf(job), 1); line.jobs.push(job); }
+  const urgent = Math.min(...line.jobs.map((j) => j.urgency)); const others = line.jobs.find((j) => j.urgency > urgent); if (how === "public") line.run = (line.run + 1) % 11; const job = how === "public" && others !== undefined && line.run >= 8 ? others : line.jobs.find((j) => j.urgency === urgent);
   const piece = job.body.subarray(job.at, job.at + 16_384); job.at += piece.length; line.busy = job.stream; job.stream.write(piece, () => { if (job.at >= job.body.length) job.stream.end(); if (line.busy === job.stream) { line.busy = false; next(line); } }); }
 http2.createSecureServer({ key: fs.readFileSync(`${LAB}/bench/cert/key.pem`), cert: fs.readFileSync(`${LAB}/bench/cert/cert.pem`) }).on("session", (s) => s.on("error", () => undefined)).on("stream", (stream, h) => {
   stream.on("error", () => undefined); const name = h[":path"].split("?")[0]; const one = missing !== "" && name.includes(missing) ? null : read(name); const any = { "access-control-allow-origin": "*" };

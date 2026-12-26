@@ -15,6 +15,7 @@ import {
   receivedGroup,
   relativeAge,
   requestKind,
+  requestNext,
   requestWords,
   sourceWords,
   stageLabel,
@@ -193,7 +194,23 @@ describe("requests", () => {
     expect(requestWords("access").label).toBe("Access request");
     expect(requestWords("venviewer").label).toBe("Venviewer enquiry");
     for (const kind of ["access", "venviewer"] as const) {
-      expect(requestWords(kind).next).toContain("Nothing is emailed from here.");
+      for (const reader of ["inviter", "venviewer", "colleague"] as const) {
+        expect(requestNext(kind, reader), `${kind}, read by ${reader}`).toContain("Nothing is emailed from here.");
+      }
+    }
+  });
+
+  it("tells whoever reads an access request where an invitation comes from", () => {
+    expect(requestNext("access", "inviter"))
+      .toBe("If they work for this venue, invite them from Team with their email address. Nothing is emailed from here.");
+    expect(requestNext("access", "venviewer"))
+      .toBe("Venviewer administrators send workspace invitations, from Clients & access. Nothing is emailed from here.");
+    expect(requestNext("access", "colleague"))
+      .toBe("The venue’s administrators invite people to its team, from Team. Nothing is emailed from here.");
+    // An enquiry about Venviewer itself invites nobody, so it reads the same to everyone.
+    for (const reader of ["inviter", "venviewer", "colleague"] as const) {
+      expect(requestNext("venviewer", reader), reader)
+        .toBe("It asks about Venviewer itself, not a date here. Nothing is emailed from here.");
     }
   });
 });

@@ -30,7 +30,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../../../api/pricing-desk.js", () => ({
   getPricingDesk: mocks.getPricingDesk, getPricingAdvice: mocks.getPricingAdvice, dismissPricingAdvice: vi.fn(), restorePricingAdvice: vi.fn(),
 }));
-vi.mock("../../../../api/pricing.js", () => ({
+vi.mock("../../../../api/pricing.js", async (importOriginal) => ({
+  // How a refusal for a colleague's change is read is the module's own.
+  rateChangedSinceSeen: (await importOriginal<typeof import("../../../../api/pricing.js")>()).rateChangedSinceSeen,
   createPricingRule: mocks.createPricingRule, updatePricingRule: mocks.updatePricingRule, deletePricingRule: mocks.deletePricingRule, restorePricingRule: vi.fn(),
 }));
 vi.mock("../../../../api/competitor-watch.js", async (importOriginal) => ({
@@ -58,6 +60,8 @@ function rule(overrides: Partial<DeskRule> = {}): DeskRule {
     createdAt: "2026-01-05T10:00:00.000Z", updatedAt: "2026-10-17T13:32:00.000Z", deletedAt: null, history: [], ...overrides,
   };
 }
+/** The evening's rate as £45 a head, for at least 50 guests. */
+const BY_THE_HEAD = { type: "per_head", amount: "45.00", minGuests: 50 } as const;
 const morning = rule({ id: MORNING, name: "Morning hire", amount: "900.00", appliesFrom: "08:00:00", appliesUntil: "12:00:00" });
 
 function desk(overrides: Partial<Desk> = {}): Desk {
@@ -101,6 +105,7 @@ const press = (name: string | RegExp): void => { fireEvent.click(screen.getByRol
 const add = (what: "Add a rate" | "Add a venue"): void => { fireEvent.click(screen.getAllByRole("button", { name: what })[0] as HTMLElement); };
 const type = (label: string, value: string): void => { fireEvent.change(screen.getByLabelText(label), { target: { value } }); };
 const field = (label: string): string => screen.getByLabelText<HTMLInputElement>(label).value;
+const charge = (way: DeskRule["type"]): void => { fireEvent.change(screen.getByLabelText("Charged"), { target: { value: way } }); };
 const row = (name: string): RegExp => new RegExp(`^${name}, £`, "u");
 
 async function openDesk(): Promise<ReturnType<typeof render>> {
@@ -212,7 +217,155 @@ describe("a rate not saved yet", () => {
     expect(field("Until")).toBe("01:00");
     expect(screen.getByText("£2,875 becomes £2,950.")).toBeTruthy();
     press("Save change");
-    await waitFor(() => { expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE, EVENING, { amount: 2950 }); });
+    await waitFor(() => { expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE, EVENING, { amount: 2950, seen: { type: "flat_rate", amount: 2875 } }); });
+  });
+
+  /** The list as it is read next: a colleague has made the rate one by guest numbers. */
+  async function openDeskWithBands(): Promise<void> {
+    mocks.getPricingDesk.mockResolvedValue(desk({ rules: [rule({ type: "tiered", amount: "500.00", tiers: [{ upTo: 50, amount: 500 }, { upTo: 100, amount: 800 }] }), morning] }));
+    render(<PricingDesk />);
+    await screen.findByRole("button", { name: /^Evening hire, Tiered by guest numbers/u });
+    press("Evening hire");
+  }
+
+  it("leaves out a price typed before the rate went by guest numbers, and keeps the name", async () => {
+    const shown = await openDesk();
+    await change("Evening hire");
+    type("Price, £", "2950");
+    type("Name, as the price list shows it", "Evening hire, with stewards");
+    shown.unmount();
+
+    await openDeskWithBands();
+    expect(screen.queryByDisplayValue("2950")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/2,?950/u);
+    expect(screen.getByText(/^This rate charges by its guest bands\. Up to 50 guests: £500; up to 100 guests: £800\./u)).toBeTruthy();
+    expect(field("Name, as the price list shows it")).toBe("Evening hire, with stewards");
+    mocks.updatePricingRule.mockResolvedValue(rule({ type: "tiered", name: "Evening hire, with stewards" }));
+    press("Save change");
+    await waitFor(() => { expect(mocks.updatePricingRule).toHaveBeenCalledTimes(1); });
+    expect(mocks.updatePricingRule.mock.calls).toEqual([[VENUE, EVENING, { name: "Evening hire, with stewards", seen: { name: "Evening hire" } }]]);
+  });
+
+  it("leaves out a way of charging, and its minimum, chosen before the rate went by guest numbers", async () => {
+    const shown = await openDesk();
+    await change("Evening hire");
+    fireEvent.change(screen.getByLabelText("Charged"), { target: { value: "per_head" } });
+    type("Price a head, £", "45");
+    type("At least, guests", "20");
+    shown.unmount();
+
+    await openDeskWithBands();
+    const charged = screen.getByLabelText<HTMLSelectElement>("Charged");
+    expect(charged.selectedOptions[0]?.textContent).toBe("Tiered by guest numbers");
+    expect(charged.disabled).toBe(true);
+    expect(screen.queryByDisplayValue("45")).toBeNull();
+    expect(screen.queryByText(/^Saved elsewhere/u)).toBeNull();
+    expect(screen.getByText("Nothing has changed yet.")).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save change" }).disabled).toBe(true);
+  });
+
+  it("leaves out a suggested price when the list, read again behind the form, has the rate by guest numbers", async () => {
+    mocks.getPricingAdvice.mockResolvedValue({ ...noAdvice, total: 1, items: [{
+      key: `${EVENING}:2027-06-12:raise`, kind: "raise", ruleId: EVENING, ruleName: "Evening hire", spaceId: HALL, roomName: "Grand Hall",
+      date: "2027-06-12", dayPart: "Evening, 19:00–00:30", per: "booking", currency: "GBP", currentMinor: 280_000,
+      lowMinor: 300_000, highMinor: 335_000, suggestedMinor: 315_000,
+      reasons: [{ text: "A 2nd option is pencilled: two parties want this date.", direction: "up", records: 2 }],
+      records: 10, leadDays: 238, accept: "edit",
+    }] } satisfies PricingAdvice);
+    const save = later<DeskRule>();
+    mocks.updatePricingRule.mockReturnValue(save.answer);
+    await openDesk();
+    await change("Morning hire");
+    type("Price, £", "950");
+    press("Save change");
+    // Its answer comes once the suggestion for the other rate is open, and has the list read again.
+    fireEvent.click(screen.getByRole("button", { name: "Suggestions, 1" }));
+    press(/^Sat 12 Jun 2027, Evening hire/u);
+    fireEvent.click(await screen.findByRole("button", { name: "Use £3,150…" }));
+    await screen.findByRole("form", { name: "Evening hire" });
+    expect(field("Price, £")).toBe("3150");
+    mocks.getPricingDesk.mockResolvedValue(desk({ rules: [rule({ type: "tiered", amount: "500.00", tiers: [{ upTo: 50, amount: 500 }, { upTo: 100, amount: 800 }] }), morning] }));
+    await save.come({ ...morning, amount: "950.00" });
+
+    expect(await screen.findByText(/^This rate charges by its guest bands\./u)).toBeTruthy();
+    expect(screen.queryByDisplayValue("3150")).toBeNull();
+    expect(screen.getByText("Nothing has changed yet.")).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save change" }).disabled).toBe(true);
+  });
+
+  it("never reads a least number of guests as one of hours, and has it again when the rate is charged by the head again", async () => {
+    mocks.getPricingDesk.mockResolvedValue(desk({ rules: [rule(BY_THE_HEAD), morning] }));
+    await openDesk();
+    await change("Evening hire");
+    expect(field("At least, guests")).toBe("50");
+    type("At least, guests", "80");
+    charge("per_hour");
+    expect(field("At least, hours")).toBe("");
+    // The very number of guests the rate asks for can be typed as one of hours.
+    type("At least, hours", "50");
+    expect(field("At least, hours")).toBe("50");
+    charge("per_head");
+    expect(field("At least, guests")).toBe("80");
+    mocks.updatePricingRule.mockResolvedValue(rule({ ...BY_THE_HEAD, minGuests: 80 }));
+    press("Save change");
+    await waitFor(() => { expect(mocks.updatePricingRule).toHaveBeenCalledTimes(1); });
+    expect(mocks.updatePricingRule.mock.calls).toEqual([
+      [VENUE, EVENING, { minHours: null, minGuests: 80, seen: { type: "per_head", minHours: null, minGuests: 50 } }],
+    ]);
+  });
+
+  describe("over a rate that a colleague has charged another way before the desk was opened again", () => {
+    /** The desk left with the words in the form, and opened again on the rate as it is by then. */
+    async function backTo(shown: ReturnType<typeof render>, now: Partial<DeskRule>): Promise<void> {
+      shown.unmount();
+      mocks.getPricingDesk.mockResolvedValue(desk({ rules: [rule(now), morning] }));
+      await openDesk();
+      press("Evening hire");
+      await screen.findByRole("form", { name: "Evening hire" });
+    }
+
+    it("says that a least number typed is left out, with the number, and saves the rest", async () => {
+      mocks.getPricingDesk.mockResolvedValue(desk({ rules: [rule(BY_THE_HEAD), morning] }));
+      const shown = await openDesk();
+      await change("Evening hire");
+      type("At least, guests", "80");
+      type("Name, as the price list shows it", "Evening hire, with stewards");
+      await backTo(shown, { amount: "2950.00" });
+
+      const line = screen.getByText("It now has no least number of guests, so yours, 80, is left out.");
+      expect(screen.getByLabelText("Charged").getAttribute("aria-describedby")).toContain(line.id);
+      expect(screen.queryByLabelText(/^At least/u)).toBeNull();
+      mocks.updatePricingRule.mockResolvedValue(rule({ amount: "2950.00", name: "Evening hire, with stewards" }));
+      press("Save change");
+      await waitFor(() => { expect(mocks.updatePricingRule).toHaveBeenCalledTimes(1); });
+      expect(mocks.updatePricingRule.mock.calls).toEqual([[VENUE, EVENING, { name: "Evening hire, with stewards", seen: { name: "Evening hire" } }]]);
+    });
+
+    it("says how a price typed for the booking would now be read", async () => {
+      const shown = await openDesk();
+      await change("Evening hire");
+      type("Price, £", "2950");
+      expect(screen.queryByText(/^It is now charged/u)).toBeNull();
+      await backTo(shown, BY_THE_HEAD);
+
+      expect(field("Price a head, £")).toBe("2950");
+      expect(screen.getByText("It is now charged by the head: look again at what you typed before you save it.")).toBeTruthy();
+    });
+
+    it("says nothing of it where the way of charging was the person's own choice", async () => {
+      mocks.getPricingDesk.mockResolvedValue(desk({ rules: [rule(BY_THE_HEAD), morning] }));
+      const shown = await openDesk();
+      await change("Evening hire");
+      type("At least, guests", "80");
+      charge("flat_rate");
+      type("Price, £", "2950");
+      expect(screen.queryByText(/is left out|^It is now charged/u)).toBeNull();
+      expect(screen.getByText("It no longer asks for at least 50 guests.")).toBeTruthy();
+      // The least number the save takes off is the one that stands, also when it was raised meanwhile.
+      await backTo(shown, { ...BY_THE_HEAD, minGuests: 100 });
+      expect(screen.queryByText(/is left out|^It is now charged/u)).toBeNull();
+      expect(screen.getByText("It no longer asks for at least 100 guests.")).toBeTruthy();
+    });
   });
 
   it("never takes a date only begun for every date when the form is opened again", async () => {
@@ -412,6 +565,241 @@ describe("a rate being saved", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("No answer came, so nobody can tell yet whether this was saved. The price list is being read again: look there before you save it again.");
     expect(field("Price, £")).toBe("1200");
     await waitFor(() => { expect(mocks.getPricingDesk).toHaveBeenCalledTimes(2); });
+  });
+});
+
+describe("a rate a colleague has changed since the list was read", () => {
+  const REFUSED = "This rate was changed elsewhere after it was opened here, so nothing was saved.";
+  /** The refusal, with the rate as the colleague left it. The list reads the same from then on. */
+  function changedMeanwhile(fields: readonly string[], now: Partial<DeskRule>): void {
+    const theirs = rule({ updatedAt: new Date(Date.now() - 60_000).toISOString(), ...now });
+    mocks.updatePricingRule.mockRejectedValueOnce(new ApiError(409, REFUSED, "PRICING_RULE_CHANGED_SINCE_SEEN", { fields, rule: theirs }));
+    mocks.getPricingDesk.mockResolvedValue(desk({ rules: [theirs, morning] }));
+  }
+  const saveChange = async (): Promise<void> => { fireEvent.click(await screen.findByRole("button", { name: "Save change" })); };
+  const said = async (): Promise<string> => (await screen.findByRole("alert")).textContent ?? "";
+  const START = "^This rate was changed elsewhere (at|on) [^,]+(, [^,]+)?, so nothing was saved\\. ";
+
+  it("is not written over: the saved price stands beside the one typed, and a second press saves over what has now been seen", async () => {
+    await openDesk();
+    await change("Evening hire");
+    type("Price, £", "2950");
+    changedMeanwhile(["amount"], { amount: "2875.00" });
+    await saveChange();
+    expect(await said()).toMatch(new RegExp(`${START}The saved version is shown beside yours\\.$`, "u"));
+    expect(field("Price, £")).toBe("2950");
+    expect(screen.getByText("Saved elsewhere: £2,875")).toBeTruthy();
+    expect(screen.getByText("£2,875 becomes £2,950.")).toBeTruthy();
+
+    mocks.updatePricingRule.mockResolvedValue(rule({ amount: "2950.00" }));
+    await saveChange();
+    expect(await screen.findByText("Saved “Evening hire”.")).toBeTruthy();
+    expect(mocks.updatePricingRule.mock.calls).toEqual([
+      [VENUE, EVENING, { amount: 2950, seen: { type: "flat_rate", amount: 2800 } }],
+      [VENUE, EVENING, { amount: 2950, seen: { type: "flat_rate", amount: 2875 } }],
+    ]);
+  });
+
+  it("says how it is now charged, since nothing in the form marks what only the colleague changed", async () => {
+    await openDesk();
+    await change("Evening hire");
+    type("Price, £", "2950");
+    changedMeanwhile(["type"], { type: "per_hour" });
+    await saveChange();
+    expect(await said()).toMatch(new RegExp(`${START}It is now charged by the hour: look again at what you typed before you save it\\.$`, "u"));
+    // Said once, by the refusal; the form says it for itself only where nothing was refused.
+    expect(screen.queryByText(/^It is now charged/u)).toBeNull();
+    expect(field("Price an hour, £")).toBe("2950");
+    expect(unsavedWordsNamed("u1")).toEqual(["a rate on the price list"]);
+  });
+
+  it("never says a least number that the way it is now charged does not ask for", async () => {
+    mocks.getPricingDesk.mockResolvedValue(desk({ rules: [rule(BY_THE_HEAD), morning] }));
+    await openDesk();
+    await change("Evening hire");
+    charge("per_hour");
+    type("Price an hour, £", "250");
+    // Still on record from when it was charged by the head, and asked of nobody.
+    changedMeanwhile(["type", "amount", "minGuests"], { minGuests: 100 });
+    await saveChange();
+    expect(await said()).toMatch(new RegExp(`${START}The saved version is shown beside yours\\.$`, "u"));
+    expect(screen.getByText("Saved elsewhere: for the booking")).toBeTruthy();
+  });
+
+  it("says both when the way of charging and the price are a colleague's", async () => {
+    await openDesk();
+    await change("Evening hire");
+    type("Price, £", "2950");
+    changedMeanwhile(["type", "amount"], { type: "per_head", amount: "45.00" });
+    await saveChange();
+    expect(await said()).toMatch(/It is now charged by the head: look again at what you typed before you save it\. The saved version of the rest is shown beside yours\.$/u);
+    expect(screen.getByText("Saved elsewhere: £45")).toBeTruthy();
+  });
+
+  it("promises no price beside the one typed when the rate now goes by guest numbers", async () => {
+    await openDesk();
+    await change("Evening hire");
+    type("Price, £", "2950");
+    changedMeanwhile(["type", "amount"], { type: "tiered", amount: "500.00", tiers: [{ upTo: 50, amount: 500 }, { upTo: 100, amount: 800 }] });
+    await saveChange();
+    expect(await said()).toMatch(new RegExp(`${START}It now goes by guest numbers, so no price can be set for it here\\.$`, "u"));
+    expect(screen.queryByDisplayValue("2950")).toBeNull();
+  });
+
+  it("promises nothing beside a way of charging and a price typed for a rate that now goes by guest numbers", async () => {
+    await openDesk();
+    await change("Evening hire");
+    charge("per_hour");
+    type("Price an hour, £", "250");
+    changedMeanwhile(["type", "amount"], { type: "tiered", amount: "500.00", tiers: [{ upTo: 50, amount: 500 }, { upTo: 100, amount: 800 }] });
+    await saveChange();
+    expect(await said()).toMatch(new RegExp(`${START}It now goes by guest numbers, so no price can be set for it here\\.$`, "u"));
+    expect(screen.queryByText(/^Saved elsewhere/u)).toBeNull();
+  });
+
+  it("names the last date that stands in the way of the first one typed", async () => {
+    await openDesk();
+    await change("Evening hire");
+    type("First date", "2027-06-01");
+    changedMeanwhile(["validTo"], { validTo: "2027-05-31" });
+    await saveChange();
+    expect(await said()).toMatch(new RegExp(`${START}Its last date is now 31 May 2027\\.$`, "u"));
+    expect(field("First date")).toBe("2027-06-01");
+    expect(field("Last date")).toBe("2027-05-31");
+  });
+
+  it("names a least number of guests that a colleague raised while the rate was being made one for the booking", async () => {
+    mocks.getPricingDesk.mockResolvedValue(desk({ rules: [rule(BY_THE_HEAD), morning] }));
+    await openDesk();
+    await change("Evening hire");
+    charge("flat_rate");
+    type("Price, £", "2950");
+    changedMeanwhile(["minGuests"], { ...BY_THE_HEAD, minGuests: 100 });
+    await saveChange();
+    // Nothing is promised beside: the form has no least number for a price for the booking.
+    expect(await said()).toMatch(new RegExp(`${START}It now asks for at least 100 guests\\.$`, "u"));
+    expect(screen.queryByText(/^Saved elsewhere/u)).toBeNull();
+
+    mocks.updatePricingRule.mockResolvedValue(rule({ amount: "2950.00" }));
+    await saveChange();
+    expect(await screen.findByText("Saved “Evening hire”.")).toBeTruthy();
+    const sent = { type: "flat_rate", amount: 2950, minHours: null, minGuests: null };
+    expect(mocks.updatePricingRule.mock.calls).toEqual([
+      [VENUE, EVENING, { ...sent, seen: { type: "per_head", amount: 45, minHours: null, minGuests: 50 } }],
+      [VENUE, EVENING, { ...sent, seen: { type: "per_head", amount: 45, minHours: null, minGuests: 100 } }],
+    ]);
+  });
+
+  it("says that a least number of guests typed is left out once the rate is charged for the booking, and never calls it saved", async () => {
+    mocks.getPricingDesk.mockResolvedValue(desk({ rules: [rule(BY_THE_HEAD), morning] }));
+    await openDesk();
+    await change("Evening hire");
+    type("At least, guests", "80");
+    changedMeanwhile(["type", "minGuests"], { type: "flat_rate", amount: "2950.00" });
+    await saveChange();
+    expect(await said()).toMatch(new RegExp(`${START}It is now charged for the booking: look again at what you typed before you save it\\. It now has no least number of guests, so yours, 80, is left out\\.$`, "u"));
+    expect(field("Price, £")).toBe("2950");
+    expect(screen.queryByLabelText(/^At least/u)).toBeNull();
+    expect(screen.getByText("Nothing has changed yet.")).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save change" }).disabled).toBe(true);
+    fireEvent.submit(screen.getByRole("form", { name: "Evening hire" }));
+    expect(mocks.updatePricingRule).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a colleague's least number of hours, never the guests typed as if they were hours", async () => {
+    mocks.getPricingDesk.mockResolvedValue(desk({ rules: [rule(BY_THE_HEAD), morning] }));
+    await openDesk();
+    await change("Evening hire");
+    type("At least, guests", "80");
+    changedMeanwhile(["type", "minHours", "minGuests"], { type: "per_hour", amount: "250.00", minHours: 4 });
+    await saveChange();
+    expect(await said()).toMatch(/look again at what you typed before you save it\. It now asks for at least 4 hours\. It now has no least number of guests, so yours, 80, is left out\.$/u);
+    expect(field("At least, hours")).toBe("4");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save change" }).disabled).toBe(true);
+  });
+
+  it("never takes a colleague's least number of guests for one of hours", async () => {
+    await openDesk();
+    await change("Evening hire");
+    charge("per_hour");
+    type("Price an hour, £", "250");
+    changedMeanwhile(["type", "amount", "minGuests"], { ...BY_THE_HEAD, minGuests: 100 });
+    await saveChange();
+    expect(await said()).toMatch(new RegExp(`${START}It now asks for at least 100 guests\\. The saved version of the rest is shown beside yours\\.$`, "u"));
+    expect(screen.getByText("Saved elsewhere: by the head")).toBeTruthy();
+    expect(screen.getByText("Saved elsewhere: £45")).toBeTruthy();
+    expect(field("At least, hours")).toBe("");
+
+    mocks.updatePricingRule.mockResolvedValue(rule({ type: "per_hour", amount: "250.00" }));
+    await saveChange();
+    expect(await screen.findByText("Saved “Evening hire”.")).toBeTruthy();
+    const sent = { type: "per_hour", amount: 250, minHours: null, minGuests: null };
+    expect(mocks.updatePricingRule.mock.calls).toEqual([
+      [VENUE, EVENING, { ...sent, seen: { type: "flat_rate", amount: 2800, minHours: null, minGuests: null } }],
+      [VENUE, EVENING, { ...sent, seen: { type: "per_head", amount: 45, minHours: null, minGuests: 100 } }],
+    ]);
+  });
+
+  it("shows a least number that both have changed beside the one typed, with what it counts", async () => {
+    mocks.getPricingDesk.mockResolvedValue(desk({ rules: [rule(BY_THE_HEAD), morning] }));
+    await openDesk();
+    await change("Evening hire");
+    type("At least, guests", "80");
+    changedMeanwhile(["minGuests"], { ...BY_THE_HEAD, minGuests: 100 });
+    await saveChange();
+    expect(await said()).toMatch(new RegExp(`${START}The saved version is shown beside yours\\.$`, "u"));
+    expect(field("At least, guests")).toBe("80");
+    const saved = screen.getByText("Saved elsewhere: 100 guests");
+    expect(screen.getByLabelText("At least, guests").getAttribute("aria-describedby")).toContain(saved.id);
+  });
+
+  it("shows what is saved beside the price again when a colleague puts back the one that was there first", async () => {
+    await openDesk();
+    await change("Evening hire");
+    type("Price, £", "2950");
+    changedMeanwhile(["amount"], { amount: "2875.00" });
+    await saveChange();
+    expect(await screen.findByText("Saved elsewhere: £2,875")).toBeTruthy();
+    changedMeanwhile(["amount"], { amount: "2800.00" });
+    await saveChange();
+    expect(await screen.findByText("Saved elsewhere: £2,800")).toBeTruthy();
+    expect(await said()).toMatch(new RegExp(`${START}The saved version is shown beside yours\\.$`, "u"));
+    expect(field("Price, £")).toBe("2950");
+  });
+
+  it("is said by name once the person has moved on, and what they typed is kept", async () => {
+    await openDesk();
+    const save = later<DeskRule>();
+    await change("Evening hire");
+    type("Price, £", "2950");
+    mocks.updatePricingRule.mockReturnValueOnce(save.answer);
+    press("Save change");
+    press(row("Morning hire"));
+    // The list is still being read again when the person comes back: the refusal itself said how the rate stands.
+    mocks.getPricingDesk.mockReturnValue(later<Desk>().answer);
+    await save.fail(new ApiError(409, REFUSED, "PRICING_RULE_CHANGED_SINCE_SEEN", { fields: ["amount"], rule: rule({ amount: "2875.00" }) }));
+    expect(screen.getByText(/^“Evening hire”: This rate was changed elsewhere .* What you typed is kept on the Pricing desk\.$/u)).toBeTruthy();
+    press("Evening hire");
+    expect(field("Price, £")).toBe("2950");
+    expect(screen.getByText("Saved elsewhere: £2,875")).toBeTruthy();
+  });
+
+  it("is read again when the refusal does not say how it stands, or the rate has gone from the list", async () => {
+    await openDesk();
+    await change("Evening hire");
+    type("Price, £", "2950");
+    mocks.updatePricingRule.mockRejectedValueOnce(new ApiError(409, REFUSED, "PRICING_RULE_CHANGED_SINCE_SEEN"));
+    await saveChange();
+    expect(await said()).toBe(REFUSED);
+    await waitFor(() => { expect(mocks.getPricingDesk).toHaveBeenCalledTimes(2); });
+
+    const GONE = "This rate is no longer on the price list, so nothing was saved.";
+    mocks.updatePricingRule.mockRejectedValueOnce(new ApiError(404, GONE, "NOT_FOUND"));
+    mocks.getPricingDesk.mockResolvedValue(desk({ rules: [morning], retired: [rule({ deletedAt: "2026-10-18T09:00:00.000Z" })] }));
+    await saveChange();
+    expect(await screen.findByText(/^This rate has been retired since you opened it\./u)).toBeTruthy();
+    expect(mocks.getPricingDesk).toHaveBeenCalledTimes(3);
+    expect(field("Price, £")).toBe("2950");
   });
 });
 
