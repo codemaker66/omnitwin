@@ -50,12 +50,15 @@ function boundaryHourIn(answer: unknown): number | null {
 }
 
 /** The hour the venue's day runs to places the Day Board's range. Not known
- *  yet, the hour a venue starts with is tried; if the settings then say another,
- *  that range is asked for as well and the page never asks for the first. The
- *  page of a venue outside this time zone asks for its own day itself. */
+ *  yet, the hour a venue starts with is tried, and noted, so that a board that
+ *  opens before the settings have answered asks for the same range and finds it
+ *  answered (with an hour of its own it asked twice more: 0.1 s on a phone); if
+ *  the settings then say another, that range is asked for as well. The page of
+ *  a venue outside this time zone asks for its own day itself. */
 function askDayBoard(venueId: string): void {
   const settings = operatingSettingsPath(venueId);
   const hour = notedBoundaryHour(venueId) ?? OPERATING_SETTINGS_DEFAULTS.dayBoundaryHour;
+  noteBoundaryHour(venueId, hour);
   const askMore = askPageAhead([`/venues/${venueId}`, settings, dayBoardCalendar(venueId, hour)]);
   void peekAhead(settings).then((answer) => {
     const read = boundaryHourIn(answer);

@@ -51,21 +51,23 @@ export function soonerOf(slotBoundaryMs: number | null, rolloverMs: number): num
 }
 
 /** A read that failed (the wall booted before its network, an API deploy)
- *  is tried again this often until it settles; midnight stands meanwhile. */
+ *  is tried again this often until it settles; the hour the board opened with
+ *  stands meanwhile. */
 export const BOUNDARY_RETRY_MS = 30_000;
 
 /** The venue's day boundary hour, and whether it stands yet: "reading" until
- *  the venue's first answer, "retrying" after a read failed (midnight stands
- *  meanwhile, and the read is tried again), "known" once read. Whatever
- *  places a typed time on the board's night waits for "known". */
+ *  the venue's first answer, "retrying" after a read failed (the hour the board
+ *  opened with stands meanwhile, and the read is tried again), "known" once
+ *  read. Whatever places a typed time on the board's night waits for "known". */
 export interface DayBoundary {
   readonly hour: number;
   readonly state: "reading" | "retrying" | "known";
 }
 
 /** The venue's day boundary hour from its operating settings, and whether it
- *  is read yet. Until it arrives the hour is what the press that opened the
- *  board has just read, or 0 (midnight); it is 0 for a venue that has none. */
+ *  is read yet. Until it arrives the hour is the one that the press that opened
+ *  the board has noted (boundary-hours.ts), or 0 (midnight) where no press has;
+ *  it is 0 for a venue that has none. */
 export function useDayBoundary(venueId: string | null): DayBoundary {
   const [hour, setHour] = useState(() => notedBoundaryHour(venueId) ?? 0);
   const [settled, setSettled] = useState<{ readonly venueId: string; readonly state: "retrying" | "known" } | null>(null);

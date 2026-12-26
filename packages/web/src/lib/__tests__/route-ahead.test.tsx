@@ -3,7 +3,9 @@ import type { ReactElement } from "react";
 import type { RouteObject } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AheadLoadable } from "../lazy-with-preload.js";
-import { codeForAddress, installRouteIntent, ROUTE_IDLE_MS, ROUTE_REST_MS, SCROLLING_MS, useCodeWhenIdle, type RouteCodeHandle } from "../route-ahead.js";
+import {
+  codeForAddress, hearPresses, installRouteIntent, ROUTE_IDLE_MS, ROUTE_REST_MS, SCROLLING_MS, STANDS_STILL_MS, useCodeWhenIdle, type RouteCodeHandle,
+} from "../route-ahead.js";
 
 function pageCode(): AheadLoadable & { readonly preloadAhead: ReturnType<typeof vi.fn<AheadLoadable["preloadAhead"]>> } {
   return { preload: vi.fn(), preloadAhead: vi.fn<AheadLoadable["preloadAhead"]>(() => Promise.resolve()) };
@@ -39,6 +41,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   document.body.replaceChildren();
+  delete document.documentElement.dataset["pressed"];
   Reflect.deleteProperty(navigator, "connection");
   vi.useRealTimers();
 });
@@ -64,9 +67,10 @@ describe("codeForAddress", () => {
 describe("reaching for a link", () => {
   let stop: () => void = () => undefined;
   const pressed = vi.fn<(address: URL) => void>();
+  hearPresses(pressed);
   beforeEach(() => {
     pressed.mockClear();
-    stop = installRouteIntent(routes, pressed);
+    stop = installRouteIntent(routes);
   });
   afterEach(() => { stop(); });
 
@@ -137,6 +141,23 @@ describe("reaching for a link", () => {
     down(control(`<a href="${window.location.pathname}${window.location.search}#enquire">Enquire</a>`));
     down(control('<a href="https://example.test/diary">Another site</a>'));
     expect(pressed).toHaveBeenCalledTimes(1);
+  });
+
+  it("has ornaments stand still from a press on, and go on when no page has come", () => {
+    const still = (): boolean => document.documentElement.matches("[data-pressed]");
+    const link = control('<a href="/diary">Diary</a>');
+    over(link);
+    vi.advanceTimersByTime(ROUTE_REST_MS);
+    expect(still()).toBe(false);
+    down(link, "touch");
+    expect(still()).toBe(true);
+    // Pressed again meanwhile, they wait for this one.
+    vi.advanceTimersByTime(STANDS_STILL_MS - 1);
+    down(link, "touch");
+    vi.advanceTimersByTime(STANDS_STILL_MS - 1);
+    expect(still()).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(still()).toBe(false);
   });
 
   it("serves a button that names the address it opens", () => {

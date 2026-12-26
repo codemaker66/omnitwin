@@ -21,6 +21,8 @@ import { useSheetReviewStatus } from "./useSheetReviewStatus.js";
 // when the page could not tell, or has not been told yet, where the layout
 // stands (useSheetReviewStatus.ts). An approved sheet carries its own stamp;
 // there the box stands only while the venue's answer says approved as well.
+// Where the mark of a sheet that is no longer in force is printed
+// (SheetStandingMark.tsx), the page leaves this box out.
 // ---------------------------------------------------------------------------
 
 interface StatusMeta {
