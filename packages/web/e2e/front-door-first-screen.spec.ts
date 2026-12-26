@@ -36,14 +36,18 @@ function watch(): void {
   const was = lit();
   const plain = (family: string | undefined): string => family?.replace(/["']/gu, "").trim() ?? "";
   const unset = (): number => {
-    const sites = new Set([...document.fonts].map((face) => plain(face.family)));
+    // First of all: once Chrome is asked how a word is set, it takes a weight that is missing from a file that it has.
+    const faces = [...document.fonts].filter((face) => /^U\+0*20-/iu.test(face.unicodeRange)).map(({ family, style, weight, status }) => ({ family: plain(family), style, weight, status }));
     return [...document.querySelectorAll("#vv-front-door *, [data-testid='rooms-home'] *")].filter((element) => {
       const words = [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent).join("").trim();
       const { fontStyle, fontWeight, fontFamily } = getComputedStyle(element);
-      const family = plain(fontFamily.split(",")[0]);
+      const sites = faces.filter(({ family }) => family === plain(fontFamily.split(",")[0]));
       // The measured line, which no visitor's build has, names a face of its own from the first.
-      return words !== "" && sites.has(family) && !element.matches(".rooms__measure") && element.checkVisibility()
-        && !document.fonts.check(`${fontStyle} ${fontWeight} 16px "${family}"`, words);
+      return words !== "" && sites.length > 0 && !element.matches(".rooms__measure") && element.checkVisibility()
+        && !sites.some(({ style, weight, status }) => {
+          const [from = 0, to = from] = weight.split(" ").map(Number);
+          return status === "loaded" && style === fontStyle && from <= Number(fontWeight) && Number(fontWeight) <= to;
+        });
     }).length;
   };
   // Told of a change of the page's type before the browser has drawn or asked for anything in it.
