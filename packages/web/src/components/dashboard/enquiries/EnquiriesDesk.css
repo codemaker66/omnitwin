@@ -107,6 +107,27 @@
 }
 
 .enq-head { display: grid; gap: 10px; }
+.enq-head__title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
+/* The day's line; at its end, for those who read the proposals, what is not on
+   record there yet. That place is kept whether or not anything stands in it,
+   and the link is 44px high without making the line any higher. */
+.enq-head__day { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: 0 20px; }
+.enq-head__day--due { grid-template-columns: minmax(0, 1fr) 11.5rem; }
+.enq-due {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 44px;
+  margin-block: -13px;
+  color: var(--enq-ink-2);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: right;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-wrap: balance;
+}
 .enq-greeting { display: flex; flex-wrap: wrap; gap: 0 0.6em; margin: 0; color: var(--enq-ink-2); font-size: 12.5px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; }
 .enq-head h1 {
   margin: 0;
@@ -772,6 +793,7 @@
 .enq-drafts > summary::after { content: "+"; color: var(--enq-forest-ink-3); font-size: 20px; font-weight: 300; }
 .enq-drafts[open] > summary::after { content: "–"; }
 .enq-drafts__body { display: grid; gap: 12px; margin-top: 10px; }
+.enq-drafts__body .enq-next__hint { margin: 0; }
 /* The shared drafting panel, set in the forest material. */
 .enq-drafts .ai-draft-panel { border-color: var(--enq-forest-rule); border-radius: 3px; background: var(--enq-forest-deep); color: var(--enq-forest-ink); }
 .enq-drafts .ai-draft-panel h3 { color: var(--enq-forest-ink); font: 500 17px/1.3 var(--enq-serif); }
@@ -813,6 +835,7 @@
   .enq-row:hover { background: var(--enq-sheet-hover); }
   .enq-row[aria-current="true"]:hover { background: var(--enq-sheet-selected); }
   .enq-button:hover { background: #e7e1cd; }
+  .enq-due:hover { color: var(--enq-ink); }
   .enq-cta:hover:not([aria-disabled="true"]) { background: var(--enq-cream-hover); }
   .enq-quiet:hover:not([aria-disabled="true"]) { border-color: var(--enq-forest-ink-3); background: #ffffff0d; }
 }
@@ -837,6 +860,7 @@
   .enq-head { flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
   .enq-head h1 { font-size: 36px; }
   .enq-greeting { flex-direction: column; }
+  .enq-head__day--due { grid-template-columns: minmax(0, 1fr) 6.5rem; column-gap: 12px; }
   .enq-greeting > [aria-hidden="true"] { display: none; }
   .enq-summary { font-size: 17px; }
   .enq-stages { grid-template-columns: repeat(3, minmax(0, 1fr)); }

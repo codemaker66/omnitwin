@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { Pool } from "pg";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { LAYOUT_STYLES } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
+import { loadClientEventSchedule } from "../services/client-event-schedule.js";
 import { insertBoundBookings } from "../services/event-binding.js";
 import { loadRoomDay, type RoomDayDeny } from "../services/room-day.js";
 
@@ -89,6 +91,39 @@ describe.skipIf(target === undefined)("the client's room day on migrated Postgre
       expect(Object.keys(span).sort()).toEqual(["endsAt", "kind", "startsAt"]);
     }
     expect(JSON.stringify(day)).not.toContain("MacLeod");
+  });
+
+  // A hold made for somebody who gave no name is titled by how they asked.
+  it.each([
+    ["a phone number", "0141 552 2418 — Wedding", { email: null, guestPhone: "0141 552 2418" }],
+    ["an email address", "asks@example.test — Wedding", { email: "asks@example.test", guestPhone: null }],
+  ])("calls the client's own slot by the event's name when its title opens with %s", async (_, title, askedBy) => {
+    const f = await fixture();
+    const enquiryId = randomUUID();
+    await db.insert(schema.enquiries).values({
+      id: enquiryId, venueId: f.venueId, spaceId: f.roomId, name: askedBy.guestPhone ?? askedBy.email, ...askedBy,
+      state: "submitted", source: askedBy.guestPhone === null ? "website" : "phone", eventId: f.eventId,
+    });
+    await db.update(schema.bookings).set({ title, enquiryId }).where(eq(schema.bookings.id, f.ownHoldId));
+    const day = granted(await loadRoomDay(db, f.client, f.eventId, { spaceId: f.roomId, day: DAY }));
+    expect(day.spans.filter((span) => span.kind === "yours")).toEqual([expect.objectContaining({ bookingId: f.ownHoldId, title: "Fixture dinner" })]);
+    const schedule = await loadClientEventSchedule(db, f.client.id, f.eventId);
+    expect(schedule?.slots).toEqual([expect.objectContaining({ bookingId: f.ownHoldId, title: "Fixture dinner" })]);
+    // The whole number, not three figures of it: an id made at random holds "552" now and then.
+    expect(JSON.stringify([day, schedule])).not.toMatch(/552 2418|asks@/u);
+  });
+
+  it("keeps the title somebody wrote on a hold that an enquiry led to", async () => {
+    const f = await fixture();
+    const enquiryId = randomUUID();
+    await db.insert(schema.enquiries).values({
+      id: enquiryId, venueId: f.venueId, spaceId: f.roomId, name: "0141 552 2418", email: null, guestPhone: "0141 552 2418",
+      state: "submitted", source: "phone", eventId: f.eventId,
+    });
+    await db.update(schema.bookings).set({ title: "Ceremony, 120 guests", enquiryId }).where(eq(schema.bookings.id, f.ownHoldId));
+    const day = granted(await loadRoomDay(db, f.client, f.eventId, { spaceId: f.roomId, day: DAY }));
+    expect(day.spans.find((span) => span.kind === "yours")).toMatchObject({ title: "Ceremony, 120 guests" });
+    expect((await loadClientEventSchedule(db, f.client.id, f.eventId))?.slots.map((slot) => slot.title)).toEqual(["Ceremony, 120 guests"]);
   });
 
   it("refuses the room's day to a client with no link, a hallkeeper of another venue and a room the venue does not have, and shows the office the same spans", async () => {

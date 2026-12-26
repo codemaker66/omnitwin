@@ -1,0 +1,4 @@
+src/components/dashboard/__tests__/EnquiriesDepositsLine.test.tsx
+src/components/dashboard/enquiries/__tests__/use-deposits-to-come.test.ts
+src/api/__tests__/proposals-deposits-count.test.ts
+src/pages/__tests__/LegalPage.test.tsx

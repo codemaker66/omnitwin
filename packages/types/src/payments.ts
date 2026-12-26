@@ -1,0 +1,331 @@
+import { z } from "zod";
+import { isCalendarDate } from "./calendar-date.js";
+import {
+  depositRequestState,
+  type DepositPaymentView,
+  type DepositRequestState,
+} from "./deposits.js";
+import { refuseUnstorable } from "./event-day-ops.js";
+import { CurrencySchema } from "./pricing.js";
+import { MAX_MINOR_UNIT_AMOUNT } from "./proposal.js";
+
+// ---------------------------------------------------------------------------
+// Payments the venue took itself (T-943): by bank transfer, by card over the
+// phone or at the desk, in cash or by cheque, written down by a named
+// colleague on the accepted proposal they are for.
+//
+// A record is never edited and never deleted. A mistake is put right by a
+// second record that takes the first one back and says why; money returned to
+// the client is a record of its own. So what a page shows always adds up from
+// what was written, and nothing a client has seen vanishes.
+//
+// No money moves here, and nothing is sent. What the client pays through
+// Stripe stays in deposits.ts, which Stripe alone writes; its test payments
+// are never added to money recorded here.
+// ---------------------------------------------------------------------------
+
+export const PAYMENT_METHODS = ["bank_transfer", "card", "cash", "cheque"] as const;
+export const PaymentMethodSchema = z.enum(PAYMENT_METHODS);
+export type PaymentMethod = z.infer<typeof PaymentMethodSchema>;
+
+/** Money in from the client, or money back to them. */
+export const PAYMENT_DIRECTIONS = ["received", "given_back"] as const;
+export const PaymentDirectionSchema = z.enum(PAYMENT_DIRECTIONS);
+export type PaymentDirection = z.infer<typeof PaymentDirectionSchema>;
+
+/** Why a record was taken back. */
+export const PAYMENT_REVERSAL_REASONS = ["wrong_amount", "wrong_booking", "entered_twice", "did_not_clear", "other"] as const;
+export const PaymentReversalReasonSchema = z.enum(PAYMENT_REVERSAL_REASONS);
+export type PaymentReversalReason = z.infer<typeof PaymentReversalReasonSchema>;
+
+export const PAYMENT_REFERENCE_MAX = 140;
+export const PAYMENT_NOTE_MAX = 500;
+
+const CARD_NUMBER_REFUSED = "This looks like a card number. Never write one here: the last four digits are enough. If it is something else, put a word between the numbers.";
+
+/** The check digit every payment card carries. */
+function passesCardCheck(digits: string): boolean {
+  let sum = 0;
+  for (let index = 0; index < digits.length; index += 1) {
+    const digit = Number(digits[digits.length - 1 - index]);
+    const counted = index % 2 === 0 ? digit : digit * 2;
+    sum += counted > 9 ? counted - 9 : counted;
+  }
+  return sum % 10 === 0;
+}
+
+/**
+ * Whether the text holds a payment card's number: 13 to 19 digits that pass
+ * the card check and begin with 2 to 6 as a card's do, written together, or in
+ * groups of which the first is four. In groups of which the first is longer, it
+ * is 15 digits and more with no group shorter than four, for that is a day or a
+ * month. Six digits with eight behind them are a sort code and its account
+ * number, whatever is written after them.
+ */
+export function holdsCardNumber(text: string): boolean {
+  for (const [run] of text.matchAll(/\d(?:[\s.\u2010-\u2015-]{0,3}\d){12,}/gu)) {
+    const groups = run.split(/\D+/u);
+    for (let from = 0; from < groups.length; from += 1) {
+      const first = groups[from] ?? "";
+      if (!/^[2-6]/u.test(first) || first.length < 4) continue;
+      if (first.length === 6 && groups[from + 1]?.length === 8) continue;
+      const longGroups = first.length > 4 && first.length < 13;
+      let digits = "";
+      for (const group of groups.slice(from)) {
+        if (longGroups && group.length < 4) break;
+        digits += group;
+        if (digits.length > 19) break;
+        if (digits.length >= (longGroups ? 15 : 13) && passesCardCheck(digits)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Free words on a payment: trimmed, none when empty, and never a card's number. */
+function words(max: number) {
+  return z.string().trim().max(max).superRefine(refuseUnstorable)
+    .refine((text) => !holdsCardNumber(text), CARD_NUMBER_REFUSED)
+    .nullish().transform((text) => (text === undefined || text === "" ? null : text));
+}
+
+const CalendarDateSchema = z.string().refine(isCalendarDate, "Use a real date, written YYYY-MM-DD.");
+/** In small letters, as PostgreSQL gives it back, so the same press sent again in capitals is the same press. */
+const IdSchema = z.uuid().transform((id) => id.toLowerCase());
+
+/** What a colleague writes down: money the venue took, or gave back. */
+export const RecordPaymentSchema = z.object({
+  direction: PaymentDirectionSchema,
+  amountMinor: z.number().int().positive().max(MAX_MINOR_UNIT_AMOUNT),
+  method: PaymentMethodSchema,
+  /** The day the money moved, on the venue's own calendar. */
+  paidOn: CalendarDateSchema,
+  /** The deposit request it is for, as the page showed it; null for money not set against one. */
+  depositRequestId: IdSchema.nullable(),
+  /** The bank's reference, a cheque's number, the last four digits of a card. */
+  reference: words(PAYMENT_REFERENCE_MAX),
+  note: words(PAYMENT_NOTE_MAX),
+  /** The things the page asked about and the colleague said yes to (PaymentCheck.key). */
+  confirmed: z.array(z.string().max(100)).max(10).optional(),
+}).strict();
+export type RecordPayment = z.input<typeof RecordPaymentSchema>;
+export type RecordPaymentData = z.output<typeof RecordPaymentSchema>;
+
+/** Taking a record back. */
+export const ReversePaymentSchema = z.object({
+  reason: PaymentReversalReasonSchema,
+  note: words(PAYMENT_NOTE_MAX),
+}).strict().superRefine((reversal, ctx) => {
+  if (reversal.reason === "other" && reversal.note === null) {
+    ctx.addIssue({ code: "custom", path: ["note"], message: "Say why this record is taken back" });
+  }
+});
+export type ReversePayment = z.input<typeof ReversePaymentSchema>;
+export type ReversePaymentData = z.output<typeof ReversePaymentSchema>;
+
+// ---------------------------------------------------------------------------
+// What the records add up to
+// ---------------------------------------------------------------------------
+
+/** One record as the sums read it. Taken back, it counts for nothing. */
+export interface PaymentMovement {
+  readonly direction: PaymentDirection;
+  readonly amountMinor: number;
+  readonly takenBack: boolean;
+}
+
+export interface PaymentTotals {
+  readonly receivedMinor: number;
+  readonly givenBackMinor: number;
+  /** What the venue holds: received, less given back. */
+  readonly heldMinor: number;
+}
+
+export function paymentTotals(movements: readonly PaymentMovement[]): PaymentTotals {
+  let receivedMinor = 0;
+  let givenBackMinor = 0;
+  for (const movement of movements) {
+    if (movement.takenBack) continue;
+    if (movement.direction === "received") receivedMinor += movement.amountMinor;
+    else givenBackMinor += movement.amountMinor;
+  }
+  return { receivedMinor, givenBackMinor, heldMinor: receivedMinor - givenBackMinor };
+}
+
+/**
+ * Where the records alone put a deposit of this amount: null while they have
+ * never come to it. The movements are those set against the request, in the
+ * order they were recorded: what counts is whether the whole deposit was ever
+ * held at one time, so an instalment given back is not a deposit refunded.
+ */
+export function depositByRecords(
+  amountMinor: number,
+  movements: readonly PaymentMovement[],
+): "paid" | "partially_refunded" | "refunded" | null {
+  let held = 0;
+  let reached = false;
+  for (const movement of movements) {
+    if (movement.takenBack) continue;
+    held += movement.direction === "received" ? movement.amountMinor : -movement.amountMinor;
+    if (held >= amountMinor) reached = true;
+  }
+  if (!reached) return null;
+  return held >= amountMinor ? "paid" : held > 0 ? "partially_refunded" : "refunded";
+}
+
+/** Of two ways a deposit was paid, the one that says most of what the venue holds. */
+const HOLDS_MOST = ["paid", "partially_refunded", "processing", "refunded"] as const satisfies readonly DepositRequestState[];
+
+/**
+ * Where a request stands from both: Stripe's attempts and the venue's own
+ * records. A payment Stripe reports at another amount is still for the venue
+ * to look at, whatever was recorded beside it.
+ */
+export function depositStandsAt(
+  request: { readonly cancelled: boolean; readonly amountMinor: number },
+  attempts: readonly Pick<DepositPaymentView, "state">[],
+  movements: readonly PaymentMovement[],
+): DepositRequestState {
+  const byStripe = depositRequestState(request.cancelled, attempts);
+  const byRecords = depositByRecords(request.amountMinor, movements);
+  if (byRecords === null || byStripe === "mismatch") return byStripe;
+  return HOLDS_MOST.find((state) => state === byStripe || state === byRecords) ?? byRecords;
+}
+
+/**
+ * Whether the client's card page stays shut for a request: while the venue
+ * holds money it recorded against it, or once such money met it and went back.
+ */
+export function recordsShutCardPage(amountMinor: number, movements: readonly PaymentMovement[]): boolean {
+  return paymentTotals(movements).heldMinor > 0 || depositByRecords(amountMinor, movements) !== null;
+}
+
+// ---------------------------------------------------------------------------
+// Asked once before a record is made
+// ---------------------------------------------------------------------------
+
+/** The API's code when it asks before it records; its details are PaymentChecks. */
+export const PAYMENT_CHECK_CODE = "PAYMENT_CHECK";
+
+/**
+ * Something that is usually a slip, and sometimes true. Nothing is recorded
+ * until the same press names each `key` back, so a yes to one thing is never
+ * a yes to another that came up since.
+ */
+export const PaymentCheckSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("over_total"),
+    key: z.string(),
+    acceptedTotalMinor: z.number().int(),
+    /** What the venue would then hold. */
+    heldMinor: z.number().int(),
+    currency: CurrencySchema,
+  }),
+  z.object({
+    kind: z.literal("same_again"),
+    key: z.string(),
+    recordedBy: z.string(),
+    recordedAt: z.iso.datetime({ offset: true }),
+  }),
+  z.object({ kind: z.literal("long_ago"), key: z.string(), paidOn: z.string() }),
+]);
+export type PaymentCheck = z.infer<typeof PaymentCheckSchema>;
+export const PaymentChecksSchema = z.object({ checks: z.array(PaymentCheckSchema).min(1) });
+export type PaymentChecks = z.infer<typeof PaymentChecksSchema>;
+
+// ---------------------------------------------------------------------------
+// Views. Read leniently, as an answer must be: a field a later release adds
+// is dropped, not refused.
+// ---------------------------------------------------------------------------
+
+export const RecordedPaymentSchema = z.object({
+  id: z.uuid(),
+  direction: PaymentDirectionSchema,
+  amountMinor: z.number().int(),
+  currency: CurrencySchema,
+  method: PaymentMethodSchema,
+  paidOn: z.string(),
+  depositRequestId: z.uuid().nullable(),
+  reference: z.string().nullable(),
+  note: z.string().nullable(),
+  /** The words were taken out when a person's details were erased; the money stays on record. */
+  wordsRemoved: z.boolean(),
+  /** The colleague's name, or FORMER_COLLEAGUE. */
+  recordedBy: z.string(),
+  recordedAt: z.iso.datetime({ offset: true }),
+  takenBack: z.object({
+    reason: PaymentReversalReasonSchema,
+    note: z.string().nullable(),
+    wordsRemoved: z.boolean(),
+    by: z.string(),
+    at: z.iso.datetime({ offset: true }),
+  }).nullable(),
+});
+export type RecordedPayment = z.infer<typeof RecordedPaymentSchema>;
+
+/** The team's view of one proposal's records, the newest money first. */
+export const ProposalPaymentsSchema = z.object({
+  /** Today on the venue's own calendar: the last day a payment can be dated. */
+  today: z.string(),
+  /** Whether money in can be recorded: the proposal was accepted. */
+  open: z.boolean(),
+  /** The accepted quote's total; null where it has none. */
+  acceptedTotalMinor: z.number().int().nullable(),
+  currency: CurrencySchema,
+  receivedMinor: z.number().int(),
+  givenBackMinor: z.number().int(),
+  heldMinor: z.number().int(),
+  payments: z.array(RecordedPaymentSchema),
+});
+export type ProposalPayments = z.infer<typeof ProposalPaymentsSchema>;
+
+/**
+ * Where an accepted proposal's deposit stands, as its row on the Proposals
+ * desk says it: the state of the request that speaks for it, or "not_asked"
+ * where the venue never asked for one here. `heldMinor` is what the venue has
+ * on record against that request (all it has from this client where there is
+ * none). `toCome`: money is still due on it, or, never asked for, none is on
+ * record yet.
+ */
+export const DeskDepositSchema = z.object({
+  state: z.string(),
+  amountMinor: z.number().int().nullable(),
+  heldMinor: z.number().int(),
+  currency: z.string(),
+  toCome: z.boolean(),
+});
+export type DeskDeposit = z.infer<typeof DeskDepositSchema>;
+
+/**
+ * What became of the client's open card page once money was recorded against
+ * their deposit: there was none; it was closed; Stripe says it had been paid;
+ * or it could not be closed and may still take a payment.
+ */
+export const CARD_PAGE_AFTER = ["none", "closed", "paid", "open"] as const;
+export const PaymentWrittenSchema = z.object({
+  payment: RecordedPaymentSchema,
+  cardPage: z.enum(CARD_PAGE_AFTER),
+});
+export type PaymentWritten = z.infer<typeof PaymentWrittenSchema>;
+
+/** What the client's link shows of a record: never who wrote it, its reference, its note or why it was taken back. */
+export const ClientPaymentSchema = z.object({
+  direction: PaymentDirectionSchema,
+  amountMinor: z.number().int(),
+  currency: CurrencySchema,
+  method: PaymentMethodSchema,
+  paidOn: z.string(),
+  /** The deposit it was set against, as the link shows that deposit; null for other money. */
+  depositRequestId: z.uuid().nullable(),
+  /** The day the venue took the record back, on its own calendar; null while it stands. */
+  correctedOn: z.string().nullable(),
+});
+export type ClientPayment = z.infer<typeof ClientPaymentSchema>;
+
+export const ClientPaymentsSchema = z.object({
+  currency: CurrencySchema,
+  receivedMinor: z.number().int(),
+  givenBackMinor: z.number().int(),
+  payments: z.array(ClientPaymentSchema),
+});
+export type ClientPayments = z.infer<typeof ClientPaymentsSchema>;

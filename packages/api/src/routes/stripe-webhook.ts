@@ -1,12 +1,13 @@
 import type { FastifyBaseLogger, FastifyInstance } from "fastify";
 import { eq } from "drizzle-orm";
-import { formatDepositMoney, type DepositPaymentState } from "@omnitwin/types";
+import { formatDepositMoney, recordsShutCardPage, type DepositPaymentState } from "@omnitwin/types";
 import { depositPayments, proposalDepositRequests, proposals } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { besideTheRequest } from "../db/connection-wait.js";
 import { STRIPE_API_VERSION, WebhookSignatureError, type DepositPayments } from "../services/payments/deposit-gateway.js";
 import { parseStripeEvent } from "../services/payments/deposit-events.js";
 import { applyStripeEvent, type LedgerOutcome } from "../services/payments/deposit-ledger.js";
+import { movementsOf, recordedPayments } from "../services/payments/recorded-payments.js";
 import { notifyCommercialTeam } from "../services/commercial-notifications.js";
 import { proposalDeskPath } from "../services/client-answer-notice.js";
 
@@ -52,6 +53,7 @@ async function announce(db: Database, outcome: LedgerOutcome, logger: FastifyBas
   try {
     const [row] = await db.select({
       proposalId: proposalDepositRequests.proposalId,
+      requestId: proposalDepositRequests.id,
       title: proposals.title,
       amountMinor: depositPayments.amountMinor,
       currency: depositPayments.currency,
@@ -66,12 +68,15 @@ async function announce(db: Database, outcome: LedgerOutcome, logger: FastifyBas
       .limit(1);
     if (row === undefined) return;
     const asked = formatDepositMoney(row.amountMinor, row.currency);
+    // Money the venue wrote down against it since keeps the client's page shut.
+    const payAgain = recordsShutCardPage(row.amountMinor, movementsOf(await recordedPayments(db, [row.proposalId]), row.requestId))
+      ? "Your own record of money for this deposit stands." : "They can pay again from their link.";
     const body = outcome.after === "mismatch"
       ? `Stripe reported ${row.amountReceivedMinor === null ? "a payment with no amount" : formatDepositMoney(row.amountReceivedMinor, row.currencyReceived ?? row.currency)} against the ${asked} deposit asked for on ${row.title}. Check the payment in Stripe before relying on it.`
       : outcome.after === "refunded" || outcome.after === "partially_refunded"
         ? `${formatDepositMoney(row.amountRefundedMinor, row.currency)} of the ${asked} deposit on ${row.title} was refunded in Stripe.`
         : outcome.after === "failed"
-          ? `The ${asked} deposit on ${row.title} was not paid: the client's bank payment failed. They can pay again from their link.`
+          ? `The ${asked} deposit on ${row.title} was not paid: the client's bank payment failed. ${payAgain}`
           : outcome.after === "processing"
             ? `The client has paid the ${asked} deposit on ${row.title} by a method that settles in a few days. It shows as paid once Stripe confirms it.`
             : `The client paid the ${asked} deposit on ${row.title}. Stripe test mode: no real money moved.`;
