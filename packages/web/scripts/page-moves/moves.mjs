@@ -6,6 +6,8 @@
 // the words, inside the window, opaque and not covered (recorder.js). `main`
 // is the thing people came for: a row, a booking, a field, never a frame or a
 // waiting line. `loaded` asks for a picture's own bytes as well.
+// `press` is { sel, text?, open? }: the first such element that shows, and what
+// is pressed before it so that it does.
 // ---------------------------------------------------------------------------
 
 import { LAYOUT, STAFF, VENUE_ID } from "./sample-answers.mjs";
@@ -34,8 +36,8 @@ const SHEET = { heading: at("h1", "Grand Hall"), main: at(".hkf-facts span", "pi
 const ENQUIRIES_ADDRESS = "/dashboard?view=enquiries";
 /** A button in the staff header's More menu, which is opened first. */
 const more = (label) => ({
-  open: "button.dashboard-layout-nav-item:has-text('More')",
-  sel: `.dashboard-layout-more-links button:text-is("${label}")`,
+  open: at("button.dashboard-layout-nav-item", "More"),
+  ...at(".dashboard-layout-more-links button", label),
 });
 const header = (href) => ({ sel: `a.dashboard-layout-nav-link[href="${href}"]` });
 
@@ -77,8 +79,8 @@ export const MOVES = {
     dest: { path: "view=settings", heading: at("h2", "Venue settings"), main: at("form input") } },
   "diary>desk": { group: "staff", start: "/diary", ready: DIARY, press: more("Enquiries"), dest: { path: "view=enquiries", ...ENQUIRIES } },
   "dayboard>sheet": { group: "staff", start: "/hallkeeper/today", ready: DAY_BOARD,
-    press: { open: ".dayboard-slab:has-text('Chamber dinner')", sel: `a[href*="/hallkeeper/${LAYOUT}"]` }, dest: { path: `^/hallkeeper/${LAYOUT}`, ...SHEET } },
-  "sheet>dayboard": { group: "staff", start: `/hallkeeper/${LAYOUT}`, ready: SHEET, press: { sel: 'a[href="/hallkeeper/today"]:visible' },
+    press: { open: at(".dayboard-slab", "Chamber dinner"), sel: `a[href*="/hallkeeper/${LAYOUT}"]` }, dest: { path: `^/hallkeeper/${LAYOUT}`, ...SHEET } },
+  "sheet>dayboard": { group: "staff", start: `/hallkeeper/${LAYOUT}`, ready: SHEET, press: { sel: 'a[href="/hallkeeper/today"]' },
     dest: { path: "^/hallkeeper/today", ...DAY_BOARD } },
 };
 

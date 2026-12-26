@@ -15,6 +15,7 @@ import {
 } from "@omnitwin/types";
 import { checkSheetPaper } from "../../api/sheet-paper-check.js";
 import { describeSheetStanding } from "../../components/hallkeeper/SheetStandingMark.js";
+import { useSheetReviewStatus } from "../../components/hallkeeper/useSheetReviewStatus.js";
 import { SHEET_STANDING_INTERVAL_MS } from "../../components/hallkeeper/useSheetStanding.js";
 import { HallkeeperPage } from "../HallkeeperPage.js";
 
@@ -32,13 +33,16 @@ import { HallkeeperPage } from "../HallkeeperPage.js";
 // made from the same bytes.
 // ---------------------------------------------------------------------------
 
+/** Stands where the print has the box of the venue's review. */
+const REVIEW_BOX = vi.hoisted(() => "[the review's box]");
+
 vi.mock("../../api/client.js", () => ({ getAuthToken: vi.fn().mockResolvedValue(null) }));
 vi.mock("../../api/sheet-paper-check.js", () => ({ checkSheetPaper: vi.fn() }));
-vi.mock("../../components/hallkeeper/HallkeeperStatusBanner.js", () => ({ HallkeeperStatusBanner: () => null }));
+vi.mock("../../components/hallkeeper/HallkeeperStatusBanner.js", () => ({ HallkeeperStatusBanner: () => REVIEW_BOX }));
 vi.mock("../../components/hallkeeper/useHallkeeperContext.js", () => ({
   useHallkeeperContext: () => ({ status: "idle", context: null, error: null, retry: vi.fn() }),
 }));
-vi.mock("../../components/hallkeeper/useSheetReviewStatus.js", () => ({ useSheetReviewStatus: () => null }));
+vi.mock("../../components/hallkeeper/useSheetReviewStatus.js", () => ({ useSheetReviewStatus: vi.fn(() => null) }));
 vi.mock("../../lib/progress-sync-queue.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../lib/progress-sync-queue.js")>(),
   listPendingProgress: vi.fn().mockResolvedValue([]),
@@ -122,7 +126,7 @@ const printCopy = (): HTMLElement => {
   return copy;
 };
 
-beforeEach(() => { vi.mocked(checkSheetPaper).mockReset(); });
+beforeEach(() => { vi.mocked(checkSheetPaper).mockReset(); vi.mocked(useSheetReviewStatus).mockReset(); });
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -234,11 +238,19 @@ describe("the phone lists the room the paper lists", () => {
   });
 });
 
+/** Where the sheet's own stamp calls it approved. */
+function approvals(): string[] {
+  const print = printCopy();
+  return screen.queryAllByText(/^Approved(?: v\d|$)/u).map((stamp) => (print.contains(stamp) ? "print" : "screen"));
+}
+
 describe("the phone says when it is no longer the version in force", () => {
   it("marks an open v3 superseded once v4 is approved, on the screen and its print, and opens v4", async () => {
     const reads = serveSheets(V3, V4);
     answers({ state: "superseded", currentVersion: 4 }, { state: "current", version: 4 });
     await mount();
+    expect(printCopy().textContent).toContain(REVIEW_BOX);
+    expect(approvals()).toEqual(["screen", "print"]);
     // Back in signal (or back to the tab), the sheet asks whether it is still in force.
     await comeBackOnline();
     const mark = await screen.findByRole("alert", { name: "Superseded" });
@@ -248,14 +260,18 @@ describe("the phone says when it is no longer the version in force", () => {
       { s: expect.stringMatching(/^[0-9a-f-]{36}$/u) as unknown, v: 3, h: expect.stringMatching(/^[0-9a-f]{16}$/u) as unknown, t: expect.stringMatching(/^[0-9a-f]{16}$/u) as unknown },
       expect.any(AbortSignal),
     );
-    // A print made from this screen says so too.
+    // A print made from this screen says so too, and says nothing else of it: the review's box would call v3 approved.
     expect(printCopy().textContent).toContain("Superseded");
+    expect(printCopy().textContent).not.toContain(REVIEW_BOX);
+    // Nor does the sheet's own stamp stand beside the mark, on either.
+    expect(approvals()).toEqual([]);
     // Its one action opens the version in force.
     fireEvent.click(within(mark).getByRole("button", { name: "Open v4" }));
     await screen.findByText(/Approved v4/u);
     expect(reads.sheetReads()).toBe(2);
     expect(screen.queryByRole("alert", { name: "Superseded" })).toBeNull();
     expect(printCopy().textContent).not.toContain("Superseded");
+    expect(printCopy().textContent).toContain(REVIEW_BOX);
   });
 
   it("checks again every few minutes while the sheet is open, and says nothing while it is current", async () => {
@@ -290,6 +306,22 @@ describe("the phone says when it is no longer the version in force", () => {
     const mark = await screen.findByRole("alert", { name: "Not the approved sheet" });
     expect(mark.textContent).toContain("v1");
     expect(vi.mocked(checkSheetPaper)).toHaveBeenCalledWith({ c: V3.config.id }, expect.any(AbortSignal));
+  });
+
+  it("says it once: the mark takes the place of the review's band, on the screen and on the print", async () => {
+    vi.mocked(useSheetReviewStatus).mockReturnValue("approved");
+    serveSheets({ ...V3, approval: null });
+    answers({ state: "superseded", currentVersion: 1 });
+    await mount();
+    const bands = (): string[] => [...document.querySelectorAll(".hkf-approval-band")]
+      .filter((band) => band.closest(".hk-print-only") === null).map((band) => band.textContent ?? "");
+    // The review was asked first, and has said that this sheet is from before the approval.
+    expect(bands()).toEqual([expect.stringMatching(/^Not the approved sheet.*Reload the page/u) as unknown]);
+    await comeBackOnline();
+    await screen.findByRole("alert", { name: "Not the approved sheet" });
+    expect(bands()).toEqual([expect.stringMatching(/^Not the approved sheet.*Open v1$/u) as unknown]);
+    expect(printCopy().textContent).toContain("Not the approved sheet");
+    expect(printCopy().textContent).not.toContain(REVIEW_BOX);
   });
 
   it("names every state that is not in force, and stays quiet for the one that is or that nobody can confirm", () => {

@@ -164,6 +164,29 @@ describe("an answer asked for at the press", () => {
     expect(asks()).toBe(2);
   });
 
+  // Read from the line at the moment the page asks, it would come some tasks later, and the browser would
+  // have drawn the page without it.
+  it("is in the page's hands before the browser does anything else, when all of it is here", async () => {
+    const line = new TextEncoder().encode(JSON.stringify({ data: "the day" }));
+    // As a browser reads from its line: nothing until it is asked for, and then a task later.
+    const fromTheLine = new ReadableStream<Uint8Array>({
+      async pull(piece) {
+        await new Promise((come) => { setImmediate(come); });
+        piece.enqueue(line);
+        piece.close();
+      },
+    }, { highWaterMark: 0 });
+    fetchMock.mockImplementationOnce(() => Promise.resolve(new Response(fromTheLine)));
+    askPageAhead([PATH]);
+    await vi.waitFor(() => { expect(asks()).toBe(1); });
+    await new Promise((come) => { setTimeout(come, 20); });
+    const order: string[] = [];
+    const browser = new Promise<void>((done) => { setImmediate(() => { order.push("the browser draws"); done(); }); });
+    await Promise.all([browser, api.get(PATH, Words).then((words) => { order.push(words); })]);
+    expect(order).toEqual(["the day", "the browser draws"]);
+    expect(asks()).toBe(1);
+  });
+
   it("stops being waited for when its page has gone", async () => {
     fetchMock.mockImplementationOnce(() => new Promise(() => undefined));
     askPageAhead([PATH]);

@@ -9,9 +9,13 @@
 //   see: a size, inside the window, opaque all the way up, not blurred and not
 //   under something else. A page faded to a tenth or behind a curtain is not
 //   there yet.
-// - The time is read in the first task after that frame, once it is painted.
+// - The time is read right after that frame, once it is painted, and ahead of
+//   whatever the page has put off until then: that work takes nothing from what
+//   is there to see (on the Day Board it came to 30 to 90 ms of a slowed phone).
 // - sessionStorage carries the clock over a whole-page load, on the page's
 //   absolute time (performance.timeOrigin).
+// - `timer` is how long a timer of 0 ms took that was set at the press. A few
+//   dozen ms on a slowed phone, and no more: see `until` in measure.mjs.
 // ---------------------------------------------------------------------------
 (() => {
   const KEY = "page-moves";
@@ -49,11 +53,25 @@
     });
   }
 
+  /** Brings the first of those that shows into the window, and says where it stands; null while there is none. */
+  function bring(want) {
+    const element = [...document.querySelectorAll(want.sel)].find((one) => (
+      one.getBoundingClientRect().width > 0 && (want.text === undefined || (one.textContent ?? "").includes(want.text))));
+    if (element === undefined) return null;
+    element.scrollIntoViewIfNeeded(true);
+    const { x, y, width, height } = element.getBoundingClientRect();
+    return { x, y, width, height };
+  }
+
   function read() {
     try { return JSON.parse(sessionStorage.getItem(KEY) ?? "null"); } catch { return null; }
   }
   const write = (move) => { sessionStorage.setItem(KEY, JSON.stringify(move)); };
   function afterThisFrame(run) {
+    if (window.scheduler?.postTask !== undefined) {
+      void window.scheduler.postTask(() => { run(performance.now()); }, { priority: "user-blocking" });
+      return;
+    }
     const channel = new MessageChannel();
     channel.port1.onmessage = () => { run(performance.now()); };
     channel.port2.postMessage(null);
@@ -116,6 +134,10 @@
     move.pressed = absolute(time);
     write(move);
     watch();
+    setTimeout(() => {
+      const now = read();
+      if (now !== null) write({ ...now, timer: Math.round(absolute(performance.now()) - now.pressed) });
+    }, 0);
   }
   addEventListener("pointerdown", (event) => { start(event.timeStamp); }, { capture: true });
 
@@ -125,6 +147,7 @@
     start,
     read,
     painted,
+    bring,
     why: (want) => [...document.querySelectorAll(want.sel)].slice(0, 3)
       .map((element) => `${sight(element, want.within)}: "${(element.textContent ?? "").trim().slice(0, 30)}"`),
   };

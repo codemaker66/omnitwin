@@ -4264,6 +4264,10 @@ describe("DayBoardPage: who comes to the building", () => {
       return Promise.resolve(undone);
     });
     renderBoard();
+    // The day is read once more when the venue's own hour is in, and its slots are drawn anew: a button
+    // found before that is off the page by the time it is pressed.
+    const midnights = dayRange(0);
+    await waitFor(() => { expect(getCalendarMock.mock.calls.some(([, from, to]) => from === midnights.from && to > midnights.to)).toBe(true); });
     fireEvent.click(await screen.findByRole("button", { name: /^Dinner,/u }));
     const section = await screen.findByRole("region", { name: "Suppliers" });
     // The floor takes their arrival back by mistake: not in, not late, not gone today, and still listed.

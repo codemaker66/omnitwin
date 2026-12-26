@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createElement, startTransition, useLayoutEffect, type ReactElement } from "react";
+import { createRoot } from "react-dom/client";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { CalendarResponse } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
@@ -17,7 +19,7 @@ const signIn = (): void => {
     isAuthenticated: true, isLoading: false, error: null,
   });
 };
-afterEach(() => { cleanup(); vi.resetAllMocks(); vi.restoreAllMocks(); signOut(); });
+afterEach(() => { cleanup(); vi.resetAllMocks(); vi.restoreAllMocks(); vi.unstubAllGlobals(); signOut(); });
 const first = boardRange(Date.parse("2026-09-07T12:00Z"), "week");
 const second = boardRange(Date.parse("2026-09-14T12:00Z"), "week");
 const response = (venueId: string): CalendarResponse => ({ venueId,
@@ -104,6 +106,35 @@ describe("useCalendar request identity", () => {
     expect(result.current.data).toBeNull();expect(result.current.status).toBe("loading");
     rerender({ venueId: "venue-b", range: second });
     expect(result.current.data).toBeNull();expect(result.current.status).toBe("loading");
+  });
+});
+
+// T-1080: the answer to a board's first question is asked for as its link goes
+// down (lib/staff-questions-ahead.ts), and is often here as the board opens.
+describe("useCalendar's first read, its answer here already", () => {
+  it("is in the board's first picture: the browser never draws the board without it", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+    getCalendar.mockImplementation(() => Promise.resolve(response("venue-a")));
+    const place = document.createElement("div");
+    const root = createRoot(place);
+    const pictures: string[] = [];
+    function Board(): ReactElement {
+      const { status, isRefreshing } = useCalendar("venue-a", first);
+      useLayoutEffect(() => {
+        // What stands there when the browser has its first turn after the board was put into the page.
+        setImmediate(() => { pictures.push(place.textContent); });
+        // On a slow phone React has used up its own turn by now: what it puts off comes after the browser's.
+        const from = performance.now();
+        while (performance.now() - from < 10) continue;
+      }, []);
+      return createElement("p", null, `${status}${isRefreshing ? ", reading" : ""}`);
+    }
+    // As the router opens a page.
+    startTransition(() => { root.render(createElement(Board)); });
+    await vi.waitFor(() => { expect(pictures).toHaveLength(1); });
+    expect(pictures).toEqual(["ready"]);
+    expect(getCalendar).toHaveBeenCalledTimes(1);
+    root.unmount();
   });
 });
 

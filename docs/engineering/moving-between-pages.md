@@ -40,19 +40,34 @@ header goes down, the first questions of the page it opens are asked with its co
 ([`lib/staff-questions-ahead.ts`](../../packages/web/src/lib/staff-questions-ahead.ts)),
 and the page is handed the answers as it asks for the same things. A link to the desk that
 is on the screen already asks nothing. The Day Board's day
-runs to an hour that its venue sets, so the board starts from the hour that press has
-just read (`pages/hallkeeper/lib/boundary-hours.ts`); without it, it asks for and draws
-the day to midnight first and then the right one.
+runs to an hour that its venue sets, so the board starts from the hour that the press goes
+by (`pages/hallkeeper/lib/boundary-hours.ts`): what the venue's settings said last or,
+until they have answered, the hour a venue starts with. Without it, the board asks for and
+draws the day to midnight first and then the right one. A press on a link to an event's
+sheet asks for the sheet and its shared checks side by side, and so does the sheet when it
+is opened another way. Where checks made on this device still wait here to be sent, the
+sheet reads those first.
 
 Links to the planner are the exception. They have
 [a way of their own](../../packages/web/src/lib/planner-intent.ts), which on a slow line
 waits for the press, and the planner's routes name no code. On the public pages they are
-whole-page loads; the staff header's opens inside the app.
+whole-page loads; the staff header's opens inside the app. On a phone the front door also
+fetches the planner by itself once it is quiet: the lightest files first and no more than
+100 KB of them on their way, so that a press never waits long behind them. A file heavier
+than that comes alone, and Safari takes two files at a time. A click that opens another
+page calls off what is on its way, and the rest is asked for once that page has come and
+has finished. All of them at once kept the about page waiting for a second. A mouse or the
+keyboard that reaches for a Plan link still brings everything that is missing at once.
 
 Code that is here is drawn at once ([`lib/lazy-with-preload.ts`](../../packages/web/src/lib/lazy-with-preload.ts)).
 A plain `React.lazy` page shows its waiting line first even then, and React holds back
 whatever replaces such a line for up to half a second, so give a page that people move to
 `lazyWithPreload`.
+
+An answer that is here already belongs in the page's first picture as well. The Diary and
+the Day Board therefore begin to read before the browser draws them (`useCalendar.ts`), and
+are handed the whole of what was asked ahead at once. Read a moment later, the empty board
+is laid out and painted first, and the full one after it.
 
 Rules that keep this safe:
 
@@ -128,6 +143,15 @@ nothing loaded, on the way back, and a second time. Its first lines say how to b
 site for it and what each option does. The clock runs in the page itself. An element
 counts once it is inside the window, opaque and not covered, so a page that is still
 faded or behind a curtain is not there yet.
+
+What it must not do is change what it times. It scrolls to the link before the page
+settles, because a scroll can bring pictures that then share the line with the page pressed
+for. It keeps the venue's clock and time zone. And it never uses a locator or a wait of
+Playwright's on the page: they leave listeners on the window for which Chrome holds back
+the page's timers and its freshly loaded code while a finger is down, and every press on a
+phone then looks slower than it is. `timer` in its JSON is the check on this: the
+milliseconds until a timer set at the press ran. On the phone the press's own work takes
+it to about 50; where something holds the page back it is over 100.
 
 There are four profiles: a desktop on an office line and on a hall's shared Wi-Fi, a
 phone on good 4G and on weak 4G. The phone is a slowed desktop browser, not a phone:

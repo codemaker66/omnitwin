@@ -5,7 +5,7 @@
 // quarter of a second after the press, and the answer takes as long again.
 // These are the page's own first questions, asked in that quarter of a second
 // (lib/staff-questions-ahead.ts says which) and handed to the page as it asks
-// the same thing (api/client.ts).
+// the same thing (api/client.ts; an event's sheet asks by itself, with aheadOr).
 //
 // Nothing here is a cache. An answer is handed over once, to the same signed-in
 // person, within ANSWER_KEEPS_MS of its coming: long enough for the page's code
@@ -31,12 +31,42 @@ export interface Answered {
   readonly askedWith: string | null;
   readonly response: Response;
 }
-interface Kept extends Answered { readonly cameAtMs: number }
+interface Kept extends Answered {
+  readonly cameAtMs: number;
+  /** All that it says, once that is here. */
+  words: string | null;
+  /** Reads no further ahead. What is still to come is its page's to read, and
+   *  the line is let go when the page lets go of it. */
+  readonly readNoFurther: () => void;
+}
 
 /** Asks more of the page being opened, once an answer has said what to ask. */
 export type AskMore = (paths: readonly string[]) => void;
 
 const isAnAnswer = ({ ok, status }: Response): boolean => ok || status === 429;
+
+/** Keeps an answer and reads what it says as that comes. A page that takes it
+ *  then has it in the same breath, before the browser draws the page. Read
+ *  from the line it comes a task or two later, and the browser first lays out
+ *  and paints the page with nothing in it. */
+function keep(answered: Answered): Kept {
+  const pieces = answered.response.clone().body?.getReader();
+  const kept: Kept = {
+    ...answered, cameAtMs: Date.now(), words: null,
+    readNoFurther: () => { pieces?.cancel().catch(() => undefined); },
+  };
+  if (pieces !== undefined) wordsOf(pieces).then((words) => { kept.words = words; }, () => undefined);
+  return kept;
+}
+async function wordsOf(pieces: ReadableStreamDefaultReader<Uint8Array>): Promise<string> {
+  const letters = new TextDecoder();
+  let words = "";
+  for (;;) {
+    const { done, value } = await pieces.read();
+    if (done) return words + letters.decode();
+    words += letters.decode(value, { stream: true });
+  }
+}
 
 let ahead = new Map<string, Promise<Kept | null>>();
 let lettingGo: ReturnType<typeof setTimeout> | undefined;
@@ -55,7 +85,7 @@ export function askAhead(paths: readonly string[], send: (path: string) => Promi
   const ask: AskMore = (more) => {
     if (ahead !== forThisPress) return;
     for (const path of more) {
-      forThisPress.set(path, send(path).then((answered) => (isAnAnswer(answered.response) ? { ...answered, cameAtMs: Date.now() } : null), () => null));
+      forThisPress.set(path, send(path).then((answered) => (isAnAnswer(answered.response) ? keep(answered) : null), () => null));
     }
   };
   ask(paths);
@@ -86,5 +116,17 @@ export async function takeAhead(path: string, askingWith: string | null, signal?
   if (asked === undefined) return null;
   ahead.delete(path);
   const answered = await untilStopped(asked, signal);
-  return answered !== null && answered.askedWith === askingWith && isNew(answered) ? answered.response : null;
+  if (answered === null || answered.askedWith !== askingWith || !isNew(answered)) return null;
+  const { response, words } = answered;
+  if (words !== null && words !== "") return new Response(words, response);
+  answered.readNoFurther();
+  return response;
+}
+
+/** The same for a page that asks by itself and not through the client: the
+ *  answer that came ahead, or what `ask` brings, asked at once where nothing
+ *  was asked ahead. */
+export async function aheadOr(path: string, askingWith: string | null, signal: AbortSignal | undefined, ask: () => Promise<Response>): Promise<Response> {
+  if (!ahead.has(path)) return ask();
+  return await takeAhead(path, askingWith, signal) ?? ask();
 }
