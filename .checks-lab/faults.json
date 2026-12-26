@@ -1,0 +1,47 @@
+{
+ "their-own-plans-are-not-looked-for": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "findPersonRecords(tx, person, { accountPlans: true })",
+  "to": "findPersonRecords(tx, person, { accountPlans: false })"
+ },
+ "another-venues-plans-too": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "      eq(configurations.venueId, venueId),\n      inArray(lower(users.email), [...addressList]),",
+  "to": "      inArray(lower(users.email), [...addressList]),"
+ },
+ "the-teams-plans-too": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "      or(isNull(users.venueId), ne(users.venueId, venueId), notInArray(users.role, [...VENUE_TEAM_ROLES])) ?? sql`false`,\n",
+  "to": ""
+ },
+ "a-platform-administrators-plans-too": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "      eq(users.platformRole, \"none\"),\n",
+  "to": ""
+ },
+ "another-venues-team-is-left-out": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "      or(isNull(users.venueId), ne(users.venueId, venueId), notInArray(users.role, [...VENUE_TEAM_ROLES])) ?? sql`false`,\n",
+  "to": "      notInArray(users.role, [...VENUE_TEAM_ROLES]),\n"
+ },
+ "a-shared-address-counts": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "onRecord.filter((address) => !shared.has(address))",
+  "to": "onRecord"
+ },
+ "the-address-of-an-enquiry-counts": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "onRecord.filter((address) => !shared.has(address))",
+  "to": "known.filter((address) => !shared.has(address))"
+ },
+ "the-night-pass-takes-them-too": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "= { accountPlans: false },\n",
+  "to": "= { accountPlans: true },\n"
+ },
+ "no-second-look-under-the-locks": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    if ((await readAccountLayouts()).some((id) => !layoutIds.includes(id))) throw new ErasureMovedOn();\n",
+  "to": ""
+ }
+}
