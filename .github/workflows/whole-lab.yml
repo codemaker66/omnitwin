@@ -1,0 +1,83 @@
+# Whole-project lab: proof only, never merged.
+# Runs only on pushes to branches named claude/whole-lab-*. It reads no secret, deploys nothing and changes nothing
+# outside its own runner. Each part runs the checks that .checks-lab/run.sh names for it.
+name: "Whole-project lab"
+
+on:
+  push:
+    branches:
+      - "claude/whole-lab-*"
+
+concurrency:
+  group: whole-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# A download of the code that goes silent is given up after three minutes, and fetched again by the checkout action.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 180
+
+jobs:
+  plan:
+    name: Parts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    outputs:
+      parts: ${{ steps.read.outputs.parts }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - id: read
+        run: echo "parts=$(tr -d '\n' < .checks-lab/parts.json)" >> "$GITHUB_OUTPUT"
+      # Does GitHub's list of a run's jobs give a step's name with its value filled in?
+      - id: tree
+        run: echo "sha=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - name: This run tests the tree ${{ steps.tree.outputs.sha }}
+        run: git log --max-count=1 --format='%H is the tree %T'
+
+  part:
+    name: Part ${{ matrix.part }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.parts) }}
+    env:
+      NODE_OPTIONS: --max-old-space-size=8192
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          # scripts/check.sh compares with origin/master.
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @omnitwin/types build
+      - name: Install Playwright's Chromium, for the browser parts
+        if: startsWith(matrix.part, 'browser')
+        run: pnpm --filter @omnitwin/web exec playwright install chromium
+      - name: Run the part
+        env:
+          PART: ${{ matrix.part }}
+        run: mkdir -p lab-out && bash .checks-lab/run.sh "$PART"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab-${{ matrix.part }}
+          path: lab-out
+          if-no-files-found: ignore
+          include-hidden-files: false
+          retention-days: 5
