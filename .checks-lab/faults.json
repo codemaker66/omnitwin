@@ -1,0 +1,42 @@
+{
+ "a-stored-save-is-not-recognised": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  if (isThatSave && !(record.notesInId",
+  "to": "  if (false && isThatSave && !(record.notesInId"
+ },
+ "the-plan-is-not-held": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "judgeSave(tx, save, deps, { hold: true })",
+  "to": "judgeSave(tx, save, deps, { hold: false })"
+ },
+ "the-copy-is-taken-at-its-word": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": ") !== request.baseDigest) return revisionConflict(",
+  "to": ") === \"\" ) return revisionConflict("
+ },
+ "removals-are-not-compared": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "if (request.removals !== plan.removals) {",
+  "to": "if (request.removals === -1) {"
+ },
+ "a-note-not-shown-is-lost": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "if (held.has(id) && (note === \"\" || (!shown && note === stored.get(id)))) settled.set(id, stored.get(id));",
+  "to": "if (held.has(id) && (note === \"\" || (!shown && note === stored.get(id)))) continue;"
+ },
+ "an-earlier-save-is-not-told": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "return { state: \"landed\", saveId: record.saveId, revision };",
+  "to": "return { state: \"none\" };"
+ },
+ "the-digest-of-another-document": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "digest: digestFor(save, save.request.document), savedAt: savedAt.toISOString(), replayed: false",
+  "to": "digest: save.request.baseDigest, savedAt: savedAt.toISOString(), replayed: false"
+ },
+ "the-lock-of-the-review-is-not-asked-again": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  if (!verdict.accept) {",
+  "to": "  if (!verdict.accept && !options.hold) {"
+ }
+}
