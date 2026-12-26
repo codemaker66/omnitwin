@@ -200,8 +200,8 @@ export async function listVenues(options: ListOptions = {}): Promise<Venue[]> {
   return [...venues];
 }
 
-export async function getVenue(venueId: string): Promise<VenueDetail> {
-  return api.get(`/venues/${venueId}`, VenueDetailSchema);
+export async function getVenue(venueId: string, signal?: AbortSignal): Promise<VenueDetail> {
+  return api.get(`/venues/${venueId}`, VenueDetailSchema, signal);
 }
 
 export async function updateVenue(venueId: string, data: UpdateVenueInput): Promise<Venue> {

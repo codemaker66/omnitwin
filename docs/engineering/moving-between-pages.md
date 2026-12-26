@@ -98,7 +98,13 @@ Rules that keep this safe:
   has come. After 500 ms of that, `PageOpening` says that the page is on its way. A line can
   die without the browser noticing, so it asks our own server one small question after 2, 12
   and 24 seconds, which makes Chrome and Edge look; after 25 it offers "Try again", which
-  loads the page whole.
+  loads the page whole. A page that waits for Clerk offers the same after as long: Clerk
+  gives its scripts up by itself, never what they go on to ask (who is signed in, how the
+  form is set), so "Checking access…" and "Loading secure sign-in." could stand for good.
+  A new page that waits to hear who is here uses `components/shared/LongWait.tsx`; one that
+  shows a form of Clerk's uses `components/auth/SignInPlace.tsx`, whose words stay until the
+  form itself is drawn. Neither belongs inside a planner: to begin again there could cost
+  somebody their work.
 - **No long glide.** A link to a place far down its own page ("Ask about a date") comes
   up to it at once and glides only the last half window (`lib/use-hash-target.ts`); the
   browser's own glide took three quarters of a second. Back still returns to where the
