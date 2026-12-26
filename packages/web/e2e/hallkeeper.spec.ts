@@ -556,6 +556,8 @@ test.describe("Hallkeeper Page — approval stamp banner", () => {
       name: /Approved version 3 by Catherine Tait/, includeHidden: true,
     });
     await expect(banner).toBeVisible();
+    // Its review could not be read here (the fixture's 404). The stamp says it all: no box beside it doubts that.
+    await expect(page.locator(".hk-print-only")).not.toContainText("Approval not known");
     await expect(banner).toContainText("v3");
     await expect(banner).toContainText("Catherine Tait");
     await expect(banner).toContainText("17 Apr 2026");
@@ -564,15 +566,38 @@ test.describe("Hallkeeper Page — approval stamp banner", () => {
   test("a rejected sheet says so in a band above its work", async ({ page }) => {
     await seedAuthenticatedPlanner(page);
     await mockSheetData(page);
-    // Registered after the fixture's own review route, so it answers first.
+    // Registered after the fixture's own review route, so it answers first. At first it has no answer to give.
+    let signal = false;
     await page.route(`${API}/configurations/${CONFIG_ID}/review/available-transitions`, (route) => {
+      if (!signal) {
+        void route.fulfill({ status: 503, json: { error: "No answer yet", code: "UNAVAILABLE" } });
+        return;
+      }
       void route.fulfill({ json: { data: {
         configurationId: CONFIG_ID, currentStatus: "rejected", availableTransitions: [], internalDemoReviewEligible: false,
       } } });
     });
     await page.goto(`/hallkeeper/${CONFIG_ID}`);
+
+    // Nobody can tell yet, and the sheet says so, on the screen and on paper (T-1092).
+    const unknown = page.getByRole("status").filter({ hasText: "Approval not known" });
+    await expect(unknown).toContainText("ask the duty manager before you prepare the room.");
+    expect(await unreadableText(page, ".hkf-app", "a sheet whose approval is not known")).toEqual([]);
+    const paper = page.locator(".hk-print-only");
+    await page.emulateMedia({ media: "print" });
+    await expect(paper.getByText("Approval not known", { exact: true })).toBeVisible();
+    await page.emulateMedia({ media: "screen" });
+
+    // The connection comes back: the sheet asks by itself, and the answer takes the band's place on both.
+    signal = true;
+    await page.evaluate(() => { window.dispatchEvent(new Event("online")); });
     const band = page.getByRole("alert").filter({ hasText: "Rejected" });
     await expect(band).toContainText("Do not prepare the room from this sheet.");
+    await expect(unknown).toHaveCount(0);
+    await page.emulateMedia({ media: "print" });
+    await expect(paper.getByText("The venue rejected this layout. Do not prepare the room from this sheet.", { exact: true })).toBeVisible();
+    await expect(paper).not.toContainText("Approval not known");
+    await page.emulateMedia({ media: "screen" });
     const bandBox = await band.boundingBox();
     const stagesBox = await page.getByRole("navigation", { name: "Event workflow views" }).boundingBox();
     expect(bandBox).not.toBeNull();

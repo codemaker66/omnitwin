@@ -23,12 +23,20 @@ waits for a machine, how often it was the last to finish, and which jobs failed 
 | --- | --- |
 | Jobs wait long for a machine | The machines are the limit, not the jobs. Spend fewer machine minutes: a job that uses one core of four, set-up that every shard repeats, a run nobody waits for. More shards make this worse. |
 | One job ends last in most runs | Shorten that one alone. Look first at what it does before its first test. |
-| The shards of one suite are uneven | Renew their shares from a green run, below. |
+| The shards of one suite are uneven | Renew their measured times from a green run, below. |
 | A job's nine-in-ten is far above its half | Something outside the repository is slow now and then: a download, an image, a mirror. Read the step times of the slowest run, and do without it. |
 | A job failed, then passed on the same commit | Read the first failure in its log and find the cause, as [below](#3-a-check-that-failed-with-nothing-wrong). |
 
-Renewing the shares of the browser cases, from one green run on master: `.github/scripts/e2e-shard-weights.mjs` prints the
-line that goes into the E2E job, and its header gives the command.
+Renewing the times by which the work is shared out, from one green run on master:
+
+```bash
+# The API's files, by measured time
+gh run download <run> --pattern 'api-vitest-report-*' --dir <folder> && node .github/scripts/api-shard-times.mjs <folder>
+# The browser cases, better from two or three runs. Its own header gives the command, which writes the file to commit.
+less .github/scripts/e2e-shard-weights.mjs
+# Lint: the three times are in the job's log; the shares are at the top of the script.
+less .github/scripts/lint-in-parts.mjs
+```
 
 What must not change: every test still runs, exactly once; no check is made weaker, optional or allowed to fail; no time
 limit is raised to let a slow test pass. `.github/scripts/record-only-scope.test.mjs` holds the shape of the workflow and says

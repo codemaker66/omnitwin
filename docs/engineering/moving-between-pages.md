@@ -132,19 +132,26 @@ writes them there ([`lib/front-door-block-plugin.ts`](../../packages/web/src/lib
   belongs in `RoomsHomePage.css`. The test fails for a rule that nothing on the screen uses, and
   for a rule about that screen in `RoomsHomePage.css`, which only the page would have.
 - **It stands at "/" alone,** though `index.html` is served for every address without a
-  document of its own. It lies in a `<template>`, which shows nothing and loads no picture;
+  document of its own. It lies in a `<template>`, which shows nothing. Firefox reads
+  ahead in there for pictures, so the photograph's address waits under `data-src` and `data-srcset`;
   a small script brings it out at "/" and takes it away everywhere else, and the titled
   copies (`route-documents.ts`) are written without it.
 - **It stays behind the opening screen in the file.** Its script waits for the style sheets and
   holds up whatever is below it, and the watch over a dead line (T-1066) does nothing before
   the opening screen is there. `public-copy-sweep.test.ts` holds the built pages to it. At "/"
   `Activity.css` keeps the opening screen unseen for its first second, so it never flashes up.
-- **It asks for no web font on a first visit.** The app does, as before: fonts asked for
+- **It asks for no web font on a first visit.** The app does: fonts asked for
   earlier hold the app back on a weak line, and the page could be used later than without
   the screen. The words stand in the face the page itself shows until its fonts have come.
 - **The page takes its place before the browser paints** (`lib/front-door-block.ts`): the
-  keyboard stays on its link, the photograph stays until the page's own is there, and a
-  link that somebody is pressing just then is left alone until the press has done its work.
+  keyboard stays on its link, the photograph stays until the browser has drawn the page's
+  own, and a link that somebody is pressing just then is left alone until the press has done its work.
+- **The files are asked for in this order:** the site's style sheets, the app, the page's own
+  code, the photograph. They are sent in the order they are asked for, and the photograph is
+  larger than the rest together: in front of the page's code it kept an old phone on a weak line
+  from using the page for two and a half seconds more. The build puts the sheets in front
+  (`styleSheetsFirst` in `home-route-preload-plugin.ts`, for every address), and stops if they
+  are not where it looks for them. `index.html` has the photograph behind the page's code.
 - **The wait and what went wrong stand below it** (`standing.css`), in the words that
   `index.html` and the app have for them.
 

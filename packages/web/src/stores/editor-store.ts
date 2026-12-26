@@ -13,6 +13,7 @@ import {
   forgetPlannerDraft,
   persistAnonymousPlannerDraft,
   plannerDraftBaseObjects,
+  plannerDraftIsHere,
   plannerDraftKeptFrom,
   plannerDraftKeyFor,
   plannerDraftNotesRead,
@@ -43,6 +44,7 @@ import {
   nothingRemovedLine,
   nothingUndoneLine,
   ownWordsOverHeldNotes,
+  PLAN_FORMAT_NEWER_CODE,
   recordedNotes,
   refusedClearsLine,
   refusedOverHeldNote,
@@ -96,6 +98,7 @@ import { isLayoutTimelineMutationLocked, onLayoutTimelineMutationLockChange } fr
 import { createOneShotHandoff } from "../lib/one-shot-handoff.js";
 import { changedBetween, locallyModifiedIds, rebaseOntoServer, sameObjectState } from "../lib/layout-live/live-document.js";
 import { holdsDocument, unsavedFields } from "../lib/saved-layout-content.js";
+import { isStudioOpen, studioPlanAddress } from "../lib/studio-open.js";
 import {
   DERIVED_REPLACEMENTS,
   UnheardSaves,
@@ -113,6 +116,7 @@ import {
   type PutBack,
   type UnheardSave,
 } from "../lib/unheard-save.js";
+import { senderNotChecked } from "../lib/may-have-landed.js";
 import { openLayoutEventKind } from "../lib/event-kind-record.js";
 import { cutToLength } from "../lib/whole-characters.js";
 
@@ -577,6 +581,9 @@ export interface EditorSaveConflict extends RevisionConflict {
    *  working from (`baseObjects`); null when that version could not be read
    *  or the server had moved on again by the time it was. */
   readonly theirChange: LayoutChangeSummary | null;
+  /** The newer version was saved in Trades Hall Studio, and the plan can be
+   *  changed only there: no save of this planner's goes over it any more. */
+  readonly savedInStudio?: true;
 }
 
 export type EditorLockReason = "phase-preview" | "in-review";
@@ -1747,6 +1754,11 @@ function noteStepsTaken(before: EditorHistory<EditorObject>, after: EditorHistor
   if (aside !== null && before.past.some((entry, index) => after.past[index] !== entry)) aside.stepsGone = true;
 }
 
+/** What a clash says of a newer version that Trades Hall Studio saved. */
+function whereSaved(newer: Pick<configApi.Configuration, "openIn">): Pick<EditorSaveConflict, "savedInStudio"> {
+  return newer.openIn === "studio" ? { savedInStudio: true } : {};
+}
+
 /**
  * The same conflict, now against a version the server moved on to while the
  * person was choosing. Who made it and when belonged to the earlier version,
@@ -1757,9 +1769,11 @@ function againstNewerVersion(
   revision: number,
   base: readonly EditorObject[],
   theirs: readonly EditorObject[],
+  read: Pick<configApi.Configuration, "openIn"> = {},
 ): EditorSaveConflict {
   return {
     ...conflict,
+    ...whereSaved(read),
     currentRevision: revision,
     changedBy: null,
     changedAt: null,
@@ -1932,8 +1946,9 @@ function usesSignedInRoutes(
 /**
  * The read that opens a layout. A signed-in person's goes through the
  * signed-in route, which refuses a public preview to anyone off its venue's
- * floor. A guest could open that preview, so a refused read tries the public
- * route before giving up, and gives the refusal when that has nothing either.
+ * floor, and everybody while the sign-in service does not say who they are. A
+ * guest could open that preview, so a refused read tries the public route
+ * before giving up, and gives the refusal when that has nothing either.
  */
 async function readLayoutToOpen(
   configId: string,
@@ -1944,7 +1959,7 @@ async function readLayoutToOpen(
   try {
     return await configApi.getConfig(configId);
   } catch (refusal) {
-    if (!(refusal instanceof ApiError) || refusal.status !== 403) throw refusal;
+    if (!(refusal instanceof ApiError) || (refusal.status !== 403 && !senderNotChecked(refusal))) throw refusal;
     try {
       return handedOff ?? await configApi.getPublicConfig(configId);
     } catch {
@@ -1985,6 +2000,20 @@ function draftForLoad(config: configApi.Configuration, isAuthenticated: boolean 
   return own ?? (config.isPublicPreview ? readAnonymousPlannerDraft(config.id, expected) : null);
 }
 
+/** Whether this device keeps work on the layout that opening it anywhere else would leave behind. */
+function workStaysHere(config: Pick<configApi.Configuration, "id" | "isPublicPreview">): boolean {
+  // An access check that failed, or has not been answered, says nothing of who is here.
+  const { isLoading, accessStatus } = useAuthStore.getState();
+  return plannerDraftIsHere(config, draftOwner(), !isLoading && accessStatus !== "error" && accessStatus !== "pending");
+}
+
+/**
+ * How long a page that gave its place to Studio waits to be gone. The browser
+ * can keep it: asked about words not sent, the person chose to stay, or they
+ * pressed Stop. The plan then opens here rather than being said to open for ever.
+ */
+export const STILL_HERE_MS = 10_000;
+
 /**
  * The draft, unless another open page wrote it: that page's in-progress work
  * is its own to save, so this page opens the server's copy and leaves the
@@ -2016,6 +2045,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
 
   loadConfiguration: async (configId, isAuthenticated) => {
     const request = ++configurationLoadRequest;
+    const askedAt = window.location.pathname;
     // Taken by every load, so a handoff never outlives the load it was for.
     const handedOff = publicConfigurationHandoff.take(configId);
     // The open layout's failed reload stands through another plan's read: only its own read begins it afresh.
@@ -2040,6 +2070,25 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       // Unsaved work this device kept (another open page's stays that page's).
       const keptDraft = await draftNotHeldElsewhere(draftForLoad(config, isAuthenticated));
       if (request !== configurationLoadRequest) return;
+      // The plan was saved in Trades Hall Studio, and opens there. Not where
+      // this planner kept work on it on this device, which nothing else can
+      // show: that opens here, and a save of it is refused in words that say
+      // why. Nor where this page has something to say of another layout, whose
+      // work was lost on the way or waits on this device: only here is it said.
+      const note = get().leftBehind;
+      const speaksOfAnother = lostOnLeaving !== null || (note !== null && note.configId !== config.id);
+      if (config.openIn === "studio" && !speaksOfAnother && !workStaysHere(config)) {
+        const isOpen = await isStudioOpen();
+        if (request !== configurationLoadRequest) return;
+        // A person who has gone to another page meanwhile is not taken away from it.
+        if (isOpen && window.location.pathname === askedAt) {
+          // In this page's place, so that Back does not come to one that leads on again. The screen goes on saying that
+          // the plan opens until Studio's page is there.
+          window.location.replace(studioPlanAddress(config.id));
+          await new Promise((resolve) => { setTimeout(resolve, STILL_HERE_MS); });
+          if (request !== configurationLoadRequest) return;
+        }
+      }
       // A GET may have captured its row before a concurrent save was accepted.
       // Reloading cannot roll an acknowledged revision (or newer local edits)
       // backwards, even when this is the newest load request for the same ID.
@@ -2125,6 +2174,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
         theirChange: restoredDraft.baseRevision < config.revision
           ? summariseLayoutChange(staleDraftBase, serverObjects)
           : null,
+        ...whereSaved(config),
       };
       // G4: capture the outgoing timeline at the LAST moment before the
       // reset — a gesture landing during the awaits above advances the live
@@ -2555,7 +2605,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
         added: [], removed: [], updated: [], label: SHOW_THEIRS_LABEL, epoch: interactionEpoch, seq: 1, selectionBefore: [], selectionAfter: [],
       };
       const { objects, baseObjects, configRevision, isDirty, history, noteClearsRefused } = mine;
-      const conflict = newer.revision === asked.currentRevision ? asked : againstNewerVersion(asked, newer.revision, baseObjects, asRead);
+      const conflict = newer.revision === asked.currentRevision ? asked : againstNewerVersion(asked, newer.revision, baseObjects, asRead, newer);
       // The copy here goes on being of the person's version, which is now the one set aside.
       const copyIsOfMine = mine.keptOnDevice && copyHereIsOf === null;
       setAside = {
@@ -2633,7 +2683,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
         conflictServerCopy = { session, configId, revision: read.revision, objects, config: read };
         if (read.revision > pending.currentRevision) {
           // The server moved on again: the person sees that version first.
-          set({ saveConflict: againstNewerVersion(pending, read.revision, get().baseObjects, objects) });
+          set({ saveConflict: againstNewerVersion(pending, read.revision, get().baseObjects, objects, read) });
           return false;
         }
         if (pending.theirChange === null) {
@@ -2792,7 +2842,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       if (config.revision > pending.currentRevision) {
         conflictServerCopy = { session: configurationSession, configId: config.id, revision: config.revision, objects: server, config };
         set({
-          saveConflict: againstNewerVersion(pending, config.revision, s.baseObjects, server),
+          saveConflict: againstNewerVersion(pending, config.revision, s.baseObjects, server, config),
           configName: config.name,
           ...reviewFacts,
           ...lockLifted(s, config.reviewStatus),
@@ -3699,6 +3749,7 @@ async function saveDocument(
       return false;
     }
     const message = err instanceof Error ? err.message : "Save failed";
+    const choice = get().saveConflict;
     // Log the failing payload so we can see which field the server rejects.
     // Safe to log — no PII in the placed-object batch.
     // The status only: the server's message may quote the layout's own words.
@@ -3714,6 +3765,8 @@ async function saveDocument(
       saveError: refusedOverHeldNote(code) ? saidTogether(message, refusedClearsLine(get())) : message,
       saveErrorCode: code,
       ...(code === "CONFIG_LOCKED" ? { reviewLockRefused: true } : {}),
+      // "Keep mine" over a version Studio has saved over since the choice was put: from here on the choice knows.
+      ...(code === PLAN_FORMAT_NEWER_CODE && choice !== null ? { saveConflict: { ...choice, savedInStudio: true } } : {}),
     });
     return false;
   }

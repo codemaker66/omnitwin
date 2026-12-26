@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Rollup } from "vite";
 import {
@@ -8,6 +9,7 @@ import {
   injectHomeRoutePreload,
   plannerRoutePreload,
   plannerRoutePreloadScript,
+  styleSheetsFirst,
 } from "../home-route-preload-plugin.js";
 
 // A chunk graph in miniature: the entry loads react-vendor; the home route adds
@@ -98,6 +100,31 @@ describe("injectHomeRoutePreload", () => {
 
   it("fails the build when index.html has lost the marker, rather than shipping no preload", () => {
     expect(() => injectHomeRoutePreload("<head></head>", preload, "/")).toThrow(/no <!-- home-route-preload -->/u);
+  });
+});
+
+// A line sends files in the order they are asked for. In another order the page can be used seconds later on a weak phone,
+// and nothing on the screen says why.
+describe("the order in which a page's files are asked for", () => {
+  const entry = '<script type="module" crossorigin src="/assets/index-a.js"></script>';
+  const shared = '<link rel="modulepreload" crossorigin href="/assets/react-vendor-b.js">';
+  const sheet = (name: string): string => `<link rel="stylesheet" crossorigin href="/assets/${name}.css">`;
+
+  it("puts every style sheet in front of the scripts, in the sheets' own order", () => {
+    const html = styleSheetsFirst(`<head><script>first()</script>\n    ${entry}\n    ${shared}\n    ${sheet("shared-c")}\n    ${sheet("index-d")}\n  </head>`);
+    expect(html).toBe(`<head><script>first()</script>\n    ${sheet("shared-c")}\n    ${sheet("index-d")}\n    ${entry}\n    ${shared}\n  </head>`);
+  });
+
+  it("stops the build when the sheets are not where it puts them, rather than shipping the slower page", () => {
+    for (const page of [`${entry}${shared}`, `${shared}${sheet("index-d")}`, `${sheet("shared-c")}${entry}${sheet("index-d")}`]) {
+      expect(() => styleSheetsFirst(`<head>${page}</head>`), page).toThrow(/home-route-preload: \d of the page's \d style sheets/u);
+    }
+  });
+
+  it("asks for the hall's photograph behind the front door's own files", () => {
+    const index = readFileSync("index.html", "utf8");
+    expect(index.split("heroPreload.setAttribute(\"imagesrcset\"")).toHaveLength(2);
+    expect(index.indexOf("heroPreload")).toBeGreaterThan(index.indexOf(HOME_ROUTE_PRELOAD_MARKER));
   });
 });
 

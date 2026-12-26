@@ -440,8 +440,9 @@ export function connectionWaitCases(target: ConnectionWaitTarget): void {
   // --- The pool's two lines -----------------------------------------------------
 
   it("the pool's two lines on a pool that goes quiet: one caller refused, every connection given back, nothing more asked, and the line that says callers are answered again comes after the quiet time", async () => {
-    // The pool's own limit, 1 s, is shorter than a person's wait, so it is the quiet time too.
-    const LIMIT = 1_000;
+    // The pool's own limit, 3 s, is shorter than a person's wait, so it is the quiet time too. Each of the ten
+    // connections below is made under it: at 1 s, a busy machine once took longer than that to make one.
+    const LIMIT = 3_000;
     const events: ConnectionWaitEvent[] = [];
     const connection = createDbConnection(target.databaseUrl(listener), { connectionWaitMs: LIMIT, onConnectionWait: (event) => { events.push(event); } });
     const held: PoolClient[] = [];
@@ -454,7 +455,7 @@ export function connectionWaitCases(target: ConnectionWaitTarget): void {
         .toEqual({ name: "ConnectionWaitRefusal", code: "DB_POOL_FULL" });
       const refusedAt = Date.now();
       for (const client of held.splice(0)) client.release();
-      await until(() => events.length >= 2, "the line that says callers are answered again", 120);
+      await until(() => events.length >= 2, "the line that says callers are answered again");
       expect(events.map((event) => event.kind)).toEqual(["refusing", "answering"]);
       expect(events[1]).toMatchObject({ kind: "answering", refused: 1 });
       expect(Date.now() - refusedAt).toBeGreaterThanOrEqual(LIMIT - 50);

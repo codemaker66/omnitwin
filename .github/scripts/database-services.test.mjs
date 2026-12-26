@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 // Every PostgreSQL a workflow starts beside its tests has a small first process in front of it (--init). Without it
 // PostgreSQL is its container's first process and is handed every process whose parent has gone, a health probe's
 // among them. One that ends with a code other than 0 or 1 is taken for a crash of PostgreSQL's own: it ends every
-// session and recovers, in the middle of the tests. ci.yml says it in full beside its first service.
+// session and recovers, in the middle of the tests. ci.yml's own are started by lanes.mjs, whose test asks it of them.
 
 const WORKFLOWS = join(dirname(fileURLToPath(import.meta.url)), '..', 'workflows');
 
@@ -39,7 +39,8 @@ const found = files.map((name) => ({ name, services: databaseServices(readFileSy
 
 test('the workflows that start a PostgreSQL are among those checked', () => {
   const names = found.map((one) => one.name);
-  for (const name of ['ci.yml', 'journeys.yml']) assert.ok(names.includes(name), `${name} starts a PostgreSQL and is not checked`);
+  assert.ok(names.includes('journeys.yml'), 'journeys.yml starts a PostgreSQL and is not checked');
+  assert.match(readFileSync(join(WORKFLOWS, 'ci.yml'), 'utf8'), /^\s*node \.github\/scripts\/lanes\.mjs /mu, 'ci.yml starts its PostgreSQL in another way, which is not checked');
 });
 
 for (const { name, services } of found) {

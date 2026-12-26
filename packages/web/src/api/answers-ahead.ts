@@ -19,6 +19,8 @@
 // over as it is: asking again at once would make it worse.
 // ---------------------------------------------------------------------------
 
+import { untilStopped } from "./reading-limit.js";
+
 /** How long after it came an answer may still be handed over. */
 export const ANSWER_KEEPS_MS = 4_000;
 /** How long after the press its questions are still waited for. */
@@ -68,17 +70,6 @@ export async function peekAhead(path: string): Promise<unknown> {
   const answered = await forThisPress.get(path);
   if (ahead !== forThisPress || answered === undefined || answered === null || !answered.response.ok || answered.response.bodyUsed) return undefined;
   return answered.response.clone().json().catch(() => undefined);
-}
-
-/** Settles as the answer does, or fails as a stopped request does. */
-function untilStopped<T>(answer: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-  if (signal === undefined) return answer;
-  return new Promise((resolve, reject) => {
-    const stop = (): void => { reject(signal.reason instanceof Error ? signal.reason : new DOMException("Stopped", "AbortError")); };
-    if (signal.aborted) { stop(); return; }
-    signal.addEventListener("abort", stop, { once: true });
-    void answer.then(resolve, reject).finally(() => { signal.removeEventListener("abort", stop); });
-  });
 }
 
 /** Whether an answer has only just come. One the device's clock puts in the

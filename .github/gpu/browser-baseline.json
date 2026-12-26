@@ -1321,10 +1321,47 @@
     },
     {
       "date": "2026-12-25",
+      "reason": "A plan that was saved in Trades Hall Studio opens there from its one address (T-1089). Whether the page gives its place to Studio, so that Back goes to where the link was, whether the plan still opens when the browser asks first and the person stays, and whether work kept on the device survives a whole visit to Studio and back are the browser's own to show.",
+      "sourceCommit": "e6f4453b213812e2cfae3cf73f14fbbdc580661b",
+      "sourceFile": "packages/web/e2e/planner-opens-in-studio.spec.ts",
+      "sourceFileGitBlobSha256": "6614ee6338157ebc1b0719868310c96de7318744187935b9e31d85f1430ce5ca",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/planner-opens-in-studio.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "58f11f722e06dcbd80fc7bf00bd3db840376d876fd20804a2c7c1121964874bf",
+      "caseIds": [
+        "4017dff0163ed13a06f1-3a2addd0ecad7300c9f4",
+        "4017dff0163ed13a06f1-bc6d4b7c4e047c459596",
+        "4017dff0163ed13a06f1-d1d0c3c04f8098c88bac"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. They run in Chromium at its default size and once at a phone's, over a made-up platform; Studio is a page of one line. They do not cover Studio itself, its way back, a real sign-in, or a plan opened through an event's or a venue's address. The listing covers this one spec file, so a re-listing reproduces these identities, not this hash."
+    },
+    {
+      "date": "2026-12-26",
+      "reason": "A tablet on the floor goes from hand to hand, and what one person does on it with no connection must go out under that person and nobody else (T-1049). Whose work waits is kept in the browser's own database, outlives a sign-out and a reload, and is read by three pages that never see one another. Whether the next person's sign-in leaves it alone, and the first person's sends each piece once with its own key and time, is only true if the real store, a real sign-in and real pages agree, so eight browser cases hold it: a task and an issue, a fact about a room, checks on the setup sheet, and work that no name is with, each on a phone and at a desk.",
+      "sourceCommit": "1fb91d629ad7af03e82a3a62c855dd512fba2cb0",
+      "sourceFile": "packages/web/e2e/floor-work-its-author.spec.ts",
+      "sourceFileGitBlobSha256": "09fd2928a6c5f15f8ceae4f1f649d8096bfa985a0d6424b3c71d2ee62a57aebc",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/floor-work-its-author.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "c7b01bdafb2cb2f50af40826e50d4612092ae7776dd022714fc2c37b44db2f4e",
+      "caseIds": [
+        "1c53bf9b7defc5b8f4b3-3ad48d60756aa5a0c833",
+        "1c53bf9b7defc5b8f4b3-6481afdc2ef78d6617bb",
+        "1c53bf9b7defc5b8f4b3-6e16d926008ad722e328",
+        "1c53bf9b7defc5b8f4b3-799a39f9e736260dd07b",
+        "1c53bf9b7defc5b8f4b3-cc1a5416403efd29edfc",
+        "1c53bf9b7defc5b8f4b3-cf5055d9c6de848346af",
+        "1c53bf9b7defc5b8f4b3-d5d4131bdf41fb11f0ac",
+        "1c53bf9b7defc5b8f4b3-e4861ca634c357c60d57"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. The server is a stand-in in the browser that keeps what it is sent and takes the author of a write from the token it came with, as the real one does; the sign-in is the suite's own, not the provider's, and no live channel runs. The device's clock is held. The listing covers this one spec file, so a re-listing reproduces these identities, not this hash."
+    },
+    {
+      "date": "2026-12-25",
       "reason": "The first screen of the public front door now stands in index.html, and the page takes its place when it has come. Its words are held to the page's by a unit test. That the two screens are the same in every property the browser draws them by, that no frame goes without the hall's name, and that a press before the page is there still leads to the form, are the browser's to show, so one browser case holds them.",
-      "sourceCommit": "c9f20c3a6a561eb3dfe4549768b02ca22b294f7b",
+      "sourceCommit": "ab48d8e6b18ab7d6b9aa4bcb1c83e1247488a292",
       "sourceFile": "packages/web/e2e/front-door-first-screen.spec.ts",
-      "sourceFileGitBlobSha256": "663640c8a5657f42ce425708573d3b5374f7a11744b7f8d11a0ae63921e1069a",
+      "sourceFileGitBlobSha256": "403e07d7d2a667a0b6e2cf6854db0bcefee2637cb99c4f56dec2c229976947a7",
       "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
       "inventorySha256": "02ce9b3a66fb2768d0c2ceec0e6daeb0922661d4c06f97bda3e64ee454c8c1c8",
       "caseIds": [
@@ -6477,6 +6514,124 @@
       "suitePath": [
         "navigation.spec.ts",
         "Navigation"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "4017dff0163ed13a06f1-3a2addd0ecad7300c9f4",
+      "file": "planner-opens-in-studio.spec.ts",
+      "title": "a link to a plan that Studio saved opens Studio, and Back goes to where the link was",
+      "suitePath": [
+        "planner-opens-in-studio.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "4017dff0163ed13a06f1-d1d0c3c04f8098c88bac",
+      "file": "planner-opens-in-studio.spec.ts",
+      "title": "a link to a plan that Studio saved, and the person stays when the browser asks before it leaves: the plan opens here",
+      "suitePath": [
+        "planner-opens-in-studio.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "4017dff0163ed13a06f1-bc6d4b7c4e047c459596",
+      "file": "planner-opens-in-studio.spec.ts",
+      "title": "work kept here on a plan that Studio has saved since: the refused save leads there, and the way back arrives with the work",
+      "suitePath": [
+        "planner-opens-in-studio.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1c53bf9b7defc5b8f4b3-cc1a5416403efd29edfc",
+      "file": "floor-work-its-author.spec.ts",
+      "title": "a task and an issue wait for Elaine, are told to Graham, and go under her name",
+      "suitePath": [
+        "floor-work-its-author.spec.ts",
+        "One tablet, two people in turn, on a phone"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1c53bf9b7defc5b8f4b3-799a39f9e736260dd07b",
+      "file": "floor-work-its-author.spec.ts",
+      "title": "a fact about a room waits for Elaine, is told to Graham in its slot, and goes under her name with the time of her tap",
+      "suitePath": [
+        "floor-work-its-author.spec.ts",
+        "One tablet, two people in turn, on a phone"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1c53bf9b7defc5b8f4b3-cf5055d9c6de848346af",
+      "file": "floor-work-its-author.spec.ts",
+      "title": "checks on the sheet wait for Elaine, are told to Graham on their rows, and go under her name",
+      "suitePath": [
+        "floor-work-its-author.spec.ts",
+        "One tablet, two people in turn, on a phone"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1c53bf9b7defc5b8f4b3-d5d4131bdf41fb11f0ac",
+      "file": "floor-work-its-author.spec.ts",
+      "title": "work that nobody’s name is with goes on a person’s word, and old work is asked about",
+      "suitePath": [
+        "floor-work-its-author.spec.ts",
+        "One tablet, two people in turn, on a phone"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1c53bf9b7defc5b8f4b3-6e16d926008ad722e328",
+      "file": "floor-work-its-author.spec.ts",
+      "title": "a task and an issue wait for Elaine, are told to Graham, and go under her name",
+      "suitePath": [
+        "floor-work-its-author.spec.ts",
+        "One tablet, two people in turn, on a desk"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1c53bf9b7defc5b8f4b3-e4861ca634c357c60d57",
+      "file": "floor-work-its-author.spec.ts",
+      "title": "a fact about a room waits for Elaine, is told to Graham in its slot, and goes under her name with the time of her tap",
+      "suitePath": [
+        "floor-work-its-author.spec.ts",
+        "One tablet, two people in turn, on a desk"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1c53bf9b7defc5b8f4b3-3ad48d60756aa5a0c833",
+      "file": "floor-work-its-author.spec.ts",
+      "title": "checks on the sheet wait for Elaine, are told to Graham on their rows, and go under her name",
+      "suitePath": [
+        "floor-work-its-author.spec.ts",
+        "One tablet, two people in turn, on a desk"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1c53bf9b7defc5b8f4b3-6481afdc2ef78d6617bb",
+      "file": "floor-work-its-author.spec.ts",
+      "title": "work that nobody’s name is with goes on a person’s word, and old work is asked about",
+      "suitePath": [
+        "floor-work-its-author.spec.ts",
+        "One tablet, two people in turn, on a desk"
       ],
       "project": "chromium",
       "expectedStatus": "passed"

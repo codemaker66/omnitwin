@@ -31,6 +31,10 @@ How it works and the rules that keep it safe are in [Moving between pages](../..
 ## What must hold
 
 - The screen is shown at "/" and nowhere else, and no other page's document has it.
+- The document names no picture that a browser could fetch before the screen is brought out. Firefox reads ahead inside a
+  `<template>`: with the photograph's plain address in there it fetched the hall at the sign-in, the tour and every staff page.
+  Nothing on the screen or in the page's own list showed it. A test server's count of what it was asked for did, when each
+  address was compared with the site as it was. The project's browser suite has Chrome only, which does not do this.
 - Its words are the page's own. A build that cannot write them stops.
 - Nothing holds up the opening screen while a style sheet is on its way.
 - The page can be used no later than before: no web font is asked for ahead of the app.
@@ -40,7 +44,7 @@ How it works and the rules that keep it safe are in [Moving between pages](../..
 ## Held by
 
 - `front-door-first-screen.test.tsx`: the words against the rendered page of both kinds of build, the addresses, the other
-  documents, the build that stops, whose rules stand where, the keyboard, a press just then, the wait below, the message that is not held back.
+  documents, the build that stops, nothing to fetch in the built document, whose rules stand where, the keyboard, a press just then, the wait below, the message that is not held back.
 - `public-copy-sweep.test.ts`, on the built pages: no script that waits for a style sheet stands before the opening screen.
 - `first-file-fails.test.tsx`: the watch acts as soon as the opening screen is there.
 - `e2e/front-door-first-screen.spec.ts`: the same screen in a browser, property by property, on a phone and a computer; never a

@@ -46,14 +46,15 @@ export function takeOverFirstScreen(page: HTMLElement): boolean {
     own.style.transition = "";
   }
 
-  // A browser may take a frame to give a new <img> even a picture it already
-  // has. Until the page's own has it, the one on the screen stays beneath.
+  // A browser may take some frames to draw a new <img>, even one whose picture it
+  // has already. Until it has drawn the page's own, the one on the screen stays beneath.
   const shown = standing.querySelector("img");
   const photograph = page.querySelector("img");
-  if (shown !== null && photograph !== null && !photograph.complete) {
+  if (shown !== null && photograph !== null) {
     shown.alt = "";
     photograph.before(shown);
-    photograph.addEventListener("load", () => { shown.remove(); }, { once: true });
+    const ready = (): void => { requestAnimationFrame(() => { requestAnimationFrame(() => { shown.remove(); }); }); };
+    photograph.decode().then(ready, ready);
   }
   standing.remove();
   return true;

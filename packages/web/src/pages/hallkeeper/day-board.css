@@ -1743,6 +1743,28 @@ button.dayboard-rail-item { cursor: pointer; }
 
 .dayboard-seen-status:empty { display: none; }
 
+/* A fact that stays on this device: another person's that waits, or one the
+   server did not accept. In a slot it stands on the forest panel, and on the
+   board itself on paper, so it takes its colours from where it is. */
+.dayboard-kept-fact {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid currentcolor;
+  border-radius: 3px;
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+
+.dayboard-kept-button {
+  padding: 0 16px;
+  border: 1px solid currentcolor;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: 500 15px/1.2 var(--house-sans);
+  cursor: pointer;
+}
+
 /* What changed since the floor last looked, and its one "Got it". */
 .dayboard-changes-list {
   display: grid;
@@ -2042,6 +2064,9 @@ button.dayboard-rail-item { cursor: pointer; }
   color: #ffcdb7;
   font-size: 14px;
 }
+
+/* Nothing went wrong: a form closed as nothing was left to save. */
+.dayboard-supplier-problem.is-settled { color: var(--house-forest-ink-2); }
 
 /* Empty, a status line takes no room but stays in the accessibility tree, so
    the words put in it later are heard; display: none would hide them. */

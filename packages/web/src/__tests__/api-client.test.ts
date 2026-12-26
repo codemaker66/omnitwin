@@ -70,14 +70,17 @@ describe("api.patch", () => {
 });
 
 describe("api.get", () => {
-  it("forwards an AbortSignal to fetch", async () => {
+  it("stops the request when its caller does", async () => {
     const controller = new AbortController();
-    fetchMock.mockResolvedValue(jsonResponse({ data: { id: 1 } }));
+    fetchMock.mockImplementation((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+      init.signal?.addEventListener("abort", () => { reject(init.signal?.reason as Error); });
+    }));
 
-    await api.get("/test", IdSchema, controller.signal);
+    const asked = api.get("/test", IdSchema, controller.signal);
+    await vi.waitFor(() => { expect(fetchMock).toHaveBeenCalledTimes(1); });
+    controller.abort();
 
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(init.signal).toBe(controller.signal);
+    await expect(asked).rejects.toBe(controller.signal.reason);
   });
 
   it("attaches Authorization header when Clerk token available", async () => {
@@ -129,7 +132,12 @@ describe("api.getEnvelope", () => {
     expect(result).toEqual({ data: [{ id: 1 }], meta: { total: 3 } });
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toMatch(/\/items\?limit=1$/u);
-    expect(init.signal).toBe(controller.signal);
+    expect(init.signal?.aborted).toBe(false);
+  });
+
+  it("is stopped when its caller stops it beforehand", async () => {
+    await expect(api.getEnvelope("/items", PageSchema, AbortSignal.abort())).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("rejects an envelope without the metadata its schema requires", async () => {

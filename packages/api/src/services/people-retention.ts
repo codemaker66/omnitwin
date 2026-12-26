@@ -275,6 +275,12 @@ interface LapsedRow extends Record<string, unknown> {
  *     is that event for what keeps them (own_events, and an enquiry's
  *     its_events): only a near deal's event (deal_events) makes either another
  *     person's, as erasure's guardEventIds reads it.
+ * PostgreSQL would fold a side query of the form select array(...) into every
+ * place that names it, and read its set again at each: `offset 0` keeps each
+ * one a single read, once a person (its_proposals and its_events: once for
+ * each of their enquiries). A condition that picks people by joining another
+ * table may then be worked out only after these sets have been read for
+ * everybody past the cutoff: pick people by a plain condition on contacts.
  * The records merged into them are left to the step, which follows the
  * chain: it can only find more of theirs, so nobody this reads as kept or in
  * touch is someone the step would take.
@@ -311,7 +317,7 @@ function lapsedPeople(cutoff: Date): SQL {
           and ${holdsNoAddress(sql`n."email"`, sql`n."guest_email"`)}
           and ${phoneHeld(sql`n."guest_phone"`, sql`c."venue_id"`, sql`nh."id" = c."id"`)}
           and not ${phoneHeld(sql`n."guest_phone"`, sql`c."venue_id"`, sql`nh."id" <> c."id" and ${livePerson("nh")}`)}
-      ) as "ids"
+      ) as "ids" offset 0
     ) as linked
     cross join lateral (
       select coalesce(array_agg(d."id") filter (where not d."near"), '{}'::uuid[]) as "own",
@@ -330,7 +336,7 @@ function lapsedPeople(cutoff: Date): SQL {
         select m."client_account_id" from "account_memberships" as m
           join "client_accounts" as hh on hh."id" = m."client_account_id"
           where m."contact_id" = c."id" and hh."kind" = 'household'
-      ) as "ids"
+      ) as "ids" offset 0
     ) as accounts
     cross join lateral (
       select coalesce(array_agg(p."id") filter (where p."opportunity_id" is null or p."opportunity_id" = any(deals."own")), '{}'::uuid[]) as "own",
@@ -348,7 +354,7 @@ function lapsedPeople(cutoff: Date): SQL {
           union select oe2."configuration_id" from "enquiries" as oe2 where oe2."id" = any(linked."ids")
         ) as ol
         where ol."layout" is not null and not (ol."layout" = any(props."near_layouts"))
-      ) as "own"
+      ) as "own" offset 0
     ) as layouts
     cross join lateral (
       select array(
@@ -366,7 +372,7 @@ function lapsedPeople(cutoff: Date): SQL {
             proposal: (id) => sql`${id} = any(props."all")`,
           },
         })}) as lm
-      ) as "ids"
+      ) as "ids" offset 0
     ) as links
     cross join lateral (
       select array(
@@ -376,7 +382,7 @@ function lapsedPeople(cutoff: Date): SQL {
         select nl."event_id" from "event_configuration_links" as nl where nl."configuration_id" = any(props."near_layouts"))
         except
         select oll."event_id" from "event_configuration_links" as oll where oll."configuration_id" = any(layouts."own")
-      ) as "ids"
+      ) as "ids" offset 0
     ) as deal_events
     cross join lateral (
       select array(
@@ -388,7 +394,7 @@ function lapsedPeople(cutoff: Date): SQL {
             and not coalesce(te."client_account_id" = any(accounts."ids"), false)
         except
         select oll."event_id" from "event_configuration_links" as oll where oll."configuration_id" = any(layouts."own"))
-      ) as "ids"
+      ) as "ids" offset 0
     ) as near_events
     cross join lateral (
       select array(
@@ -402,7 +408,7 @@ function lapsedPeople(cutoff: Date): SQL {
         where bk."enquiry_id" = any(linked."ids") and bk."event_id" is not null and not (bk."event_id" = any(deal_events."ids"))
         union
         select lk."id" from unnest(links."ids") as lk("id") where not (lk."id" = any(near_events."ids"))
-      ) as "ids"
+      ) as "ids" offset 0
     ) as own_events
     cross join lateral (
       select
@@ -462,7 +468,7 @@ function lapsedPeople(cutoff: Date): SQL {
                   or sp."opportunity_id" in (select sd."id" from "opportunities" as sd
                     where sd."source_enquiry_id" = se."id" and sd."venue_id" = c."venue_id"))
                 and not coalesce(sp."opportunity_id" = any(deals."near"), false)
-            ) as "ids"
+            ) as "ids" offset 0
           ) as its_proposals
           cross join lateral (
             select array(
@@ -509,7 +515,7 @@ function lapsedPeople(cutoff: Date): SQL {
                 and not exists (select 1 from "event_configuration_links" as ndl
                   where ndl."event_id" = lk."id" and ndl."configuration_id" = any(props."near_layouts"))
                 and not ${tiedToAnotherPerson(sql`lk."id"`, sql`array[c."id"]`)}
-            ) as "ids"
+            ) as "ids" offset 0
           ) as its_events
           where not exists (select 1 from "bookings" as sb where sb."enquiry_id" = se."id" and ${liveBooking("sb")}
               and (sb."event_id" is null or not (sb."event_id" = any(deal_events."ids"))))
@@ -689,11 +695,11 @@ export function loneEnquiryDue(cutoff: Date): SQL {
  * as long as it lasts. The pass's read of people is a very large statement
  * that finds few of them: once a venue holds a few thousand enquiries its
  * estimated cost passes the mark at which PostgreSQL compiles and optimises
- * the whole of it on every run, about 1,400 functions in 6 to 8 seconds, for
- * a read that takes milliseconds. Every statement of the pass that reads or
- * writes a table runs inside one of these: outside a transaction SET LOCAL
- * does nothing, and a plain SET would stay on a pooled connection for whoever
- * is given it next. Only the cutoff's sum, which reads none, is asked plainly.
+ * the whole of it on every run: seconds of work, for a read that takes a
+ * fraction of one. Every statement of the pass that reads or writes a table
+ * runs inside one of these: outside a transaction SET LOCAL does nothing, and
+ * a plain SET would stay on a pooled connection for whoever is given it next.
+ * Only the cutoff's sum, which reads none, is asked plainly.
  */
 async function uncompiled<T>(db: Database, work: (tx: PeopleTx) => Promise<T>): Promise<T> {
   return db.transaction(async (tx) => {

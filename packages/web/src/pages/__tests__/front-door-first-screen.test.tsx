@@ -96,7 +96,16 @@ describe("the front door's first screen in index.html", () => {
   });
 
   it.each<Offers>(["tour", "walk"])("says in a build that offers the %s what the page of that build says", (offers) => {
-    expect(frontDoorBlock(readFileSync(WORDS, "utf8"), "", offers).replace("<style></style>", "")).toContain(`>${firstScreenOfThePage(offers).join("")}<`);
+    const written = frontDoorBlock(readFileSync(WORDS, "utf8"), "", offers).replace("<style></style>", "").replace(/ data-(src|srcset)=/gu, " $1=");
+    expect(written).toContain(`>${firstScreenOfThePage(offers).join("")}<`);
+  });
+
+  it("has the page's own photograph at the front door, under its own names", () => {
+    const words = readFileSync(WORDS, "utf8");
+    open("/");
+    const photograph = document.querySelector("img");
+    for (const name of ["src", "srcset", "sizes"]) expect(photograph?.getAttribute(name), name).toBe(new RegExp(` ${name}="([^"]+)"`, "u").exec(words)?.[1]);
+    expect(Object.keys(photograph?.dataset ?? { none: "" })).toEqual([]);
   });
 
   it("is brought out at the front door, and at no other address that index.html is served for", () => {
@@ -155,18 +164,28 @@ describe("the page takes the place of its first screen", () => {
     expect(ownPage()?.classList.contains("rooms--resolved")).toBe(true);
   });
 
-  it("keeps the photograph on the screen until its own has come", () => {
+  it.each(["has been drawn", "could not be"])("keeps the photograph on the screen until the page's own %s", async (end) => {
+    vi.useFakeTimers();
+    let tell = (): void => undefined;
+    vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(() => new Promise((ready, fail) => {
+      tell = () => { if (end === "has been drawn") ready(); else fail(new Error("no picture")); };
+    }));
+    // The browser has the file already, which does not say that it can draw it in this frame.
+    vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(true);
     open("/");
     const shown = standingFirstScreen()?.querySelector("img");
     mount();
     const pictures = [...ownPage()?.querySelectorAll<HTMLImageElement>(".rooms__hero img") ?? []];
     expect(pictures).toHaveLength(2);
     expect(pictures[0]).toBe(shown);
-    expect(pictures[1]?.getAttribute("decoding")).toBe("sync");
     // Said once.
     expect(screen.getAllByRole("img").filter((image) => image.classList.contains("rooms__heroPoster"))).toEqual([pictures[1]]);
-    if (pictures[1] !== undefined) fireEvent.load(pictures[1]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(shown?.isConnected).toBe(true);
+    tell();
+    await vi.advanceTimersByTimeAsync(100);
     expect(shown?.isConnected).toBe(false);
+    expect(pictures[1]?.isConnected).toBe(true);
   });
 
   it.each(["Plan an event", "Log in", "Take the panorama tour"])("keeps the keyboard on %s", (name) => {
@@ -301,6 +320,21 @@ describe("the build", () => {
     }
   });
 
+  // Firefox reads ahead for pictures inside a <template> too: it fetched the hall for the tour, the sign-in and every staff page.
+  it("names nothing in the document that a browser could fetch before the screen is brought out", async () => {
+    for (const html of [await built(), await built({ "import.meta.env.VITE_DEPLOY_ENV": '"preview"' })]) {
+      const written = /<template[\s\S]*<\/template>/u.exec(html)?.[0] ?? "";
+      const lying = new DOMParser().parseFromString(written, "text/html").querySelector("template")?.content;
+      if (lying === undefined) throw new Error("The built document has no such template");
+      expect(lying.querySelector("h1")?.textContent).toBe("Grand Hall");
+      const named = [...lying.querySelectorAll("*")].flatMap((element) => [...element.attributes]
+        .filter(({ name, value }) => /^(?:src|srcset|imagesrcset|poster|background|data|action|xlink:href)$/u.test(name) || (name === "href" && element.localName !== "a") || /url\(/iu.test(value))
+        .map(({ name, value }) => `${element.localName} ${name}=${value}`));
+      expect(named).toEqual([]);
+      expect([...lying.querySelectorAll("style")].map((style) => style.textContent).join("")).not.toMatch(/url\(|@import|image-set/iu);
+    }
+  });
+
   // index.html is the document of the tour, the sign-in and every staff page too: each byte of this is on their line.
   it("carries no rule for anything that is not on the screen", () => {
     for (const [sheet, offers] of [["first-screen.css", "tour"], ["walk.css", "walk"]] as const) {
@@ -333,5 +367,7 @@ describe("the build", () => {
     expect(() => injectFrontDoorBlock(INDEX.replace("<!-- /front-door-block -->", ""), block)).toThrow(/front-door-block/u);
     expect(() => frontDoorBlock("", "", "tour")).toThrow(/no name for the hall/u);
     expect(() => frontDoorBlock(words().replace('id="vv-front-door"', ""), "", "tour")).toThrow(/screen/u);
+    expect(() => frontDoorBlock(words().replace(/<img [^>]*>/u, ""), "", "tour")).toThrow(/photograph/u);
+    expect(() => frontDoorBlock(words().replace(" srcset=", " sources="), "", "tour")).toThrow(/photograph/u);
   });
 });

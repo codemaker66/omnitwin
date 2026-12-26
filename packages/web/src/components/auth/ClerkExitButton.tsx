@@ -4,6 +4,7 @@ import { useAuthStore } from "../../stores/auth-store.js";
 import { ActivityIndicator } from "../shared/Activity.js";
 import { SignOutAskContext } from "../dashboard/staff-shell.js";
 import { leaveThisDevice, SIGN_OUT_UNFINISHED, signOutHere } from "./leave-device.js";
+import { useSignOutKeptWork } from "./sign-out-kept-work.js";
 import { useSignOutLayouts } from "./sign-out-layouts.js";
 
 export interface ExitButtonProps {
@@ -31,12 +32,14 @@ export interface ExitButtonProps {
 export function ClerkExitButton({ onLocalSignOut }: ExitButtonProps): React.ReactElement {
   const clerk = useClerk();
   // Inside the staff shell its header asks first (staff-shell.ts). Outside it
-  // nobody else would, so this exit asks about the layout changes kept on this
-  // device for the person and takes them off it, as the header's Sign Out and
-  // the client's own home do. That code loads with this button, never with
-  // the guard. The button stays in sight, so staying needs no other focus.
+  // nobody else would, so this exit says what waits here to be sent under the
+  // person's name, asks about the layout changes kept on this device for them
+  // and takes those off it, as the header's Sign Out does. That code loads
+  // with this button, never with the guard. The button stays in sight, so
+  // staying needs no other focus.
   const shellAsk = useContext(SignOutAskContext);
   const person = useAuthStore((state) => state.user?.id ?? null);
+  const keptWork = useSignOutKeptWork(shellAsk === null ? person : null, () => undefined);
   const ownAsk = useSignOutLayouts(shellAsk === null ? person : null, () => undefined);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
@@ -49,7 +52,7 @@ export function ClerkExitButton({ onLocalSignOut }: ExitButtonProps): React.Reac
   const handleSignOut = (): void => {
     if (signingOut) return;
     leaveThisDevice({
-      askFirst: shellAsk ?? ownAsk.askFirst,
+      askFirst: shellAsk ?? ((signOut) => { keptWork.askFirst(() => { ownAsk.askFirst(signOut); }); }),
       onLeaving: () => { setSigningOut(true); setSignOutError(null); },
       onOvertaken: () => { setSigningOut(false); },
       signOut: () => { void finishSignOut(); },
@@ -64,6 +67,7 @@ export function ClerkExitButton({ onLocalSignOut }: ExitButtonProps): React.Reac
         {signingOut ? "Signing out…" : "Use another account"}
       </button>
       {signOutError !== null && <p role="alert">{signOutError}</p>}
+      {keptWork.question}
       {ownAsk.question}
     </>
   );

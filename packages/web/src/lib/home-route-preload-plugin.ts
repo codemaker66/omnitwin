@@ -18,6 +18,15 @@ import type { Plugin, Rollup } from "vite";
 // stylesheet link: a parser-inserted script waits for the stylesheets above it,
 // so one injected at the end of <head> would start a CSS round trip late.
 //
+// Files are sent in the order they are asked for, so that order is the build's
+// to keep (measured 26 December 2026 on a weak phone's line, seven visits each):
+// - the photograph of the hall is asked for behind these files (index.html). It
+//   is larger than all of them together, and in front of them it kept the page
+//   from being used until 5.5 seconds instead of 3.0;
+// - the site's style sheets stand in front of the entry script and its shared
+//   code (styleSheetsFirst). Nothing is painted before they are there, and
+//   behind 170 KB of scripts that was a second later.
+//
 // Fonts are deliberately NOT preloaded: Chrome holds rendering for font
 // preloads in <head>, and on the front door they delayed first paint and the
 // app's own download more than they saved (measured 2026-09-24).
@@ -257,6 +266,24 @@ export function injectHomeRoutePreload(
     `<script>\n${homeRoutePreloadScript(preload, base)}\n</script>${plannerScript}`);
 }
 
+/**
+ * Puts the page's style sheets in front of its entry script, in their own order.
+ *
+ * Vite writes the entry, then the code it shares, then the sheets. A page whose
+ * sheets do not stand there is an error, not a silent skip: it would be as slow
+ * as before and say nothing.
+ */
+export function styleSheetsFirst(html: string): string {
+  const all = html.match(/<link rel="stylesheet"[^>]*>/gu)?.length ?? 0;
+  const files = /<script type="module"[^>]* src="[^"]*"[^>]*><\/script>(?:\s*<link [^>]*>)*/u.exec(html)?.[0] ?? "";
+  const sheets = files.match(/<link rel="stylesheet"[^>]*>/gu) ?? [];
+  if (all === 0 || sheets.length !== all) {
+    throw new Error(`home-route-preload: ${String(sheets.length)} of the page's ${String(all)} style sheets stand behind its entry script, where the build puts them`);
+  }
+  const scripts = files.replace(/\s*<link rel="stylesheet"[^>]*>/gu, "");
+  return html.replace(files, () => [...sheets, scripts].join("\n    "));
+}
+
 export function homeRoutePreloadPlugin(): Plugin {
   let base = "/";
   return {
@@ -270,7 +297,7 @@ export function homeRoutePreloadPlugin(): Plugin {
       handler(html, context) {
         if (context.bundle === undefined || context.chunk === undefined) return html;
         return injectHomeRoutePreload(
-          html,
+          styleSheetsFirst(html),
           homeRoutePreload(context.bundle, context.chunk),
           base,
           plannerRoutePreload(context.bundle, context.chunk),
