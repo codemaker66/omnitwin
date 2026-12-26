@@ -30,7 +30,7 @@
   sync goes on; the slow row stays on the tablet, is not sent a second time while it is out, and is settled by its own
   answer. On the sheet, rows that no tap is writing go first. The readings either page makes as part of a sync are given
   up after the same ten seconds: one that hung used to hold back every later sync too.
-- **"No open issues" is said only when none waits on this tablet either**, and not before the tablet has answered. A report
+- **"No open issues" is said only when none waits on this device either**, and not before the tablet has answered. A report
   held here is counted beside the open ones ("1 more on this device, waiting to sync"), and once only when the board
   already shows it.
 - **What became of a press is said where it was pressed**: in the issue form, on the task, on the issue, beside the changes.
@@ -69,7 +69,8 @@
 - A deal whose value or next step saved after the person had left the desk is not read again on the page they come back to.
   A save from there is refused, not laid over the newer one.
 - A new deal whose answer was lost is still called not opened.
-- An issue kept on a shared tablet after its sender's session ended is sent, and logged, under whoever signs in there next.
+- An issue kept on a shared tablet after its sender's session ended was sent, and logged, under whoever signed in there next. Closed
+  by [T-1049](T-1049-floor-work-under-its-author.md): it is sent only while its sender is signed in, and the next person is told.
 - After Resolve, Close or Acknowledge the pressed button is gone, and the keyboard falls back to the top of the page.
 - The rest of what T-930 left open (two tabs of one sheet, a page closed while the tablet's store is silent, a revision
   for each row of the sheet kept by the server) is unchanged.

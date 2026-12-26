@@ -38,6 +38,8 @@ export interface HallkeeperWorkspaceProps {
   /** The checklist is the venue crew's record (release audit tenancy-f-2):
    *  the layout's customer sees what is ticked and ticks nothing. */
   readonly checksReadOnly?: boolean;
+  /** Said on a row, by its key: a change to it that waits on this device. */
+  readonly rowNotes?: ReadonlyMap<string, string>;
   readonly notices: ReactNode;
   readonly details: ReactNode;
   readonly downloadBusy: boolean;
@@ -46,7 +48,7 @@ export interface HallkeeperWorkspaceProps {
 }
 
 /** View selection is navigation only; operational states always come from their owning API. */
-export function HallkeeperWorkspace({ data, eventContext: result, checks, onToggle, highlightedRowKey, onHighlight, disabled, checksReadOnly = false, notices, details, downloadBusy, onDownload, onPrint }: HallkeeperWorkspaceProps): React.ReactElement {
+export function HallkeeperWorkspace({ data, eventContext: result, checks, onToggle, highlightedRowKey, onHighlight, disabled, checksReadOnly = false, rowNotes, notices, details, downloadBusy, onDownload, onPrint }: HallkeeperWorkspaceProps): React.ReactElement {
   const context = result.context;
   const reviewStatus = useSheetReviewStatus(data.config.id);
   const [stage, setStage] = useState<Stage>("setup");
@@ -165,7 +167,7 @@ export function HallkeeperWorkspace({ data, eventContext: result, checks, onTogg
               <div className="hkf-category"><label>Setup category<select value={category} onChange={(event) => { const selected = data.phases.find((entry) => entry.phase === event.target.value); if (selected !== undefined) setCategory(selected.phase); setStage("setup"); setPage(0); }}>{data.phases.map((entry) => <option key={entry.phase} value={entry.phase}>{PHASE_METADATA[entry.phase].label}</option>)}</select></label><label className="hkf-remaining"><input type="checkbox" checked={remaining} onChange={(event) => { setRemaining(event.target.checked); setPage(0); }} /> Remaining</label></div>
               <input className="hkf-search" type="search" aria-label="Find a setup item" placeholder="Find an item or zone…" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} />
               <div className="hkf-task-list">{visibleRows.map((row) => <div key={row.key} className={`hkf-task ${highlightedRowKey === row.key ? "hkf-highlighted" : ""}`}>
-                <button type="button" role="checkbox" aria-checked={checks[row.key] === true} aria-disabled={disabled} aria-readonly={checksReadOnly || undefined} disabled={disabled} data-row-key={row.key} className="hkf-check-task" onClick={() => { if (!checksReadOnly) onToggle(row.key); }}><span className="hkf-checkbox">{checks[row.key] === true && <Check size={15} />}</span><span><strong>{row.name}</strong><small>{row.zone}{(row.labels ?? []).length > 0 ? ` · ${formatTableLabels(row.labels ?? [])}` : ""}{row.afterDepth > 0 ? " · after preceding items" : ""}</small>{row.notes.length > 0 && <small>{row.notes}</small>}</span><b>×{row.qty}</b></button>
+                <button type="button" role="checkbox" aria-checked={checks[row.key] === true} aria-disabled={disabled} aria-readonly={checksReadOnly || undefined} disabled={disabled} data-row-key={row.key} className="hkf-check-task" onClick={() => { if (!checksReadOnly) onToggle(row.key); }}><span className="hkf-checkbox">{checks[row.key] === true && <Check size={15} />}</span><span><strong>{row.name}</strong><small>{row.zone}{(row.labels ?? []).length > 0 ? ` · ${formatTableLabels(row.labels ?? [])}` : ""}{row.afterDepth > 0 ? " · after preceding items" : ""}</small>{row.notes.length > 0 && <small>{row.notes}</small>}{rowNotes?.has(row.key) === true && <small className="hkf-kept-note">{rowNotes.get(row.key)}</small>}</span><b>×{row.qty}</b></button>
                 {(row.positions.length) > 0 && <button className="hkf-locate" type="button" aria-label={`Locate ${row.name} on floor plan`} onClick={() => { showOnPlan(row.key); }}><MapPin size={16} /></button>}
               </div>)}{visibleRows.length === 0 && <div className="hkf-empty"><Check size={24} /><h3>{rows.length === 0 && remaining ? "Nothing remaining in this view" : "No setup items in this view"}</h3><p>{allRows.length === 0 ? "The planner has not placed any items in this layout." : "Choose another category or adjust the filter."}</p></div>}</div>
               <div className="hkf-pagination"><span>{rows.length === 0 ? "0 items" : `${String(currentPage * 5 + 1)}–${String(Math.min((currentPage + 1) * 5, rows.length))} of ${String(rows.length)} checks`}</span><button type="button" aria-label="Previous setup items" disabled={currentPage === 0} onClick={() => { setPage(currentPage - 1); }}><ArrowLeft size={16} /></button><button type="button" aria-label="Next setup items" disabled={(currentPage + 1) * 5 >= rows.length} onClick={() => { setPage(currentPage + 1); }}><ArrowRight size={16} /></button></div>

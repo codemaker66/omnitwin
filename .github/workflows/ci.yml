@@ -17,8 +17,10 @@
 #                job is skipped except Test, which passes on that decision. It
 #                also decides whether such a pull request changes only the web
 #                app, or only the API: the other side's jobs are then skipped,
-#                and Test passes on that decision too. A push is always run in
-#                full
+#                and Test passes on that decision too. On a push to the default
+#                branch it asks instead whether the pull request that brought
+#                the commit has tested the very same tree whole; if so, every
+#                job but the audit is skipped, and its summary names that run
 #   test       — four parts that run side by side, a check across the API
 #                shards once they have finished, and one job named Test that
 #                passes only when all of them did:
@@ -126,8 +128,19 @@ jobs:
     #      full and is refused by that gate, as it was before this job existed.
     #
     # A push never takes this path. Its previous head may be a commit whose own
-    # run was cancelled or failed, so a push is always run in full and master's
-    # merged state is always tested before the Deploy workflow acts on it.
+    # run was cancelled or failed, so what is new in it says nothing of what has
+    # been tested. A push to the default branch is asked another question, about
+    # its whole tree: has the run of the pull request that brought it tested
+    # exactly these files, and all of them? That run tests the commit GitHub
+    # makes by joining the pull request with the default branch, and names its
+    # tree in a step of this job; when nothing else has landed in between, the
+    # landing is the same tree, and a second run would do the same work on the
+    # same bytes. .github/scripts/tested-before.mjs holds what a yes takes. Then
+    # only the audit runs again, whose answer is about the world, this job's
+    # summary and its last step name the run that this one rests on, and the
+    # Deploy workflow acts on it as on any other green run. Everything else is a
+    # no, GitHub's silence included, and the push is run in full, as every push
+    # to a release branch is.
     #
     # Two jobs keep a failure here from ever reading as a pass. If this job
     # fails or is cancelled, the jobs that need it are skipped, and then Test
@@ -192,14 +205,31 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      # For the question a push to the default branch is asked: which pull
+      # request brought it, and what that one's run did.
+      actions: read
+      pull-requests: read
     outputs:
       record_only: ${{ steps.trust.outputs.trusted == 'true' && steps.scope.outputs.record_only == 'true' && steps.source.outputs.passed == 'true' }}
       web_only: ${{ steps.trust.outputs.trusted == 'true' && steps.package.outputs.package_scope == 'web' }}
       api_only: ${{ steps.trust.outputs.trusted == 'true' && steps.package.outputs.package_scope == 'api' && steps.source.outputs.passed == 'true' }}
+      tested_before: ${{ steps.before.outputs.tested_before == 'true' }}
     steps:
       - name: Checkout the head commit
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.ref_name == github.event.repository.default_branch
         uses: actions/checkout@v5
+
+      - name: Which tree does this run test?
+        # Every job of a pull request's run checks out this same commit.
+        id: tree
+        if: github.event_name == 'pull_request'
+        run: echo "sha=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+
+      - name: This run tests the tree ${{ steps.tree.outputs.sha }}
+        # Its name is all it is for: GitHub's list of this run's jobs has it, and
+        # there the run of the landing reads it (tested-before.mjs).
+        if: github.event_name == 'pull_request'
+        run: git log --max-count=1 --format='%H is the tree %T'
 
       - name: Is this a pull request into the default branch that leaves .github as it was on its base?
         id: trust
@@ -224,7 +254,7 @@ jobs:
           echo "base=$BASE_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
-        if: steps.trust.outputs.trusted == 'true'
+        if: steps.trust.outputs.trusted == 'true' || github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
         uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -271,8 +301,24 @@ jobs:
           git cat-file -e "$BASE_SHA^{commit}" 2> /dev/null || git fetch --no-tags --depth=1 origin "$BASE_SHA"
           node .github/scripts/public-lines.mjs --base "$BASE_SHA" --head "$GITHUB_SHA"
 
+      - name: Has the pull request that brought this commit tested the very same tree?
+        id: before
+        if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/tested-before.mjs || echo "tested_before=false" >> "$GITHUB_OUTPUT"
+
+      - name: This run rests on run ${{ steps.before.outputs.run }}
+        # Named for whoever reads this run's jobs, and links to that one.
+        if: steps.before.outputs.tested_before == 'true'
+        env:
+          RUN: ${{ steps.before.outputs.run }}
+        run: echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN"
+
   audit:
     name: Security Audit
+    # The one job that a tree tested before does not leave out: the registry may
+    # know today what it did not know yesterday.
     needs: changes
     if: needs.changes.outputs.record_only != 'true'
     runs-on: ubuntu-latest
@@ -303,7 +349,7 @@ jobs:
   lint:
     name: Lint
     needs: changes
-    if: needs.changes.outputs.record_only != 'true'
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.tested_before != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -332,7 +378,7 @@ jobs:
   typecheck:
     name: Typecheck
     needs: changes
-    if: needs.changes.outputs.record_only != 'true'
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.tested_before != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -369,7 +415,7 @@ jobs:
   build:
     name: Build
     needs: changes
-    if: needs.changes.outputs.record_only != 'true'
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.tested_before != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -432,7 +478,7 @@ jobs:
     name: API Native Image
     needs: changes
     # An API-side job: skipped for a web-only change (see the scope job).
-    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.web_only != 'true'
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.tested_before != 'true' && needs.changes.outputs.web_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -496,7 +542,7 @@ jobs:
     name: Test (database gates)
     needs: changes
     # An API-side job: skipped for a web-only change (see the scope job).
-    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.web_only != 'true'
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.tested_before != 'true' && needs.changes.outputs.web_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # Only checkout uses the token, read-only, and keeps no copy of it (below),
@@ -577,7 +623,7 @@ jobs:
   test-packages:
     name: Test (packages)
     needs: changes
-    if: needs.changes.outputs.record_only != 'true'
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.tested_before != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # Only checkout uses the token, read-only, and keeps no copy of it (below),
@@ -652,7 +698,7 @@ jobs:
     name: Test (web ${{ matrix.shard }}/4)
     needs: changes
     # A web-side job: skipped for an API-only change (see the scope job).
-    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.api_only != 'true'
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.tested_before != 'true' && needs.changes.outputs.api_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # The web app's suite is three quarters of the non-API test time. Vitest
@@ -706,7 +752,7 @@ jobs:
     name: Test (API ${{ matrix.shard }}/3)
     needs: changes
     # An API-side job: skipped for a web-only change (see the scope job).
-    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.web_only != 'true'
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.tested_before != 'true' && needs.changes.outputs.web_only != 'true'
     runs-on: ubuntu-latest
     # Vitest runs the API's test files one after another (the package's
     # vitest.config.ts), and most of a run is the start of each file, not its
@@ -849,7 +895,7 @@ jobs:
     # on the shard and on this job alike.
     needs: [changes, test-api]
     # An API-side job: skipped for a web-only change (see the scope job).
-    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.web_only != 'true'
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.tested_before != 'true' && needs.changes.outputs.web_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     permissions:
@@ -892,8 +938,8 @@ jobs:
     name: Test
     # The required check. It passes only when all five parts above and the
     # browser gate tooling succeeded, or when the change scope job itself
-    # succeeded and made one clear decision (records only, web only or API
-    # only), exactly the parts which that decision leaves out were skipped and
+    # succeeded and made one clear decision (records only, web only, API only,
+    # or tested before), exactly the parts which that decision leaves out were skipped and
     # every other part succeeded. It always runs, so a part that failed, was
     # cancelled or was skipped for any other reason shows as a failed check
     # here, never as a skipped one, which a required check counts as passed.
@@ -912,6 +958,7 @@ jobs:
           RECORD_ONLY: ${{ needs.changes.outputs.record_only }}
           WEB_ONLY: ${{ needs.changes.outputs.web_only }}
           API_ONLY: ${{ needs.changes.outputs.api_only }}
+          TESTED_BEFORE: ${{ needs.changes.outputs.tested_before }}
           DATABASE_GATES_RESULT: ${{ needs.test-db-gates.result }}
           PACKAGES_RESULT: ${{ needs.test-packages.result }}
           WEB_RESULT: ${{ needs.test-web.result }}
@@ -919,7 +966,7 @@ jobs:
           API_SUITES_RESULT: ${{ needs.test-api-suites.result }}
           TOOLING_RESULT: ${{ needs.gate-tooling.result }}
         run: |
-          echo "change scope:   $SCOPE_RESULT (records only: ${RECORD_ONLY:-not decided}, web only: ${WEB_ONLY:-not decided}, API only: ${API_ONLY:-not decided})"
+          echo "change scope:   $SCOPE_RESULT (records only: ${RECORD_ONLY:-not decided}, web only: ${WEB_ONLY:-not decided}, API only: ${API_ONLY:-not decided}, tested before: ${TESTED_BEFORE:-not decided})"
           echo "database gates: $DATABASE_GATES_RESULT"
           echo "packages:       $PACKAGES_RESULT"
           echo "web:            $WEB_RESULT"
@@ -931,10 +978,11 @@ jobs:
           # decision, an answer that is not plainly true or false, two at once.
           DECISION=full
           if [ "$SCOPE_RESULT" = success ]; then
-            case "$RECORD_ONLY/$WEB_ONLY/$API_ONLY" in
-              true/false/false) DECISION=records ;;
-              false/true/false) DECISION=web ;;
-              false/false/true) DECISION=api ;;
+            case "$RECORD_ONLY/$WEB_ONLY/$API_ONLY/$TESTED_BEFORE" in
+              true/false/false/false) DECISION=records ;;
+              false/true/false/false) DECISION=web ;;
+              false/false/true/false) DECISION=api ;;
+              false/false/false/true) DECISION=tested ;;
             esac
           fi
           # What each part must have done on that path.
@@ -942,7 +990,7 @@ jobs:
           WEB_SIDE=success
           SHARED=success
           case "$DECISION" in
-            records) API_SIDE=skipped; WEB_SIDE=skipped; SHARED=skipped ;;
+            records | tested) API_SIDE=skipped; WEB_SIDE=skipped; SHARED=skipped ;;
             web) API_SIDE=skipped ;;
             api) WEB_SIDE=skipped ;;
           esac
@@ -966,6 +1014,7 @@ jobs:
             records) echo "The change touches only the record files, so every part was skipped by the scope rule." ;;
             web) echo "The change touches only the web app: the API's parts were skipped by the scope rule, and every other part succeeded." ;;
             api) echo "The change touches only the API: the web app's part was skipped by the scope rule, and every other part succeeded." ;;
+            tested) echo "The pull request's own run tested this very tree whole (the scope job's summary names it), so every part was skipped." ;;
             *) echo "Every part succeeded." ;;
           esac
 
@@ -981,7 +1030,7 @@ jobs:
     # flight they wait for a runner, as any job does.
     needs: [changes, gate-tooling]
     # A web-side job: skipped for an API-only change (see the scope job).
-    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.api_only != 'true'
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.tested_before != 'true' && needs.changes.outputs.api_only != 'true'
     # Pinned: ubuntu-latest became Ubuntu 26.04 (from 19 Oct 2026), where Playwright 1.59.1 refuses to
     # install Chromium ("does not support chromium on ubuntu26.04-x64"). Unpin with a Playwright that supports it.
     runs-on: ubuntu-24.04
@@ -1118,7 +1167,7 @@ jobs:
     # http://localhost:3001 for its API, where each case's stand-in routes answer.
     needs: [changes, gate-tooling, build]
     # A web-side job, as the shards are: skipped for an API-only change.
-    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.api_only != 'true'
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.tested_before != 'true' && needs.changes.outputs.api_only != 'true'
     # Pinned with the shards: Playwright 1.59.1 installs no Chromium on Ubuntu 26.04.
     runs-on: ubuntu-24.04
     # Above Playwright's 26-minute global timeout in CI, so that a hang still ends in
@@ -1199,7 +1248,7 @@ jobs:
   gate-tooling:
     name: Browser gate tooling
     needs: changes
-    if: needs.changes.outputs.record_only != 'true'
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.tested_before != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     permissions:
@@ -1290,7 +1339,7 @@ jobs:
   survey-tools:
     name: Survey tools
     needs: changes
-    if: needs.changes.outputs.record_only != 'true'
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.tested_before != 'true'
     # tools/surveyed-rooms builds a room's survey files by running the Grand
     # Hall's own scripts (tools/grand-hall-survey) through small seams, so an
     # edit to either folder can break the other. Its static, unit and gate
@@ -1389,7 +1438,7 @@ jobs:
     needs: changes
     # Skipped for an API-only change: the package rule has already asked the
     # GPU scope rule, and takes that path only when it asks for no GPU run.
-    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.api_only != 'true'
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.tested_before != 'true' && needs.changes.outputs.api_only != 'true'
     # The operator-run GPU benchmark is required only when a change can reach
     # what it measures: the renderer, the tour, the benchmark and the toolchain
     # that serves them, or the gate's own tooling under .github/gpu/ (all but its
@@ -1512,7 +1561,7 @@ jobs:
     # succeeded, and no longer installs or runs a package of the change.
     needs: changes
     # Skipped for an API-only change, as the gate is.
-    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.api_only != 'true'
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.tested_before != 'true' && needs.changes.outputs.api_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
@@ -1585,9 +1634,11 @@ jobs:
     # exceptions are changes the scope job itself found to be records only or
     # API only: no browser job ran for them and none was needed (the scope job
     # says why, and what stands in this gate's place for an API-only change).
+    # A landing whose very tree the pull request's run has tested is a third:
+    # this gate passed there, on the same files.
     # If the scope job failed or was cancelled, this job still runs and
     # refuses.
-    if: ${{ always() && !(needs.changes.result == 'success' && (needs.changes.outputs.record_only == 'true' || needs.changes.outputs.api_only == 'true')) }}
+    if: ${{ always() && !(needs.changes.result == 'success' && (needs.changes.outputs.record_only == 'true' || needs.changes.outputs.api_only == 'true' || needs.changes.outputs.tested_before == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:

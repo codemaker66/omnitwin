@@ -20,9 +20,10 @@
 #   1. Generate a token of at least 32 random characters (for example
 #      `openssl rand -base64 48`) and set it, byte for byte, in two places:
 #      the Railway API service's environment variable DIARY_CRON_TOKEN, and
-#      this repository's Actions secret DIARY_CRON_TOKEN. Optionally set the
-#      repository variable VENVIEWER_API_URL (the API origin, no trailing
-#      slash; default https://api.venviewer.com).
+#      the secret DIARY_CRON_TOKEN of the GitHub environment `scheduled-jobs`,
+#      which only master may use. Optionally set the repository variable
+#      VENVIEWER_API_URL (the API origin, no trailing slash; default
+#      https://api.venviewer.com).
 #   2. Run this workflow by hand (Actions → Diary hold reminders → Run
 #      workflow) with dry_run left at true. Nothing is sent.
 #   3. Blake reviews the run's summary: how many reminders are due at each
@@ -73,6 +74,10 @@ jobs:
     name: Hold-reminder pass
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # Where its secret is. It deploys nothing, so it leaves no deployment record.
+    environment:
+      name: scheduled-jobs
+      deployment: false
     steps:
       - name: Run the hold-reminder pass
         env:
@@ -85,7 +90,7 @@ jobs:
           set -euo pipefail
 
           if [ -z "${CRON_TOKEN}" ]; then
-            echo "::error title=DIARY_CRON_TOKEN is not set::The repository secret DIARY_CRON_TOKEN is missing, so the pass cannot authenticate. Nothing was sent. Set the same value on the Railway API service and as this repository's Actions secret."
+            echo "::error title=DIARY_CRON_TOKEN is not set::The secret DIARY_CRON_TOKEN is missing from the GitHub environment scheduled-jobs, so the pass cannot authenticate. Nothing was sent. Set the same value there and on the Railway API service."
             exit 1
           fi
           if [ "${#CRON_TOKEN}" -lt 32 ]; then
@@ -121,7 +126,7 @@ jobs:
             # Only the API's error code and message: never the raw body.
             reason=$(jq -r '[.code, .error] | map(select(type == "string")) | join(": ")' response.json 2>/dev/null || true)
             case "${http_status}:${reason}" in
-              401:*) hint="The API did not accept the token. DIARY_CRON_TOKEN must be set on the Railway API service and match this repository's secret exactly." ;;
+              401:*) hint="The API did not accept the token. DIARY_CRON_TOKEN must be the same on the Railway API service and in the GitHub environment scheduled-jobs." ;;
               403:*) hint="The API read the request as a signed-in user without platform-admin rights." ;;
               503:EMAIL_NOT_CONFIGURED*) hint="The API cannot deliver email (RESEND_API_KEY is unset), so it refused a real pass. Nothing was sent or marked as sent." ;;
               *) hint="The API refused or failed the pass." ;;

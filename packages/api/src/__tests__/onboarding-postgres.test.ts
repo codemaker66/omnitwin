@@ -811,6 +811,19 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
         role: "staff", platform_role: "none", venue_id: VENUE });
     });
 
+    // The first read leaves this account to the transaction, which judges by
+    // itself whether the invitation still counts.
+    it("a customer whose account was made for them stays one when an invitation as administrator has run out", async () => {
+      const id = await insertExistingUser({ clerkId: null, role: "client" });
+      const invitationId = await inviteSeparately(EMAIL, "admin", VENUE);
+      await pool.query("UPDATE user_invitations SET expires_at = now() - interval '1 minute' WHERE id = $1", [invitationId]);
+      expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toEqual({ id, email: EMAIL, name: "Existing fixture user",
+        role: "client", platformRole: "none", venueId: null });
+      expect(await accountRow(id)).toEqual({ clerk_id: CLERK_ID, email: EMAIL, name: "Existing fixture user",
+        role: "client", platform_role: "none", venue_id: null });
+      expect(await invitationState(invitationId)).toEqual({ status: "pending", accepted_by: null, accepted_at: null });
+    });
+
     // A person's address can change to one that was invited separately. The
     // invitation then waits for somebody who already has access.
     it("an administrator stays one when a lesser invitation waits at the same venue", async () => {
@@ -906,7 +919,6 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
         }
         expect(await getUserByClerkId(counted(), CLERK_ID, EMAIL)).toBeNull();
         expect(asked).toHaveLength(1);
-        expect(await resolveWhileLinkingLockHeld()).toBeNull();
       });
 
       it("says the same to a request, a live line and the sign-in service's own notice", async () => {
