@@ -1,0 +1,2 @@
+src/__tests__/client-home-postgres.test.ts
+src/__tests__/client-event-schedule-postgres.test.ts

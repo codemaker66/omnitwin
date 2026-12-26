@@ -1,0 +1,3 @@
+src/pages/__tests__/LegalPage.test.tsx
+src/components/dashboard/__tests__/EnquiriesLogCall.test.tsx
+src/components/dashboard/__tests__/EnquiriesView.test.tsx

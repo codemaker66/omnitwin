@@ -1,0 +1,38 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "typecheck-api",
+     "dir": "packages/api",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "typecheck-web",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "the-clients-pages-on-a-real-database",
+     "tests": "cases-api.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "the-box-the-desk-and-the-privacy-page",
+     "tests": "cases-web.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "the-checks-own-tests",
+     "dir": ".",
+     "run": "node --test --test-concurrency=2 .github/gpu/*.test.mjs .github/scripts/*.test.mjs"
+    }
+   ]
+  }
+ }
+}
