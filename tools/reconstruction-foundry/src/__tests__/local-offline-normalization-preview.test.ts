@@ -278,13 +278,14 @@ function emittingHelperFactory(
   };
 }
 
+// Both helpers count real time, also while a case holds the clock (holdClock).
 async function waitFor(
   predicate: () => boolean,
   timeoutMs = 2_000,
 ): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
+  const deadline = performance.now() + timeoutMs;
   while (!predicate()) {
-    if (Date.now() >= deadline) throw new Error("test condition timed out");
+    if (performance.now() >= deadline) throw new Error("test condition timed out");
     await delay(1);
   }
 }
@@ -294,16 +295,14 @@ async function settleWithin<T>(
   label: string,
   timeoutMs = 1_000,
 ): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => {
-      reject(new Error(`${label} did not settle within ${String(timeoutMs)} ms`));
-    }, timeoutMs);
+  const settled = new AbortController();
+  const timeout = delay(timeoutMs, null, { signal: settled.signal }).then((): never => {
+    throw new Error(`${label} did not settle within ${String(timeoutMs)} ms`);
   });
   try {
     return await Promise.race([promise, timeout]);
   } finally {
-    if (timer !== null) clearTimeout(timer);
+    settled.abort();
   }
 }
 
