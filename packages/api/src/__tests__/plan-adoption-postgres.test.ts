@@ -52,6 +52,9 @@ const READERS: readonly (readonly [PlanReader, PlanAsker])[] = [["venue", STAFF]
 const newPiece = (positionX: number, positionZ: number, assetDefinitionId = PLAN_CHAIR) =>
   ({ id: randomUUID(), assetDefinitionId, positionX, positionY: 0, positionZ, rotationX: 0, rotationY: 0, rotationZ: 0, scale: 1 });
 const adding = (document: PlanSentDocumentV1, ...pieces: PlanSentDocumentV1["room"]["pieces"]): PlanSentDocumentV1 => withPieces(document, (all) => [...all, ...pieces]);
+/** The document with no empty note in it. One is no note: no digest counts it, and a document the server keeps does not say it. */
+const withoutEmptyNotes = (document: PlanSentDocumentV1): PlanSentDocumentV1 =>
+  withPieces(document, (pieces) => pieces.map(({ notes, ...piece }) => (notes === undefined || notes === "" ? piece : { ...piece, notes })));
 const detailsOf = (row: RowAsLeft): Readonly<Record<string, unknown>> =>
   (typeof row.metadata === "object" && row.metadata !== null && !Array.isArray(row.metadata) ? row.metadata as Record<string, unknown> : {});
 const table = (positionX: number, displayLabel: string, sortOrder: number): RowAsLeft =>
@@ -207,7 +210,9 @@ describe.skipIf(target === undefined)("a plan kept as rows, taken over by its fi
     const onItsRow = async (): Promise<unknown> => (await rowsOf(plan.id)).find(({ id }) => id === candidate.id)?.metadata;
 
     saved(await bench.send(plan.id, composeSave(copy), headers));
-    expect((await bench.open(plan.id, headers)).document).toEqual(envelope.document);
+    const now = await bench.open(plan.id, headers);
+    expect(asSent(now.document)).toEqual(withoutEmptyNotes(copy.document));
+    expect(now.digest).toBe(envelope.digest);
     expect(await carried()).toEqual(expected);
     expect(await onItsRow()).toMatchObject(detailsOf(candidate));
     await sound();

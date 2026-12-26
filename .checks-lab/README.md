@@ -1,9 +1,10 @@
-# Checks lab (T-926, older plans taken over)
+# Checks lab (T-926, older plans taken over), the second set
 
 Measuring only. This folder exists on instrument branches and is never merged.
 
-A plan of the older planner becomes a plan kept as one document at its first save, behind a switch that stands closed: the
-whole of that change. A visitor's plan that belongs to nobody yet is not one of them. The new cases, and the same on the code before them, which must fail there; every place at which such a
-save can meet another writer of the plan; all of it alone and ten times beside busy processes; every test of the API, the
-three parts of the platform gate, the two other gates and every suite that no gate runs; how long such a save of a plan of
-1,000 pieces takes; the repository's own check; and planted faults, each of which a case must catch.
+A plan of the older planner becomes a plan kept as one document at its first save, behind a switch that stands closed. The first
+set found four cases that asked for what the platform's own rules do not answer, and nothing wrong in the product. Since then four
+suites and one document changed. This set is one job: types and lint; the new cases on the code before them, which must fail there;
+the two parts of the platform gate that hold the four suites; every place of every race; the new suites ten times and the races five
+times beside busy processes; and the planted faults, each on a database of its own, because in the first set they shared one and a
+fault that broke plans made every later case fail.

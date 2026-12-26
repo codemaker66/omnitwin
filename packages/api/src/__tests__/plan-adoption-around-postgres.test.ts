@@ -127,7 +127,7 @@ describe.skipIf(target === undefined)("around a plan taken over by its first sav
 
   // --- Colleagues who have the plan open together in the older planner ----------
 
-  async function inTheRoom(plan: PlantedPlan, asker: "owner" | "manager"): Promise<InTheRoom> {
+  async function inTheRoom(plan: PlantedPlan, asker: "admin" | "manager"): Promise<InTheRoom> {
     const socket = await live.injectWS(`/ws/configurations/${plan.id}`);
     const frames: Frame[] = [];
     const waiting: { readonly type: string; readonly take: (frame: Frame) => void }[] = [];
@@ -155,14 +155,15 @@ describe.skipIf(target === undefined)("around a plan taken over by its first sav
     return { next, leave: () => { socket.terminate(); } };
   }
 
-  it("everybody who has it open together in the older planner is told of the new version at once, reads the plan as it is now, and is refused in words that say where it is", async () => bench.whileAdopting(async () => {
+  it("whoever at the venue has it open together in the older planner is told of the new version at once; they, and the customer who planned it, read the plan as it is now and are refused in words that say where it is", async () => bench.whileAdopting(async () => {
     const plan = await bench.plantRows(owned());
-    const room = await Promise.all([inTheRoom(plan, "owner"), inTheRoom(plan, "manager")]);
+    const room = await Promise.all([inTheRoom(plan, "admin"), inTheRoom(plan, "manager")]);
     const mine = await asOlderPieces(plan.id);
     try {
       await takenOver(plan, STAFF, (document) => withPieces(nudged(document), (pieces) => pieces.slice(0, 1)));
-      for (const [n, asker] of ([OWNER, MANAGER] as const).entries()) {
-        expect(await room[n]?.next("layout.changed")).toMatchObject({ revision: 8, actorUserId: bench.them.readers.staff.id });
+      for (const one of room) expect(await one.next("layout.changed")).toMatchObject({ revision: 8, actorUserId: bench.them.readers.staff.id });
+      // A customer is in no such room (canJoinLayoutLive), and meets the new version when they next save or open the plan.
+      for (const asker of [ADMIN, MANAGER, OWNER]) {
         // Told once it stands: what they read then is the plan as Studio saved it.
         const now = await well<{ readonly revision: number; readonly objects: readonly { readonly positionX: string }[] }>(call("GET", asker, plan, `/configurations/${plan.id}`));
         expect([now.revision, now.objects.map(({ positionX }) => Number(positionX))]).toEqual([8, [-3.75]]);

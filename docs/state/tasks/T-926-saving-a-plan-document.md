@@ -436,10 +436,11 @@ every plan, and no release opens it. While it is closed every answer is the one 
 
 - **The organiser who planned in the older planner** finds every piece, note and label they left, and the guest count, and
   keeps them after the first save. What the new planner has no place for is kept on the server beside its piece.
-- **A colleague who has the same plan open in the older planner** is told of the new version the moment it is stored, and
-  reads the plan as it is then. What they had not saved yet is refused with "This plan was last saved in the new planner. Open
-  it there to change it.", on every route that writes a layout, and nothing of it is stored by halves. If theirs came first,
-  the new planner's save is the one refused, as changed elsewhere.
+- **Somebody else who has the same plan open in the older planner.** A colleague at the venue is told of the new version the
+  moment it is stored; a customer's page, which is in no live room, learns it at its next save or when the plan is opened
+  again. What either had not saved yet is refused with "This plan was last saved in the new planner. Open it there to change
+  it.", on every route that writes a layout, and nothing of it is stored by halves. If theirs came first, the new planner's
+  save is the one refused, as changed elsewhere.
 - **The venue** reads the plan's sheet, its versions, its review and what was frozen for an event as before. A sheet the venue
   approved stays the sheet it approved. Sent again unchanged, the plan is the version the venue has already seen.
 
@@ -495,9 +496,10 @@ by the plan's row, by the write's own test of the format, or because they read r
 - `plan-adoption-postgres.test.ts`: plans as the older planner leaves them (a dinner, a theatre, an empty room, odd values)
   taken over and read back in both planners; what is not taken over, and the same plan once it is mended; a visitor's plan,
   and the same plan once it is in an account; the switch and its list; the way back, twice, by the runbook's text.
-- `plan-adoption-around-postgres.test.ts`: two colleagues in the plan's live room; the sheet, its version, the
-  history, a frozen phase and the day's timeline before and after; an approved plan; and the words of people in the version
-  that took the plan over, taken out by the keeping date of notes, by an erasure and by the 24-month pass.
+- `plan-adoption-around-postgres.test.ts`: two colleagues in the plan's live room, and the customer who planned it, who is in
+  none; the sheet, its version, the history, a frozen phase and the day's timeline before and after; an approved plan; and the
+  words of people in the version that took the plan over, taken out by the keeping date of notes, by an erasure and by the
+  24-month pass.
 - `plan-save-races-postgres.test.ts`: the save that takes a plan over against every writer of the list above, and against the
   older planner's own: its save of the whole layout, one piece moved, a guest count, and the switch as it closes. In the longer
   run also one piece added and one taken out. And a visitor's plan against its claim, the sweep and its own browser's save.

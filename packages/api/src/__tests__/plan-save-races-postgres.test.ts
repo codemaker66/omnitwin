@@ -178,6 +178,10 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
   /** The account of the browser that made the plan takes it over from there. */
   const claim: OtherWriter["run"] = async ({ plan }) => word(await send("POST", MAKER_SIGNED_IN, { plan }, `/configurations/${plan.id}/claim`, { claimSecret: plan.secret }));
 
+  /** Event details saved from a sheet that opened with these. */
+  const eventDetails = (opened: ReturnType<typeof emptyEventInstructions>): OtherWriter["run"] =>
+    onPlan("PATCH", OWNER, "", { metadata: { instructions: { ...opened, accessNotes: "TEST ONLY by the lift" } }, instructionsBase: opened });
+
   const OTHERS: Record<string, OtherWriter> = {
     "a colleague's save from the same version": {
       saver: STAFF,
@@ -223,9 +227,7 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
       after: async ({ plan }) => { expect(await everythingStoredOf(bench.pool, plan.id)).toContain("TEST ONLY renamed"); },
     },
     "Event details": {
-      saver: STAFF,
-      run: onPlan("PATCH", OWNER, "", { metadata: { instructions: { ...emptyEventInstructions(), accessNotes: "TEST ONLY by the lift" } }, instructionsBase: emptyEventInstructions() }),
-      ends: ["done done"], judgedAgain: "done",
+      saver: STAFF, run: eventDetails(emptyEventInstructions()), ends: ["done done"], judgedAgain: "done",
       after: async ({ plan }) => { expect(await everythingStoredOf(bench.pool, plan.id)).toContain("TEST ONLY by the lift"); },
     },
     "a save by the older planner": {
@@ -343,7 +345,8 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
       "a withdrawal, while the venue's admin saves": overRows("a withdrawal, while the venue's admin saves"),
       "a deletion": overRows("a deletion"),
       "a new name": overRows("a new name"),
-      "Event details": overRows("Event details"),
+      // An older plan is planted with some, which its sheet opened with.
+      "Event details": overRows("Event details", { run: eventDetails({ ...emptyEventInstructions(), accessNotes: PLAN_WORDS.instructions }) }),
       "a freeze of the layout for its event": overRows("a freeze of the layout for its event"),
     } : {}),
   };
@@ -394,6 +397,7 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
     }
     const [saved, did] = stopTheSave ? [fell.first, fell.second] : [fell.second, fell.first];
     const place = `${stopTheSave ? "the save" : "the other"} stopped at ${typeof at === "number" ? String(at) : "the plan's row"}: ${saved} ${did}`;
+    expect(writer.ends, place).toContain(`${saved} ${did}`);
 
     const now = JSON.parse(await everythingStoredOf(bench.pool, plan.id)) as {
       readonly plan: { readonly revision: number; readonly plan_format: number } | null; readonly saves: readonly { readonly save_id: string; readonly revision: number }[] | null;
@@ -425,7 +429,6 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
     const between = await raceAt(writer, takesThePlan, true, saver);
     expect({ reached: between.reached, waited: between.waited, saved: between.saved }, "with the other between the save's two judgements")
       .toEqual({ reached: true, waited: false, saved: writer.judgedAgain });
-    const ends = new Set([between.ended]);
     for (const stopTheSave of [true, false]) {
       let waited = false;
       let places = 0;
@@ -433,7 +436,6 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
         const one = await raceAt(writer, at, stopTheSave, saver);
         if (!one.reached) break;
         places += 1;
-        ends.add(one.ended);
         waited ||= one.waited;
       }
       // Each has statements to be stopped at, and at some of them the other has to wait, unless it never does.
@@ -441,7 +443,6 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
       const kept = stopTheSave ? "other" : "save";
       expect(waited, `whether the ${kept} was kept waiting`).toBe(writer.never?.includes(kept) !== true);
     }
-    expect([...ends].filter((one) => !writer.ends.includes(one))).toEqual([]);
     expect(await verifyPlanProjections(bench.db as never)).toMatchObject({ mismatched: 0, unread: 0 });
   }
 
