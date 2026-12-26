@@ -1,0 +1,14 @@
+[
+ {
+  "name": "browser-pale-words-at-the-foot-of-the-home-page",
+  "file": "packages/web/src/pages/RoomsHomePage.css",
+  "from": ".rooms__footNote {\n  margin: 0;\n  font-size: 0.78rem;\n  line-height: 1.6;\n  color: var(--fr-ink-2);",
+  "to": ".rooms__footNote {\n  margin: 0;\n  font-size: 0.78rem;\n  line-height: 1.6;\n  color: #b9ae9a;"
+ },
+ {
+  "name": "browser-small-figures-on-a-phone",
+  "file": "packages/web/src/pages/RoomsHomePage.css",
+  "from": "  .rooms__capacity td { display: grid; gap: 0.1rem; font-size: 1rem; }",
+  "to": "  .rooms__capacity td { display: grid; gap: 0.1rem; font-size: 0.65rem; }"
+ }
+]

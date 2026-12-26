@@ -2,7 +2,8 @@
 
 Written 26 October 2026 and rewritten 13 November 2026 (release audit people-privacy-5). The privacy page
 says a person can ask us to delete their enquiry sooner, and that enquiries that did not become bookings,
-and the contact record, go 24 months after our last contact.
+and the contact record of somebody with no booking or contract, go 24 months after our last contact. A
+contact record with a booking or a contract is kept with it, for as long as the booking's own records.
 
 - **The erase route** (below) erases a person who has no booking and no contract, in one transaction, and
   says exactly what it did.

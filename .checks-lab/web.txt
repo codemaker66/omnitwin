@@ -1,0 +1,5 @@
+src/observability/__tests__/measurement-choice.test.ts
+src/observability/__tests__/web-vitals.test.ts
+src/pages/__tests__/LegalPage.test.tsx
+src/__tests__/public-copy-sweep.test.ts
+src/__tests__/route-inventory.test.ts

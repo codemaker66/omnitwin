@@ -1,0 +1,3 @@
+src/observability/__tests__/measurement-choice.test.ts
+src/observability/__tests__/web-vitals.test.ts
+src/pages/__tests__/LegalPage.test.tsx

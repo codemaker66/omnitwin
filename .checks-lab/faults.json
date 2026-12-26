@@ -1,0 +1,187 @@
+{
+ "switch-global-privacy-control-not-read": {
+  "file": "packages/web/src/observability/measurement-choice.ts",
+  "from": "return signals.globalPrivacyControl === true || signals.doNotTrack === \"1\";",
+  "to": "return signals.doNotTrack === \"1\";"
+ },
+ "switch-do-not-track-not-read": {
+  "file": "packages/web/src/observability/measurement-choice.ts",
+  "from": "return signals.globalPrivacyControl === true || signals.doNotTrack === \"1\";",
+  "to": "return signals.globalPrivacyControl === true;"
+ },
+ "switch-any-do-not-track-value-counts-as-asking": {
+  "file": "packages/web/src/observability/measurement-choice.ts",
+  "from": "signals.doNotTrack === \"1\";",
+  "to": "typeof signals.doNotTrack === \"string\";"
+ },
+ "switch-does-not-say-the-browser-asks": {
+  "file": "packages/web/src/observability/measurement-choice.ts",
+  "from": "  if (browserAsksNotToMeasure()) return \"browser-asks\";\n",
+  "to": ""
+ },
+ "switch-names-the-refused-storage-first": {
+  "file": "packages/web/src/observability/measurement-choice.ts",
+  "from": "  if (browserAsksNotToMeasure()) return \"browser-asks\";\n  const stored = readStoredChoice();\n  if (stored === null) return \"storage-refused\";\n",
+  "to": "  const stored = readStoredChoice();\n  if (stored === null) return \"storage-refused\";\n  if (browserAsksNotToMeasure()) return \"browser-asks\";\n"
+ },
+ "switch-the-shared-answer-leaves-the-signals-out": {
+  "file": "packages/web/src/observability/measurement-choice.ts",
+  "from": "return browserAsksNotToMeasure() || choiceDeclined();",
+  "to": "return choiceDeclined();"
+ },
+ "switch-a-press-answers-for-the-signal-too": {
+  "file": "packages/web/src/observability/measurement-choice.ts",
+  "from": "return storedChoice() === choiceDeclined();",
+  "to": "return storedChoice() === measurementDeclined();"
+ },
+ "reporter-starts-without-asking-for-the-signals": {
+  "file": "packages/web/src/observability/web-vitals.ts",
+  "from": "measurementDeclined: measurementDeclined() };",
+  "to": "measurementDeclined: window.localStorage.getItem(\"venviewer.measurement.declined\") === \"1\" };"
+ },
+ "reporter-sends-without-asking-for-the-signals": {
+  "file": "packages/web/src/observability/web-vitals.ts",
+  "from": "    if (measurementDeclined()) {\n",
+  "to": "    if (window.localStorage.getItem(\"venviewer.measurement.declined\") === \"1\") {\n"
+ },
+ "page-a-press-under-a-signal-undoes-the-stored-choice": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": "if (!unavailable) setMeasurementDeclined(!declined);",
+  "to": "if (state !== \"storage-refused\") setMeasurementDeclined(!declined);"
+ },
+ "page-the-switch-looks-available-under-a-signal": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": "const unavailable = state === \"browser-asks\" || state === \"storage-refused\";",
+  "to": "const unavailable = state === \"storage-refused\";"
+ },
+ "page-says-may-be-measured-under-a-signal": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": "\"browser-asks\": \"Your browser asks sites not to measure you, so your visits are not measured.\",",
+  "to": "\"browser-asks\": \"Your visits may be measured, as described above.\","
+ },
+ "words-every-contact-record-goes-after-24-months": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": " If you have a booking or a contract with the venue, the record is kept with it, for as long as the booking's own records (see \\\"Enquiries that become bookings\\\").",
+  "to": ""
+ },
+ "words-no-provider-acts-for-itself": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": "and, apart from Stripe, none of them is permitted",
+  "to": "and none of them is permitted"
+ },
+ "words-no-basis-for-client-accounts": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": "term: \"Client and planner accounts\",",
+  "to": "term: \"Accounts\","
+ },
+ "words-the-home-page-writes-no-message": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": "The enquiry form on the home page writes the message for you, from what you choose there, and you read it before it is sent. ",
+  "to": ""
+ },
+ "words-a-note-longer-than-the-form-takes": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": "a note of your own, up to 2,000 characters.",
+  "to": "a note of your own, up to 5,000 characters."
+ },
+ "words-a-private-matter-by-message-only": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": "say so in the message, or by phone or email, and",
+  "to": "say so in the message and"
+ },
+ "words-a-kept-thing-left-out-of-the-list": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": "term: \"A layout you start for an event\",",
+  "to": "term: \"Layouts\","
+ },
+ "words-a-sent-enquiry-keeps-its-words": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": " It keeps a code made from your words, not the words themselves.",
+  "to": ""
+ },
+ "words-a-half-written-enquiry-until-cleared": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": "is kept until you send it or close the tab. \"",
+  "to": "is kept until you send it or clear it. \""
+ },
+ "words-unsaved-changes-for-sixty-days": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": "If the plan has not been opened for 30 days,",
+  "to": "If the plan has not been opened for 60 days,"
+ },
+ "words-a-started-layout-for-a-week": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": "Otherwise, once a day has passed,",
+  "to": "Otherwise, once a week has passed,"
+ },
+ "words-the-payment-key-has-no-end": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": " It is removed when Stripe's page brings you back here, or when you close the tab.",
+  "to": ""
+ },
+ "words-the-payment-key-goes-as-soon-as-you-are-back": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": " It is removed when Stripe's page brings you back here, or when you close the tab.",
+  "to": " It is removed as soon as you are back, or when you close the tab."
+ },
+ "words-staff-work-only-until-it-is-sent": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": "until it can be sent or until somebody removes it.",
+  "to": "until it can be sent."
+ },
+ "words-a-setup-sheet-is-said-to-be-kept": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": " after a question.\",",
+  "to": " after a question. The setup sheets opened on the device are kept on it too.\","
+ },
+ "words-the-date-is-free-until-confirmed": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": "nothing is kept for you: the venue may give the date to somebody else, however far your plan has progressed on this site, and it may already be taken or closed when you ask.",
+  "to": "the date remains available to anyone else, however far your plan has progressed on this site."
+ },
+ "words-the-whole-site-by-keyboard": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": "\"Most of the site can be operated with a keyboard, and a skip link takes you straight to the main content of a page. Adding furniture to a room plan is the exception (see Known problems).\",",
+  "to": "\"The site can be operated with a keyboard, and a skip link takes you straight to the main content of a page.\","
+ },
+ "words-the-keyboard-problem-not-listed": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": " A piece of furniture can be chosen with a keyboard, but it can be put into the room only with a mouse, a pen or a finger.",
+  "to": ""
+ },
+ "words-lay-out-by-keyboard-not-said": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": " Tables and chairs, or rows of chairs, for a number of guests can be laid out in an empty room with a keyboard, with \\\"Lay out\\\".",
+  "to": ""
+ },
+ "words-every-page-has-two-themes": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": " The home page and the other pages look the same whichever you use.",
+  "to": " So do the home page and the other pages."
+ },
+ "dates-the-terms-keep-the-old-one": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": "const TERMS_UPDATED = { text: \"27 December 2026\", iso: \"2026-12-27\" }",
+  "to": "const TERMS_UPDATED = { text: \"11 November 2026\", iso: \"2026-11-11\" }"
+ },
+ "dates-the-sitemap-keeps-the-old-accessibility-one": {
+  "file": "packages/web/public/sitemap.xml",
+  "from": "    <loc>https://venviewer.com/accessibility</loc>\n    <lastmod>2026-12-27</lastmod>",
+  "to": "    <loc>https://venviewer.com/accessibility</loc>\n    <lastmod>2026-11-18</lastmod>"
+ },
+ "last-commit-the-old-contrast-entry-is-back": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": "            {\n              term: \"The 3D walkthrough and the planner\",",
+  "to": "            {\n              term: \"Low-contrast text on the home page\",\n              detail: \"They measure 1.92:1 and 2.12:1, where 4.5:1 is required.\",\n            },\n            {\n              term: \"The 3D walkthrough and the planner\","
+ },
+ "words-drawing-and-measuring-not-said": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": " Drawing on the floor and measuring need one of these too.",
+  "to": ""
+ },
+ "words-everything-is-listed-below": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": "The main things that it does use are listed below.",
+  "to": "What the site does use is listed below."
+ }
+}
