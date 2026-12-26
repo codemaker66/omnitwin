@@ -70,7 +70,7 @@ describe("router.tsx — lazy route loading (#16)", () => {
   it("builds preloadable pages on React.lazy, sharing one import with the early request", async () => {
     const { codeOnly } = await readSource("src/lib/lazy-with-preload.ts");
     expect(codeOnly).toMatch(/import\s+\{[^}]*\blazy\b[^}]*\}\s+from\s+["']react["']/);
-    expect(codeOnly).toContain("lazy(loadOnce)");
+    expect(codeOnly).toMatch(/\blazy(?:<[^()]+>)?\(loadOnce\)/u);
   });
 
   it("wraps lazy elements in Suspense with a fallback", async () => {

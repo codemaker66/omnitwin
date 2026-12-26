@@ -24,8 +24,9 @@
 //                        phone-slow    the same phone on weak 4G: 1.6 Mbit/s, 150 ms
 //     --runs 10          counted runs of each move, after one that is not
 //     --rest 120         ms the pointer rests on the link before the press
-//     --settle 1500      ms the start page stands finished before the first press. 0 is someone
-//                        who presses at once, before anything can have been fetched ahead
+//     --settle 1500      ms the start page stands finished, scrolled to what is pressed, before the
+//                        first press. 0 is someone who presses at once, before anything can have
+//                        been fetched ahead
 //     --public <folder>  the pictures and media beside the build (default: this package's public/)
 //     --out <folder>     every run's marks, files and long tasks as JSON (default: the temporary folder)
 //     --pictures         a picture of each page as it counted as there
@@ -79,7 +80,7 @@ const PROFILES = {
 const API_MS = 60;
 /** From the press to the lift, for a mouse button and a finger alike. */
 const HELD_MS = 60;
-/** How long the start page stands finished before the first press. */
+/** How long the start page stands finished, scrolled to what is pressed, before the first press. */
 const SETTLE_MS = Number(arg("settle", "1500"));
 /** And each page after it, before the next. */
 const BETWEEN_MS = 600;
@@ -127,20 +128,33 @@ function signIn(user) {
   localStorage.setItem(`venviewer:diary-welcome-seen:${user.id}`, "1");
 }
 
-const thereToUse = (page, want) => page.waitForFunction(
-  ({ heading, main }) => window.pageMoves?.painted(heading) === true && window.pageMoves.painted(main), want, { polling: "raf", timeout: 20_000 });
-const timed = async (page) => {
-  await page.waitForFunction(() => window.pageMoves?.read()?.total !== undefined, undefined, { polling: 100, timeout: 20_000 });
-  return page.evaluate(() => window.pageMoves.read());
-};
+/**
+ * Asks the page until it says yes, and hands over what it says. Never with a locator or a wait of Playwright's: those
+ * put listeners for touches on the page that the browser has to wait for, and while a finger is down Chrome then holds
+ * the page's timers and the code it asks for until the finger lifts. No visitor has them, and every press on the phone
+ * came out later by it (found 26 Dec 2026).
+ */
+async function until(page, ask, what, every) {
+  for (const limit = Date.now() + 20_000; Date.now() < limit; await sleep(every)) {
+    // A page that is just being left for another takes the question with it.
+    const said = await page.evaluate(ask, what).catch(() => null);
+    if (said !== null && said !== false) return said;
+  }
+  throw new Error("The page did not come to that within 20 s");
+}
+const thereToUse = (page, want) => until(
+  page, ({ heading, main }) => window.pageMoves?.painted(heading) === true && window.pageMoves.painted(main), want, 16);
+const timed = (page) => until(page, () => {
+  const move = window.pageMoves?.read();
+  return move?.total === undefined ? null : move;
+}, undefined, 100);
 
-/** Where the element stands once it has come to rest inside the window: pictures that load as the page is
- *  scrolled to it can still push it away. */
-async function atRest(target) {
+/** Where it stands once it has come to rest inside the window: pictures that load as the page is scrolled to it
+ *  can still push it away. */
+async function atRest(page, want) {
   let last = null;
   for (let tries = 0; tries < 40; tries += 1) {
-    await target.scrollIntoViewIfNeeded();
-    const box = await target.boundingBox();
+    const box = await page.evaluate((what) => window.pageMoves.bring(what), want);
     if (box !== null && last !== null && box.x === last.x && box.y === last.y && box.y >= 0 && box.y + box.height <= profile.page.viewport.height) return box;
     last = box;
     await sleep(100);
@@ -148,15 +162,25 @@ async function atRest(target) {
   throw new Error("What is pressed never came to rest in the window");
 }
 
+/** Nobody scrolls and presses in the same breath: what comes into sight on the way there has begun to load by
+ *  the time of the press. A picture asked for in that very moment shared the line with the next page (26 Dec 2026). */
+async function scrollThere(page, move) {
+  await atRest(page, move.press.open ?? move.press);
+}
+
 async function pressAndTime(page, devtools, move) {
-  const target = page.locator(move.press.sel).first();
   if (move.press.open !== undefined) {
-    await page.locator(move.press.open).first()[profile.page.hasTouch ? "tap" : "click"]();
-    await target.waitFor({ state: "visible" });
+    await press(page, devtools, await atRest(page, move.press.open));
     await sleep(200);
   }
-  const box = await atRest(target);
+  const box = await atRest(page, move.press);
   await page.evaluate((dest) => { window.pageMoves.arm(dest); }, move.dest);
+  await press(page, devtools, box);
+  return timed(page);
+}
+
+/** As a person does it: a finger lands, stays a moment and lifts; a mouse comes over, rests, goes down and up. */
+async function press(page, devtools, box) {
   const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
   if (profile.page.hasTouch) {
     await devtools.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
@@ -170,7 +194,6 @@ async function pressAndTime(page, devtools, move) {
     await sleep(HELD_MS);
     await page.mouse.up();
   }
-  return timed(page);
 }
 
 /** The Back button has no press in the page to start the clock, so it starts as the page is told to go back. */
@@ -185,7 +208,8 @@ async function backAndTime(page, move) {
 
 /** One new profile, three moves. `keep` is false for the rehearsal, which only fills the server's own file cache. */
 async function run(name, move, got, { keep, picture }) {
-  const context = await browser.newContext({ ...profile.page, reducedMotion: "no-preference" });
+  // The clock and the language of a device in Glasgow: anywhere else the staff pages also say whose clock theirs is.
+  const context = await browser.newContext({ ...profile.page, reducedMotion: "no-preference", locale: "en-GB", timezoneId: "Europe/London" });
   const page = await context.newPage();
   if (keep) page.on("pageerror", (error) => got.faults.push(`the page threw: ${String(error).slice(0, 200)}`));
   await page.addInitScript({ content: recorder });
@@ -205,6 +229,7 @@ async function run(name, move, got, { keep, picture }) {
     await devtools.send("Emulation.setCPUThrottlingRate", { rate: profile.cpu });
     await page.goto(base + move.start, { waitUntil: "commit", timeout: 20_000 });
     await thereToUse(page, move.ready);
+    await scrollThere(page, move);
     await sleep(SETTLE_MS);
     const cold = await pressAndTime(page, devtools, move);
     if (picture) await page.screenshot({ path: fileFor(name, ".png") });

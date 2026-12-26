@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Rollup } from "vite";
 import {
@@ -159,10 +160,31 @@ describe("plannerRoutePreload", () => {
     bundle[shared.fileName] = shared;
     expect(plannerRoutePreload(bundle, entry).modules).toEqual(["assets/EditorPage-m.js"]);
   });
+
+  it("weighs each file as it comes over the line, packed", () => {
+    const { bundle, entry } = graph();
+    const noise = chunk("assets/noise-n.js", [], { code: randomBytes(45_000).toString("base64") });
+    const page = chunk("assets/EditorPage-g.js", [noise.fileName], {
+      facadeModuleId: "/repo/packages/web/src/pages/EditorPage.tsx", code: "export const planner = 1;\n".repeat(10_000),
+      viteMetadata: { importedAssets: new Set(), importedCss: new Set(["assets/EditorPage-l.css"]) },
+    });
+    const sheet = {
+      type: "asset", fileName: "assets/EditorPage-l.css", name: undefined, names: [], originalFileName: null, originalFileNames: [],
+      needsCodeReference: false, source: randomBytes(20_000).toString("base64"),
+    } satisfies Rollup.OutputAsset;
+    for (const file of [noise, page, sheet]) bundle[file.fileName] = file;
+    const preload = plannerRoutePreload(bundle, entry);
+    expect([...preload.modules, ...preload.styles]).toEqual(["assets/EditorPage-g.js", "assets/noise-n.js", "assets/EditorPage-l.css"]);
+    const [pageKb = 0, noiseKb = 0, sheetKb = 0] = preload.kilobytes;
+    expect(pageKb).toBe(1);
+    expect(Math.abs(noiseKb - 45)).toBeLessThan(3);
+    expect(Math.abs(sheetKb - 20)).toBeLessThan(3);
+  });
 });
 
 describe("plannerRoutePreloadScript", () => {
-  const planner = { modules: ["assets/EditorPage-g.js", "assets/three-k.js"], styles: ["assets/EditorPage-l.css"] };
+  const planner = { modules: ["assets/EditorPage-g.js", "assets/three-k.js"], styles: ["assets/EditorPage-l.css"], kilobytes: [60, 5, 50] };
+  const LIGHTEST_FIRST = ["/assets/three-k.js", "/assets/EditorPage-l.css", "/assets/EditorPage-g.js"];
   const script = plannerRoutePreloadScript(planner, "/");
   const fetchMock = vi.fn<(input: string, init?: RequestInit) => Promise<Response>>(() => Promise.resolve(new Response()));
 
@@ -170,10 +192,11 @@ describe("plannerRoutePreloadScript", () => {
    * Runs the inline script as the browser does, at an address, in a browser
    * whose links support the `supported` rels, and returns the links it added.
    */
-  function run(path: string, supported: ReadonlySet<string> = new Set(["modulepreload", "prefetch"])): HTMLLinkElement[] {
+  function run(path: string, supported: ReadonlySet<string> = new Set(["modulepreload", "prefetch"]), source = script): HTMLLinkElement[] {
     window.history.replaceState({}, "", path);
     document.head.innerHTML = "";
     Reflect.deleteProperty(window, "__vvPlannerPrefetch");
+    Reflect.deleteProperty(window, "__vvPlannerPrefetchStop");
     const createElement = document.createElement.bind(document);
     vi.spyOn(document, "createElement").mockImplementation((tag: string) => {
       const element = createElement(tag);
@@ -181,8 +204,8 @@ describe("plannerRoutePreloadScript", () => {
       return element;
     });
     vi.stubGlobal("fetch", fetchMock);
-    // eslint-disable-next-line @typescript-eslint/no-implied-eval, no-new-func -- the inline script, as index.html runs it
-    new Function(script)();
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the inline script, as index.html runs it
+    new Function(source)();
     return [...document.head.querySelectorAll("link")];
   }
 
@@ -214,6 +237,8 @@ describe("plannerRoutePreloadScript", () => {
 
   /** A file's address as the prefetch writes it: absolute, against the page. */
   const absolute = (path: string): string => new URL(path, document.baseURI).href;
+  const asked = (): HTMLLinkElement[] => [...document.head.querySelectorAll("link")];
+  const askedFor = (): string[] => asked().map((link) => new URL(link.href).pathname);
 
   afterEach(() => {
     vi.restoreAllMocks();
@@ -224,6 +249,7 @@ describe("plannerRoutePreloadScript", () => {
     window.history.replaceState({}, "", "/");
     document.head.innerHTML = "";
     Reflect.deleteProperty(window, "__vvPlannerPrefetch");
+    Reflect.deleteProperty(window, "__vvPlannerPrefetchStop");
   });
 
   // Chromium fetches every modulepreload at High whatever fetchpriority says
@@ -267,19 +293,58 @@ describe("plannerRoutePreloadScript", () => {
     },
   );
 
-  it("fetches the planner's files for the next page when the front door asks, once, by absolute address", () => {
+  it("fetches the planner's files for the next page when somebody reaches for it, all at once, once, by absolute address", () => {
     run("/");
-    window.__vvPlannerPrefetch?.();
-    window.__vvPlannerPrefetch?.();
-    const links = [...document.head.querySelectorAll("link")];
-    expect(links.map((link) => link.rel)).toEqual(["prefetch", "prefetch", "prefetch"]);
-    expect(links.map((link) => link.getAttribute("href"))).toEqual(
-      ["/assets/EditorPage-g.js", "/assets/three-k.js", "/assets/EditorPage-l.css"].map(absolute));
+    window.__vvPlannerPrefetch?.(true);
+    window.__vvPlannerPrefetch?.(true);
+    expect(asked().map((link) => link.rel)).toEqual(["prefetch", "prefetch", "prefetch"]);
+    expect(asked().map((link) => link.getAttribute("href"))).toEqual(LIGHTEST_FIRST.map(absolute));
     // Vite's preload helper looks for link[href="<written path>"]. It must find
     // none, so a later in-page route (the tour) still preloads the files it
     // shares with the planner (T-685 review F3).
     expect(document.querySelector('link[href="/assets/three-k.js"]')).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  // T-1080: the about page waited behind all of the planner's 1.3 MB.
+  it("until then has no more than 100 KB on its way, the next file once one has come or failed", () => {
+    run("/");
+    window.__vvPlannerPrefetch?.(false);
+    expect(askedFor()).toEqual(LIGHTEST_FIRST.slice(0, 2));
+    // The page's own 60 KB would be too much beside the sheet's 50.
+    asked()[0]?.dispatchEvent(new Event("load"));
+    expect(asked()).toHaveLength(2);
+    asked()[1]?.dispatchEvent(new Event("error"));
+    expect(askedFor()).toEqual(LIGHTEST_FIRST);
+  });
+
+  it("then has no more than 24 files on their way, however light, and one that is heavier than a portion alone", () => {
+    const light = Array.from({ length: 30 }, (_, at) => `assets/part-${String(at)}.js`);
+    const kilobytes = [510, ...light.map(() => 1)];
+    run("/", undefined, plannerRoutePreloadScript({ modules: ["assets/heavy.js", ...light], styles: [], kilobytes }, "/"));
+    window.__vvPlannerPrefetch?.(false);
+    expect(asked()).toHaveLength(24);
+    for (const link of asked()) link.dispatchEvent(new Event("load"));
+    expect(asked()).toHaveLength(30);
+    for (const link of asked().slice(24)) {
+      expect(askedFor()).not.toContain("/assets/heavy.js");
+      link.dispatchEvent(new Event("load"));
+    }
+    expect(askedFor().at(-1)).toBe("/assets/heavy.js");
+  });
+
+  it("calls off what is on its way, says whether any are still to come, and asks for those anew when it goes on", () => {
+    run("/");
+    window.__vvPlannerPrefetch?.(false);
+    asked()[0]?.dispatchEvent(new Event("load"));
+    expect(window.__vvPlannerPrefetchStop?.()).toBe(true);
+    // With its link goes the download of the one that had not come.
+    expect(askedFor()).toEqual(LIGHTEST_FIRST.slice(0, 1));
+    window.__vvPlannerPrefetch?.(true);
+    expect(askedFor()).toEqual(LIGHTEST_FIRST);
+    for (const link of asked()) link.dispatchEvent(new Event("load"));
+    expect(window.__vvPlannerPrefetchStop?.()).toBe(false);
+    expect(asked()).toHaveLength(3);
   });
 
   it("asks for the files instead where the browser has no rel=prefetch, as Safari ships: two at a time, each read whole", async () => {
@@ -292,12 +357,25 @@ describe("plannerRoutePreloadScript", () => {
       return Promise.resolve(response);
     });
     expect(run("/", new Set(["modulepreload"]))).toHaveLength(0);
-    window.__vvPlannerPrefetch?.();
+    window.__vvPlannerPrefetch?.(true);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     await vi.waitFor(() => { expect(bodiesRead).toBe(3); });
     expect(document.head.querySelectorAll("link")).toHaveLength(0);
-    expect(fetchMock.mock.calls).toEqual(["/assets/EditorPage-g.js", "/assets/three-k.js", "/assets/EditorPage-l.css"]
-      .map((path) => [absolute(path), { credentials: "same-origin", priority: "low" }]));
+    expect(fetchMock.mock.calls).toEqual(LIGHTEST_FIRST
+      .map((path) => [absolute(path), { credentials: "same-origin", priority: "low", signal: expect.any(AbortSignal) as AbortSignal }]));
+  });
+
+  it("calls them off in that way too, and asks for the same two again when it goes on", () => {
+    fetchMock.mockImplementation(() => new Promise(() => undefined));
+    run("/", new Set(["modulepreload"]));
+    window.__vvPlannerPrefetch?.(false);
+    const onTheirWay = fetchMock.mock.calls.map(([, init]) => init?.signal);
+    expect(onTheirWay.map((signal) => signal?.aborted)).toEqual([false, false]);
+    expect(window.__vvPlannerPrefetchStop?.()).toBe(true);
+    expect(onTheirWay.map((signal) => signal?.aborted)).toEqual([true, true]);
+    window.__vvPlannerPrefetch?.(false);
+    const [first, second] = LIGHTEST_FIRST.map(absolute);
+    expect(fetchMock.mock.calls.map(([input]) => input)).toEqual([first, second, first, second]);
   });
 
   it("keeps asking for the rest when one file fails or its body breaks off, leaving nothing unhandled", async () => {
@@ -319,10 +397,9 @@ describe("plannerRoutePreloadScript", () => {
     process.on("unhandledRejection", unhandled);
     try {
       run("/", new Set(["modulepreload"]));
-      window.__vvPlannerPrefetch?.();
+      window.__vvPlannerPrefetch?.(true);
       await vi.waitFor(() => { expect(bodiesRead).toBe(1); });
-      expect(fetchMock.mock.calls.map(([input]) => input)).toEqual(
-        ["/assets/EditorPage-g.js", "/assets/three-k.js", "/assets/EditorPage-l.css"].map(absolute));
+      expect(fetchMock.mock.calls.map(([input]) => input)).toEqual(LIGHTEST_FIRST.map(absolute));
       await new Promise((resolve) => { setTimeout(resolve, 0); });
       expect(unhandled).not.toHaveBeenCalled();
     } finally {
@@ -333,7 +410,8 @@ describe("plannerRoutePreloadScript", () => {
   it("fetches nothing with Data Saver on", () => {
     Object.defineProperty(navigator, "connection", { configurable: true, value: { saveData: true } });
     run("/");
-    window.__vvPlannerPrefetch?.();
+    window.__vvPlannerPrefetch?.(false);
+    window.__vvPlannerPrefetch?.(true);
     expect(document.head.querySelectorAll("link")).toHaveLength(0);
     expect(fetchMock).not.toHaveBeenCalled();
   });

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vite
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { HallkeeperSheetV2Schema, type HallkeeperSheetV2 } from "@omnitwin/types";
 import { HallkeeperPage } from "../HallkeeperPage.js";
+import { getAuthToken } from "../../api/client.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { ELAINE, signIn, workOf } from "../../test/floor-people.js";
 import {
@@ -125,6 +126,153 @@ describe("HallkeeperPage's name on the tab", () => {
     expect(document.title).toBe("Hallkeeper sheet · Test venue — Venviewer");
     cleanup();
     expect(document.title).toBe("Venviewer");
+  });
+});
+
+// A line can go dead without a word, and this page asks the API by itself: api/reading-limit.ts ends its questions too (T-1080).
+describe("HallkeeperPage, when no answer comes", () => {
+  const WORDS = "The sheet could not be opened just now.";
+  const HINT = "Your link may be fine. Try again in a moment.";
+  /** The tiny question of api/reading-limit.ts, by which the browser finds out that a line is dead. */
+  const isLook = (input: string | URL | Request): boolean => requestUrl(input).endsWith("/health/live");
+  const pass = async (ms: number): Promise<void> => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+  /** A request on a line that has gone dead: it ends only when it is stopped. */
+  const silence = (init: RequestInit | undefined): Promise<Response> => new Promise((_resolve, reject) => {
+    init?.signal?.addEventListener("abort", () => { reject(init.signal?.reason as Error); });
+  });
+  const noChecks = (): Promise<Response> => Promise.resolve(jsonResponse({ checked: {} }));
+
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.mocked(getAuthToken).mockReset().mockResolvedValue(null);
+  });
+
+  it("says so after 35 seconds, stops asking, and opens the sheet at the next try", async () => {
+    let dead = true;
+    const fetchMock = vi.fn((input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      if (dead) return silence(init);
+      return requestUrl(input).endsWith("/v2") ? Promise.resolve(jsonResponse(sheet(CONFIG_A, "First dinner"))) : noChecks();
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    mount();
+    await pass(34_900);
+    expect(screen.getByText("Loading sheet…")).toBeTruthy();
+    await pass(1_100);
+    expect(screen.getByRole("alert").textContent).toBe(WORDS);
+    expect(screen.getByText(HINT)).toBeTruthy();
+    expect(fetchMock.mock.calls.filter(([input]) => !isLook(input)).map(([input, init]) => [requestUrl(input).split("/").at(-1), init?.signal?.aborted]))
+      .toEqual([["v2", true], ["progress", true]]);
+
+    dead = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try Again" }));
+    expect(screen.getByText("Loading sheet…")).toBeTruthy();
+    await pass(100);
+    expect(screen.getByText("First dinner", { exact: true, selector: "p" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  const cutShort = (): Response => new Response(new ReadableStream<Uint8Array>({
+    start: (line) => {
+      line.enqueue(new TextEncoder().encode('{"data":{"con'));
+      line.error(new TypeError("network error"));
+    },
+  }));
+  it.each<[string, () => Promise<Response>]>([
+    ["there is no connection", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["the answer breaks off", () => Promise.resolve(cutShort())],
+    ["the answer ends too soon", () => Promise.resolve(new Response('{"data":{"con'))],
+  ])("says the same, and nothing in a browser's own words, when %s", async (_when, answer) => {
+    vi.stubGlobal("fetch", vi.fn((input: string | URL | Request): Promise<Response> => (requestUrl(input).endsWith("/v2") ? answer() : noChecks())));
+    mount();
+    await pass(100);
+    expect(screen.getByRole("alert").textContent).toBe(WORDS);
+    expect(screen.getByText(HINT)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try Again" })).toBeTruthy();
+  });
+
+  it("has the line looked at after eleven seconds, and opens by itself when the browser has found a new one", async () => {
+    // Ten seconds after such a question the browser asks everything on a dead line again.
+    const unanswered: (() => void)[] = [];
+    vi.stubGlobal("fetch", vi.fn((input: string | URL | Request): Promise<Response> => new Promise((resolve) => {
+      if (isLook(input)) { setTimeout(() => { for (const again of unanswered.splice(0)) again(); }, 10_000); return; }
+      unanswered.push(() => { resolve(jsonResponse(requestUrl(input).endsWith("/v2") ? sheet(CONFIG_A, "First dinner") : { checked: {} })); });
+    })));
+    mount();
+    await pass(20_900);
+    expect(screen.getByText("Loading sheet…")).toBeTruthy();
+    await pass(200);
+    expect(screen.getByText("First dinner", { exact: true, selector: "p" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("does not wait for good for a sign-in that never answers", async () => {
+    vi.mocked(getAuthToken).mockReturnValue(new Promise(() => undefined));
+    const fetchMock = vi.fn<(input: string | URL | Request) => Promise<Response>>(() => noChecks());
+    vi.stubGlobal("fetch", fetchMock);
+    mount();
+    await pass(35_100);
+    expect(screen.getByRole("alert").textContent).toBe(WORDS);
+    expect(fetchMock.mock.calls.filter(([input]) => !isLook(input))).toEqual([]);
+  });
+
+  const LINK = "Check that the handoff link is current, then try again.";
+  it.each([
+    ["the API was asked without a sign-in (401)", () => new Response(null, { status: 401 }), "We could not check your sign-in.", "Try again in a moment. If it says this again, sign in, and this sheet opens."],
+    ["too much was asked at once (429)", () => new Response(null, { status: 429 }), WORDS, HINT],
+    ["the server has a fault of its own (500)", () => new Response('{"error":"relation does not exist"}', { status: 500 }), WORDS, HINT],
+    ["something in front of it answers (502)", () => new Response("<html>Bad gateway</html>", { status: 502 }), WORDS, HINT],
+    ["the question is refused (400)", () => new Response('{"error":"Invalid uuid"}', { status: 400 }), "The sheet could not be opened.", LINK],
+    ["the answer is no sheet", () => jsonResponse({ config: { id: CONFIG_A } }), "This sheet could not be read.", "Reload the page. If it says this again, tell the event manager."],
+    ["the answer is another layout's sheet", () => jsonResponse(sheet(CONFIG_B, "Second dinner")), "The returned sheet does not match this layout. Reload the current handoff link.", LINK],
+  ])("says in words what it means, and what to do, when %s", async (_when, answer, words, whatToDo) => {
+    vi.stubGlobal("fetch", vi.fn((input: string | URL | Request): Promise<Response> => (requestUrl(input).endsWith("/v2") ? Promise.resolve(answer()) : noChecks())));
+    mount();
+    await pass(100);
+    expect(screen.getByRole("alert").textContent).toBe(words);
+    expect(screen.getByText(whatToDo)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try Again" })).toBeTruthy();
+  });
+
+  // The client gives no token when the sign-in service cannot be reached, whatever that service says (api/client.ts).
+  it("without a sign-in to show, offers the way to one and back to this sheet", async () => {
+    vi.mocked(getAuthToken).mockResolvedValue(null);
+    const asked = vi.fn((_input: string | URL | Request, _init?: RequestInit) => Promise.resolve(new Response(null, { status: 401 })));
+    vi.stubGlobal("fetch", asked);
+    const here = `/hallkeeper/${CONFIG_A}?eventId=00000000-0000-4000-8000-0000000000e1`;
+    render(<MemoryRouter initialEntries={[here]}>
+      <Routes><Route path="/hallkeeper/:configId" element={<HallkeeperPage />} /></Routes>
+    </MemoryRouter>);
+    await pass(100);
+    expect(asked.mock.calls[0]?.[1]?.headers).toEqual({});
+    expect(screen.getByRole("alert").textContent).toBe("We could not check your sign-in.");
+    expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe(`/login?${new URLSearchParams({ returnTo: here }).toString()}`);
+  });
+
+  it("shows the sheet and says that the checks are missing, when only they never come", async () => {
+    vi.stubGlobal("fetch", vi.fn((input: string | URL | Request, init?: RequestInit): Promise<Response> => (
+      requestUrl(input).endsWith("/v2") ? Promise.resolve(jsonResponse(sheet(CONFIG_A, "First dinner"))) : silence(init))));
+    mount();
+    await pass(36_000);
+    expect(screen.getByText("First dinner", { exact: true, selector: "p" })).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain("Shared checks could not be loaded.");
+  });
+
+  it("never cuts off a sheet that still comes, however slowly", async () => {
+    const whole = new TextEncoder().encode(JSON.stringify({ data: sheet(CONFIG_A, "First dinner") }));
+    let line: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const body = new ReadableStream<Uint8Array>({ start: (controller) => { line = controller; } });
+    vi.stubGlobal("fetch", vi.fn((input: string | URL | Request): Promise<Response> => (
+      requestUrl(input).endsWith("/v2") ? Promise.resolve(new Response(body)) : noChecks())));
+    mount();
+    for (const piece of [whole.slice(0, 40), whole.slice(40, 200), whole.slice(200)]) {
+      await pass(30_000);
+      expect(screen.getByText("Loading sheet…")).toBeTruthy();
+      line?.enqueue(piece);
+    }
+    line?.close();
+    await pass(100);
+    expect(screen.getByText("First dinner", { exact: true, selector: "p" })).toBeTruthy();
   });
 });
 
@@ -307,6 +455,7 @@ describe("HallkeeperPage request and offline queue isolation", () => {
       expect(init?.method ?? "GET").toBe("GET");
       const url = requestUrl(input);
       if (url.endsWith(`/${CONFIG_A}/v2`)) return Promise.resolve(jsonResponse(malformed));
+      if (url.endsWith(`/${CONFIG_A}/progress`)) return Promise.resolve(jsonResponse({ checked: { [ROW_KEY]: checkedAt } }));
       throw new Error(`Unexpected request: ${url}`);
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -316,7 +465,7 @@ describe("HallkeeperPage request and offline queue isolation", () => {
     expect(screen.queryByRole("checkbox", { name: /Round table/u })).toBeNull();
     expect(screen.queryByText("Malformed dinner", { exact: true, selector: "p" })).toBeNull();
     expect(screen.getByRole("button", { name: "Try Again" })).toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledOnce();
+    await waitFor(() => { expect(fetchMock).toHaveBeenCalledTimes(2); });
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH")).toHaveLength(0);
   });
 
@@ -325,6 +474,7 @@ describe("HallkeeperPage request and offline queue isolation", () => {
       expect(init?.method ?? "GET").toBe("GET");
       const url = requestUrl(input);
       if (url.endsWith(`/${CONFIG_A}/v2`)) return Promise.resolve(jsonResponse(sheet(CONFIG_B, "Wrong-room dinner")));
+      if (url.endsWith(`/${CONFIG_A}/progress`)) return Promise.resolve(jsonResponse({ checked: { [ROW_KEY]: checkedAt } }));
       throw new Error(`Unexpected request: ${url}`);
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -334,8 +484,49 @@ describe("HallkeeperPage request and offline queue isolation", () => {
     expect(error.textContent).toContain("returned sheet does not match this layout");
     expect(screen.queryByRole("checkbox", { name: /Round table/u })).toBeNull();
     expect(screen.queryByText("Wrong-room dinner", { exact: true, selector: "p" })).toBeNull();
-    expect(fetchMock).toHaveBeenCalledOnce();
+    await waitFor(() => { expect(fetchMock).toHaveBeenCalledTimes(2); });
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH")).toHaveLength(0);
+  });
+
+  // One after the other they kept a phone waiting a fifth of a second longer (T-1080).
+  it("asks for the shared checks while the sheet is still on its way, and shows the sheet with them on it", async () => {
+    const theSheet = deferred<Response>();
+    const checksAsked = vi.fn();
+    vi.stubGlobal("fetch", vi.fn((input: string | URL | Request): Promise<Response> => {
+      const url = requestUrl(input);
+      if (url.endsWith("/v2")) return theSheet.promise;
+      if (url.endsWith("/progress")) {
+        checksAsked();
+        return Promise.resolve(jsonResponse({ checked: { [ROW_KEY]: checkedAt } }));
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+    mount();
+    await waitFor(() => { expect(checksAsked).toHaveBeenCalledOnce(); });
+    expect(screen.getByText("Loading sheet…")).toBeTruthy();
+
+    await act(async () => { theSheet.resolve(jsonResponse(sheet(CONFIG_A, "First dinner"))); await theSheet.promise; });
+    expect((await screen.findByRole("checkbox", { name: /Round table/u })).getAttribute("aria-checked")).toBe("true");
+    expect(checksAsked).toHaveBeenCalledOnce();
+  });
+
+  it("says why a sheet was refused, whatever became of the checks asked for beside it", async () => {
+    const theSheet = deferred<Response>();
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      vi.stubGlobal("fetch", vi.fn((input: string | URL | Request): Promise<Response> => (
+        requestUrl(input).endsWith("/v2") ? theSheet.promise : Promise.reject(new TypeError("Load failed")))));
+      mount();
+      // The checks have failed by the time the sheet is refused.
+      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 20); }); });
+      await act(async () => { theSheet.resolve(new Response(null, { status: 403 })); await theSheet.promise; });
+      expect((await screen.findByRole("alert")).textContent).toBe("You don't have permission to view this event's sheet.");
+      expect(screen.queryByText(/Shared checks/u)).toBeNull();
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
   });
 
   it("keeps activity through overlapping check writes until success and rejection settle", async () => {
@@ -417,7 +608,8 @@ describe("HallkeeperPage request and offline queue isolation", () => {
   });
   it("keeps the current sheet when a previous sheet's JSON finishes after navigation", async () => {
     const delayedJson = deferred<{ data: HallkeeperSheetV2 }>();
-    const firstResponse = jsonResponse(null);
+    // Without a body to read piece by piece, the page asks it for its JSON.
+    const firstResponse = new Response(null);
     const parseFirstSheet = vi.spyOn(firstResponse, "json").mockReturnValue(delayedJson.promise);
     vi.stubGlobal("fetch", vi.fn((input: string | URL | Request): Promise<Response> => {
       const url = requestUrl(input);

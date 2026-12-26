@@ -120,7 +120,7 @@ describe("lazyWithPreload", () => {
 
   it("reports an import that fails while rendering through the error boundary, as lazy() does", async () => {
     const failure = new Error("Failed to fetch dynamically imported module");
-    const LazyPage = lazyWithPreload(() => Promise.reject(failure));
+    const LazyPage = lazyWithPreload<() => ReactElement>(() => Promise.reject(failure));
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
       show(<LazyPage />);

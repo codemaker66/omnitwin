@@ -1,15 +1,17 @@
 import { cleanup, render } from "@testing-library/react";
 import { OPERATING_SETTINGS_DEFAULTS } from "@omnitwin/types";
 import type { ReactElement } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forgetAnswersAhead } from "../../api/answers-ahead.js";
 import { api } from "../../api/client.js";
 import { DashboardPage } from "../../pages/DashboardPage.js";
 import { DiaryBoardPage } from "../../pages/diary/DiaryBoardPage.js";
+import { HallkeeperPage } from "../../pages/HallkeeperPage.js";
 import { DayBoardRoute } from "../../pages/hallkeeper/DayBoardRoute.js";
 import { notedBoundaryHour } from "../../pages/hallkeeper/lib/boundary-hours.js";
 import { useAuthStore, type AuthUser } from "../../stores/auth-store.js";
+import { listPendingProgress, type QueuedProgressOp } from "../progress-sync-queue.js";
 import { askStaffPageAhead } from "../staff-questions-ahead.js";
 
 // ---------------------------------------------------------------------------
@@ -23,6 +25,10 @@ vi.mock("../../pages/diary/hooks/useDiaryLive.js", () => ({
   useDiaryLive: () => ({ connected: false, dropped: false, presence: [] }),
 }));
 vi.mock("@clerk/react", () => ({ useClerk: () => ({ signOut: vi.fn() }) }));
+vi.mock("../progress-sync-queue.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../progress-sync-queue.js")>(),
+  listPendingProgress: vi.fn(() => Promise.resolve([])),
+}));
 
 const VENUE = "20000000-0000-4000-8000-000000000002";
 const fetchMock = vi.fn<typeof fetch>();
@@ -58,6 +64,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+const LAYOUT = "30000000-0000-4000-8000-000000000003";
+const EVENT = "40000000-0000-4000-8000-000000000004";
+const setupSheet = (): ReactElement => <Routes><Route path="/hallkeeper/:configId" element={<HallkeeperPage />} /></Routes>;
+
 const PAGES: readonly (readonly [address: string, page: () => ReactElement, questions: number])[] = [
   ["/diary", () => <DiaryBoardPage />, 2],
   ["/hallkeeper/today", () => <DayBoardRoute />, 3],
@@ -67,6 +77,8 @@ const PAGES: readonly (readonly [address: string, page: () => ReactElement, ques
   ["/dashboard?view=proposals", () => <DashboardPage />, 1],
   ["/dashboard?view=pipeline", () => <DashboardPage />, 1],
   ["/dashboard?view=settings", () => <DashboardPage />, 1],
+  [`/hallkeeper/${LAYOUT}?eventId=${EVENT}`, setupSheet, 2],
+  [`/hallkeeper/${LAYOUT}`, setupSheet, 2],
 ];
 
 describe("a staff page's first questions, asked as its link goes down", () => {
@@ -124,6 +136,31 @@ describe("a staff page's first questions, asked as its link goes down", () => {
     expect(new Set(days())).toEqual(new Set([right]));
   });
 
+  // Opened on an hour of its own, the board asked for another day first and then for this one again (T-1080).
+  it("has the Day Board that opens before the settings have answered ask for the day its press has asked for", async () => {
+    let answerSettings: () => void = () => undefined;
+    const settingsAnswer = new Promise<void>((resolve) => { answerSettings = resolve; });
+    fetchMock.mockImplementation(async (input) => {
+      if ((input instanceof Request ? input.url : String(input)).endsWith("/operating-settings")) await settingsAnswer;
+      return stand(input);
+    });
+    const days = (): Set<string> => new Set(asked().filter((question) => question.startsWith("/calendar")));
+
+    askStaffPageAhead(new URL("/hallkeeper/today", window.location.href));
+    await vi.waitFor(() => { expect(days().size).toBe(1); });
+    const pressed = days();
+    const askedAtThePress = new Set(asked());
+    render(<MemoryRouter initialEntries={["/hallkeeper/today"]}><DayBoardRoute /></MemoryRouter>);
+    // It has asked what only an open board asks, and has had the time to ask for a day.
+    await vi.waitFor(() => { expect(asked().some((question) => !askedAtThePress.has(question))).toBe(true); });
+    await new Promise((resolve) => { setTimeout(resolve, 200); });
+    expect(days()).toEqual(pressed);
+
+    answerSettings();
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    expect(days()).toEqual(pressed);
+  });
+
   it.each([
     ["they sign out", (): void => { useAuthStore.getState().logout(); }],
     ["someone else signs in", (): void => { useAuthStore.getState().setUser({ ...ACTOR, id: "10000000-0000-4000-8000-000000000009" }); }],
@@ -133,7 +170,8 @@ describe("a staff page's first questions, asked as its link goes down", () => {
     const questions = (): number => asked().filter((question) => question === `/venues/${VENUE}`).length;
     const press = async (): Promise<void> => {
       askStaffPageAhead(new URL("/hallkeeper/today", window.location.href));
-      await vi.waitFor(() => { expect(notedBoundaryHour(VENUE)).not.toBeNull(); });
+      expect(notedBoundaryHour(VENUE)).not.toBeNull();
+      await vi.waitFor(() => { expect(asked().filter((question) => question.endsWith("/operating-settings"))).not.toHaveLength(0); });
     };
     await press();
     await api.get(`/venues/${VENUE}`);
@@ -149,6 +187,24 @@ describe("a staff page's first questions, asked as its link goes down", () => {
     expect(notedBoundaryHour(VENUE)).toBeNull();
     await api.get(`/venues/${VENUE}`);
     expect(questions()).toBe(4);
+  });
+
+  // One that is sent between the press and the page would be in neither: no longer on the device, not yet in the answer.
+  it("leaves a sheet's shared checks to its page while this device holds checks of that sheet to be sent", async () => {
+    const waiting = (configId: string): QueuedProgressOp => ({ configId, eventId: EVENT, rowKey: "row", desiredChecked: true, queuedAt: "2026-12-26T20:00:00.000Z" });
+    const press = async (): Promise<readonly string[]> => {
+      fetchMock.mockClear();
+      askStaffPageAhead(new URL(`/hallkeeper/${LAYOUT}?eventId=${EVENT}`, window.location.href));
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+      return asked();
+    };
+    const sheet = `/hallkeeper/${LAYOUT}/v2?eventId=${EVENT}`;
+    vi.mocked(listPendingProgress).mockResolvedValueOnce([waiting(LAYOUT)]);
+    expect(await press()).toEqual([sheet]);
+    vi.mocked(listPendingProgress).mockRejectedValueOnce(new Error("The device could not be read."));
+    expect(await press()).toEqual([sheet]);
+    vi.mocked(listPendingProgress).mockResolvedValueOnce([waiting(VENUE)]);
+    expect(await press()).toEqual([sheet, `/hallkeeper/${LAYOUT}/progress?eventId=${EVENT}`]);
   });
 
   it("asks nothing for the desk that is on the screen already", async () => {
