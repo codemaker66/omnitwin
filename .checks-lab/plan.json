@@ -1,0 +1,53 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "twelve-seeds-once",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && VENVIEWER_PLAN_SAVE_RUN=whole bash ../../.checks-lab/platform-db.sh twelve-seeds-once 1 0 src/__tests__/plan-save-history-postgres.test.ts"
+    },
+    {
+     "name": "the-gates-own-one-as-the-gate-plays-it",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh the-gates-own-one-as-the-gate-plays-it 1 0 src/__tests__/plan-save-history-postgres.test.ts"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/__tests__/plan-save-history-postgres.test.ts src/__tests__/plan-history-check.test.ts src/__tests__/helpers/plan-history.ts src/__tests__/helpers/plan-history-check.ts src/scripts/run-platform-postgres-tests.ts"
+    },
+    {
+     "name": "twelve-seeds-five-times",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && VENVIEWER_PLAN_SAVE_RUN=whole bash ../../.checks-lab/platform-db.sh twelve-seeds-five-times 5 0 src/__tests__/plan-save-history-postgres.test.ts"
+    },
+    {
+     "name": "twelve-seeds-four-times-beside-three-busy",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && VENVIEWER_PLAN_SAVE_RUN=whole bash ../../.checks-lab/platform-db.sh twelve-seeds-four-times-beside-three-busy 4 3 src/__tests__/plan-save-history-postgres.test.ts"
+    },
+    {
+     "name": "a-clean-database-for-the-faults",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "the-lock-of-the-review-is-not-asked-again",
+     "run": "VENVIEWER_PLAN_SAVE_RUN=whole bash .checks-lab/fault.sh the-lock-of-the-review-is-not-asked-again same src/__tests__/plan-save-history-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "another-version-goes-than-the-one-on-screen",
+     "run": "VENVIEWER_PLAN_SAVE_RUN=whole bash .checks-lab/fault.sh another-version-goes-than-the-one-on-screen same src/__tests__/plan-save-history-postgres.test.ts",
+     "expect": "fail"
+    }
+   ]
+  }
+ }
+}

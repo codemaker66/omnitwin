@@ -1,0 +1,21 @@
+{
+ "the-lock-of-the-review-is-not-asked-again": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  if (!verdict.accept) {",
+  "to": "  if (!verdict.accept && !options.hold) {"
+ },
+ "another-version-goes-than-the-one-on-screen": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-send.ts",
+    "from": "  if (seen.revision !== plan.revision) return moved;\n",
+    "to": ""
+   },
+   {
+    "file": "packages/api/src/services/plan-send.ts",
+    "from": "  return planDocumentDigest(travelFromStored(document, (id) => held.notes.get(id))) === seen.digest ? { kind: \"stands\", document } : moved;",
+    "to": "  return { kind: \"stands\", document };"
+   }
+  ]
+ }
+}
