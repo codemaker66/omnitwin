@@ -1,7 +1,7 @@
 import type { FastifyRequest, FastifyReply } from "fastify";
 import { decodeJwt } from "@clerk/backend/jwt";
 import { z } from "zod";
-import { and, asc, eq, gt, isNull, notExists, or, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gt, isNull, or, sql } from "drizzle-orm";
 import { PlatformRoleSchema, USER_ROLES, type PlatformRole } from "@omnitwin/types";
 import { generalAuditLog, onboardingAuditEvents, userInvitations, users, venues, workspaceMemberships, workspaces } from "../db/schema.js";
 import type { Database } from "../db/client.js";
@@ -187,17 +187,24 @@ async function findPendingInvitation(db: AuthTransaction, email: string, now: Da
 // policy. A Clerk identity alone is not enough to become a planner.
 // ---------------------------------------------------------------------------
 
-// An account already linked to this Clerk identity, with no invitation waiting
-// for this email or its domain, is what nearly every request resolves to. The
-// transaction below makes no writes in that case and returns the same row, so
-// this single lock-free read answers it without an advisory lock, row locks or
-// a commit. First logins, unlinked rows and invitations still take the lock.
-async function findLinkedUserWithoutPendingInvitation(
+// One lock-free read answers nearly every request, without the transaction
+// below, its locks or a commit. An account already linked to this Clerk
+// identity, with no invitation waiting for this email or its domain, is the
+// person: the transaction would write nothing and return the same row. Where
+// neither an account nor an invitation is on record, and the domain is not
+// approved, it is nobody: null, as the transaction would find. Everything else
+// is undecided and takes the locks: first logins, unlinked rows, a row with
+// this email that another identity holds, and invitations.
+//
+// It has to be one statement, which sees one moment. A first login takes up
+// its invitation and writes its account in one commit: a request that read the
+// accounts before that commit and the invitations after it would find neither.
+async function answerInOneRead(
   db: Database,
   clerkId: string,
   email: string,
   now: Date,
-): Promise<JwtUser | null> {
+): Promise<JwtUser | null | "undecided"> {
   const domain = getEmailDomain(email);
   const pendingInvitation = db.select({ id: userInvitations.id }).from(userInvitations).where(and(
     eq(userInvitations.status, "pending"),
@@ -207,19 +214,29 @@ async function findLinkedUserWithoutPendingInvitation(
       ? eq(userInvitations.email, email)
       : or(eq(userInvitations.email, email), eq(userInvitations.domain, domain)),
   ));
-  const [user] = await db.select({
-    id: users.id,
-    email: users.email,
-    name: users.name,
-    role: users.role,
-    platformRole: users.platformRole,
-    venueId: users.venueId,
-  }).from(users)
-    .where(and(eq(users.clerkId, clerkId), notExists(pendingInvitation)))
-    .limit(1);
-  if (user === undefined) return null;
-  return { id: user.id, email: user.email, name: user.name, role: user.role,
-    platformRole: sanitizePlatformRole(user.platformRole), venueId: user.venueId };
+  // A row comes back also when no account is on record, to say whether an
+  // invitation waits. Two do when another account holds this person's address.
+  const found = await db.select({
+    invited: sql<boolean>`${exists(pendingInvitation)}`,
+    user: {
+      id: users.id,
+      clerkId: users.clerkId,
+      email: users.email,
+      name: users.name,
+      role: users.role,
+      platformRole: users.platformRole,
+      venueId: users.venueId,
+    },
+  }).from(sql`(select 1) as asked`)
+    .leftJoin(users, or(eq(users.clerkId, clerkId), eq(users.email, email)));
+  if (found.some((row) => row.invited)) return "undecided";
+  const user = found.find((row) => row.user?.clerkId === clerkId)?.user ?? null;
+  if (user !== null) {
+    return { id: user.id, email: user.email, name: user.name, role: user.role,
+      platformRole: sanitizePlatformRole(user.platformRole), venueId: user.venueId };
+  }
+  const onRecord = found.some((row) => row.user !== null);
+  return onRecord || getApprovedDomainGrant(email) !== null ? "undecided" : null;
 }
 
 /**
@@ -267,8 +284,8 @@ export async function getUserByClerkId(
   const normalizedEmail = normalizeAuthEmail(email);
   if (normalizedEmail === null) return null;
 
-  const linked = await findLinkedUserWithoutPendingInvitation(db, clerkId, normalizedEmail, new Date());
-  if (linked !== null) return linked;
+  const answer = await answerInOneRead(db, clerkId, normalizedEmail, new Date());
+  if (answer !== "undecided") return answer;
 
   return db.transaction(async (tx) => {
     // HTTP, WebSocket, webhook and administrator writes share this lock.

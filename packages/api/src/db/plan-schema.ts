@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid, varchar } from "drizzle-orm/pg-core";
-import { configurations, users } from "./schema.js";
+import { configurationSheetSnapshots, configurations, users } from "./schema.js";
 
 // ---------------------------------------------------------------------------
 // A plan kept as one document (migration 0115; docs/engineering/studio-bridge.md
@@ -9,9 +9,10 @@ import { configurations, users } from "./schema.js";
 // removals, notes_removed_at) are declared there, with the check on
 // plan_format.
 //
-// Both of its tables go with their plan (ON DELETE CASCADE): they are the
-// plan's own pieces, as the preview sweep's key test classes them. The third
-// table here holds no plan: it says when saving one as a document is open.
+// The document and the records of its saves and of its sends go with their
+// plan (ON DELETE CASCADE): they are the plan's own pieces, as the preview
+// sweep's key test classes them. The last table here holds no plan: it says
+// when saving one as a document is open, and when sending one is.
 // ---------------------------------------------------------------------------
 
 /**
@@ -60,10 +61,45 @@ export const planDocumentSaves = pgTable("plan_document_saves", {
 ]);
 
 /**
- * The two switches that open saving a plan as one document (migration
- * plan_format_two; contract 8.5): one row, and the key holds it to one. Read
- * and turned only through services/plan-switches.ts, which takes a missing
- * row, and a word it does not know, for closed.
+ * Each send of a document plan to its venue, by the key its sender made for
+ * one press (migration plan_sends; contract 6.1): a send that arrives again
+ * after a lost answer finds its record and is given the first answer, with no
+ * second version and no second message. It holds ids, a count and a time, and
+ * no word of the plan. The digest the send named is not kept: that one covers
+ * notes, and whoever had it could try whether a note taken out since had been
+ * the one they guess.
+ */
+export const planSends = pgTable("plan_sends", {
+  configurationId: uuid("configuration_id").notNull().references(() => configurations.id, { onDelete: "cascade" }),
+  sendKey: uuid("send_key").notNull(),
+  /** What the send was: for the venue to review, or with an enquiry. Only the first is written yet. */
+  kind: text("kind").$type<"review" | "enquiry">().notNull(),
+  /** The plan's revision that was sent. The same key with another one is another send. */
+  revision: integer("revision").notNull(),
+  /**
+   * The version that went. The key keeps it: a version that a send names is not deleted by itself, whoever prunes them. It
+   * is asked at the end of the statement (NO ACTION), so deleting the plan, which takes both, is not stopped by it.
+   */
+  snapshotId: uuid("snapshot_id").notNull().references(() => configurationSheetSnapshots.id),
+  /** Whether this send made that version, so that an answer given again says what the first one said. */
+  versionCreated: boolean("version_created").notNull(),
+  /** Who sent it; a plain reference, as plan_documents.updated_by. */
+  sentBy: uuid("sent_by").references(() => users.id),
+  /** The plan's submitted_at as this send set it. No default: whoever writes it says when. */
+  sentAt: timestamp("sent_at", { withTimezone: true }).notNull(),
+}, (table) => [
+  primaryKey({ name: "plan_sends_pkey", columns: [table.configurationId, table.sendKey] }),
+  index("plan_sends_snapshot_id_idx").on(table.snapshotId),
+  check("plan_sends_kind_check", sql`${table.kind} IN ('review', 'enquiry')`),
+  check("plan_sends_revision_check", sql`${table.revision} >= 1`),
+]);
+
+/**
+ * The switches that open saving a plan as one document and sending one to its
+ * venue (migration plan_format_two, and plan_sends for the last; contract
+ * 8.5): one row, and the key holds it to one. Read and turned only through
+ * services/plan-switches.ts, which takes a missing row, and a word it does not
+ * know, for closed.
  */
 export const planSaveSwitches = pgTable("plan_save_switches", {
   id: boolean("id").primaryKey().default(true),
@@ -76,8 +112,11 @@ export const planSaveSwitches = pgTable("plan_save_switches", {
   changedAt: timestamp("changed_at", { withTimezone: true }).defaultNow().notNull(),
   /** In what words the operator who turned one last said who they are; null until somebody has. */
   changedBy: text("changed_by"),
+  /** Whether a plan document may be sent to its venue: closed or open. Closing saving does not close it. */
+  sendRoute: text("send_route").notNull().default("closed"),
 }, (table) => [
   check("plan_save_switches_one_row", sql`${table.id}`),
   check("plan_save_switches_save_route_check", sql`${table.saveRoute} IN ('closed', 'open')`),
   check("plan_save_switches_adoption_check", sql`${table.adoption} IN ('closed', 'named', 'open')`),
+  check("plan_save_switches_send_route_check", sql`${table.sendRoute} IN ('closed', 'open')`),
 ]);
