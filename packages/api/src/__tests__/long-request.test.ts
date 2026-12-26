@@ -32,7 +32,7 @@ const NOTES = { dryRun: false, layouts: 0, sheets: 0, actionLog: 0, allergyFailu
 
 vi.mock("../services/cleanup.js", () => ({
   cleanupPreviewConfigurations: () => slowly(0),
-  cleanupOrphanedFiles: () => Promise.resolve({ deleted: 0, kept: 0 }),
+  cleanupOrphanedFiles: () => Promise.resolve({ deleted: 0, ofEnquiries: 0, kept: 0 }),
 }));
 vi.mock("../services/dietary-retention.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../services/dietary-retention.js")>(),

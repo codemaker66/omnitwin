@@ -1,0 +1,52 @@
+{
+ "a-gone-enquirys-files-stay": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "          and(\n            eq(files.context, ENQUIRY_CONTEXT),\n            notExists(\n              tx.select({ one: sql`1` })\n                .from(enquiries)\n                .where(eq(enquiries.id, files.contextId)),\n            ),\n          ),\n",
+  "to": ""
+ },
+ "a-standing-enquiry-loses-its-files": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "          and(\n            eq(files.context, ENQUIRY_CONTEXT),\n            notExists(\n              tx.select({ one: sql`1` })\n                .from(enquiries)\n                .where(eq(enquiries.id, files.contextId)),\n            ),\n          ),\n",
+  "to": "          eq(files.context, ENQUIRY_CONTEXT),\n"
+ },
+ "only-an-enquiry-put-away-keeps-them": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": ".where(eq(enquiries.id, files.contextId)),",
+  "to": ".where(and(eq(enquiries.id, files.contextId), eq(enquiries.state, \"archived\"))),"
+ },
+ "every-kind-under-an-id-no-enquiry-has": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "            eq(files.context, ENQUIRY_CONTEXT),\n            notExists(",
+  "to": "            notExists("
+ },
+ "a-file-an-hour-old-goes": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "const cutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);",
+  "to": "const cutoff = new Date(now.getTime() - 60 * 60 * 1000);"
+ },
+ "every-file-is-counted-as-an-enquirys": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "if (row.context === ENQUIRY_CONTEXT) ofEnquiries += 1;",
+  "to": "ofEnquiries += 1;"
+ },
+ "one-that-could-not-go-is-counted": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "      if (!removed) {\n        kept += 1;\n        continue;\n      }\n      gone.push(row.id);\n      if (row.context === ENQUIRY_CONTEXT) ofEnquiries += 1;",
+  "to": "      if (row.context === ENQUIRY_CONTEXT) ofEnquiries += 1;\n      if (!removed) {\n        kept += 1;\n        continue;\n      }\n      gone.push(row.id);"
+ },
+ "the-row-goes-though-its-file-could-not": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "        kept += 1;\n        continue;\n",
+  "to": "        kept += 1;\n"
+ },
+ "the-log-says-nothing-of-them": {
+  "file": "packages/api/src/scripts/run-cleanup.ts",
+  "from": "${String(result.ofEnquiries)} of them",
+  "to": "${String(result.kept)} of them"
+ },
+ "the-answer-leaves-them-out": {
+  "file": "packages/api/src/routes/admin.ts",
+  "from": "      deletedEnquiryFiles: orphanedFiles?.ofEnquiries ?? null,\n",
+  "to": ""
+ }
+}

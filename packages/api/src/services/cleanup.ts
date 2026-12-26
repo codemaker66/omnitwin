@@ -1,4 +1,4 @@
-import { eq, and, gt, isNull, lt, sql, notExists, inArray } from "drizzle-orm";
+import { eq, and, gt, isNull, lt, or, sql, notExists, inArray } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import {
   assumptionRecords, canonicalLayoutSnapshots, checkResults, claimStates, configurationReviewHistory,
@@ -170,6 +170,8 @@ export interface UploadObjectStore {
 export interface OrphanedFileCleanup {
   /** File rows deleted, each after its object was deleted. */
   readonly deleted: number;
+  /** Those of them that were sent for an enquiry, and whose enquiry is gone. */
+  readonly ofEnquiries: number;
   /** Orphans kept for the next run: their object could not be deleted. */
   readonly kept: number;
 }
@@ -177,6 +179,10 @@ export interface OrphanedFileCleanup {
 /** The most orphans one pass deletes: each is a call to the bucket made
  *  while its row is locked, so a backlog drains over a few nights. */
 export const ORPHANED_FILE_BATCH = 200;
+
+/** The upload context of a file sent for an enquiry; its context id is the
+ *  enquiry's (routes/uploads.ts). */
+const ENQUIRY_CONTEXT = "enquiry";
 
 /**
  * Deletes loadout-context uploads that are older than 24 hours and have no
@@ -186,7 +192,13 @@ export const ORPHANED_FILE_BATCH = 200;
  * (the Remove Photo dialog says that the file goes). A photograph of a night
  * (context night_close) goes the same way once no item of its night names it;
  * the ones past their year are taken off their items first, so that they go
- * in the same pass. Scoped to these two contexts to avoid touching
+ * in the same pass. A file sent for an enquiry (context enquiry) belongs to
+ * the enquiry itself, so it goes once no such enquiry stands. One that still
+ * stands keeps its files whatever its state, a draft nobody ever sent among
+ * them: an upload is only ever allowed for an enquiry that is there
+ * (routes/uploads.ts `resolveUploadScope`), and an enquiry that has gone
+ * never comes back under its id, so there is no "not there yet" to mistake
+ * for "gone". Scoped to these three contexts to avoid touching
  * venue/space/asset files which are referenced differently (direct URL
  * columns, not reference_photos). See F17 in audit findings.
  *
@@ -208,10 +220,20 @@ export async function cleanupOrphanedFiles(
   await releaseLapsedNightPhotos(db, now);
 
   return db.transaction(async (tx) => {
-    const stale = await tx.select({ id: files.id, fileKey: files.fileKey, visibility: files.visibility })
+    const stale = await tx.select({ id: files.id, fileKey: files.fileKey, visibility: files.visibility, context: files.context })
       .from(files)
       .where(and(
-        inArray(files.context, ["loadout", NIGHT_PHOTO_CONTEXT]),
+        or(
+          inArray(files.context, ["loadout", NIGHT_PHOTO_CONTEXT]),
+          and(
+            eq(files.context, ENQUIRY_CONTEXT),
+            notExists(
+              tx.select({ one: sql`1` })
+                .from(enquiries)
+                .where(eq(enquiries.id, files.contextId)),
+            ),
+          ),
+        ),
         lt(files.uploadedAt, cutoff),
         notExists(
           tx.select({ one: sql`1` })
@@ -227,7 +249,7 @@ export async function cleanupOrphanedFiles(
       .orderBy(files.uploadedAt)
       .limit(ORPHANED_FILE_BATCH)
       .for("update", { skipLocked: true });
-    if (stale.length === 0) return { deleted: 0, kept: 0 };
+    if (stale.length === 0) return { deleted: 0, ofEnquiries: 0, kept: 0 };
 
     // Read again under the locks: a photo committed while this pass waited
     // keeps its file.
@@ -238,6 +260,7 @@ export async function cleanupOrphanedFiles(
     ].map((row) => row.fileId));
 
     const gone: string[] = [];
+    let ofEnquiries = 0;
     let kept = 0;
     for (const row of stale) {
       if (attached.has(row.id)) continue;
@@ -247,11 +270,15 @@ export async function cleanupOrphanedFiles(
       } catch {
         removed = false;
       }
-      if (removed) gone.push(row.id);
-      else kept += 1;
+      if (!removed) {
+        kept += 1;
+        continue;
+      }
+      gone.push(row.id);
+      if (row.context === ENQUIRY_CONTEXT) ofEnquiries += 1;
     }
 
     if (gone.length > 0) await tx.delete(files).where(inArray(files.id, gone));
-    return { deleted: gone.length, kept };
+    return { deleted: gone.length, ofEnquiries, kept };
   });
 }

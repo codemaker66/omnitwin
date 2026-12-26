@@ -53,7 +53,7 @@ describe.skipIf(testUrl === undefined)("orphaned uploads on isolated PostgreSQL"
   let pool: Pool;
   let db: Database;
   const fixtureSchema = `orphaned_files_${randomUUID().replaceAll("-", "")}`;
-  const tables: PgTable[] = [schema.files, schema.referencePhotos, schema.venueNights, schema.venueNightItems, schema.venueNightItemPhotos];
+  const tables: PgTable[] = [schema.files, schema.referencePhotos, schema.venueNights, schema.venueNightItems, schema.venueNightItemPhotos, schema.enquiries];
 
   beforeAll(async () => {
     pool = new Pool({ connectionString: testUrl, application_name: fixtureSchema, max: 4, options: `-c search_path=${fixtureSchema}` });
@@ -85,13 +85,13 @@ describe.skipIf(testUrl === undefined)("orphaned uploads on isolated PostgreSQL"
   });
 
   /** A file row uploaded `ageMs` before NOW; returns its key. */
-  async function upload(name: string, ageMs: number, context = "loadout"): Promise<{ id: string; key: string }> {
+  async function upload(name: string, ageMs: number, context = "loadout", contextId: string = LOADOUT): Promise<{ id: string; key: string }> {
     const id = randomUUID();
-    const key = `private/venues/v/loadouts/${LOADOUT}/${name}.jpg`;
+    const key = `private/venues/v/${context}/${contextId}/${name}.jpg`;
     await pool.query(
       `INSERT INTO files (id, file_key, filename, content_type, context, context_id, visibility, uploaded_by, uploaded_at)
        VALUES ($1, $2, $3, 'image/jpeg', $4, $5, 'private', $6, $7)`,
-      [id, key, `${name}.jpg`, context, LOADOUT, STAFF, new Date(NOW.getTime() - ageMs)],
+      [id, key, `${name}.jpg`, context, contextId, STAFF, new Date(NOW.getTime() - ageMs)],
     );
     return { id, key };
   }
@@ -100,6 +100,13 @@ describe.skipIf(testUrl === undefined)("orphaned uploads on isolated PostgreSQL"
   async function attach(fileId: string): Promise<string> {
     const id = randomUUID();
     await pool.query("INSERT INTO reference_photos (id, loadout_id, file_id, sort_order) VALUES ($1, $2, $3, 0)", [id, LOADOUT, fileId]);
+    return id;
+  }
+
+  /** An enquiry in the state given; returns its id. */
+  async function enquiry(state: string): Promise<string> {
+    const id = randomUUID();
+    await pool.query("INSERT INTO enquiries (id, state) VALUES ($1, $2)", [id, state]);
     return id;
   }
 
@@ -142,7 +149,7 @@ describe.skipIf(testUrl === undefined)("orphaned uploads on isolated PostgreSQL"
     const venueFile = await upload("venue-plan", 2 * DAY, "venue");
     const store = new FakeStore();
 
-    expect(await cleanupOrphanedFiles(db, store, NOW)).toEqual({ deleted: 1, kept: 0 });
+    expect(await cleanupOrphanedFiles(db, store, NOW)).toEqual({ deleted: 1, ofEnquiries: 0, kept: 0 });
 
     expect(store.removed).toEqual([orphan.key]);
     expect(await rows()).toEqual([attached.key, fresh.key, venueFile.key].sort());
@@ -152,10 +159,10 @@ describe.skipIf(testUrl === undefined)("orphaned uploads on isolated PostgreSQL"
     const photo = await upload("taken-off", 2 * DAY);
     const link = await attach(photo.id);
     const store = new FakeStore();
-    expect(await cleanupOrphanedFiles(db, store, NOW)).toEqual({ deleted: 0, kept: 0 });
+    expect(await cleanupOrphanedFiles(db, store, NOW)).toEqual({ deleted: 0, ofEnquiries: 0, kept: 0 });
 
     await pool.query("DELETE FROM reference_photos WHERE id = $1", [link]);
-    expect(await cleanupOrphanedFiles(db, store, NOW)).toEqual({ deleted: 1, kept: 0 });
+    expect(await cleanupOrphanedFiles(db, store, NOW)).toEqual({ deleted: 1, ofEnquiries: 0, kept: 0 });
 
     expect(store.removed).toEqual([photo.key]);
     expect(await rows()).toEqual([]);
@@ -167,7 +174,7 @@ describe.skipIf(testUrl === undefined)("orphaned uploads on isolated PostgreSQL"
     const store = new FakeStore();
     // The pass runs on a connection of its own, and the photo is stored between its first read and its second.
     // The tables here have no foreign keys, so no lock on the file holds the photo back.
-    expect(await passWith(store, () => attach(attached.id))).toEqual({ result: { deleted: 1, kept: 0 }, meanwhile: 1 });
+    expect(await passWith(store, () => attach(attached.id))).toEqual({ result: { deleted: 1, ofEnquiries: 0, kept: 0 }, meanwhile: 1 });
     expect(store.removed).toEqual([orphan.key]);
     expect(await rows()).toEqual([attached.key]);
   });
@@ -179,9 +186,62 @@ describe.skipIf(testUrl === undefined)("orphaned uploads on isolated PostgreSQL"
     const fresh = await upload("night-fresh", 2 * 60 * 60 * 1000, "night_close");
     await keepWithNight(kept.id);
     const store = new FakeStore();
-    expect(await passWith(store, () => keepWithNight(late.id))).toEqual({ result: { deleted: 1, kept: 0 }, meanwhile: 1 });
+    expect(await passWith(store, () => keepWithNight(late.id))).toEqual({ result: { deleted: 1, ofEnquiries: 0, kept: 0 }, meanwhile: 1 });
     expect(store.removed).toEqual([abandoned.key]);
     expect(await rows()).toEqual([fresh.key, kept.key, late.key]);
+  });
+
+  it("lets go of a file sent for an enquiry once the enquiry is gone, counts it apart, and keeps every enquiry that stands its files", async () => {
+    // Never sent, under way, and put away: each still stands, so each keeps what was sent for it, however old.
+    const standing = await Promise.all((["draft", "submitted", "archived"] as const).map(async (state) =>
+      upload(`stands-${state}`, 400 * DAY, "enquiry", await enquiry(state))));
+    const leaving = await enquiry("submitted");
+    const brief = await upload("brief", 400 * DAY, "enquiry", leaving);
+    const menu = await upload("menu", 2 * DAY, "enquiry", leaving);
+    const abandoned = await upload("abandoned", 2 * DAY);
+    const store = new FakeStore();
+    expect(await cleanupOrphanedFiles(db, store, NOW)).toEqual({ deleted: 1, ofEnquiries: 0, kept: 0 });
+    expect(store.removed).toEqual([abandoned.key]);
+
+    await pool.query("DELETE FROM enquiries WHERE id = $1", [leaving]);
+    const again = await upload("abandoned-again", 3 * DAY);
+    expect(await cleanupOrphanedFiles(db, store, NOW)).toEqual({ deleted: 3, ofEnquiries: 2, kept: 0 });
+
+    expect(store.removed).toEqual([abandoned.key, brief.key, again.key, menu.key]);
+    expect(await rows()).toEqual(standing.map((file) => file.key).sort());
+  });
+
+  it("leaves a file whose enquiry went as it was being sent until it is a day old", async () => {
+    // The address to send it to is given for an enquiry that stands; the enquiry can go in the moment after.
+    const late = await upload("sent-as-it-went", 23 * 60 * 60 * 1000, "enquiry", randomUUID());
+    const store = new FakeStore();
+    expect(await cleanupOrphanedFiles(db, store, NOW)).toEqual({ deleted: 0, ofEnquiries: 0, kept: 0 });
+    expect(await rows()).toEqual([late.key]);
+
+    expect(await cleanupOrphanedFiles(db, store, new Date(NOW.getTime() + DAY))).toEqual({ deleted: 1, ofEnquiries: 1, kept: 0 });
+    expect(store.removed).toEqual([late.key]);
+    expect(await rows()).toEqual([]);
+  });
+
+  it("keeps the row of a gone enquiry's file whose object could not be deleted, and counts it once it has gone", async () => {
+    const stuck = await upload("stuck", 3 * DAY, "enquiry", randomUUID());
+    const store = new FakeStore();
+    store.failing.add(stuck.key);
+    expect(await cleanupOrphanedFiles(db, store, NOW)).toEqual({ deleted: 0, ofEnquiries: 0, kept: 1 });
+    expect(await rows()).toEqual([stuck.key]);
+
+    store.failing.clear();
+    expect(await cleanupOrphanedFiles(db, store, NOW)).toEqual({ deleted: 1, ofEnquiries: 1, kept: 0 });
+    expect(await rows()).toEqual([]);
+  });
+
+  it("touches no file of another kind, though no enquiry has the id it stands under", async () => {
+    const others = await Promise.all((["venue", "space", "asset", "competitor_watch", "public_marketing"] as const)
+      .map((context) => upload(`kept-${context}`, 400 * DAY, context, randomUUID())));
+    const store = new FakeStore();
+    expect(await cleanupOrphanedFiles(db, store, NOW)).toEqual({ deleted: 0, ofEnquiries: 0, kept: 0 });
+    expect(store.removed).toEqual([]);
+    expect(await rows()).toEqual(others.map((file) => file.key).sort());
   });
 
   it("keeps an orphan whose object could not be deleted, and deletes it on the next run", async () => {
@@ -190,12 +250,12 @@ describe.skipIf(testUrl === undefined)("orphaned uploads on isolated PostgreSQL"
     const store = new FakeStore();
     store.failing.add(stuck.key);
 
-    expect(await cleanupOrphanedFiles(db, store, NOW)).toEqual({ deleted: 1, kept: 1 });
+    expect(await cleanupOrphanedFiles(db, store, NOW)).toEqual({ deleted: 1, ofEnquiries: 0, kept: 1 });
     expect(store.removed).toEqual([other.key]);
     expect(await rows()).toEqual([stuck.key]);
 
     store.failing.clear();
-    expect(await cleanupOrphanedFiles(db, store, NOW)).toEqual({ deleted: 1, kept: 0 });
+    expect(await cleanupOrphanedFiles(db, store, NOW)).toEqual({ deleted: 1, ofEnquiries: 0, kept: 0 });
     expect(await rows()).toEqual([]);
   });
 
@@ -204,7 +264,7 @@ describe.skipIf(testUrl === undefined)("orphaned uploads on isolated PostgreSQL"
     const store = new FakeStore();
     store.unreachable = true;
 
-    expect(await cleanupOrphanedFiles(db, store, NOW)).toEqual({ deleted: 0, kept: 1 });
+    expect(await cleanupOrphanedFiles(db, store, NOW)).toEqual({ deleted: 0, ofEnquiries: 0, kept: 1 });
     expect(await rows()).toEqual([orphan.key]);
   });
 
@@ -218,7 +278,7 @@ describe.skipIf(testUrl === undefined)("orphaned uploads on isolated PostgreSQL"
       await client.query("BEGIN");
       await client.query("SELECT 1 FROM files WHERE id = $1 FOR KEY SHARE", [attaching.id]);
 
-      expect(await cleanupOrphanedFiles(db, store, NOW)).toEqual({ deleted: 1, kept: 0 });
+      expect(await cleanupOrphanedFiles(db, store, NOW)).toEqual({ deleted: 1, ofEnquiries: 0, kept: 0 });
       expect(store.removed).toEqual([orphan.key]);
       expect(await rows()).toEqual([attaching.key]);
     } finally {

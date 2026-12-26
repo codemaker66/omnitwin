@@ -61,6 +61,8 @@ import { describeFailure } from "../observability/failure-name.js";
 export interface ScheduledCleanupResult {
   readonly deletedConfigs: number;
   readonly deletedFiles: number;
+  /** Those of them that were sent for an enquiry that is gone. */
+  readonly deletedEnquiryFiles: number;
   /** Orphaned uploads whose object could not be deleted, kept for the next run. */
   readonly keptOrphanedFiles: number;
   /** Layouts and event sheets whose allergy note passed its retention. */
@@ -117,7 +119,7 @@ export async function runScheduledCleanup(
 
   const orphanedFiles = await pass("orphaned file", async () => {
     const result = await cleanupOrphanedFiles(db, uploadObjects);
-    log(`[cleanup] Deleted ${String(result.deleted)} orphaned file(s) and their stored objects; kept ${String(result.kept)} whose object could not be deleted`);
+    log(`[cleanup] Deleted ${String(result.deleted)} orphaned file(s) and their stored objects, ${String(result.ofEnquiries)} of them sent for an enquiry that is gone; kept ${String(result.kept)} whose object could not be deleted`);
     return result;
   });
 
@@ -190,6 +192,7 @@ export async function runScheduledCleanup(
   return {
     deletedConfigs: deletedConfigs ?? 0,
     deletedFiles: orphanedFiles?.deleted ?? 0,
+    deletedEnquiryFiles: orphanedFiles?.ofEnquiries ?? 0,
     keptOrphanedFiles: orphanedFiles?.kept ?? 0,
     lapsedNoteLayouts: lapsed?.layouts ?? 0,
     lapsedNoteSheets: lapsed?.sheets ?? 0,
