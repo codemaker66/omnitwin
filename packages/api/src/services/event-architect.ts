@@ -21,6 +21,7 @@ import {
   type CreateEventArchitectOpsReviewInput,
   type EventArchitectCandidate,
   type EventArchitectCandidateSelection,
+  type EventArchitectOpsEvidenceKind,
   type EventArchitectOpsEvidenceWitness,
   type EventArchitectOpsReviewArtifact,
   type EventArchitectOpsReviewGate,
@@ -107,6 +108,17 @@ export class EventArchitectOpsReviewCandidateNotSelectedError extends Error {}
 export class EventArchitectOpsReviewDigestConflictError extends Error {}
 export class EventArchitectOpsReviewIdempotencyConflictError extends Error {}
 export class EventArchitectOpsReviewValidityError extends Error {}
+/** A review whose evidence was seen later than the moment it is recorded at. It
+ *  carries which evidence, and none of what was written about it. */
+export class EventArchitectOpsReviewEvidenceLaterError extends Error {
+  readonly kind: EventArchitectOpsEvidenceKind;
+
+  constructor(kind: EventArchitectOpsEvidenceKind) {
+    super("Event Architect Ops review evidence is dated later than the review.");
+    this.name = "EventArchitectOpsReviewEvidenceLaterError";
+    this.kind = kind;
+  }
+}
 export class EventArchitectOpsReviewEvidenceIntegrityError extends Error {}
 
 function toCanonicalJson(value: unknown): CanonicalJsonValue {
@@ -354,7 +366,6 @@ export async function createEventArchitectRun(
             strategy: candidate.strategy,
             snapshotDigest: candidate.snapshotDigest,
             proofDigest: candidate.validation.proofDigest,
-            selectionState: "candidate",
           },
         },
         createdAt: now,
@@ -707,11 +718,13 @@ export async function createEventArchitectOpsReview(
     if (
       !Number.isFinite(validityMs) ||
       validityMs < OPS_REVIEW_MIN_VALIDITY_MS ||
-      validityMs > OPS_REVIEW_MAX_VALIDITY_MS ||
-      witnesses.some((witness) => new Date(witness.observedAt) > reviewedAt)
+      validityMs > OPS_REVIEW_MAX_VALIDITY_MS
     ) {
       throw new EventArchitectOpsReviewValidityError();
     }
+    // In the order they were sent, which is the form's; `witnesses` is sorted for the digest.
+    const seenLater = parsed.witnesses.find((witness) => new Date(witness.observedAt) > reviewedAt);
+    if (seenLater !== undefined) throw new EventArchitectOpsReviewEvidenceLaterError(seenLater.kind);
 
     const artifactDigest = sha256Hex(stableCanonicalJson(toCanonicalJson({
       schemaVersion: "venviewer.event-architect-ops-review.v0",

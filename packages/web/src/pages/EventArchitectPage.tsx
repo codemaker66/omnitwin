@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useFigureFault } from "../hooks/use-figure-fault.js";
+import { leavesUnknown } from "../lib/may-have-landed.js";
 import { budgetRefusal, parsePoundsToMinor } from "../lib/money-input.js";
 import { hasRole, OPS_REVIEW_ROLES } from "../lib/role-capabilities.js";
 import { wholeNumber } from "../lib/whole-number.js";
@@ -36,6 +37,7 @@ import {
   getEventArchitectRun,
   selectEventArchitectCandidate,
 } from "../api/event-architect.js";
+import { ApiError } from "../api/client.js";
 import { getVenue, listVenues, type Space, type Venue } from "../api/spaces.js";
 import { EventArchitectOpsReviewPanel } from "../components/event-architect/EventArchitectOpsReviewPanel.js";
 import { EventBriefReader, type BriefFormValues } from "../components/event-architect/EventBriefReader.js";
@@ -76,7 +78,12 @@ type RunLoadState = "idle" | "loading" | "error" | "ready";
 type Choice =
   | { readonly kind: "saving"; readonly candidateId: string }
   | { readonly kind: "saved"; readonly selection: EventArchitectCandidateSelection }
-  | { readonly kind: "failed" };
+  /** Turned away. `earlierUnheard`: another layout of the set was pressed before it, and that answer was lost. */
+  | { readonly kind: "failed"; readonly earlierUnheard: boolean }
+  /** Turned away: another layout of the set had been chosen already. */
+  | { readonly kind: "taken"; readonly candidateId: string }
+  /** Its answer was lost: nobody here can say whether it was saved. */
+  | { readonly kind: "unknown"; readonly candidateId: string };
 
 const EMPTY_FORM: FormDraft = {
   venueId: "",
@@ -133,9 +140,30 @@ function idempotencyKey(scope: string): string {
   return `event-architect:${scope}:${suffix}`.slice(0, 160);
 }
 
-/** The choices without those that failed, or without `only`'s where one is named. */
+/** The choices without those that ended in an alert, or without `only`'s where one is named. */
 function withoutFailed(choices: ReadonlyMap<string, Choice>, only?: string): ReadonlyMap<string, Choice> {
-  return new Map([...choices].filter(([runId, choice]) => choice.kind !== "failed" || (only !== undefined && runId !== only)));
+  return new Map([...choices].filter(([runId, choice]) =>
+    choice.kind === "saving" || choice.kind === "saved" || (only !== undefined && runId !== only)));
+}
+
+/** What is said of a choice this page cannot show as saved, and no more than it knows.
+ *  `chosenCandidateId` is the layout known to be chosen, which is on the screen
+ *  as such: where it is the one that was pressed, there is nothing left to say. */
+function choiceAlert(choice: Choice | undefined, chosenCandidateId: string | null): string | null {
+  if (choice === undefined || choice.kind === "saving" || choice.kind === "saved") return null;
+  if (choice.kind === "failed") {
+    if (chosenCandidateId !== null) return null;
+    return choice.earlierUnheard
+      ? "That option could not be saved. An earlier choice here got no answer and may have been saved. Reload the page to see."
+      : "That option could not be saved. No selection was changed; try again.";
+  }
+  if (chosenCandidateId === choice.candidateId) return null;
+  if (chosenCandidateId !== null) {
+    return "Another layout of this comparison was chosen first, and that choice is final. It is marked below; yours was not used.";
+  }
+  return choice.kind === "taken"
+    ? "A layout of this comparison has already been chosen. Reload the page to see which."
+    : "No answer came, so this page cannot tell whether the layout was chosen. Choose it again: the same choice is saved only once.";
 }
 
 function optionalText(value: string): string | null {
@@ -422,8 +450,14 @@ export function EventArchitectPage(): ReactElement {
   // By run id: an answer is told in the comparison the choice was made in,
   // whatever comparison is on the screen when it comes.
   const [choices, setChoices] = useState<ReadonlyMap<string, Choice>>(new Map());
+  // By run id: a comparison read again after a choice, once a layout of it was
+  // chosen. It stands apart from what was pressed here, so that a reading only
+  // ever adds a choice: one that names none, or comes late, takes nothing away.
+  const [readWithChoice, setReadWithChoice] = useState<ReadonlyMap<string, PersistedEventArchitectRun>>(new Map());
   const createKeyRef = useRef<{ readonly fingerprint: string; readonly key: string } | null>(null);
   const selectionKeysRef = useRef<Map<string, string>>(new Map());
+  // The layouts whose last press ended without an answer that settles it.
+  const unansweredRef = useRef<Set<string>>(new Set());
   const eventNameRef = useRef<HTMLInputElement>(null);
   // The comparison the address names, and the one on the screen, as they are
   // when an answer comes rather than when it was asked for.
@@ -604,8 +638,13 @@ export function EventArchitectPage(): ReactElement {
   const selectCandidate = useCallback((comparison: PersistedEventArchitectRun, candidate: EventArchitectCandidate) => {
     const { runId: pressedRunId, requestDigest } = comparison.run;
     const before = choices.get(pressedRunId)?.kind;
-    if (comparison.selectedCandidateId !== null || before === "saving" || before === "saved") return;
+    if (comparison.selectedCandidateId !== null || readWithChoice.has(pressedRunId) || before === "saving" || before === "saved") return;
     const record = (choice: Choice): void => { setChoices((current) => new Map(current).set(pressedRunId, choice)); };
+    const lookUpWhatWasChosen = (): void => {
+      void getEventArchitectRun(pressedRunId).then((read) => {
+        if (read.selectedCandidateId !== null) setReadWithChoice((current) => new Map(current).set(pressedRunId, read));
+      }).catch(() => undefined);
+    };
     const existingKey = selectionKeysRef.current.get(candidate.candidateId);
     const key = existingKey ?? idempotencyKey(`select:${candidate.candidateId}`);
     selectionKeysRef.current.set(candidate.candidateId, key);
@@ -615,23 +654,39 @@ export function EventArchitectPage(): ReactElement {
       expectedRequestDigest: requestDigest,
     }).then((result) => {
       record({ kind: "saved", selection: result });
-    }).catch(() => {
-      record({ kind: "failed" });
+    }).catch((failure: unknown) => {
+      if (leavesUnknown(failure, unansweredRef.current.has(candidate.candidateId))) {
+        unansweredRef.current.add(candidate.candidateId);
+        record({ kind: "unknown", candidateId: candidate.candidateId });
+        lookUpWhatWasChosen();
+        return;
+      }
+      unansweredRef.current.delete(candidate.candidateId);
+      if (failure instanceof ApiError && failure.code === "CANDIDATE_SELECTION_CONFLICT") {
+        record({ kind: "taken", candidateId: candidate.candidateId });
+        lookUpWhatWasChosen();
+        return;
+      }
+      const earlierUnheard = comparison.run.candidates.some(({ candidateId }) => unansweredRef.current.has(candidateId));
+      record({ kind: "failed", earlierUnheard });
+      if (earlierUnheard) lookUpWhatWasChosen();
     });
-  }, [choices]);
+  }, [choices, readWithChoice]);
 
   const choice = persisted === null ? undefined : choices.get(persisted.run.runId);
   const selection = choice?.kind === "saved" ? choice.selection : null;
-  const selectedCandidateId = selection?.candidateId ?? persisted?.selectedCandidateId ?? null;
+  // The latest reading of the comparison on the screen that names a choice, or the comparison as it was opened.
+  const latestRead = persisted === null ? null : readWithChoice.get(persisted.run.runId) ?? persisted;
+  const selectedCandidateId = selection?.candidateId ?? latestRead?.selectedCandidateId ?? null;
   const plannerPath = selection?.plannerPath
-    ?? (persisted?.selectedConfigurationId === null || persisted?.selectedConfigurationId === undefined
+    ?? (latestRead?.selectedConfigurationId === null || latestRead?.selectedConfigurationId === undefined
       ? null
-      : `/plan/${persisted.selectedConfigurationId}`);
+      : `/plan/${latestRead.selectedConfigurationId}`);
   const selectionLocked = selectedCandidateId !== null;
   // An answer can be late, or lost, after the choice was kept: a comparison that
   // has a chosen candidate says so, and not that the choice is on its way or failed.
   const selectingCandidateId = choice?.kind === "saving" && !selectionLocked ? choice.candidateId : null;
-  const selectionFailed = choice?.kind === "failed" && !selectionLocked;
+  const selectionAlert = choiceAlert(choice, selectedCandidateId);
   const selectedCandidate = persisted?.run.candidates.find(
     (candidate) => candidate.candidateId === selectedCandidateId,
   ) ?? null;
@@ -788,7 +843,7 @@ export function EventArchitectPage(): ReactElement {
             <span>Run {persisted.run.runId.slice(0, 8)}</span>
           </div>
 
-          {selectionFailed ? <div className="event-architect-selection-error" role="alert"><AlertTriangle aria-hidden="true" /> That option could not be saved. No selection was changed; try again.</div> : null}
+          {selectionAlert === null ? null : <div className="event-architect-selection-error" role="alert"><AlertTriangle aria-hidden="true" /> {selectionAlert}</div>}
 
           {plannerPath === null ? null : (
             <div className="event-architect-selection-success" role="status">
@@ -801,6 +856,7 @@ export function EventArchitectPage(): ReactElement {
           {selectedCandidate === null ? null : (
             <EventArchitectOpsReviewPanel
               candidate={selectedCandidate}
+              venueId={selectedCandidate.snapshot.venueId}
               requestDigest={persisted.run.requestDigest}
               canReview={canRecordOpsReview}
             />

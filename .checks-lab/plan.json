@@ -1,0 +1,62 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "the-changed-pages-looked-at",
+     "dir": ".",
+     "run": "bash .checks-lab/look.sh"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "api-types",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/api typecheck"
+    },
+    {
+     "name": "api-changed-files-linted",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/event-architect-ops-review-postgres.test.ts src/routes/event-architect.ts src/services/event-architect.ts"
+    },
+    {
+     "name": "api-tests-that-reach-the-change",
+     "dir": "packages/api",
+     "run": "pnpm exec vitest related --run src/__tests__/event-architect-ops-review-postgres.test.ts src/routes/event-architect.ts src/routes/supplier-coordination.ts src/services/event-architect.ts"
+    },
+    {
+     "name": "api-tests-that-reach-the-change-with-a-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh bash .checks-lab/own-databases.sh pnpm --filter @omnitwin/api exec vitest related --run --no-file-parallelism src/__tests__/event-architect-ops-review-postgres.test.ts src/routes/event-architect.ts src/routes/supplier-coordination.ts src/services/event-architect.ts"
+    },
+    {
+     "name": "planted-faults",
+     "dir": ".",
+     "run": "python3 .checks-lab/plant.py \"$PWD\" .checks-lab/plant-2.json"
+    },
+    {
+     "name": "what-was-skipped",
+     "dir": ".",
+     "run": "sed 's/\\x1b\\[[0-9;]*m//g' \"$LAB_OUT\"/api-tests-that-reach-the-change-with-a-database.log | grep -E 'src/__tests__/.*skipped' || echo 'nothing was skipped'"
+    }
+   ]
+  }
+ }
+}
