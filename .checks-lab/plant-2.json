@@ -1,0 +1,188 @@
+[
+ {
+  "name": "the supplier's page is refused without the venue's record",
+  "file": "packages/types/src/supplier-coordination.ts",
+  "old": "  }).strict().optional(),\n  changesSince",
+  "new": "  }).strict(),\n  changesSince",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/types",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/supplier-coordination.test.ts"
+  ]
+ },
+ {
+  "name": "a malformed change summary is accepted",
+  "file": "packages/types/src/supplier-coordination.ts",
+  "old": "changesSincePreviousHandoff: SupplierSafeChangeSummarySchema.optional(),",
+  "new": "changesSincePreviousHandoff: z.unknown().optional(),",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/types",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/supplier-coordination.test.ts"
+  ]
+ },
+ {
+  "name": "a long name is not cut",
+  "file": "packages/types/src/event-architect-engine.ts",
+  "old": "  if (whole.length <= LAYOUT_NAME_MAX) return whole;\n",
+  "new": "  if (whole.length > 0) return whole;\n",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/types",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/event-architect-engine.test.ts"
+  ]
+ },
+ {
+  "name": "a layout's name may hold 201",
+  "file": "packages/types/src/event-architect-engine.ts",
+  "old": "const LAYOUT_NAME_MAX = 200;",
+  "new": "const LAYOUT_NAME_MAX = 201;",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/types",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/event-architect-engine.test.ts"
+  ]
+ },
+ {
+  "name": "half an emoji is kept",
+  "file": "packages/types/src/event-architect-engine.ts",
+  "old": ".replace(/[\\uD800-\\uDBFF]$/u, \"\")",
+  "new": "",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/types",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/event-architect-engine.test.ts"
+  ]
+ },
+ {
+  "name": "a space stands before the dots",
+  "file": "packages/types/src/event-architect-engine.ts",
+  "old": ".replace(/[\\uD800-\\uDBFF]$/u, \"\").trimEnd()",
+  "new": ".replace(/[\\uD800-\\uDBFF]$/u, \"\")",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/types",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/event-architect-engine.test.ts"
+  ]
+ },
+ {
+  "name": "evidence of this very moment is refused",
+  "file": "packages/api/src/services/event-architect.ts",
+  "old": "new Date(witness.observedAt) > reviewedAt);",
+  "new": "new Date(witness.observedAt) >= reviewedAt);",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/event-architect-ops-review-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "the evidence is named in the digest's order",
+  "file": "packages/api/src/services/event-architect.ts",
+  "old": "const seenLater = parsed.witnesses.find(",
+  "new": "const seenLater = witnesses.find(",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/event-architect-ops-review-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "late evidence is taken",
+  "file": "packages/api/src/services/event-architect.ts",
+  "old": "if (seenLater !== undefined) throw",
+  "new": "if (seenLater === null) throw",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/event-architect-ops-review-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "the kind of the evidence is not told",
+  "file": "packages/api/src/routes/event-architect.ts",
+  "old": "      details: { kind: error.kind },\n",
+  "new": "",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/event-architect-ops-review-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a layout calls itself a candidate",
+  "file": "packages/api/src/services/event-architect.ts",
+  "old": "            proofDigest: candidate.validation.proofDigest,\n          },\n        },\n        createdAt: now,",
+  "new": "            proofDigest: candidate.validation.proofDigest,\n            selectionState: \"candidate\",\n          },\n        },\n        createdAt: now,",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/event-architect-ops-review-postgres.test.ts"
+  ]
+ }
+]

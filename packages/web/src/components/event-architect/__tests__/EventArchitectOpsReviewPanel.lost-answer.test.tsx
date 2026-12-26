@@ -7,6 +7,8 @@ import { EventArchitectOpsReviewPanel } from "../EventArchitectOpsReviewPanel.js
 // know. The client turns a dropped connection, and a success it cannot read,
 // into an error of its own with no status.
 
+vi.mock("../../../api/spaces.js", () => ({ getVenue: () => Promise.resolve({ timezone: "Europe/London" }) }));
+
 const DIGEST = "a".repeat(64);
 const ID = "11111111-1111-4111-8111-111111111111";
 const CANDIDATE = { candidateId: ID, snapshotDigest: DIGEST, validation: { proofDigest: DIGEST }, guestFlowEvidence: { artifactHash: DIGEST } };
@@ -36,7 +38,7 @@ afterEach(() => {
 });
 
 async function record(): Promise<string | undefined> {
-  render(<EventArchitectOpsReviewPanel candidate={CANDIDATE} requestDigest={DIGEST} canReview />);
+  render(<EventArchitectOpsReviewPanel candidate={CANDIDATE} venueId={ID} requestDigest={DIGEST} canReview />);
   await screen.findByText("Awaiting reviewed evidence");
   for (const field of screen.getAllByLabelText("Source label")) fireEvent.change(field, { target: { value: "Survey of 2 December" } });
   for (const field of screen.getAllByLabelText("Source reference")) fireEvent.change(field, { target: { value: "Survey folder, sheet 4" } });

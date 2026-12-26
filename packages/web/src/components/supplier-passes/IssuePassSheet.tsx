@@ -17,6 +17,7 @@ import {
   defaultScope,
   endOfVenueDay,
   longDay,
+  messageCarries,
   offerableScope,
   passMessage,
   passState,
@@ -35,7 +36,8 @@ import {
 // on it, see in one sentence what the holder will and will not see, and make
 // the pass. Nothing is sent from here: the sheet hands back a message that
 // carries the essentials itself (day, arrival, address, who to ask for, the
-// link) for the person to send from their own phone or inbox.
+// link), whichever of them the pass has, for the person to send from their own
+// phone or inbox.
 //
 // The same sheet makes a new link for a pass that already exists, which
 // stops the earlier link working.
@@ -49,7 +51,7 @@ type Phase =
   | { readonly kind: "form" }
   | { readonly kind: "working"; readonly step: "pass" | "link" }
   | LinkFailed
-  | { readonly kind: "ready"; readonly holder: string; readonly url: string; readonly message: string };
+  | { readonly kind: "ready"; readonly holder: string; readonly url: string; readonly carries: string; readonly message: string };
 
 /** What a link that was made without its answer coming back has stopped: the pass it took the place of, the
  *  link the holder had, or nothing, for a pass that had none. */
@@ -299,6 +301,7 @@ export function IssuePassSheet({ board, request, onClose }: {
     day: longDay(board.eventStartsAt, timeZone),
     rooms: roomList(board.rooms),
     parts: chosenItems.length,
+    arrivals: arrivalsOf(chosenItems).length,
     hasAddress: board.venueAddress !== null,
     contact: board.issuer,
   });
@@ -318,21 +321,20 @@ export function IssuePassSheet({ board, request, onClose }: {
     readonly contact: Contact;
   }) => {
     const url = absoluteLink(input.shareUrl);
+    const facts = {
+      day: longDay(board.eventStartsAt, timeZone),
+      rooms: roomList(board.rooms),
+      address: board.venueAddress,
+      arrivals: input.arrivals,
+      contact: input.contact,
+    };
     setCopy("idle");
     setPhase({
       kind: "ready",
       holder: input.holder,
       url,
-      message: passMessage({
-        venueName: board.venueName,
-        day: longDay(board.eventStartsAt, timeZone),
-        rooms: roomList(board.rooms),
-        address: board.venueAddress,
-        arrivals: input.arrivals,
-        contact: input.contact,
-        url,
-        until: shortDay(input.expiresAt, timeZone),
-      }),
+      carries: messageCarries(facts),
+      message: passMessage({ venueName: board.venueName, ...facts, url, until: shortDay(input.expiresAt, timeZone) }),
     });
   }, [board.eventStartsAt, board.rooms, board.venueAddress, board.venueName, timeZone]);
 
@@ -444,9 +446,7 @@ export function IssuePassSheet({ board, request, onClose }: {
     if (phase.kind === "ready") {
       return (
         <div className="issue-pass-body">
-          <p className="issue-pass-lede">
-            Copy the message and send it by text, WhatsApp or email. It carries the day, the arrival times, the address and who to ask for, so it still helps with no signal.
-          </p>
+          <p className="issue-pass-lede">{phase.carries}</p>
           <label className="issue-pass-field">
             <span>Message to send</span>
             <textarea ref={messageRef} readOnly value={phase.message} rows={9} />

@@ -151,6 +151,46 @@ async function openReady(data: SupplierPassBoard = board()): Promise<void> {
   await waitFor(() => { expect(screen.queryByText("Reading the supplier passes…")).toBeNull(); });
 }
 
+const LIVE_QUESTION = "Withdraw Bloom & Co's pass? Their link stops opening at once, and a withdrawn pass never gets a new link.";
+const BAND_PASS = { id: NEW_PASS, title: "The Ceilidh Collective", supplierId: BAND, supplierName: "The Ceilidh Collective" } as const;
+const WITHDRAWN = { status: "revoked", revokedAt: "2026-12-03T09:00:00.000Z", live: false } as const;
+const ENDED = { live: false } as const;
+const NEVER_LINKED = { status: "draft", live: false, issuedAt: null, link: null } as const;
+
+/** Lets the minute's read set out, land and be drawn. */
+async function minuteRead(data: SupplierPassBoard): Promise<void> {
+  mockGetBoard.mockResolvedValue(data);
+  await act(async () => {
+    vi.advanceTimersByTime(60_000);
+    await new Promise((done) => { setTimeout(done, 0); });
+  });
+}
+
+/** The button of a pass's row that asks whether to withdraw it. */
+function rowWithdraw(title = "Bloom & Co"): HTMLElement {
+  return screen.getByRole("button", { name: `Withdraw ${title}'s pass` });
+}
+
+/** The question about a pass, once it stands. */
+function questionFor(title = "Bloom & Co"): HTMLElement {
+  return screen.getByRole("group", { name: new RegExp(`^Withdraw ${title}'s pass\\?`, "u") });
+}
+
+/** Withdraws a pass as staff do: its row's button, then Withdraw in the question that opens. */
+function withdrawThroughQuestion(title = "Bloom & Co"): void {
+  fireEvent.click(rowWithdraw(title));
+  fireEvent.click(within(questionFor(title)).getByRole("button", { name: "Withdraw" }));
+}
+
+function boardHeading(): HTMLElement {
+  return screen.getByRole("heading", { name: "Supplier passes" });
+}
+
+const NOBODY_CAN_TELL = "No answer came, so this page cannot tell whether the pass was withdrawn. If it still stands here as open, withdraw it again.";
+const STILL_OPENS = "The pass could not be withdrawn, so its link still opens. Try again.";
+const ASK_THE_EVENTS_TEAM = "Only the events team can change passes. Ask them to do it.";
+const LOST = new ApiError(0, "Network error", "NETWORK_ERROR");
+
 describe("the supplier passes board", () => {
   it("reads the event's passes with the shared activity status, then shows who has read what", async () => {
     let land: ((value: SupplierPassBoard) => void) | undefined;
@@ -216,17 +256,220 @@ describe("the supplier passes board", () => {
       .toBe("A pass shows a supplier their part of the approved layout, so there is nothing to send until it is approved and compiled.");
   });
 
-  it("withdraws a pass in one tap, says the link no longer opens, and reads the board again", async () => {
+  it("withdraws a pass only once it has been asked about, says the link no longer opens, and reads the board again", async () => {
     await openReady();
     mockWithdraw.mockResolvedValue({ ...packFor(FLORIST_PASS), status: "revoked", revokedAt: MADE });
-    mockGetBoard.mockResolvedValue(board({ passes: [pass({ status: "revoked", revokedAt: "2026-12-03T09:00:00.000Z", live: false })] }));
-    fireEvent.click(screen.getByRole("button", { name: "Withdraw Bloom & Co's pass" }));
+    mockGetBoard.mockResolvedValue(board({ passes: [pass(WITHDRAWN)] }));
+    fireEvent.click(rowWithdraw());
 
-    expect(mockWithdraw).toHaveBeenCalledWith(FLORIST_PASS);
+    expect(mockWithdraw).not.toHaveBeenCalled();
+    expect(rowWithdraw().getAttribute("aria-expanded")).toBe("true");
+    const question = screen.getByRole("group", { name: LIVE_QUESTION });
+    expect(within(question).getByText(LIVE_QUESTION)).toBeTruthy();
+    expect(within(question).getAllByRole("button").map((button) => button.textContent)).toEqual(["Keep", "Withdraw"]);
+    fireEvent.click(within(question).getByRole("button", { name: "Withdraw" }));
+
+    expect(mockWithdraw.mock.calls).toEqual([[FLORIST_PASS]]);
     expect((await screen.findByRole("status")).textContent)
       .toBe("Bloom & Co: pass withdrawn. The link no longer opens; what they confirmed stays on record.");
     expect(await screen.findByText(/Withdrawn Thu 3 Dec, 09:00\. The link no longer opens\./u)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "No longer open" })).toBeTruthy();
+    // The row's buttons went with the pass, so the focus is on the section's name.
+    expect(screen.queryByRole("group")).toBeNull();
+    await waitFor(() => { expect(document.activeElement).toBe(boardHeading()); });
+  });
+
+  it("shows the withdrawal on its way in the question, where it was asked for", async () => {
+    await openReady();
+    let land: ((value: SupplierCoordinationPack) => void) | undefined;
+    mockWithdraw.mockImplementation(() => new Promise<SupplierCoordinationPack>((resolve) => { land = resolve; }));
+    withdrawThroughQuestion();
+
+    const sending = await within(questionFor()).findByRole("button", { name: "Withdrawing…" });
+    expect(sending.getAttribute("aria-busy")).toBe("true");
+    expect(sending.querySelector("[data-activity-indicator]")).not.toBeNull();
+    expect(sending).toHaveProperty("disabled", true);
+    expect(within(questionFor()).getByRole("button", { name: "Keep" })).toHaveProperty("disabled", true);
+    // The row's own button keeps its words, and nothing closes the question while the answer is out.
+    expect(rowWithdraw().textContent).toBe("Withdraw");
+    expect(rowWithdraw()).toHaveProperty("disabled", true);
+    fireEvent.keyDown(sending, { key: "Escape" });
+    expect(questionFor()).toBeTruthy();
+
+    // Somebody who has gone on to something else meanwhile is left there.
+    screen.getByRole("button", { name: "Issue pass" }).focus();
+    mockGetBoard.mockResolvedValue(board({ passes: [pass(WITHDRAWN)] }));
+    await act(async () => { land?.({ ...packFor(FLORIST_PASS), status: "revoked", revokedAt: MADE }); await Promise.resolve(); });
+    expect(await screen.findByRole("heading", { name: "No longer open" })).toBeTruthy();
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Issue pass" }));
+  });
+
+  it("keeps the pass when asked to, and puts the focus back", async () => {
+    await openReady(board({ passes: [pass(), pass(BAND_PASS)] }));
+
+    fireEvent.click(rowWithdraw());
+    const keep = within(questionFor()).getByRole("button", { name: "Keep" });
+    keep.focus();
+    fireEvent.click(keep);
+    await waitFor(() => { expect(document.activeElement).toBe(rowWithdraw()); });
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(rowWithdraw().getAttribute("aria-expanded")).toBe("false");
+
+    const band = "The Ceilidh Collective";
+    fireEvent.click(rowWithdraw(band));
+    const send = within(questionFor(band)).getByRole("button", { name: "Withdraw" });
+    send.focus();
+    fireEvent.keyDown(send, { key: "Escape" });
+    await waitFor(() => { expect(document.activeElement).toBe(rowWithdraw(band)); });
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(rowWithdraw(band).getAttribute("aria-expanded")).toBe("false");
+
+    expect(mockWithdraw).not.toHaveBeenCalled();
+  });
+
+  it("asks about a pass with no link in words that are true of it", async () => {
+    await openReady(board({ passes: [pass(NEVER_LINKED)] }));
+    fireEvent.click(rowWithdraw());
+    const words = "Withdraw Bloom & Co's pass? No link was made for it, so nobody can open it. A withdrawn pass never gets one.";
+    expect(within(screen.getByRole("group", { name: words })).getByText(words)).toBeTruthy();
+
+    // And so are the words of a refusal, and of the withdrawal itself.
+    mockWithdraw.mockRejectedValueOnce(new ApiError(429, "Too many requests", "RATE_LIMITED"));
+    fireEvent.click(within(questionFor()).getByRole("button", { name: "Withdraw" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("The pass could not be withdrawn. Try again.");
+    mockWithdraw.mockResolvedValue({ ...packFor(FLORIST_PASS), status: "revoked", revokedAt: MADE });
+    mockGetBoard.mockResolvedValue(board({ passes: [pass({ ...NEVER_LINKED, ...WITHDRAWN })] }));
+    withdrawThroughQuestion();
+    expect((await screen.findByRole("status")).textContent).toBe("Bloom & Co: pass withdrawn. No link to it opens.");
+    expect(await screen.findByText(/Withdrawn Thu 3 Dec, 09:00\. No link was ever made for it\./u)).toBeTruthy();
+  });
+
+  it("shows a pass as withdrawn once it is known, also when the read that follows does not come", async () => {
+    await openReady(board({ passes: [pass(), pass(BAND_PASS)] }));
+    mockWithdraw.mockResolvedValue({ ...packFor(FLORIST_PASS), status: "revoked", revokedAt: MADE });
+    mockGetBoard.mockRejectedValue(LOST);
+    withdrawThroughQuestion();
+    expect(await screen.findByText(/Withdrawn Tue 1 Dec, 14:02\. The link no longer opens\./u)).toBeTruthy();
+    await waitFor(() => { expect(mockGetBoard).toHaveBeenCalledTimes(2); });
+    expect(screen.queryByRole("button", { name: "Withdraw Bloom & Co's pass" })).toBeNull();
+    // That pass, and no other.
+    expect(rowWithdraw("The Ceilidh Collective")).toHaveProperty("disabled", false);
+    await waitFor(() => { expect(document.activeElement).toBe(boardHeading()); });
+  });
+
+  it("leaves no question open behind the sheet, and takes no focus from it", async () => {
+    await openReady(board({ passes: [pass({ planChangedAt: "2026-12-02T09:00:00.000Z" })] }));
+    fireEvent.click(rowWithdraw());
+    fireEvent.click(screen.getByRole("button", { name: "Make a fresh pass" }));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    expect(document.querySelector(".supplier-passes-ask")).toBeNull();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^(?:Close|Cancel)/u }));
+    await waitFor(() => { expect(screen.queryByRole("dialog")).toBeNull(); });
+
+    // An answer that comes while the sheet is open is said on the board, and the focus is not drawn there.
+    let land: ((value: SupplierCoordinationPack) => void) | undefined;
+    mockWithdraw.mockImplementation(() => new Promise<SupplierCoordinationPack>((resolve) => { land = resolve; }));
+    withdrawThroughQuestion();
+    fireEvent.click(screen.getByRole("button", { name: "Issue pass" }));
+    await screen.findByRole("dialog");
+    // The answer is still out, so the row still says what is being done.
+    expect(document.querySelector(".supplier-passes-ask")).not.toBeNull();
+    const stray = vi.spyOn(boardHeading(), "focus");
+    (document.activeElement as HTMLElement).blur();
+    await act(async () => {
+      land?.({ ...packFor(FLORIST_PASS), status: "revoked", revokedAt: MADE });
+      await new Promise((done) => { setTimeout(done, 0); });
+    });
+    expect(screen.getByText(/pass withdrawn\. The link no longer opens/u)).toBeTruthy();
+    expect(stray).not.toHaveBeenCalled();
+  });
+
+  it("asks about one pass at a time, and pressing Withdraw again closes the question", async () => {
+    await openReady(board({ passes: [pass(), pass(BAND_PASS)] }));
+    fireEvent.click(rowWithdraw());
+    expect(questionFor()).toBeTruthy();
+
+    fireEvent.click(rowWithdraw("The Ceilidh Collective"));
+    expect(screen.getAllByRole("group")).toEqual([questionFor("The Ceilidh Collective")]);
+    expect(rowWithdraw().getAttribute("aria-expanded")).toBe("false");
+    expect(rowWithdraw("The Ceilidh Collective").getAttribute("aria-expanded")).toBe("true");
+
+    fireEvent.click(rowWithdraw("The Ceilidh Collective"));
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(mockWithdraw).not.toHaveBeenCalled();
+  });
+
+  it("leaves the question open when the minute's read lands", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-11-20T10:00:00.000Z"));
+    await openReady();
+    fireEvent.click(rowWithdraw());
+    const keep = within(questionFor()).getByRole("button", { name: "Keep" });
+    keep.focus();
+
+    mockGetBoard.mockResolvedValue(board({ passes: [pass({ openedAt: "2026-12-02T09:58:00.000Z" })] }));
+    act(() => { vi.advanceTimersByTime(60_000); });
+    expect(await screen.findByText("Opened Wed 2 Dec, 09:58; not marked as read yet.")).toBeTruthy();
+    expect(screen.getByRole("group", { name: LIVE_QUESTION })).toBeTruthy();
+    expect(rowWithdraw().getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(keep);
+  });
+
+  it.each([
+    ["that a colleague withdraws", WITHDRAWN, /Withdrawn Thu 3 Dec, 09:00\./u],
+    ["that ends", ENDED, /Stopped working Sat 12 Dec\./u],
+  ] as const)("takes the question away with a pass %s meanwhile", async (_case, change, words) => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-11-20T10:00:00.000Z"));
+    await openReady();
+    fireEvent.click(rowWithdraw());
+    within(questionFor()).getByRole("button", { name: "Withdraw" }).focus();
+
+    await minuteRead(board({ passes: [pass(change)] }));
+    expect(screen.getByText(words)).toBeTruthy();
+    expect(screen.queryByRole("group")).toBeNull();
+    // What held the focus is gone, so the section's name has it.
+    expect(document.activeElement).toBe(boardHeading());
+    expect(mockWithdraw).not.toHaveBeenCalled();
+  });
+
+  it("draws no focus behind the sheet when a colleague withdraws the pass whose withdrawal is still out", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-11-20T10:00:00.000Z"));
+    await openReady();
+    mockWithdraw.mockImplementation(() => new Promise<SupplierCoordinationPack>(() => undefined));
+    withdrawThroughQuestion();
+    fireEvent.click(screen.getByRole("button", { name: "Issue pass" }));
+    await screen.findByRole("dialog");
+    const stray = vi.spyOn(boardHeading(), "focus");
+    (document.activeElement as HTMLElement).blur();
+    await minuteRead(board({ passes: [pass(WITHDRAWN)] }));
+    expect(screen.getByText(/Withdrawn Thu 3 Dec, 09:00\./u)).toBeTruthy();
+    expect(stray).not.toHaveBeenCalled();
+  });
+
+  it("leaves somebody who is elsewhere where they are when a colleague withdraws the pass", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-11-20T10:00:00.000Z"));
+    await openReady();
+    fireEvent.click(rowWithdraw());
+    screen.getByRole("button", { name: "Issue pass" }).focus();
+    await minuteRead(board({ passes: [pass(WITHDRAWN)] }));
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Issue pass" }));
+  });
+
+  it("lets a refusal go with a pass that ends: nothing is left to try again", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-11-20T10:00:00.000Z"));
+    await openReady();
+    mockWithdraw.mockRejectedValueOnce(new ApiError(429, "Too many requests", "RATE_LIMITED"));
+    withdrawThroughQuestion();
+    expect((await screen.findByRole("alert")).textContent).toBe(STILL_OPENS);
+    await minuteRead(board({ passes: [pass(ENDED)] }));
+    expect(screen.getByText(/Stopped working Sat 12 Dec\./u)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("reads the board again after a withdrawal even while the minute's read is still out, and keeps the newer answer", async () => {
@@ -239,8 +482,8 @@ describe("the supplier passes board", () => {
     expect(mockGetBoard).toHaveBeenCalledTimes(2);
 
     mockWithdraw.mockResolvedValue({ ...packFor(FLORIST_PASS), status: "revoked", revokedAt: MADE });
-    mockGetBoard.mockResolvedValueOnce(board({ passes: [pass({ status: "revoked", revokedAt: "2026-12-03T09:00:00.000Z", live: false })] }));
-    fireEvent.click(screen.getByRole("button", { name: "Withdraw Bloom & Co's pass" }));
+    mockGetBoard.mockResolvedValueOnce(board({ passes: [pass(WITHDRAWN)] }));
+    withdrawThroughQuestion();
     await waitFor(() => { expect(mockGetBoard).toHaveBeenCalledTimes(3); });
     expect(await screen.findByRole("heading", { name: "No longer open" })).toBeTruthy();
 
@@ -250,11 +493,89 @@ describe("the supplier passes board", () => {
     expect(screen.queryByRole("button", { name: "Withdraw Bloom & Co's pass" })).toBeNull();
   });
 
-  it("says a withdrawal that failed left the link open", async () => {
+  it("says that nobody can tell when a withdrawal's answer is lost, and reads the board again: the pass still open", async () => {
+    await openReady(board({ passes: [pass(), pass(BAND_PASS)] }));
+    mockWithdraw.mockRejectedValue(LOST);
+    withdrawThroughQuestion();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(NOBODY_CAN_TELL);
+    expect(within(alert.closest("li") as HTMLElement).getByRole("heading", { name: "Bloom & Co" })).toBeTruthy();
+    await waitFor(() => { expect(mockGetBoard).toHaveBeenCalledTimes(2); });
+    // The row may be about to move, so the focus is on the section's name.
+    await waitFor(() => { expect(document.activeElement).toBe(boardHeading()); });
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+
+    // The board still has it open: it is asked about again, and sent again.
+    mockWithdraw.mockResolvedValue({ ...packFor(FLORIST_PASS), status: "revoked", revokedAt: MADE });
+    mockGetBoard.mockResolvedValue(board({ passes: [pass(WITHDRAWN), pass(BAND_PASS)] }));
+    fireEvent.click(rowWithdraw());
+    expect(mockWithdraw).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(questionFor()).getByRole("button", { name: "Withdraw" }));
+    expect(mockWithdraw.mock.calls).toEqual([[FLORIST_PASS], [FLORIST_PASS]]);
+    // The doubt is about the press before, so it goes while this one is on its way.
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(await screen.findByRole("heading", { name: "No longer open" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says that nobody can tell when a withdrawal's answer is lost, and reads the board again: the pass withdrawn", async () => {
     await openReady();
-    mockWithdraw.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
-    fireEvent.click(screen.getByRole("button", { name: "Withdraw Bloom & Co's pass" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("The pass could not be withdrawn, so its link still opens. Try again.");
+    mockWithdraw.mockRejectedValue(LOST);
+    mockGetBoard.mockResolvedValue(board({ passes: [pass(WITHDRAWN)] }));
+    withdrawThroughQuestion();
+
+    // The row says it, with its time, so nothing is in doubt any more.
+    expect(await screen.findByText(/Withdrawn Thu 3 Dec, 09:00\. The link no longer opens\./u)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await waitFor(() => { expect(document.activeElement).toBe(boardHeading()); });
+  });
+
+  const failed = (status: number): ApiError => status === 0 ? LOST : new ApiError(status, `The API's words for ${String(status)}.`, "REFUSED");
+  it.each<[string, readonly number[], string, "heading" | "row"]>([
+    ["a server's failure is a lost answer", [500], NOBODY_CAN_TELL, "heading"],
+    ["too many requests, on a first press", [429], STILL_OPENS, "row"],
+    ["too many requests, after a lost answer", [0, 429], NOBODY_CAN_TELL, "heading"],
+    ["not allowed, on a first press", [403], ASK_THE_EVENTS_TEAM, "row"],
+    ["not allowed, after a lost answer", [0, 403], ASK_THE_EVENTS_TEAM, "heading"],
+    ["too many requests, after a lost answer and a refusal that says nothing of it", [0, 403, 429], NOBODY_CAN_TELL, "heading"],
+    ["a refusal in the API's own words", [0, 409], "The API's words for 409.", "row"],
+    ["too many requests, after a refusal that settled it", [0, 409, 429], STILL_OPENS, "row"],
+  ])("says a refusal is a refusal, unless the press before it was lost: %s", async (_case, answers, words, focus) => {
+    await openReady();
+    for (const [index, status] of answers.entries()) {
+      mockWithdraw.mockRejectedValueOnce(failed(status));
+      withdrawThroughQuestion();
+      await waitFor(() => {
+        expect(mockWithdraw).toHaveBeenCalledTimes(index + 1);
+        expect(screen.queryByRole("group")).toBeNull();
+        expect(screen.getByRole("alert")).toBeTruthy();
+      });
+    }
+    expect(screen.getByRole("alert").textContent).toBe(words);
+    await waitFor(() => { expect(document.activeElement).toBe(focus === "heading" ? boardHeading() : rowWithdraw()); });
+  });
+
+  it("keeps what is not known of one pass while another is withdrawn", async () => {
+    await openReady(board({ passes: [pass(), pass(BAND_PASS)] }));
+    mockWithdraw.mockRejectedValueOnce(LOST);
+    withdrawThroughQuestion();
+    expect((await screen.findByRole("alert")).textContent).toBe(NOBODY_CAN_TELL);
+
+    mockWithdraw.mockResolvedValueOnce({ ...packFor(NEW_PASS), status: "revoked", revokedAt: MADE });
+    mockGetBoard.mockResolvedValue(board({ passes: [pass(), pass({ ...BAND_PASS, ...WITHDRAWN })] }));
+    withdrawThroughQuestion("The Ceilidh Collective");
+    expect(await screen.findByRole("heading", { name: "No longer open" })).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toBe(NOBODY_CAN_TELL);
+
+    mockWithdraw.mockRejectedValueOnce(failed(429));
+    withdrawThroughQuestion();
+    await waitFor(() => {
+      expect(mockWithdraw).toHaveBeenCalledTimes(3);
+      expect(screen.queryByRole("group")).toBeNull();
+      expect(screen.getByRole("alert").textContent).toBe(NOBODY_CAN_TELL);
+    });
   });
 
   it("says when the plan changed after a pass was made, and offers a fresh pass for that supplier", async () => {
@@ -339,6 +660,31 @@ describe("the Issue pass sheet", () => {
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     await waitFor(() => { expect(screen.queryByRole("dialog")).toBeNull(); });
     await waitFor(() => { expect(mockGetBoard).toHaveBeenCalledTimes(2); });
+  });
+
+  it.each<[string, string | null, string, string]>([
+    ["no arrival time", null, "the 1 part you ticked (no arrival time is written on it)",
+      "It carries the day, the address and who to ask for, so it still helps with no signal. No arrival time is written on these parts, so the message gives none: tell them when to arrive."],
+    ["an arrival time", "15:00-15:30", "the 1 part you ticked, with any arrival times",
+      "It carries the day, the arrival time, the address and who to ask for, so it still helps with no signal."],
+  ])("says before and after the pass is made only what it and its message hold: %s", async (_case, arrivalWindow, parts, carries) => {
+    const dialog = await openSheet(board({
+      scope: [
+        { instructionId: INS_BAND, supplierId: BAND, category: "music", title: "Band load-in", detail: "Use the service lift.", arrivalWindow },
+        // Offered, and not ticked: its time is on neither the pass nor the message.
+        { instructionId: INS_NOTE, supplierId: null, category: "logistics", title: "Load-in access notes", detail: "Side door.", arrivalWindow: "08:00-08:30" },
+      ],
+    }));
+    expect(within(dialog).getByText(/^The Ceilidh Collective will see/u).textContent)
+      .toBe(`The Ceilidh Collective will see Saturday 5 December, Grand Hall, ${parts}, the venue's address and you as their contact (Kerry Mackay, 0141 496 0100).`);
+    mockCreate.mockResolvedValue(bundleFor(NEW_PASS));
+    mockLink.mockResolvedValue(linkFor(NEW_PASS));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Make the pass" }));
+
+    expect((await screen.findByText(/^Copy the message and send it/u)).textContent)
+      .toBe(`Copy the message and send it by text, WhatsApp or email. ${carries}`);
+    const message = screen.getByLabelText<HTMLTextAreaElement>("Message to send").value;
+    expect(message.includes("Arrive ")).toBe(arrivalWindow !== null);
   });
 
   it("replaces the supplier's open pass, saying so first, so one supplier never holds two", async () => {

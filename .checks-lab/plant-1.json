@@ -1,0 +1,786 @@
+[
+ {
+  "name": "the first press on Withdraw withdraws",
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "old": "onClick={() => { setAskingId(asking ? null : pass.id); }}",
+  "new": "onClick={() => { withdraw(pass); }}",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx"
+  ]
+ },
+ {
+  "name": "Keep withdraws too",
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "old": "disabled={busy} onClick={() => { keep(pass); }}>",
+  "new": "disabled={busy} onClick={() => { withdraw(pass); }}>",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx"
+  ]
+ },
+ {
+  "name": "a pass with no link is asked about as if it had one",
+  "file": "packages/web/src/components/supplier-passes/supplier-pass-words.ts",
+  "old": "return passState(pass) === \"draft\"\n    ? `Withdraw",
+  "new": "return passState(pass) === \"ended\"\n    ? `Withdraw",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx"
+  ]
+ },
+ {
+  "name": "the minute's read closes the question",
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "old": "        setState({ kind: \"ready\", board });\n",
+  "new": "        setState({ kind: \"ready\", board });\n        setAskingId(null);\n",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx"
+  ]
+ },
+ {
+  "name": "Keep does not put the focus back",
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "old": "    setAskingId(null);\n    setFocusAfter({ passId: pass.id, to: \"withdraw\" });\n",
+  "new": "    setAskingId(null);\n",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx"
+  ]
+ },
+ {
+  "name": "a lost answer is called a failure",
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "old": "const unheard = leavesUnknown(err, askedAgain);",
+  "new": "const unheard = false;",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx"
+  ]
+ },
+ {
+  "name": "a refusal after a lost answer settles it",
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "old": "const askedAgain = notWithdrawn.get(pass.id)?.unheard === true;",
+  "new": "const askedAgain = false;",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx"
+  ]
+ },
+ {
+  "name": "the board is not read again after a lost answer",
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "old": "        if (unheard) read(\"changed\");\n",
+  "new": "",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx"
+  ]
+ },
+ {
+  "name": "a refusal stays on a pass that has ended or was withdrawn",
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "old": "const failure = offersWithdraw(board, pass) ? notWithdrawn.get(pass.id) : undefined;",
+  "new": "const failure = notWithdrawn.get(pass.id);",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx"
+  ]
+ },
+ {
+  "name": "arrival times are promised for parts that have none",
+  "file": "packages/web/src/components/supplier-passes/supplier-pass-words.ts",
+  "old": "input.parts > 0 && input.arrivals === 0",
+  "new": "input.parts < 0 && input.arrivals === 0",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx"
+  ]
+ },
+ {
+  "name": "four arrivals are called the arrival times",
+  "file": "packages/web/src/components/supplier-passes/supplier-pass-words.ts",
+  "old": "arrivals <= 3 ? \"the arrival times\"",
+  "new": "arrivals <= 9 ? \"the arrival times\"",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/supplier-passes/__tests__/supplier-pass-words.test.ts"
+  ]
+ },
+ {
+  "name": "nothing says that the message gives no arrival time",
+  "file": "packages/web/src/components/supplier-passes/supplier-pass-words.ts",
+  "old": "...(arrivals === 0 ? [\"No arrival",
+  "new": "...(arrivals < 0 ? [\"No arrival",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx"
+  ]
+ },
+ {
+  "name": "a colleague's withdrawal takes the focus from wherever the person is",
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "old": "if (askingGone && sheet === null && document.activeElement === document.body)",
+  "new": "if (askingGone && sheet === null)",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx"
+  ]
+ },
+ {
+  "name": "the question stays open on a pass that has ended",
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "old": "  return state === \"live\" || state === \"draft\";",
+  "new": "  return state !== \"withdrawn\";",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx"
+  ]
+ },
+ {
+  "name": "the doubt of the press before stays while the next is on its way",
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "old": "    setNotWithdrawn((current) => new Map([...current].filter(([passId]) => passId !== pass.id)));",
+  "new": "    setNotWithdrawn((current) => new Map(current));",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx"
+  ]
+ },
+ {
+  "name": "arrival times of parts that are not ticked are counted",
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "old": "    arrivals: arrivalsOf(chosenItems).length,",
+  "new": "    arrivals: arrivalsOf(offerable).length,",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx"
+  ]
+ },
+ {
+  "name": "the question stays open behind the sheet",
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "old": "    if (busyId === null) setAskingId(null);\n",
+  "new": "",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx"
+  ]
+ },
+ {
+  "name": "the board draws the focus behind the sheet",
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "old": "    if (sheet !== null) return;\n",
+  "new": "",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx"
+  ]
+ },
+ {
+  "name": "a pass that never had a link is refused in a link's words",
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "old": "const hadLink = passState(pass) !== \"draft\";",
+  "new": "const hadLink = passState(pass) !== \"ended\";",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx"
+  ]
+ },
+ {
+  "name": "a withdrawn pass stands as open when the read after it fails",
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "old": "{ ...held, status: \"revoked\", revokedAt, live: false }",
+  "new": "held",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx"
+  ]
+ },
+ {
+  "name": "a withdrawn pass that never had a link speaks of one",
+  "file": "packages/web/src/components/supplier-passes/supplier-pass-words.ts",
+  "old": "pass.link === null ? \"No link was ever made for it.\"",
+  "new": "pass.link === undefined ? \"No link was ever made for it.\"",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/supplier-passes/__tests__/supplier-pass-words.test.ts"
+  ]
+ },
+ {
+  "name": "the focus is drawn behind the sheet when a pass goes",
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "old": "if (askingGone && sheet === null && document.activeElement",
+  "new": "if (askingGone && document.activeElement",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx"
+  ]
+ },
+ {
+  "name": "the question closes behind the sheet though its answer is still out",
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "old": "    if (busyId === null) setAskingId(null);\n    setSheet(request);",
+  "new": "    setAskingId(null);\n    setSheet(request);",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx"
+  ]
+ },
+ {
+  "name": "every pass is marked as withdrawn",
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "old": "previous.board.passes.map((held) => held.id === pass.id ?",
+  "new": "previous.board.passes.map((held) => held.id !== \"\" ?",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx"
+  ]
+ },
+ {
+  "name": "a colleague's choice is called a failure",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "if (failure instanceof ApiError && failure.code === \"CANDIDATE_SELECTION_CONFLICT\") {",
+  "new": "if (failure instanceof ApiError && failure.code === \"NEVER\") {",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "every conflict counts as a layout chosen first",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "failure.code === \"CANDIDATE_SELECTION_CONFLICT\") {",
+  "new": "failure.status === 409) {",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "the page does not look up which layout was chosen",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "        record({ kind: \"taken\", candidateId: candidate.candidateId });\n        lookUpWhatWasChosen();\n",
+  "new": "        record({ kind: \"taken\", candidateId: candidate.candidateId });\n",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "the layout read is marked and the others stay free",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "const selectionLocked = selectedCandidateId !== null;",
+  "new": "const selectionLocked = (selection?.candidateId ?? persisted?.selectedCandidateId ?? null) !== null;",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "a choice whose answer was lost is called a failure",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "if (leavesUnknown(failure, unansweredRef.current.has(candidate.candidateId))) {",
+  "new": "if (leavesUnknown(failure, false) && failure === null) {",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "a refusal wipes out the doubt of the press before",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "leavesUnknown(failure, unansweredRef.current.has(candidate.candidateId))",
+  "new": "leavesUnknown(failure, false)",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "a lost answer of one layout is held against another",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "leavesUnknown(failure, unansweredRef.current.has(candidate.candidateId))",
+  "new": "leavesUnknown(failure, unansweredRef.current.size > 0)",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "a reading that names no choice wipes out what is on the screen",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "        if (read.selectedCandidateId !== null) setReadWithChoice((current) => new Map(current).set(pressedRunId, read));",
+  "new": "        if (read.selectedCandidateId !== null) setReadWithChoice((current) => new Map(current).set(pressedRunId, read)); else setChoices(new Map());",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "a new key is made for the second press",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "const key = existingKey ?? idempotencyKey(",
+  "new": "const key = idempotencyKey(",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "the sign-off's clock is not the layout's venue's",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "venueId={selectedCandidate.snapshot.venueId}",
+  "new": "venueId={selectedCandidate.candidateId}",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "a time the clocks skip is sent an hour later",
+  "file": "packages/web/src/components/event-architect/EventArchitectOpsReviewPanel.tsx",
+  "old": "const read = typed === null ? { kind: \"instant\" as const, ms: untouched } : readWallInput(typed, zone);",
+  "new": "const typedRead = typed === null ? { kind: \"instant\" as const, ms: untouched } : readWallInput(typed, zone);\n    const read = typedRead.kind === \"skipped\" ? { kind: \"instant\" as const, ms: untouched } : typedRead;",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/event-architect/__tests__/EventArchitectOpsReviewPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "what is typed is read by the default clock",
+  "file": "packages/web/src/components/event-architect/EventArchitectOpsReviewPanel.tsx",
+  "old": ": readWallInput(typed, zone);",
+  "new": ": readWallInput(typed);",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/event-architect/__tests__/EventArchitectOpsReviewPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "the latest date is on the default clock",
+  "file": "packages/web/src/components/event-architect/EventArchitectOpsReviewPanel.tsx",
+  "old": "const latestUntil = msToWallInput(drawnAt + 90 * DAY_MS - 5 * MINUTE_MS, zone);",
+  "new": "const latestUntil = new Date(drawnAt + 90 * DAY_MS - 5 * MINUTE_MS).toISOString().slice(0, 16);",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/event-architect/__tests__/EventArchitectOpsReviewPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "the last review stands on the computer's clock",
+  "file": "packages/web/src/components/event-architect/EventArchitectOpsReviewPanel.tsx",
+  "old": "minute: \"2-digit\", timeZone: zone,",
+  "new": "minute: \"2-digit\",",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/event-architect/__tests__/EventArchitectOpsReviewPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "the clock is not named",
+  "file": "packages/web/src/components/event-architect/EventArchitectOpsReviewPanel.tsx",
+  "old": "{otherClock === null ? null : <p",
+  "new": "{otherClock !== undefined ? null : <p",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/event-architect/__tests__/EventArchitectOpsReviewPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "the page guesses which date it was",
+  "file": "packages/web/src/components/event-architect/EventArchitectOpsReviewPanel.tsx",
+  "old": "const seenLater = caught.code === \"EVIDENCE_OBSERVED_LATER\" ? evidenceNamedIn(caught.details) : undefined;",
+  "new": "const seenLater = caught.code === \"EVIDENCE_OBSERVED_LATER\" ? EVENT_ARCHITECT_OPS_EVIDENCE_KINDS[0] : undefined;",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/event-architect/__tests__/EventArchitectOpsReviewPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "the pressed layout, chosen by somebody else at the same moment, is still said to be refused",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "  if (chosenCandidateId === choice.candidateId) return null;",
+  "new": "  if (choice.kind === \"unknown\" && chosenCandidateId === choice.candidateId) return null;",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "a refusal is said to have changed nothing though a layout is chosen",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "    if (chosenCandidateId !== null) return null;\n    return choice.earlierUnheard",
+  "new": "    return choice.earlierUnheard",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "the doubt stays after the same choice was looked at and refused",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "      unansweredRef.current.delete(candidate.candidateId);\n",
+  "new": "",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "a refusal hides the doubt about an earlier choice",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "const earlierUnheard = comparison.run.candidates.some(({ candidateId }) => unansweredRef.current.has(candidateId));",
+  "new": "const earlierUnheard = comparison.run.candidates.length === 0;",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "nothing looks up what became of the earlier choice",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "      if (earlierUnheard) lookUpWhatWasChosen();\n",
+  "new": "",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "a date nobody typed goes by way of the clock's face",
+  "file": "packages/web/src/components/event-architect/EventArchitectOpsReviewPanel.tsx",
+  "old": "const read = typed === null ? { kind: \"instant\" as const, ms: untouched } : readWallInput(typed, zone);",
+  "new": "const read = readWallInput(typed ?? msToWallInput(untouched, zone), zone);",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/event-architect/__tests__/EventArchitectOpsReviewPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "another refusal is told as late evidence",
+  "file": "packages/web/src/components/event-architect/EventArchitectOpsReviewPanel.tsx",
+  "old": "const seenLater = caught.code === \"EVIDENCE_OBSERVED_LATER\" ? evidenceNamedIn(caught.details) : undefined;",
+  "new": "const seenLater = evidenceNamedIn(caught.details);",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/event-architect/__tests__/EventArchitectOpsReviewPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "what was seen in the hour that comes twice is sent as later than now",
+  "file": "packages/web/src/components/event-architect/EventArchitectOpsReviewPanel.tsx",
+  "old": "const wasFirst = seen && read.ms > Date.now()",
+  "new": "const wasFirst = !seen && read.ms > Date.now()",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/event-architect/__tests__/EventArchitectOpsReviewPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "any future date is put back an hour",
+  "file": "packages/web/src/components/event-architect/EventArchitectOpsReviewPanel.tsx",
+  "old": " && msToWallInput(first, zone) === typed;",
+  "new": ";",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/event-architect/__tests__/EventArchitectOpsReviewPanel.test.tsx"
+  ]
+ }
+]
