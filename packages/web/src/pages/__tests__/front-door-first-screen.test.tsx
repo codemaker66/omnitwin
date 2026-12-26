@@ -202,8 +202,11 @@ describe("the page takes the place of its first screen", () => {
     expect(own?.isConnected).toBe(true);
   });
 
-  it("keeps the photograph on the screen until the page's own has come, on a slow line or where the browser asks for it anew", async () => {
-    const { shown, own, comes } = takeOverWith(0, false);
+  it.each([
+    ["nothing of it is there yet", 0],
+    ["its size is known, but not all of it is there", 1_535],
+  ] as const)("keeps the photograph on the screen until the page's own has come: %s", async (_when, width) => {
+    const { shown, own, comes } = takeOverWith(width, false);
     await vi.advanceTimersByTimeAsync(1_000);
     expect(shown?.isConnected).toBe(true);
     comes();
@@ -212,11 +215,14 @@ describe("the page takes the place of its first screen", () => {
     expect(own?.isConnected).toBe(true);
   });
 
-  it("keeps the photograph on the screen for good where the page's own never comes", async () => {
-    const { shown, own } = takeOverWith(0, true);
+  it("keeps the photograph on the screen where the page's own has failed, and until another size of it comes", async () => {
+    const { shown, own, comes } = takeOverWith(0, true);
     if (own !== undefined) fireEvent.error(own);
     await vi.advanceTimersByTimeAsync(5_000);
     expect(shown?.isConnected).toBe(true);
+    comes();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(shown?.isConnected).toBe(false);
     expect(own?.isConnected).toBe(true);
   });
 
