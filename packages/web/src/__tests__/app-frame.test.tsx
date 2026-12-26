@@ -34,15 +34,9 @@ function goTo(...args: unknown[]): void {
   at = Number(typeof to === "object" && to !== null && "top" in to ? to.top : args[1]);
   vi.stubGlobal("scrollY", at);
 }
-/** A page awaited for two seconds has the line tried (PageOpening.tsx), and a busy machine can need them here.
- *  Any other request is still refused (test/vitest-setup.ts). */
-const refused = globalThis.fetch;
-const line: typeof fetch = (input, init) =>
-  init?.method === "HEAD" ? Promise.resolve(new Response(null, { status: 200 })) : refused(input, init);
 beforeEach(() => {
   goTo(0, 0);
   vi.spyOn(window, "scrollTo").mockImplementation(goTo);
-  vi.stubGlobal("fetch", line);
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 

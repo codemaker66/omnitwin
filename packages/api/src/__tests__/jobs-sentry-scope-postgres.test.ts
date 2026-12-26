@@ -273,10 +273,12 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: each job run has its own Sentr
     if (closing !== undefined) await new Promise<void>((resolve) => { closing.close(() => { resolve(); }); });
   });
 
-  /** The one event sent for the job or orphan named `name`. */
+  /** What has been sent so far for the job or orphan named `name`. */
+  const eventsOf = (name: string): readonly SentEvent[] => eventsIn(envelopes).filter((event) => event.tags?.["job.id"] === ids.get(name));
+
+  /** The one event sent for it. */
   function eventFor(name: string): SentEvent {
-    const id = ids.get(name);
-    const sent = eventsIn(envelopes).filter((event) => event.tags?.["job.id"] === id);
+    const sent = eventsOf(name);
     if (sent.length !== 1) throw new Error(`${String(sent.length)} events for ${name}, not 1`);
     const [event] = sent;
     if (event === undefined) throw new Error(`no event for ${name}`);
@@ -358,8 +360,10 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: each job run has its own Sentr
       const deadCount = async (): Promise<number> => (await pool.query<{ dead: number }>(
         "SELECT count(*)::integer AS dead FROM jobs WHERE key LIKE 'wiring-%' AND state = 'dead'",
       )).rows[0]?.dead ?? 0;
-      while (await deadCount() < 2) {
-        if (Date.now() > deadline) throw new Error("The two jobs never died");
+      // A job's alert leaves once its row has been written: a dead row does not say that its alert is on its way.
+      const alerts = (): number => ["X", "Y"].filter((name) => eventsOf(name).length > 0).length;
+      while (alerts() < 2) {
+        if (Date.now() > deadline) throw new Error(`Of the two jobs ${String(await deadCount())} died and ${String(alerts())} said so`);
         await sleep(25);
       }
       expect(await Sentry.flush(5_000)).toBe(true);
