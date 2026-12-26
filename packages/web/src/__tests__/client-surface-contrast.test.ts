@@ -20,7 +20,7 @@ import { describe, expect, it } from "vitest";
 const css = (path: string): string => readFileSync(path, "utf8");
 const HOUSE = css("src/styles/house-tokens.css");
 const FRESH = css("src/pages/fresh/fresh.css");
-const HOME = css("src/pages/RoomsHomePage.css");
+const HOME = css("src/pages/front-door/first-screen.css") + css("src/pages/front-door/walk.css") + css("src/pages/RoomsHomePage.css");
 const PROPOSAL = css("src/components/proposal/ProposalDocument.css");
 const SUPPLIER = css("src/pages/SupplierPortalPage.css");
 

@@ -163,7 +163,8 @@ describe("the planner's boot preloads follow the app's curtain on every planner 
     async (address) => {
       expect(await bootRoomFiles(DESKTOP, 1536, address)).toEqual([]);
       expect(preloadedPoster()).toBeNull();
-      expect(document.documentElement.dataset.routeBoot).toBeUndefined();
+      // The front door has a mark of its own: its first screen comes straight after the opening one.
+      expect(document.documentElement.dataset.routeBoot).toBe(address === "/" ? "front-door" : undefined);
     },
   );
 });
