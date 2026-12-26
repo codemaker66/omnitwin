@@ -1,6 +1,6 @@
 import {
   dayNumber, PRICING_RULE_SEEN_FIELDS, pricingRuleFieldsToSay, rateReplacements, standingRates,
-  type PricingAdvice, type PricingAdviceItem, type PricingRuleSeen, type RateSpecificityFields,
+  type PricingAdvice, type PricingAdviceItem, type PricingRuleSeen, type PricingRuleSeenField, type RateSpecificityFields,
 } from "@omnitwin/types";
 import type { CreatePricingRuleInput, PricingRule, UpdatePricingRuleInput } from "../../../api/pricing.js";
 import type { DeskRule, PriceHistoryEntry } from "../../../api/pricing-desk.js";
@@ -405,6 +405,20 @@ export function seenOf(rule: PricingRule, change: UpdatePricingRuleInput): Prici
   };
   const said = pricingRuleFieldsToSay(PRICING_RULE_SEEN_FIELDS.filter((field) => change[field] !== undefined));
   return Object.fromEntries(said.map((field) => [field, held[field]]));
+}
+
+/** A clock time as PostgreSQL gives it ("09:00:00") beside one as it was sent ("09:00"). */
+function asKept(value: string | number | boolean | null | undefined): string | number | boolean | null {
+  return typeof value === "string" && /^\d{2}:\d{2}:\d{2}$/u.test(value) ? value.slice(0, 5) : value ?? null;
+}
+
+/** Whether a rate says, in these of its fields, what one of these changes of
+ *  this person's own sent. A press whose answer was lost may have been stored:
+ *  what then stands in the way of the next one is theirs, not a colleague's. */
+export function putThereByOwn(rule: PricingRule, fields: readonly PricingRuleSeenField[], sent: readonly UpdatePricingRuleInput[]): boolean {
+  const stands = { ...rule, amount: Number(rule.amount) };
+  return fields.length > 0 && fields.every((field) =>
+    sent.some((change) => change[field] !== undefined && asKept(change[field]) === asKept(stands[field])));
 }
 
 export function draftChanged(original: RateDraft, draft: RateDraft): boolean {

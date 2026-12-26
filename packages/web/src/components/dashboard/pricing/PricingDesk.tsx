@@ -27,7 +27,7 @@ import { ruleSaveError } from "../pricing-rule-window.js";
 import { changeRecord } from "../record-changes.js";
 import { AdvicePanel, DeskOverview, PanelFrame, RatePanel } from "./PricingPanels.js";
 import { CaptureForm, CompetitorForm, CompetitorPanel, WatchOverview, type WatchBusy } from "./CompetitorPanels.js";
-import { notChangedWords, notSavedWords } from "../changed-elsewhere.js";
+import { notChangedWords, notSavedWords, withoutBesideWords } from "../changed-elsewhere.js";
 import { CompetitorLedger, type WatchRead } from "./CompetitorWatch.js";
 import { MarketContextCard } from "./MarketContext.js";
 import { runWords } from "./competitor-watch-format.js";
@@ -52,6 +52,7 @@ import {
   lastChangeLine,
   moneyWords,
   priceWords,
+  putThereByOwn,
   rangeWords,
   roomName,
   seenOf,
@@ -294,7 +295,7 @@ export function PricingDesk(): ReactElement {
       setPanelError(text);
       return;
     }
-    const away = `${about}: ${text}${typed ? " What you typed is kept on the Pricing desk." : ""}`;
+    const away = `${about}: ${withoutBesideWords(text)}${typed ? " What you typed is kept on the Pricing desk." : ""}`;
     tell({ kind: "failed", text: away }, away);
   };
 
@@ -336,6 +337,9 @@ export function PricingDesk(): ReactElement {
 
   // --- Writes -------------------------------------------------------------
 
+  /** The changes to a rate sent from here whose answers never came, by rate. */
+  const unanswered = useRef<ReadonlyMap<string, readonly UpdatePricingRuleInput[]>>(new Map());
+
   /** Kept with the words, so that a desk left and come back to knows of a save
    *  still on its way. Words saved or let go meanwhile are not brought back. */
   const markSending = (form: "rate" | "competitor" | "figure", record: string, sending: boolean): void => {
@@ -361,13 +365,25 @@ export function PricingDesk(): ReactElement {
     const changed = changeOf(standing ?? form.initial, body, draft);
     const shown = form.ruleId === null ? undefined : ruleById(form.ruleId);
     const change: UpdatePricingRuleInput = { ...changed, ...(shown === undefined ? {} : { seen: seenOf(shown, changed) }), ...followed };
+    /** A change to a rate. What stands in its way may be this person's own
+     *  earlier press, whose answer never came: it then goes once more, over it. */
+    const update = async (ruleId: string): Promise<PricingRule> => {
+      try {
+        return await pricingApi.updatePricingRule(venueId, ruleId, change);
+      } catch (error: unknown) {
+        const refused = pricingApi.rateChangedSinceSeen(error);
+        if (refused === null || refused.rule === null || !putThereByOwn(refused.rule, refused.fields, unanswered.current.get(ruleId) ?? [])) throw error;
+        return await pricingApi.updatePricingRule(venueId, ruleId, { ...change, seen: seenOf(refused.rule, changed) });
+      }
+    };
     const write = form.mode === "edit" && form.ruleId !== null
-      ? pricingApi.updatePricingRule(venueId, form.ruleId, change)
+      ? update(form.ruleId)
       : pricingApi.createPricingRule(venueId, { ...body, ...followed });
     let end: PricingEnd = { list: "rates", from, saved: null };
     write
       .then((saved) => {
         end = { list: "rates", from, saved };
+        unanswered.current = new Map([...unanswered.current].filter(([id]) => id !== saved.id));
         keepWords(person, "rate", record, null);
         tell({ kind: "saved", name: saved.name }, `Saved “${saved.name}”.`);
         showSaved(saved);
@@ -388,6 +404,9 @@ export function PricingDesk(): ReactElement {
           return;
         }
         const unsure = error instanceof ApiError && answerUnknown(error);
+        if (form.ruleId !== null && answerUnknown(error)) {
+          unanswered.current = new Map([...unanswered.current, [form.ruleId, [...unanswered.current.get(form.ruleId) ?? [], changed]]]);
+        }
         notDone(from, about, unsure ? unsureWords("The price list") : ruleSaveError(error, "The rate could not be saved. Nothing was changed."), true);
         // Read again too when the rate was changed elsewhere in a way the
         // answer could not show, or has gone from the list.

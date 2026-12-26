@@ -1,0 +1,185 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/dashboard/AdminPanel.tsx src/components/dashboard/ClientsDesk.tsx src/components/dashboard/__tests__/AdminPanel.test.tsx src/components/dashboard/__tests__/ClientsDesk.test.tsx src/components/dashboard/changed-elsewhere.ts src/components/dashboard/pricing/PricingDesk.tsx src/components/dashboard/pricing/__tests__/PricingKeptWords.test.tsx src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts src/components/dashboard/pricing/pricing-desk-format.ts src/components/dashboard/registry-lost-answer.ts src/pages/hallkeeper/DayBoardSuppliers.tsx src/pages/hallkeeper/__tests__/DayBoardSuppliers.test.tsx"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/booking-event-bind-postgres.test.ts src/__tests__/booking-mutations-postgres.test.ts src/services/booking-mutations.ts src/services/event-mutations.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-k",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs k"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs h"
+        },
+        {
+          "name": "planted-faults-i",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs i"
+        },
+        {
+          "name": "planted-faults-j",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs j"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "a-deadlock-is-an-error-of-the-server",
+          "a-deadlock-is-never-tried-again",
+          "a-new-booking-in-a-deadlock-is-an-error",
+          "a-step-in-a-deadlock-is-an-error"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "web",
+        "names": [
+          "the-panel-blames-a-colleague-for-its-own-save",
+          "the-panel-takes-a-colleagues-price-for-its-own",
+          "the-panel-does-not-look-after-a-lost-answer",
+          "the-panel-says-saved-without-reading-it",
+          "a-price-goes-over-guest-bands",
+          "a-way-of-charging-goes-over-guest-bands",
+          "a-form-left-is-said-to-keep-the-words",
+          "one-field-of-its-own-makes-all-its-own",
+          "a-time-with-its-seconds-is-another",
+          "the-desk-blames-a-colleague-for-its-own-save",
+          "the-desk-takes-a-colleagues-price-for-its-own",
+          "a-notice-speaks-of-a-version-beside"
+        ]
+      }
+    },
+    "i": {
+      "steps": [],
+      "faults": {
+        "against": "against-i.txt",
+        "pkg": "web",
+        "names": [
+          "a-read-that-failed-is-not-asked-again",
+          "last-nights-list-is-taken-for-todays",
+          "the-lists-are-asked-for-every-minute",
+          "a-slow-answer-is-asked-for-again"
+        ]
+      }
+    },
+    "j": {
+      "steps": [],
+      "faults": {
+        "against": "against-j.txt",
+        "pkg": "web",
+        "names": [
+          "the-keyboard-goes-to-save",
+          "to-finish-it-hides-why-it-is-not-saved",
+          "an-add-is-told-to-save"
+        ]
+      }
+    },
+    "k": {
+      "steps": [],
+      "faults": {
+        "against": "against-k.txt",
+        "pkg": "api",
+        "names": [
+          "the-end-not-given-is-judged-too",
+          "the-start-not-given-is-judged-too",
+          "a-wrong-end-passes-beside-a-wrong-start"
+        ]
+      }
+    }
+  }
+}

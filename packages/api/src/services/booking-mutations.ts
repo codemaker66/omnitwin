@@ -23,6 +23,7 @@ import { bookings, bookingStatusHistory, events, spaces, users } from "../db/sch
 import type { Database } from "../db/client.js";
 import type { JwtUser } from "../middleware/auth.js";
 import { canReadDiary } from "../utils/query.js";
+import { RETRY_ANSWER, lockConflictOf } from "../utils/sql-state.js";
 import { canTransitionBooking } from "../state-machines/booking.js";
 import { refuseLateDecision } from "./decision-date.js";
 import type { ResequenceResult } from "./hold-hygiene.js";
@@ -264,7 +265,8 @@ class LadderMoved extends Error {
   }
 }
 
-/** A booking moved again and again by others while one change waits for it. */
+/** A booking moved again and again by others while one change waits for it, or
+ *  a change that PostgreSQL ends each time to break a deadlock. */
 const LADDER_TRIES = 3;
 
 const BOOKING_STATE_CHANGED: BookingMutationDeny = {
@@ -273,6 +275,9 @@ const BOOKING_STATE_CHANGED: BookingMutationDeny = {
   code: "BOOKING_STATE_CHANGED",
   error: "This booking changed while you were working — reload the diary and try again.",
 };
+
+/** PostgreSQL ended this write to break a deadlock: nothing of it was kept. */
+const LOCK_CONFLICT: BookingMutationDeny = { ok: false, status: 409, ...RETRY_ANSWER };
 
 /**
  * What the person saw, judged against the booking as it stands (the owner's
@@ -504,6 +509,7 @@ export async function createBookingCore(
     const code = pgErrorCode(error);
     if (code === PG_EXCLUSION_VIOLATION) return INK_SLOT_TAKEN;
     if (code === PG_CHECK_VIOLATION) return INTEGRITY_VIOLATION;
+    if (lockConflictOf(error) !== null) return LOCK_CONFLICT;
     throw error;
   }
 }
@@ -569,7 +575,9 @@ export async function updateBookingCore(
       return await conn.transaction(async (tx) =>
         updateBookingLocked(tx, actor, bookingId, patch, precondition, await lockLaddersOfChange(tx, bookingId, patch)));
     } catch (error) {
-      if (error instanceof LadderMoved) {
+      // Rolled back whole either way, with its locks let go, so it can go again:
+      // what it was given to compare with is compared anew.
+      if (error instanceof LadderMoved || lockConflictOf(error) !== null) {
         if (tries < LADDER_TRIES) continue;
         return BOOKING_STATE_CHANGED;
       }
@@ -1142,6 +1150,7 @@ export async function transitionBookingCore(
     };
   } catch (error) {
     if (error instanceof StaleTransition) return staleAsSeen(conn, actor, row.id, seen, holdGiven);
+    if (lockConflictOf(error) !== null) return BOOKING_STATE_CHANGED;
     const code = pgErrorCode(error);
     // The joint-first race, lost: another coordinator inked this slot
     // between our read and our write. The exclusion constraint arbitrated.

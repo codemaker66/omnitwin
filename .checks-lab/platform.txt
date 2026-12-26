@@ -1,0 +1,4 @@
+src/__tests__/booking-event-bind-postgres.test.ts
+src/__tests__/booking-mutations-postgres.test.ts
+src/__tests__/decisions-postgres.test.ts
+src/__tests__/hold-ladder-moves-postgres.test.ts

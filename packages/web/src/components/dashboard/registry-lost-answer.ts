@@ -80,6 +80,11 @@ export const UNCONFIRMED = {
     unread: "We cannot tell whether that was saved: no answer came, and the space could not be read again. Your changes are still here. Pressing Save Changes again is safe.",
     gone: "This space has been deleted since you opened it, so your changes were not saved.",
   },
+  editRule: {
+    missing: "We could not confirm that save. The rate, read again just now, does not have your changes. They are still here: press Save Changes again.",
+    unread: "We cannot tell whether that was saved: no answer came, and the rates could not be read again. Your changes are still here. Pressing Save Changes again is safe.",
+    gone: "This rate is no longer on the price list, so your changes are not on it.",
+  },
   deleteVenue: {
     missing: "We could not confirm that this venue was deleted. Read again just now, it is still there. You can press Delete again.",
     unread: "We cannot tell whether this venue was deleted: no answer came, and it could not be read again. Pressing Delete again is safe.",
@@ -100,6 +105,8 @@ export const LEFT_BEFORE_ANSWER = {
   createVenue: "We could not confirm whether your venue was created. Look for it in the registry before you create it again.",
   createSpace: "We could not confirm whether your space was created. Look for it under its venue before you create it again.",
   editSpace: "We could not confirm whether your changes to the space were saved. Open it again to see what it says now.",
+  editRule: "We could not confirm whether your changes to the rate were saved. Open it again to see what it says now.",
+  editRuleChanged: "Someone changed the rate while you had it open, so your changes were not saved. Open it again to see what it says now.",
   editSpaceChanged: "Someone changed the space while you had it open, so your changes were not saved. Open it again to see what it says now.",
   deleteVenue: "We could not confirm whether the venue was deleted. Look in the registry to see whether it is still there.",
   deleteSpace: "We could not confirm whether the space was deleted. Look under its venue to see whether it is still there.",

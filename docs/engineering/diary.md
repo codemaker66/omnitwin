@@ -88,7 +88,9 @@ writer that waits for it.
 A change reads the booking first to learn its rooms, takes 1 and 2, and reads it
 again under its lock. When the booking has moved meanwhile, `LadderMoved` rolls
 back to the savepoint, which gives those locks up, and it begins again, three times at
-most, then answers `BOOKING_STATE_CHANGED`. An owner of the transaction that locks the
+most, then answers `BOOKING_STATE_CHANGED`. A change that PostgreSQL ends to break a
+deadlock begins again in the same way; a step (`transitionBookingCore`) ended so is answered
+`BOOKING_STATE_CHANGED` at once, and a new booking `RETRY`. An owner of the transaction that locks the
 booking itself (a decision being carried out) calls `lockLaddersOfChange` before it
 does.
 

@@ -16,6 +16,7 @@ import * as schema from "../db/schema.js";
 import { bookingRoutes } from "../routes/bookings.js";
 import {
   bookingMutationStateDigest,
+  createBookingCore,
   transitionBookingCore,
   updateBookingCore,
   type BookingMutationResult,
@@ -151,6 +152,54 @@ describe.skipIf(target === undefined)("booking mutation concurrency on migrated 
       expect((await changes).map(result => result.ok)).toEqual([true, true, true]);
       expect(await stored(c.id)).toMatchObject({ status: "active", rank: 1, notes: "Keep this note" });
     });
+  });
+
+  it("goes again when PostgreSQL ends the change of a hold's time to break a deadlock", async () => {
+    if (target === undefined) throw new Error("Explicit test database required");
+    const f = await fixture("hold", 2);
+    const [a, b] = f.rows;
+    if (a === undefined || b === undefined) throw new Error("Missing ladder");
+    // PostgreSQL looks for a ring once a wait has lasted so long, and ends the one that looks: this change, on a
+    // connection of its own, looks after 3 s, which leaves a busy machine time to close the ring first.
+    const waiting = new Pool({ connectionString: target, application_name: applicationName, max: 2, options: "-c deadlock_timeout=3s" });
+    const deadlocks = async (): Promise<number> => Number((await pool.query<{ count: string }>(
+      "SELECT deadlocks::text AS count FROM pg_stat_database WHERE datname = current_database()")).rows[0]?.count);
+    const before = await deadlocks();
+    try {
+      await withLockedBooking(b.id, async (client) => {
+        await client.query("SET LOCAL deadlock_timeout = '20s'");
+        // It takes the live holds of the room by id: the first, and then it waits for the second.
+        const change = updateBookingCore(drizzle(waiting, { schema }), f.actor, a.id, { startsAt: "2030-01-10T10:30:00.000Z" });
+        await blocked(1);
+        await client.query("SELECT id FROM bookings WHERE id = $1 FOR UPDATE", [a.id]);
+        await client.query("COMMIT");
+        expect(await change).toMatchObject({ ok: true, status: 200 });
+      });
+    } finally {
+      await waiting.end();
+    }
+    expect((await stored(a.id)).startsAt).toEqual(new Date("2030-01-10T10:30:00.000Z"));
+    await expect.poll(deadlocks, { timeout: 15_000 }).toBeGreaterThan(before);
+  }, 40_000);
+
+  it("asks to try again, never an error of the server, when a deadlock ends a change each time it goes", async () => {
+    const f = await fixture("hold"), row = first(f);
+    let goes = 0;
+    const losing = Object.assign(Object.create(db) as typeof db, {
+      transaction: () => {
+        goes += 1;
+        return Promise.reject(new Error("Failed query", { cause: Object.assign(new Error("deadlock detected"), { code: "40P01" }) }));
+      },
+    });
+    const changed = { ok: false, status: 409, code: "BOOKING_STATE_CHANGED" };
+    expect(await updateBookingCore(losing, f.actor, row.id, { notes: "Not kept" })).toMatchObject(changed);
+    expect(goes).toBe(3);
+    expect(await transitionBookingCore(losing, f.actor, row.id, { toState: "released" })).toMatchObject(changed);
+    expect(await createBookingCore(losing, f.actor, { venueId: f.venueId, spaceId: f.spaceId, kind: "internal_block", title: "Floor polish",
+      startsAt: "2030-01-11T10:00:00.000Z", endsAt: "2030-01-11T12:00:00.000Z" }))
+      .toMatchObject({ ok: false, status: 409, code: "RETRY", error: "Someone else changed this at the same moment. Please try again." });
+    expect(goes).toBe(5);
+    expect(await stored(row.id)).toMatchObject({ status: "active", notes: null });
   });
 
   it("leaves the old ladder untouched if its target moved to another room while waiting", async () => {
