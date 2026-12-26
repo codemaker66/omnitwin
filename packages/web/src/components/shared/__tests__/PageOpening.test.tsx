@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { lazy, Suspense, type ComponentType, type ReactElement } from "react";
-import { createMemoryRouter, Outlet, RouterProvider } from "react-router-dom";
+import { createMemoryRouter, Navigate, Outlet, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PAGE_LATE_MS, PAGE_SLOW_MS, PageOpening } from "../PageOpening.js";
 
@@ -117,6 +117,23 @@ describe("PageOpening", () => {
     await pass(PAGE_SLOW_MS);
     expect(server).not.toHaveBeenCalled();
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  // The tests of the app's whole route table draw it in a router of their own, and the frame hears nothing of its moves.
+  // It took a move there for a page that never came: on a slow machine it tried the line, which no such test allows.
+  it("waits for nothing when it is another router that moved on", async () => {
+    const silent = createMemoryRouter([{ path: "/", element: null }]);
+    render(<RouterProvider router={createMemoryRouter([{
+      element: <><Outlet /><PageOpening router={silent} /></>,
+      children: [
+        { path: "/landing", element: <Navigate to="/" replace /> },
+        { path: "/", element: <h1>Rooms</h1> },
+      ],
+    }], { initialEntries: ["/landing"] })} />);
+    await pass(PAGE_SLOW_MS);
+    expect(screen.getByRole("heading", { name: "Rooms" })).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(server).not.toHaveBeenCalled();
   });
 
   it("leaves the planner to its own arrival", async () => {
