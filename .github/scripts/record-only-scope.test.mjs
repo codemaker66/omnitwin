@@ -286,6 +286,8 @@ const [ON_PULL_REQUEST, TO_DEFAULT_BRANCH, TRUSTED] = ["github.event_name == 'pu
   'github.ref_name == github.event.repository.default_branch', "steps.trust.outputs.trusted == 'true'"];
 // The scope job's steps in order, each with its condition and its id. A push to a release branch runs none of them.
 const CHANGES_STEPS = [
+  // Before every checkout: .github/scripts/silent-downloads.test.mjs.
+  ['Watch the download of the code', `${ON_PULL_REQUEST} || ${TO_DEFAULT_BRANCH}`, null],
   ['Checkout the head commit', `${ON_PULL_REQUEST} || ${TO_DEFAULT_BRANCH}`, null],
   ['Which tree does this run test?', ON_PULL_REQUEST, 'tree'],
   ['This run tests the tree ${{ steps.tree.outputs.sha }}', ON_PULL_REQUEST, null],
