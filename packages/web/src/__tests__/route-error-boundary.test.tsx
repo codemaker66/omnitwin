@@ -158,6 +158,8 @@ describe("the route error boundary", () => {
     expect(await screen.findByTestId("error-boundary-render", undefined, LOAD_WAIT)).toBeTruthy();
     expect(screen.queryByText(RAW_PAGE)).toBeNull();
     expect(screen.getByRole("button", { name: "Reload Page" })).toBeTruthy();
+    // The error's own words are for the report, not for the person reading.
+    expect(document.body.textContent).not.toContain("The seating plan could not be drawn");
     expect(captureBoundaryErrorMock).toHaveBeenCalledTimes(1);
     expect(captureBoundaryErrorMock.mock.calls[0]?.[0].message).toBe("The seating plan could not be drawn");
     expect(reload).not.toHaveBeenCalled();

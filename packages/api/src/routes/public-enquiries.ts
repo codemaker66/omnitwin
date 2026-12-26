@@ -17,7 +17,7 @@ import { enquiries, enquiryStatusHistory, configurations, configurationClaimSecr
 import type { Database } from "../db/client.js";
 import { besideTheRequest } from "../db/connection-wait.js";
 import { resolveEmailReplyTo, sendEmailAsync, type SendLimit } from "../services/email.js";
-import { enquiryAcknowledgement, enquiryNobodyIsToldOf, newEnquiryNotification } from "../services/email-templates.js";
+import { enquiryAcknowledgement, enquiryNobodyIsToldOf, formatCalendarDay, newEnquiryNotification } from "../services/email-templates.js";
 import { notifyCommercialTeam } from "../services/commercial-notifications.js";
 import { acquisitionContextFor, funnelBrowserSignalsEnabled, recordEnquiryEngagement } from "../services/enquiry-funnel.js";
 import { flagshipRoom } from "../services/flagship-room.js";
@@ -605,6 +605,8 @@ export async function publicEnquiryRoutes(
     const roomName = anchor.roomName;
     // The occasion as a person reads it: "a corporate event", never "a corporate".
     const occasion = occasionPhrase(parsed.data.eventType);
+    // And its date: "Friday 14 May 2027", never "2027-05-14"; null where there is none to say.
+    const eventDay = formatCalendarDay(parsed.data.eventDate ?? null);
     const eventTypeWords = accessRequest ? "Access request" : pricingEnquiry ? "Venviewer enquiry" : occasionLabel(parsed.data.eventType);
     // Everything below tells people of the stored enquiry; none of it is what
     // the guest waits for. A busy minute delays it rather than dropping it, and
@@ -655,7 +657,7 @@ export async function publicEnquiryRoutes(
             body: `${displayName} ${roomName === null ? `enquired ${SOURCE_PHRASE[source]}` : `enquired about ${roomName}`}${
               occasion === null ? "" : ` for ${occasion}`
             }${
-              parsed.data.eventDate === undefined ? "" : ` on ${parsed.data.eventDate}`
+              eventDay === null ? "" : ` on ${eventDay}`
             }${roomName === null ? ", without choosing a room" : ""}. Open Enquiries to respond.`,
           }),
           severity: "attention",

@@ -209,8 +209,10 @@ export function ProposalPage(): ReactElement {
 
   useEffect(() => { void read(); }, [read]);
 
+  // With no proposal on the screen the tab names no venue. The title the file
+  // is served with names Trades Hall, whichever venue sent the link.
   useEffect(() => {
-    if (state.kind === "ready") document.title = documentTitle(state.proposal);
+    document.title = state.kind === "ready" ? documentTitle(state.proposal) : "Your proposal";
   }, [state]);
 
   // A link that closes while the page is open, or a try again that fails,

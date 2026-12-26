@@ -11,7 +11,7 @@ const moments = args.at.split(",").map(Number), size = { width: 390, height: 844
 const eyes = await (await (await playwright.chromium.launch({ headless: true, channel: "chromium" })).newContext()).newPage();
 for (let go = 1; go <= Number(args.goes); go += 1) for (const [name, site] of go % 2 === 1 ? sites : [...sites].reverse()) {
   const browser = await playwright.webkit.launch({ headless: true });
-  const context = await browser.newContext({ viewport: size, locale: "en-GB", timezoneId: "Europe/London", serviceWorkers: "block", ignoreHTTPSErrors: true, recordVideo: { dir: `${out}/films`, size } }), page = await context.newPage();
+  const context = await browser.newContext({ viewport: size, deviceScaleFactor: 3, locale: "en-GB", timezoneId: "Europe/London", serviceWorkers: "block", ignoreHTTPSErrors: true, recordVideo: { dir: `${out}/films`, size } }), page = await context.newPage();
   const paint = (colour) => page.evaluate((c) => new Promise((done) => { document.documentElement.style.background = c; requestAnimationFrame(() => { requestAnimationFrame(() => { done(Date.now()); }); }); }), colour);
   await page.waitForTimeout(500); const flash = await paint("#00ff00"); await page.waitForTimeout(400); await paint("#ffffff"); await page.waitForTimeout(400);
   await page.goto(`${site}/`, { waitUntil: "commit", timeout: 60_000 });

@@ -1,4 +1,4 @@
-import { eq, ne, and, gte, lt, isNull, isNotNull, inArray, notInArray, desc, asc, sql } from "drizzle-orm";
+import { eq, ne, and, isNull, isNotNull, inArray, notInArray, desc, asc, sql } from "drizzle-orm";
 import type {
   EventInstructions,
   HallkeeperSheetV2,
@@ -711,6 +711,44 @@ export async function resolveBookingTiming(
   return own === undefined ? null : timingFor(db, booking, eventIds, held, own);
 }
 
+/**
+ * Every set of hours a sheet of this layout can print now, whichever booking
+ * it is opened for: what the paper check compares a printed copy with
+ * (sheet-paper-check.ts). A layout may serve several events, and an event may
+ * hold the room on several days; Friday's print is right about Friday on
+ * Saturday too, so no clock chooses here. For each live booking that holds
+ * the room for the layout's events going ahead:
+ *
+ *   - its hours read for its own event alone, as a sheet opened from that
+ *     event and the day's print give them (resolveBookingTiming);
+ *   - its hours read for all the layout's events together, as a sheet opened
+ *     with no event named gives them (resolveTiming without one).
+ *
+ * The two differ only when another event sharing the layout has an earlier
+ * phase in the room, or a booking there that ends the search for this one's
+ * own. So the bookings each is read beside are those same events' alone: they
+ * bound that search (timingFromRows).
+ *
+ * A public address asks this, so each table is read once and not once a booking.
+ */
+export async function hoursOnRecord(
+  db: Database,
+  config: { readonly id: string; readonly spaceId: string; readonly venueId: string },
+): Promise<Timing[]> {
+  const servedIds = await eventsGoingAhead(db, await linkedEventIds(db, config.id));
+  if (servedIds.length === 0) return [];
+  const held = await bookingsHolding(db, config, servedIds);
+  if (held.length === 0) return [];
+  const rows = await timingRows(db, config, servedIds);
+  return held.flatMap((booking) => {
+    const ownHeld = held.filter((other) => other.eventId === booking.eventId);
+    return [
+      timingFromRows(config, booking.eventId === null ? [] : [booking.eventId], ownHeld, booking, rows),
+      timingFromRows(config, servedIds, held, booking, rows),
+    ].filter((timing) => timing !== null);
+  });
+}
+
 /** The room a sheet is for. */
 interface SheetRoom { readonly spaceId: string; readonly venueId: string }
 
@@ -737,28 +775,16 @@ function bookingsHolding(db: Database, room: SheetRoom, eventIds: readonly strin
     .orderBy(asc(bookings.startsAt), asc(bookings.id));
 }
 
-/** One booking's times, from its events' phases in the room and the room's changeover time. `held` is every booking those events hold there. */
-async function timingFor(
-  db: Database,
-  room: SheetRoom,
-  eventIds: readonly string[],
-  held: readonly HeldBooking[],
-  booking: HeldBooking,
-): Promise<Timing | null> {
-  // Bound the phase search to the booking's own day, from a day before it
-  // until it ends. Without the bound the earliest phase of a multi-day event
-  // — or of another event sharing the layout — became this sheet's setup
-  // start (timing.setupBy, when the setup window opens), and `bufferMinutes`
-  // reported thousands of minutes as though that were a real buffer. The
-  // booking's own span holds its doors (bookingTiming).
-  //
-  // Nor does it look past the end of the booking before: a phase of Friday's
-  // visit is not when Saturday's set-up opens, and Friday's guests were in the
-  // room then.
-  const dayStart = new Date(Math.max(
-    booking.startsAt.getTime() - 24 * 60 * 60_000,
-    ...held.map((other) => other.endsAt.getTime()).filter((end) => end <= booking.startsAt.getTime()),
-  ));
+/** What bookings' times are read from, beside the bookings themselves. */
+interface TimingRows {
+  /** The events' timed phases in the room, on any day, in the order of their start. */
+  readonly phases: readonly SheetRoomPhaseRow[];
+  /** The venue's changeover rules, for any room and occasion. */
+  readonly rules: Parameters<typeof resolveTurnaroundRule>[0];
+}
+
+/** Reads those rows once, for as many of the events' bookings as need them. */
+async function timingRows(db: Database, room: SheetRoom, eventIds: readonly string[]): Promise<TimingRows> {
   const phaseRows = await db.select({
     eventId: eventPhases.eventId,
     templateKey: eventPhases.templateKey,
@@ -770,14 +796,8 @@ async function timingFor(
       inArray(eventPhases.eventId, [...eventIds]),
       eq(eventPhases.spaceId, room.spaceId),
       isNotNull(eventPhases.startsAt),
-      gte(eventPhases.startsAt, dayStart),
-      lt(eventPhases.startsAt, booking.endsAt),
     ))
     .orderBy(asc(eventPhases.startsAt), asc(eventPhases.id));
-  // A clear-down that begins before the booking clears the visit before it; no set-up opens with it.
-  const roomPhases = phaseRows.flatMap((row) => (
-    row.startsAt === null || (row.templateKey === "breakdown" && row.startsAt < booking.startsAt) ? [] : [{ ...row, startsAt: row.startsAt }]
-  ));
 
   const rules = await db.select({
     name: turnaroundRules.name,
@@ -792,7 +812,56 @@ async function timingFor(
       isNull(turnaroundRules.deletedAt),
     ));
 
-  const rule = resolveTurnaroundRule(rules, room.spaceId, booking.eventType);
+  return { phases: phaseRows.flatMap((row) => (row.startsAt === null ? [] : [{ ...row, startsAt: row.startsAt }])), rules };
+}
+
+/**
+ * One booking's times, from its events' phases in the room and the room's
+ * changeover time. `held` is every booking those events hold there. Pure:
+ * `rows` may hold more events and more days than this booking's.
+ */
+function timingFromRows(
+  room: SheetRoom,
+  eventIds: readonly string[],
+  held: readonly HeldBooking[],
+  booking: HeldBooking,
+  rows: TimingRows,
+): Timing | null {
+  // Bound the phase search to the booking's own day, from a day before it
+  // until it ends. Without the bound the earliest phase of a multi-day event
+  // — or of another event sharing the layout — became this sheet's setup
+  // start (timing.setupBy, when the setup window opens), and `bufferMinutes`
+  // reported thousands of minutes as though that were a real buffer. The
+  // booking's own span holds its doors (bookingTiming).
+  //
+  // Nor does it look past the end of the booking before: a phase of Friday's
+  // visit is not when Saturday's set-up opens, and Friday's guests were in the
+  // room then.
+  const startMs = booking.startsAt.getTime();
+  const endMs = booking.endsAt.getTime();
+  const dayStartMs = Math.max(
+    startMs - 24 * 60 * 60_000,
+    ...held.map((other) => other.endsAt.getTime()).filter((end) => end <= startMs),
+  );
+  const roomPhases = rows.phases.filter((phase) => {
+    const at = phase.startsAt.getTime();
+    if (!eventIds.includes(phase.eventId) || at < dayStartMs || at >= endMs) return false;
+    // A clear-down that begins before the booking clears the visit before it; no set-up opens with it.
+    return phase.templateKey !== "breakdown" || at >= startMs;
+  });
+
+  const rule = resolveTurnaroundRule(rows.rules, room.spaceId, booking.eventType);
 
   return bookingTiming(booking, roomPhases, rule?.minutes ?? null);
+}
+
+/** One booking's times, the rows they come from read for it alone. */
+async function timingFor(
+  db: Database,
+  room: SheetRoom,
+  eventIds: readonly string[],
+  held: readonly HeldBooking[],
+  booking: HeldBooking,
+): Promise<Timing | null> {
+  return timingFromRows(room, eventIds, held, booking, await timingRows(db, room, eventIds));
 }

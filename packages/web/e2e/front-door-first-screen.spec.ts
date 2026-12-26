@@ -20,10 +20,19 @@ interface Watched { frames: number; without: number; bare: number; moved: number
 declare global { interface Window { __watched: Watched } }
 
 /** From now on, frame by frame: is the hall's name ever gone, or elsewhere? Does one of the ways in change its colours?
- *  Does the page ever stand there with a photograph that has no picture yet? */
+ *  Does the page ever stand there with a photograph of its own alone that the browser cannot draw yet? */
 function watch(): void {
   const seen: Watched = { frames: 0, without: 0, bare: 0, moved: 0, faded: 0, shift: 0 };
   window.__watched = seen;
+  // A browser may take some frames to draw a new picture, even one that it has already. Here it takes ten.
+  let ready = false;
+  // eslint-disable-next-line @typescript-eslint/unbound-method -- called on its own picture below
+  const decode = HTMLImageElement.prototype.decode;
+  HTMLImageElement.prototype.decode = async function slowly(): Promise<void> {
+    await decode.call(this);
+    for (let frame = 0; frame < 10; frame += 1) await new Promise(requestAnimationFrame);
+    ready = true;
+  };
   const names = (): Element[] => [...document.querySelectorAll("h1.rooms__heroName")].filter((name) => name.checkVisibility({ opacityProperty: true }));
   const first = names()[0]?.getBoundingClientRect().top;
   const lit = (): string => [...document.querySelectorAll(".rooms__heroActions a")].map((way) => {
@@ -36,7 +45,7 @@ function watch(): void {
     seen.frames += 1;
     if (now.length !== 1) seen.without += 1;
     else if (now[0]?.getBoundingClientRect().top !== first) seen.moved += 1;
-    if ([...document.querySelectorAll<HTMLImageElement>(".rooms__hero img")].some((image) => !image.complete || image.naturalWidth === 0)) seen.bare += 1;
+    if (!ready && document.querySelector("#vv-front-door") === null && document.querySelectorAll(".rooms__hero img").length < 2) seen.bare += 1;
     if (lit() !== was) seen.faded += 1;
     requestAnimationFrame(look);
   };
@@ -81,19 +90,8 @@ test("the front door's first screen stands before its page is there, and the pag
   const hold = (): void => { held = new Promise((resolve) => { letIn = resolve; }); };
   const pictures: string[] = [];
   page.on("request", (request) => { if (request.url().includes("/ladder/grand-hall-room")) pictures.push(request.url()); });
-  // Not with page.route: that keeps the browser from using what it has already, and the page's own photograph is the one on
-  // the screen. A picture that it does ask for anew takes its time.
-  const line = await page.context().newCDPSession(page);
-  line.on("Fetch.requestPaused", ({ requestId, request: { url } }) => {
-    const wait = PAGE_SCRIPT.test(url) ? held : new Promise<void>((resolve) => { setTimeout(resolve, url.includes("/ladder/grand-hall-room") ? 200 : 0); });
-    const answer = async (): Promise<void> => {
-      if (url.endsWith(".woff2")) await line.send("Fetch.failRequest", { requestId, errorReason: "Failed" });
-      else await line.send("Fetch.continueRequest", { requestId });
-    };
-    // Refused only where the page that asked has gone.
-    void wait.then(answer).catch(() => undefined);
-  });
-  await line.send("Fetch.enable", { patterns: ["*RoomsHomePage*", "*.woff2", "*/ladder/grand-hall-room*"].map((urlPattern) => ({ urlPattern })) });
+  await page.route(PAGE_SCRIPT, async (route) => { await held; await route.continue(); });
+  await page.route("**/*.woff2", (route) => route.abort());
 
   for (const [width, height] of [[390, 844], [1440, 900]] as const) {
     const at = `at ${String(width)} by ${String(height)}`;
@@ -118,6 +116,8 @@ test("the front door's first screen stands before its page is there, and the pag
     letIn();
     await expect(page.locator(PAGE)).toBeVisible();
     await expect(standing).toHaveCount(0);
+    // The photograph that stood there goes once the browser has drawn the page's own.
+    await expect(page.locator(`${PAGE} .rooms__hero img`)).toHaveCount(1);
     // The link under the mouse is let go once the browser has found the mouse on it.
     await expect.poll(() => page.locator(PAGE).getByRole("link", { name: OTHER_WAY_IN }).evaluate((way) => way.style.length)).toBe(0);
     expect.soft(await drawn(page, PAGE), `the same screen ${at}`).toEqual(before);

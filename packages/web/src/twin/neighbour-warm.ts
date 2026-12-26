@@ -87,24 +87,33 @@ export const NEIGHBOUR_WARM_BUDGET = 3;
 export const NEIGHBOUR_WARM_SLICE_MS = 12;
 
 /**
- * Idle-callback timeout. A page that never idles would otherwise never
- * pre-warm, and every hop would fall back to the 512 preview; this bounds the
- * starvation at one upload per second rather than admitting a run of them.
- * Must stay well above NEIGHBOUR_WARM_SLICE_MS or the escape becomes the rule.
+ * How long an upload step waits for a slice that can afford it before it goes
+ * anyway. A page that draws every frame, as the opening's camera move does for
+ * about four seconds, would otherwise never pre-warm, and the hop would start
+ * on the 512 preview. It is the idle callback's own timeout, for a page with no
+ * idle time at all, and the queue's clock, for one whose every slice is short:
+ * a refused slice asks for a new callback, and that callback's timeout starts
+ * from nothing.
+ *
+ * What it bounds: one step of at most 8 MiB per period, never a run of them. A
+ * base is four such steps, so it is resident about a second after its decode.
+ * What it costs: during the opening about one frame of 28 ms per base on an RTX
+ * 4090 at 150 Hz; a slower card can drop a frame for every step. Must stay well
+ * above NEIGHBOUR_WARM_SLICE_MS or the escape becomes the rule.
  */
-export const NEIGHBOUR_WARM_TIMEOUT_MS = 1000;
+export const NEIGHBOUR_WARM_TIMEOUT_MS = 250;
 
 /**
  * How long a disposed queue keeps its textures before releasing them.
  *
- * The queue is disposed when the walk moves — exactly when the node just
- * walked to needs the base the queue prepared for it. A hop holds its
+ * The queue is disposed when the visitor sets off, and the node they walk to
+ * needs the base the queue prepared for it when they arrive. A hop holds its
  * arriving node at the preview unless that base is already on the GPU, and
  * takes the base at the settle; releasing at once let the registry dispose a
  * base still mid-upload, and the settle fetched it again (traced on the PR GPU
  * gate, 8 October: one extra base per room hop, over the hop's byte budget).
- * Three seconds covers a hop and its settle with margin; the cost is at most
- * one arrival's budget (~101 MB) of extra residency for that long.
+ * Three seconds covers a hop and its settle, on a slow computer only just; the
+ * cost is at most one arrival's budget (~101 MB) of extra residency for that long.
  */
 export const NEIGHBOUR_WARM_RELEASE_GRACE_MS = 3000;
 
@@ -132,15 +141,17 @@ export interface NeighbourWarmQueueOptions<T> {
   /** Decode + registry-acquire one base. Resolves null when the load failed. */
   readonly acquire: (id: string) => Promise<WarmAcquisition<T> | null>;
   /** One bounded, synchronous step of the GPU upload; true once the texture
-   *  is resident. Only ever called from a slice that passed
-   *  {@link canUploadInSlice}, and handed that slice's deadline so it can stop
-   *  early. */
+   *  is resident. Handed the deadline of a slice that passed
+   *  {@link canUploadInSlice}, so it can stop early, or a timed-out one when it
+   *  has waited NEIGHBOUR_WARM_TIMEOUT_MS for such a slice. */
   readonly upload: (texture: T, deadline: IdleDeadlineLike) => boolean;
   readonly requestSlice: (run: (deadline: IdleDeadlineLike) => void) => number;
   readonly cancelSlice: (handle: number) => void;
   /** How dispose hands back the textures it held — at once by default; the
    *  viewer defers them by NEIGHBOUR_WARM_RELEASE_GRACE_MS. */
   readonly releaseOnDispose?: (releases: readonly (() => void)[]) => void;
+  /** Milliseconds on a clock that only runs forward — performance.now by default. */
+  readonly now?: () => number;
 }
 
 /**
@@ -185,8 +196,8 @@ export function planNeighbourWarm(
  *
  * A timed-out slice is admitted deliberately: without that escape a page that
  * never idles would never pre-warm at all, and the hop would fall back to the
- * 512 preview forever. The escape costs at most one upload per timeout period,
- * never a run of them.
+ * 512 preview forever. The escape costs at most one upload step per timeout
+ * period, never a run of them.
  */
 export function canUploadInSlice(deadline: IdleDeadlineLike): boolean {
   return deadline.didTimeout || deadline.timeRemaining() >= NEIGHBOUR_WARM_SLICE_MS;
@@ -196,7 +207,8 @@ export function canUploadInSlice(deadline: IdleDeadlineLike): boolean {
  * Drive the warm queue: one unit of work per idle slice, always yielding
  * between them. A slice either starts ONE acquire (cheap — the fetch and
  * decode are off the main thread) or performs ONE upload step (bounded, and
- * only after {@link canUploadInSlice} says the window is real); the next
+ * only after {@link canUploadInSlice} says the window is real, or once the step
+ * has been refused for NEIGHBOUR_WARM_TIMEOUT_MS); the next
  * acquire waits until the pending texture is resident. Acquires are strictly
  * sequential, so at most one decoded pano is held in RAM awaiting upload
  * rather than the whole neighbour set at once.
@@ -214,11 +226,14 @@ export function runNeighbourWarmQueue<T>(
     ((held: readonly (() => void)[]) => {
       for (const release of held) release();
     });
+  const now = options.now ?? (() => performance.now());
   const releases: (() => void)[] = [];
   let disposed = false;
   let handle: number | null = null;
   let index = 0;
   let pending: T | null = null;
+  /** When the waiting step was first refused; null while none has been. */
+  let refusedAt: number | null = null;
 
   const schedule = (): void => {
     if (disposed || handle !== null) {
@@ -234,12 +249,19 @@ export function runNeighbourWarmQueue<T>(
     }
     if (pending !== null) {
       // THE upload step. Never more than one per slice, and never without a
-      // deadline that can pay for it.
+      // deadline that can pay for it, unless it has waited its time out.
+      let granted = deadline;
       if (!canUploadInSlice(deadline)) {
-        schedule();
-        return;
+        const at = now();
+        refusedAt ??= at;
+        if (at - refusedAt < NEIGHBOUR_WARM_TIMEOUT_MS) {
+          schedule();
+          return;
+        }
+        granted = { didTimeout: true, timeRemaining: () => deadline.timeRemaining() };
       }
-      if (upload(pending, deadline)) {
+      refusedAt = null;
+      if (upload(pending, granted)) {
         pending = null;
       }
       schedule();

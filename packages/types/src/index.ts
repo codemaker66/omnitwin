@@ -466,6 +466,8 @@ export {
   TaskCompletionEventSchema,
   OpsStatusUpdateSchema,
   EventDaySetupProgressSchema,
+  isTickedOnTheBoard,
+  eventDaySetupProgress,
   EventDaySupplierArrivalSchema,
   EventDayChangesSinceLastHandoffSchema,
   EventDayOpsBoardSchema,

@@ -165,13 +165,64 @@ describe("the page takes the place of its first screen", () => {
   });
 
   // With "async" a browser may draw the words around it first: Safari's engine showed the hall dark for some frames.
-  it("has one photograph before and one after, each asked for in the same frame as the words", () => {
+  it("asks for both photographs to be drawn in the same frame as the words", () => {
     open("/");
     const photographs = (): (string | null)[] => [...document.querySelectorAll(".rooms__hero img")].map((image) => image.getAttribute("decoding"));
     expect(photographs()).toEqual(["sync"]);
     mount();
-    expect(standingFirstScreen()).toBeNull();
-    expect(photographs()).toEqual(["sync"]);
+    expect(photographs()).toEqual(["sync", "sync"]);
+  });
+
+  it.each([
+    ["until the page's own has been drawn", true, 1_535],
+    ["until the page's own is there, though the browser could not say when it was drawn", false, 1_535],
+    ["for good where the page's own has no picture", false, 0],
+  ] as const)("keeps the photograph on the screen %s", async (_when, drawn, width) => {
+    vi.useFakeTimers();
+    let tell = (): void => undefined;
+    vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(() => new Promise((ready, fail) => {
+      tell = () => { if (drawn) ready(); else fail(new Error("no picture")); };
+    }));
+    vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(width);
+    // The browser has the file already, which does not say that it can draw it in this frame.
+    vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(true);
+    open("/");
+    const shown = standingFirstScreen()?.querySelector("img");
+    mount();
+    const pictures = [...ownPage()?.querySelectorAll<HTMLImageElement>(".rooms__hero img") ?? []];
+    expect(pictures).toHaveLength(2);
+    expect(pictures[0]).toBe(shown);
+    // Said once.
+    expect(screen.getAllByRole("img").filter((image) => image.classList.contains("rooms__heroPoster"))).toEqual([pictures[1]]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(shown?.isConnected).toBe(true);
+    tell();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(shown?.isConnected).toBe(width === 0);
+    expect(pictures[1]?.isConnected).toBe(true);
+  });
+
+  it("keeps the photograph on the screen until the page's own has come, where the browser has to fetch that anew", async () => {
+    vi.useFakeTimers();
+    let tell = (): void => undefined;
+    const decode = vi.spyOn(HTMLImageElement.prototype, "decode").mockRejectedValueOnce(new Error("no picture yet"))
+      .mockImplementation(() => new Promise((ready) => { tell = ready; }));
+    const width = vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(0);
+    open("/");
+    const shown = standingFirstScreen()?.querySelector("img");
+    mount();
+    const own = [...ownPage()?.querySelectorAll<HTMLImageElement>(".rooms__hero img") ?? []][1];
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(shown?.isConnected).toBe(true);
+    width.mockReturnValue(1_535);
+    if (own !== undefined) fireEvent.load(own);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(decode).toHaveBeenCalledTimes(2);
+    expect(shown?.isConnected).toBe(true);
+    tell();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(shown?.isConnected).toBe(false);
+    expect(own?.isConnected).toBe(true);
   });
 
   it.each(["Plan an event", "Log in", "Take the panorama tour"])("keeps the keyboard on %s", (name) => {

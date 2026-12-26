@@ -145,8 +145,16 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/plan-new-postgres.test.ts",
   // ...beside the same request, a claim, the sweep and the switch closing, at each statement both ways round; and cut off at each.
   "src/__tests__/plan-new-races-postgres.test.ts",
-  // The two switches in their one row: closed as they ship, closed when the row is missing, turned by the operator's command.
+  // The switches in their one row: closed as they ship, closed when the row is missing, turned by the operator's command.
   "src/__tests__/plan-switches-postgres.test.ts",
+  // The record of a plan sent to its venue, on a database of its own: what its keys hold, and its migration beside work in progress (T-1052).
+  "src/__tests__/plan-sends-migration-postgres.test.ts",
+  // Sending such a plan, with its switch open: what its sender had on screen or nothing, once however often it is pressed, and who reads what was frozen (T-1052).
+  "src/__tests__/plan-send-postgres.test.ts",
+  // ...beside every other writer of the plan, one stopped at each of its statements, both ways round; and cut off at each (T-1052).
+  "src/__tests__/plan-send-races-postgres.test.ts",
+  // ...and what its planner is told of it: whether they may send it, which is what the send then does, and what the venue has of it since (T-1052).
+  "src/__tests__/plan-sent-reads-postgres.test.ts",
   // The layout check at a freeze and the room's timeline: stored chairs are no seats and a slanted piece is measured as it stands;
   // what was frozen or set out before that is frozen again once, for one approval of the stock (T-926, T-1027).
   "src/__tests__/seat-check-stacks-postgres.test.ts",

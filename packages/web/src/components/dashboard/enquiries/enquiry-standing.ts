@@ -39,6 +39,9 @@ const FIGURE_WORDS: Readonly<Record<Format, (count: number) => string>> = {
 
 const LIST = new Intl.ListFormat("en-GB", { style: "long", type: "conjunction" });
 
+/** A room of a venue whose rooms could not be read. */
+const ROOM_UNREAD = "a room (its name could not be read)";
+
 export interface StandingInput {
   readonly enquiry: Pick<Enquiry, "state" | "spaceId" | "roomChosen" | "estimatedGuests" | "eventType" | "guestEmail" | "email">;
   /** The day asked for, room by room in the Diary's words, with its bounds;
@@ -50,8 +53,11 @@ export interface StandingInput {
    *  for the published figures. */
   readonly rooms: ReadonlyMap<string, { readonly name: string; readonly slug: string }>;
   /** The venue publishes its rooms' figures (Trades Hall's, confirmed by its
-   *  team); another venue's rooms of the same name never borrow them. */
-  readonly published: boolean;
+   *  team); another venue's rooms of the same name never borrow them. Null
+   *  while the venue has not been read: nobody can then tell whether a room is
+   *  large enough. Where the words would say that it is not, of a free room or
+   *  of the room this enquiry holds, they say that instead of nothing. */
+  readonly published: boolean | null;
   readonly nowMs: number;
 }
 
@@ -86,18 +92,17 @@ export interface EnquiryStanding {
   /** The day asked for, room by room: the room asked for, the rooms that hold
    *  the guests, then the rest. Empty when no day was read. */
   readonly rooms: readonly StandingRoom[];
+  /** The rooms would have their figures, had the venue been read. */
+  readonly figuresUnread: boolean;
+  /** The words would say more, had the venue been read: which room, or whether
+   *  it is large enough. */
+  readonly waitsForRooms: boolean;
   /** What Approve says before the client is emailed. */
   readonly approve: string;
 }
 
 function byStart(a: Booking, b: Booking): number {
   return Date.parse(a.startsAt) - Date.parse(b.startsAt) || a.id.localeCompare(b.id);
-}
-
-/** A room said inside a sentence, "the Grand Hall"; one the Diary no longer
- *  lists, in the Diary's words. */
-function roomPhrase(name: string | null): string {
-  return name === null ? BOARD_COPY.decisions.roomUnknown : theRoom(name);
 }
 
 function sentenceStart(text: string): string {
@@ -122,13 +127,23 @@ export function enquiryStanding(input: StandingInput): EnquiryStanding {
   const guests = enquiry.estimatedGuests !== null && enquiry.estimatedGuests > 0 ? enquiry.estimatedGuests : null;
   const format = occasionFormat(enquiry.eventType);
   const nameOf = (roomId: string): string | null => input.rooms.get(roomId)?.name ?? null;
+  let waitsForRooms = false;
+  // A room that has no name here is one the Diary no longer lists, unless
+  // the rooms could not be read.
+  const unnamed = (): string => {
+    if (input.published !== null) return BOARD_COPY.decisions.roomUnknown;
+    waitsForRooms = true;
+    return ROOM_UNREAD;
+  };
+  /** A room said inside a sentence, "the Grand Hall". */
+  const roomPhrase = (name: string | null): string => name === null ? unnamed() : theRoom(name);
   // What Approve says of the email, only where one is sent: a caller who gave
   // no address is rung instead.
   const emailed = enquiryAddress(enquiry) !== null;
   const unsaid = emailed ? " The email does not mention it." : "";
   const figureOf = (roomId: string): number | null => {
     const slug = input.rooms.get(roomId)?.slug;
-    if (!input.published || format === null || slug === undefined) return null;
+    if (input.published !== true || format === null || slug === undefined) return null;
     return publishedRoomCapacity(TRADES_HALL_PUBLIC_PROFILE, slug)?.[format] ?? null;
   };
 
@@ -153,7 +168,7 @@ export function enquiryStanding(input: StandingInput): EnquiryStanding {
   const whenOf = (booking: Booking): string =>
     booking.kind === "viewing" ? `${dayOf(booking)}, ${bookingTimeLabel(booking)}` : dayOf(booking);
   const ownElsewhere = (booking: Booking): string =>
-    `${place(booking)} for this enquiry: ${nameOf(booking.spaceId) ?? BOARD_COPY.decisions.roomUnknown}, ${whenOf(booking)}${decision(booking)}`;
+    `${place(booking)} for this enquiry: ${nameOf(booking.spaceId) ?? unnamed()}, ${whenOf(booking)}${decision(booking)}`;
 
   const askedRoom = askedId === null ? undefined : day?.rooms.find((room) => room.id === askedId);
   const shownIn = (room: DayAnswerRoom | undefined, bookingId: string): boolean =>
@@ -209,39 +224,55 @@ export function enquiryStanding(input: StandingInput): EnquiryStanding {
   const elsewhere = own.filter((booking) => !shownAnywhere(booking.id))
     .map((booking) => ({ key: booking.id, text: ownElsewhere(booking) }));
 
+  const figuresUnread = input.published === null && format !== null && rooms.length > 0;
   const standing = (fact: string, mark: EnquiryStanding["mark"], approve: string): EnquiryStanding =>
-    ({ fact, mark, said: `In the Diary: ${fact}.`, elsewhere, rooms, approve });
+    ({ fact, mark, said: `In the Diary: ${fact}.`, elsewhere, rooms, figuresUnread, waitsForRooms, approve });
+  // What nobody can say of a room while the venue's figures are unread.
+  const untold = (room: string): string | null => {
+    if (!figuresUnread || guests === null) return null;
+    waitsForRooms = true;
+    return `cannot tell yet whether ${room} ${FIGURE_WORDS[format](guests)}`;
+  };
+  /** The figure of a room that is too small for the guests: "seats 180 for dinner". */
+  const tooSmall = (roomId: string): string | null => {
+    const figure = figureOf(roomId);
+    return format !== null && guests !== null && figure !== null && figure < guests ? FIGURE_WORDS[format](figure) : null;
+  };
 
   // A closed enquiry reads no day; it says only what it still holds.
   if (!open) {
     if (lead === undefined) return standing("Nothing held for this enquiry", "none", "");
     return standing(
-      `Still held for this enquiry: ${place(lead)}, ${nameOf(lead.spaceId) ?? BOARD_COPY.decisions.roomUnknown}, ${dayOf(lead)}${more}`,
+      `Still held for this enquiry: ${place(lead)}, ${nameOf(lead.spaceId) ?? unnamed()}, ${dayOf(lead)}${more}`,
       "own", "",
     );
   }
 
   // The enquiry's own booking leads, wherever it is.
   if (lead !== undefined) {
-    const leadRoom = roomPhrase(nameOf(lead.spaceId));
     if (here.includes(lead) && askedRoom !== undefined) {
       const askedPhrase = roomPhrase(askedRoom.name);
       const ahead = aheadOf(lead);
+      // A room is not large enough because it is held: Approve says when it is
+      // too small, or when nobody can tell yet.
+      const [small, unsure] = [tooSmall(askedRoom.id), untold("the room")];
+      const size = small !== null ? ` The room ${small}.` : unsure !== null ? ` This page ${unsure}.` : "";
       if (ahead === null && shownIn(askedRoom, lead.id)) {
         return standing(`${place(lead)} for this enquiry${decision(lead)}${more}`, "own",
-          `The Diary holds ${askedPhrase} for this enquiry: ${place(lead)}${decision(lead)}.`);
+          `The Diary holds ${askedPhrase} for this enquiry: ${place(lead)}${decision(lead)}.${size}`);
       }
       if (askedRoom.free) {
         return standing(`${place(lead)} for this enquiry · ${roomSays(askedRoom, ": ")}${more}`, "own",
-          `${sentenceStart(askedPhrase)} is free that day; this enquiry has ${place(lead).toLowerCase()} there.${unsaid}`);
+          `${sentenceStart(askedPhrase)} is free that day; this enquiry has ${place(lead).toLowerCase()} there.${size}${unsaid}`);
       }
       if (ahead === null) {
         return standing(`${place(lead)} for this enquiry · ${roomSays(askedRoom, ": ")}${more}`, "own",
-          `That day the Diary has ${askedPhrase}: ${roomSays(askedRoom, ", ")}. This enquiry has ${place(lead).toLowerCase()} there.${unsaid}`);
+          `That day the Diary has ${askedPhrase}: ${roomSays(askedRoom, ", ")}. This enquiry has ${place(lead).toLowerCase()} there.${size}${unsaid}`);
       }
       return standing(`${place(lead)} for this enquiry, behind ${ahead}${more}`, "own",
-        `That day the Diary has ${askedPhrase}: ${ahead}. This enquiry is held behind it (${place(lead)}).${unsaid}`);
+        `That day the Diary has ${askedPhrase}: ${ahead}. This enquiry is held behind it (${place(lead)}).${size}${unsaid}`);
     }
+    const leadRoom = roomPhrase(nameOf(lead.spaceId));
     const sameDay = day !== null && (shownAnywhere(lead.id) || startsOnDay(lead));
     const approve = sameDay
       ? askedId === null
@@ -263,8 +294,12 @@ export function enquiryStanding(input: StandingInput): EnquiryStanding {
     }
     const askedPhrase = roomPhrase(askedRoom.name);
     if (askedRoom.free) {
-      const figure = figureOf(askedRoom.id);
-      const small = format !== null && guests !== null && figure !== null && figure < guests ? FIGURE_WORDS[format](figure) : null;
+      const small = tooSmall(askedRoom.id);
+      const unsure = untold("it");
+      if (unsure !== null) {
+        return standing(`${roomSays(askedRoom, ": ")} · ${unsure}`, "free",
+          `${sentenceStart(askedPhrase)} is free that day. This page ${unsure}. Nothing holds it for this enquiry yet.`);
+      }
       return standing(`${roomSays(askedRoom, ": ")}${small === null ? "" : ` · ${small}`}`, "free",
         `${sentenceStart(askedPhrase)} is free that day${small === null ? "" : ` and ${small}`}. Nothing holds it for this enquiry yet.`);
     }
@@ -274,7 +309,7 @@ export function enquiryStanding(input: StandingInput): EnquiryStanding {
 
   // No room chosen: the rooms that hold the guests and are free, or, without
   // a guest count or a format, how many rooms are free.
-  if (guests !== null && format !== null && input.published) {
+  if (guests !== null && format !== null && input.published === true) {
     const seats = FIGURE_WORDS[format](guests);
     const fitting = day.rooms.filter((room) => holdsGuests(room.id));
     const free = fitting.filter((room) => room.free).map((room) => room.name);
@@ -300,6 +335,12 @@ export function enquiryStanding(input: StandingInput): EnquiryStanding {
   }
   const count = freeRoomsSaid(day.rooms, true);
   const anyFree = day.rooms.some((room) => room.free);
+  // Where none is free the figures would still say more, "No room seats 300
+  // for dinner": those words wait for them as well.
+  const [unsure, unsureOfThem] = [untold("one"), untold("one of them")];
+  if (anyFree && unsure !== null && unsureOfThem !== null) {
+    return standing(`${count} · ${unsure}`, "none", `No room was chosen. ${count} that day. This page ${unsureOfThem}.`);
+  }
   return standing(count, anyFree ? "free" : "taken", `No room was chosen. ${count} that day.`);
 }
 
