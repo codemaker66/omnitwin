@@ -1,0 +1,16 @@
+import type { Asked } from "../../model/protocol/server.js";
+
+/** One request as it left the page. */
+export interface Sent { readonly method: string; readonly path: string; readonly headers: Headers; readonly init: RequestInit; readonly at: number }
+
+/** What the platform is asked for, from the request alone. */
+export function askedBy({ method, path, headers, init }: Sent): Asked {
+  const auth = { token: headers.get("authorization")?.replace(/^Bearer /u, "") ?? null, claimSecret: headers.get("x-plan-claim-secret") };
+  const body: unknown = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
+  const [, root, ref = "", what] = path.split("/").map(decodeURIComponent);
+  if (`${method} ${path}` === "GET /plans/new") return { what: "new-open" };
+  if (`${method} ${path}` === "POST /plans") return { what: "make", auth, body: body as { id: string; venueSlug: string; spaceSlug: string } };
+  if (root === "plans" && method === "PUT" && what === "document") return { what: "save", ref, auth, saveId: headers.get("idempotency-key") ?? "", body };
+  if (root === "plans" && method === "GET") return { what: what === "state" ? "state" : "load", ref, auth };
+  throw new Error(`Nothing answers ${method} ${path}`);
+}

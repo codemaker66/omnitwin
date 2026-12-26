@@ -1,0 +1,191 @@
+import {
+  readPlanLoadResponse, type PlanEnvelopeHead, type PlanEnvelopeV1,
+} from "@omnitwin/types";
+import {
+  PLAN_REFUSAL_CODES, PlanNewAnswerSchema, PlanNewOpenAnswerSchema, PlanSaveAnswerSchema, PlanStateAnswerSchema,
+  RevisionConflictDetailsSchema, WordsRemovedDetailsSchema,
+  type PlanNewAnswer, type PlanSaveAnswer, type PlanStateAnswer, type RevisionConflictDetails, type WordsRemovedDetails,
+} from "@omnitwin/types/plan-save";
+import type { NetworkAnswer } from "../../ports/index.js";
+
+// ---------------------------------------------------------------------------
+// What an answer means (contract 4.5, as functions).
+//
+// An answer speaks only when it is ours: the JSON of this API, in a shape this
+// bridge knows. A redirect, a page of HTML, a body cut short, a status with no
+// code of ours: none of them has said anything about the save, so each counts
+// as no answer, and what was sent stays unanswered.
+// ---------------------------------------------------------------------------
+
+/** What became of a request: an answer, or no token to send it with. */
+export type Heard = NetworkAnswer | { readonly kind: "no-token"; readonly signedOut: boolean };
+
+export type DeniedCause = "signed-out" | "sign-in-or-not-found" | "no-access" | "gone";
+
+export type SaveMeaning =
+  | { readonly kind: "ok"; readonly answer: PlanSaveAnswer["data"] }
+  | { readonly kind: "lost" }
+  | { readonly kind: "wait"; readonly seconds: number | null }
+  | { readonly kind: "retry-now" }
+  /** Changed or cut on its way, as far as can be told: sent once more, and then what it says stands. */
+  | { readonly kind: "altered"; readonly then: "document" | "too-large" }
+  | { readonly kind: "denied"; readonly cause: DeniedCause; readonly sentence: string | null }
+  | { readonly kind: "conflict"; readonly details: RevisionConflictDetails }
+  | { readonly kind: "removed"; readonly details: WordsRemovedDetails }
+  | { readonly kind: "locked" }
+  | { readonly kind: "not-open" }
+  | { readonly kind: "not-furnished" }
+  | { readonly kind: "identity-taken"; readonly ids: readonly string[] }
+  | { readonly kind: "refused"; readonly why: "placement" | "held" | "document"; readonly paths: readonly string[] };
+
+interface Refusal { readonly status: number; readonly code: string; readonly sentence: string; readonly details: unknown }
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** A refusal in the house's shape, or null for anything else. */
+function refusalOf(answer: Heard): Refusal | null {
+  if (answer.kind !== "response" || !answer.isJson || !isRecord(answer.json)) return null;
+  const { error, code, details } = answer.json;
+  return typeof error === "string" && typeof code === "string" ? { status: answer.status, code, sentence: error, details } : null;
+}
+
+function secondsOf(details: unknown): number | null {
+  const seconds = isRecord(details) ? details["retryAfterSeconds"] : undefined;
+  return typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+}
+
+const strings = (value: unknown): readonly string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+
+/** Where a refused document fails: each path as text, never what stood there. */
+function pathsOf(details: unknown): readonly string[] {
+  const issues = isRecord(details) && Array.isArray(details["issues"]) ? details["issues"] as readonly unknown[] : [];
+  return issues.flatMap((issue) => (isRecord(issue) && Array.isArray(issue["path"]) ? [(issue["path"] as readonly unknown[]).map(String).join(".")] : []));
+}
+
+/** The refusals of whoever asks, said the same way by a load, a state read and a save (3.1, 3.2). */
+function deniedOf(refusal: Refusal, withToken: boolean): { readonly cause: DeniedCause; readonly sentence: string | null } | null {
+  if (refusal.status === 401) return { cause: "signed-out", sentence: null };
+  // Only PLAN_NOT_YOURS speaks of the plan. Any other 403 refuses the sign-in, in the server's own sentence.
+  if (refusal.status === 403) return refusal.code === "PLAN_NOT_YOURS" ? { cause: "no-access", sentence: null } : { cause: "signed-out", sentence: refusal.sentence };
+  // A plan is gone only when the code says so, to a request that carried a token.
+  if (refusal.status === 404 && refusal.code === "PLAN_NOT_FOUND") return { cause: withToken ? "gone" : "sign-in-or-not-found", sentence: null };
+  return null;
+}
+
+function conflictMeaning(refusal: Refusal): SaveMeaning {
+  switch (refusal.code) {
+    case "RETRY": return { kind: "retry-now" };
+    case "SAVING_NOT_OPEN": return { kind: "not-open" };
+    case "ROOM_NOT_FURNISHED": return { kind: "not-furnished" };
+    case "CONFIG_LOCKED": return { kind: "locked" };
+    case "NOTE_HELD":
+    case "HELD_PIECE_OMITTED": return { kind: "refused", why: "held", paths: [] };
+    case "PIECE_IDENTITY_TAKEN": {
+      const ids = strings(isRecord(refusal.details) ? refusal.details["identities"] : undefined);
+      return ids.length > 0 ? { kind: "identity-taken", ids } : { kind: "refused", why: "document", paths: [] };
+    }
+    case "REVISION_CONFLICT": {
+      const details = RevisionConflictDetailsSchema.safeParse(refusal.details);
+      return details.success ? { kind: "conflict", details: details.data } : { kind: "lost" };
+    }
+    case "WORDS_REMOVED": {
+      const details = WordsRemovedDetailsSchema.safeParse(refusal.details);
+      return details.success ? { kind: "removed", details: details.data } : { kind: "lost" };
+    }
+    default: return { kind: "lost" };
+  }
+}
+
+/** The table of 4.5. `withToken` is whether the request carried one: it decides what a missing plan can mean. */
+export function meaningOfSaveAnswer(answer: Heard, withToken: boolean): SaveMeaning {
+  if (answer.kind === "no-token") return answer.signedOut ? { kind: "denied", cause: "signed-out", sentence: null } : { kind: "lost" };
+  if (answer.kind === "response" && answer.status === 200) {
+    const read = answer.isJson ? PlanSaveAnswerSchema.safeParse(answer.json) : null;
+    return read?.success === true ? { kind: "ok", answer: read.data.data } : { kind: "lost" };
+  }
+  const refusal = refusalOf(answer);
+  if (refusal === null) return { kind: "lost" };
+  const denied = deniedOf(refusal, withToken);
+  if (denied !== null) return { kind: "denied", ...denied };
+  const ours = (PLAN_REFUSAL_CODES as readonly string[]).includes(refusal.code);
+  switch (refusal.status) {
+    case 400: return refusal.code === "DIGEST_MISMATCH" || !ours ? { kind: "altered", then: "document" } : { kind: "refused", why: "document", paths: pathsOf(refusal.details) };
+    case 413: return { kind: "altered", then: "too-large" };
+    case 422: return { kind: "refused", why: refusal.code === "PLACEMENT_OUT_OF_BOUNDS" ? "placement" : "document", paths: pathsOf(refusal.details) };
+    case 429: return { kind: "wait", seconds: secondsOf(refusal.details) };
+    case 409: return conflictMeaning(refusal);
+    default: return { kind: "lost" };
+  }
+}
+
+export type LoadMeaning =
+  | { readonly kind: "whole"; readonly envelope: PlanEnvelopeV1 }
+  /** The document is of a shape this bridge cannot read: the plan is looked at, and never saved. */
+  | { readonly kind: "newer-document"; readonly envelope: PlanEnvelopeHead }
+  /** "sign-in": it was not answered because nobody could say who asks. That refuses nobody (3.1). */
+  | { readonly kind: "none"; readonly why: "offline" | "server" | "sign-in"; readonly seconds: number | null }
+  | { readonly kind: "denied"; readonly cause: DeniedCause; readonly sentence: string | null }
+  /** What the address names is no plan's id and no code. */
+  | { readonly kind: "bad-reference" };
+
+export function meaningOfLoadAnswer(answer: Heard, withToken: boolean): LoadMeaning {
+  if (answer.kind === "no-token") return answer.signedOut ? { kind: "denied", cause: "signed-out", sentence: null } : { kind: "none", why: "sign-in", seconds: null };
+  if (answer.kind === "none") return { kind: "none", why: answer.why === "failed" ? "offline" : "server", seconds: null };
+  if (answer.status === 200 && answer.isJson) {
+    try {
+      const read = readPlanLoadResponse(answer.json);
+      return read.kind === "whole" ? { kind: "whole", envelope: read.envelope } : { kind: "newer-document", envelope: read.envelope };
+    } catch {
+      return { kind: "none", why: "server", seconds: null };
+    }
+  }
+  const refusal = refusalOf(answer);
+  if (refusal === null) return { kind: "none", why: "server", seconds: null };
+  const denied = deniedOf(refusal, withToken);
+  if (denied !== null) return { kind: "denied", ...denied };
+  if (refusal.status === 400 && refusal.code === "VALIDATION_ERROR") return { kind: "bad-reference" };
+  // Said only to a request that carried a token: one without asks nothing of the sign-in service.
+  if (refusal.status === 503 && refusal.code === "SIGN_IN_UNAVAILABLE" && withToken) return { kind: "none", why: "sign-in", seconds: null };
+  return { kind: "none", why: "server", seconds: refusal.status === 429 ? secondsOf(refusal.details) : null };
+}
+
+/** The state read, or null for an answer that says nothing of the plan. A refusal is met again by the load or the save it leads to. */
+export function readStateAnswer(answer: Heard): PlanStateAnswer["data"] | null {
+  if (answer.kind !== "response" || answer.status !== 200 || !answer.isJson) return null;
+  const read = PlanStateAnswerSchema.safeParse(answer.json);
+  return read.success ? read.data.data : null;
+}
+
+/** Whether the server has just said that a new plan can be made and saved. No answer is a no. */
+export function readNewOpenAnswer(answer: Heard): boolean {
+  if (answer.kind !== "response" || answer.status !== 200 || !answer.isJson) return false;
+  const read = PlanNewOpenAnswerSchema.safeParse(answer.json);
+  return read.success && read.data.data.open;
+}
+
+export type MakeMeaning =
+  | { readonly kind: "made"; readonly answer: PlanNewAnswer["data"] }
+  /** The platform said no, in its own shape. */
+  | { readonly kind: "refused" }
+  /** Nobody can say whether it was made, or it is not its turn yet. */
+  | { readonly kind: "unsaid"; readonly seconds: number | null };
+
+/** The contract names no status for a plan just made, and this API answers 201 where a request makes something. */
+export function meaningOfMakeAnswer(answer: Heard): MakeMeaning {
+  if (answer.kind === "response" && answer.isJson && (answer.status === 200 || answer.status === 201)) {
+    const read = PlanNewAnswerSchema.safeParse(answer.json);
+    if (read.success) return { kind: "made", answer: read.data.data };
+  }
+  const refusal = refusalOf(answer);
+  if (refusal === null || !saysNo(answer) || refusal.code === "RETRY") return { kind: "unsaid", seconds: null };
+  return refusal.status === 429 ? { kind: "unsaid", seconds: secondsOf(refusal.details) } : { kind: "refused" };
+}
+
+/** Whether the platform itself refused what was asked. An answer cut short, a redirect and somebody else's page say nothing of it. */
+export function saysNo(answer: Heard): boolean {
+  const refusal = refusalOf(answer);
+  return refusal !== null && refusal.status >= 400 && refusal.status < 500;
+}
