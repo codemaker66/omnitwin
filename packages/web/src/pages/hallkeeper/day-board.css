@@ -645,9 +645,9 @@ button.dayboard-count {
 
 .dayboard-notice p { margin: 0; }
 .dayboard-notice[role="alert"] { border-left-color: var(--lt-red); color: var(--lt-ink); }
-/* The rota's Try again: its working indicator beside the words, as Got it's. */
-.dayboard-rota-retry { display: inline-flex; align-items: center; gap: 8px; }
-.dayboard-rota-retry[aria-disabled="true"] { cursor: default; }
+/* The rota's and the requests' Try again: its working indicator beside the words, as Got it's. */
+.dayboard-read-again { display: inline-flex; align-items: center; gap: 8px; }
+.dayboard-read-again[aria-disabled="true"] { cursor: default; }
 
 .dayboard-sheet > .vv-activity-status { margin-top: 18px; }
 

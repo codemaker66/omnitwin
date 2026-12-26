@@ -1,0 +1,502 @@
+{
+ "fewer-pieces-still-stand": {
+  "file": "packages/types/src/hallkeeper-v2.ts",
+  "from": "tickedAt === undefined || tickedAt === qtyNow;",
+  "to": "tickedAt === undefined || tickedAt >= qtyNow;"
+ },
+ "more-pieces-still-stand": {
+  "file": "packages/types/src/hallkeeper-v2.ts",
+  "from": "tickedAt === undefined || tickedAt === qtyNow;",
+  "to": "tickedAt === undefined || tickedAt <= qtyNow;"
+ },
+ "a-tick-with-no-number-opens": {
+  "file": "packages/types/src/hallkeeper-v2.ts",
+  "from": "return tickedAt === null || tickedAt === undefined || tickedAt === qtyNow;",
+  "to": "return tickedAt === qtyNow;"
+ },
+ "board-counts-whatever-the-number": {
+  "file": "packages/api/src/lib/hallkeeper-summary.ts",
+  "from": "marked.has(row.key) && tickStandsFor(marked.get(row.key), row.qty)",
+  "to": "marked.has(row.key)"
+ },
+ "a-clearing-a-day-later-is-passed-by": {
+  "file": "packages/api/src/lib/hallkeeper-progress.ts",
+  "from": "return pressedAt.getTime() < untickedAt.getTime();",
+  "to": "return pressedAt.getTime() < untickedAt.getTime() - 86_400_000;"
+ },
+ "a-later-press-is-refused-too": {
+  "file": "packages/api/src/lib/hallkeeper-progress.ts",
+  "from": "return pressedAt.getTime() < untickedAt.getTime();",
+  "to": "return true;"
+ },
+ "a-moment-still-to-come-is-believed": {
+  "file": "packages/api/src/lib/hallkeeper-progress.ts",
+  "from": "if (pressedAt.getTime() - now.getTime() > PRESS_AHEAD_MS) return true;",
+  "to": ""
+ },
+ "no-clock-may-be-a-minute-ahead": {
+  "file": "packages/api/src/lib/hallkeeper-progress.ts",
+  "from": "export const PRESS_AHEAD_MS = 5 * 60_000;",
+  "to": "export const PRESS_AHEAD_MS = 0;"
+ },
+ "number-not-kept": {
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "from": "              checkedBy: request.user.id,\n              quantity: quantity ?? null,",
+  "to": "              checkedBy: request.user.id,"
+ },
+ "number-not-told": {
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "from": "if (row.quantity !== null) quantities[row.rowKey] = row.quantity;",
+  "to": ""
+ },
+ "second-press-does-not-set-the-new-number": {
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "from": "} else if (quantity !== undefined) {",
+  "to": "} else if (quantity !== undefined && quantity < 0) {"
+ },
+ "same-number-changes-hands": {
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "from": "                  ne(hallkeeperProgress.quantity, quantity),\n",
+  "to": ""
+ },
+ "waiting-tick-takes-over-a-later-number": {
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "from": "pressedAt === null ? undefined : lt(hallkeeperProgress.checkedAt, pressedAt),",
+  "to": "undefined,"
+ },
+ "waiting-tick-counts-from-when-it-arrived": {
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "from": "              ...(givenAt === null ? {} : { checkedAt: givenAt }),\n",
+  "to": ""
+ },
+ "tick-that-takes-over-counts-from-when-it-arrived": {
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "from": "checkedAt: givenAt ?? sql`now()` })",
+  "to": "checkedAt: sql`now()` })"
+ },
+ "a-tick-is-kept-at-a-moment-to-come": {
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "from": "new Date(Math.min(pressedAt.getTime(), Date.now()));",
+  "to": "pressedAt;"
+ },
+ "any-number-is-taken": {
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "from": "quantity: z.number().int().nonnegative().max(MAX_QUANTITY).optional(),",
+  "to": "quantity: z.coerce.number().optional(),"
+ },
+ "waiting-tick-goes-over-the-clearing": {
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "from": "if (pressedAt !== null) await refuseIfClearedSince(tx, configId, eventId, rowKey, pressedAt);",
+  "to": ""
+ },
+ "clearing-leaves-no-trace": {
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "from": "      await tx.insert(hallkeeperUnticks).values({ ...row, untickedBy: by, untickedAt }).onConflictDoUpdate({",
+  "to": "      if (by === \"\") await tx.insert(hallkeeperUnticks).values({ ...row, untickedBy: by, untickedAt }).onConflictDoUpdate({"
+ },
+ "clearing-counts-from-when-it-arrived": {
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "from": "const untickedAt = pressedAt !== null && pressedAt.getTime() < now.getTime() ? pressedAt : now;",
+  "to": "const untickedAt = now;"
+ },
+ "older-clearing-replaces-the-newer": {
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "from": "        setWhere: lt(hallkeeperUnticks.untickedAt, untickedAt),\n",
+  "to": ""
+ },
+ "any-events-clearing-counts": {
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "from": "      .where(untickOf(configId, eventId, rowKey))",
+  "to": "      .where(and(eq(hallkeeperUnticks.configId, configId), eq(hallkeeperUnticks.rowKey, rowKey)))"
+ },
+ "next-event-is-given-the-tick": {
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "from": "if (body.data.forEvent !== undefined && body.data.forEvent !== eventId) {",
+  "to": "if (body.data.forEvent === \"\") {"
+ },
+ "a-tick-that-names-no-event-is-refused": {
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "from": "if (body.data.forEvent !== undefined && body.data.forEvent !== eventId) {",
+  "to": "if (body.data.forEvent !== eventId) {"
+ },
+ "any-word-is-a-moment": {
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "from": "pressedAt: z.iso.datetime({ offset: true }).optional(),",
+  "to": "pressedAt: z.coerce.date().transform((at) => at.toISOString()).optional(),"
+ },
+ "old-ticks-are-given-a-number": {
+  "file": "packages/api/drizzle/0127_sheet_tick_facts.sql",
+  "from": "ADD COLUMN IF NOT EXISTS quantity integer;",
+  "to": "ADD COLUMN IF NOT EXISTS quantity integer DEFAULT 0;"
+ },
+ "a-second-run-fails": {
+  "file": "packages/api/drizzle/0127_sheet_tick_facts.sql",
+  "from": "ADD COLUMN IF NOT EXISTS quantity integer;",
+  "to": "ADD COLUMN quantity integer;"
+ },
+ "eventless-rows-are-kept-twice": {
+  "file": "packages/api/drizzle/0127_sheet_tick_facts.sql",
+  "from": "UNIQUE NULLS NOT DISTINCT (config_id, event_id, row_key)",
+  "to": "UNIQUE (config_id, event_id, row_key)"
+ },
+ "a-clearing-outlives-its-event": {
+  "file": "packages/api/drizzle/0127_sheet_tick_facts.sql",
+  "from": "event_id uuid REFERENCES events(id) ON DELETE CASCADE,",
+  "to": "event_id uuid REFERENCES events(id) ON DELETE SET NULL,"
+ },
+ "an-account-takes-its-clearings-with-it": {
+  "file": "packages/api/drizzle/0127_sheet_tick_facts.sql",
+  "from": "unticked_by uuid REFERENCES users(id) ON DELETE SET NULL,",
+  "to": "unticked_by uuid REFERENCES users(id) ON DELETE CASCADE,"
+ },
+ "ticks-are-locked-first": {
+  "file": "packages/api/drizzle/0127_sheet_tick_facts.sql",
+  "from": "LOCK TABLE events, configurations, users IN SHARE ROW EXCLUSIVE MODE;",
+  "to": "LOCK TABLE hallkeeper_progress IN ACCESS EXCLUSIVE MODE;"
+ },
+ "the-time-limit-stays-on": {
+  "file": "packages/api/drizzle/0127_sheet_tick_facts.sql",
+  "from": "SET LOCAL lock_timeout TO DEFAULT;",
+  "to": "SELECT 1;"
+ },
+ "row-stays-checked-at-another-number": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "return pieces === undefined || tickStandsFor(quantity, pieces);",
+  "to": "return pieces === undefined || quantity !== -1;"
+ },
+ "opened-row-says-nothing": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "if (set !== undefined && !tickStandsFor(set, row.qty)) notes.set(",
+  "to": "if (set === -1) notes.set("
+ },
+ "press-sends-no-number": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "const given = quantity === undefined ? {} : { quantity };",
+  "to": "const given = quantity === undefined || quantity >= 0 ? {} : { quantity };"
+ },
+ "waiting-check-drawn-at-another-number": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "if (!isChecked || stands(rowKey, quantity)) over.set(rowKey, isChecked);",
+  "to": "over.set(rowKey, isChecked);"
+ },
+ "older-check-of-another-number-replaces-the-later": {
+  "file": "packages/web/src/lib/kept-ticks.ts",
+  "from": "return given >= Date.parse(tappedWhen(op)) || (",
+  "to": "return ("
+ },
+ "check-at-the-new-number-taken-as-said": {
+  "file": "packages/web/src/lib/kept-ticks.ts",
+  "from": "if (!another && op.desiredChecked === (checkedAt !== undefined)) return \"same\";",
+  "to": "if (op.desiredChecked === (checkedAt !== undefined)) return \"same\";"
+ },
+ "overtaken-number-goes-without-a-word": {
+  "file": "packages/web/src/lib/kept-ticks.ts",
+  "from": "if (another && givenSince(op, checkedAt)) return \"overtaken\";",
+  "to": "if (another && givenSince(op, checkedAt)) return \"same\";"
+ },
+ "overtaken-number-unsaid-to-a-colleague": {
+  "file": "packages/web/src/pages/hallkeeper/SheetKeptTicks.tsx",
+  "from": "const number = op.desiredChecked ? shared.quantities[op.rowKey] : undefined;",
+  "to": "const number = shared.quantities[\"\"];"
+ },
+ "old-sheet-says-the-reverse": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "const notes = new Map([...checkedSinceNotes(sheet, server)].filter(([rowKey]) => checks[rowKey] !== true));",
+  "to": "const notes = new Map<string, string>();"
+ },
+ "press-goes-from-an-old-sheet": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "    if (held !== null) {\n      setProgressNotice(held);\n      return;\n    }\n",
+  "to": ""
+ },
+ "every-other-number-is-called-newer": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": " || Date.parse(at) <= Date.parse(sheet.generatedAt)) continue;",
+  "to": ") continue;"
+ },
+ "waiting-check-goes-from-an-old-sheet": {
+  "file": "packages/web/src/lib/kept-ticks.ts",
+  "from": " || (op.sheetReadAt !== undefined && given > Date.parse(op.sheetReadAt));",
+  "to": ";"
+ },
+ "how-old-the-number-is-goes-unkept": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "{ sheetReadAt: open.generatedAt };",
+  "to": "{};"
+ },
+ "named-without-the-other-number": {
+  "file": "packages/web/src/lib/sheet-tick-sender.ts",
+  "from": "...(op.desiredChecked ? { checkedAtNumber: quantitiesOnServer[op.rowKey] } : {}),",
+  "to": ""
+ },
+ "line-says-nothing-from-an-old-sheet": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "      if (held !== null) return held;\n",
+  "to": ""
+ },
+ "paper-counts-what-waits": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "const shared = useMemo((): CheckMap => (checkedAt === null ? {} : standingChecks({ checkedAt, quantities }, standsOn(data))), [data, checkedAt, quantities]);",
+  "to": "const shared = checks;"
+ },
+ "paper-row-says-nothing": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "rowNotes={joinNotes(numbers, unshared)} onToggle",
+  "to": "rowNotes={numbers} onToggle"
+ },
+ "paper-count-says-nothing-of-this-device": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "...(checked === 0 ? [] : [`${String(checked)} more checked here, not yet shared`]),",
+  "to": ""
+ },
+ "paper-forgets-what-is-cleared-here": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "...(cleared === 0 ? [] : [`${String(cleared)} cleared here, not yet shared`]),",
+  "to": ""
+ },
+ "landed-check-called-unshared": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "if (landed !== undefined && says !== row.checked) known = withCheck(",
+  "to": "if (landed === null) known = withCheck("
+ },
+ "saved-check-counts-only-after-a-read": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "        if (isCurrent()) {\n          holdServerChecks(withCheck(",
+  "to": "        if (at === \"\") {\n          holdServerChecks(withCheck("
+ },
+ "sheet-waits-for-its-checks": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "        // The room, its words and its paper stand now, and the checks follow.\n        setLoading(false);\n",
+  "to": ""
+ },
+ "unread-row-says-not-checked": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "aria-checked={checksReading ? undefined : checks[row.key] === true}",
+  "to": "aria-checked={checks[row.key] === true}"
+ },
+ "unread-is-called-unavailable": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "<footer className=\"hkf-footer\"><span>{checksReading ? \"Checks not read yet\" : disabled ?",
+  "to": "<footer className=\"hkf-footer\"><span>{disabled ?"
+ },
+ "paper-says-none-while-they-are-read": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "<p>{checksReading ? \"Shared checks not read yet\" : progressUnavailable",
+  "to": "<p>{progressUnavailable"
+ },
+ "first-read-never-given-up": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "const unanswered = window.setTimeout(checksNotRead, UNREAD_CHECKS_TIMEOUT_MS);",
+  "to": "const unanswered = window.setTimeout(checksNotRead, UNREAD_CHECKS_TIMEOUT_MS * 1000);"
+ },
+ "reload-never-given-up": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "      setChecksReloadFailed(true);\n      setChecksReloading(false);\n    }, UNREAD_CHECKS_TIMEOUT_MS);",
+  "to": "      setChecksReloadFailed(true);\n      setChecksReloading(false);\n    }, UNREAD_CHECKS_TIMEOUT_MS * 1000);"
+ },
+ "late-answer-thrown-away": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "            shared = true;\n            setChecksReading(false);\n            setProgressUnavailable(false);",
+  "to": "            shared = true;\n            setChecksReading(false);"
+ },
+ "late-answer-over-the-reload": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "const isAwaited = (): boolean => isCurrent() && reloads === progressReloadRef.current;",
+  "to": "const isAwaited = (): boolean => isCurrent() && reloads <= progressReloadRef.current;"
+ },
+ "kept-line-pressed-in-silence": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "The shared checks are still being read, so nothing was changed. Press this again in a moment.",
+  "to": ""
+ },
+ "cleared-since-is-dropped": {
+  "file": "packages/web/src/lib/sheet-tick-sender.ts",
+  "from": "const cleared = TickClearedSinceSchema.safeParse(said);",
+  "to": "const cleared = TickEventNotServedSchema.safeParse(said) as unknown as ReturnType<typeof TickClearedSinceSchema.safeParse>;"
+ },
+ "waiting-tick-hides-that-it-waited": {
+  "file": "packages/web/src/lib/sheet-tick-sender.ts",
+  "from": " pressedAt: tappedWhen(op),",
+  "to": ""
+ },
+ "cleared-check-still-drawn": {
+  "file": "packages/web/src/lib/kept-ticks.ts",
+  "from": "return verdict === \"same\" || (verdict === \"send\" && stays?.why !== \"cleared\");",
+  "to": "return verdict === \"same\" || verdict === \"send\";"
+ },
+ "nobody-is-named": {
+  "file": "packages/web/src/pages/hallkeeper/SheetKeptTicks.tsx",
+  "from": "): string => by ?? nobody;",
+  "to": "): string => (by === null ? \"null\" : nobody);"
+ },
+ "clearing-told-after-he-checked-it-again": {
+  "file": "packages/web/src/lib/kept-ticks.ts",
+  "from": "else if (stays?.why === \"cleared\" && verdict(op) !== \"same\")",
+  "to": "else if (stays?.why === \"cleared\")"
+ },
+ "tick-goes-to-the-next-event": {
+  "file": "packages/web/src/lib/kept-ticks.ts",
+  "from": "return event !== null && place !== undefined && place !== event;",
+  "to": "return event !== null && place !== undefined && place === \"\";"
+ },
+ "tick-from-before-is-nobodys": {
+  "file": "packages/web/src/lib/kept-ticks.ts",
+  "from": "const event = op.countsOn === undefined ? op.eventId : op.countsOn;",
+  "to": "const event = op.countsOn === undefined ? null : op.countsOn;"
+ },
+ "live-press-names-no-event": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "...given, ...(forEvent === null ? {} : { forEvent }) }),\n        });\n        result = { ok: res.ok, status: res.status };\n        if (res.ok) landed",
+  "to": "...given }),\n        });\n        result = { ok: res.ok, status: res.status };\n        if (res.ok) landed"
+ },
+ "live-press-taken-back-without-saying-why": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "rollback(forAnother ? NOT_FOR_THIS_EVENT : NOT_SAVED);",
+  "to": "rollback(NOT_SAVED);"
+ },
+ "event-refusal-is-for-good": {
+  "file": "packages/web/src/lib/sheet-tick-sender.ts",
+  "from": "if (TickEventNotServedSchema.safeParse(said).success) return { why: \"event\" };",
+  "to": ""
+ },
+ "two-tabs-send-side-by-side": {
+  "file": "packages/web/src/lib/sheet-tick-sender.ts",
+  "from": "  if (locks !== undefined && locks !== null) {",
+  "to": "  if (locks === null) {"
+ },
+ "a-sleeping-tab-holds-them-for-ever": {
+  "file": "packages/web/src/lib/sheet-tick-sender.ts",
+  "from": "const bound = setTimeout(() => { waiting.abort(); }, SEND_HOLDS_SYNC_MS);",
+  "to": "const bound = setTimeout(() => { waiting.abort(); }, 2_000_000_000);"
+ },
+ "board-drops-what-is-refused": {
+  "file": "packages/web/src/lib/sheet-tick-sender.ts",
+  "from": "      page.stays(op, { why: \"refused\" });\n      return false;",
+  "to": "      await clear(op);\n      return true;"
+ },
+ "nobody-hears-that-checks-landed": {
+  "file": "packages/web/src/lib/sheet-tick-sender.ts",
+  "from": "    if (sent.moved) tellSheetChecksMoved(configId);\n",
+  "to": ""
+ },
+ "told-of-though-none-landed": {
+  "file": "packages/web/src/lib/sheet-tick-sender.ts",
+  "from": "    if (sent.moved) tellSheetChecksMoved(configId);\n",
+  "to": "    tellSheetChecksMoved(configId);\n"
+ },
+ "older-word-goes-too": {
+  "file": "packages/web/src/lib/sheet-tick-sender.ts",
+  "from": "          const later = elsewhere.words.filter((word) => saidAfter(word, op));",
+  "to": "          const later = elsewhere.words.filter((word) => saidAfter(word, op) && word.rowKey === \"\");"
+ },
+ "older-word-stays-behind": {
+  "file": "packages/web/src/lib/sheet-tick-sender.ts",
+  "from": "        if (word.authorUserId === op.authorUserId && saidAfter(op, word) && await ackProgressIf(word)) {",
+  "to": "        if (word.authorUserId === \"\" && await ackProgressIf(word)) {"
+ },
+ "two-places-taken-as-one": {
+  "file": "packages/web/src/lib/sheet-tick-sender.ts",
+  "from": "else if (there.place === place && !isForAnotherEvent(word, place)) words.push(word);",
+  "to": "else words.push(word);"
+ },
+ "goes-while-the-place-is-not-known": {
+  "file": "packages/web/src/lib/sheet-tick-sender.ts",
+  "from": "        if (there === null) unsure = true;\n        else if",
+  "to": "        if (there === null) continue;\n        else if"
+ },
+ "colleagues-later-word-written-over": {
+  "file": "packages/web/src/lib/sheet-tick-sender.ts",
+  "from": "          if (changed !== undefined) {",
+  "to": "          if (changed !== undefined && changed.rowKey === \"\") {"
+ },
+ "clearing-of-a-clear-row-unsaid": {
+  "file": "packages/web/src/lib/sheet-tick-sender.ts",
+  "from": "queued.filter((op) => op.desiredChecked && !moving.has(op)",
+  "to": "queued.filter((op) => !moving.has(op)"
+ },
+ "a-turn-for-each-address": {
+  "file": "packages/web/src/lib/progress-sync-queue.ts",
+  "from": "const turnOf = (configId: string, rowKey: string): string => `${configId}|${rowKey}`;",
+  "to": "const turnOf = (configId: string, rowKey: string): string => `${configId}|${rowKey}|${String(Math.random())}`;"
+ },
+ "tap-forgets-the-other-address": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "            if (await isStillQueued(op)) leftForSync = true;",
+  "to": "            if (await isStillQueued(op)) leftForSync = false;"
+ },
+ "landed-elsewhere-shown-here": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "      && !isForAnotherEvent(op, place) && !landedElsewhere(op)",
+  "to": "      && !isForAnotherEvent(op, place)"
+ },
+ "landed-here-not-said": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "sending: waiting.length > 0 || own.size > 0 || landedHere };",
+  "to": "sending: waiting.length > 0 || own.size > 0 };"
+ },
+ "addresses-shown-not-asked": {
+  "file": "packages/web/src/lib/sheet-scope-memory.ts",
+  "from": "return readEntries(now).filter((entry) => entry.configId === configId).map((entry) => entry.address);",
+  "to": "return readEntries(now).filter((entry) => entry.configId === \"\").map((entry) => entry.address);"
+ },
+ "board-never-hears-the-line-come-back": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-sheet-tick-sending.ts",
+  "from": "    window.addEventListener(\"online\", send);\n",
+  "to": ""
+ },
+ "board-does-not-send-as-it-opens": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-sheet-tick-sending.ts",
+  "from": "  useEffect(() => {\n    send();\n    const onShown",
+  "to": "  useEffect(() => {\n    const onShown"
+ },
+ "board-tries-what-is-asked-about-for-ever": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-sheet-tick-sending.ts",
+  "from": "stays: (op) => { forTheirSheet.current.add(tickName(op)); },",
+  "to": "stays: () => undefined,"
+ },
+ "count-waits-for-the-next-minute": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSlotDetail.tsx",
+  "from": "onSheetChecksMoved((moved) => { if (moved === configId) read(); });",
+  "to": "onSheetChecksMoved(() => undefined);"
+ },
+ "other-events-check-said-to-go": {
+  "file": "packages/web/src/pages/hallkeeper/SheetKeptTicks.tsx",
+  "from": "return isForAnotherEvent(op, place) ? \"ask\" : judgeKeptTick(op, checkedAt[op.rowKey], nowMs, quantities[op.rowKey]);",
+  "to": "return judgeKeptTick(op, checkedAt[op.rowKey], nowMs, quantities[op.rowKey]);"
+ },
+ "colleagues-clearing-judged-by-nothing": {
+  "file": "packages/web/src/pages/hallkeeper/SheetKeptTicks.tsx",
+  "from": "  if (checkedAt === null) return null;\n",
+  "to": ""
+ },
+ "shell-sends-what-the-board-sends": {
+  "file": "packages/web/src/components/auth/kept-work-at-sign-in.ts",
+  "from": "[\"observation_record\", \"request_step\", \"check\"]",
+  "to": "[\"observation_record\", \"request_step\"]"
+ },
+ "page-that-sends-checks-is-passed-by": {
+  "file": "packages/web/src/lib/send-kept-work.ts",
+  "from": " || sentHere.includes(\"check\")) return;",
+  "to": ") return;"
+ },
+ "press-asks-nothing": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "void answeredWithin(retryRequests(), REQUESTS_ASKED_MS)",
+  "to": "void answeredWithin(Promise.resolve(), REQUESTS_ASKED_MS)"
+ },
+ "press-shows-nothing": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "    setRequestsAsked(true);\n",
+  "to": ""
+ },
+ "every-press-asks": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "onClick={() => { if (!reading) onRetry(); }}",
+  "to": "onClick={() => { onRetry(); }}"
+ },
+ "a-press-with-no-answer-stays-busy": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "const REQUESTS_ASKED_MS = 25_000;",
+  "to": "const REQUESTS_ASKED_MS = 2_000_000_000;"
+ }
+}

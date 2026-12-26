@@ -1,0 +1,3 @@
+src/__tests__/hallkeeper-summary.test.ts
+src/__tests__/hallkeeper-tick-number.test.ts
+src/__tests__/hallkeeper-progress.test.ts

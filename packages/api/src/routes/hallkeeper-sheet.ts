@@ -1,22 +1,24 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { eq, and, inArray, isNull } from "drizzle-orm";
+import { eq, and, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import type { Database } from "../db/client.js";
 import {
   configurations,
   events,
   hallkeeperProgress,
+  hallkeeperUnticks,
+  users,
 } from "../db/schema.js";
 import { assembleSheetDataV2, ApprovedSnapshotUnavailableError, eventsGoingAhead, linkedEventIds, type SheetDataV2Internal } from "../services/hallkeeper-sheet-v2-data.js";
 import { generateSheetPdfV2 } from "../services/hallkeeper-pdf-v2.js";
 import { authenticate } from "../middleware/auth.js";
 import type { JwtUser } from "../middleware/auth.js";
 import { canAccessInternalEvent, canAccessResource, canManageVenue } from "../utils/query.js";
-import { resolveProgressMutation, checkedStateAfter, progressEventFor } from "../lib/hallkeeper-progress.js";
+import { resolveProgressMutation, checkedStateAfter, progressEventFor, tickedBeforeUntick } from "../lib/hallkeeper-progress.js";
 import { summarizeSheet } from "../lib/hallkeeper-summary.js";
 import { buildSheetPaperCheck } from "../services/sheet-paper-check.js";
 import { changeoverBetween } from "../lib/changeover.js";
-import { ChangeoverQuerySchema, EVENT_ENDED_STATUSES } from "@omnitwin/types";
+import { ChangeoverQuerySchema, EVENT_ENDED_STATUSES, TICK_CLEARED_SINCE, TICK_EVENT_NOT_SERVED, type TickClearedSince } from "@omnitwin/types";
 
 // ---------------------------------------------------------------------------
 // Hallkeeper sheet routes — v2 end-to-end
@@ -74,13 +76,38 @@ function asksForSetupFrom(query: unknown): boolean {
   const parsed = SummaryQuery.safeParse(query);
   return parsed.success && parsed.data.setupFrom === "true";
 }
+
+/** The largest number the tick's column holds. */
+const MAX_QUANTITY = 2_147_483_647;
+
 // `checked` present → idempotent set-state (force the row); omitted → legacy
 // toggle (flip). Unknown keys are stripped, so older `{ rowKey }`-only clients
 // keep working and newer set-state clients are accepted by older servers.
 const ProgressBody = z.object({
   rowKey: z.string().min(1).max(300),
   checked: z.boolean().optional(),
+  /** What the row read when it was ticked. Without it the tick stands whatever
+   *  the row reads, as every tick did (@omnitwin/types tickStandsFor). */
+  quantity: z.number().int().nonnegative().max(MAX_QUANTITY).optional(),
+  /** When it was pressed, by the server's clock as the device knew it. Said
+   *  only by one that waited on the device: without it the press is made now,
+   *  as every press was. */
+  pressedAt: z.iso.datetime({ offset: true }).optional(),
+  /** The event the sheet's ticks counted on when it was pressed, from a sheet
+   *  opened for an event. Without it the tick counts where the server keeps
+   *  that sheet's ticks now, as every tick did. */
+  forEvent: z.uuid().optional(),
 });
+
+type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+/** Takes a waiting tick's write back, with what it is answered. */
+class TickClearedSinceError extends Error {
+  constructor(readonly answer: TickClearedSince["details"]) {
+    super("The row was cleared after this tick was pressed.");
+    this.name = "TickClearedSinceError";
+  }
+}
 
 /**
  * Lightweight ownership probe for the progress routes — these routes
@@ -164,6 +191,15 @@ function progressScope(configId: string, eventId: string | null) {
   );
 }
 
+/** The last time a row was taken off, in the same place as its tick. */
+function untickOf(configId: string, eventId: string | null, rowKey: string) {
+  return and(
+    eq(hallkeeperUnticks.configId, configId),
+    eventId === null ? isNull(hallkeeperUnticks.eventId) : eq(hallkeeperUnticks.eventId, eventId),
+    eq(hallkeeperUnticks.rowKey, rowKey),
+  );
+}
+
 /**
  * "read": the layout's owner or the venue's floor. "tick": the venue's floor
  * only. A customer who owns the layout reads its checklist but never writes
@@ -205,12 +241,59 @@ export async function hallkeeperSheetRoutes(
    *  wait on each other. */
   async function withEventFirst(
     eventId: string | null,
-    write: (tx: Parameters<Parameters<Database["transaction"]>[0]>[0]) => Promise<unknown>,
+    write: (tx: Transaction) => Promise<unknown>,
   ): Promise<void> {
     await db.transaction(async (tx) => {
       if (eventId !== null) await tx.select({ id: events.id }).from(events).where(eq(events.id, eventId)).for("key share");
       await write(tx);
     });
+  }
+
+  /**
+   * Takes a row's tick off, and keeps who did and when: a tick that still
+   * waits on somebody's device is held against it when it comes
+   * (refuseIfClearedSince). Kept also where no tick stood, since the person
+   * has said that the row is not set.
+   *
+   * The layout is held before the tick, as whoever deletes a layout holds it,
+   * so the two never wait on each other.
+   */
+  async function takeOff(
+    row: { readonly configId: string; readonly eventId: string | null; readonly rowKey: string },
+    by: string,
+    pressedAt: Date | null,
+  ): Promise<void> {
+    const now = new Date();
+    // A press that says it is still to come is one made now.
+    const untickedAt = pressedAt !== null && pressedAt.getTime() < now.getTime() ? pressedAt : now;
+    await withEventFirst(row.eventId, async (tx) => {
+      await tx.select({ id: configurations.id }).from(configurations).where(eq(configurations.id, row.configId)).for("key share");
+      await tx.delete(hallkeeperProgress)
+        .where(and(progressScope(row.configId, row.eventId), eq(hallkeeperProgress.rowKey, row.rowKey)));
+      await tx.insert(hallkeeperUnticks).values({ ...row, untickedBy: by, untickedAt }).onConflictDoUpdate({
+        target: [hallkeeperUnticks.configId, hallkeeperUnticks.eventId, hallkeeperUnticks.rowKey],
+        set: { untickedBy: by, untickedAt, recordedAt: sql`now()` },
+        // One that waited and comes after a later one is not the last.
+        setWhere: lt(hallkeeperUnticks.untickedAt, untickedAt),
+      });
+    });
+  }
+
+  /**
+   * Refuses a tick that waited where the row was taken off after it was
+   * pressed. Asked once the tick is written and before it is committed: a tick
+   * being taken off at this moment holds the row's key until that is done, so
+   * the write above has waited for it, and this reading sees it.
+   */
+  async function refuseIfClearedSince(tx: Transaction, configId: string, eventId: string | null, rowKey: string, pressedAt: Date): Promise<void> {
+    const [last] = await tx.select({ at: hallkeeperUnticks.untickedAt, by: users.name })
+      .from(hallkeeperUnticks)
+      .leftJoin(users, eq(users.id, hallkeeperUnticks.untickedBy))
+      .where(untickOf(configId, eventId, rowKey))
+      .limit(1);
+    if (last !== undefined && tickedBeforeUntick(pressedAt, last.at, new Date())) {
+      throw new TickClearedSinceError({ clearedBy: last.by, clearedAt: last.at.toISOString() });
+    }
   }
 
   const frontendUrl = process.env["FRONTEND_URL"] ?? null;
@@ -343,12 +426,12 @@ export async function hallkeeperSheetRoutes(
     // Tonight's ticks only: a layout reused from an earlier event must not
     // arrive on the Day Board already counted as set.
     const { eventId } = await progressEventOf(db, params.data.configId, request.query);
-    const marks = await db.select({ rowKey: hallkeeperProgress.rowKey })
+    const marks = await db.select({ rowKey: hallkeeperProgress.rowKey, quantity: hallkeeperProgress.quantity })
       .from(hallkeeperProgress)
       .where(progressScope(params.data.configId, eventId));
 
     return {
-      data: summarizeSheet(params.data.configId, result.payload, marks.map((mark) => mark.rowKey),
+      data: summarizeSheet(params.data.configId, result.payload, marks,
         { setupFrom: asksForSetupFrom(request.query) }),
     };
   });
@@ -428,7 +511,14 @@ export async function hallkeeperSheetRoutes(
   //     `checked` (INSERT if absent, DELETE if present, no-op if already
   //     there). Safe to replay — the offline sync queue relies on this so a
   //     lost response or a concurrent device can't flip the row to the wrong
-  //     value.
+  //     value. With `quantity`, the number the row read: a tick that stood
+  //     at another number of the row's pieces is this person's from now on.
+  //     With `pressedAt`, the moment a press that waited on a device was made:
+  //     what it leaves is kept at that moment, and a tick is refused (409,
+  //     TICK_CLEARED_SINCE, with who and when) where the row was taken off
+  //     after it. With `forEvent`, the event it was pressed for: it is refused
+  //     (409, TICK_EVENT_NOT_SERVED) where the sheet's address leads to
+  //     another event's ticks by now, or to none.
   //   - `{ rowKey }`          → legacy TOGGLE: flip the current state. Kept
   //     for backward compatibility with older clients.
   // -------------------------------------------------------------------------
@@ -449,18 +539,23 @@ export async function hallkeeperSheetRoutes(
     const rows = await db.select({
       rowKey: hallkeeperProgress.rowKey,
       checkedAt: hallkeeperProgress.checkedAt,
+      quantity: hallkeeperProgress.quantity,
     })
       .from(hallkeeperProgress)
       .where(progressScope(params.data.configId, eventId));
 
     const checked: Record<string, string> = {};
+    const quantities: Record<string, number> = {};
     for (const row of rows) {
       checked[row.rowKey] = row.checkedAt.toISOString();
+      if (row.quantity !== null) quantities[row.rowKey] = row.quantity;
     }
 
     // eventId is the scope these ticks belong to; the sheet pins it for its
     // writes. linkedEvents lets it say when eventless ticks count on no board.
-    return { data: { configId: params.data.configId, eventId, linkedEvents, checked } };
+    // quantities stand beside `checked`, for the ticks that carry a number: a
+    // page from before them reads the same `checked` and passes them by.
+    return { data: { configId: params.data.configId, eventId, linkedEvents, checked, quantities } };
   });
 
   // PATCH /hallkeeper/:configId/progress — set or toggle a row's check state
@@ -482,25 +577,68 @@ export async function hallkeeperSheetRoutes(
     }
 
     const { configId } = params.data;
-    const { rowKey, checked: desired } = body.data;
+    const { rowKey, checked: desired, quantity } = body.data;
+    const pressedAt = body.data.pressedAt === undefined ? null : new Date(body.data.pressedAt);
     const { eventId } = await progressEventOf(db, configId, request.query);
+
+    // Pressed for an event that this address no longer leads to: cancelled, or
+    // the layout is not its any more. The next event's room has not been set
+    // because the last one's was, so the tick is not given to it.
+    if (body.data.forEvent !== undefined && body.data.forEvent !== eventId) {
+      return reply.status(409).send({
+        error: "This layout no longer serves the event this was pressed for, so nothing was saved.",
+        code: TICK_EVENT_NOT_SERVED,
+      });
+    }
 
     // Idempotent set-state path. Avoid select-then-insert races: two devices
     // replaying "checked: true" for the same row must converge, not surface a
     // duplicate-key 500 from the unique (config_id, event_id, row_key) key.
     if (desired !== undefined) {
       if (desired) {
-        await withEventFirst(eventId, (tx) => tx.insert(hallkeeperProgress).values({
-          configId,
-          eventId,
-          rowKey,
-          checkedBy: request.user.id,
-        }).onConflictDoNothing({
-          target: [hallkeeperProgress.configId, hallkeeperProgress.eventId, hallkeeperProgress.rowKey],
-        }));
+        // One that waited is kept at its press, as a clearing is (takeOff): of
+        // two that waited the later stands, whichever arrives first. A press
+        // that says it is still to come is one made now.
+        const givenAt = pressedAt === null ? null : new Date(Math.min(pressedAt.getTime(), Date.now()));
+        try {
+          await withEventFirst(eventId, async (tx) => {
+            const [ticked] = await tx.insert(hallkeeperProgress).values({
+              configId,
+              eventId,
+              rowKey,
+              checkedBy: request.user.id,
+              quantity: quantity ?? null,
+              ...(givenAt === null ? {} : { checkedAt: givenAt }),
+            }).onConflictDoNothing({
+              target: [hallkeeperProgress.configId, hallkeeperProgress.eventId, hallkeeperProgress.rowKey],
+            }).returning({ id: hallkeeperProgress.id });
+            if (ticked !== undefined) {
+              if (pressedAt !== null) await refuseIfClearedSince(tx, configId, eventId, rowKey, pressedAt);
+            } else if (quantity !== undefined) {
+              // The row has a tick. One given to this number, or that carries
+              // none, stands and stays whose it was; one given to another
+              // number left the row open, and this press is what sets it,
+              // unless it waited and the one that stands was given after it.
+              await tx.update(hallkeeperProgress)
+                .set({ quantity, checkedBy: request.user.id, checkedAt: givenAt ?? sql`now()` })
+                .where(and(
+                  progressScope(configId, eventId),
+                  eq(hallkeeperProgress.rowKey, rowKey),
+                  ne(hallkeeperProgress.quantity, quantity),
+                  pressedAt === null ? undefined : lt(hallkeeperProgress.checkedAt, pressedAt),
+                ));
+            }
+          });
+        } catch (error) {
+          if (!(error instanceof TickClearedSinceError)) throw error;
+          return reply.status(409).send({
+            error: "This row was cleared after you checked it, so your check was not saved.",
+            code: TICK_CLEARED_SINCE,
+            details: error.answer,
+          });
+        }
       } else {
-        await db.delete(hallkeeperProgress)
-          .where(and(progressScope(configId, eventId), eq(hallkeeperProgress.rowKey, rowKey)));
+        await takeOff({ configId, eventId, rowKey }, request.user.id, pressedAt);
       }
 
       return { data: { configId, eventId, rowKey, checked: desired } };
@@ -521,10 +659,10 @@ export async function hallkeeperSheetRoutes(
         eventId,
         rowKey,
         checkedBy: request.user.id,
+        quantity: quantity ?? null,
       }));
-    } else if (mutation === "delete" && existing !== undefined) {
-      await db.delete(hallkeeperProgress)
-        .where(eq(hallkeeperProgress.id, existing.id));
+    } else if (mutation === "delete") {
+      await takeOff({ configId, eventId, rowKey }, request.user.id, null);
     }
     // mutation === "noop" → server already in the desired state; nothing to do.
 

@@ -1,0 +1,16 @@
+src/__tests__/bundle-splitting.test.ts
+src/__tests__/house-tokens.test.ts
+src/__tests__/page-text-contrast.test.ts
+src/__tests__/startup-guardrails.test.ts
+src/components/auth/__tests__/GuardedPagePreload.test.tsx
+src/components/auth/__tests__/SetupSheetRoute.test.tsx
+src/components/auth/__tests__/sign-out-kept-work.test.tsx
+src/components/hallkeeper/__tests__/HallkeeperWorkspace.cancelled-event.test.tsx
+src/components/hallkeeper/__tests__/InteractiveFloorPlan.test.tsx
+src/lib/__tests__/queues-keep-or-say-so.test.ts
+src/pages/hallkeeper/__tests__/DayBoardLive.test.tsx
+src/pages/hallkeeper/__tests__/DayBoardRoomsInUse.test.tsx
+src/__tests__/activity-convention.test.ts
+src/__tests__/public-copy-sweep.test.ts
+src/__tests__/global-css-reduced-motion.test.ts
+src/__tests__/front-door-weight.test.ts

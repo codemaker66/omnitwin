@@ -263,6 +263,23 @@ describe("HallkeeperWorkspace compact working views", () => {
     expect(setupPanel().getByText("6–10 of 12 checks")).toBeTruthy();
     expect(props.onToggle).not.toHaveBeenCalled();
   });
+
+  it("says that the shared checks are being read, and nothing of how a row stands, until they are", () => {
+    const { props } = mount({ disabled: true, checksReading: true });
+    const row = setupPanel().getByRole("button", { name: /^Table 01/u });
+    expect(row.hasAttribute("disabled")).toBe(true);
+    expect([row.getAttribute("aria-checked"), row.getAttribute("aria-readonly")]).toEqual([null, null]);
+    expect(setupPanel().queryByRole("checkbox")).toBeNull();
+    fireEvent.click(row);
+    expect(props.onToggle).not.toHaveBeenCalled();
+    expect(setupPanel().getByRole("status").textContent).toBe("Reading the shared checks…");
+    expect(setupPanel().getByText("—")).toBeTruthy();
+    expect(screen.getByText("Checks not read yet")).toBeTruthy();
+    expect(screen.queryByText(/unavailable\. Reload/u)).toBeNull();
+    // Looking round the sheet goes on.
+    fireEvent.click(screen.getByRole("button", { name: "Next setup items" }));
+    expect(setupPanel().getByText("6–10 of 12 checks")).toBeTruthy();
+  });
 });
 
 
