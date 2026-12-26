@@ -54,8 +54,11 @@ export interface PanelTransition {
  *  venue's Diary (docs/design/enquiry-day-answer-2026-10-13). */
 export interface PanelDiary {
   /** waiting: before the first read, so the slot is held blank; reading: a
-   *  read is out and nothing is kept; failed: nothing could be read. */
+   *  read is out, of the day or of the venue's rooms, and nothing can be said
+   *  yet; failed: nothing could be read. */
   readonly status: "waiting" | "reading" | "ready" | "failed";
+  /** What is being read: "Reading the Diary…". */
+  readonly reads: string;
   readonly standing: EnquiryStanding | null;
   /** The latest read failed: Try again is offered, and a kept answer stays. */
   readonly failed: boolean;
@@ -98,6 +101,8 @@ interface EnquiryPanelProps {
   readonly enquiry: Enquiry;
   /** Undefined while the venue's rooms are being read; null when unknown. */
   readonly room: VenueRoom | null | undefined;
+  /** The venue's own rooms could not be read; the Diary's day may still name the room. */
+  readonly venueUnread: boolean;
   readonly nowMs: number;
   readonly history: readonly StatusHistoryEntry[];
   readonly historyStatus: "loading" | "ready" | "error";
@@ -144,6 +149,12 @@ export function EnquiryPanel(props: EnquiryPanelProps): ReactElement {
   const eyebrow = `${kindLabel}${received === null ? "" : ` · received ${received}`}`;
   const source = sourceWords(enquiry.source);
   const address = enquiryAddress(enquiry);
+  const roomUnread = props.venueUnread && room === null && enquiry.roomChosen !== false;
+  // The room as the approval email names it, said also while its name is not read.
+  const emailedRoom = enquiry.roomChosen === false ? null
+    : room === undefined || roomUnread ? "their chosen room"
+      : room === null ? null : theRoom(room.name);
+  const photo = useOpeningPhoto(room?.photo ?? null, props.venueUnread);
   // Every move offered below is the venue's (review, decide, mark done,
   // reopen): a customer reading their own enquiry is offered none of them.
   const canMove = useAuthStore((state) => movesEnquiry(state.user, enquiry.venueId));
@@ -184,7 +195,7 @@ export function EnquiryPanel(props: EnquiryPanelProps): ReactElement {
         </div>
         {props.news}
 
-        {request === null && room?.photo !== undefined && room.photo !== null && <RoomPhotoBand photo={room.photo} />}
+        {request === null && photo !== null && <RoomPhotoBand photo={photo} />}
         <p className="enq-eyebrow">{eyebrow}</p>
         <h2 className="enq-panel__name" id={headingId} ref={headingRef} tabIndex={-1}><EnquiryNameText enquiry={enquiry} /></h2>
         <div className="enq-panel__status">
@@ -195,7 +206,8 @@ export function EnquiryPanel(props: EnquiryPanelProps): ReactElement {
         <p className="vv-sr-only" role="status">{props.announcement}</p>
 
         {request === null
-          ? <EnquiryFacts enquiry={enquiry} roomName={room === undefined ? undefined : room?.name ?? null} nowMs={nowMs} diary={props.diary} />
+          ? <EnquiryFacts enquiry={enquiry} roomName={room === undefined ? undefined : room?.name ?? null}
+              venueUnread={props.venueUnread} nowMs={nowMs} diary={props.diary} />
           : <p className="enq-request">{requestWords(request).ask}</p>}
 
         <section className="enq-section">
@@ -203,8 +215,8 @@ export function EnquiryPanel(props: EnquiryPanelProps): ReactElement {
           <StagePath state={enquiry.state} request={request !== null} />
           {transition.confirming === null && <KeptNotes enquiry={enquiry} request={request !== null} onLetGo={props.onLetNoteGo} />}
           {transition.confirming !== null ? (
-            <ConfirmStep enquiry={enquiry} to={transition.confirming} roomName={room?.name ?? null}
-              diarySays={transition.confirming === "approved" && props.diary !== null ? props.diary.approve : undefined}
+            <ConfirmStep enquiry={enquiry} to={transition.confirming} room={emailedRoom}
+              diary={transition.confirming === "approved" ? props.diary : null}
               saving={transition.saving !== null} failure={transition.failure} onConfirm={props.onConfirm} onCancel={props.onCancel} />
           ) : request === null ? (
             <NextStep enquiry={enquiry} transition={transition} canMove={canMove} canCreateOpportunity={props.canCreateOpportunity}
@@ -268,6 +280,28 @@ export function EnquiryPanel(props: EnquiryPanelProps): ReactElement {
 // The room, pictured
 // ---------------------------------------------------------------------------
 
+/** How long after it opened a panel may still be given its photograph. */
+const PHOTO_OPENING_MS = 1_000;
+
+/** The photograph a panel opens with. It stands above everything that can be
+ *  pressed: one that came later, or once the venue had been given up, would
+ *  push the buttons down under somebody's hand, so it waits until an enquiry
+ *  is opened again. */
+function useOpeningPhoto(photo: RoomPhoto | null, venueUnread: boolean): RoomPhoto | null {
+  const [over, setOver] = useState(false);
+  const here = photo !== null;
+  useEffect(() => {
+    if (here) return undefined;
+    if (venueUnread) {
+      setOver(true);
+      return undefined;
+    }
+    const timer = window.setTimeout(() => { setOver(true); }, PHOTO_OPENING_MS);
+    return () => { window.clearTimeout(timer); };
+  }, [here, venueUnread]);
+  return over ? null : photo;
+}
+
 /** The requested room's photograph, fading into the panel. It illustrates a
  *  room already named in text, so it is not announced. */
 export function RoomPhotoBand({ photo }: { readonly photo: RoomPhoto }): ReactElement {
@@ -283,9 +317,15 @@ export function RoomPhotoBand({ photo }: { readonly photo: RoomPhoto }): ReactEl
 // Facts
 // ---------------------------------------------------------------------------
 
-function EnquiryFacts({ enquiry, roomName, nowMs, diary }: {
+/** Work under way inside a slot that is held for its answer. */
+function Reading({ children }: { readonly children: string }): ReactElement {
+  return <span className="enq-facts__reading"><ActivityIndicator size={16} />{children}</span>;
+}
+
+function EnquiryFacts({ enquiry, roomName, venueUnread, nowMs, diary }: {
   readonly enquiry: Enquiry;
   readonly roomName: string | null | undefined;
+  readonly venueUnread: boolean;
   readonly nowMs: number;
   readonly diary: PanelDiary | null;
 }): ReactElement {
@@ -311,8 +351,10 @@ function EnquiryFacts({ enquiry, roomName, nowMs, diary }: {
         <dt>room</dt>
         {/* The room a roomless enquiry is filed under is not the guest's choice. */}
         {enquiry.roomChosen === false ? <dd className="enq-facts__muted">Not chosen</dd>
-          : roomName === undefined ? <dd aria-hidden="true" />
-            : roomName === null ? <dd className="enq-facts__muted">Not known</dd>
+          : roomName === undefined
+            // Blank for the first moments; given up, its name may still come with the Diary's day.
+            ? venueUnread ? <dd className="enq-facts__muted"><Reading>Reading…</Reading></dd> : <dd aria-hidden="true" />
+            : roomName === null ? <dd className="enq-facts__muted">{venueUnread ? "Could not be read" : "Not known"}</dd>
               : <dd className="enq-facts__room">{roomName}</dd>}
       </div>
       {diary !== null && (
@@ -323,7 +365,7 @@ function EnquiryFacts({ enquiry, roomName, nowMs, diary }: {
           <dt>In the Diary</dt>
           <dd>
             {diary.standing !== null ? diary.standing.fact
-              : diary.status === "reading" ? <span className="enq-facts__reading"><ActivityIndicator size={16} />Reading the Diary…</span>
+              : diary.status === "reading" ? <Reading>{diary.reads}</Reading>
                 : diary.status === "failed" ? diary.failure
                   : null}
           </dd>
@@ -351,6 +393,16 @@ function EnquiryDiary({ diary }: { readonly diary: PanelDiary }): ReactElement {
     headingRef.current?.focus();
   }, [diary.failed]);
   const { standing } = diary;
+  // A list first shown without its rooms' figures keeps that order, and the
+  // line above it, when they come: they are added where they belong, and
+  // nothing changes places under the reader's eye.
+  const [firstOrder, setFirstOrder] = useState<readonly string[] | null>(null);
+  if (firstOrder === null && standing?.figuresUnread === true) setFirstOrder(standing.rooms.map((room) => room.id));
+  const place = (id: string): number => {
+    const at = firstOrder?.indexOf(id) ?? -1;
+    return at < 0 ? Number.MAX_SAFE_INTEGER : at;
+  };
+  const rooms = [...standing?.rooms ?? []].sort((a, b) => place(a.id) - place(b.id));
   const hasActions = diary.failed || diary.holdHref !== null || diary.dayHref !== null;
   return (
     <section className="enq-section enq-diary" aria-labelledby={headingId}>
@@ -376,9 +428,15 @@ function EnquiryDiary({ diary }: { readonly diary: PanelDiary }): ReactElement {
           {standing.elsewhere.map((line) => <li key={line.key}>{line.text}</li>)}
         </ul>
       )}
-      {standing !== null && standing.rooms.length > 0 && (
+      {firstOrder !== null && rooms.length > 0 && (
+        <p className="enq-diary__note enq-diary__note--held">
+          {standing?.figuresUnread === true ? "How many each room holds could not be read yet. This page asks again by itself."
+            : rooms.some((room) => room.figure !== null) && "How many each room holds has been read now."}
+        </p>
+      )}
+      {rooms.length > 0 && (
         <dl className="enq-diary__rooms">
-          {standing.rooms.map((room) => (
+          {rooms.map((room) => (
             <div key={room.id} className="enq-diary__room">
               <dt>
                 <span>{room.name}</span>
@@ -579,17 +637,17 @@ function RequestNextStep({ enquiry, kind, transition, canMove, onRequest }: {
 
 interface ConfirmWords {
   readonly question: (name: string) => string;
-  /** `roomName`: the room the guest chose, as the approval email names it. */
-  readonly consequence: (enquiry: Enquiry, roomName: string | null) => string;
+  /** `room`: "the Grand Hall", the room the guest chose, as the approval email names it. */
+  readonly consequence: (enquiry: Enquiry, room: string | null) => string;
   readonly noteLabel: string;
   readonly confirm: string;
   readonly saving: string;
 }
 
 /** "the enquiry for the Grand Hall on Saturday 14 June 2027", as the approval email names it. */
-function whatIsTakenOn(enquiry: Enquiry, roomName: string | null): string {
+function whatIsTakenOn(enquiry: Enquiry, room: string | null): string {
   const date = eventDateLong(enquiry.preferredDate);
-  return `the enquiry${roomName === null ? "" : ` for ${theRoom(roomName)}`}${date === null ? "" : ` on ${date}`}`;
+  return `the enquiry${room === null ? "" : ` for ${room}`}${date === null ? "" : ` on ${date}`}`;
 }
 
 /** What a decision says of a caller who gave no email address: nothing is
@@ -617,10 +675,10 @@ const CONFIRM_WORDS: Readonly<Record<ConfirmTarget, ConfirmWords>> = {
   approved: {
     question: (name) => `Approve ${name}’s enquiry?`,
     // The room and the date as the email names them.
-    consequence: (enquiry, roomName) => {
+    consequence: (enquiry, room) => {
       const address = enquiryAddress(enquiry);
       // What the email says (enquiryApproved): taken further, never booked.
-      const further = `you would like to take ${whatIsTakenOn(enquiry, roomName)} further`;
+      const further = `you would like to take ${whatIsTakenOn(enquiry, room)} further`;
       return `${address === null ? ringThem(enquiry, further)
         : `Approving emails ${address} to say ${further}${enquiry.configurationId === null ? "" : ", with a link to their layout"}.`
       } It does not book or hold a date.`;
@@ -682,13 +740,13 @@ function KeptNotes({ enquiry, request, onLetGo }: {
   return <>{notes.map(line)}</>;
 }
 
-function ConfirmStep({ enquiry, to, roomName, diarySays, saving, failure, onConfirm, onCancel }: {
+function ConfirmStep({ enquiry, to, room, diary, saving, failure, onConfirm, onCancel }: {
   readonly enquiry: Enquiry;
   readonly to: ConfirmTarget;
-  readonly roomName: string | null;
-  /** What the Diary says before the client is emailed: null while it is read,
-   *  undefined when this confirmation says nothing of the Diary. */
-  readonly diarySays: string | null | undefined;
+  readonly room: string | null;
+  /** Its `approve` is said before the client is emailed; null when this
+   *  confirmation says nothing of the Diary. */
+  readonly diary: PanelDiary | null;
   readonly saving: boolean;
   readonly failure: string | null;
   readonly onConfirm: (note: string) => void;
@@ -711,6 +769,9 @@ function ConfirmStep({ enquiry, to, roomName, diarySays, saving, failure, onConf
   const noteRef = useRef<HTMLTextAreaElement>(null);
   const questionRef = useRef<HTMLParagraphElement>(null);
   const words = { ...CONFIRM_WORDS[to], ...(enquiryAddress(enquiry) === null ? UNSENT_WORDS[to] : undefined) };
+  // Said as the question was opened: a room's name that comes later may take
+  // another line, and move the button under somebody's hand.
+  const [roomAsOpened] = useState(room);
 
   // A precise pointer goes straight to the note; on touch the keyboard would
   // cover the confirmation, so focus lands on the question instead.
@@ -722,13 +783,12 @@ function ConfirmStep({ enquiry, to, roomName, diarySays, saving, failure, onConf
   return (
     <div className="enq-confirm" role="group" aria-labelledby={questionId} data-tone={stageTone(to)}>
       <p className="enq-confirm__question" id={questionId} ref={questionRef} tabIndex={-1}>{words.question(enquiryName(enquiry))}</p>
-      <p className="enq-confirm__consequence" id={consequenceId}>{words.consequence(enquiry, roomName)}</p>
-      {diarySays !== undefined && (
-        // A slot held for the sentence, which changes at most once: from what
-        // was kept, or "Reading", to what the Diary says now.
-        <p className="enq-confirm__diary" id={diaryId}>
-          {diarySays ?? <span className="enq-facts__reading"><ActivityIndicator size={16} />Reading the Diary…</span>}
-        </p>
+      <p className="enq-confirm__consequence" id={consequenceId}>{words.consequence(enquiry, roomAsOpened)}</p>
+      {diary !== null && (
+        // A slot held for the sentence, which goes from what was kept, or
+        // "Reading", to what the Diary says now, and to what the venue's rooms
+        // add when they come late.
+        <p className="enq-confirm__diary" id={diaryId}>{diary.approve ?? <Reading>{diary.reads}</Reading>}</p>
       )}
       <label>
         <span>{words.noteLabel}</span>
@@ -743,7 +803,7 @@ function ConfirmStep({ enquiry, to, roomName, diarySays, saving, failure, onConf
       </label>
       <div className="enq-actions">
         <button type="button" className="enq-cta" onClick={() => { onConfirm(note); }} disabled={saving} aria-busy={saving}
-          aria-describedby={diarySays === undefined ? consequenceId : `${consequenceId} ${diaryId}`}>
+          aria-describedby={diary === null ? consequenceId : `${consequenceId} ${diaryId}`}>
           {saving && <ActivityIndicator size={18} />}
           {saving ? words.saving : words.confirm}
         </button>

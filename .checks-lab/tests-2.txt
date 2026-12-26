@@ -1,0 +1,17 @@
+src/__tests__/amissing-book-audio-versioning.test.ts
+src/__tests__/hand-run-scripts.test.ts
+src/__tests__/hud-chunk-isolation.test.ts
+src/__tests__/self-hosted-font-files.test.ts
+src/__tests__/self-hosted-slim-fonts.test.ts
+src/__tests__/trades-house-leaflet-frame.test.tsx
+src/__tests__/twin-chunk-budget.test.ts
+src/__tests__/vercel-cache-headers.test.ts
+src/components/dashboard/pricing/__tests__/pricing-desk-namespace.test.ts
+src/components/grand-hall/__tests__/hall-detail.test.ts
+src/components/surveyed-room/__tests__/room-registry-files.test.ts
+src/lib/__tests__/loop-segments.test.ts
+src/lib/__tests__/seat-truth.test.ts
+src/lib/__tests__/setup-cards.test.ts
+src/lib/__tests__/sound-registry.test.ts
+src/lib/__tests__/target-safe-mrt.test.ts
+src/lib/guest-list/__tests__/no-names-leave.test.ts
