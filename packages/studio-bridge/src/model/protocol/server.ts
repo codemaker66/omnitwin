@@ -1,0 +1,415 @@
+import type { ConfigurationReviewStatus, PlanDocumentV1, PlanEnvelopeV1, PlanReader, PlanViewReason, PlanWithheldSection } from "@omnitwin/types";
+import { isPlannerEditable, PLAN_BODY_LIMIT_BYTES, PLAN_ENVELOPE_SCHEMA, READABLE_PLAN_DOCUMENTS, STUDIO_FURNISHED_ROOMS } from "@omnitwin/types";
+import { PLAN_DOCUMENT_FRAME, PLAN_DOCUMENT_LIMITS, PLAN_DOCUMENT_SCHEMA, planDocumentDigest, planPieceCount, withNotesWithheld } from "@omnitwin/types/plan-document";
+import { isIdOfASecret, planIdOfSecret } from "@omnitwin/types/plan-new-id";
+import { PlanSaveRequestSchema, planSaveIssues, type PlanRefusalCode, type PlanSaveRequest, type PlanSentDocumentV1, type PreviousSaveLanded } from "@omnitwin/types/plan-save";
+import { planSaveId, planSaveIdKind, planSaveIdStands } from "@omnitwin/types/plan-save-id";
+import { PLAN_ERASED_WORD, PLAN_LISTED_TEXT_FIELDS } from "@omnitwin/types/plan-texts";
+import type { NetworkAnswer, RequestAuth } from "../../ports/index.js";
+
+// ---------------------------------------------------------------------------
+// The platform, as contract 4.3 and 4.4 write it, in memory.
+//
+// Every state of it is plain data that nothing changes in place, so a search
+// can hold many of them. The save id, the digest and the shapes are judged by
+// the platform's own functions; the order of the refusals is the contract's.
+// ---------------------------------------------------------------------------
+
+export interface ServerVersion {
+  readonly revision: number;
+  readonly document: PlanSentDocumentV1;
+  /** Whose browser sent it, or who else wrote it: for the judge, never for an answer. */
+  readonly by: string;
+  /** Who was signed in at the save that made it. */
+  readonly person?: string | null;
+  readonly at: string;
+  readonly saveId: string | null;
+  /** What stood here before the older planner wrote over it with no new revision: for the judge too. */
+  readonly before?: readonly PlanSentDocumentV1[];
+}
+export interface ServerPlan {
+  readonly id: string;
+  readonly code: string | null;
+  readonly spaceSlug: string;
+  readonly format: 1 | 2;
+  readonly owner: string | null;
+  readonly secret: string | null;
+  readonly review: ConfigurationReviewStatus;
+  /** When it was last sent to the venue. */
+  readonly sentAt: string | null;
+  readonly removals: number;
+  readonly notesRemovedAt: number;
+  readonly versions: readonly ServerVersion[];
+  /** Save records: which revision each made, and whether its id was worked out from a document with notes. */
+  readonly saves: Readonly<Record<string, { readonly revision: number; readonly withNotes: boolean }>>;
+}
+export interface Switches { readonly saveRoute: "closed" | "open"; readonly adoption: "closed" | "open"; readonly newPlans: "closed" | "open" }
+export interface ServerState {
+  readonly plans: Readonly<Record<string, ServerPlan>>;
+  readonly staff: readonly string[];
+  readonly names: Readonly<Record<string, string>>;
+  readonly switches: Switches;
+}
+
+export type WorldAct =
+  | { readonly type: "colleague-saves"; readonly planId: string; readonly document: PlanSentDocumentV1 }
+  /** Whatever stands, with one piece more: somebody works on what they see. */
+  | { readonly type: "colleague-adds"; readonly planId: string; readonly piece: PlanSentDocumentV1["room"]["pieces"][number] }
+  /** It moves every piece, or writes this on the label of the first and moves none: with nothing in it, the label goes. */
+  | { readonly type: "older-route-writes"; readonly planId: string; readonly movesRevision: boolean; readonly label?: string; readonly clearsNotes?: true }
+  | { readonly type: "retention-pass"; readonly planId: string }
+  /** A person's name, or all that they are known by. */
+  | { readonly type: "erasure"; readonly planId: string; readonly name: string | readonly string[] }
+  | { readonly type: "review"; readonly planId: string; readonly status: ConfigurationReviewStatus }
+  | { readonly type: "claim"; readonly planId: string; readonly by: string }
+  | { readonly type: "delete"; readonly planId: string }
+  | { readonly type: "purge-save-records"; readonly planId: string }
+  | { readonly type: "switches"; readonly switches: Switches };
+
+export type Asked =
+  | { readonly what: "load" | "state" | "withdraw"; readonly ref: string; readonly auth: RequestAuth }
+  | { readonly what: "save"; readonly ref: string; readonly auth: RequestAuth; readonly saveId: string; readonly body: unknown }
+  | { readonly what: "make"; readonly auth: RequestAuth; readonly body: { readonly id: string; readonly venueSlug: string; readonly spaceSlug: string } }
+  | { readonly what: "new-open" };
+
+export const VENUE = { id: "f1000000-0000-4000-8000-000000000001", slug: STUDIO_FURNISHED_ROOMS[0]?.venueSlug ?? "", name: "The venue" } as const;
+export const tokenOf = (person: string): string => `token of ${person}`;
+
+export function currentOf(plan: ServerPlan): ServerVersion {
+  const version = plan.versions.at(-1);
+  if (version === undefined) throw new Error("A plan in the made-up world has no version");
+  return version;
+}
+
+export function emptyDocument(): PlanSentDocumentV1 {
+  return { schema: PLAN_DOCUMENT_SCHEMA, frame: PLAN_DOCUMENT_FRAME, room: { pieces: [], tableSets: null }, rigidGroups: null, counts: { plannedGuests: null }, brief: null };
+}
+
+const json = (status: number, body: unknown): NetworkAnswer => ({ kind: "response", status, isJson: true, json: body });
+const refusal = (status: number, code: PlanRefusalCode | "FST_ERR_CTP_BODY_TOO_LARGE" | "FORBIDDEN" | "INVALID_TRANSITION", error: string, details?: unknown): NetworkAnswer =>
+  json(status, details === undefined ? { error, code } : { error, code, details });
+
+const withheldFor = (reader: PlanReader): readonly PlanWithheldSection[] => (reader === "link" ? ["notes", "brief"] : []);
+const digests = new WeakMap<object, { shown?: string; withheld?: string }>();
+
+/** A version's digest as a reader is given it. */
+export function digestFor(document: PlanSentDocumentV1, withheld: readonly PlanWithheldSection[]): string {
+  const known = digests.get(document) ?? {};
+  digests.set(document, known);
+  if (withheld.includes("notes")) return known.withheld ??= planDocumentDigest(withNotesWithheld(document));
+  return known.shown ??= planDocumentDigest(document);
+}
+
+interface Caller { readonly person: string | null; readonly secret: string | null }
+
+function callerOf(auth: RequestAuth, server: ServerState): Caller | null {
+  if (auth.token === null) return { person: null, secret: auth.claimSecret };
+  const person = Object.keys(server.names).find((id) => tokenOf(id) === auth.token);
+  return person === undefined ? null : { person, secret: auth.claimSecret };
+}
+
+function readerOf(plan: ServerPlan, caller: Caller, server: ServerState): PlanReader | null {
+  const { person, secret } = caller;
+  if (person !== null && server.staff.includes(person)) return "venue";
+  if (person !== null && plan.owner === person) return "owner";
+  if (plan.owner !== null) return null;
+  return plan.secret !== null && secret === plan.secret ? "maker" : "link";
+}
+
+/** Whether the plan is open to them at all. */
+export function isOpenTo(server: ServerState, planId: string, caller: Caller): boolean {
+  const plan = server.plans[planId];
+  return plan !== undefined && readerOf(plan, caller, server) !== null;
+}
+
+/** Whether the platform gives this caller the plan's notes. One who may not read the plan is given nothing to compare. */
+export function showsNotes(server: ServerState, planId: string, caller: Caller): boolean {
+  const plan = server.plans[planId];
+  const reader = plan === undefined ? null : readerOf(plan, caller, server);
+  return reader === null || !withheldFor(reader).includes("notes");
+}
+
+const REVIEW: Readonly<Partial<Record<ConfigurationReviewStatus, PlanViewReason>>> = { submitted: "sent", under_review: "in-review", approved: "approved", archived: "archived" };
+
+function verdictOf(plan: ServerPlan, reader: PlanReader, switches: Switches): { readonly code: "SAVING_NOT_OPEN" | "ROOM_NOT_FURNISHED" | "CONFIG_LOCKED"; readonly reason: PlanViewReason } | null {
+  // The venue's own people here are its administrators, whom the lock never holds, unless the plan is over.
+  const review = reader === "venue" && plan.review !== "archived" ? null : REVIEW[plan.review] ?? null;
+  const furnished = STUDIO_FURNISHED_ROOMS.some((room) => room.spaceSlug === plan.spaceSlug);
+  const reason = review ?? (furnished ? "saving-not-open" : "room-not-furnished");
+  if (switches.saveRoute === "closed") return { code: "SAVING_NOT_OPEN", reason };
+  if (!furnished) return { code: "ROOM_NOT_FURNISHED", reason };
+  if (plan.format === 1 && switches.adoption === "closed") return { code: "SAVING_NOT_OPEN", reason };
+  return review === null ? null : { code: "CONFIG_LOCKED", reason };
+}
+
+type Handled = { readonly server: ServerState; readonly answer: NetworkAnswer };
+
+/** One request in, one answer out, at once. Whether and when the answer reaches anybody is the network's to say. */
+export function handle(server: ServerState, asked: Asked, from: string, now: string): Handled {
+  const only = (answer: NetworkAnswer): Handled => ({ server, answer });
+  if (asked.what === "new-open") return only(json(200, { data: { open: server.switches.newPlans === "open" && server.switches.saveRoute === "open" } }));
+  if (asked.what === "save") {
+    const wrong = wrongShape(asked);
+    if (wrong !== null) return only(wrong);
+  }
+  const caller = callerOf(asked.auth, server);
+  if (caller === null) return only(refusal(401, "SIGN_IN_ENDED", "Your sign-in has ended. Sign in again, or open this without signing in."));
+  if (asked.what === "make") return made(server, asked.body, caller, now);
+  const plan = Object.values(server.plans).find((known) => known.id === asked.ref || known.code === asked.ref);
+  const reader = plan === undefined ? null : readerOf(plan, caller, server);
+  if (plan === undefined || (reader === null && caller.person === null)) return only(refusal(404, "PLAN_NOT_FOUND", "This plan was not found."));
+  if (reader === null) return only(refusal(403, "PLAN_NOT_YOURS", "This plan is not open to your account."));
+  switch (asked.what) {
+    case "load": return only(json(200, { data: envelopeOf(server, plan, reader, caller, now) }));
+    case "state": return only(stateOf(server, plan, reader, now));
+    case "withdraw": {
+      if (reader !== "owner" && reader !== "venue") return only(refusal(403, "FORBIDDEN", "Insufficient permissions"));
+      if (!["submitted", "under_review", "changes_requested"].includes(plan.review)) return only(refusal(409, "INVALID_TRANSITION", `Cannot withdraw from state '${plan.review}'`));
+      return { server: withPlan(server, { ...plan, review: "withdrawn" }), answer: json(200, { data: {} }) };
+    }
+    case "save": return save(server, plan, reader, caller, asked.saveId, asked.body as PlanSaveRequest, from, now);
+  }
+}
+
+/** What a review says to a reader of when the plan went: a time only while the review holds it, and nothing to somebody who has only its link. Which version went no send records yet. */
+const sending = (plan: ServerPlan, reader: PlanReader): { readonly sentAt: string | null; readonly savedSinceSent: null } => ({ sentAt: reader === "link" || isPlannerEditable(plan.review) ? null : plan.sentAt, savedSinceSent: null });
+
+const withPlan = (server: ServerState, plan: ServerPlan): ServerState => ({ ...server, plans: { ...server.plans, [plan.id]: plan } });
+
+function envelopeOf(server: ServerState, plan: ServerPlan, reader: PlanReader, caller: Caller, now: string): PlanEnvelopeV1 {
+  const current = currentOf(plan);
+  const withheld = withheldFor(reader);
+  const verdict = verdictOf(plan, reader, server.switches);
+  return {
+    envelope: PLAN_ENVELOPE_SCHEMA,
+    plan: {
+      id: plan.id, code: plan.code, name: "A made-up plan", class: plan.owner === null ? "preview" : "owned", format: plan.format,
+      revision: current.revision, removals: plan.removals, guestCount: 0, savedAt: current.at,
+    },
+    venue: VENUE,
+    space: { id: VENUE.id, slug: plan.spaceSlug, name: "The hall", widthM: 20, lengthM: 10, heightM: 7, floorPlanOutline: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 10 }, { x: 0, y: 10 }] },
+    access: {
+      as: reader, mode: verdict === null ? "edit" : "view", viewReason: verdict?.reason ?? null, withheld: [...withheld],
+      can: { claim: plan.owner === null && caller.person !== null, send: null, withdraw: plan.review === "submitted" && (reader === "owner" || reader === "venue") },
+    },
+    review: { status: plan.review, note: null, ...sending(plan, reader), sentVersion: null, approvedVersion: null },
+    basis: "live",
+    limits: { pieces: PLAN_DOCUMENT_LIMITS.pieces, bodyBytes: reader === "link" || reader === "maker" ? PLAN_BODY_LIMIT_BYTES.byLink : PLAN_BODY_LIMIT_BYTES.general, schemas: [...READABLE_PLAN_DOCUMENTS] },
+    digest: digestFor(current.document, withheld),
+    // A piece of this name stands for one with a number in it that the platform had to put another in the place of.
+    decisions: current.document.room.pieces.flatMap(({ id, label }) => (label === "A number was replaced" ? [{ id, kind: "number-replaced" as const, field: "rotationY" as const }] : [])),
+    guests: null, serverNow: now,
+    document: withheld.includes("notes") ? withNotesWithheld(current.document) : current.document,
+  };
+}
+
+function stateOf(server: ServerState, plan: ServerPlan, reader: PlanReader, now: string): NetworkAnswer {
+  const current = currentOf(plan);
+  const verdict = verdictOf(plan, reader, server.switches);
+  return json(200, { data: {
+    revision: current.revision, removals: plan.removals, notesRemovedAt: plan.notesRemovedAt, reviewStatus: plan.review, ...sending(plan, reader),
+    access: { mode: verdict === null ? "edit" : "view", viewReason: verdict?.reason ?? null, withheld: withheldFor(reader) }, savedAt: current.at, guests: null, serverNow: now,
+  } });
+}
+
+const hasNotes = (document: PlanSentDocumentV1): boolean => notesOf(document).size > 0;
+const standing = (document: PlanDocumentV1 | PlanSentDocumentV1): readonly { readonly id: string; readonly notes?: string | undefined }[] =>
+  document.room.pieces.flatMap((piece) => [piece, ...(piece.stacked ?? [])]);
+const notesOf = (document: PlanSentDocumentV1): ReadonlyMap<string, string> =>
+  new Map(standing(document).flatMap((piece) => (piece.notes === undefined || piece.notes === "" ? [] : [[piece.id, piece.notes] as const])));
+
+/** Steps 1 and 2: what is refused before anybody asks whose plan it is. */
+function wrongShape({ ref, saveId, body }: Extract<Asked, { readonly what: "save" }>): NetworkAnswer | null {
+  if (new TextEncoder().encode(JSON.stringify(body)).length > PLAN_BODY_LIMIT_BYTES.general) return refusal(413, "FST_ERR_CTP_BODY_TOO_LARGE", "Request body is too large");
+  if (planSaveIdKind(saveId) === null) return refusal(400, "VALIDATION_ERROR", "Not a save id");
+  const read = PlanSaveRequestSchema.safeParse(body);
+  if (!read.success) {
+    const { code, details } = planSaveIssues(read.error);
+    return refusal(422, code, "This plan could not be read.", details);
+  }
+  const { document, digest, expectedRevision, withheld } = read.data;
+  if (planPieceCount(document) > PLAN_DOCUMENT_LIMITS.pieces) return refusal(422, "PLAN_DOCUMENT_INVALID", "This plan has too many pieces.", { issues: [{ path: ["document", "room", "pieces"], rule: "too_big" }] });
+  const stands = digestFor(document, []) === digest && planSaveIdStands(saveId, { planId: ref, expectedRevision, digest, withheld }, hasNotes(document));
+  return stands ? null : refusal(400, "DIGEST_MISMATCH", "This save was altered on its way.");
+}
+
+/** Whether one of these saves was stored. They all named one version, so what made the next one says so, whichever ids they are (contract 4.3, the build's note). */
+function landedOf(plan: ServerPlan, judged: string, ids: readonly string[], expected: number, notesShown: boolean): PreviousSaveLanded {
+  const next = plan.versions.find((version) => version.revision === expected + 1);
+  // The older planner keeps no record of a save, and the history says that it wrote this one.
+  if (next === undefined || next.by === "older planner") return { state: "none" };
+  const { saveId } = next;
+  const record = saveId === null ? undefined : plan.saves[saveId];
+  if (saveId === null || record === undefined) return { state: "cannot-say" };
+  // Only of an id worked out from the notes: one that was drawn says nothing about them.
+  if (record.withNotes && !notesShown && planSaveIdKind(saveId) === "worked-out") return { state: "cannot-say" };
+  // Stored under the id of the save that is judged, and not answered as saved: its sender may be who made it, as another reader by now.
+  if (saveId === judged) return { state: "cannot-say" };
+  return ids.includes(saveId) ? { state: "landed", saveId, revision: next.revision } : { state: "none" };
+}
+
+/** Steps 4 to 7. The made-up platform does one thing at a time, so what is judged before the lock is judged under it. */
+function save(server: ServerState, plan: ServerPlan, reader: PlanReader, caller: Caller, saveId: string, body: PlanSaveRequest, from: string, now: string): Handled {
+  const only = (answer: NetworkAnswer): Handled => ({ server, answer });
+  const current = currentOf(plan);
+  const shown = withheldFor(reader);
+  const notesShown = !shown.includes("notes");
+  const asRead = [...new Set([...shown, ...body.withheld])];
+  // Of the document received, as this copy is given it: for a save sent again too, whatever the plan is now (contract 4.3, the build's note).
+  const digest = digestFor(body.document, asRead);
+  const known = plan.saves[saveId];
+  const first = known === undefined || (known.withNotes && !notesShown && planSaveIdKind(saveId) === "worked-out") ? undefined : plan.versions.find((version) => version.revision === known.revision);
+  if (first !== undefined) {
+    return only(json(200, { data: { revision: first.revision, currentRevision: current.revision, digest, savedAt: first.at, replayed: true } }));
+  }
+  const verdict = verdictOf(plan, reader, server.switches);
+  if (verdict !== null) return only(refusal(409, verdict.code, "This plan cannot be changed now."));
+
+  const conflict = (): Handled => {
+    // The venue's own people are told each other's names. A customer is named their own change, and never who at the venue made another.
+    const told = caller.person !== null && (server.staff.includes(caller.person) || current.person === caller.person);
+    return only(refusal(409, "REVISION_CONFLICT", "This plan was changed elsewhere.", {
+      expectedRevision: body.expectedRevision, currentRevision: current.revision, changedAt: current.at,
+      changedBy: told ? { userId: null, name: server.names[current.person ?? current.by] ?? null } : null,
+      previousSaveLanded: landedOf(plan, saveId, body.previousSaveIds, body.expectedRevision, notesShown),
+    }));
+  };
+  if (body.expectedRevision !== current.revision) return conflict();
+  if (body.removals !== plan.removals) return only(refusal(409, "WORDS_REMOVED", "Words were removed from this plan.", { removals: plan.removals, notesRemovedAt: plan.notesRemovedAt }));
+  if (digestFor(current.document, asRead) !== body.baseDigest) return conflict();
+
+  const { document } = body;
+  let stored = document;
+  if (asRead.includes("notes")) {
+    const held = notesOf(current.document);
+    const sent = new Map(standing(document).map((piece) => [piece.id, piece.notes]));
+    for (const id of held.keys()) {
+      if (!sent.has(id)) return only(refusal(409, "HELD_PIECE_OMITTED", "A piece with a note that you are not shown was left out."));
+      // The very note that is held changes nothing: it is their own, written before the plan was read without it.
+      if (!["", held.get(id)].includes(sent.get(id) ?? "")) return only(refusal(409, "NOTE_HELD", "A note that you are not shown would be changed."));
+    }
+    stored = mapped(document, (piece) => (held.has(piece.id) ? { ...piece, notes: held.get(piece.id) } : piece));
+  }
+  const revision = current.revision + 1;
+  const next: ServerPlan = {
+    ...plan, format: 2, versions: [...plan.versions, { revision, document: stored, by: from, person: caller.person, at: now, saveId }],
+    saves: { ...plan.saves, [saveId]: { revision, withNotes: hasNotes(document) } },
+  };
+  return { server: withPlan(server, next), answer: json(200, { data: { revision, currentRevision: revision, digest, savedAt: now, replayed: false } }) };
+}
+
+/** The request's own plan first, whatever became of it and of the switch since; then the switch, the secret, the room and the id (contract 8.1, the build's note on `POST /plans`). */
+function made(server: ServerState, body: Extract<Asked, { readonly what: "make" }>["body"], caller: Caller, now: string): Handled {
+  const known = server.plans[body.id];
+  const theirs = known?.owner === null ? known.secret !== null && known.secret === caller.secret : known?.owner === caller.person;
+  if (known?.format === 2 && known.spaceSlug === body.spaceSlug && theirs) return { server, answer: madeAnswer(known) };
+  if (server.switches.newPlans === "closed" || server.switches.saveRoute === "closed") return { server, answer: refusal(409, "SAVING_NOT_OPEN", "Saving is not open yet.") };
+  // With no token it is this browser's by the secret it sends, which has to be one.
+  const secret = caller.person === null ? caller.secret : null;
+  if (caller.person === null && (secret === null || secret.length < 16 || secret.length > 256)) return { server, answer: refusal(400, "VALIDATION_ERROR", "A plan that nobody owns is made with a claim secret.") };
+  if (!STUDIO_FURNISHED_ROOMS.some((room) => room.venueSlug === body.venueSlug && room.spaceSlug === body.spaceSlug)) return { server, answer: refusal(409, "ROOM_NOT_FURNISHED", "A new plan cannot be made in this room here.") };
+  // With nobody signed in, only the id that the secret gives; and nobody else is given a plan under an id of that kind. It is the same answer as for an id in use.
+  const theirsToMake = (caller.secret !== null && planIdOfSecret(caller.secret) === body.id) || (caller.person !== null && !isIdOfASecret(body.id));
+  if (known !== undefined || !theirsToMake) return { server, answer: refusal(409, "PLAN_ID_TAKEN", "This plan cannot be made under this id.") };
+  const plan: ServerPlan = {
+    id: body.id, code: null, spaceSlug: body.spaceSlug, format: 2, owner: caller.person, secret, review: "draft", sentAt: null,
+    removals: 1, notesRemovedAt: 0, versions: [{ revision: 1, document: emptyDocument(), by: "made", at: now, saveId: null }], saves: {},
+  };
+  return { server: withPlan(server, plan), answer: madeAnswer(plan) };
+}
+
+/** What is told is its making, which the first save then goes by. Only the count of removals is the plan's now: an empty copy holds none of the words that went. */
+const madeAnswer = ({ id, removals, versions }: ServerPlan): NetworkAnswer =>
+  json(200, { data: { id, code: null, revision: 1, removals, digest: digestFor(emptyDocument(), []), savedAt: versions[0]?.at ?? "" } });
+
+type Piece = PlanSentDocumentV1["room"]["pieces"][number];
+type Member = NonNullable<Piece["stacked"]>[number];
+
+/** The document with each piece and stack member through `change`. */
+function labelled<T extends Piece | Member>(piece: T, label: string): T {
+  const { label: _old, ...rest } = piece;
+  return (label === "" ? rest : { ...piece, label }) as T;
+}
+
+export function mapped(document: PlanSentDocumentV1, change: <T extends Piece | Member>(piece: T) => T): PlanSentDocumentV1 {
+  const pieces = document.room.pieces.map((piece) => {
+    const changed = change(piece);
+    return changed.stacked === undefined ? changed : { ...changed, stacked: changed.stacked.map((member) => change(member)) };
+  });
+  return { ...document, room: { ...document.room, pieces } };
+}
+
+/**
+ * The text as an erasure leaves it (`people-erasure-text.ts` of the platform): whole words only, however far apart they
+ * are written, the longest first, an address in any case, and what then stands side by side joined into one.
+ */
+export function erased(text: string, name: string | readonly string[]): string {
+  const names = [...new Set([name].flat())].sort((a, b) => b.length - a.length);
+  const left = names.reduce((rest, one) => {
+    const [before, how] = one.includes("@") ? ["(?<![\\p{L}\\p{N}][._%+'-]{0,63})", "giu"] : ["(?<![\\p{L}\\p{N}])", "gu"];
+    return rest.replace(new RegExp(`${before}${one.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&").replace(/ /gu, "\\s+")}(?![\\p{L}\\p{N}])`, how), PLAN_ERASED_WORD);
+  }, text);
+  return left === text ? text : left.replace(new RegExp(`${PLAN_ERASED_WORD}(?:[\\s,&]+${PLAN_ERASED_WORD})+`, "gu"), PLAN_ERASED_WORD);
+}
+
+function act1(plan: ServerPlan, act: Exclude<WorldAct, { readonly type: "switches" | "delete" }>, now: string): ServerPlan {
+  const current = currentOf(plan);
+  /** A colleague's own bridge works its ids out too, from the plan, the version and the document: the very same change, made by both of them, is one save. */
+  const theirs = (document: PlanSentDocumentV1): ServerPlan => {
+    const saveId = planSaveId({ planId: plan.id, expectedRevision: current.revision, digest: digestFor(document, []), withheld: [] });
+    const revision = current.revision + 1;
+    return {
+      ...plan, format: 2, versions: [...plan.versions, { revision, document, by: "colleague", at: now, saveId }],
+      saves: { ...plan.saves, [saveId]: { revision, withNotes: hasNotes(document) } },
+    };
+  };
+  /** Words leave every version the platform keeps, and the revision stays. */
+  const reword = (change: <T extends Piece | Member>(piece: T) => T): ServerPlan => ({
+    ...plan, removals: plan.removals + 1, versions: plan.versions.map((version) => ({ ...version, document: mapped(version.document, change), before: (version.before ?? []).map((document) => mapped(document, change)) })),
+  });
+  switch (act.type) {
+    case "colleague-saves": return theirs(act.document);
+    case "colleague-adds": return theirs({ ...current.document, room: { ...current.document.room, pieces: [...current.document.room.pieces, act.piece] } });
+    case "older-route-writes": {
+      const [first] = current.document.room.pieces;
+      const written = mapped(current.document, (piece) => (act.clearsNotes === true ? { ...piece, notes: "" } : act.label === undefined ? { ...piece, positionZ: piece.positionZ + 1 } : piece.id === first?.id ? labelled(piece, act.label) : piece));
+      return act.movesRevision ? { ...plan, versions: [...plan.versions, { revision: current.revision + 1, document: written, by: "older planner", at: now, saveId: null }] } : { ...plan, versions: [...plan.versions.slice(0, -1), { ...current, document: written, by: "older planner", saveId: null, before: [...(current.before ?? []), current.document] }] };
+    }
+    case "retention-pass": {
+      const swept = reword((piece) => {
+        const { notes: _notes, ...rest } = piece;
+        return rest as typeof piece;
+      });
+      return { ...swept, notesRemovedAt: swept.removals };
+    }
+    case "erasure":
+      return reword((piece) => {
+        const texts = PLAN_LISTED_TEXT_FIELDS.flatMap((field) => {
+          const text = piece[field];
+          return typeof text === "string" ? [[field, erased(text, act.name)] as const] : [];
+        });
+        return { ...piece, ...Object.fromEntries(texts) };
+      });
+    case "review": return { ...plan, review: act.status, sentAt: act.status === "submitted" ? now : plan.sentAt };
+    case "claim": return { ...plan, owner: act.by, secret: null };
+    case "purge-save-records": return { ...plan, saves: {} };
+  }
+}
+
+export function acted(server: ServerState, act: WorldAct, now: string): ServerState {
+  if (act.type === "switches") return { ...server, switches: act.switches };
+  const plan = server.plans[act.planId];
+  if (plan === undefined) return server;
+  if (act.type === "delete") {
+    const { [act.planId]: _gone, ...plans } = server.plans;
+    return { ...server, plans };
+  }
+  return withPlan(server, act1(plan, act, now));
+}
+
+export function serverWith(plans: readonly ServerPlan[], more: Partial<Omit<ServerState, "plans">> = {}): ServerState {
+  return {
+    staff: [], names: { anna: "Anna", ben: "Ben" }, switches: { saveRoute: "open", adoption: "open", newPlans: "open" }, ...more,
+    plans: Object.fromEntries(plans.map((plan) => [plan.id, plan])),
+  };
+}

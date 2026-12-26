@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { sha256Hex } from "./canonical-layout-snapshot.js";
+import { sha256Hex } from "./canonical-json.js";
 import {
   NEVER_CARRIED_KEYS,
   PLAN_DOCUMENT_FRAME,

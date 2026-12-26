@@ -1,0 +1,666 @@
+import type { PlanSaveRequest, PlanSentDocumentV1 } from "@omnitwin/types/plan-save";
+import { createBridge } from "../../core/protocol/bridge.js";
+import { REASON_WORDS, STANDING_WORDS, STATE_WORDS } from "../../core/protocol/words.js";
+import { standingLines } from "../../core/records/names.js";
+import { BRIDGE_KEYS, NOBODY } from "../../core/records/scope.js";
+import type { BridgeRecordV1 } from "../../core/records/types.js";
+import type { NetworkAnswer, PageTarget, Ports, RequestAuth, SignInState, TimerId, TokenAnswer } from "../../ports/index.js";
+import type { ActionId, Outcome, Plan, Status } from "../../ports/studio-surface.js";
+import { atVenue, changed, choseAnother, holding, wordsTaken, fromOf, holdingWordless, madeFrom, named, onServer, openedCopy, readWithoutNotes, sameRoom, unasked, withMet, type Meant, type Met, type Seen } from "./account.js";
+import { claimsOf, heldHere, HeldPieceStays, ModelRecords, newDevice, secretWrong, toldByWrite, type ModelDevice, type ModelTab } from "./records.js";
+import { stepOf, type TraceStep } from "./trace.js";
+import { acted, currentOf, digestFor, handle, showsNotes, tokenOf, VENUE, type Asked, type ServerState, type WorldAct } from "./server.js";
+
+// ---------------------------------------------------------------------------
+// A made-up session: real pages of the bridge, `createBridge` and all, over
+// the made-up platform and devices, with a clock that moves when it is told.
+// Studio is a hand here: it writes a room through the store, and reads the
+// words it is given.
+// ---------------------------------------------------------------------------
+
+export const START = Date.parse("2026-12-24T12:00:00.000Z");
+
+/** One tab in a lock's line: the first one has it, and has been told so once `has` is true. */
+interface InLine { readonly tab: Tab; readonly life: number; readonly told: (has: boolean) => void; has: boolean; left: boolean }
+
+/** One request on its way. */
+export interface Sending {
+  readonly tab: Tab;
+  readonly life: number;
+  readonly asked: Asked;
+  readonly from: string;
+  readonly answered: (answer: NetworkAnswer) => void;
+  /** What the platform has said to it, while that is on its way back. */
+  readonly answer: NetworkAnswer | null;
+  /** Nobody waits for it any more: it can arrive all the same. */
+  readonly alone: boolean;
+}
+
+const flush = async (): Promise<void> => {
+  for (let turn = 0; turn < 3; turn += 1) await new Promise<void>((resolve) => { setImmediate(resolve); });
+};
+
+export class Session {
+  devices: ModelDevice[] = [];
+  readonly tabs: Tab[] = [];
+  readonly signIns = new Map<number, SignInState>();
+  /** The last person the sign-in library named at each device. */
+  readonly named = new Map<number, string>();
+  /** What the library answers when it is asked for a token; left out, a good one for whoever is signed in. */
+  readonly tokens = new Map<number, TokenAnswer>();
+  wire: Sending[] = [];
+  meant: readonly Meant[] = [];
+  met: readonly Met[] = [];
+  faults: readonly string[] = [];
+  /** Every request that reached the platform, in order, with its answer. */
+  readonly log: { readonly asked: Asked; readonly from: string; readonly answer: NetworkAnswer }[] = [];
+  /** The same with what the world did between them, as a file can keep it. */
+  readonly steps: TraceStep[] = [];
+  /** Requests are answered as they come. Turned off, a case says what happens to each. */
+  answers = true;
+  wall = START;
+  mono = 0;
+  readonly locks = new Map<string, readonly InLine[]>();
+  private posts: (() => void)[] = [];
+
+  constructor(public server: ServerState, readonly options: { readonly locks?: boolean } = {}) {}
+
+  now(): string {
+    return new Date(this.wall).toISOString();
+  }
+
+  async open(ref: string, { device = 0, person = "anna", online = true }: { readonly device?: number; readonly person?: string | null; readonly online?: boolean } = {}): Promise<Tab> {
+    this.deviceAt(device);
+    if (!this.signIns.has(device)) this.signIns.set(device, person === null ? { kind: "signed-out" } : { kind: "signed-in", personId: person });
+    const now = this.signIns.get(device);
+    if (now?.kind === "signed-in") this.named.set(device, now.personId);
+    const tab = new Tab(this, this.tabs.length + 1, device, ref, online);
+    this.tabs.push(tab);
+    tab.start();
+    await this.settle();
+    return tab;
+  }
+
+  /** A device, made where there is none yet. */
+  deviceAt(device: number): ModelDevice {
+    return this.devices[device] ??= newDevice();
+  }
+
+  deviceOf(tab: Tab): ModelDevice {
+    return this.deviceAt(tab.device);
+  }
+
+  tabsAt(device: number): readonly Tab[] {
+    return this.tabs.filter((tab) => tab.device === device);
+  }
+
+  /** What another tab wrote, to every tab at the device but the writer. */
+  wrote(writer: Tab, key: string, text: string | null): void {
+    for (const tab of this.tabs) {
+      const { hears } = tab.memory;
+      // What is written while a page sleeps is not said to it.
+      if (tab === writer || tab.device !== writer.device || hears === undefined || tab.asleep) continue;
+      const told = toldByWrite(hears.scope, key, text);
+      const life = tab.life;
+      if (told !== null) this.posts.push(() => {
+        if (tab.life !== life || tab.asleep) return;
+        if ("names" in told) hears.onOtherTab(told.names, false);
+        else hears.onSaid(told.said, told.text);
+      });
+    }
+  }
+
+  async settle(): Promise<void> {
+    for (let more = true; more;) {
+      await flush();
+      const posts = this.posts;
+      this.posts = [];
+      for (const post of posts) post();
+      const sending = this.answers ? this.wire[0] : undefined;
+      if (sending !== undefined) {
+        this.arrive(sending);
+        const back = this.wire.find((one) => one.answered === sending.answered);
+        if (back !== undefined) this.answer(back);
+      }
+      for (const [, [first]] of this.locks) {
+        if (first === undefined || first.has || first.tab.asleep) continue;
+        first.has = true;
+        first.told(true);
+        this.posts.push(() => undefined);
+      }
+      more = posts.length > 0 || sending !== undefined || this.posts.length > 0;
+    }
+  }
+
+  /** One tab stands in a lock's line, at its end or in place of whoever has it. The answer leaves it. */
+  line(name: string, one: InLine, take: boolean): () => void {
+    one.tab.line = one;
+    const [first, ...rest] = this.locks.get(name) ?? [];
+    if (first === undefined || !take) this.locks.set(name, [...(this.locks.get(name) ?? []), one]);
+    else {
+      this.locks.set(name, [one, ...(first.has ? rest : [first, ...rest])]);
+      if (first.has) this.loses(name, first);
+    }
+    return () => {
+      one.left = true;
+      this.locks.set(name, (this.locks.get(name) ?? []).filter((other) => other !== one));
+    };
+  }
+
+  /** The browser has given its lock to another. It hears so when it is awake, and stands in line again. */
+  loses(name: string, one: InLine): void {
+    const hears = (): void => {
+      if (one.left || one.tab.life !== one.life) return;
+      const had = one.has;
+      one.has = false;
+      this.locks.set(name, [...(this.locks.get(name) ?? []), one]);
+      if (had) one.told(false);
+    };
+    if (one.tab.asleep) one.tab.onWaking.push(hears);
+    else this.posts.push(hears);
+  }
+
+  /** Time goes by: every timer that falls due rings in its turn. */
+  async pass(ms: number): Promise<void> {
+    const until = this.mono + ms;
+    for (;;) {
+      const next = this.tabs.filter((tab) => !tab.asleep).flatMap((tab) => [...tab.timers].map(([id, due]) => ({ tab, id, due }))).filter(({ due }) => due <= until).sort((a, b) => a.due - b.due)[0];
+      if (next === undefined) break;
+      this.wall += Math.max(0, next.due - this.mono);
+      this.mono = Math.max(this.mono, next.due);
+      next.tab.timers.delete(next.id);
+      next.tab.rang(next.id);
+      await this.settle();
+    }
+    this.wall += until - this.mono;
+    this.mono = until;
+  }
+
+  // --- The wire --------------------------------------------------------------
+
+  /** The request reaches the platform. */
+  arrive(sending: Sending): void {
+    if (sending.answer !== null) return;
+    const { server, answer } = handle(this.server, sending.asked, sending.from, this.now());
+    const over = sending.asked.what === "save" ? unasked(this.server, server, { from: sending.from, planId: sending.asked.ref }, this.met) : null;
+    if (over !== null) this.faults = [...this.faults, over];
+    this.server = server;
+    this.log.push({ asked: sending.asked, from: sending.from, answer });
+    this.steps.push(stepOf(sending.asked, (token) => Object.keys(server.names).find((person) => tokenOf(person) === token) ?? "", answer));
+    this.wire = this.wire.flatMap((one) => (one !== sending ? [one] : one.alone ? [] : [{ ...one, answer }]));
+  }
+
+  /** Its answer is heard, or another one in its place. */
+  answer(sending: Sending, instead: NetworkAnswer | null = null): void {
+    this.wire = this.wire.filter((one) => one !== sending);
+    const answer = instead ?? sending.answer;
+    if (answer !== null && sending.tab.life === sending.life && !sending.tab.asleep) sending.answered(answer);
+  }
+
+  /** The page hears nothing. What had not arrived is on its way still. */
+  lose(sending: Sending, why: "timeout" | "failed" = "timeout"): void {
+    this.wire = this.wire.flatMap((one) => (one !== sending ? [one] : one.answer !== null || why === "failed" ? [] : [{ ...one, alone: true }]));
+    if (sending.tab.life === sending.life) sending.answered({ kind: "none", why });
+  }
+
+  /** The requests that reached the platform, or are on their way to it, of one kind. */
+  sent(what: Asked["what"]): readonly Asked[] {
+    return [...this.log.map((one) => one.asked), ...this.wire.filter((one) => one.answer === null).map((one) => one.asked)].filter((asked) => asked.what === what);
+  }
+
+  // --- The world --------------------------------------------------------------
+
+  act(act: WorldAct): void {
+    if (act.type === "delete") this.meant = this.meant.filter((one) => one.planId !== act.planId || !onServer(this.server, one));
+    this.server = acted(this.server, act, this.now());
+    this.steps.push({ act });
+  }
+
+  async signIn(device: number, state: SignInState): Promise<void> {
+    this.signIns.set(device, state);
+    if (state.kind === "signed-in") this.named.set(device, state.personId);
+    else if (state.kind === "signed-out") this.named.delete(device);
+    for (const tab of this.tabs) if (tab.device === device) {
+      // A page that has not opened is theirs once it has heard who they are: one that sleeps asks as whoever it was until it wakes.
+      const hears = (): void => {
+        const now = this.signIns.get(device) ?? state;
+        if (tab.outcome === null && now.kind === "signed-in") tab.person = now.personId;
+        for (const listener of [...tab.signInListeners]) listener(now);
+      };
+      if (tab.asleep) tab.onWaking.push(hears);
+      else hears();
+    }
+    await this.settle();
+  }
+
+  async clear(device: number): Promise<void> {
+    this.devices = this.devices.map((one, at) => (at === device ? newDevice() : one));
+    for (const tab of this.tabs) if (tab.device === device) tab.memory.hears?.onOtherTab([], true);
+    await this.settle();
+  }
+
+  /** What the judge sees: the devices, the platform and the words on each page. */
+  seen(): Seen {
+    return {
+      server: this.server, devices: this.devices, meant: this.meant, faults: this.faults,
+      pages: this.tabs.flatMap((tab) => {
+        const { plan, status } = tab;
+        if (plan === null || status === null) return [];
+        return [{
+          name: tab.name, asleep: tab.asleep, from: tab.whose, device: tab.device, person: tab.person, planId: plan.scope.layout, memory: tab.memory.memory, state: status.state, cause: status.cause, keptOn: status.keptOn,
+          notesShown: showsNotes(this.server, plan.scope.layout, { person: tab.person === NOBODY ? null : tab.person, secret: this.deviceOf(tab).secrets.get(plan.scope.layout) ?? null }),
+          saysKept: /[Kk]ept (?:on this device|in this tab)|save these changes/u.test(`${status.words} ${status.detail ?? ""}`), saysFault: status.detail?.includes(REASON_WORDS.fault) === true, saysRefused: status.readOnly?.reason === "refused-layout", saysReload: status.reloadOffered, saysNobodys: status.deviceOnly.includes(STANDING_WORDS.signedOut), knowsNobodys: tab.knowsNobodys, asksWhose: status.state === "changed-elsewhere" && !status.words.startsWith(STATE_WORDS.changed), saysAtVenue: atVenue(status.readOnly?.reason ?? null),
+          behind: tab.timers.has("quiet") || tab.timers.has("latest") || this.posts.length > 0,
+          asks: this.wire.some((one) => one.tab === tab && one.life === tab.life && !one.alone && one.asked.what !== "state" && one.asked.what !== "new-open"),
+        }];
+      }),
+      onTheirWay: this.wire.flatMap(({ asked, answer, from }) => {
+        if (asked.what !== "save" || answer !== null) return [];
+        const { expectedRevision, removals } = asked.body as { readonly expectedRevision: number; readonly removals: number };
+        return [{ from, planId: asked.ref, expectedRevision, removals }];
+      }),
+    };
+  }
+}
+
+/** One browser tab, and the page in it. */
+export class Tab {
+  life = 0;
+  person = NOBODY;
+  plan: Plan | null = null;
+  outcome: Outcome | null = null;
+  /** Every status this page's words have shown, oldest first. */
+  statuses: Status[] = [];
+  readonly timers = new Map<TimerId, number>();
+  readonly signInListeners = new Set<(state: SignInState) => void>();
+  /** The browser has put the page to sleep: no timer rings, and it hears nothing. */
+  asleep = false;
+  /** Its place in the plan's lock's line, and what it has been told of it. */
+  line: InLine | null = null;
+  /** What it is told as soon as it wakes. */
+  onWaking: (() => void)[] = [];
+  memory: ModelTab;
+  busy: boolean | null = null;
+  /** What stood on the device under nobody's name when this page opened. */
+  private left = "";
+  /** This tab fetches another version that they have asked for, and it has not come. */
+  choosing = false;
+  asksBeforeLeaving = false;
+  askedToKeepStorage = 0;
+  reloads = 0;
+  /** What the person answers when the browser asks whether to leave this page. */
+  stays = false;
+  /** How often Studio was told that the page is over. */
+  over = 0;
+  readonly went: PageTarget[] = [];
+  private undone: string | null = null;
+  /** This page was opened without the plan's notes. */
+  private unread = false;
+  /** What they typed that is never sent, while only this tab keeps anything. */
+  private readonly typedHere = new Map<string, string>();
+  private readonly timerListeners = new Set<(id: TimerId) => void>();
+  private readonly pageListeners = new Map<string, Set<() => void>>();
+  private readonly tabStore = new Map<string, string>();
+  private ids = 0;
+
+  /** Nobody has this page open. */
+  closed = true;
+  visible = true;
+  /** The room as this page's Studio last read it: as it started, and whenever the store said that it had changed. Studio writes what is on its screen. */
+  private screen: string | null = null;
+
+  constructor(readonly session: Session, readonly number: number, readonly device: number, readonly ref: string, public online: boolean) {
+    this.memory = this.freshMemory();
+  }
+
+  get name(): string { return `tab ${String(this.number)}`; }
+  /** Whose work this page shows. */
+  get whose(): string { return fromOf(this.device, this.person, this.memory.memory === null ? null : `${this.name}, opened ${String(this.life)} times`); }
+  get status(): Status | null { return this.plan?.status.get() ?? null; }
+  /** The status, of a page that has a plan. */
+  get shown(): Status {
+    if (this.status === null) throw new Error(`${this.name} has no plan: ${this.outcome?.kind ?? "no outcome yet"}`);
+    return this.status;
+  }
+  get offers(): readonly ActionId[] { return this.shown.actions.map((action) => action.id); }
+
+  private freshMemory(): ModelTab {
+    return { memory: null, wrote: (key, text) => { this.session.wrote(this, key, text); } };
+  }
+
+  /** Who this page is for: whoever is signed in, and while the library cannot say, the last person it named at this device. */
+  private whoIsHere(): string {
+    const now = this.session.signIns.get(this.device);
+    const left = this.tabStore.get("vv:bridge:1:as-nobody");
+    if (left === "without-sign-in" || now?.kind === "signed-out") return NOBODY;
+    if (now?.kind === "signed-in") return now.personId;
+    return (left === undefined ? this.session.named.get(this.device) : undefined) ?? NOBODY;
+  }
+
+  start(): void {
+    const { session } = this;
+    this.closed = false;
+    this.unread = false;
+    this.life += 1;
+    this.person = this.whoIsHere();
+    const { life } = this;
+    const records = new ModelRecords(session.deviceOf(this), this.memory);
+    void createBridge(this.portsFor(life), records, { bridgeVersion: "made-up" }).open({ ref: this.ref, page: "3d" }).then((outcome) => {
+      if (this.life !== life) return;
+      this.outcome = outcome;
+      this.plan = outcome.plan;
+      this.left = this.nobodys();
+      const store = outcome.plan?.store;
+      this.screen = store?.read("room") ?? null;
+      store?.subscribe(({ names, cleared }) => { if (this.life === life && (cleared || names.includes("room"))) this.screen = store.read("room"); });
+      if (this.busy !== null) outcome.plan?.registerBusy(() => this.busy === true);
+      outcome.plan?.status.subscribe((status) => { this.statuses.push(status); });
+      outcome.plan?.onRestart(() => { this.over += 1; });
+    });
+  }
+
+  /** What stands on the device under nobody's name at this plan. */
+  nobodys(): string {
+    const { copy, record, aside } = heldHere(this.session.deviceOf(this), null, NOBODY, VENUE.id, this.plan?.scope.layout ?? "");
+    return JSON.stringify([copy, record, aside]);
+  }
+  get knowsNobodys(): boolean { return this.left === this.nobodys(); }
+
+  /** The page goes, and everything it holds in memory with it. */
+  close(): void {
+    const { session } = this;
+    // They were told that this was kept in this tab only: it goes.
+    if (this.memory.memory !== null) session.meant = session.meant.filter((one) => one.from !== this.whose);
+    this.closed = true;
+    this.life += 1;
+    this.plan = null;
+    this.screen = null;
+    this.outcome = null;
+    this.statuses = [];
+    this.timers.clear();
+    this.signInListeners.clear();
+    this.timerListeners.clear();
+    this.pageListeners.clear();
+    this.undone = null;
+    this.typedHere.clear();
+    this.choosing = false;
+    this.asleep = false;
+    this.onWaking = [];
+    this.memory = this.freshMemory();
+    for (const [name, waiting] of session.locks) session.locks.set(name, waiting.filter((one) => one.tab !== this));
+    session.wire = session.wire.flatMap((one) => (one.tab !== this ? [one] : one.answer !== null ? [] : [{ ...one, alone: true }]));
+  }
+
+  async reopen(): Promise<void> {
+    this.close();
+    this.start();
+    await this.session.settle();
+  }
+
+  rang(id: TimerId): void {
+    for (const listener of [...this.timerListeners]) listener(id);
+  }
+
+  async page(what: "visible" | "hidden" | "online" | "offline" | "restored"): Promise<void> {
+    if (what === "online" || what === "offline") this.online = what === "online";
+    if (what === "visible" || what === "hidden") this.visible = what === "visible";
+    if (what === "restored") this.session.wire = this.session.wire.flatMap((one) => (one.tab !== this ? [one] : one.answer !== null ? [] : [{ ...one, alone: true }]));
+    for (const listener of [...(this.pageListeners.get(what) ?? [])]) listener();
+    await this.session.settle();
+  }
+
+  /**
+   * The browser puts the page to sleep. Safari's newer versions give its lock to the next tab in line, older ones and
+   * a phone's leave it in its hand. Its requests go with its network: one that had left may arrive all the same.
+   */
+  sleeps(lock: "kept" | "given-away"): void {
+    const { session } = this;
+    if (this.asleep) return;
+    this.asleep = true;
+    const waits = session.wire.filter((one) => one.tab === this && !one.alone);
+    session.wire = session.wire.flatMap((one) => (one.tab !== this || one.alone ? [one] : one.answer !== null ? [] : [{ ...one, alone: true }]));
+    this.onWaking.push(...waits.map((one) => () => { one.answered({ kind: "none", why: "failed" }); }));
+    if (lock === "kept") return;
+    for (const [name, line] of session.locks) for (const one of line.filter(({ tab }) => tab === this)) {
+      session.locks.set(name, line.filter((other) => other !== one));
+      session.loses(name, one);
+    }
+  }
+
+  /** It is looked at again: a page kept for the way back says that it was restored, and a tab in the background that it can be seen. What came while it slept, the loss of its lock among it, it may hear before that. */
+  async wakes(as: "restored" | "visible", newsFirst = false): Promise<void> {
+    if (!this.asleep) return;
+    this.asleep = false;
+    this.visible = true;
+    const { onWaking } = this;
+    this.onWaking = [];
+    const says = (): void => { for (const listener of [...(this.pageListeners.get(as) ?? [])]) listener(); };
+    if (!newsFirst) says();
+    for (const hears of onWaking) hears();
+    if (newsFirst) says();
+    await this.session.settle();
+  }
+
+  /** One change of the person's, through the store. False when the store takes none. */
+  async change(change: (document: PlanSentDocumentV1) => PlanSentDocumentV1): Promise<boolean> {
+    const room = this.plan === null ? null : this.screen;
+    return room !== null && this.write(room, JSON.stringify(change(JSON.parse(room) as PlanSentDocumentV1)));
+  }
+
+  /** One of the records that are never sent: the guest list, the set-ups. False when the store takes none, or its device did not have it. */
+  async types(name: string, text: string): Promise<boolean> {
+    const { plan, session } = this;
+    if (plan === null || plan.status.get().readOnly !== null) return false;
+    try {
+      plan.store.write(name, text);
+    } catch (refusal) {
+      if (refusal instanceof HeldPieceStays) return false;
+      throw refusal;
+    }
+    if (plan.store.keptOn === "tab") this.typedHere.set(name, text);
+    await session.settle();
+    return true;
+  }
+
+  /** Those of them that would go with this page: the device does not have what was typed. */
+  private get goesWithIt(): readonly string[] {
+    const { kept } = this.session.deviceOf(this);
+    return [...this.typedHere].flatMap(([name, text]) => (kept.get(`${BRIDGE_KEYS}${this.plan?.scope.id ?? ""}/studio/${name}`) === text ? [] : [name]));
+  }
+
+  /** What the page says of them, and is not so. */
+  get wrongOfTyped(): readonly string[] {
+    const only = this.goesWithIt;
+    if (this.status === null || only.length === 0) return [];
+    const said = standingLines(only).filter((line) => this.shown.deviceOnly.includes(line));
+    return [...said.map((line) => `words: ${this.name} says "${line}", and only this tab has it`), ...(this.asksBeforeLeaving ? [] : [`loses: ${this.name} alone has ${only.join(" and ")}, and leaving it asks nothing`])];
+  }
+
+  /** Its screen is not the plan as this device has it: the person would go on from what is not so. */
+  get wrongOfScreen(): readonly string[] {
+    const now = this.plan?.store.read("room") ?? null;
+    return this.status === null || now === null || now === this.screen ? [] : [`shows: ${this.name} says "${this.shown.words}" over another room than this device has`];
+  }
+
+  /** What was changed last is put back. */
+  async undo(): Promise<boolean> {
+    const room = this.plan === null ? null : this.screen;
+    return room !== null && this.undone !== null && this.write(room, this.undone);
+  }
+
+  private async write(before: string, room: string): Promise<boolean> {
+    const { plan, session } = this;
+    if (plan === null || room === before || plan.status.get().readOnly !== null) return false;
+    const here = session.tabsAt(this.device);
+    // Offered something again: what was asked for has come, or could not be had.
+    for (const tab of here) if (tab.plan !== null && tab.offers.length > 0) tab.choosing = false;
+    try {
+      plan.store.write("room", room);
+    } catch (refusal) {
+      if (refusal instanceof HeldPieceStays) return false;
+      throw refusal;
+    }
+    this.undone = before;
+    this.screen = plan.store.read("room");
+    const reader = { from: this.whose, device: this.device, person: this.person, planId: plan.scope.layout, secret: session.deviceOf(this).secrets.get(plan.scope.layout) ?? null };
+    // A page that was opened without the plan's notes has them after a reload, and not before.
+    this.unread ||= readWithoutNotes(session.server, reader, before);
+    const who = { ...reader, unread: this.unread };
+    session.met = withMet(session.met, who, madeFrom(session.server, who, before));
+    session.meant = changed(session.meant, who, before, room, { choosing: here.some((tab) => tab.choosing), wordless: wordsTaken(session.server, plan.scope.layout) });
+    await session.settle();
+    return true;
+  }
+
+  async press(action: ActionId): Promise<void> {
+    const { plan, session } = this;
+    if (plan === null) {
+      await this.outcome?.act(action);
+    } else {
+      const another = ["theirs", "open-saved-version", "show-sent-plan"].includes(action);
+      // A tab that is in the middle of a press takes no other: what it fetches is on its way still.
+      const to = this.carriesOut(plan);
+      if (to.status !== null && to.offers.includes(action)) to.choosing = another;
+      if (action === "mine") session.met = withMet(session.met, { device: this.device, person: this.person, planId: plan.scope.layout }, named(session.server, plan.scope.layout, this.shown.detail, this.baseHere(plan)));
+      if (another || action === "restore") session.meant = choseAnother(session.meant, this.whose, plan.scope.layout);
+      const { life } = to;
+      await plan.choose(action);
+      await session.settle();
+      // It has come if the page was loaded again for it.
+      if (action === "bring-along" && to.life !== life) {
+        const [work, theirs] = [NOBODY, this.person].map((person) => heldHere(session.deviceOf(to), null, person, VENUE.id, plan.scope.layout).copy);
+        const who = { device: this.device, person: this.person, planId: plan.scope.layout };
+        ({ meant: session.meant, met: session.met } = openedCopy(session, who, typeof work === "string" && typeof theirs === "string" && sameRoom(session.server, plan.scope.layout, work, theirs)));
+      }
+    }
+    await session.settle();
+  }
+
+  /** The version this device's own record says that the work here was made from. */
+  private baseHere(plan: Plan): number | null {
+    const { record } = heldHere(this.session.deviceOf(this), this.memory.memory, this.person, VENUE.id, plan.scope.layout);
+    return record === null ? null : (JSON.parse(record) as BridgeRecordV1).base?.revision ?? null;
+  }
+
+  /** The tab that carries out a press made in this one: the one with the plan's lock, or this one when it stands alone. */
+  private carriesOut(plan: Plan): Tab {
+    const [first] = this.session.locks.get(`${String(this.device)} ${BRIDGE_KEYS}${plan.scope.id}`) ?? [];
+    return this.memory.memory !== null || first === undefined || first.tab.asleep ? this : first.tab;
+  }
+
+  /** Studio is at rest, or in the middle of something. */
+  async rests(rests: boolean): Promise<void> {
+    if (this.busy === null) this.plan?.registerBusy(() => this.busy === true);
+    this.busy = !rests;
+    await this.session.settle();
+  }
+
+  private readonly newId = (): string => {
+    this.ids += 1;
+    return `a0000000-0000-4000-8${this.number.toString(16).padStart(3, "0")}-${this.ids.toString(16).padStart(12, "0")}`;
+  };
+
+  private portsFor(life: number): Ports {
+    const { session, device } = this;
+    const alive = (): boolean => this.life === life;
+    const ask = (asked: Asked): Promise<NetworkAnswer> => new Promise((answered) => {
+      if (!alive()) return;
+      this.check(asked);
+      if (!this.online) answered({ kind: "none", why: "failed" });
+      else session.wire = [...session.wire, { tab: this, life, asked, from: this.whose, answered, answer: null, alone: false }];
+    });
+    const listen = <T>(to: Set<T>, listener: T): (() => void) => {
+      if (alive()) to.add(listener);
+      return () => { to.delete(listener); };
+    };
+    const signedIn = (): SignInState => session.signIns.get(device) ?? { kind: "signed-out" };
+    return {
+      device: {
+        get: (area, key) => (area === "tab" ? this.tabStore : session.deviceOf(this).kept).get(key) ?? null,
+        set: (area, key, text) => { (area === "tab" ? this.tabStore : session.deviceOf(this).kept).set(key, text); },
+        remove: (area, key) => { (area === "tab" ? this.tabStore : session.deviceOf(this).kept).delete(key); },
+        keys: () => [], onOtherTab: () => () => undefined,
+      },
+      large: { put: () => Promise.resolve(), get: () => Promise.resolve(null), remove: () => Promise.resolve(), keys: () => Promise.resolve([]) },
+      clock: {
+        wallNow: () => session.wall, monotonicNow: () => session.mono,
+        setTimer: (id, afterMs) => { if (alive()) this.timers.set(id, session.mono + afterMs); },
+        clearTimer: (id) => { if (alive()) this.timers.delete(id); },
+        onTimer: (listener) => listen(this.timerListeners, listener),
+      },
+      network: {
+        load: (ref, auth) => ask({ what: "load", ref, auth }), state: (ref, auth) => ask({ what: "state", ref, auth }), withdraw: (ref, auth) => ask({ what: "withdraw", ref, auth }),
+        save: (ref, saveId, body, auth) => ask({ what: "save", ref, saveId, body, auth }), newOpen: () => ask({ what: "new-open" }), make: (body, auth: RequestAuth) => ask({ what: "make", body, auth }),
+      },
+      lock: {
+        available: session.options.locks !== false,
+        // A browser's locks are its own: another device has the same name for another one.
+        hold: (name, told, take) => session.line(`${String(device)} ${name}`, { tab: this, life, told, has: false, left: false }, take),
+      },
+      signIn: {
+        state: signedIn, onChange: (listener) => listen(this.signInListeners, listener),
+        token: () => {
+          const now = signedIn();
+          return Promise.resolve(session.tokens.get(device) ?? (now.kind === "signed-in" ? { kind: "token", token: tokenOf(now.personId) } : now.kind === "signed-out" ? { kind: "signed-out" } : { kind: "none" }));
+        },
+      },
+      page: {
+        visible: () => this.visible, online: () => this.online,
+        on: (event, listener) => {
+          const listeners = this.pageListeners.get(event) ?? new Set();
+          this.pageListeners.set(event, listeners);
+          return listen(listeners, listener);
+        },
+        askBeforeLeaving: (ask_) => { if (alive()) this.asksBeforeLeaving = ask_; },
+        askToKeepStorage: () => { this.askedToKeepStorage += 1; },
+        reload: () => {
+          if (!alive()) return;
+          // The browser asks the person before it lets go of work that nothing else holds, if the page has told it to.
+          const only = this.goesWithIt.length > 0 || (this.memory.memory !== null && session.meant.some((one) => one.from === this.whose && !onServer(session.server, one)));
+          if (only && !this.asksBeforeLeaving) this.fault("it loaded itself again over work that only this tab held, and nobody was asked");
+          this.reloads += 1;
+          if (this.asksBeforeLeaving && this.stays) return;
+          this.close();
+          this.start();
+        },
+        go: (to) => {
+          if (this.goesWithIt.length > 0 && !this.asksBeforeLeaving) this.fault(`it went to another page with ${this.goesWithIt.join(" and ")} that only this tab had, and nobody was asked`);
+          this.went.push(to);
+        },
+      },
+      studio: { decode: () => null, busy: null, version: "made-up" },
+      claims: claimsOf(() => session.deviceOf(this), this.newId),
+      newId: this.newId,
+    };
+  }
+
+  private fault(what: string): void {
+    this.session.faults = [...this.session.faults, `${this.name}: ${what}`];
+  }
+
+  /** Whose token goes, that an address and a header carry ids and nothing else, and that a save goes only once this device holds its id and the page has said where the work is. */
+  private check(asked: Asked): void {
+    const fault = (what: string): void => { this.fault(what); };
+    if (asked.what === "new-open") return;
+    // The one save of a page that has not opened yet asks what became of an earlier one, and can only be refused.
+    if (asked.what === "save" && this.status !== null) {
+      const { record } = heldHere(this.session.deviceOf(this), this.memory.memory, this.person, VENUE.id, asked.ref);
+      // One whose revision has been taken, or written over in place, or that was made before words were last taken out, can only be refused.
+      const { removals, expectedRevision, baseDigest, withheld } = asked.body as PlanSaveRequest;
+      this.session.met = withMet(this.session.met, { device: this.device, person: this.person, planId: asked.ref }, [asked.saveId, holding((asked.body as PlanSaveRequest).document), holdingWordless((asked.body as PlanSaveRequest).document)]);
+      const plan = this.session.server.plans[asked.ref];
+      if (plan !== undefined && removals === plan.removals && expectedRevision === currentOf(plan).revision && baseDigest === digestFor(currentOf(plan).document, withheld) && record?.includes(asked.saveId) !== true) fault("a save went, and this device does not hold its id");
+      if (this.memory.memory !== null && this.status.keptOn !== "tab") fault("a save went before the page had said that only this tab has the work");
+      // One that has just woken may not have heard yet that it lost the lock: the platform keeps those two apart.
+      if (this.session.options.locks !== false && this.status.keptOn === "device" && (this.line?.has !== true || this.line.left)) fault("a save went from a tab that another one sends for");
+    }
+    if (asked.auth.token !== null && asked.auth.token !== tokenOf(this.person)) fault("a request carried another person's token");
+    if (asked.auth.token === null && this.person !== NOBODY) fault("a person's plan was asked for as a stranger's");
+    const secret = secretWrong(asked, this.session.deviceOf(this));
+    if (secret !== null) fault(secret);
+    const outside = asked.what === "make" ? asked.body.id : `${asked.ref}${asked.what === "save" ? asked.saveId : ""}`;
+    if (!/^[0-9a-z-]+$/u.test(outside)) fault("an address or a header carried more than ids");
+  }
+}
+
+export const VENUE_ID = VENUE.id;

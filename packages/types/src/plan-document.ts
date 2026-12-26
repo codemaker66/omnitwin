@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { sha256Hex, stableCanonicalJson, type CanonicalJsonValue } from "./canonical-layout-snapshot.js";
+import { sha256Hex, stableCanonicalJson, type CanonicalJsonValue } from "./canonical-json.js";
 import { TableSettingTokenSchema } from "./plan-table-service.js";
 
 // ---------------------------------------------------------------------------
