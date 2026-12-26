@@ -1,0 +1,27 @@
+{
+ "sending-is-opened-unasked": {
+  "file": "packages/api/src/scripts/set-plan-switches.ts",
+  "from": "word === \"open\" ? await whatStopsOpening(db, act) : []",
+  "to": "word === \"open\" && act === \"saving\" ? await whatStopsOpening(db, act) : []"
+ },
+ "the-review-history-is-not-looked-at": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "    configuration_review_history: [],\n",
+  "to": ""
+ },
+ "a-versions-own-triggers-are-taken-for-strangers": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "configuration_sheet_snapshots: ON_A_VERSION,",
+  "to": "configuration_sheet_snapshots: [],"
+ },
+ "a-public-preview-is-named-in-the-log": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "(config.isPublicPreview ? {} : { configId: config.id });",
+  "to": "({ configId: config.id });"
+ },
+ "how-long-a-thousand-pieces-take": {
+  "file": "packages/api/src/__tests__/plan-send-postgres.test.ts",
+  "from": ".toBeLessThan(10_000);",
+  "to": ".toBeLessThan(1);"
+ }
+}

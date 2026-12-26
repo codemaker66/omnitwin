@@ -9,11 +9,11 @@ import { composeSave, copyOf, newPlan, nudged, savingBench, type SavingBench } f
 import { storedPlan } from "./helpers/stored-plans.js";
 
 // ---------------------------------------------------------------------------
-// The two switches that open saving a plan as one document, in their one row
-// of the migrated database, and the operator's command that turns them
-// (T-926). What a save waiting for its plan finds when the route is closed
-// meanwhile is in plan-save-races-postgres.test.ts, and what a plan being made
-// finds then is in plan-new-races-postgres.test.ts.
+// The switches that open saving a plan as one document (T-926) and sending one
+// to its venue (T-1052), in their one row of the migrated database, and the
+// operator's command that turns them. What a save waiting for its plan finds
+// when the route is closed meanwhile is in plan-save-races-postgres.test.ts,
+// and what a plan being made finds then is in plan-new-races-postgres.test.ts.
 //
 // Opt-in, disposable PostgreSQL only.
 // ---------------------------------------------------------------------------
@@ -27,7 +27,7 @@ vi.mock("@clerk/backend", async (importOriginal) => ({
   verifyToken: () => Promise.reject(new Error("not a token of this suite")),
 }));
 
-describe.skipIf(target === undefined)("the switches that open saving, on the migrated database", { timeout: 30_000 }, () => {
+describe.skipIf(target === undefined)("the switches that open saving and sending, on the migrated database", { timeout: 30_000 }, () => {
   let bench: SavingBench;
   beforeAll(async () => {
     if (target === undefined) throw new Error("Explicit test database required");
@@ -58,8 +58,8 @@ describe.skipIf(target === undefined)("the switches that open saving, on the mig
     return [PlanNewOpenAnswerSchema.parse(asked.json()).data.open, answer.statusCode === 200 ? "made" : answer.json<{ code: string }>().code];
   };
 
-  it("both stand closed after a migration, and no plan can be made", async () => {
-    expect(await storedPlanSwitches(bench.db as never)).toMatchObject({ saveRoute: "closed", adoption: "closed", adoptionPlanIds: [] });
+  it("every one stands closed after a migration, and no plan can be made", async () => {
+    expect(await storedPlanSwitches(bench.db as never)).toMatchObject({ saveRoute: "closed", sendRoute: "closed", adoption: "closed", adoptionPlanIds: [] });
     expect(await read()).toEqual(SWITCHES_CLOSED);
     expect(await makingNow()).toEqual([false, "SAVING_NOT_OPEN"]);
   });
@@ -75,20 +75,43 @@ describe.skipIf(target === undefined)("the switches that open saving, on the mig
     expect([await stateOf(plan), await savedNow(plan), await makingNow()]).toEqual([["edit", null], "stored", [true, "made"]]);
   }));
 
+  it("saving and sending are two acts: each is turned by its own word, and the other stays as it stands", async () => bench.whileOpen(async () => {
+    const plan = await bench.plant(storedPlan("rigid-groups"), { ownerId: bench.them.readers.owner.id });
+    const turn = (change: Parameters<typeof setPlanSwitches>[1]) => setPlanSwitches(bench.db as never, change, "TEST ONLY switches");
+    const words = async () => {
+      const { saveRoute, sendRoute } = await read();
+      return [saveRoute, sendRoute];
+    };
+    try {
+      expect(await words()).toEqual(["open", "closed"]);
+      expect(await turn({ sendRoute: "open" })).toMatchObject({ saveRoute: "open", sendRoute: "open", adoption: "closed", changedBy: "TEST ONLY switches" });
+      expect([await words(), await savedNow(plan)]).toEqual([["open", "open"], "stored"]);
+      await turn({ saveRoute: "closed" });
+      expect([await words(), await savedNow(plan)]).toEqual([["closed", "open"], "SAVING_NOT_OPEN"]);
+      await turn({ saveRoute: "open", sendRoute: "closed" });
+      expect([await words(), await savedNow(plan)]).toEqual([["open", "closed"], "stored"]);
+    } finally {
+      await turn({ sendRoute: "closed" });
+    }
+  }));
+
   it("a row that is missing reads as closed, and turning a switch makes it again", async () => bench.whileOpen(async () => {
     const plan = await bench.plant(storedPlan("rigid-groups"), { ownerId: bench.them.readers.owner.id });
+    await setPlanSwitches(bench.db as never, { sendRoute: "open" }, "TEST ONLY switches");
     await bench.pool.query("DELETE FROM plan_save_switches");
     expect(await storedPlanSwitches(bench.db as never)).toBeNull();
     expect(await read()).toEqual(SWITCHES_CLOSED);
     expect([await stateOf(plan), await savedNow(plan), await makingNow()]).toEqual([["view", "saving-not-open"], "SAVING_NOT_OPEN", [false, "SAVING_NOT_OPEN"]]);
     expect(await setPlanSwitches(bench.db as never, { saveRoute: "open" }, "TEST ONLY switches"))
-      .toMatchObject({ saveRoute: "open", adoption: "closed", adoptionPlanIds: [], changedBy: "TEST ONLY switches" });
+      .toMatchObject({ saveRoute: "open", sendRoute: "closed", adoption: "closed", adoptionPlanIds: [], changedBy: "TEST ONLY switches" });
     expect([await savedNow(plan), await makingNow()]).toEqual(["stored", [true, "made"]]);
   }));
 
   it.each([
     ["the table is not there", "42P01", "ALTER TABLE plan_save_switches RENAME TO test_only_away", "ALTER TABLE test_only_away RENAME TO plan_save_switches"],
     ["a column of it is not", "42703", "ALTER TABLE plan_save_switches RENAME COLUMN save_route TO test_only_away", "ALTER TABLE plan_save_switches RENAME COLUMN test_only_away TO save_route"],
+    // One read tells them all, so without this word saving is closed too. The deploy migrates before the new version serves, so no release meets that.
+    ["the word of sending is not", "42703", "ALTER TABLE plan_save_switches RENAME COLUMN send_route TO test_only_away", "ALTER TABLE plan_save_switches RENAME COLUMN test_only_away TO send_route"],
   ] as const)("when they cannot be read, because %s, a plan opens to look at and nothing is saved or made; each request says so in the log once", async (_why, sqlState, away, back) => bench.whileOpen(async () => {
     const plan = await bench.plant(storedPlan("rigid-groups"), { ownerId: bench.them.readers.owner.id });
     const mine = newPlan();
@@ -127,6 +150,8 @@ describe.skipIf(target === undefined)("the switches that open saving, on the mig
     expect(await state("INSERT INTO plan_save_switches (id) VALUES (false)")).toBe("23514");
     expect(await state("UPDATE plan_save_switches SET save_route = 'ajar'")).toBe("23514");
     expect(await state("UPDATE plan_save_switches SET adoption = 'some'")).toBe("23514");
+    expect(await state("UPDATE plan_save_switches SET send_route = 'ajar'")).toBe("23514");
+    expect(await state("UPDATE plan_save_switches SET send_route = NULL")).toBe("23502");
     expect((await bench.pool.query("SELECT count(*)::int AS n FROM plan_save_switches")).rows).toEqual([{ n: 1 }]);
   });
 
@@ -151,38 +176,59 @@ describe.skipIf(target === undefined)("the switches that open saving, on the mig
         code: 0, said: { status: "changed", before: { saveRoute: "closed" }, switches: { saveRoute: "open", adoption: "closed", changedBy: "TEST ONLY operator" } },
       });
       expect((await read()).saveRoute).toBe("open");
+      // Sending by its own option, which leaves saving as it stands.
+      expect(await run("--send", "open", "--by", "TEST ONLY operator")).toMatchObject({ code: 0, said: { change: { sendRoute: "open" }, switches: { sendRoute: "closed" } } });
+      expect((await read()).sendRoute).toBe("closed");
+      expect(await run("--send", "open", "--by", "TEST ONLY operator", "--apply")).toMatchObject({
+        code: 0, said: { status: "changed", before: { saveRoute: "open", sendRoute: "closed" }, switches: { saveRoute: "open", sendRoute: "open" } },
+      });
+      expect(await run("--save", "closed", "--by", "TEST ONLY operator", "--apply")).toMatchObject({ code: 0, said: { switches: { saveRoute: "closed", sendRoute: "open" } } });
+      expect(await read()).toEqual({ ...SWITCHES_CLOSED, sendRoute: "open" });
     } finally {
-      expect(await run("--save", "closed", "--by", "TEST ONLY operator", "--apply")).toMatchObject({ code: 0, said: { switches: { saveRoute: "closed" } } });
+      expect(await run("--save", "closed", "--send", "closed", "--by", "TEST ONLY operator", "--apply"))
+        .toMatchObject({ code: 0, said: { switches: { saveRoute: "closed", sendRoute: "closed" } } });
     }
-    expect((await read()).saveRoute).toBe("closed");
+    expect(await read()).toEqual(SWITCHES_CLOSED);
   });
 
   const PASSES_OVER = "CREATE FUNCTION test_only_passes_over() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$";
+  const TRIGGER = "TRIGGER test_only_unknown BEFORE INSERT ON";
   it.each([
-    ["one that nobody here put there, which would pass over a save's rows", `${PASSES_OVER}; CREATE TRIGGER test_only_unknown BEFORE INSERT ON plan_document_saves FOR EACH ROW EXECUTE FUNCTION test_only_passes_over()`,
+    ["save", "one that nobody here put there, which would pass over a save's rows", `${PASSES_OVER}; CREATE TRIGGER test_only_unknown BEFORE INSERT ON plan_document_saves FOR EACH ROW EXECUTE FUNCTION test_only_passes_over()`,
       "DROP FUNCTION test_only_passes_over() CASCADE", "plan_document_saves has a trigger this version does not know: test_only_unknown"],
-    ["the guard of a document plan's rows, switched off", "ALTER TABLE placed_objects DISABLE TRIGGER placed_objects_plan_rows_guard_update",
+    ["save", "the guard of a document plan's rows, switched off", "ALTER TABLE placed_objects DISABLE TRIGGER placed_objects_plan_rows_guard_update",
       "ALTER TABLE placed_objects ENABLE TRIGGER placed_objects_plan_rows_guard_update", "placed_objects has its trigger placed_objects_plan_rows_guard_update switched off"],
-    ["one of its own gone", "ALTER TRIGGER placed_objects_plan_rows_guard_delete ON placed_objects RENAME TO test_only_away",
+    ["save", "one of its own gone", "ALTER TRIGGER placed_objects_plan_rows_guard_delete ON placed_objects RENAME TO test_only_away",
       "ALTER TRIGGER test_only_away ON placed_objects RENAME TO placed_objects_plan_rows_guard_delete", "placed_objects has lost its trigger placed_objects_plan_rows_guard_delete"],
-  ] as const)("the command does not open saving on a database whose triggers are not the migrations' own: %s", async (_what, spoil, mend, words) => {
-    // As the migrations leave it, nothing stops it.
-    expect(await whatStopsOpening(bench.db as never)).toEqual([]);
+    ["send", "one on the record of the sends, which would pass over it", `${PASSES_OVER}; CREATE ${TRIGGER} plan_sends FOR EACH ROW EXECUTE FUNCTION test_only_passes_over()`,
+      "DROP FUNCTION test_only_passes_over() CASCADE", "plan_sends has a trigger this version does not know: test_only_unknown"],
+    ["send", "one on the review's history", `${PASSES_OVER}; CREATE ${TRIGGER} configuration_review_history FOR EACH ROW EXECUTE FUNCTION test_only_passes_over()`,
+      "DROP FUNCTION test_only_passes_over() CASCADE", "configuration_review_history has a trigger this version does not know: test_only_unknown"],
+    ["send", "one of a version's own, switched off", "ALTER TABLE configuration_sheet_snapshots DISABLE TRIGGER fdv1_root_44",
+      "ALTER TABLE configuration_sheet_snapshots ENABLE TRIGGER fdv1_root_44", "configuration_sheet_snapshots has its trigger fdv1_root_44 switched off"],
+  ] as const)("the command does not open what it is asked to (--%s) on a database whose triggers are not the migrations' own: %s", async (option, _what, spoil, mend, words) => {
+    const [act, other, stands, refusal] = option === "save"
+      ? ["saving", "sending", "saveRoute", "Saving is not opened."] as const : ["sending", "saving", "sendRoute", "Sending is not opened."] as const;
+    const asked = [`--${option}`, "open", "--by", "TEST ONLY operator"];
+    // As the migrations leave it, nothing stops either.
+    expect([await whatStopsOpening(bench.db as never, act), await whatStopsOpening(bench.db as never, other)]).toEqual([[], []]);
     await bench.pool.query(spoil);
     try {
-      for (const argv of [open, [...open, "--apply"]]) {
+      const both = ["--save", "open", "--send", "open", "--by", "TEST ONLY operator", "--apply"];
+      for (const argv of [asked, [...asked, "--apply"], both]) {
         const { code, said } = await run(...argv);
         expect([code, said["status"]]).toEqual([1, "failed"]);
-        expect(said["reason"]).toContain("Saving is not opened.");
-        expect(said["reason"]).toContain(words);
-        expect((await read()).saveRoute).toBe("closed");
+        expect(said["reason"]).toBe(`${refusal} ${words}.`);
+        // Asked for both at once, the one that nothing stops is not turned either.
+        expect(await read()).toEqual(SWITCHES_CLOSED);
       }
-      // To look, and to close, are never refused.
+      // What stops the one is not in the way of the other, and to look, and to close, are never refused.
+      expect(await whatStopsOpening(bench.db as never, other)).toEqual([]);
       expect(await run()).toMatchObject({ code: 0, said: { status: "as they stand" } });
-      expect(await run("--save", "closed", "--by", "TEST ONLY operator", "--apply")).toMatchObject({ code: 0, said: { switches: { saveRoute: "closed" } } });
+      expect(await run(`--${option}`, "closed", "--by", "TEST ONLY operator", "--apply")).toMatchObject({ code: 0, said: { switches: { [stands]: "closed" } } });
     } finally {
       await bench.pool.query(mend);
     }
-    expect(await whatStopsOpening(bench.db as never)).toEqual([]);
+    expect(await whatStopsOpening(bench.db as never, act)).toEqual([]);
   });
 });

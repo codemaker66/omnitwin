@@ -135,6 +135,21 @@ dashboards before a release.
     `--save closed`: every such plan is then look only, with nothing lost, until
     it is opened again. Until the switch has been turned on once, a revert that
     goes forward is safe; it keeps the migration's file and its journal entry.
+  - Standing rule, from the day the switch that opens sending such a plan to its
+    venue is first turned on (T-1052, the same script, `--send open`): never roll
+    the API back past the release that brought migration `plan_sends`, by the
+    provider's own rollback or otherwise. A page that is open then sends a plan
+    by its revision and its digest, under a key. An API from before that release
+    takes the same request, passes over all three, and sends whatever stands: a
+    plan that somebody has changed since goes to the venue without its sender
+    having seen it, and a press that comes again after a lost answer is not
+    known for the same press. Turning the switch off first does not make it
+    safe, because an API from before does not read it. Sending is taken back by
+    the script, `--send closed`: the next load of a plan says that it cannot be
+    sent, a press on a page still open is told that sending is not open, and
+    what the venue has already stays with it. Until the switch has been turned
+    on once, a revert that goes forward is safe; it keeps the migration's file
+    and its journal entry.
 - A data migration that changes pieces is a writer like any other. From migration
   `plan_format_two` on it changes the stored documents of the plans it
   touches in the same file, the digest beside each included, and declares itself
