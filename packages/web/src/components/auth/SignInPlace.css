@@ -1,0 +1,39 @@
+/* Laid over the middle of the panel the form will stand in, so that nothing
+   moves when the form comes. */
+.sign-in-wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
+  padding: 16px;
+  color: #405c50;
+  line-height: 1.6;
+  text-align: center;
+}
+
+/* As high as two lines, so that the button stays where it is when they change. */
+.sign-in-wait__words {
+  box-sizing: border-box;
+  display: grid;
+  place-content: center;
+  max-width: 320px;
+  min-height: 70px;
+  padding: 8px 4px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  text-wrap: balance;
+}
+
+.sign-in-wait__words--failed {
+  padding-inline: 18px;
+  border-color: #c78374;
+  background: #fff0e7;
+  color: #812f22;
+}
+
+/* The form is laid out by the panel itself. */
+.sign-in-place {
+  display: contents;
+}
