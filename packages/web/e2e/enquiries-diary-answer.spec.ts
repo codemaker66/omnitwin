@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { CalendarBookingEntry } from "@omnitwin/types";
 import type { Enquiry } from "../src/api/enquiries.js";
 
@@ -10,8 +10,11 @@ import type { Enquiry } from "../src/api/enquiries.js";
 // for arrives in the facts with nothing more to press. The fact holds its
 // two lines from the first paint, so Approve does not move while the Diary
 // is read, when a long answer lands, or when a read fails, on a desk and on a
-// phone. The API is emulated as it serves the desk; each day's read is held
-// open until the test lets it answer.
+// phone. The same holds while the venue's own rooms cannot be read (T-1096),
+// refused on the desk and never answered on the phone: what nobody can tell
+// yet is said, and the room's figure takes its place when they come. The API
+// is emulated as it serves the desk; each day's read is held open until the
+// test lets it answer.
 // ---------------------------------------------------------------------------
 
 const API = "http://localhost:3001";
@@ -30,9 +33,11 @@ function wedding(n: number, name: string, preferredDate: string): Enquiry {
   };
 }
 
-// Newest first: Elaine's day answers with a long list, Ross's day fails.
+// Newest first: Elaine's day answers with a long list, Ross's day fails, and
+// Isla asks for more guests than the Grand Hall seats.
 const ELAINE = wedding(1, "Elaine Fraser", "2027-05-14");
 const ROSS = wedding(2, "Ross MacLeod", "2027-05-15");
+const ISLA: Enquiry = { ...wedding(3, "Isla Baird", "2027-05-16"), estimatedGuests: 200 };
 
 /** Three bookings in the Grand Hall on the 14th, with long titles. */
 function longDay(): CalendarBookingEntry[] {
@@ -53,6 +58,8 @@ interface DayReads {
   /** Lets the held read of a day answer: with its entries, or by failing. */
   readonly answer: (iso: string, how: "entries" | "fail") => void;
   readonly asked: string[];
+  /** What comes of a read of the venue's own rooms; "nothing" is a line that has died. */
+  readonly venue: { answers: "rooms" | "refusal" | "nothing" };
 }
 
 async function openDesk(page: Page): Promise<DayReads> {
@@ -66,6 +73,7 @@ async function openDesk(page: Page): Promise<DayReads> {
   const held = new Map<string, (how: "entries" | "fail") => void>();
   const reads: DayReads = {
     asked: [],
+    venue: { answers: "rooms" },
     answer: (iso, how) => {
       const release = held.get(iso);
       if (release === undefined) throw new Error(`No read of ${iso} is held`);
@@ -100,9 +108,11 @@ async function openDesk(page: Page): Promise<DayReads> {
     } else if (url.pathname === "/bookings" && request.method() === "GET") {
       await route.fulfill({ json: { data: [] } });
     } else if (url.pathname === "/enquiries") {
-      await route.fulfill({ json: { data: [ELAINE, ROSS], meta: { total: 2, limit: 20, offset: 0, order: "created_desc" } } });
+      await route.fulfill({ json: { data: [ELAINE, ROSS, ISLA], meta: { total: 3, limit: 20, offset: 0, order: "created_desc" } } });
     } else if (url.pathname.endsWith("/history")) {
       await route.fulfill({ json: { data: [] } });
+    } else if (url.pathname === `/venues/${VENUE_ID}` && reads.venue.answers !== "rooms") {
+      if (reads.venue.answers === "refusal") await route.fulfill({ status: 503, json: { error: "Unavailable", code: "UNAVAILABLE" } });
     } else if (url.pathname === `/venues/${VENUE_ID}` || url.pathname === "/venues") {
       const venue = { id: VENUE_ID, name: "Trades Hall Glasgow", slug: "trades-hall", address: "85 Glassford Street",
         logoUrl: null, brandColour: null, spaces: [{ id: HALL_ID, venueId: VENUE_ID, name: "Grand Hall", slug: "grand-hall",
@@ -120,17 +130,19 @@ async function openDesk(page: Page): Promise<DayReads> {
   return reads;
 }
 
-/** Where Approve sits, to the pixel. */
-async function approveTop(page: Page): Promise<number> {
-  const box = await page.getByRole("button", { name: "Approve…" }).boundingBox();
-  if (box === null) throw new Error("Approve is not on screen");
+/** Where a button sits, to the pixel. */
+async function topOf(button: Locator): Promise<number> {
+  const box = await button.boundingBox();
+  if (box === null) throw new Error("The button is not on screen");
   return box.y;
 }
+
+const approveTop = (page: Page): Promise<number> => topOf(page.getByRole("button", { name: "Approve…" }));
 
 test.describe("Enquiries desk, where an enquiry stands in the Diary", () => {
   test.describe.configure({ timeout: 60_000 });
 
-  for (const [label, width, height] of [["a desk", 1440, 900], ["a phone", 390, 844]] as const) {
+  for (const [label, width, height, venueAnswers] of [["a desk", 1440, 900, "refusal"], ["a phone", 390, 844, "nothing"]] as const) {
     test(`answers with nothing to press, and Approve holds its place on ${label}`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       await page.clock.setFixedTime(new Date(NOW));
@@ -159,6 +171,40 @@ test.describe("Enquiries desk, where an enquiry stands in the Diary", () => {
       await expect(fact).toHaveText("The Diary could not be read for that day.");
       expect(await approveTop(page)).toBe(waiting);
       await expect(page.getByRole("region", { name: "In the Diary" }).getByRole("button", { name: "Try again" })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+      // A new visit while the venue's rooms cannot be read. The Diary names
+      // the room; whether it is large enough, nobody can tell yet.
+      reads.venue.answers = venueAnswers;
+      await page.goto("/dashboard?view=enquiries");
+      await page.getByRole("button", { name: /^Isla Baird,/u }).click();
+      const readsOfIslasDay = (): number => reads.asked.filter((iso) => iso === "2027-05-16").length;
+      await expect.poll(readsOfIslasDay, { timeout: 20_000 }).toBe(1);
+      const opened = await approveTop(page);
+      reads.answer("2027-05-16", "entries");
+      // A question that nobody answers is given up after five seconds.
+      await expect(fact).toHaveText("Free · cannot tell yet whether it seats 200 for dinner", { timeout: 10_000 });
+      expect(await approveTop(page)).toBe(opened);
+      await expect(page.locator(".enq-facts__room")).toHaveText("Grand Hall");
+      await expect(inTheDiary).toContainText("How many each room holds could not be read yet. This page asks again by itself.");
+
+      await page.getByRole("button", { name: "Approve…" }).click();
+      const step = page.getByRole("group", { name: "Approve Isla Baird’s enquiry?" });
+      await expect.poll(readsOfIslasDay).toBe(2);
+      reads.answer("2027-05-16", "entries");
+      await expect(step).toContainText("The Grand Hall is free that day. This page cannot tell yet whether it seats 200 for dinner.");
+      const send = step.getByRole("button", { name: "Approve and email" });
+      const unread = await topOf(send);
+
+      // The connection is back, six seconds after the question: it is asked
+      // anew, the figure is there, and nothing has moved.
+      reads.venue.answers = "rooms";
+      await page.clock.setFixedTime(new Date(Date.parse(NOW) + 6_000));
+      await page.evaluate(() => { window.dispatchEvent(new Event("online")); });
+      await expect(step).toContainText("The Grand Hall is free that day and seats 180 for dinner.");
+      await expect(fact).toHaveText("Free · seats 180 for dinner");
+      expect(await topOf(send)).toBe(unread);
+      await expect(inTheDiary).toContainText("How many each room holds has been read now.");
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     });
   }

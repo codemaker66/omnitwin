@@ -96,6 +96,21 @@
   text-align: center;
 }
 
+.oauth-consent-page .sign-in-wait {
+  color: rgba(246, 239, 224, 0.74);
+}
+
+.oauth-consent-page .sign-in-wait strong {
+  display: block;
+  color: #fff7e8;
+}
+
+.oauth-consent-page .sign-in-wait__words--failed {
+  border-color: transparent;
+  background: none;
+  color: inherit;
+}
+
 .oauth-consent-page__status strong {
   color: #fff7e8;
   font-size: 15px;
