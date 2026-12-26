@@ -1,7 +1,8 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Database } from "../db/client.js";
 import { planSaveSwitches } from "../db/plan-schema.js";
+import { configurations } from "../db/schema.js";
 import { sqlStateOf } from "../utils/sql-state.js";
 import { SWITCHES_CLOSED, SwitchesUnreadable, type PlanSwitches, type ReadPlanSwitches, type Transaction } from "./plan-access.js";
 
@@ -18,10 +19,11 @@ import { SWITCHES_CLOSED, SwitchesUnreadable, type PlanSwitches, type ReadPlanSw
 // table that cannot be read (goingByTheSwitches, services/plan-access.ts):
 // nothing opens by an accident of the table, and no plan stays shut by one.
 //
-// Adoption reads as closed whatever the row holds, because nothing in this
-// version turns a row plan into a document plan: a plan would say it can be
-// changed, and every save of it would be refused. The change that brings
-// adoption reads the row's word here and lets the operator's script open it.
+// Adoption, by which a plan kept as rows becomes a document plan at its first
+// save, has a word of its own: closed, open to the plans the row names, or
+// open to every plan. It is read as it stands. An operator's script opens it
+// to named plans only (scripts/set-plan-switches.ts): the numbers people saw
+// on an older plan's tables are not settled with Studio (contract 10).
 // ---------------------------------------------------------------------------
 
 /**
@@ -36,11 +38,19 @@ function unreadable(error: unknown): string | null {
   return state !== null && /^(?:42|XX)/u.test(state) ? state : null;
 }
 
-/** The switches as this version acts on them, in the caller's transaction. */
+/** What the row says of adoption. A word this version does not know closes it, and a list counts only beside the word that goes by it. */
+function adoptionAsStored(row: { readonly adoption: string; readonly adoptionPlanIds: readonly string[] } | undefined): Pick<PlanSwitches, "adoption" | "adoptionPlanIds"> {
+  if (row?.adoption === "named") return { adoption: "named", adoptionPlanIds: new Set(row.adoptionPlanIds) };
+  return { adoption: row?.adoption === "open" ? "open" : "closed", adoptionPlanIds: SWITCHES_CLOSED.adoptionPlanIds };
+}
+
+/** The switches as they stand, in the caller's transaction. */
 export const readPlanSwitches: ReadPlanSwitches = async (tx: Transaction): Promise<PlanSwitches> => {
   try {
-    const [row] = await tx.select({ saveRoute: planSaveSwitches.saveRoute }).from(planSaveSwitches).limit(1);
-    return row?.saveRoute === "open" ? { ...SWITCHES_CLOSED, saveRoute: "open" } : SWITCHES_CLOSED;
+    const [row] = await tx.select({
+      saveRoute: planSaveSwitches.saveRoute, adoption: planSaveSwitches.adoption, adoptionPlanIds: planSaveSwitches.adoptionPlanIds,
+    }).from(planSaveSwitches).limit(1);
+    return { ...SWITCHES_CLOSED, saveRoute: row?.saveRoute === "open" ? "open" : "closed", ...adoptionAsStored(row) };
   } catch (error) {
     const state = unreadable(error);
     if (state === null) throw error;
@@ -102,10 +112,10 @@ export async function whatStopsOpening(db: Pick<Database, "execute">): Promise<r
   return stops;
 }
 
-/** What an operator may turn in this version. Adoption can only be closed. */
+/** What an operator may turn in this version. Adoption is closed, or open to the plans named: never to every plan. */
 export interface PlanSwitchesChange {
   readonly saveRoute?: "closed" | "open";
-  readonly adoption?: "closed";
+  readonly adoption?: "closed" | { readonly named: readonly string[] };
 }
 
 const shown = {
@@ -119,6 +129,14 @@ const shown = {
 const asShown = (row: Omit<StoredPlanSwitches, "changedAt"> & { readonly changedAt: Date }): StoredPlanSwitches =>
   ({ ...row, changedAt: row.changedAt.toISOString() });
 
+/** Which of these plans are there, and not deleted, and whether each is a visitor's: a public preview, which belongs to nobody yet. */
+export async function plansThere(db: Pick<Database, "select">, planIds: readonly string[]): Promise<ReadonlyMap<string, { readonly visitors: boolean }>> {
+  if (planIds.length === 0) return new Map();
+  const found = await db.select({ id: configurations.id, visitors: configurations.isPublicPreview }).from(configurations)
+    .where(and(inArray(configurations.id, [...planIds]), isNull(configurations.deletedAt)));
+  return new Map(found.map(({ id, visitors }) => [id, { visitors }]));
+}
+
 /** The row as it stands, or null when there is none, which every reader takes for closed. */
 export async function storedPlanSwitches(db: Pick<Database, "select">): Promise<StoredPlanSwitches | null> {
   const [row] = await db.select(shown).from(planSaveSwitches).limit(1);
@@ -128,7 +146,9 @@ export async function storedPlanSwitches(db: Pick<Database, "select">): Promise<
 /**
  * Turns the switches named and leaves the others, and writes who did it. The
  * row is made, closed, when it is missing. The change is seen by every
- * transaction that reads the switches after this one commits.
+ * transaction that reads the switches after this one commits. The plans named
+ * for adoption are the whole list: one that was named before and is not now is
+ * closed to it again, and stays as it is if it was adopted meanwhile.
  */
 export async function setPlanSwitches(db: Database, change: PlanSwitchesChange, by: string): Promise<StoredPlanSwitches> {
   return db.transaction(async (tx) => {
@@ -137,7 +157,9 @@ export async function setPlanSwitches(db: Database, change: PlanSwitchesChange, 
       .set({
         ...(change.saveRoute === undefined ? {} : { saveRoute: change.saveRoute }),
         // Closed, it names no plan either: a list left behind would open to them the next time.
-        ...(change.adoption === undefined ? {} : { adoption: change.adoption, adoptionPlanIds: [] }),
+        ...(change.adoption === undefined ? {}
+          : change.adoption === "closed" ? { adoption: "closed", adoptionPlanIds: [] }
+          : { adoption: "named", adoptionPlanIds: [...change.adoption.named] }),
         changedAt: new Date(),
         changedBy: by,
       })

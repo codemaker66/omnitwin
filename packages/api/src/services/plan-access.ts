@@ -8,6 +8,7 @@ import {
   studioFurnishes,
   type ConfigurationReviewStatus,
   type PlanClass,
+  type PlanDecision,
   type PlanReader,
   type PlanRow,
   type PlanViewReason,
@@ -336,7 +337,7 @@ export interface PlanSaveFacts {
   readonly switches: PlanSwitches;
   /** Whether Studio furnishes the plan's room, asked of the room and never read from a view reason. */
   readonly furnished: boolean;
-  /** Whether a row plan may be adopted as it stands (rowPlanAdoptable). False, with no row read, whenever the verdict cannot depend on it. */
+  /** Whether a row plan may be adopted as it stands: somebody's plan, by rows that allow it (rowPlanAdoptable). False, with no row read, whenever the verdict cannot depend on them. */
   readonly adoptable: boolean;
   readonly reviewStatus: ConfigurationReviewStatus;
   /** Today's review lock, for this caller. */
@@ -387,16 +388,21 @@ export function planSaveVerdict(facts: PlanSaveFacts): PlanSaveVerdict {
   return { accept: false, code, viewReason: review ?? (facts.furnished ? "saving-not-open" : "room-not-furnished") };
 }
 
+/** What a read of the rows says of a plan that is not adopted: a number that was replaced, and a note no document can hold. */
+const KEEPS_FROM_ADOPTION: ReadonlySet<PlanDecision["kind"]> = new Set(["number-replaced", "note-unreadable"]);
+
 /**
  * Whether a row plan may become a document plan as it stands. It may not when the read had to replace a stored
- * number, because the plan is then not as stored; when Studio's table numbers would not be the ones its tables wear,
- * because whatever is bound to a table by its number would move to another; and when its document names a group under
- * an opaque id, because no copy the server keeps may store one yet (contract section 10). The last is asked of the
- * document, as whatever stores it asks: a stored group may itself be written so, and the read then reports nothing.
+ * number, because the plan is then not as stored; when a piece holds a note no document can hold, because nobody in
+ * Studio is shown it, and once the plan is adopted the planner that shows it can no longer change it; when Studio's
+ * table numbers would not be the ones its tables wear, because whatever is bound to a table by its number would move to
+ * another; and when its document names a group under an opaque id, because no copy the server keeps may store one yet
+ * (contract section 10). The last is asked of the document, as whatever stores it asks: a stored group may itself be
+ * written so, and the read then reports nothing.
  */
 export function rowPlanAdoptable(rows: readonly PlanRow[], planId: string): boolean {
   const read = documentFromRows(rows, planId);
-  if (read.decisions.some(({ kind }) => kind === "number-replaced") || planHoldsOpaqueGroup(read.document)) return false;
+  if (read.decisions.some(({ kind }) => KEEPS_FROM_ADOPTION.has(kind)) || planHoldsOpaqueGroup(read.document)) return false;
   return tableNumbering(read.document) !== "differs";
 }
 
@@ -405,6 +411,10 @@ export function rowPlanAdoptable(rows: readonly PlanRow[], planId: string): bool
  * it in their own transaction, so the three cannot disagree. The plan's rows are read only when the verdict can depend
  * on them: for a row plan, in a furnished room, with the save route open and adoption open to this plan. `rows` is
  * for a caller that has already read them in this transaction.
+ *
+ * A visitor's row plan, a public preview that belongs to nobody yet, is not adopted, whatever the switch says and
+ * whoever saves it. Studio cannot take a plan into an account (contract 3.4, `can.claim`), and the older planner, which
+ * can, would no longer save what its maker does in it. It is lifted here, with the claim from Studio.
  */
 export async function planSaveFactsOf(
   tx: Transaction, plan: PlanRecord, caller: PlanCaller, reader: PlanReader, switches: PlanSwitches, rows?: readonly PlanRow[],
@@ -415,7 +425,7 @@ export async function planSaveFactsOf(
     ? lockHolds(user, plan.venue.id, status)
     : !isPlannerEditable(status);
   const furnished = studioFurnishes(plan.venue.slug, plan.space.slug);
-  const asked = plan.planFormat === 1 && furnished && switches.saveRoute === "open" && adoptionOpenTo(switches, plan.id);
+  const asked = plan.planFormat === 1 && !plan.isPublicPreview && furnished && switches.saveRoute === "open" && adoptionOpenTo(switches, plan.id);
   const adoptable = asked && rowPlanAdoptable(rows ?? await readPieces(tx, plan.id), plan.id);
   return { planId: plan.id, format: plan.planFormat, switches, furnished, adoptable, reviewStatus: status, reviewHolds };
 }

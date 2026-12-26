@@ -1,6 +1,7 @@
 import { createDbConnection, type DatabaseConnection } from "../db/client.js";
 import { operatorArguments, startedWithThisFile } from "../lib/operator-script.js";
-import { setPlanSwitches, storedPlanSwitches, whatStopsOpening, type PlanSwitchesChange, type StoredPlanSwitches } from "../services/plan-switches.js";
+import { PlanIdRefSchema } from "../services/plan-access.js";
+import { plansThere, setPlanSwitches, storedPlanSwitches, whatStopsOpening, type PlanSwitchesChange, type StoredPlanSwitches } from "../services/plan-switches.js";
 import { ReverseRefused, checkTarget, type OperatorOutput } from "./reverse-data-migration.js";
 
 // ---------------------------------------------------------------------------
@@ -12,13 +13,16 @@ import { ReverseRefused, checkTarget, type OperatorOutput } from "./reverse-data
 //   - --by says who turns it, in words ("the release owner"), and is stored
 //     beside the change. It holds no address: the row is read by whoever runs
 //     this.
-//   - Adoption can only be closed here. This version turns no row plan into a
-//     document plan, so opening it would say of a plan that it can be changed
-//     while every save of it is refused.
-//   - Saving is opened only on a database whose tables have the triggers that
-//     this version's migrations put there, no other, and each of them running.
-//     What is not so is named, with --apply and without it. Closing asks
-//     nothing.
+//   - Adoption (an older plan becomes a plan of the new planner at its first
+//     save there, and the older planner can then only show it) is closed here,
+//     or opened to the plans named with --plans: at least one, each by its id,
+//     each there, and none a visitor's that belongs to nobody yet. They are the
+//     whole list: a plan named before and not now is closed to it again. It is
+//     never opened to every plan in this version, and the refusal says why.
+//   - Saving, and adoption, are opened only on a database whose tables have the
+//     triggers that this version's migrations put there, no other, and each of
+//     them running. What is not so is named, with --apply and without it.
+//     Closing asks nothing.
 //   - Opening a switch on production is the owner's decision, given for that
 //     run. Once one has been opened the API is never rolled back past the
 //     release that brought this file (docs/operations/deploy-flow-current.md).
@@ -31,6 +35,7 @@ import { ReverseRefused, checkTarget, type OperatorOutput } from "./reverse-data
 //   node --conditions=omnitwin-dist dist/scripts/set-plan-switches.js --host <host>
 //   node --conditions=omnitwin-dist dist/scripts/set-plan-switches.js --host <host> --save open --by "<who>"
 //   node --conditions=omnitwin-dist dist/scripts/set-plan-switches.js --host <host> --save open --by "<who>" --apply
+//   node --conditions=omnitwin-dist dist/scripts/set-plan-switches.js --host <host> --adoption named --plans <id>,<id> --by "<who>" --apply
 // ---------------------------------------------------------------------------
 
 export interface SwitchArguments {
@@ -41,7 +46,7 @@ export interface SwitchArguments {
   readonly apply: boolean;
 }
 
-const WITH_A_VALUE: ReadonlySet<string> = new Set(["--host", "--save", "--adoption", "--by"]);
+const WITH_A_VALUE: ReadonlySet<string> = new Set(["--host", "--save", "--adoption", "--plans", "--by"]);
 const WHO_MOST = 80;
 
 /** The options as typed, each once, or a refusal that names the option and never repeats a value. */
@@ -50,7 +55,7 @@ function options(argv: readonly string[]): ReadonlyMap<string, string> {
   for (let index = 0; index < argv.length; index += 1) {
     const name = argv[index] ?? "";
     if (name !== "--apply" && !WITH_A_VALUE.has(name)) {
-      throw new ReverseRefused(name.startsWith("--") ? `Unknown option ${name}` : "Every word belongs to an option: --host, --save, --adoption, --by, --apply");
+      throw new ReverseRefused(name.startsWith("--") ? `Unknown option ${name}` : "Every word belongs to an option: --host, --save, --adoption, --plans, --by, --apply");
     }
     if (read.has(name)) throw new ReverseRefused(`${name} is given twice`);
     if (name === "--apply") {
@@ -65,17 +70,34 @@ function options(argv: readonly string[]): ReadonlyMap<string, string> {
   return read;
 }
 
-/** `--host <host> [--save open|closed] [--adoption closed] [--by "<who>"] [--apply]`; refuses anything else. */
+/** `--adoption closed`, or `--adoption named --plans <id>,<id>`. An id that is not one is refused by its place in the list. */
+function adoptionNamed(read: ReadonlyMap<string, string>): PlanSwitchesChange["adoption"] {
+  const adoption = read.get("--adoption");
+  const plans = read.get("--plans");
+  if (adoption === "open") {
+    throw new ReverseRefused("--adoption is not opened to every plan in this version: the numbers people saw on an older plan's tables are not settled with Studio (contract 10), and the guard on opening (8.5) asks for that first");
+  }
+  if (adoption !== undefined && adoption !== "closed" && adoption !== "named") throw new ReverseRefused("--adoption is closed or named");
+  if (adoption !== "named") {
+    if (plans !== undefined) throw new ReverseRefused("--plans goes with --adoption named");
+    return adoption;
+  }
+  if (plans === undefined) throw new ReverseRefused("--adoption named needs --plans with the plans' ids");
+  return { named: plans.split(",").map((id, index) => {
+    const one = PlanIdRefSchema.safeParse(id.trim());
+    if (!one.success) throw new ReverseRefused(`--plans takes plans' ids with a comma between them, and number ${String(index + 1)} is none`);
+    return one.data;
+  }) };
+}
+
+/** `--host <host> [--save open|closed] [--adoption closed|named] [--plans <id>,<id>] [--by "<who>"] [--apply]`; refuses anything else. */
 export function switchArguments(argv: readonly string[]): SwitchArguments {
   const read = options(argv);
   const host = read.get("--host");
   if (host === undefined) throw new ReverseRefused("--host must name the database host this runs against");
   const save = read.get("--save");
   if (save !== undefined && save !== "open" && save !== "closed") throw new ReverseRefused("--save is open or closed");
-  const adoption = read.get("--adoption");
-  if (adoption !== undefined && adoption !== "closed") {
-    throw new ReverseRefused("--adoption can only be closed: this version turns no row plan into a document plan");
-  }
+  const adoption = adoptionNamed(read);
   const change: PlanSwitchesChange = { ...(save === undefined ? {} : { saveRoute: save }), ...(adoption === undefined ? {} : { adoption }) };
   const by = read.get("--by") ?? null;
   const apply = read.has("--apply");
@@ -94,14 +116,26 @@ type SwitchReport =
   | { readonly status: "nothing changed: add --apply to make the change"; readonly switches: StoredPlanSwitches | null; readonly change: PlanSwitchesChange }
   | { readonly status: "changed"; readonly before: StoredPlanSwitches | null; readonly switches: StoredPlanSwitches };
 
-/** Reads the row and, with --apply, makes the change. Refuses to open saving on a database that would not keep a save as this version writes it. */
+/**
+ * Reads the row and, with --apply, makes the change. Refuses to open saving or adoption on a database that would not
+ * keep a save as this version writes it, and adoption to a plan that is not there or is a visitor's
+ * (planSaveFactsOf, services/plan-access.ts): naming either would open nothing, and nobody would see it.
+ */
 export async function runSwitches(db: DatabaseConnection["db"], args: SwitchArguments): Promise<SwitchReport> {
   const before = await storedPlanSwitches(db);
   if (args.by === null) return { status: "as they stand", switches: before };
-  if (args.change.saveRoute === "open") {
+  const { saveRoute, adoption } = args.change;
+  const named = adoption === undefined || adoption === "closed" ? [] : adoption.named;
+  if (saveRoute === "open" || named.length > 0) {
     const stops = await whatStopsOpening(db);
-    if (stops.length > 0) throw new ReverseRefused(`Saving is not opened. ${stops.join(". ")}.`);
+    if (stops.length > 0) throw new ReverseRefused(`${saveRoute === "open" ? "Saving" : "Adoption"} is not opened. ${stops.join(". ")}.`);
   }
+  const there = await plansThere(db, named);
+  const places = (isOne: (id: string) => boolean): string => named.flatMap((id, index) => (isOne(id) ? [String(index + 1)] : [])).join(", ");
+  const missing = places((id) => !there.has(id));
+  if (missing !== "") throw new ReverseRefused(`Adoption is not opened. No plan stands under these of the ids named: number ${missing}.`);
+  const visitors = places((id) => there.get(id)?.visitors === true);
+  if (visitors !== "") throw new ReverseRefused(`Adoption is not opened. A visitor's plan is not taken over while it belongs to nobody, and these of the plans named are visitors': number ${visitors}.`);
   if (!args.apply) return { status: "nothing changed: add --apply to make the change", switches: before, change: args.change };
   return { status: "changed", before, switches: await setPlanSwitches(db, args.change, args.by) };
 }

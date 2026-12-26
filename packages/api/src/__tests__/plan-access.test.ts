@@ -13,6 +13,8 @@ import type { JwtUser } from "../middleware/auth.js";
 import {
   SWITCHES_CLOSED,
   openPlanFor,
+  planAccessOf,
+  planSaveFactsOf,
   planSaveVerdict,
   planSavedAt,
   rowPlanAdoptable,
@@ -39,6 +41,8 @@ import {
 
 const PLAN = "5e4f0a2c-7b1d-4c3e-9f20-6a8b1c2d3e4f";
 const OTHER_PLAN = "0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b601";
+const VENUE = "3c1d9b52-8e07-4f6a-b2d4-71a05c9e8f13";
+const ROOM = "6b2f8a14-3d5c-4e79-a01b-c2d3e4f5a6b7";
 const TABLE = "a1ef4d89-7786-5878-bee1-87b3fac28200";
 const CHAIR = "ea8b110e-b4a6-5185-8ee3-932d77508721";
 
@@ -116,6 +120,16 @@ function table(n: number, label: string | null): PlanRow {
   };
 }
 const chair = (n: number, metadata: unknown = { clothed: false }): PlanRow => ({ ...table(n, null), assetDefinitionId: CHAIR, metadata });
+
+const PLAN_OWNER: JwtUser = { id: "user-owner", email: "owner@example.test", name: "Owner", role: "client", platformRole: "none", venueId: null };
+/** A plan of the older planner in a furnished room, as its row and its room's are read. */
+const record = (roomsVenue: string = VENUE): PlanRecord => ({
+  id: PLAN, code: "abc234", name: "A dinner", ownerId: PLAN_OWNER.id, isPublicPreview: false, planFormat: 1,
+  revision: 7, removals: 1, notesRemovedAt: 1, guestCount: 10, reviewStatus: "draft", reviewNote: null, submittedAt: null,
+  updatedAt: new Date("2026-12-01T10:00:00.000Z"), documentSavedAt: null,
+  venue: { id: VENUE, slug: "trades-hall-glasgow", name: "Trades Hall" },
+  space: { id: ROOM, venueId: roomsVenue, slug: "grand-hall", name: "Grand Hall", widthM: "21.140", lengthM: "10.590", heightM: "7.000", floorPlanOutline: [] },
+});
 
 describe("whether a save of a plan would be accepted", () => {
   it.each(TABLE_OF_FACTS)("the verdict, one case for each row of the table of facts: the code by 4.3 step 5, adoption before the lock, and the view reason by 3.4, the review first (%s)", (_what, given, verdict) => {
@@ -199,7 +213,39 @@ describe("whether a save of a plan would be accepted", () => {
     expect(rowPlanAdoptable([table(0, "Table 1"), chair(1, { groupId: "north@set" })], PLAN)).toBe(false);
     // A group both planners make, and a value kept on the server for any other reason, hold nothing back.
     expect(rowPlanAdoptable([table(0, "Table 1"), chair(1, { groupId: "9f1c2a44-6d0b-4a8e-b0c7-2e5d7f3a1b6c" })], PLAN)).toBe(true);
-    expect(rowPlanAdoptable([table(0, "Table 1"), chair(1, { displayLabel: "x".repeat(200), notes: 42 })], PLAN)).toBe(true);
+    expect(rowPlanAdoptable([table(0, "Table 1"), chair(1, { displayLabel: "x".repeat(200), clothed: "yes", assignedTo: { words: "Isla" } })], PLAN)).toBe(true);
+  });
+
+  it("a row plan with a note that no document can hold is not adoptable: once adopted, no planner could show it and change it", () => {
+    const noted = (notes: unknown): boolean => rowPlanAdoptable([table(0, "Table 1"), chair(1, { notes })], PLAN);
+    for (const notes of ["x".repeat(501), 42, true, { words: "by the door" }, ["by the door"], "half a pair \ud83d"]) expect(noted(notes), JSON.stringify(notes)).toBe(false);
+    // A note a document holds, up to its longest, and what is no note at all.
+    for (const notes of ["by the door", "x".repeat(500), "", null, undefined]) expect(noted(notes), JSON.stringify(notes)).toBe(true);
+    // Whoever is not shown the plan's notes is refused by it too, and learns no more than that saving is not open.
+    expect(planSaveVerdict(facts({ adoptable: noted(42) }))).toEqual({ accept: false, code: "SAVING_NOT_OPEN", viewReason: "saving-not-open" });
+  });
+
+  it("a visitor's plan is not taken over by anybody's save, whatever the switch says, until it is somebody's", async () => {
+    // The new planner cannot take such a plan into an account yet, and once it is kept as a document the older one, which
+    // can, shows it and saves nothing more in it.
+    const rows = [table(0, "Table 1"), chair(1)];
+    const admin: JwtUser = { ...PLAN_OWNER, id: "user-admin", email: "admin@example.test", role: "admin", venueId: VENUE };
+    // The rows are given, so nothing is asked of the database.
+    const none: Transaction = {} as never;
+    const visitors: PlanRecord = { ...record(), ownerId: null, isPublicPreview: true };
+    for (const position of [OPEN, TO_THIS]) {
+      for (const [reader, user] of [["maker", null], ["link", null], ["link", PLAN_OWNER], ["venue", admin]] as const) {
+        const caller = { user, claimSecret: null };
+        expect(planSaveVerdict(await planSaveFactsOf(none, visitors, caller, reader, position, rows)), reader).toEqual(refused("SAVING_NOT_OPEN", "saving-not-open"));
+        expect((await planAccessOf(none, visitors, caller, reader, position, rows)).access, reader).toMatchObject({ mode: "view", viewReason: "saving-not-open" });
+      }
+      // The same plan once its maker has taken it into their account, and a plan an account left to the venue.
+      for (const ownerId of [PLAN_OWNER.id, null]) {
+        expect(planSaveVerdict(await planSaveFactsOf(none, { ...record(), ownerId }, { user: admin, claimSecret: null }, "venue", position, rows))).toEqual({ accept: true });
+      }
+    }
+    // One made in the new planner is no older plan: it is its document from the start, and is saved while it is nobody's.
+    expect(planSaveVerdict(await planSaveFactsOf(none, { ...visitors, planFormat: 2 }, { user: null, claimSecret: null }, "maker", TO_NONE))).toEqual({ accept: true });
   });
 
   it("a row plan whose stored group is itself written as an opaque id is not adoptable, though its read reports nothing", () => {
@@ -228,20 +274,11 @@ describe("when a plan was last saved", () => {
 });
 
 describe("finding a plan for a caller", () => {
-  const VENUE = "3c1d9b52-8e07-4f6a-b2d4-71a05c9e8f13";
   const OTHER_VENUE = "9d8e7f60-1a2b-4c3d-8e4f-5a6b7c8d9e0f";
-  const ROOM = "6b2f8a14-3d5c-4e79-a01b-c2d3e4f5a6b7";
-  const OWNER: JwtUser = { id: "user-owner", email: "owner@example.test", name: "Owner", role: "client", platformRole: "none", venueId: null };
+  const OWNER = PLAN_OWNER;
   const STRANGER: JwtUser = { ...OWNER, id: "user-stranger", email: "stranger@example.test" };
   const OTHER_FLOOR: JwtUser = { ...OWNER, id: "user-floor", email: "floor@example.test", role: "staff", venueId: OTHER_VENUE };
 
-  const record = (roomsVenue: string): PlanRecord => ({
-    id: PLAN, code: "abc234", name: "A dinner", ownerId: OWNER.id, isPublicPreview: false, planFormat: 1,
-    revision: 7, removals: 1, notesRemovedAt: 1, guestCount: 10, reviewStatus: "draft", reviewNote: null, submittedAt: null,
-    updatedAt: new Date("2026-12-01T10:00:00.000Z"), documentSavedAt: null,
-    venue: { id: VENUE, slug: "trades-hall-glasgow", name: "Trades Hall" },
-    space: { id: ROOM, venueId: roomsVenue, slug: "grand-hall", name: "Grand Hall", widthM: "21.140", lengthM: "10.590", heightM: "7.000", floorPlanOutline: [] },
-  });
   /** A transaction in which one plan is found, whatever is asked for, with its format as its row holds it. */
   function finding(plan: PlanRecord, planFormat: number = plan.planFormat): Transaction {
     const query = { from: () => query, innerJoin: () => query, where: () => query, limit: () => Promise.resolve([{ ...plan, planFormat }]) };

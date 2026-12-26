@@ -1,0 +1,5 @@
+src/__tests__/plan-access.test.ts
+src/__tests__/set-plan-switches.test.ts
+src/__tests__/plan-switches-unreadable.test.ts
+src/__tests__/plan-document-writers.inventory.test.ts
+src/__tests__/people-erasure-plan.test.ts

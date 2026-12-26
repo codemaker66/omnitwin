@@ -1,0 +1,215 @@
+{
+ "the-rows-are-read-before-the-plan-is-held": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "      const judged = await judgeSave(tx, save, deps, { hold: true });\n",
+  "to": "      const early = await readPieces(tx, save.planId);\n      const held = await judgeSave(tx, save, deps, { hold: true });\n      const judged = held.kind === \"goes-on\" && held.rows !== undefined ? { ...held, rows: early } : held;\n"
+ },
+ "the-switch-is-asked-only-before-the-plan-is-held": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "await deps.switches(tx), rows);",
+  "to": "options.hold ? { saveRoute: \"open\", adoption: \"open\", adoptionPlanIds: new Set() } : await deps.switches(tx), rows);"
+ },
+ "only-the-version-is-compared": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  if (digestFor(save, before.travels) !== request.baseDigest)",
+  "to": "  if (adopted === undefined && digestFor(save, before.travels) !== request.baseDigest)"
+ },
+ "the-entry-holds-only-the-notes": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "objects: adopted ?? [...notes]",
+  "to": "objects: [...notes]"
+ },
+ "the-format-is-not-set": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "...(adopted === undefined ? {} : { planFormat: 2 }),",
+  "to": ""
+ },
+ "what-the-server-keeps-is-not-taken-from-the-rows": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "storedFromSent(request.document, (id) => carried.get(id))",
+  "to": "storedFromSent(request.document, (id) => (adopted === undefined ? carried.get(id) : undefined))"
+ },
+ "the-conflict-names-who-made-the-version": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "plan.revision === save.request.expectedRevision ? UNKNOWN_REVISION_CHANGE : await loadRevisionChange",
+  "to": "await loadRevisionChange"
+ },
+ "the-earlier-guest-count-is-lost": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "...(adopted === undefined ? {} : { guestCount: plan.guestCount }),",
+  "to": ""
+ },
+ "the-earlier-guest-count-only-when-this-save-changes-it": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "...(adopted === undefined ? {} : { guestCount: plan.guestCount }),",
+  "to": "...(adopted === undefined || plannedGuests === null || plannedGuests === plan.guestCount ? {} : { guestCount: plan.guestCount }),"
+ },
+ "how-the-room-was-arranged-only-when-something-moved": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "...(moved || adopted !== undefined ? await",
+  "to": "...(moved ? await"
+ },
+ "the-review-of-the-gangways-goes-though-nothing-moved": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "...(moved && \"gangwayReview\" in earlier",
+  "to": "...(\"gangwayReview\" in earlier"
+ },
+ "the-guest-count-is-read-before-the-plan-is-held": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "      const judged = await judgeSave(tx, save, deps, { hold: true });\n",
+  "to": "      const early = await judgeSave(tx, save, deps, { hold: false });\n      const held = await judgeSave(tx, save, deps, { hold: true });\n      const judged = held.kind === \"goes-on\" && early.kind === \"goes-on\" ? { ...held, plan: { ...held.plan, guestCount: early.plan.guestCount } } : held;\n"
+ },
+ "the-way-back-forgets-the-guest-count": {
+  "file": "docs/RUNBOOK.md",
+  "from": "    guest_count = (s.payload #>> '{earlier,guestCount}')::integer,\n",
+  "to": ""
+ },
+ "the-way-back-leaves-the-document": {
+  "file": "docs/RUNBOOK.md",
+  "from": "DELETE FROM plan_documents d USING as_it_stood s WHERE d.configuration_id = s.plan_id;\n",
+  "to": ""
+ },
+ "the-way-back-makes-no-new-version": {
+  "file": "docs/RUNBOOK.md",
+  "from": "plan_format = 1, revision = c.revision + 1, ",
+  "to": "plan_format = 1, "
+ },
+ "the-way-back-takes-any-plan": {
+  "file": "docs/RUNBOOK.md",
+  "from": " AND h.payload #> '{earlier,guestCount}' IS NOT NULL",
+  "to": ""
+ },
+ "nobody-in-the-room-is-told": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  emit(deps.log, \"layout.changed\", {",
+  "to": "  (adopted ? () => undefined : emit)(deps.log, \"layout.changed\", {"
+ },
+ "the-older-planner-goes-on-writing": {
+  "edits": [
+   {
+    "file": "packages/api/src/lib/plan-format.ts",
+    "from": "return planFormat === ROW_PLAN_FORMAT;",
+    "to": "return true;"
+   },
+   {
+    "file": "packages/api/src/lib/plan-format.ts",
+    "from": "return eq(configurations.planFormat, ROW_PLAN_FORMAT);",
+    "to": "return isNull(configurations.deletedAt);"
+   }
+  ]
+ },
+ "the-refusal-says-something-else": {
+  "file": "packages/api/src/lib/plan-format.ts",
+  "from": "last saved in the new planner. Open it there",
+  "to": "last saved elsewhere. Open it there"
+ },
+ "the-keeping-date-passes-over-the-version": {
+  "file": "packages/api/src/services/piece-note-retention.ts",
+  "from": "const payload = revisionWithoutPieceNotes(row.payload);",
+  "to": "const payload = \"earlier\" in (row.payload as object) ? null : revisionWithoutPieceNotes(row.payload);"
+ },
+ "an-erasure-passes-over-the-version": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    if (payload === revision.payload) continue;",
+  "to": "    if (payload === revision.payload || \"earlier\" in (revision.payload as object)) continue;"
+ },
+ "a-note-comes-out-of-an-erasure-too-long": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "const rows = heldRowsWithoutNames(payload[\"objects\"], reworded[\"objects\"], names);",
+  "to": "const rows = reworded[\"objects\"];"
+ },
+ "a-note-comes-out-of-an-erasure-too-long-by-the-rule-alone": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "const rows = heldRowsWithoutNames(payload[\"objects\"], reworded[\"objects\"], names);",
+  "to": "const rows = reworded[\"objects\"];"
+ },
+ "adoption-ignores-its-switch": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "return switches.adoption === \"open\" || (switches.adoption === \"named\" && switches.adoptionPlanIds.has(planId));",
+  "to": "return switches.adoption !== undefined || planId === \"\";"
+ },
+ "a-document-left-beside-the-rows-is-kept": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "set: document })",
+  "to": "set: adopted === undefined ? document : { updatedAt: savedAt } })"
+ },
+ "a-note-on-a-row-is-not-seen-as-held": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "[id, noteOf(metadata)]",
+  "to": "[id, metadata === undefined ? noteOf(metadata) : null]"
+ },
+ "a-note-no-document-holds-is-adopted": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "new Set([\"number-replaced\", \"note-unreadable\"])",
+  "to": "new Set([\"number-replaced\"])"
+ },
+ "a-replaced-number-is-adopted": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "new Set([\"number-replaced\", \"note-unreadable\"])",
+  "to": "new Set([\"note-unreadable\"])"
+ },
+ "a-group-of-text-is-adopted": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": " || planHoldsOpaqueGroup(read.document)) return false;",
+  "to": " || (rows.length < 0 && planHoldsOpaqueGroup(read.document))) return false;"
+ },
+ "renumbered-tables-are-adopted": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "return tableNumbering(read.document) !== \"differs\";",
+  "to": "return tableNumbering(read.document) !== undefined;"
+ },
+ "a-room-nobody-furnishes-is-adopted": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-access.ts",
+    "from": ": !facts.furnished ? \"ROOM_NOT_FURNISHED\"",
+    "to": ": !facts.furnished && facts.format === 2 ? \"ROOM_NOT_FURNISHED\""
+   },
+   {
+    "file": "packages/api/src/services/plan-access.ts",
+    "from": "!plan.isPublicPreview && furnished && switches",
+    "to": "!plan.isPublicPreview && switches"
+   }
+  ]
+ },
+ "a-visitors-plan-is-adopted": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "plan.planFormat === 1 && !plan.isPublicPreview && furnished",
+  "to": "plan.planFormat === 1 && furnished"
+ },
+ "a-visitors-plan-is-adopted-by-the-rule-alone": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "plan.planFormat === 1 && !plan.isPublicPreview && furnished",
+  "to": "plan.planFormat === 1 && furnished"
+ },
+ "the-command-names-a-visitors-plan": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "[id, { visitors }]",
+  "to": "[id, { visitors: visitors && id === \"\" }]"
+ },
+ "named-opens-to-every-plan": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "return { adoption: \"named\", adoptionPlanIds",
+  "to": "return { adoption: \"open\", adoptionPlanIds"
+ },
+ "a-list-opens-by-itself": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "if (row?.adoption === \"named\")",
+  "to": "if (row !== undefined && row.adoptionPlanIds.length > 0)"
+ },
+ "closing-keeps-the-list": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "{ adoption: \"closed\", adoptionPlanIds: [] }",
+  "to": "{ adoption: \"closed\" }"
+ },
+ "a-deleted-plan-counts-as-there": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "and(inArray(configurations.id, [...planIds]), isNull(configurations.deletedAt))",
+  "to": "and(inArray(configurations.id, [...planIds]), isNull(sql`null`), isNull(sql`null::text`))"
+ },
+ "the-triggers-are-not-looked-at-for-adoption": {
+  "file": "packages/api/src/scripts/set-plan-switches.ts",
+  "from": "if (saveRoute === \"open\" || named.length > 0)",
+  "to": "if (saveRoute === \"open\")"
+ }
+}

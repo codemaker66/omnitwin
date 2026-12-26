@@ -622,7 +622,7 @@ describe.skipIf(target === undefined)("saving a plan kept as one document, on th
     expect(await all(plan.id)).toBe(before);
   }));
 
-  it("a review holds a client's save and never the venue's own admin; a room nobody furnishes and a plan kept as rows are saved by no one", async () => bench.whileOpen(async () => {
+  it("a review holds a client's save and never the venue's own admin; a room nobody furnishes, and a plan kept as rows while adoption is closed, are saved by no one", async () => bench.whileOpen(async () => {
     for (const review of ["submitted", "under_review", "approved", "archived"]) {
       const { plan, headers, copy } = await opened(storedPlan("rigid-groups"), OWNER, { ownerId: bench.them.readers.owner.id, review });
       const { details } = await refusedWith(plan, 409, "CONFIG_LOCKED", () => bench.send(plan.id, composeSave(copy, nudged(copy.document)), headers));
@@ -634,13 +634,10 @@ describe.skipIf(target === undefined)("saving a plan kept as one document, on th
     const other = await opened(storedPlan("rigid-groups"), STAFF, { ...(saloon === undefined ? {} : { spaceId: saloon }) });
     await refusedWith(other.plan, 409, "ROOM_NOT_FURNISHED", () => bench.send(other.plan.id, composeSave({ ...other.copy, revision: 4 }, nudged(other.copy.document)), other.headers));
 
-    // Nothing in this version turns a row plan into a document plan, whatever the switch in the database holds.
-    await bench.pool.query("UPDATE plan_save_switches SET adoption = 'open'");
     const rowPlan = bench.them.plan("a claimed plan");
     const envelope = await bench.open(rowPlan.id, as(STAFF, rowPlan));
     expect(envelope.access).toMatchObject({ mode: "view", viewReason: "saving-not-open" });
     await refusedWith(rowPlan, 409, "SAVING_NOT_OPEN", () => bench.send(rowPlan.id, composeSave(copyOf(envelope)), as(STAFF, rowPlan)));
-    await bench.pool.query("UPDATE plan_save_switches SET adoption = 'closed'");
   }));
 
   it("a request with two faults is told the earlier one", async () => bench.whileOpen(async () => {

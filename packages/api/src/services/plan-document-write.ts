@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
-import { canJoinLayoutLive, planContentDigest, planDocumentDigest, type PlanDocumentV1, type StoredPlanDocumentV1 } from "@omnitwin/types";
+import { canJoinLayoutLive, documentFromRows, planContentDigest, planDocumentDigest, type PlanDocumentV1, type PlanRow, type StoredPlanDocumentV1 } from "@omnitwin/types";
 import { planHeldIds, planStoredContentDigest, storedFromSent, travelFromStored } from "@omnitwin/types/plan-held";
 import { isPlanOpaqueGroupId, layoutMoved, projectPlanDocument } from "@omnitwin/types/plan-projection";
 import type { DocumentInvalidDetails, PlanSentDocumentV1, PreviousSaveLanded } from "@omnitwin/types/plan-save";
@@ -8,8 +8,8 @@ import { planSaveId, planSaveIdKind } from "@omnitwin/types/plan-save-id";
 import type { Database } from "../db/client.js";
 import { planDocuments, planDocumentSaves } from "../db/plan-schema.js";
 import { assetDefinitions, configurationLayoutRevisions, configurations } from "../db/schema.js";
-import { loadRevisionChange } from "../lib/configuration-revision.js";
-import { HELD_PIECE_OMITTED_REFUSAL, NOTE_HELD_REFUSAL } from "../lib/guest-plan-notes.js";
+import { UNKNOWN_REVISION_CHANGE, loadRevisionChange } from "../lib/configuration-revision.js";
+import { HELD_PIECE_OMITTED_REFUSAL, NOTE_HELD_REFUSAL, noteOf } from "../lib/guest-plan-notes.js";
 import { identityTakenRefusal, syncPlacedObjectBatch, type PlacedObjectBatchItem } from "../lib/placed-object-batch.js";
 import { placementOutOfBoundsBody, refusedPlacements } from "../lib/placement-validation.js";
 import { declarePlanRowsWriter } from "../lib/plan-rows-guard.js";
@@ -24,6 +24,7 @@ import {
   planNotOpenedAnswer,
   planSaveFactsOf,
   planSaveVerdict,
+  readPieces,
   withheldFor,
   type PlanRecord,
   type ReadPlanSwitches,
@@ -35,10 +36,20 @@ import { SAVING_NOT_OPEN, planCarriesNote, refused, type AdmittedSave, type Plan
 import { readPlanSwitches } from "./plan-switches.js";
 
 // ---------------------------------------------------------------------------
-// Storing a save of a plan kept as one document (T-926): steps 4 to 8 of the
+// Storing a save of a plan as one document (T-926): steps 4 to 8 of the
 // contract's order of work (docs/engineering/studio-bridge.md, 4.3). The
 // request has passed steps 1 to 3 (services/plan-save-admit.ts). A new plan is
 // made in services/plan-document-make.ts; everything after that is a save.
+//
+// A plan kept as rows is adopted by its first save that is accepted here: the
+// same save, stored the same way, and from then on the plan is kept as its
+// document (8.5). What adoption adds stands in three places. Its base is the
+// document its rows give, read once under the plan's lock and judged by the
+// same rows; the plan's row takes the format of a document plan; and the entry
+// in the history holds the rows whole, as they stood, with what the plan's own
+// row said beside them, so that the plan can be put back by hand from that one
+// entry (docs/RUNBOOK.md). Which row plans are adopted is the verdict's
+// (services/plan-access.ts), and it is asked twice like everything else.
 //
 // A save is judged twice by the same function. First in a read-only
 // transaction, so that one that will be refused holds nothing and costs its
@@ -160,11 +171,15 @@ async function previousSaveLanded(tx: Transaction, plan: PlanRecord, { reader, r
   return { state: entry !== undefined && entry.source !== "plan_document" ? "none" : "cannot-say" };
 }
 
-/** The refusal of a save made from another version than the one that stands: which stands, since when, and who changed it when this caller may be told. */
+/**
+ * The refusal of a save made from another version than the one that stands: which stands, since when, and who changed
+ * it when this caller may be told. The older planner changes a single piece under the same revision, and nothing
+ * records who did or when: then neither is said, and never who made the revision that both have.
+ */
 async function revisionConflict(tx: Transaction, plan: PlanRecord, save: Admitted, log: FastifyBaseLogger): Promise<Refusal> {
   const { user } = save.caller;
   const landed = await previousSaveLanded(tx, plan, save);
-  const { changedAt, changedBy } = await loadRevisionChange(tx, plan.id, plan.revision, {
+  const { changedAt, changedBy } = plan.revision === save.request.expectedRevision ? UNKNOWN_REVISION_CHANGE : await loadRevisionChange(tx, plan.id, plan.revision, {
     discloseActor: user !== null && canJoinLayoutLive(
       { userId: user.id, role: user.role, venueId: user.venueId, platformRole: user.platformRole },
       { ownerUserId: plan.ownerId, venueId: plan.venue.id },
@@ -182,8 +197,8 @@ async function revisionConflict(tx: Transaction, plan: PlanRecord, save: Admitte
   });
 }
 
-/** A save that goes on, with the plan it was judged against. */
-interface GoesOn { readonly kind: "goes-on"; readonly plan: PlanRecord }
+/** A save that goes on, with the plan it was judged against and, for a row plan that is held, the rows it was judged by. */
+interface GoesOn { readonly kind: "goes-on"; readonly plan: PlanRecord; readonly rows: readonly PlanRow[] | undefined }
 
 /**
  * Judges a save against its plan as this transaction sees it: the plan and the caller, whether it was stored already,
@@ -222,17 +237,18 @@ async function judgeSave(tx: Transaction, save: Admitted, deps: PlanWriteDeps, o
     };
   }
 
-  const facts = await planSaveFactsOf(tx, plan, caller, reader, await deps.switches(tx));
+  // Read once, and only once nobody else can write them: what is judged, what the copy is held against and what the
+  // history keeps are then the same rows. Before that they are read for the judgement alone, when it can depend on them.
+  const rows = options.hold && plan.planFormat === 1 ? await readPieces(tx, plan.id) : undefined;
+  const facts = await planSaveFactsOf(tx, plan, caller, reader, await deps.switches(tx), rows);
   const verdict = planSaveVerdict(facts);
   if (!verdict.accept) {
     if (verdict.code === "ROOM_NOT_FURNISHED") return ROOM_NOT_FURNISHED;
     if (verdict.code === "SAVING_NOT_OPEN") return SAVING_NOT_OPEN;
     return refused(409, "CONFIG_LOCKED", "This plan is closed to changes at the moment. Your changes stay on this device.", { reviewStatus: facts.reviewStatus });
   }
-  // Nothing in this version turns a row plan into a document plan, and its switch reads as closed.
-  if (plan.planFormat !== 2) return SAVING_NOT_OPEN;
   if (plan.revision !== request.expectedRevision) return revisionConflict(tx, plan, save, deps.log);
-  return { kind: "goes-on", plan };
+  return { kind: "goes-on", plan, rows };
 }
 
 // --- What a document asks for ----------------------------------------------
@@ -248,7 +264,8 @@ function opaqueGroups(document: PlanSentDocumentV1): Refusal | null {
 
 /**
  * Why a document that is well formed cannot stand in this plan's room, or null. Judged before the save is charged, and
- * not again under the lock: the pieces it is compared with cannot have changed while the revision is the same.
+ * not again under the lock: a piece it is compared with that changed since has changed the plan's digest, whatever the
+ * revision says, and the save is then a conflict.
  *
  * Only what stands on the floor is held to it: a stack member has its base's place.
  */
@@ -300,7 +317,28 @@ function settleNotes(save: Admitted, stored: ReadonlyMap<string, unknown>): Read
   return settled;
 }
 
-/** What the plan's own row says of a layout and a move makes untrue: how the room is arranged, and the venue's review of its gangways. */
+/** The plan a save is stored over, as it stands once it is held. */
+interface PlanAsItStands {
+  /** As the server keeps it. */
+  readonly stored: StoredPlanDocumentV1;
+  /** The same as it travels to a reader who is shown notes: what this save's copy was made from, if nothing changed since. */
+  readonly travels: PlanDocumentV1;
+  /** What each of its rows holds as its note. Every row is named. */
+  readonly notes: ReadonlyMap<string, unknown>;
+}
+
+/** A row plan's document is the one its rows give, by the function the load answers with; a document plan's is the one it has stored. */
+async function asItStands(tx: Transaction, plan: PlanRecord, rows: readonly PlanRow[] | undefined): Promise<PlanAsItStands> {
+  if (rows !== undefined) {
+    const { stored, document } = documentFromRows(rows, plan.id);
+    return { stored, travels: document, notes: new Map(rows.map(({ id, metadata }) => [id, noteOf(metadata)])) };
+  }
+  const held = await readHeldDocument(tx, plan);
+  const stored = storedDocument(plan, held.document);
+  return { stored, travels: travelFromStored(stored, (id) => held.notes.get(id)), notes: held.notes };
+}
+
+/** What the plan's own row says of a layout, and a move makes untrue: how the room is arranged, and the venue's review of its gangways. */
 async function earlierLayout(tx: Transaction, planId: string): Promise<Readonly<Record<string, unknown>>> {
   const [row] = await tx.select({ layoutStyle: configurations.layoutStyle, gangwayReview: sql<unknown>`${configurations.metadata} -> 'gangwayReview'` })
     .from(configurations)
@@ -311,14 +349,15 @@ async function earlierLayout(tx: Transaction, planId: string): Promise<Readonly<
 }
 
 /** What stands once the plan is held and the save has been judged against it: the version it stores, and what was saved for the log. */
-interface Stored { readonly kind: "stored"; readonly plan: PlanRecord; readonly revision: number; readonly savedAt: Date; readonly pieces: number }
+interface Stored { readonly kind: "stored"; readonly plan: PlanRecord; readonly adopted: boolean; readonly revision: number; readonly savedAt: Date; readonly pieces: number }
 
 /**
- * Stores a save of a document plan whose row this transaction holds and which was judged under that hold. What is
- * refused here before the first write leaves nothing to undo; `refuse` undoes the rest.
+ * Stores a save of a plan whose row this transaction holds and which was judged under that hold. `rows` is a row
+ * plan's, which this save adopts. What is refused here before the first write leaves nothing to undo; `refuse` undoes
+ * the rest.
  */
 async function storeDocument(
-  tx: Transaction, plan: PlanRecord, save: Admitted, deps: PlanWriteDeps, refuse: (refusal: Refusal) => never,
+  tx: Transaction, { plan, rows: adopted }: GoesOn, save: Admitted, deps: PlanWriteDeps, refuse: (refusal: Refusal) => never,
 ): Promise<Stored | Refusal> {
   const { request, saveId, caller } = save;
   // Before the digest: a copy that holds words since removed is told that, and never that a colleague changed the plan.
@@ -327,30 +366,37 @@ async function storeDocument(
       removals: plan.removals, notesRemovedAt: plan.notesRemovedAt,
     });
   }
-  const held = await readHeldDocument(tx, plan);
-  const before = storedDocument(plan, held.document);
+  const before = await asItStands(tx, plan, adopted);
   // The revision says that a version is the latest. This says that the copy was made from it.
-  if (digestFor(save, travelFromStored(before, (id) => held.notes.get(id))) !== request.baseDigest) return revisionConflict(tx, plan, save, deps.log);
+  if (digestFor(save, before.travels) !== request.baseDigest) return revisionConflict(tx, plan, save, deps.log);
 
-  const notes = settleNotes(save, held.notes);
+  const notes = settleNotes(save, before.notes);
   if ("kind" in notes) return notes;
-  // What the server alone keeps for a piece follows it by its id, into a stack and out again.
-  const carried = new Map(everyPiece(before).map((piece) => [piece.id, piece.carried]));
+  // What the server alone keeps for a piece follows it by its id, into a stack and out again. It is taken from the
+  // rows once, when the plan is adopted.
+  const carried = new Map(everyPiece(before.stored).map((piece) => [piece.id, piece.carried]));
   const after: StoredPlanDocumentV1 = storedFromSent(request.document, (id) => carried.get(id));
   const rows = projectPlanDocument(after);
-  const moved = layoutMoved(projectPlanDocument(before), rows);
-  const earlier = moved ? await earlierLayout(tx, plan.id) : {};
+  const moved = layoutMoved(projectPlanDocument(before.stored), rows);
 
   const revision = plan.revision + 1;
   const savedAt = new Date();
   const { plannedGuests } = request.document.counts;
+  // What the plan's own row said that this version makes untrue. The version that takes an older plan over keeps all of
+  // it, whether this save changes it or not: a later save changes it too, no document of the plan says what the older
+  // planner counted, and the plan is put back from this one entry (docs/RUNBOOK.md).
+  const earlier = {
+    ...(moved || adopted !== undefined ? await earlierLayout(tx, plan.id) : {}),
+    ...(adopted === undefined ? {} : { guestCount: plan.guestCount }),
+  };
   allWritten("changes to its plan", await tx.update(configurations)
     .set({
       revision,
       updatedAt: savedAt,
+      ...(adopted === undefined ? {} : { planFormat: 2 }),
       ...(plannedGuests === null ? {} : { guestCount: plannedGuests }),
       ...(moved ? { layoutStyle: "custom" as const } : {}),
-      ...("gangwayReview" in earlier ? { metadata: sql`${configurations.metadata} - 'gangwayReview'` } : {}),
+      ...(moved && "gangwayReview" in earlier ? { metadata: sql`${configurations.metadata} - 'gangwayReview'` } : {}),
     })
     .where(eq(configurations.id, plan.id))
     .returning({ id: configurations.id }), 1);
@@ -362,16 +408,17 @@ async function storeDocument(
     savedAt,
     standsFor: savedAs(save),
   }).returning({ id: planDocumentSaves.saveId }), 1);
-  allWritten("documents", await tx.update(planDocuments)
-    .set({ schema: after.schema, document: after, contentDigest: planStoredContentDigest(after), updatedAt: savedAt, updatedBy: caller.user?.id ?? null })
-    .where(eq(planDocuments.configurationId, plan.id))
+  const document = { schema: after.schema, document: after, contentDigest: planStoredContentDigest(after), updatedAt: savedAt, updatedBy: caller.user?.id ?? null };
+  // A row plan has none stored. One left beside its rows, by a plan put back by hand, is no record of it and is replaced.
+  allWritten("documents", await tx.insert(planDocuments).values({ configurationId: plan.id, ...document })
+    .onConflictDoUpdate({ target: planDocuments.configurationId, set: document })
     .returning({ id: planDocuments.configurationId }), 1);
 
   await declarePlanRowsWriter(tx, "document");
   const written = await syncPlacedObjectBatch(tx, plan.id, rows.map(({ id, metadata, ...row }): PlacedObjectBatchItem => ({
     ...row,
     // By its row's id only where it has one here: another plan's row is then refused by name, not passed over.
-    ...(held.notes.has(id) ? { id } : { newId: id }),
+    ...(before.notes.has(id) ? { id } : { newId: id }),
     metadata: notes.has(id) ? { ...metadata, notes: notes.get(id) } : metadata,
   })), (identities) => {
     const taken = identityTakenRefusal(identities);
@@ -386,12 +433,13 @@ async function storeDocument(
     actorUserId: caller.user?.id ?? null,
     payload: {
       document: after,
-      // Where the note-keeping pass looks for a note in the history. One that is not text is copied nowhere.
-      objects: [...notes].flatMap(([id, note]) => (typeof note === "string" ? [{ id, metadata: { notes: note } }] : [])),
+      // Where the note-keeping pass looks for a note in the history. One that is not text is copied nowhere. At adoption
+      // these are the plan's rows whole, as they stood and with the notes they held, so that it can be put back by hand.
+      objects: adopted ?? [...notes].flatMap(([id, note]) => (typeof note === "string" ? [{ id, metadata: { notes: note } }] : [])),
       ...(Object.keys(earlier).length === 0 ? {} : { earlier }),
     },
   }).returning({ revision: configurationLayoutRevisions.revision }), 1);
-  return { kind: "stored", plan, revision, savedAt, pieces: rows.length };
+  return { kind: "stored", plan, adopted: adopted !== undefined, revision, savedAt, pieces: rows.length };
 }
 
 /** Judges a save under the plan's lock and stores it, in one transaction that any refusal undoes whole. */
@@ -399,7 +447,7 @@ async function storeUnderTheLock(db: Database, save: Admitted, deps: PlanWriteDe
   try {
     return await writeOrRefuse<Stored | PlanSaveOutcome>(db, async (tx, refuse) => {
       const judged = await judgeSave(tx, save, deps, { hold: true });
-      return judged.kind === "goes-on" ? storeDocument(tx, judged.plan, save, deps, refuse) : judged;
+      return judged.kind === "goes-on" ? storeDocument(tx, judged, save, deps, refuse) : judged;
     });
   } catch (error) {
     if (lockConflictOf(error) !== null) return RETRY;
@@ -409,7 +457,7 @@ async function storeUnderTheLock(db: Database, save: Admitted, deps: PlanWriteDe
   }
 }
 
-/** The one writer of a document plan: steps 4 to 8 for a save that was admitted. */
+/** The one writer of a document plan, and what makes a row plan one: steps 4 to 8 for a save that was admitted. */
 export function writePlanDocument(db: Database, save: Admitted, deps: PlanWriteDeps): Promise<PlanSaveOutcome> {
   return goingByTheSwitches(deps.switches, deps.log, (switches) => judgeAndStore(db, save, { ...deps, switches }));
 }
@@ -433,12 +481,12 @@ async function judgeAndStore(db: Database, save: Admitted, deps: PlanWriteDeps):
   const outcome = await storeUnderTheLock(db, save, deps);
   if (outcome.kind !== "stored") return outcome;
 
-  const { plan, revision, savedAt, pieces } = outcome;
+  const { plan, adopted, revision, savedAt, pieces } = outcome;
   const actorUserId = save.caller.user?.id ?? null;
   deps.log.info({
     event: "plan.saved",
     ...(plan.isPublicPreview ? {} : { configId: plan.id }),
-    venueId: plan.venue.id, class: planClass(plan), revision, pieces, client: save.request.client,
+    venueId: plan.venue.id, class: planClass(plan), revision, pieces, ...(adopted ? { adopted } : {}), client: save.request.client,
   }, "a plan document was saved");
   // Only now, when it stands: an open planner reads the plan again when it is told of this.
   emit(deps.log, "layout.changed", {
