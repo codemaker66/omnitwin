@@ -16,11 +16,16 @@ go() { local name=$1; shift; E2E_WEB_SERVER=${SERVER-built} xvfb-run --auto-serv
 timed go own front-door-first-screen --repeat-each=5 || { failed=1; sed 's/\x1b\[[0-9;]*m//g' "$LAB/logs/own.log" | awk '/^  2\) /{exit} /^    [-+] |^    @@|Error:/' | cut -c1-200 | head -150; }
 SERVER="" timed go own-on-the-development-server front-door-first-screen || failed=1
 # Each of the small rules by itself: taken away, something has to go red.
-spoil() { local file=$1 rule=$2 what=$3; shift 3; cp "$file" "$LAB/keep"; sed -i -E "$rule" "$file"; cmp -s "$file" "$LAB/keep" && echo "SPOILT $what: NOTHING WAS TAKEN AWAY"; "$@" > "$LAB/logs/spoilt.log" 2>&1 && echo "SPOILT $what: STAYED GREEN" || echo "SPOILT $what: red, as it has to be: $(sed 's/\x1b\[[0-9;]*m//g' "$LAB/logs/spoilt.log" | grep -m2 -E 'Error:|faded|bare' | tr -s ' ' | tr '\n' ';' | cut -c1-240)"; cp "$LAB/keep" "$file"; }
-timed spoil src/lib/front-door-block.ts '/own\.style\.transition = "none"/d' "a link lights up a second time" pnpm exec playwright test front-door-first-screen --retries=0 --reporter=list
-timed spoil src/lib/front-door-block.ts '/keepLit\(ownLit, /d' "the link under a resting mouse goes out and lights up again" pnpm exec playwright test front-door-first-screen --retries=0 --reporter=list
-timed spoil src/lib/front-door-block.ts '/photograph\.before\(shown\);/d' "the photograph on the screen goes before the page's own can be drawn" pnpm exec playwright test front-door-first-screen --retries=0 --reporter=list
-timed spoil src/pages/front-door/standing.css '/:has\(/s/ animation: none;//' "the message is held back" pnpm exec vitest run src/pages/__tests__/front-door-first-screen.test.tsx
+# what must be found in its report: a red for another reason proves nothing.
+spoil() { local file=$1 rule=$2 what=$3 own=$4 told; shift 4; cp "$file" "$LAB/keep"; sed -i -E "$rule" "$file"; cmp -s "$file" "$LAB/keep" && { echo "SPOILT $what: NOTHING WAS TAKEN AWAY"; failed=1; }
+  if "$@" > "$LAB/logs/spoilt.log" 2>&1; then echo "SPOILT $what: STAYED GREEN"; failed=1; else
+    told=$(sed 's/\x1b\[[0-9;]*m//g' "$LAB/logs/spoilt.log" | grep -m2 -E "$own" | tr -s ' ' | tr '\n' ';' | cut -c1-240)
+    [ -n "$told" ] && echo "SPOILT $what: red, as it has to be: $told" || { echo "SPOILT $what: RED FOR ANOTHER REASON: $(sed 's/\x1b\[[0-9;]*m//g' "$LAB/logs/spoilt.log" | grep -m3 -E 'Error:|^ *[-+] ' | tr -s ' ' | tr '\n' ';' | cut -c1-240)"; failed=1; }
+  fi; cp "$LAB/keep" "$file"; }
+timed spoil src/lib/front-door-block.ts '/own\.style\.transition = "none"/d' "a link lights up a second time" '^ *\+ +"faded": [1-9]' pnpm exec playwright test front-door-first-screen --retries=0 --reporter=list
+timed spoil src/lib/front-door-block.ts '/keepLit\(ownLit, /d' "the link under a resting mouse goes out and lights up again" '^ *\+ +"faded": [1-9]' pnpm exec playwright test front-door-first-screen --retries=0 --reporter=list
+timed spoil src/pages/RoomsHomePage.tsx '/srcSet=\{heroStill\.srcSet\}/d' "the page asks for another photograph than the one on the screen" '^ *\+ +"bare": [1-9]' pnpm exec playwright test front-door-first-screen --retries=0 --reporter=list
+timed spoil src/pages/front-door/standing.css '/:has\(/s/ animation: none;//' "the message is held back" 'to match .*alert' pnpm exec vitest run src/pages/__tests__/front-door-first-screen.test.tsx
 timed go others front-door-responsive navigation enquiry-letter public-acquisition-visual-performance || failed=1
 # The check of the live site, its case of the front door alone, played on this machine: neither address is the live one.
 PROD_SMOKE=1 SMOKE_BASE_URL=http://localhost:5173 SMOKE_API_URL=http://localhost:3001 timed go smoke production-smoke -g "the front door stands" || failed=1
@@ -44,4 +49,18 @@ git -C "$TENX_TREE" apply -R --whitespace=nowarn "$LAB/source.patch" || exit 1
 timed for_cases || exit 1
 timed go without front-door-first-screen && { echo "WITHOUT THE CHANGE IT PASSED: it proves nothing"; failed=1; } || echo "without the change its case fails, as it has to"
 cp -r test-results "$LAB/results/" 2>/dev/null
+# Last: the front page on an old phone's line that dies, at two moments for 15 seconds and once for good. The tree is as it was before the change by now; the finished site was built above.
+dying() (
+  source "$LAB/pub/wire.sh"; site_build before && wire_local || exit 1
+  declare -A AT=([before]=5660 [built]=5664)
+  for v in before built; do within lab node "$LAB/bench/site.mjs" --dist="$LAB/build/$v" --public="$TENX_TREE/packages/web/public" --config="$TENX_TREE/packages/web/vercel.json" --port="${AT[$v]}" --api=3626 --rtt=0 > "$LAB/logs/site-$v.log" 2>&1 &
+    for _ in $(seq 1 60); do grep -q '"ready":true' "$LAB/logs/site-$v.log" && break; sleep 0.25; done; grep -q '"ready":true' "$LAB/logs/site-$v.log" || { cat "$LAB/logs/site-$v.log"; exit 1; }; done
+  one() { local v=$1 from=$2 long=$3 n=$4 l=$5; wire lab $(line_for oldphone)
+    within lab timeout -k 5 130 node "$LAB/pub/visit.mjs" --wire "--url=https://site.localhost:${AT[$v]}/" --ready=h1.rooms__heroName "--alive=#root [data-testid='rooms-home']" --device=oldphone --runs=1 --visits=first "--go=$n" "--label=$l" --settle=1500 "--drop=$from,$long,lo" "--netem=delay 75ms rate 1.6mbit limit 64" "--after=$LAB/pub/facts.mjs" --limit=45000 > "$LAB/logs/last.txt" 2>&1 \
+      || { echo "went wrong: $l go $n"; tail -14 "$LAB/logs/last.txt" | cut -c1-300; }; }
+  for n in 1 2; do for from in 1500 700; do for v in $([ $n = 1 ] && echo before built || echo built before); do left 480 && one $v $from 15000 $n "dies-$from-$v"; done; done; done
+  for v in before built; do left 520 && one $v 700 900000 1 "dead-for-good-$v"; done
+  echo "one line for each go"; node "$LAB/pub/dead.mjs" "$LAB/results"
+)
+timed dying || echo "THE DYING LINE WAS NOT MEASURED"
 exit $failed

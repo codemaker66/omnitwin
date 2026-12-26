@@ -141,7 +141,7 @@ index 6a1afd135c0..39521019c1b 100644
    // they asked for and what is happening, as the tour's own stages do.
    if (TOUR_PATH.test(pathname)) {
 diff --git a/packages/web/src/lib/__tests__/home-route-preload-plugin.test.ts b/packages/web/src/lib/__tests__/home-route-preload-plugin.test.ts
-index d8db457c67e..1c7f0b6e652 100644
+index d8db457c67e..a521e5dc694 100644
 --- a/packages/web/src/lib/__tests__/home-route-preload-plugin.test.ts
 +++ b/packages/web/src/lib/__tests__/home-route-preload-plugin.test.ts
 @@ -1,8 +1,10 @@
@@ -190,6 +190,15 @@ index d8db457c67e..1c7f0b6e652 100644
  describe("homeRoutePreloadScript", () => {
    const script = homeRoutePreloadScript({ modules: ["assets/a.js"], styles: ["assets/a.css"] }, "/");
  
+@@ -181,7 +211,7 @@ describe("plannerRoutePreloadScript", () => {
+       return element;
+     });
+     vi.stubGlobal("fetch", fetchMock);
+-    // eslint-disable-next-line @typescript-eslint/no-implied-eval, no-new-func -- the inline script, as index.html runs it
++    // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the inline script, as index.html runs it
+     new Function(script)();
+     return [...document.head.querySelectorAll("link")];
+   }
 diff --git a/packages/web/src/lib/front-door-block-plugin.ts b/packages/web/src/lib/front-door-block-plugin.ts
 new file mode 100644
 index 00000000000..8417761b065
@@ -336,10 +345,10 @@ index 00000000000..8417761b065
 +}
 diff --git a/packages/web/src/lib/front-door-block.ts b/packages/web/src/lib/front-door-block.ts
 new file mode 100644
-index 00000000000..438ad4818ce
+index 00000000000..fff79dda45f
 --- /dev/null
 +++ b/packages/web/src/lib/front-door-block.ts
-@@ -0,0 +1,92 @@
+@@ -0,0 +1,81 @@
 +// ---------------------------------------------------------------------------
 +// The front door's first screen may stand in the document before the app is
 +// there (front-door-block-plugin.ts). The page draws the same screen and takes
@@ -387,10 +396,10 @@ index 00000000000..438ad4818ce
 +
 +/**
 + * Puts the page in the place of the standing first screen, with the keyboard on
-+ * the link it was on, the link under a mouse still lit and the photograph never
-+ * gone. False while somebody is pressing on that screen: their press would come
-+ * to nothing. Then nothing has happened yet, and `whenLetGo` says when to try
-+ * again.
++ * the link it was on and the link under a mouse still lit. Both photographs are
++ * drawn in the same frame as the words (decoding="sync"), so the hall stays.
++ * False while somebody is pressing on that screen: their press would come to
++ * nothing. Then nothing has happened yet, and `whenLetGo` says when to try again.
 + */
 +export function takeOverFirstScreen(page: HTMLElement): boolean {
 +  const standing = standingFirstScreen();
@@ -412,17 +421,6 @@ index 00000000000..438ad4818ce
 +  const ownLit = ownPlaces[underMouse];
 +  if (lit !== undefined && ownLit !== undefined) keepLit(ownLit, getComputedStyle(lit));
 +
-+  // A browser may take some frames to draw a new <img>, even one whose picture it
-+  // has already. Until it has drawn the page's own, the one on the screen stays
-+  // beneath; and for good where the page's own has no picture to draw.
-+  const shown = standing.querySelector("img");
-+  const photograph = page.querySelector("img");
-+  if (shown !== null && photograph !== null) {
-+    shown.alt = "";
-+    photograph.before(shown);
-+    const ready = (): void => { requestAnimationFrame(() => { requestAnimationFrame(() => { shown.remove(); }); }); };
-+    photograph.decode().then(ready, () => { if (photograph.naturalWidth > 0) ready(); });
-+  }
 +  standing.remove();
 +  return true;
 +}
@@ -749,7 +747,7 @@ index 50408010078..52da61f127e 100644
  
    /* Five columns do not fit a phone: each room becomes its own block, its
 diff --git a/packages/web/src/pages/RoomsHomePage.tsx b/packages/web/src/pages/RoomsHomePage.tsx
-index 967977cf8b2..1a8260bc4bc 100644
+index 967977cf8b2..a46e2963821 100644
 --- a/packages/web/src/pages/RoomsHomePage.tsx
 +++ b/packages/web/src/pages/RoomsHomePage.tsx
 @@ -1,5 +1,5 @@
@@ -824,12 +822,23 @@ index 967977cf8b2..1a8260bc4bc 100644
        className={`rooms fr-root${resolved ? " rooms--resolved" : ""}`}
        data-theme="light"
        data-testid="rooms-home"
+@@ -323,7 +346,9 @@ export function RoomsHomePage(): ReactElement {
+               // The page's largest paint. Lowercase via spread: react-dom 18.3
+               // drops the camelCase prop (see FreshPage's hero).
+               {...({ fetchpriority: "high" } as { readonly fetchpriority: string })}
+-              decoding="async"
++              // In the same frame as the words around it. With "async" a browser may draw those first, and the hall
++              // went dark for some frames as this page took the place of index.html's first screen.
++              decoding="sync"
+             />
+             <div className="rooms__heroInk" aria-hidden="true" />
+             <div className="rooms__heroText">
 diff --git a/packages/web/src/pages/__tests__/front-door-first-screen.test.tsx b/packages/web/src/pages/__tests__/front-door-first-screen.test.tsx
 new file mode 100644
-index 00000000000..bea1fe38803
+index 00000000000..e5b4291b45c
 --- /dev/null
 +++ b/packages/web/src/pages/__tests__/front-door-first-screen.test.tsx
-@@ -0,0 +1,378 @@
+@@ -0,0 +1,359 @@
 +import { readFileSync } from "node:fs";
 +import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 +import { MemoryRouter } from "react-router-dom";
@@ -996,33 +1005,14 @@ index 00000000000..bea1fe38803
 +    expect(ownPage()?.classList.contains("rooms--resolved")).toBe(true);
 +  });
 +
-+  it.each([
-+    ["until the page's own has been drawn", true, 1_535],
-+    ["until the page's own is there, though the browser could not say when it was drawn", false, 1_535],
-+    ["for good where the page's own has no picture", false, 0],
-+  ] as const)("keeps the photograph on the screen %s", async (_when, drawn, width) => {
-+    vi.useFakeTimers();
-+    let tell = (): void => undefined;
-+    vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(() => new Promise((ready, fail) => {
-+      tell = () => { if (drawn) ready(); else fail(new Error("no picture")); };
-+    }));
-+    vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(width);
-+    // The browser has the file already, which does not say that it can draw it in this frame.
-+    vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(true);
++  // With "async" a browser may draw the words around it first: Safari's engine showed the hall dark for some frames.
++  it("has one photograph before and one after, each asked for in the same frame as the words", () => {
 +    open("/");
-+    const shown = standingFirstScreen()?.querySelector("img");
++    const photographs = (): (string | null)[] => [...document.querySelectorAll(".rooms__hero img")].map((image) => image.getAttribute("decoding"));
++    expect(photographs()).toEqual(["sync"]);
 +    mount();
-+    const pictures = [...ownPage()?.querySelectorAll<HTMLImageElement>(".rooms__hero img") ?? []];
-+    expect(pictures).toHaveLength(2);
-+    expect(pictures[0]).toBe(shown);
-+    // Said once.
-+    expect(screen.getAllByRole("img").filter((image) => image.classList.contains("rooms__heroPoster"))).toEqual([pictures[1]]);
-+    await vi.advanceTimersByTimeAsync(1_000);
-+    expect(shown?.isConnected).toBe(true);
-+    tell();
-+    await vi.advanceTimersByTimeAsync(100);
-+    expect(shown?.isConnected).toBe(width === 0);
-+    expect(pictures[1]?.isConnected).toBe(true);
++    expect(standingFirstScreen()).toBeNull();
++    expect(photographs()).toEqual(["sync"]);
 +  });
 +
 +  it.each(["Plan an event", "Log in", "Take the panorama tour"])("keeps the keyboard on %s", (name) => {
@@ -1394,7 +1384,7 @@ index 00000000000..9b5c425fbc0
 +}
 diff --git a/packages/web/src/pages/front-door/first-screen.html b/packages/web/src/pages/front-door/first-screen.html
 new file mode 100644
-index 00000000000..69772ae34cd
+index 00000000000..debd18ae0a2
 --- /dev/null
 +++ b/packages/web/src/pages/front-door/first-screen.html
 @@ -0,0 +1,36 @@
@@ -1417,7 +1407,7 @@ index 00000000000..69772ae34cd
 +<main id="main-content" class="rooms__main" tabindex="-1">
 +<div class="rooms__stage">
 +<section class="rooms__hero" aria-labelledby="rooms-hero-name">
-+<img class="rooms__heroPoster" src="/images/venue/ladder/grand-hall-room-1535.webp" srcset="/images/venue/ladder/grand-hall-room-480.webp 480w, /images/venue/ladder/grand-hall-room-768.webp 768w, /images/venue/ladder/grand-hall-room-1120.webp 1120w, /images/venue/ladder/grand-hall-room-1535.webp 1535w" sizes="100vw" alt="The Grand Hall set for a wedding beneath its chandeliers" width="1280" height="720" fetchpriority="high" decoding="async">
++<img class="rooms__heroPoster" src="/images/venue/ladder/grand-hall-room-1535.webp" srcset="/images/venue/ladder/grand-hall-room-480.webp 480w, /images/venue/ladder/grand-hall-room-768.webp 768w, /images/venue/ladder/grand-hall-room-1120.webp 1120w, /images/venue/ladder/grand-hall-room-1535.webp 1535w" sizes="100vw" alt="The Grand Hall set for a wedding beneath its chandeliers" width="1280" height="720" fetchpriority="high" decoding="sync">
 +<div class="rooms__heroInk" aria-hidden="true">
 +</div>
 +<div class="rooms__heroText">
