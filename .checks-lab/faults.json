@@ -1,0 +1,217 @@
+{
+ "key-made-at-each-try": {
+  "file": "packages/studio-bridge/src/core/protocol/turn.ts",
+  "from": "save: flight.save, make, send: flight.send });",
+  "to": "save: flight.save, make, send: flight.send === null ? null : { ...flight.send, key: `${flight.send.key.slice(0, -4)}${String(1000 + request)}` } });"
+ },
+ "sent-said-on-a-lost-answer": {
+  "file": "packages/studio-bridge/src/core/protocol/sending.ts",
+  "from": "if (meaning.left) turn.set({ send: { ...send, unsaid: true } });",
+  "to": "if (meaning.left) {\n        end(turn, { step: \"sent\", sent: { at: null, name: null } });\n        return;\n      }"
+ },
+ "not-sent-said-on-a-lost-answer": {
+  "file": "packages/studio-bridge/src/core/protocol/sending.ts",
+  "from": "if (meaning.left) turn.set({ send: { ...send, unsaid: true } });",
+  "to": "if (meaning.left) {\n        end(turn, { step: \"stopped\", why: \"busy\" });\n        return;\n      }"
+ },
+ "reopened-page-sends": {
+  "file": "packages/studio-bridge/src/core/protocol/sending.ts",
+  "from": "turn.set({ send: { ...NOTHING, step: \"stopped\", why: \"not-finished\", press } });",
+  "to": "turn.set({ send: { ...NOTHING, step: sending === null ? \"stopped\" : \"saving-first\", why: sending === null ? \"not-finished\" : null, press } });"
+ },
+ "sends-with-a-save-unanswered": {
+  "file": "packages/studio-bridge/src/core/protocol/sending.ts",
+  "from": "  if (!isSaved) {\n    if (state.record",
+  "to": "  if (!isSaved && state.flight?.what !== \"save\") {\n    if (state.record"
+ },
+ "sends-the-newer-version-by-itself": {
+  "file": "packages/studio-bridge/src/core/protocol/sending.ts",
+  "from": "return isSaved && record.base?.digest !== press.digest ? \"moved\" : null;",
+  "to": "return null;"
+ },
+ "replay-of-a-withdrawn-send-says-sent": {
+  "file": "packages/studio-bridge/src/core/protocol/sending.ts",
+  "from": "if (isPlannerEditable(reviewStatus)) end(turn, { step: \"stopped\", why: \"taken-back\" });",
+  "to": "if (reviewStatus === \"draft\") end(turn, { step: \"stopped\", why: \"taken-back\" });"
+ },
+ "forbidden-read-as-signed-out": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "case \"403 FORBIDDEN\": return stopped(\"no-access\", false);",
+  "to": "case \"403 FORBIDDEN\": return { kind: \"signed-out\", sentence: null };"
+ },
+ "both-tabs-send": {
+  "file": "packages/studio-bridge/src/core/protocol/sending.ts",
+  "from": "    askSender(turn);\n    return;\n  }\n  // The tab before it had taken",
+  "to": "    askSender(turn);\n    goes(turn, press);\n    return;\n  }\n  // The tab before it had taken"
+ },
+ "another-persons-record-sent": {
+  "file": "packages/studio-bridge/src/core/protocol/perform.ts",
+  "from": "if (now.kind === \"signed-out\" || (now.kind === \"signed-in\" && now.personId !== person)) return",
+  "to": "if (now.kind === \"signed-out\") return"
+ },
+ "a-tab-that-takes-over-sends-by-itself": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "const left = isUnderWay(send) && send.step !== \"passing-on\" ? { ...send, step: \"sending\" as const, unsaid: true } : send;",
+  "to": "const left = send;"
+ },
+ "a-second-press-is-a-second-send": {
+  "file": "packages/studio-bridge/src/core/protocol/sending.ts",
+  "from": "if (record === null || (send?.step !== \"asking\" && !(send?.step === \"stopped\" && maySend(turn.state)))) return;",
+  "to": "if (record === null) return;"
+ },
+ "an-early-refusal-says-not-sent": {
+  "file": "packages/studio-bridge/src/core/protocol/sending.ts",
+  "from": "if (meaning.asked || !send.unsaid) end(",
+  "to": "if (meaning.asked || meaning.why !== \"failed\") end("
+ },
+ "a-send-leaves-after-its-two-minutes": {
+  "file": "packages/studio-bridge/src/core/protocol/turn.ts",
+  "from": "if (turn.state.flight?.what === \"send\" && sendableForMs(turn) === 0) fly(turn, \"load\");\n  else transmit(turn, patch);",
+  "to": "transmit(turn, patch);"
+ },
+ "asked-for-again-without-end": {
+  "file": "packages/studio-bridge/src/core/protocol/sending.ts",
+  "from": "  if (sendableForMs(turn) === 0) isOverdue(turn);\n  else waitForTurn(turn, seconds);",
+  "to": "  waitForTurn(turn, seconds);"
+ },
+ "busy-is-asked-once-more": {
+  "file": "packages/studio-bridge/src/core/protocol/sending.ts",
+  "from": "if (flight.atOnce < TIMING.retryAtOnce) askAgain(turn, { atOnce: flight.atOnce + 1 });",
+  "to": "if (flight.atOnce <= TIMING.retryAtOnce) askAgain(turn, { atOnce: flight.atOnce + 1 });"
+ },
+ "the-plan-is-not-read-after-its-answer": {
+  "file": "packages/studio-bridge/src/core/protocol/sending.ts",
+  "from": "{ reviewStatus, sentAt });\n      fly(turn, \"load\");",
+  "to": "{ reviewStatus, sentAt });"
+ },
+ "changes-are-taken-while-the-venue-has-it": {
+  "file": "packages/studio-bridge/src/core/protocol/sending.ts",
+  "from": "if (about !== record.about) turn.set({ readOnly: about.viewReason === \"room-not-furnished\" ? null : about.viewReason });",
+  "to": ""
+ },
+ "a-name-nobody-typed-goes-too": {
+  "file": "packages/studio-bridge/src/core/protocol/sending.ts",
+  "from": "if (name === stands.trim()) return { name: null };",
+  "to": ""
+ },
+ "an-ended-sign-in-forgets-the-key": {
+  "file": "packages/studio-bridge/src/core/protocol/sending.ts",
+  "from": "ends.unsaid === true || ends.why === \"signed-out\" ? record.sending : null",
+  "to": "ends.unsaid === true ? record.sending : null"
+ },
+ "a-send-that-ended-stays-noted": {
+  "file": "packages/studio-bridge/src/core/protocol/sending.ts",
+  "from": "return isOwed ? { ...record, sending: null } : record;",
+  "to": "return record;"
+ },
+ "a-button-though-the-load-says-no": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": " && record.about.canSend === \"review\" && record.sending === null",
+  "to": " && record.sending === null"
+ },
+ "an-empty-room-can-be-sent": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "copy !== null && copy.pieces > 0;",
+  "to": "copy !== null;"
+ },
+ "withdraw-offered-though-the-load-says-no": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "isLocked(state) && !isOver(state) && record?.about.canWithdraw === true ? [\"withdraw\" as const]",
+  "to": "isLocked(state) && !isOver(state) ? [\"withdraw\" as const]"
+ },
+ "the-page-reloads-over-what-they-have-to-read": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": " && state.send?.step !== \"stopped\" && !state.ended;",
+  "to": " && !state.ended;"
+ },
+ "left-while-it-is-sent-and-nothing-asked": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "(goesWithTheTab(state) || isSending) && !state.ended",
+  "to": "goesWithTheTab(state) && !state.ended"
+ },
+ "changed-since-is-not-said": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "record.about.savedSinceSent === true ? [SEND_WORDS.changedSince] : []",
+  "to": "record.about.savedSinceSent === null ? [SEND_WORDS.changedSince] : []"
+ },
+ "a-first-save-does-not-learn-that-it-can-be-sent": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": " || (record.about.format === 1 && record.about.canSend === null && isTheirOwn(record.about.reader))) fly(turn, \"load\");",
+  "to": ") fly(turn, \"load\");"
+ },
+ "the-key-does-not-travel": {
+  "file": "packages/studio-bridge/src/browser/network.ts",
+  "from": "body, headers: { \"Idempotency-Key\": key }, timeoutMs }),",
+  "to": "body, timeoutMs }),"
+ },
+ "the-browsers-secret-goes-with-a-send": {
+  "file": "packages/studio-bridge/src/browser/network.ts",
+  "from": "/review/submit`, auth: { token: auth.token, claimSecret: null }, body",
+  "to": "/review/submit`, auth, body"
+ },
+ "a-record-from-before-cannot-be-read": {
+  "file": "packages/studio-bridge/src/core/records/own-record.ts",
+  "from": "const later = (check: Check): Check => orAbsent(orNull(check));",
+  "to": "const later = (check: Check): Check => orNull(check);"
+ },
+ "a-broken-send-is-read-as-one": {
+  "file": "packages/studio-bridge/src/core/records/own-record.ts",
+  "from": "sending: later(shape({ key: text, revision: count, digest: text, removals: count, name: orAbsent(text), pressedAt: text } satisfies Checks<SendUnderWay>)),",
+  "to": "sending: anything,"
+ },
+ "a-refused-withdrawal-is-not-read-after": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "if (!known || pressing === \"withdraw\") fly(turn, \"load\");",
+  "to": "if (!known) fly(turn, \"load\");"
+ },
+ "a-press-that-waits-is-not-noted": {
+  "file": "packages/studio-bridge/src/core/protocol/sending.ts",
+  "from": "    if (state.record?.sending?.key !== press.key) note(turn, press);\n",
+  "to": ""
+ },
+ "one-that-came-late-is-not-said": {
+  "file": "packages/studio-bridge/src/core/protocol/sending.ts",
+  "from": "if (isThere && (isOwed || send?.why === \"not-finished\")) turn.set",
+  "to": "if (isThere && isOwed) turn.set"
+ },
+ "an-emptied-room-goes": {
+  "file": "packages/studio-bridge/src/core/protocol/sending.ts",
+  "from": "  if (!changed && copy?.pieces === 0) return \"empty\";\n",
+  "to": ""
+ },
+ "the-venues-own-page-does-not-hear-of-a-review": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": " || data.reviewStatus !== known.about.reviewStatus;",
+  "to": ";"
+ },
+ "the-switch-before-the-key": {
+  "file": "packages/studio-bridge/src/model/protocol/review.ts",
+  "from": "if (known !== undefined) {",
+  "to": "if (known !== undefined && open) {"
+ },
+ "anybodys-key-will-do": {
+  "file": "packages/studio-bridge/src/model/protocol/review.ts",
+  "from": "if (known.sentBy !== by || known.revision !== body.revision)",
+  "to": "if (known.revision !== body.revision)"
+ },
+ "the-digest-before-the-removals": {
+  "file": "packages/studio-bridge/src/model/protocol/review.ts",
+  "from": "if (body.revision !== current.revision) return moved;",
+  "to": "if (body.revision !== current.revision || body.digest !== digest) return moved;"
+ },
+ "the-venue-is-told-at-each-asking": {
+  "file": "packages/studio-bridge/src/model/protocol/review.ts",
+  "from": "notices: [...new Set([...plan.notices ?? [], ...to])]",
+  "to": "notices: [...plan.notices ?? [], ...to]"
+ },
+ "a-note-goes-to-the-venue": {
+  "file": "packages/studio-bridge/src/model/protocol/review.ts",
+  "from": "const document = withNotesWithheld(current.document);",
+  "to": "const document = current.document;"
+ },
+ "a-send-names-the-versions-revision": {
+  "file": "packages/studio-bridge/src/model/protocol/review.ts",
+  "from": "revision: send.revision, contentDigest, frozenAt",
+  "to": "revision: version.revision, contentDigest, frozenAt"
+ }
+}

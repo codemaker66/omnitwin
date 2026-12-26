@@ -1,0 +1,895 @@
+import { describe, expect, it } from "vitest";
+import { planDocumentDigest } from "@omnitwin/types/plan-document";
+import type { PlanSentDocumentV1 } from "@omnitwin/types/plan-save";
+import { canHoldAName, erasedFrom } from "../../core/protocol/removals.js";
+import { added, annasPlan, documentOf, moved, piece, PLAN, planOf, worded } from "../../model/protocol/made-up.js";
+import { currentOf, serverWith } from "../../model/protocol/server.js";
+import { Session, type Tab } from "../../model/protocol/session.js";
+import { allIsWell, place, planAt, reads, revision, standing } from "./at-the-page.js";
+
+// Words taken out of a plan for privacy stay out (contract 4.6; T8), and no other word goes with them. The generated
+// sequences over the same rule are in sessions.test.ts.
+
+const pass = { type: "retention-pass", planId: PLAN } as const;
+const erasure = (name: string) => ({ type: "erasure", planId: PLAN, name }) as const;
+const colleague = { type: "colleague-adds", planId: PLAN, piece: piece(9) } as const;
+const another = { type: "colleague-adds", planId: PLAN, piece: piece(8) } as const;
+type Words = Partial<Record<"notes" | "label" | "centerpiece" | "chairStyle", string>>;
+const wordsOf = (document: PlanSentDocumentV1): readonly Words[] => document.room.pieces.map(({ notes, label, centerpiece, chairStyle }) => ({
+  ...(notes === undefined || notes === "" ? {} : { notes }), ...(label === undefined ? {} : { label }), ...(centerpiece === undefined || centerpiece === null ? {} : { centerpiece }), ...(chairStyle === undefined || chairStyle === null ? {} : { chairStyle }),
+}));
+const wordsHere = (tab: Tab): readonly Words[] => wordsOf(JSON.parse(tab.plan?.store.read("room") ?? "null") as PlanSentDocumentV1);
+
+async function open(document: PlanSentDocumentV1, format: 1 | 2 = 2): Promise<{ readonly session: Session; readonly tab: Tab }> {
+  const session = new Session(serverWith([planOf(document, { format })]));
+  return { session, tab: await session.open(PLAN) };
+}
+/** What a person does once the page has said that words were removed. */
+async function reloads(session: Session, tab: Tab): Promise<void> {
+  expect(tab.offers).toContain("reload");
+  await tab.press("reload");
+  await session.pass(10_000);
+}
+
+describe("words removed while a plan is open", () => {
+  it.each([1, 2] as const)("row 67, a plan of format %i: with nothing unsent the words go at the next opening, and one line says so", async (format) => {
+    const { session, tab } = await open(documentOf(piece(1, { notes: "Nut allergy at this table", label: "Top table" }), piece(2)), format);
+    session.act(pass);
+    await session.pass(60_000);
+    expect(reads(tab)).toBe("Saved | Words were removed from this plan for privacy. Reload to open it without them.");
+    await reloads(session, tab);
+    expect(reads(tab)).toBe("Saved | Words were removed from 1 piece for privacy.");
+    expect(wordsHere(tab)).toEqual([{ label: "Top table" }, {}]);
+    expect(session.sent("save")).toEqual([]);
+    allIsWell(session);
+  });
+
+  it("row 68: with unsent work the words go first, and then the work is sent", async () => {
+    const { session, tab } = await open(documentOf(piece(1, { notes: "Nut allergy at this table" }), piece(2)));
+    session.act(pass);
+    await tab.change(moved(3));
+    await session.pass(5000);
+    expect(reads(tab)).toBe("Not saved: kept on this device | Words were removed from this plan for privacy. Reload to remove them here. Your changes are sent after that.");
+    await session.pass(120_000);
+    expect([place(session), session.sent("save").length]).toEqual([0, 1]);
+    await reloads(session, tab);
+    expect([reads(tab), place(session), wordsOf(standing(session))]).toEqual(["Saved | Words were removed from 1 piece for privacy.", 3, [{}, {}]]);
+    allIsWell(session);
+  });
+
+  it("the notes are taken out just after the plan was read, and a name just before: both go, and the name is not sent back", async () => {
+    const { session, tab } = await open(documentOf(piece(1, { notes: "Nut allergy at this table", label: "Mary Smith" }), piece(2)));
+    session.act(erasure("Mary Smith"));
+    session.answers = false;
+    await tab.reopen();
+    for (const act of [() => { session.act(pass); }, () => undefined]) {
+      const [asked] = session.wire;
+      if (asked !== undefined) session.arrive(asked);
+      act();
+      const [answered] = session.wire;
+      if (answered !== undefined) session.answer(answered);
+      await session.settle();
+    }
+    session.answers = true;
+    await session.settle();
+    await session.pass(10_000);
+    expect([tab.shown.words, wordsHere(tab), session.sent("save")]).toEqual(["Saved", [{ label: "Erased" }, {}], []]);
+    allIsWell(session);
+  });
+
+  it("the browser freezes the page while it asks when the notes went: it asks again, and the plan opens", async () => {
+    const { session, tab } = await open(documentOf(piece(1, { notes: "Nut allergy at this table" }), piece(2)));
+    session.answers = false;
+    await tab.change(moved(3));
+    await session.pass(1500);
+    const [save] = session.wire;
+    if (save !== undefined) session.lose(save, "failed");
+    session.act(pass);
+    session.act(colleague);
+    await tab.reopen();
+    const [load] = session.wire;
+    if (load !== undefined) session.arrive(load);
+    const [read] = session.wire;
+    if (read !== undefined) session.answer(read);
+    await session.settle();
+    const [asksAfter] = session.wire;
+    if (asksAfter !== undefined) session.answer(asksAfter, { kind: "response", status: 502, isJson: false, json: null });
+    await session.settle();
+    expect([tab.plan, session.wire.map((one) => one.asked.what)]).toEqual([null, ["state"]]);
+    session.answers = true;
+    await tab.page("restored");
+    expect([tab.shown.words, wordsHere(tab)]).toEqual(["Changed elsewhere", [{}, {}]]);
+    allIsWell(session);
+  });
+
+  it("row 92: a colleague saves after the pass and the revision moves: the note still goes before Keep mine is sent", async () => {
+    const { session, tab } = await open(documentOf(piece(1, { notes: "Mary Smith, wheelchair" }), piece(2)), 1);
+    await tab.change(moved(3));
+    session.act(pass);
+    session.act(colleague);
+    await session.pass(5000);
+    await reloads(session, tab);
+    expect([tab.shown.words, wordsHere(tab)]).toEqual(["Changed elsewhere", [{}, {}]]);
+    await tab.press("mine");
+    await session.pass(5000);
+    expect([tab.shown.words, place(session), JSON.stringify(session.server).includes("Mary Smith")]).toEqual(["Saved", 3, false]);
+    allIsWell(session);
+  });
+
+  it("row 92, when the note had only gone up in a save that landed and was never answered", async () => {
+    const { session, tab } = await open(documentOf(piece(1), piece(2)));
+    session.answers = false;
+    await tab.change(worded(1, { notes: "Mary Smith, wheelchair" }));
+    await session.pass(1500);
+    const [sending] = session.wire;
+    if (sending !== undefined) session.arrive(sending);
+    await tab.change(moved(3));
+    session.act(pass);
+    session.act(colleague);
+    session.answers = true;
+    await tab.reopen();
+    await session.pass(5000);
+    expect([tab.shown.words, wordsHere(tab)]).toEqual(["Changed elsewhere", [{}, {}]]);
+    await tab.press("mine");
+    await session.pass(5000);
+    expect([tab.shown.words, place(session), JSON.stringify(standing(session)).includes("Mary Smith")]).toEqual(["Saved", 3, false]);
+    allIsWell(session);
+  });
+
+  it("the pass runs while the person is being asked: the note goes before Keep mine is sent", async () => {
+    const { session, tab } = await open(documentOf(piece(1, { notes: "Mary Smith, wheelchair" }), piece(2)));
+    session.act(colleague);
+    await tab.change(moved(3));
+    await session.pass(5000);
+    expect(tab.offers).toEqual(["mine", "theirs"]);
+    session.act(pass);
+    await session.pass(60_000);
+    await reloads(session, tab);
+    expect([tab.offers, wordsHere(tab)]).toEqual([["mine", "theirs"], [{}, {}]]);
+    await tab.press("mine");
+    await session.pass(5000);
+    expect([tab.shown.words, place(session), JSON.stringify(session.server).includes("Mary Smith")]).toEqual(["Saved", 3, false]);
+    allIsWell(session);
+  });
+
+  it("the pass ran and then a colleague saved, with nothing unsent here: the note goes, theirs is brought in, and nothing is asked", async () => {
+    const { session, tab } = await open(documentOf(piece(1, { notes: "Mary Smith, wheelchair" }), piece(2)));
+    session.act(pass);
+    session.act(colleague);
+    await tab.reopen();
+    expect([reads(tab), wordsHere(tab)]).toEqual(["Saved | The newer saved version is open.", [{}, {}, {}]]);
+    allIsWell(session);
+  });
+
+  it("a note the person has written anew since, which still says what went: they are asked whether it stays, and it is not sent before that", async () => {
+    const { session, tab } = await open(documentOf(piece(1, { notes: "Nut allergy at this table" }), piece(2)));
+    await tab.change(worded(1, { notes: "Nut allergy, two guests" }));
+    session.act(pass);
+    await session.pass(5000);
+    await reloads(session, tab);
+    expect([tab.shown.detail, tab.offers]).toEqual([expect.stringContaining("Words on 1 piece may have been removed from this plan for privacy. Do they stay?"), ["words-stay", "words-go"]]);
+    expect(wordsOf(standing(session))).toEqual([{}, {}]);
+    await tab.press("words-stay");
+    await session.pass(5000);
+    expect([tab.shown.words, wordsOf(standing(session))]).toEqual(["Saved", [{ notes: "Nut allergy, two guests" }, {}]]);
+  });
+
+  it("words are taken out once more before they have answered: they are asked still, and nothing is sent before that", async () => {
+    const { session, tab } = await open(documentOf(piece(1, { notes: "Nut allergy at this table" }), piece(2)));
+    await tab.change(worded(1, { notes: "Nut allergy, two guests" }));
+    session.act(pass);
+    await session.pass(5000);
+    await reloads(session, tab);
+    expect(tab.offers).toEqual(["words-stay", "words-go"]);
+    session.act(pass);
+    await tab.reopen();
+    await session.pass(5000);
+    expect([tab.offers, wordsOf(standing(session))]).toEqual([["words-stay", "words-go"], [{}, {}]]);
+    await tab.press("words-go");
+    await session.pass(5000);
+    expect([tab.shown.words, wordsHere(tab), wordsOf(standing(session))]).toEqual(["Saved", [{}, {}], [{}, {}]]);
+    allIsWell(session);
+  });
+
+  it("a note that went up in a save nobody can speak for: they are asked whether it stays before Keep mine is sent", async () => {
+    const { session, tab } = await open(documentOf(piece(1), piece(2)));
+    session.answers = false;
+    await tab.change(worded(1, { notes: "Mary Smith, wheelchair" }));
+    await session.pass(1500);
+    const [sending] = session.wire;
+    if (sending !== undefined) session.arrive(sending);
+    for (const act of [{ type: "purge-save-records", planId: PLAN } as const, colleague, pass]) session.act(act);
+    session.answers = true;
+    await tab.reopen();
+    expect(tab.offers).toEqual(["mine", "theirs"]);
+    await tab.press("mine");
+    await session.pass(5000);
+    expect([tab.offers, JSON.stringify(session.server).includes("Mary Smith")]).toEqual([["words-stay", "words-go"], false]);
+    allIsWell(session);
+  });
+
+  it("the same doubt in a version set aside, and words are taken out once more: brought back, it is asked about still", async () => {
+    const { session, tab } = await open(documentOf(piece(1), piece(2)));
+    session.answers = false;
+    await tab.change(worded(1, { notes: "Mary Smith, wheelchair" }));
+    await session.pass(1500);
+    const [sending] = session.wire;
+    if (sending !== undefined) session.arrive(sending);
+    for (const act of [{ type: "purge-save-records", planId: PLAN } as const, colleague, pass]) session.act(act);
+    session.answers = true;
+    await tab.reopen();
+    await tab.press("theirs");
+    await session.pass(5000);
+    session.act(pass);
+    await tab.reopen();
+    await session.pass(5000);
+    expect(tab.offers).toEqual(["restore"]);
+    await tab.press("restore");
+    await session.pass(5000);
+    await tab.press("mine");
+    await session.pass(5000);
+    expect([tab.offers, JSON.stringify(session.server).includes("Mary Smith")]).toEqual([["words-stay", "words-go"], false]);
+    allIsWell(session);
+  });
+
+  it.each(["nothing is changed", "a table is moved"] as const)("a name goes from a save that landed and was never answered: sent again it is answered as it was sent, and the name still goes, when %s meanwhile", async (meanwhile) => {
+    const { session, tab } = await open(documentOf(piece(1), piece(2)));
+    session.answers = false;
+    await tab.change(worded(1, { label: "Mary Smith" }));
+    await session.pass(1500);
+    const [sending] = session.wire;
+    if (sending !== undefined) session.arrive(sending);
+    const [landed] = session.wire;
+    if (landed !== undefined) session.lose(landed);
+    await session.settle();
+    session.act(erasure("Mary Smith"));
+    session.answers = true;
+    await session.pass(5000);
+    expect([tab.shown.words, session.sent("save").length]).toEqual(["Saved", 2]);
+    if (meanwhile === "a table is moved") await tab.change(moved(3));
+    await session.pass(65_000);
+    expect(JSON.stringify(session.server)).not.toContain("Mary Smith");
+    expect(tab.shown.detail).toContain("Words were removed from this plan for privacy.");
+    await reloads(session, tab);
+    expect([tab.shown.words, wordsHere(tab)]).toEqual(["Saved", [{ label: "Erased" }, {}]]);
+    allIsWell(session);
+  });
+
+  it("a save is answered with another version than was sent: nothing is taken for saved, and the plan is read", async () => {
+    const { session, tab } = await open(documentOf(piece(1), piece(2)));
+    session.answers = false;
+    await tab.change(moved(3));
+    await session.pass(1500);
+    const [sending] = session.wire;
+    if (sending !== undefined) session.arrive(sending);
+    const [stored] = session.wire;
+    const data = { revision: 2, currentRevision: 2, digest: planDocumentDigest(documentOf(piece(9))), savedAt: session.now(), replayed: false };
+    if (stored !== undefined) session.answer(stored, { kind: "response", status: 200, isJson: true, json: { data } });
+    await session.settle();
+    expect([tab.shown.words, session.wire.map((one) => one.asked.what)]).toEqual(["Saving", ["load"]]);
+    session.answers = true;
+    await session.settle();
+    expect([tab.shown.words, place(session)]).toEqual(["Saved", 3]);
+    allIsWell(session);
+  });
+
+  it("Keep mine, over a colleague's version that never had the note, and the notes went after they were asked: the note this copy still has does not go up with it", async () => {
+    const { session, tab } = await open(documentOf(piece(1, { notes: "Nut allergy at this table" }), piece(2)));
+    session.act({ type: "colleague-saves", planId: PLAN, document: documentOf(piece(1), piece(2), piece(9)) });
+    await tab.change(moved(3));
+    await session.pass(5000);
+    expect(tab.offers).toEqual(["mine", "theirs"]);
+    // Opened again with no connection, so that the press is what reads the version it is about. That one is word for word what it was.
+    tab.online = false;
+    await tab.reopen();
+    session.act(pass);
+    session.deviceOf(tab).refusesAside = true;
+    tab.online = true;
+    await tab.press("theirs");
+    session.deviceOf(tab).refusesAside = false;
+    expect([tab.shown.words, tab.offers.includes("mine")]).toEqual(["Changed elsewhere", true]);
+    await tab.press("mine");
+    await session.pass(10_000);
+    expect([revision(session), wordsOf(standing(session)), tab.shown.detail]).toEqual([2, [{}, {}, {}], expect.stringContaining("Words were removed from this plan for privacy.")]);
+    await reloads(session, tab);
+    await tab.press("mine");
+    await session.pass(10_000);
+    expect([tab.shown.words, place(session), wordsOf(standing(session))]).toEqual(["Saved", 3, [{}, {}]]);
+    allIsWell(session);
+  });
+
+  it("Keep mine, over a version that was read after the words went: it does not bring them back", async () => {
+    const { session, tab } = await open(documentOf(piece(1, { notes: "Nut allergy at this table" }), piece(2)));
+    session.act(colleague);
+    await tab.change(moved(3));
+    session.act({ type: "review", planId: PLAN, status: "submitted" });
+    await session.pass(61_000);
+    // Opened for changes again, with its notes taken out, before this page has asked.
+    session.act({ type: "review", planId: PLAN, status: "withdrawn" });
+    session.act(pass);
+    session.deviceOf(tab).refusesAside = true;
+    await tab.press("show-sent-plan");
+    await session.pass(5000);
+    session.deviceOf(tab).refusesAside = false;
+    expect([tab.offers.includes("mine"), tab.shown.words]).toEqual([true, "Changed elsewhere"]);
+    await tab.press("mine");
+    await session.pass(10_000);
+    expect([tab.shown.words, tab.shown.detail, tab.offers]).toEqual([
+      "Changed elsewhere", expect.stringMatching(/^The plan was changed at \d{2}:00\. Your changes are kept on this device\. Words were removed from this plan for privacy\. Reload to remove them here, and then choose\.$/u), ["theirs", "reload"],
+    ]);
+    expect([revision(session), wordsOf(standing(session))]).toEqual([2, [{}, {}, {}]]);
+    await reloads(session, tab);
+    await tab.press("mine");
+    await session.pass(10_000);
+    expect([tab.shown.words, place(session), wordsOf(standing(session))]).toEqual(["Saved", 3, [{}, {}]]);
+    allIsWell(session);
+  });
+
+  it.each([
+    ["it was not sent", "draft", "Not saved: kept in this tab | "],
+    ["the plan was sent to the venue", "submitted", "Changed elsewhere | This plan was sent to the venue, so it cannot be changed now. Your changes since then are kept in this tab. "],
+  ] as const)("words removed, and this work is in this tab only, %s: the page does not say that a reload sends it", async (_which, status, before) => {
+    const { session, tab } = await open(documentOf(piece(1, { notes: "Nut allergy at this table" }), piece(2)));
+    session.deviceOf(tab).full = true;
+    session.act(pass);
+    if (status === "submitted") session.act({ type: "review", planId: PLAN, status });
+    await tab.change(moved(3));
+    await session.pass(65_000);
+    expect(reads(tab)).toBe(`${before}Words were removed from this plan for privacy, and this tab still has them. Nothing more is saved from here, and a reload loses your changes.`);
+    expect([revision(session), tab.offers.includes("reload"), tab.reloads]).toEqual([1, true, 0]);
+    allIsWell(session);
+  });
+
+  it("the plan is with the venue and a name was erased from it: a new plan is made only once the name has left this copy", async () => {
+    const { session, tab } = await open(documentOf(piece(1, { label: "Mary Smith" }), piece(2)));
+    session.answers = false;
+    await tab.change(moved(3));
+    session.act({ type: "review", planId: PLAN, status: "submitted" });
+    session.act(erasure("Mary Smith"));
+    session.answers = true;
+    await session.pass(65_000);
+    expect([reads(tab), tab.offers]).toEqual([
+      "Changed elsewhere | This plan was sent to the venue, so it cannot be changed now. Your changes since then are kept on this device. Words were removed from this plan for privacy. Reload to open it without them.",
+      ["withdraw-and-keep", "show-sent-plan", "reload"],
+    ]);
+    await reloads(session, tab);
+    expect([wordsHere(tab), tab.offers]).toEqual([[{ label: "Erased" }, {}], ["withdraw-and-keep", "show-sent-plan", "keep-as-new-plan"]]);
+    await tab.press("keep-as-new-plan");
+    const [target] = tab.went;
+    const next = await session.open(target?.kind === "plan" ? target.ref : "");
+    await session.pass(5000);
+    expect([next.shown.words, wordsHere(next)]).toEqual(["Saved", [{ label: "Erased" }, {}]]);
+    allIsWell(session);
+  });
+
+  it.each(["words-stay", "words-go"] as const)("the plan is with the venue and words are in doubt: they are asked about before a new plan is made, and the answer is %s", async (answer) => {
+    const { session, tab } = await open(documentOf(piece(1, { notes: "Nut allergy at this table" }), piece(2)));
+    session.answers = false;
+    await tab.change(worded(1, { notes: "Nut allergy, two guests" }));
+    await tab.change(moved(3));
+    session.act(pass);
+    session.act({ type: "review", planId: PLAN, status: "submitted" });
+    session.answers = true;
+    await session.pass(65_000);
+    await reloads(session, tab);
+    expect([reads(tab), tab.offers]).toEqual([
+      "Changed elsewhere | Restored changes on this device. This plan was sent to the venue, so it cannot be changed now. Your changes since then are kept on this device. Words on 1 piece may have been removed from this plan for privacy. Do they stay?",
+      ["withdraw-and-keep", "show-sent-plan", "words-stay", "words-go"],
+    ]);
+    await tab.press(answer);
+    await session.pass(5000);
+    expect([tab.shown.words, tab.offers]).toEqual(["Changed elsewhere", ["withdraw-and-keep", "show-sent-plan", "keep-as-new-plan"]]);
+    await tab.press("keep-as-new-plan");
+    const [target] = tab.went;
+    const next = await session.open(target?.kind === "plan" ? target.ref : "");
+    await session.pass(5000);
+    expect([next.shown.words, wordsHere(next)]).toEqual(["Saved", [answer === "words-stay" ? { notes: "Nut allergy, two guests" } : {}, {}]]);
+    expect(wordsOf(standing(session))).toEqual([{}, {}]);
+    allIsWell(session);
+  });
+
+  it("words were taken out just before a press read the plan, and the press came to nothing: they leave this copy before a new plan is made", async () => {
+    const { session, tab } = await open(documentOf(piece(1, { label: "The table of Mary Smith" }), piece(2)));
+    session.answers = false;
+    await tab.change(moved(3));
+    session.act({ type: "review", planId: PLAN, status: "submitted" });
+    session.answers = true;
+    await session.pass(61_000);
+    expect(tab.offers).toEqual(["withdraw-and-keep", "show-sent-plan", "keep-as-new-plan"]);
+    session.act(erasure("Mary Smith"));
+    session.deviceOf(tab).refusesAside = true;
+    await tab.press("show-sent-plan");
+    await session.pass(5000);
+    expect([reads(tab), tab.offers]).toEqual([
+      "Changed elsewhere | Your version could not be kept on this device, so nothing was replaced. This plan was sent to the venue, so it cannot be changed now. Your changes since then are kept on this device. Words were removed from this plan for privacy. Reload to open it without them.",
+      ["withdraw-and-keep", "show-sent-plan", "reload"],
+    ]);
+    await reloads(session, tab);
+    expect([tab.offers, wordsHere(tab)]).toEqual([["withdraw-and-keep", "show-sent-plan", "keep-as-new-plan"], [{ label: "The table of Erased" }, {}]]);
+    allIsWell(session);
+  });
+
+  it("the plan is no longer theirs and words are in doubt: the answer is about the words alone, and saves nothing over the other version", async () => {
+    const { session, tab } = await open(documentOf(piece(1, { notes: "Nut allergy at this table" }), piece(2)));
+    session.act(colleague);
+    await tab.change(worded(1, { notes: "Nut allergy, two guests" }));
+    session.act(pass);
+    await session.pass(5000);
+    await reloads(session, tab);
+    expect(tab.offers).toEqual(["mine", "theirs"]);
+    session.act({ type: "claim", planId: PLAN, by: "ben" });
+    await tab.reopen();
+    await session.pass(5000);
+    expect([reads(tab), tab.offers]).toEqual([
+      "Not saved: kept on this device | You can no longer change this plan. Words on 1 piece may have been removed from this plan for privacy. Do they stay?", ["words-stay", "words-go"],
+    ]);
+    const sent = session.sent("save").length;
+    await tab.press("words-stay");
+    await session.pass(5000);
+    expect([reads(tab), tab.offers, session.sent("save").length]).toEqual(["Not saved: kept on this device | You can no longer change this plan.", ["keep-as-new-plan"], sent]);
+    allIsWell(session);
+  });
+
+  it("a choice stands, words are in doubt, and the plan is sent to the venue: the answer about the words is not taken for Keep mine", async () => {
+    const { session, tab } = await open(documentOf(piece(1, { notes: "Nut allergy at this table" }), piece(2)));
+    session.act(colleague);
+    await tab.change(worded(1, { notes: "Nut allergy, two guests" }));
+    session.act(pass);
+    await session.pass(5000);
+    await reloads(session, tab);
+    expect(tab.offers).toEqual(["mine", "theirs"]);
+    session.act({ type: "review", planId: PLAN, status: "submitted" });
+    await session.pass(61_000);
+    expect(tab.offers).toEqual(["withdraw-and-keep", "show-sent-plan", "words-stay", "words-go"]);
+    session.deviceOf(tab).refusesAside = true;
+    await tab.press("words-stay");
+    await session.pass(5000);
+    expect([reads(tab), tab.offers]).toEqual([
+      "Changed elsewhere | Restored changes on this device. This plan was sent to the venue, so it cannot be changed now. Your changes since then are kept on this device.", ["withdraw-and-keep", "show-sent-plan", "keep-as-new-plan"],
+    ]);
+    allIsWell(session);
+  });
+
+  it("a copy that cannot be sent as it is: an erased name goes from it all the same, and does not come back with the piece that was missing", async () => {
+    const plan = documentOf(piece(1, { label: "Mary Smith" }), piece(2));
+    const session = new Session(serverWith([planOf(plan, { owner: null })]));
+    const tab = await session.open(PLAN, { person: null });
+    await tab.change(worded(2, { notes: "By the door" }));
+    await session.pass(5000);
+    await tab.change((document) => ({ ...document, room: { ...document.room, pieces: document.room.pieces.slice(0, 1) } }));
+    await session.pass(5000);
+    expect(reads(tab)).toBe("Not saved | A piece with a note that cannot be shown here was removed. Put it back to save.");
+    session.act(erasure("Mary Smith"));
+    await session.pass(61_000);
+    await reloads(session, tab);
+    expect([tab.shown.detail, wordsHere(tab)]).toEqual([expect.stringContaining("A piece with a note that cannot be shown here was removed."), [{ label: "Erased" }]]);
+    await tab.change((document) => ({ ...document, room: { ...document.room, pieces: [...document.room.pieces, piece(2)] } }));
+    await session.pass(5000);
+    expect([tab.shown.words, JSON.stringify(currentOf(planAt(session)).document).includes("Mary Smith")]).toEqual(["Saved", false]);
+    allIsWell(session);
+  });
+
+  it.each(["with nothing between", "a change saved since", "the page opened again since", "a name erased since"] as const)("a note written by somebody who opened the plan by its link, %s: it goes from this device with the others, and is not stored again", async (since) => {
+    const session = new Session(serverWith([planOf(documentOf(piece(1), piece(2)), { owner: null })]));
+    const tab = await session.open(PLAN, { person: null });
+    await tab.change(worded(2, { notes: "Nut allergy at this table" }));
+    await session.pass(5000);
+    if (since === "a change saved since") await tab.change(moved(3));
+    if (since === "the page opened again since") await tab.reopen();
+    if (since === "a name erased since") {
+      session.act(erasure("Mary Smith"));
+      await session.pass(61_000);
+      await reloads(session, tab);
+    }
+    await session.pass(10_000);
+    expect([tab.shown.words, wordsHere(tab)[1], standing(session).room.pieces[1]?.notes]).toEqual(["Saved", { notes: "Nut allergy at this table" }, "Nut allergy at this table"]);
+    session.act(pass);
+    await session.pass(61_000);
+    await reloads(session, tab);
+    expect([reads(tab), wordsHere(tab)]).toEqual(["Saved | Words were removed from 1 piece for privacy.", [{}, {}]]);
+    await tab.change(moved(7));
+    await session.pass(5000);
+    expect([tab.shown.words, place(session), wordsOf(standing(session))]).toEqual(["Saved", 7, [{}, {}]]);
+    allIsWell(session);
+  });
+
+  // Known, and not mended here: the contract settles in S8 how this person goes on changing a note they have sent (4.6).
+  it("the same person changes that note afterwards, or takes it back: the platform keeps the first, and the page still says Saved", async () => {
+    const session = new Session(serverWith([planOf(documentOf(piece(1), piece(2)), { owner: null })]));
+    const tab = await session.open(PLAN, { person: null });
+    await tab.change(worded(2, { notes: "Nut allergy at this table" }));
+    await session.pass(5000);
+    for (const notes of ["Nut and egg allergy at this table", ""]) {
+      await tab.change(worded(2, { notes }));
+      await session.pass(5000);
+      expect([reads(tab), standing(session).room.pieces[1]?.notes]).toEqual(["Saved", "Nut allergy at this table"]);
+    }
+    await tab.change(moved(3));
+    await session.pass(5000);
+    expect([reads(tab), place(session), standing(session).room.pieces[1]?.notes]).toEqual(["Saved", 3, "Nut allergy at this table"]);
+  });
+
+  it("the same note, sent with no answer before a name was erased: the page that opens next learns that it is stored, and knows it when the notes go", async () => {
+    const session = new Session(serverWith([planOf(documentOf(piece(1), piece(2)), { owner: null })]));
+    const tab = await session.open(PLAN, { person: null });
+    session.answers = false;
+    await tab.change(worded(2, { notes: "Nut allergy at this table" }));
+    await session.pass(1500);
+    for (const sent of session.wire) session.arrive(sent);
+    for (const sent of session.wire) session.lose(sent);
+    session.act(erasure("Mary Smith"));
+    session.answers = true;
+    await tab.reopen();
+    await session.pass(10_000);
+    expect([reads(tab), wordsHere(tab)]).toEqual(["Saved", [{}, { notes: "Nut allergy at this table" }]]);
+    session.act(pass);
+    await session.pass(61_000);
+    await reloads(session, tab);
+    expect([reads(tab), wordsHere(tab)]).toEqual(["Saved | Words were removed from 1 piece for privacy.", [{}, {}]]);
+    allIsWell(session);
+  });
+
+  it("the same note, sent with no answer before a colleague saved: it goes from their last saved version too, which was set aside", async () => {
+    const session = new Session(serverWith([planOf(documentOf(piece(1), piece(2)), { owner: null })]));
+    const tab = await session.open(PLAN, { person: null });
+    session.answers = false;
+    await tab.change(worded(2, { notes: "Nut allergy at this table" }));
+    await session.pass(5000);
+    for (const sent of session.wire) session.arrive(sent);
+    for (const sent of session.wire) session.lose(sent);
+    session.act(colleague);
+    session.answers = true;
+    await session.pass(65_000);
+    expect(reads(tab)).toBe("Saved | A newer version is ready. Reload to open it.");
+    session.act(pass);
+    await session.pass(61_000);
+    await reloads(session, tab);
+    expect([tab.offers, wordsHere(tab)]).toEqual([["restore"], [{}, {}, {}]]);
+    await tab.press("restore");
+    await session.pass(10_000);
+    expect([tab.shown.words, wordsHere(tab)]).toEqual(["Changed elsewhere", [{}, {}]]);
+    await tab.press("mine");
+    await session.pass(10_000);
+    await tab.change(moved(7));
+    await session.pass(5000);
+    expect([tab.shown.words, place(session), wordsOf(standing(session))]).toEqual(["Saved", 7, [{}, {}]]);
+    allIsWell(session);
+  });
+
+  it("row 98: a colleague changed one of ten centrepieces and the pass ran: nothing but the notes goes, and nothing is asked", async () => {
+    const ten = documentOf(...Array.from({ length: 10 }, (_, count) => piece(count + 1, { centerpiece: "Low flowers", ...(count === 0 ? { notes: "By the door" } : {}) })));
+    const { session, tab } = await open(ten);
+    await tab.change(moved(3));
+    session.act({ type: "colleague-saves", planId: PLAN, document: worded(4, { centerpiece: "Candles" })(ten) });
+    session.act(pass);
+    await session.pass(5000);
+    await reloads(session, tab);
+    await tab.press("mine");
+    await session.pass(5000);
+    expect([tab.shown.words, wordsOf(standing(session))]).toEqual(["Saved", Array.from({ length: 10 }, () => ({ centerpiece: "Low flowers" }))]);
+    allIsWell(session);
+  });
+
+  it("row 98, with every one of the ten changed and a name erased: asked once whether the words stay, and not sent before that", async () => {
+    const ten = documentOf(...Array.from({ length: 10 }, (_, count) => piece(count + 1, { centerpiece: "Low flowers", ...(count === 0 ? { label: "Mary Smith" } : {}) })));
+    const { session, tab } = await open(ten);
+    await tab.change(moved(3));
+    session.act({ type: "colleague-saves", planId: PLAN, document: { ...ten, room: { ...ten.room, pieces: ten.room.pieces.map((one) => ({ ...one, centerpiece: "Candles" })) } } });
+    session.act(erasure("Mary Smith"));
+    await session.pass(5000);
+    await reloads(session, tab);
+    expect(tab.shown.words).toBe("Changed elsewhere");
+    await tab.press("mine");
+    await session.pass(5000);
+    expect(reads(tab)).toBe("Not saved: kept on this device | Words on 10 pieces may have been removed from this plan for privacy. Do they stay?");
+    expect(tab.offers).toEqual(["words-stay", "words-go"]);
+    // Nothing was sent, so what was set aside for it is not kept either.
+    expect(session.deviceOf(tab).large.size).toBe(0);
+    await tab.press("words-stay");
+    await session.pass(5000);
+    // They had pressed "Keep mine" already, and are not asked for it again.
+    expect([tab.shown.words, tab.offers, session.deviceOf(tab).large.size]).toEqual(["Saved", ["restore"], 1]);
+    expect(wordsOf(standing(session))).toEqual([{ centerpiece: "Low flowers", label: "Erased" }, ...Array.from({ length: 9 }, () => ({ centerpiece: "Low flowers" }))]);
+    allIsWell(session);
+  });
+
+  it("the words are taken out: the platform's stand in their place, and the rest of the work is sent", async () => {
+    const { session, tab } = await open(documentOf(piece(1, { label: "The Smith table" }), piece(2)));
+    await tab.change(moved(3));
+    session.act({ type: "colleague-saves", planId: PLAN, document: documentOf(piece(1, { label: "Family" }), piece(2)) });
+    session.act(erasure("Mary Smith"));
+    await session.pass(5000);
+    await reloads(session, tab);
+    await tab.press("mine");
+    await session.pass(5000);
+    expect(tab.offers).toEqual(["words-stay", "words-go"]);
+    await tab.press("words-go");
+    await session.pass(10_000);
+    if (tab.offers.includes("mine")) await tab.press("mine");
+    await session.pass(5000);
+    expect([tab.shown.words, place(session), wordsOf(standing(session))]).toEqual(["Saved", 3, [{ label: "Family" }, {}]]);
+    allIsWell(session);
+  });
+
+  it("an erased name goes from every place the device has it, a copied piece and what was written since included, and the rest of each text stays", async () => {
+    const { session, tab } = await open(documentOf(piece(1, { label: "Mary Smith's table" }), piece(2, { centerpiece: "Low flowers" })));
+    await tab.change(added(3, { label: "Mary Smith's table" }));
+    await tab.change(added(4, { notes: "Next to Mary Smith, by the door" }));
+    session.act(erasure("Mary Smith"));
+    await session.pass(5000);
+    await reloads(session, tab);
+    expect(wordsOf(standing(session))).toEqual([{ label: "Erased's table" }, { centerpiece: "Low flowers" }, { label: "Erased's table" }, { notes: "Next to Erased, by the door" }]);
+    allIsWell(session);
+  });
+
+  it.each([["alone, written without a space", "01414960000", "Erased"], ["within a text", "Ring 01414960000 on the day", "Ring Erased on the day"]] as const)("a phone number somebody is filed under in place of a name, %s: it goes, and is not stored again", async (_which, label, left) => {
+    const { session, tab } = await open(documentOf(piece(1, { label }), piece(2)));
+    await tab.change(moved(3));
+    session.act(erasure("01414960000"));
+    await session.pass(5000);
+    await reloads(session, tab);
+    await session.pass(5000);
+    expect([tab.shown.words, place(session), wordsOf(standing(session)), wordsHere(tab)[0]]).toEqual(["Saved", 3, [{ label: left }, {}], { label: left }]);
+    allIsWell(session);
+  });
+
+  it("an address goes from every place the device has it, and is not taken out of the end of somebody else's", async () => {
+    const { session, tab } = await open(documentOf(piece(1, { notes: "Ask smith@example.com" }), piece(2)));
+    await tab.change(added(3, { notes: "Ask Smith@example.com, or anna.smith@example.com" }));
+    session.act(erasure("smith@example.com"));
+    await session.pass(5000);
+    await reloads(session, tab);
+    expect(wordsHere(tab)).toEqual([{ notes: "Ask Erased" }, {}, { notes: "Ask Erased, or anna.smith@example.com" }]);
+  });
+
+  it("it reaches the versions set aside: one brought back later has not kept a removed note", async () => {
+    const { session, tab } = await open(documentOf(piece(1, { notes: "Mary Smith, wheelchair" }), piece(2)));
+    session.act(colleague);
+    await tab.change(moved(3));
+    await session.pass(5000);
+    await tab.press("theirs");
+    session.act(pass);
+    await session.pass(60_000);
+    await reloads(session, tab);
+    expect(JSON.stringify([...session.deviceOf(tab).large.values()])).not.toContain("Mary Smith");
+    await tab.press("restore");
+    expect(wordsHere(tab)).toEqual([{}, {}]);
+    expect(JSON.stringify([...session.deviceOf(tab).large.values()])).not.toContain("Mary Smith");
+  });
+
+  it("a save has no answer, words were taken out since, and the copy cannot be read any more: the plan is loaded again, and nothing says that its records are missing", async () => {
+    const { session, tab } = await open(documentOf(piece(1, { notes: "Old" }), piece(2)));
+    session.answers = false;
+    await tab.change(moved(3));
+    await session.pass(2000);
+    expect(session.wire.map(({ asked }) => asked.what)).toEqual(["save"]);
+    session.wire = [];
+    session.act(pass);
+    session.act(colleague);
+    tab.close();
+    const { kept } = session.deviceOf(tab);
+    for (const key of [...kept.keys()]) if (key.endsWith("/studio/room")) kept.set(key, "not a room");
+    session.answers = true;
+    tab.start();
+    await session.settle();
+    await session.pass(5000);
+    expect([tab.shown.words, tab.shown.cause, tab.offers]).toEqual(["Saved", null, []]);
+    expect(tab.shown.detail).toMatch(/^This plan was loaded again\. A copy that could not be read, set aside at /u);
+  });
+
+  // The older planner can write to a plan and leave its revision as it was. The device's record then says "version 1" of something else.
+  const IN_PLACE = [
+    { did: "moved every piece", label: undefined, left: { labels: ["Top"], places: [2, 3] } },
+    { did: "wrote on a piece", label: "Window", left: { labels: ["Window"], places: [1, 2] } },
+    { did: "cleared a label", label: "", left: { labels: [], places: [1, 2] } },
+  ] as const;
+  const removals = { notes: pass, name: erasure("Mary Smith") } as const;
+
+  it.each(IN_PLACE.flatMap((write) => (["notes", "name"] as const).flatMap((went) => (["nothing unsent", "a change of their own"] as const).flatMap((here) => ([false, true] as const).map((twice) => ({ ...write, went, here, twice }))))))(
+    "the older planner $did in place, then the $went went (once more: $twice), with $here here: that work is not saved over",
+    async ({ label, left, went, here, twice }) => {
+      const { session, tab } = await open(documentOf(piece(1, { notes: "Nut allergy at this table", label: "Top" }), piece(2, { centerpiece: "Mary Smith" })), 1);
+      session.answers = false;
+      if (here === "a change of their own") await tab.change(moved(3));
+      session.act({ type: "older-route-writes", planId: PLAN, movesRevision: false, ...(label === undefined ? {} : { label }) });
+      session.act(removals[went]);
+      tab.close();
+      session.wire = [];
+      session.answers = true;
+      tab.start();
+      await session.settle();
+      if (twice) session.act(removals[went === "notes" ? "name" : "notes"]);
+      await session.pass(65_000);
+      if (twice) await tab.press("reload");
+      await session.pass(65_000);
+      const { pieces } = standing(session).room;
+      expect([session.sent("save"), revision(session), pieces.map((one) => one.positionZ), pieces.flatMap((one) => one.label ?? [])]).toEqual([[], 1, left.places, left.labels]);
+      expect([tab.shown.words, tab.offers]).toEqual(here === "nothing unsent" ? ["Saved", []] : ["Changed elsewhere", ["mine", "theirs"]]);
+      allIsWell(session);
+    },
+  );
+
+  it.each(["notes", "name"] as const)("nobody wrote in place, and the %s went: work of their own goes without a question", async (went) => {
+    const { session, tab } = await open(documentOf(piece(1, { notes: "Nut allergy at this table", label: "Top" }), piece(2, { centerpiece: "Mary Smith" })), 1);
+    session.answers = false;
+    await tab.change(moved(3));
+    session.act(removals[went]);
+    tab.close();
+    session.wire = [];
+    session.answers = true;
+    tab.start();
+    await session.settle();
+    await session.pass(65_000);
+    expect([tab.shown.words, tab.offers, revision(session), place(session)]).toEqual(["Saved", [], 2, 3]);
+    allIsWell(session);
+  });
+
+  it("the same for somebody who opened the plan by its link: the note they wrote, which they are not given back, is no sign that somebody else wrote", async () => {
+    const session = new Session(serverWith([planOf(documentOf(piece(1, { label: "Mary Smith" }), piece(2)), { owner: null })]));
+    const tab = await session.open(PLAN, { person: null });
+    await tab.change(worded(2, { notes: "Nut allergy at this table" }));
+    await session.pass(5000);
+    session.answers = false;
+    await tab.change(moved(3));
+    session.act(erasure("Mary Smith"));
+    tab.close();
+    session.wire = [];
+    session.answers = true;
+    tab.start();
+    await session.settle();
+    await session.pass(65_000);
+    expect([tab.shown.words, tab.offers, revision(session), place(session), wordsHere(tab)]).toEqual(["Saved", [], 3, 3, [{ label: "Erased" }, { notes: "Nut allergy at this table" }]]);
+    allIsWell(session);
+  });
+
+  it("a base read before removals were counted is never taken for a current one", async () => {
+    const session = new Session(serverWith([planOf(documentOf(piece(1, { notes: "Old" }), piece(2)), { removals: 0 })]));
+    const tab = await session.open(PLAN);
+    await tab.change(moved(3));
+    session.act(pass);
+    await session.pass(5000);
+    await reloads(session, tab);
+    expect([tab.shown.words, wordsOf(standing(session)), place(session)]).toEqual(["Saved", [{}, {}], 3]);
+  });
+
+  it("when it is not known which words went, the copy opens and nothing of it is sent", async () => {
+    const { session, tab } = await open(documentOf(piece(1, { notes: "Old" }), piece(2)));
+    await tab.change(moved(3));
+    session.act(pass);
+    tab.close();
+    session.answers = false;
+    tab.start();
+    await session.settle();
+    const [load] = session.wire;
+    if (load !== undefined) session.arrive(load);
+    session.answer(session.wire[0] ?? load ?? ({} as never));
+    await session.settle();
+    const [state] = session.wire;
+    expect(state?.asked.what).toBe("state");
+    if (state !== undefined) session.lose(state);
+    await session.settle();
+    expect(reads(tab)).toContain("Not saved: kept on this device | Words were removed from this plan for privacy. Reload to remove them here.");
+    await session.pass(10_000);
+    expect(session.sent("save")).toEqual([]);
+  });
+});
+
+describe("words taken out leave a version that a press sets aside", () => {
+  const named = "Mary Smith, wheelchair";
+  const setAside = (session: Session, tab: Tab): string => JSON.stringify([...session.deviceOf(tab).large.values()]);
+  const start = (): ReturnType<typeof open> => open(documentOf(piece(1), piece(2, { notes: named, label: "The table of Mary Smith" })));
+
+  it.each([["the notes are taken out", [pass]], ["the name is erased", [erasure("Mary Smith")]], ["both, one after the other", [erasure("Mary Smith"), pass]]] as const)("Show the sent plan, after %s: they are in nothing that this device keeps", async (_which, acts) => {
+    const { session, tab } = await start();
+    await tab.change(moved(3));
+    session.act({ type: "review", planId: PLAN, status: "submitted" });
+    await session.pass(5000);
+    for (const act of acts) session.act(act);
+    await session.pass(61_000);
+    expect(setAside(session, tab)).toBe("[]");
+    await tab.press("show-sent-plan");
+    await session.pass(10_000);
+    expect(session.deviceOf(tab).large.size).toBe(1);
+    expect(setAside(session, tab)).not.toContain(acts.length === 1 && acts[0].type === "retention-pass" ? named : "Mary Smith");
+    expect([tab.shown.words, tab.offers.includes("reload"), JSON.stringify([...session.deviceOf(tab).kept.values()]).includes(named)]).toEqual(["View only: sent to the venue", false, false]);
+    allIsWell(session);
+  });
+
+  it("Open the saved version, when that press is what learns of it", async () => {
+    const { session, tab } = await start();
+    await tab.change(moved(3));
+    await tab.reopen();
+    expect(tab.offers).toEqual(["open-saved-version"]);
+    session.act(pass);
+    await tab.press("open-saved-version");
+    await session.pass(10_000);
+    expect([session.deviceOf(tab).large.size, setAside(session, tab).includes(named), tab.shown.words]).toEqual([1, false, "Saved"]);
+    allIsWell(session);
+  });
+
+  it("Show the other version, after a Keep mine that was stopped because words had gone", async () => {
+    const { session, tab } = await start();
+    session.act(colleague);
+    await tab.change(moved(3));
+    await session.pass(5000);
+    session.act(another);
+    session.act(pass);
+    await tab.press("mine");
+    await session.pass(5000);
+    expect([tab.shown.words, tab.offers]).toEqual(["Changed elsewhere", ["theirs", "reload"]]);
+    await tab.press("theirs");
+    await session.pass(10_000);
+    expect([setAside(session, tab).includes(named), tab.shown.words, tab.offers]).toEqual([false, "Saved", ["restore"]]);
+    allIsWell(session);
+  });
+
+  it("the room's record is gone when the page opens: the versions set aside are gone through all the same", async () => {
+    const { session, tab } = await start();
+    session.act(colleague);
+    await tab.change(moved(3));
+    await session.pass(5000);
+    await tab.press("theirs");
+    expect(setAside(session, tab)).toContain(named);
+    tab.close();
+    session.act(pass);
+    const { kept } = session.deviceOf(tab);
+    for (const key of [...kept.keys()]) if (key.endsWith("/studio/room")) kept.delete(key);
+    tab.start();
+    await session.settle();
+    expect([setAside(session, tab).includes(named), tab.shown.words, tab.offers]).toEqual([false, "Saved", ["restore"]]);
+    allIsWell(session);
+  });
+
+  it("a note written since the words went is not taken out with them, and is not counted among them", async () => {
+    const { session, tab } = await start();
+    await tab.change(moved(3));
+    session.act({ type: "review", planId: PLAN, status: "submitted" });
+    await session.pass(5000);
+    session.act(pass);
+    session.act({ type: "colleague-adds", planId: PLAN, piece: piece(7, { notes: "By the door" }) });
+    await session.pass(61_000);
+    await tab.press("show-sent-plan");
+    await session.pass(10_000);
+    expect([wordsHere(tab).at(-1), tab.shown.detail?.includes("Words were removed from") === true, setAside(session, tab).includes(named)]).toEqual([{ notes: "By the door" }, false, false]);
+    allIsWell(session);
+  });
+});
+
+describe("a version set aside by a tab that has gone, on a device that was full", () => {
+  // The version stands in the browser's larger store, and the only record of it was the tab's.
+  it("loses the words that were taken out of the plan since, when a page opens", async () => {
+    const session = new Session(annasPlan());
+    // Full before the page opens: its record is the tab's from the start.
+    session.deviceAt(0).full = true;
+    const tab = await session.open(PLAN);
+    await tab.change(moved(3));
+    session.act({ type: "colleague-saves", planId: PLAN, document: documentOf(piece(1, { notes: "Allergy number 0" }), piece(2)) });
+    await session.pass(5000);
+    expect(tab.offers).toContain("mine");
+    await tab.press("mine");
+    await session.pass(5000);
+    session.deviceAt(0).full = false;
+    const aside = (): string => [...session.deviceAt(0).large.values()].join();
+    expect(aside()).toContain("Allergy number 0");
+    tab.close();
+    session.act(pass);
+    await session.open(PLAN);
+    await session.pass(180_000);
+    expect(aside()).not.toContain("Allergy number 0");
+    allIsWell(session);
+  });
+});
+
+describe("what an erasure can have taken", () => {
+  it("a full name, an address or a phone number, and nothing with none of them", () => {
+    expect([canHoldAName("chiavari"), canHoldAName("Low flowers"), canHoldAName("mary@example.com")]).toEqual([false, true, true]);
+    expect([canHoldAName("01414960000"), canHoldAName("+441414960000"), canHoldAName("496000"), canHoldAName("12345")]).toEqual([true, true, true, false]);
+  });
+
+  it("is read off the platform's own text, and a colleague's rewording is not taken for one", () => {
+    expect(erasedFrom("Next to Mary Smith", "Next to Erased")).toEqual(["Mary Smith"]);
+    expect(erasedFrom("Next to Mary Smith", "Next to the door")).toBeNull();
+    expect(erasedFrom("Next to the door", "Erased")).toEqual(["Next to the door"]);
+    expect(erasedFrom("Mary", "Erased")).toBeNull();
+  });
+});

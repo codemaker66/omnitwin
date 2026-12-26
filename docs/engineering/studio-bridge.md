@@ -288,12 +288,21 @@ No other query is taken. A request that holds any other key, or `view` with any 
 Route names here are proposals; the behaviour is the contract. One route serves row plans and document plans, before and after a claim. The bridge never chooses between a public and a signed-in route.
 
 - **A token that is sent and not valid** answers 401 `SIGN_IN_ENDED`. It is never read as no token. The bridge asks the sign-in library for a fresh one once.
-- **Every refusal of the sign-in itself has the same two ways on**: "Sign in", and "Open without signing in", which sends the same request with no token, under the scope of no account (3.6). These are that 401 and the three 403s of today's sign-in check, `EMAIL_REQUIRED`, `EMAIL_UNVERIFIED` and `INVITATION_REQUIRED` (E41). Only `PLAN_NOT_YOURS` speaks of the plan, so the bridge reads any other 403 as a refusal of the sign-in.
+- **Every refusal of the sign-in itself has the same two ways on**: "Sign in", and "Open without signing in", which sends the same request with no token, under the scope of no account (3.6). These are that 401 and the three 403s of today's sign-in check, `EMAIL_REQUIRED`, `EMAIL_UNVERIFIED` and `INVITATION_REQUIRED` (E41). Only `PLAN_NOT_YOURS` speaks of the plan, so the bridge reads any other 403 as a refusal of the sign-in. A page opened without signing in stays so while the sign-in library goes on naming the person whose sign-in was refused, also through a reload that the bridge makes itself. Once the library says that they are signed out, or names somebody else, that counts as on any page.
+- **A sign-in that nobody could check refuses nobody.** The platform says so with a 503 `SIGN_IN_UNAVAILABLE` when it could not ask the sign-in service who sent the request, and the library says so when it gives no token and does not say that they are signed out. A plan whose work is on this device opens from there and is asked for again (4.5). Where the device holds nothing, the page says "Your sign-in could not be checked just now" and offers "Try again" and "Open without signing in": a plan that anybody with the link may open need not wait for the sign-in service. With no connection at all it says that, and offers only to try again.
 - **A person's scope never sends without a token.** What is kept under a signed-in person's scope goes with that person's token or not at all: the load, the state read, a save, a send, the cards. Without a token the request would be answered as a stranger's, and the answer would say nothing about the person's own plan.
 - **No token is not yet signed out.** The bridge asks the sign-in library itself, because the web application's getter answers null for every cause (E40). Signed out means one thing: the library is ready and holds no session. Sending then stops, `signed-out`, until a sign-in, and the library is asked again when the connection or the page comes back. In every other case the request has had no answer, and is tried again like any other: the library throws an error, its offline error or another; it has not loaded, works only in part or cannot load; it holds a session and gives no token. The wait for a token counts in the request's own time limit.
+- **A page that was left because its person had signed out** is followed by nobody's page only where the library does not say otherwise. Whoever the library names when that page opens is who it is for: they may have signed in again in another tab while this one slept.
 - **A code** draws on the code resolver's own allowance (E4): thirty a minute, counted as the resolver counts it, whoever is signed in, and one allowance for the two routes together. The limiter counts each route apart even when two name one group, so both are given the same limiter object. It runs at `onRequest`, ahead of the general limiter, and only when the reference is a code: the limiter lets through any request that another has already counted, so one attached as a pre-handler is never applied (E5). A request by id has the general limit. A test sends thirty-one codes in a minute, spread over both routes, and the last is refused.
 - **The claim secret** is kept by plan id, so a load by code cannot present one (E28). The bridge keeps the code beside the id for plans it makes. For an earlier plan, when the answer is `as: "link"` and this browser holds a secret for `plan.id`, the bridge asks once more, by id, before Studio starts.
 - The answer is sent `private, no-store`, because one address answers two readers differently.
+
+**The build's note (T-1044, 24 December 2026).** What the bridge's browser half (`packages/studio-bridge/src/browser/`) settles:
+
+- **How the sign-in library reaches Studio's pages.** Studio loads no script for it. The bridge brings in the script that the web application's own provider loads, from the host that the public sign-in key names; the build writes that key and the API's address into the module, and neither is a secret. It is brought in only where it may have something to say: the cookie that stands beside a session hints at one, or this browser remembers a person who worked here. Everybody else is signed out from the first moment, and their plan does not wait for it.
+- **A token has ten seconds of its own**, because the library goes on trying for some minutes when its server does not answer. What the wait takes of a request's ten seconds is gone from them.
+- **A library that did not come is failing, and nobody is signed out by it.** The next request tries it again, at a new address each time: Safari keeps a script that broke off half way for as long as the tab lives.
+- **No request takes a cookie along or names the page it came from**, and a redirect is no answer.
 
 ### 3.2 Who may open a plan
 
@@ -325,8 +334,8 @@ A reader's class, `as`, is the first of these that fits: `venue` or `platform`, 
 | Notes on pieces | yes | a mark in place of each | yes | yes | yes |
 | What the document does not carry as stored (`decisions`, 3.4) | yes | yes, but this answer never says that a note could not be read | yes | yes | yes |
 | The brief (from S3) | yes | withheld | yes | yes | yes |
-| The venue's note with a review, such as what it asks to change | yes | no | yes | yes | yes |
-| When the plan was sent to the venue, and whether it was saved since (3.4, the build's note) | yes | no | yes | yes | yes |
+| The venue's note with a review, such as what it asks to change, and no word of the sender's own (3.4, the build's note) | yes | no | yes | yes | yes |
+| When the plan was sent to the venue, which version went, whether the plan was saved since, and which version was approved (3.4, the build's note) | yes | no | yes | yes | yes |
 | Frozen versions (from S3) | yes | no | yes | yes | yes |
 | A newer version made by someone else | when | when | when | who and when | who and when |
 | Which seats hold a card (from S6) | no | no | yes | yes | yes |
@@ -368,19 +377,21 @@ Who may change it: a plan is editable in the review states it is editable in tod
 - `access.mode` is `edit` exactly when a save from this caller would be accepted now. The bridge never finds out what a person may do by trying it. A row plan that could not be adopted now is `view`: by 8.5, with `saving-not-open` or `room-not-furnished`; for a stored number the read had to replace (4.3, step 5), with a reason not yet named (10). In S1 every plan is `view`.
 - `viewReason` is the first of these that holds: `snapshot`; the review state, as `sent`, `in-review`, `approved` or `archived`; `room-not-furnished`; `saving-not-open`.
 - Whether Studio furnishes the room is read from the venue's and the room's slugs, never from `viewReason`, which names only the first reason that holds.
-- `can.send` is null and `can.claim` false until slice S3 brings them.
+- `can.send` is `"review"` exactly when a send of the plan as this answer gives it would be taken from this caller now, and null otherwise. The load and the send ask one rule (`planSendVerdict`), each in its own transaction: the plan is a document plan, sending is open, the caller is signed in and may act for the plan, and its review can be started from where it stands. Holding a public preview's link, or having made it, is not enough. `"enquiry"` comes with the send of a public preview, and `can.claim` is false until claiming comes.
 - The room and the venue are given even when they have since been taken out of use, because their plans still open. They are given as they are kept now, to every reader who may open the plan, a reader by link too.
 - A stored value that no writer makes and the answer cannot carry (a room's outline of fewer than three points, a room's measure that is not a number, a plan whose room is another venue's) is the server's failure: 500 `{ error, code }`, with the room named in the error log. It is never a 400, which would tell the person their request was wrong.
 - `withheld` names the sections this class of reader is not shown, whether or not the plan holds them. From S1 it is `["notes", "brief"]` for `link` and empty for the others.
 - `decisions` names every value of the document's own fields that it does not carry as it is stored (1.8), in the order of the pieces: `{ id, kind: "number-replaced", field }` with `field` one of the seven numeric fields; `{ id, kind: "group-opaque", field: "groupId" }`; `{ id, kind: "kept-on-server", field }` with `field` one of `sortOrder`, `groupId`, `clothed`, `clothStyle`, `tableSetting`, `chairStyle`, `centerpiece`, `label` or `details`; `{ id, kind: "note-unreadable", field: "notes" }`. Never a value. This answer gives a reader who is not shown notes no `note-unreadable`: to them the note is withheld either way. A plan with a decision is answered as any other; what the bridge makes of one is its own (a plan whose numbers were replaced is not as stored, and such a row plan is not adopted, 4.3 step 5). Empty for a plan read as it is stored.
 - The revision is in the body. The `ETag` header is not used: the cross-origin policy does not expose it (E24).
 
-**The build's note (T-1052, 24 December 2026).** What `review` and `savedAt` say, where the lines above say nothing:
+**The build's note (T-1052, 24 and 25 December 2026).** What `review` and `savedAt` say, where the lines above say nothing:
 
 - **`review.note` is the venue's.** It is given in `changes_requested` and in `rejected`, and is null in every other state. The plan's row keeps one note for the whole of a review, written over by every move but an approval, whoever makes it: what an organiser writes as they send the plan, or take it back, stands where the venue's answer does. A note given with an approval is kept in the review's history and not on the row, so it is not in this answer.
 - **`review.sentAt` is when the plan last went to the venue,** given while its review holds it: `submitted`, `under_review`, `approved` or `archived`. It is null once the plan is its planner's to change again (taken back, sent back for a change, turned down), and when no time was kept. The row keeps the time of the last send through all of those states, so the state decides.
-- **`review.savedSinceSent`** says whether the plan was saved again after it was sent. It is null in every answer until a send records which version went.
-- Both are null for a `link` reader, as the note is.
+- **`review.sentVersion` is the version that went then.** It is null when `sentAt` is, and for a plan that went without a record of what was sent, as every row plan does. The send is the one whose time the plan's row keeps, and not the latest of the plan's sends by time: the clocks of two servers differ, so an earlier send can carry a later time.
+- **`review.savedSinceSent`** says whether the plan was saved again after that send: whether its revision is another than the one that was sent. A new name, a step of the review and an erasure move no revision, so none of them is told as a change. It goes by the saves and compares no content: a change that was made and put back still counts. It is null whenever `sentVersion` is.
+- **`review.approvedVersion`** is the highest version the venue has approved, of a plan of either kind, whatever its review has come to since.
+- All four are null for a `link` reader, as the note is: not even that a version exists is said to them.
 - **`plan.savedAt` is when the plan was last saved.** For a document plan that is when its stored document was: sending the plan, asking for a change to it or giving it another name moves the plan's own time and is no save. A row plan has no other time than that, so one that has just been sent says that it was saved then.
 - `sentAt` and `savedSinceSent` were added before any page read this answer. Its schema is strict, so a page built before a field would refuse the whole answer that carries it: a field added once pages read it needs a new envelope name.
 
@@ -408,13 +419,25 @@ Studio's builder chose **Option K** (21 December 2026): Studio's own device reco
 | Start-up reads stay immediate | Yes. | Yes, if it is filled first. |
 | A reload, a crash, a start with no network | The work is still there. | Lost, unless the bridge writes a journal at each commit, which is a device record again. |
 | The 3D page and the 2D page | Share the records, as today. | Each page load is filled again. |
-| Two tabs on one plan | One working copy. Studio's own checks for another tab keep working. One tab sends, under a browser lock. | Each tab is a client of its own. The second meets "Changed elsewhere". |
+| Two tabs on one plan | One working copy. Studio's own checks for another tab keep working. One tab sends, under a browser lock: the one that is looked at (below). | Each tab is a client of its own. The second meets "Changed elsewhere". |
 | A shared computer | Records stay under that person's scope until sign-out or their age. Nothing of them is read under another scope, the no-account scope included, before or after sign-out. | Nothing stays. |
 | The device refuses to store | Falls back to memory for this tab only, and says so. | The same. |
 
 The scope has four parts: the person (the signed-in user's id, or a fixed word for no account), the venue, the event and the layout. In version 1 the event is the plan that holds the brief, so one person and one plan have one working copy.
 
-Under K the records are reached only through one synchronous store that the bridge hands Studio before its entry loads (A2). It reads, writes and removes one record, lists the records present, and commits a change to several records whole or not at all. A write the store refuses throws; it refuses one while the plan is view only (A7), and one made against held pieces that a later load has replaced (3.7). Another tab's change is announced. The store tells the bridge of each committed change, once (A5). Nothing stands in front of the browser's storage. Undo records are kept in the tab, under the scope, and are never sent.
+Under K the records are reached only through one synchronous store that the bridge hands Studio before its entry loads (A2). It reads, writes and removes one record, lists the records present, and commits a change to several records whole or not at all. A write the store refuses throws; it refuses one while the plan is view only (A7), one made against held pieces that a later load has replaced (3.7), and one that writes a record which another tab has changed since this page was last told of it, because Studio writes the whole room from its screen. Another tab's change is announced: when the browser tells of it, when the page is looked at again or restored, because a browser may tell a sleeping page nothing, and at such a refusal, before it is thrown. The store tells the bridge of each committed change, once (A5). Nothing stands in front of the browser's storage. Undo records are kept in the tab, under the scope, and are never sent.
+
+**Which of two tabs sends.** The one that is looked at. A tab left in the background keeps a browser lock for as long as its browser lets it, on clocks that slow down: in Safari on a Mac it still had it after five minutes (RUN). On a phone, and in an older Safari, a page can sleep with the lock in its hand. So:
+
+- A hidden tab with nothing unsent, nothing on its way and no press in hand gives the lock back. One that owes a save sends it first.
+- A tab on screen that waits for the lock asks the sender when it opens, when it is looked at again, at each change and press, and once a minute. A hidden sender with nothing on its way hands over when it is asked, also with work unsent or a choice standing: both are on the device, and the next sender judges them there.
+- When nobody has answered for three seconds, the tab on screen takes the lock. A hidden tab never takes it.
+- A tab that has lost the lock stops there. It drops what it had out, settles nothing and sends nothing until it has the lock again. A save it sent stands in the device's record as unanswered, and the next sender settles it by its id (4.3, 4.4), so nothing is saved twice.
+- Where the browser gives no locks, each tab sends for itself, and the revision keeps the two apart.
+
+A press made in a tab in the first three seconds after the other one fell asleep chooses nothing, and has to be made again. "Keep it as a new plan", pressed in the tab that does not send, is carried out by the one that does, and both go to the new plan.
+
+A plan that the room cannot show as it is stored (3.9) opens view only in every tab, also in one that has it from the device with no answer from the platform.
 
 No bridged Studio is shown to anyone outside the team before A1 to A4, A6 to A8, A21 and A22 stand on the build Studio's builder names as current. Without A7 a plan that cannot be saved would still offer its tools. Without A8 the bundled 2D editor could put `local-` ids into the room, which the document refuses, and saving would stop.
 
@@ -455,7 +478,8 @@ A copy is clean when no save of it is unanswered and the digest of the document 
 | A copy | no answer | Opens from the device. Offline, with "Not checked against Venviewer since 14:05." |
 | Nothing | no answer | Studio is not started. |
 | Studio's own records outside the scope: its present, unscoped keys and each local event of its own | any | Never read as this plan, altered or deleted. Offered as a choice: open this plan, or open the draft kept on this device, which is Studio with no bridge. From S3 a third choice saves the draft as a new plan. |
-| A draft the older planner kept for this plan | any | Left where it is. "This device holds changes made in the earlier planner", with a link that opens them there. While the plan is still a row plan, the first change here asks first, because after it those changes can no longer be saved there. |
+| A draft the older planner kept for this plan | any | Left where it is. "This device holds changes made in the earlier planner", with a link that opens them there. While the plan is still a row plan, the first change here asks first, because after it those changes can no longer be saved there. What that planner kept before anybody had signed in counts only while the plan is a visitor's (`plan.class` is `preview`), as it does there: once the plan has an owner it no longer opens it, and at a shared computer it may be a stranger's. |
+| Work of nobody's, made here before this person signed in | 200, or no answer where they have a copy of their own | Row 60. |
 | Work in another person's scope | any | Never shown to this person, never touched. |
 
 ### 3.9 An empty plan, and what the room cannot show
@@ -479,7 +503,7 @@ GET /plans/:id/state  ->  { revision, removals, notesRemovedAt, reviewStatus,
 
 **The build's note (T-1052, 24 December 2026).** `sentAt`, `savedSinceSent` and `savedAt` say here what the load says of them to the same reader (3.4), worked out by the same functions. The venue's note is not in this answer, so a page that learns here that the venue has answered reads the plan again for its words.
 
-Read when the page becomes visible, when the connection returns, before a send, and once a minute while the page is visible and Saved. It is the one mechanism for all four users. The layout socket can be added later as a faster signal for staff.
+Read when the page becomes visible, when the connection returns, and once a minute while the page is visible and Saved. Not before a send, which names the version it means and is refused when the plan is another (6.1). It is the one mechanism for all four users. The layout socket can be added later as a faster signal for staff.
 
 A newer version comes in by itself only while this device holds nothing unsent, and by the third row of 3.8. Otherwise it is a clash and the person chooses. It comes in by a reload, when Studio's busy signal says nothing is under way (A5). Until Studio gives one signal that covers gestures, pieces in hand, forms, previews, undo, staging, uploads and pending writes, one line offers it and the person presses.
 
@@ -577,9 +601,11 @@ In every row the work stays in the working copy, and the words say where it is: 
 | 413, or over 1,000 pieces or the request limit | Should not occur: Studio checks on every path that adds a piece, stack members counted, and the bridge checks again before sending. There is no partial save, because a part would remove the rest. | Not saved: kept on this device. "This plan has 1,012 pieces. Venviewer keeps up to 1,000. Remove 12 to save." |
 | 400 `DIGEST_MISMATCH` | The request was altered on the way. Sent once more, then as the next row. | Saving |
 | Any other 400, 422 `PLAN_DOCUMENT_INVALID`, `FIELD_HELD`, `ASSET_NOT_FOUND`; or a field this contract does not name | Should not occur: the device checks first. Stops. Reports the failing paths, never their values. | Not saved: kept on this device. "This plan could not be saved as it is. Nothing is lost." |
-| 409 `PLAN_FORMAT_NEWER`, on the older routes only | n/a | In the older planner, the server's own sentence, which its pages show as it stands (E29): "This plan was last saved in the new planner. Open it there to change it." |
+| 409 `PLAN_FORMAT_NEWER`, on the older routes only | n/a | In the older planner, the server's own sentence, which its pages show as it stands (E29): "This plan was last saved in the new planner. Open it there to change it." Its review panel says in its own words that the layout has not gone to the venue, that this page cannot send it, and to open it there. It does not promise that it can be sent there, because sending can be closed. |
 
-"Keep it as a new plan" arrives with saving, in S2. Wherever this contract names it, it is offered only when it would work: in a room Studio furnishes, and when `GET /plans/new` has just said that a new plan can be made and saved. Otherwise the words say only that the work is kept on this device. The device writes the copy under a new plan's scope first, with every id renewed, then makes the plan, then saves. The original plan's working copy is left as it was until the server has confirmed the new plan and its first save.
+"Keep it as a new plan" arrives with saving, in S2. Wherever this contract names it, it is offered only when it would work: in a room Studio furnishes, and when `GET /plans/new` has just said that a new plan can be made and saved. Otherwise the words say only that the work is kept on this device. The device writes the copy under a new plan's scope first, with every id renewed, then makes the plan, then saves. The original plan's working copy is left as it was, also once the new plan is saved: it is still that plan's unsent work, so the page of the original goes on offering to keep it, and a sign-out goes on naming it.
+
+A making that nobody answers is asked for again under the same id, three times in all. Then the page says that it is not known whether the new plan was made, and offers the button again; pressed again on that page, it asks for the same plan, so that one is made however often it is asked for. After a refusal that is known to be one, the copy under the new plan's scope goes.
 
 ### 4.6 Words a reader is not shown, and words removed
 
@@ -684,14 +710,27 @@ No transition discards unsent work, none leads from Changed elsewhere to Saved w
 One operation, offered only in the state Saved.
 
 1. With unsent work the bridge saves first. If that fails the send does not start, and the save's own state says why.
-2. It sends by the way the load named: `"review"`, for a signed-in owner or the venue (E22), or `"enquiry"`, for a public preview (E23). Both carry the `revision` and `digest` of the version on screen. An enquiry carries the questions for the venue as its message.
+2. It sends by the way the load named: `"review"`, for a signed-in owner or the venue (E22), or `"enquiry"`, for a public preview (E23). Both carry the `revision` and `digest` of the version on screen, and the count of `removals` its copy was read at. An enquiry carries the questions for the venue as its message.
 3. Both carry an `Idempotency-Key` the bridge makes once and keeps with the send until it is answered. The same key gets the first answer: no second version, enquiry, email or notice.
-4. In one transaction the server freezes that revision and files the send. If the plan is not at that revision and digest, nothing is sent: 409 `PLAN_MOVED`. What the person saw is what is sent.
-5. The answer carries `snapshot: { version, revision, contentDigest, frozenAt, created }`. An unchanged plan sent again keeps its version, with `created: false`.
+4. In one transaction the server freezes that revision and files the send. If the plan is at another revision, or another document stands at this one, nothing is sent: 409 `PLAN_MOVED`. If words were taken out of it since the copy was read, nothing is sent either: 409 `WORDS_REMOVED`, as a save is told (4.6), because nobody has changed the plan. What the person saw is what is sent.
+5. The answer carries `snapshot: { version, revision, contentDigest, frozenAt, created }`. An unchanged plan sent again keeps its version, with `created: false`, and goes to the venue all the same, from a draft too: its sender pressed Send. Only a row plan's draft that is as it was last frozen still stays a draft, by today's rule.
 6. "See exactly what was sent" is `?snapshot=<version>`, in the same room, to look at.
 7. A refused send is held by the bridge as `{ kind, code, message }` beside the save state.
 
 An enquiry freezes and does not lock (ruling 4). The organiser sees "Sent 14:32" and, once the plan differs from what was sent, "Changed since it was sent", with a way to send the update. That is worked out from the content of the frozen document as it now stands, and not from the digest that names it, so an erasure, which rewrites both, is never shown as a change. The enquiry keeps the version it was sent with, and a version that a send or an enquiry names is never pruned.
+
+**The build's note (T-1052, 25 December 2026).** The send for a review is built, and closed by a switch of its own (8.5). The send of a public preview with an enquiry is not. What the server settles where the lines above say nothing:
+
+- **The route is today's submit**, `POST /configurations/:id/review/submit`. A document plan is sent by `{ revision, digest, removals, name }`, strict, with the key, a UUID, in the header; `name` only when the person typed another. It carries no note and no message.
+- **A submit of a document plan that names no revision is an older planner's** and is never taken. It is told where the review stands when the plan cannot be sent from there (`INVALID_TRANSITION`), and otherwise 409 `PLAN_FORMAT_NEWER`. A submit of a row plan that does name one is 409 `SENDING_NOT_OPEN`. Every other submit of a row plan is as it was.
+- **The order**, once the plan's row is held: who may act for the plan; then the key; then whether sending is open; then the review; then the revision, the removals and the digest. So a send that was answered is answered again whatever has become of the plan since, with sending closed too. A key is answered only to the person who sent with it, and only for the revision it was sent with; anything else under it is 409 `IDEMPOTENCY_KEY_REUSED`.
+- **The removals are asked whether or not the digest differs.** An erasure can change the plan's name alone, which no digest covers, and a screen that still holds the old one must not send it back.
+- **The name is written in the send's own transaction**, after every check and before the version is made, which carries it.
+- **One moment** is the version's `frozenAt`, the send's `sentAt` and the plan's own time of sending. Its own time is how the load knows which send stands (3.4).
+- **What a refusal carries.** `PLAN_MOVED`: `details: { expectedRevision, currentRevision }`, the same number twice when only the digest differed. `WORDS_REMOVED`: a save's details. `INVALID_TRANSITION`: `currentStatus`, and `details: { sentAt }`, when the plan went, as the load says it (3.4).
+- **The emails are asked for again by a replay**, and only while the plan is with the venue by that very send. Each has a key for the send and the person, so nobody gets a second.
+- **`RETRY`** means that nothing was stored, and the same request may be sent again under the same key.
+- **A plan whose stored document cannot be read** is 409 `SENDING_NOT_OPEN`, in a sentence of its own, with a line in the error log.
 
 ### 6.2 Locking
 
@@ -699,7 +738,7 @@ The load and the state read carry the mode and its reason. After a send that loc
 
 ### 6.3 The frozen version: `plan-snapshot.v1`
 
-One typed record in one optional field, `plan`, inside the payload the sheet's snapshot row already holds. Every stored snapshot stays valid and no migration is needed. The sheet's schema gets the field as an opaque value, because it drops a key it does not name (E21, E22), and whoever reads it parses it with its own schema, so a sheet never fails because of it. The sheet routes do not return it unless asked.
+One typed record in one optional field, `plan`, inside the payload the sheet's snapshot row already holds. Every stored snapshot stays valid and the field needs no migration. The sheet's schema does not name the field, on purpose: it drops a key it does not name (E21, E22), so whatever reads a sheet through it is never given the plan by accident. Whoever wants the plan reads the stored payload and parses this field with its own schema (`readFrozenPlan`), so a sheet never fails because of it. No route returns it yet.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -714,9 +753,11 @@ One typed record in one optional field, `plan`, inside the payload the sheet's s
 
 S3 adds the field with its document; S5 fills `facts`. A send makes a new version when the content digest, a note, the heading or the event details differ from the latest version's, so a change to a stack or a table service alone makes one.
 
-A row plan is frozen the same way, from the document its rows give inside the send's transaction. Versions frozen earlier have no `plan`, and nothing frozen is rewritten.
+A row plan is not frozen this way: its document could hold an opaque group id, which no copy the server keeps may store yet (10). Its versions have no `plan`, and neither has any version frozen before this. Nothing frozen is rewritten, but for the words an erasure takes out.
 
 **The build's note (T-1052, 24 December 2026).** An erasure is the one thing that rewrites words in a frozen `plan`. `document` is reworded by the rule of a stored document, each text cut to its field, so one that could be read still can; one that cannot be read is reworded in every text. `venue`, `space` and `catalogue` are the venue's own words and stay as they were frozen, and any other part is reworded in every text. `contentDigest` stays. The words frozen with a version and the plan's own are one removal in the count of 4.6. The note pass and the allergy pass take their words out of the sheet around it and leave `plan` as it is, since it holds no note.
+
+**The build's note (T-1052, 25 December 2026).** `document` is the stored document less `carried`, and holds no note and no mark that a piece has one. It is read back by its schema before the version is made, so no version is sent that cannot be opened. Whether the plan is still what the latest version holds is asked of that version's document as it stands now, by a content digest worked out anew, and not by the digest that names the version: an erasure rewords the version and the plan alike, and is no change. `frozenBy.role` is the part the sender takes in the plan's review. A version made before versions held a plan has none, so the next send of that plan makes a new one.
 
 ### 6.4 Facts, from Studio's own functions
 
@@ -839,7 +880,7 @@ Before the first save of a card in a plan, the bridge says four things: what is 
 | `PUT /plans/:id/document`, closed at first, answering 409 `SAVING_NOT_OPEN`, then open as 8.5 says | S2 |
 | `POST /plans`: `{ id, venueSlug, spaceSlug }`. It makes a document plan with an empty document, at revision 1, and answers with the revision and digest. With a token the plan is owned; without one it is a public preview, and the device sends the claim secret it made in its header. The same request again answers with the same plan; an id that is anyone else's is 409 `PLAN_ID_TAKEN`, and the device makes a new one. The secret has 16 to 256 characters, as today, and without a token the plan's id is the one it gives. Limited as making a plan is today. Refused while the save route is closed, 409 `SAVING_NOT_OPEN`, and for a room Studio does not furnish, 409 `ROOM_NOT_FURNISHED`. It is called only to make a separate plan under a separate scope; the device's existing working copy is not touched until the answer confirms the new plan (A14). | S2 |
 | `GET /plans/new`, for anyone: `{ data: { open } }`, true while `POST /plans` and the save route are open | S2 |
-| `revision`, `digest` and the key on both sends; `?snapshot=` | S3 |
+| `revision`, `digest`, `removals` and the key on both sends (6.1); `?snapshot=` | S3 |
 | `?view=approved` | S5 |
 | `PUT /plans/:id/guests` | S6 |
 
@@ -852,6 +893,7 @@ Before the first save of a card in a plan, the bridge says four things: what is 
   - with a token, an id of version 8 is `PLAN_ID_TAKEN` too, unless the request carries the secret that gives it. So a request that began signed out and never arrived can be sent again as it was after a sign-in, and makes the account's plan;
   - the answer is the same whether a plan ever stood there or not, and it is judged where the id is, last in the order below.
 - **The secret is random, of 128 bits at the least**, because whoever has the link can now try guesses at it on their own machine. Today's have 256. It is made for one plan and never used for another, so a device with nobody signed in that is told `PLAN_ID_TAKEN` makes a new secret, and with it the new id.
+- **An answer the bridge cannot read says nothing (T-1044).** Only a refusal in the platform's own shape, from 400 to 499, means that no plan was made. An answer cut short, a redirect, somebody else's page, `RETRY` and 429 are asked again under the same id, 429 after the seconds it names. A refusal that follows an asking nobody answered is told as "It is not known whether the new plan was made". A withdrawal is judged by the same rule, and the plan is then read to find out.
 - **What the rule leaves.** A preview of today's planner has a random id. Once it is swept, somebody signed in can make a plan of their own under that id. It is an account's plan like any other: its own venue's staff can open it as that person's, and everybody else with the old link is told that there is no such plan, or that it is not theirs.
 - **A device that asked with a token asks again with one.** Without it the plan it made reads as taken, and a new id would make a second.
 - **"Made" does not say whose the plan is.** A plan begun signed out, whose answer was lost, is still a public preview when the same request comes again with a token: in no account's list, and swept like any preview. The device goes by the load's `access.as`. When that is `maker` and somebody is signed in, it claims the plan before it speaks of their account, as today's planner does.
@@ -874,7 +916,7 @@ An early answer may stand beside it for speed, and nothing relies on one. The fo
 - `writePlanDocument`, the one writer of a document plan, an empty new one included. **The build's note (T-926, 24 December 2026).** An empty new one is written by a function of its own beside it, `makeDocumentPlan`. A test lists every writer of the two tables and of a plan's format, and what each may do.
 - The verifier of I1. The nightly job prints a count only; the audit log names the plan. It repairs nothing. **The build's note (T-926, 24 December 2026).** It also holds the content digest kept beside a document to the document, names a row plan that has a stored document, and names a plan it could not compare and goes on to the next.
 - The note-retention pass and the erasure service advance `configurations.removals` whenever they take words out of any copy of a plan, a row plan's included. The pass also writes the new count to `configurations.notes_removed_at`. It takes the plan's row FOR NO KEY UPDATE at its start, in place of FOR KEY SHARE, so it never strengthens a lock it holds. The erasure service also rewrites `plan_documents.document`, and clips every rewritten text to its bound in the schema, there and in a frozen `plan`, so a rewritten plan still opens. Saving does not open before both have landed. Those files belong to the lanes that own them.
-- Snapshot pruning keeps every version a send or an enquiry names (S3).
+- Snapshot pruning keeps every version a send or an enquiry names (S3). For a send it does, and the database refuses to delete such a version while its plan is there (T-1052, 25 December 2026).
 
 **Readers of the rows that meet stacks from S2 on:**
 
@@ -892,7 +934,7 @@ An early answer may stand beside it for speed, and nothing relies on one. The fo
 | S1 | none |
 | S2, first release | `plan_documents` (`configuration_id` as key, `schema`, `document`, `content_digest`, `updated_at`, `updated_by`); `plan_document_saves` (`configuration_id` and `save_id` as key, `revision`, `notes_in_id` for step 4 of 4.3, `saved_at`; rows older than 30 days are deleted nightly); `configurations.plan_format`, not null, default 1, with a check that admits only 1; `configurations.removals` and `configurations.notes_removed_at`, both not null, default 1, kept from this release for every plan; `plan_document` among the sources a history entry may name, the check replaced in place, as an earlier migration did; the row guard of 8.5 (E17) |
 | S2, second release | the check on `plan_format` admits 2; `plan_document_saves.stands_for`, what was stored under a save's id (4.3, the build's note on step 4), never answered and deleted with its row; `plan_save_switches`, the one row of 8.5's switches |
-| S3 | `plan_sends`, the record of keyed sends |
+| S3 | `plan_sends`, the record of keyed sends: the version that went, the plan's revision, the account that sent it, by its id, and when; `plan_save_switches.send_route`, the switch that opens sending, closed from the start (8.5) |
 | S6 | the tables of 7.2 |
 | S9 | none for the schema (8.5) |
 
@@ -950,7 +992,9 @@ Clockwise seat order is exported as `seatOrder` (`chairLayout.js`); the facts us
 |---|---|---|
 | S1, reading | Types: the document, the envelope, `documentFromRows`, the digest. `GET /plans/:ref`. The bridge's reading half. Fixtures. No table, no migration, no write route. The load is proven in CI on PostgreSQL for every class of plan and reader in 3.2 and 3.3, a plan released by a departed account included, and with a save landing in the middle of a load; and on the deployed API, read only, with three identities. | Nobody outside the team sees a bridged Studio yet. |
 | S2, saving | The first and second releases of 8.5, then adoption. `POST /plans`, `GET /plans/new` and "Keep it as a new plan". A5 to A11, A22. | The four states. |
-| S3, the organiser's path | The brief. Both sends, frozen versions with their document. The privacy page says that an event's name, date and schedule are kept with its plan, before they are. A12 to A14. | Send, and see what was sent. |
+| S3, the send | A signed-in owner's or the venue's send for a review, with a frozen version that holds its document. The platform's half ships closed (6.1, the build's note); the bridge's half and Studio's button come after it, and then the switch is opened. A14. | Send. The plan is look only while the venue has it. |
+| S3, the enquiry | The send of a public preview with an enquiry, and claiming the plan after it. | Send without an account. |
+| S3, the brief | Event, schedule and guest flow in the plan's document. The privacy page says that an event's name, date and schedule are kept with its plan, before they are. `?snapshot=`. A12, A13. | The event travels with its plan, and what was sent can be seen. |
 | S4, S5, the venue and the sheet | Facts, `?view=approved`. A15, A18. | The same plan in the same room for staff; the approved room for the hallkeeper. |
 | S6, names | Section 7. A16, A17. | Cards follow the owner to another device. |
 | S8, the 2D editor from source | A19; A8 falls away. | One editor, two views. |
@@ -975,7 +1019,8 @@ A deploy migrates inside the new image before traffic switches, and the earlier 
    - A plan in a room Studio does not furnish is never adopted, whatever the switch says: 409 `ROOM_NOT_FURNISHED`. The older planner is the only one that opens it.
    - A plan made in Studio needs no adoption: it is a document plan from the start, and no older planner holds work in it. The save route's own switch decides whether it can be made and saved, whatever this one says.
    - Both are judged again under the plan's lock. A plan nobody edits in Studio stays a row plan. There is no way back for a plan except by hand, from its adoption entry.
-5. **Backing out.** Before step 4 no row plan has changed; document plans made since step 3 exist and stay document plans. After it there are two switches, and they do different things. Closing adoption stops new adoptions; every document plan goes on being saved in Studio, and new ones can be made there. Closing the save route, or taking the bridged planner away, leaves every document plan look only in both planners, for everyone, with unsent work kept where the bridge last read it back and no new plan to keep it as, until it opens again. So adoption is closed first, and the route only for a fault in the writer itself.
+5. **Backing out.** Before step 4 no row plan has changed; document plans made since step 3 exist and stay document plans. There are three switches, and they do different things. Closing sending is below. Closing adoption stops new adoptions; every document plan goes on being saved in Studio, and new ones can be made there. Closing the save route, or taking the bridged planner away, leaves every document plan look only in both planners, for everyone, with unsent work kept where the bridge last read it back and no new plan to keep it as, until it opens again. So adoption is closed first, and the route only for a fault in the writer itself.
+   **The build's note on sending (T-1052, 25 December 2026).** The third switch is `plan_save_switches.send_route`, turned by the same command (`--send`), read in the transaction of the load and of the send, and closed when the row is missing or the table cannot be read. Saving and sending are two acts: with saving closed and sending open, a plan still goes to the venue as it was last saved. With sending closed, `can.send` is null and a send is 409 `SENDING_NOT_OPEN`; the plan stays saved, what the venue has can still be reviewed, approved and taken back, and an answer that was lost is still given. Sending is opened only once `/plan/<id>` leads a document plan to Studio, since the venue's emails lead there and the older planner cannot make the change they ask for. **From the first time it is opened the API is never rolled back past the release that brought it**, by the provider's own rollback or otherwise, and closing the switch first does not make that safe: an earlier API reads no such switch, and its submit passes over the revision, the digest and the key that a page sends, and sends the plan as it stands then.
 6. **Cut-over, S9.** For each remaining row plan, on a copy of production first: derive its document, store it (an opaque group id only as section 10 allows), set the format. **No row is rewritten**, so a frozen phase's evidence still matches, the plan's "last changed" does not move and no keeping period starts again (E13, E19). The verifier treats three differences as equal until the plan's next save: the numbers of an unchanged order, a null `clothed`, and a table whose row wears no number or an earlier one. A plan that Studio's own `decode` refuses whole, a scale of 0 included, is not converted. Equal projections do not prove that Studio draws the plan as it stood, so each converted plan is also run through `decode`. A plan that differs in anything else, or whose room Studio does not furnish (ruling 6), is listed and left as a row plan for a person to look at. The older write routes are retired when the list is empty.
 
 A data migration that changes pieces is a writer like any other: it changes the documents in the same file, or the guard refuses it.
@@ -990,9 +1035,11 @@ committed(kind)                                                              // 
 status             // observable: { state, cause, since, keptOn, deviceOnly, actions, send }
 choose(action)     // "mine" | "theirs" | "restore" | "open-device-draft" | "keep-as-new-plan" | "words-stay" | "words-go" | ...
 flush()            -> outcome                                                // before a send or leaving
-send(kind, input)  -> outcome
-onRestart(callback)                                                          // before a reload
+sending            // observable: { button, form }; open(), send({ name }), close()
+onRestart(callback)                                                          // once this page is over, never where the person may still stay on it
 ```
+
+`sending` stands in place of draft 1's `send(kind, input)` (T-1052, 25 December 2026). The bridge gives the button's words, or null when there is no button, and the form as it stands: its title, its lines, the plan's name to look over, what is under way and what can be pressed. It gives no button while the load says that `can.send` is null. Studio draws them, writes no words of its own there and never names the way a plan is sent.
 
 ## 9. The failure matrix
 
@@ -1003,7 +1050,7 @@ A row's number is its name: a row added later takes the next free number and sta
 | # | Scenario | What happens | State |
 |---|---|---|---|
 | 1 | An empty plan opens | An empty record and the sample-list marker are placed and read back first. No sample table, no sample guest. | Saved |
-| 2 | The load fails, nothing on the device | Studio is not started. A plain reason, with Try again. | Opening failed |
+| 2 | The load fails, nothing on the device | Studio is not started. A plain reason, with Try again. Where nobody could check the sign-in, "Open without signing in" stands beside it (3.1). | Opening failed |
 | 3 | Reopened with no network, with a device copy | The work is there, a signed-in person's too: a sign-in library that cannot answer has not said that they are signed out. | Offline: kept on this device. "Not checked against Venviewer since 14:05." |
 | 4 | The wrong person, or nobody signed in, at each class of plan | 403 or 404 by 3.2. No part of the plan is returned. A request with no token is never told that the plan is gone. | Opening failed, with the right next step: for nobody signed in, "sign in to open it" |
 | 5 | A plan with no owner that is not a public preview, opened by anyone but the venue's floor or a platform administrator | The same 403 or 404. Holding its id or code opens nothing. | Opening failed |
@@ -1032,7 +1079,7 @@ A row's number is its name: a row added later takes the next free number and sta
 | 21 | The tab dies between Studio's write and the bridge's bookkeeping, or during a save | Found at the next opening, by digest or by the save still unanswered (4.4). Sent, or settled. | As row 17 |
 | 22 | Site data is cleared while the planner is open | The bridge's own record is missing, so nothing is sent from a guess. The plan is loaded again. | Saved, with one line |
 | 23 | Site data is cleared while the planner is closed, with unsent work | **The unsent changes are lost.** Made rare by sending within seconds and asking the browser to keep this site's storage. | The last saved plan. The person had been told the changes were on that device. |
-| 24 | The device cannot keep work | Editing goes on. Saves go from memory while there is a connection. | The same state, "kept in this tab". Leaving asks first. |
+| 24 | The device cannot keep work | Editing goes on. Saves go from memory while there is a connection. | The same state, "kept in this tab". Leaving asks first, and whoever answers that they stay goes on: the page and its store are as they were. What is never sent, such as the guest list, is in the tab alone from its next change on. Its line then says so, "Guest names stay in this tab", and leaving asks first although the plan is Saved. |
 | 25 | A page comes back from the back-forward cache | Compared on `pageshow`, and reloaded if the plan has moved. | The current plan |
 | 26 | The device's clock is wrong | No decision about saving uses it. Order is by revision. | A wrong time in a line of text |
 
@@ -1068,7 +1115,7 @@ A row's number is its name: a row added later takes the next free number and sta
 
 | # | Scenario | What happens | State |
 |---|---|---|---|
-| 48 | Two tabs, one plan | One working copy and one sender. Studio's own check, or the store's, refuses the stale tab's write. | Both show the same state. In the stale tab the piece returns, with a reason. |
+| 48 | Two tabs, one plan | One working copy and one sender, the tab that is looked at, also when the browser has put the other to sleep with the lock in its hand. The store refuses the stale tab's write (3.6). | Both show the same state. In the stale tab the piece returns, with a reason. |
 | 49 | Two tabs, two plans | The scope keeps them apart. | Saved in both |
 | 50 | Two people, one plan | The second save is refused. The person chooses. | Changed elsewhere |
 | 51 | "Keep mine" while the server moves again | The newest is shown first. | Changed elsewhere |
@@ -1079,8 +1126,8 @@ A row's number is its name: a row added later takes the next free number and sta
 | 56 | The same, with nothing unsent | The tools go quiet. | View only: sent to the venue |
 | 57 | The plan was swept or deleted, and the device has work | The copy is never deleted on a 404. To a request with no token the words also say that the plan may need a sign-in. | Not saved: kept on this device. Keep it as a new plan |
 | 58 | Access is lost | Kept, not sent. | Not saved: kept on this device. Keep it as a new plan |
-| 59 | A session ends mid-edit, at an owned plan | The library says that nobody is signed in. Nothing is sent without the person's token, so no 404 can be read as a missing plan. The work stays under the person's scope and is sent after sign-in. | Not saved: kept on this device. Sign in |
-| 60 | An organiser signs in halfway, in the browser that made the plan (S3) | Records are copied to the person's scope, verified, then removed from the old one. The plan is claimed. A lost answer is settled by the next load. | Saving, then Saved |
+| 59 | A session ends mid-edit, at an owned plan | The library says that nobody is signed in. Nothing is sent without the person's token, so no 404 can be read as a missing plan. The work stays under the person's scope and is sent after sign-in. A page that alone has guest names or another record that is never sent stays open for them, whoever signs in next. | Not saved: kept on this device. Sign in. With nothing unsent: Saved, that the sign-in has ended, and Sign in |
+| 60 | An organiser signs in halfway, in the browser that made the plan (S3) | What was made with nobody signed in, and is not on the platform, comes along at the next opening that is given the plan: the plan's records, the bridge's own, the versions set aside, and each record that is never sent and that the person has none of. It is written under the person's scope, read back, then removed from the old one. Where the person has unsent work of their own at this plan, that comes first, and the other waits where it is until an opening after that is saved. Somebody who is not given the plan is given nothing of it. Claiming the plan is S3's. A lost answer is settled by the next load. | Saving, then Saved. Where somebody has saved the plan meanwhile, Changed elsewhere, with the choice |
 | 100 | A plan is made in Studio, or work is kept as a new plan, while adoption is closed | It is a document plan from the start, so its first save is accepted. With the save route closed, or in a room Studio does not furnish, making one is not offered. | Saving, then Saved |
 | 61 | Another person opens the same plan on the same device | They see the server's plan. The first person's work is neither shown nor sent. | Saved |
 | 62 | Signing out | A clean copy is removed. Unsent work is sent first; if it cannot be, the person is told before the act, and it stays under their scope. | "Changes to this plan have not reached Venviewer." Stay signed in. Sign out |

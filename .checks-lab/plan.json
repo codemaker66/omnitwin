@@ -1,0 +1,99 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-core",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.core.json"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/studio-bridge",
+     "run": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/"
+    },
+    {
+     "name": "build",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.build.json"
+    },
+    {
+     "name": "every-case",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/vitest/vitest.mjs run --reporter=default"
+    },
+    {
+     "name": "e2e-typecheck",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+    },
+    {
+     "name": "new-cases",
+     "tests": "new.txt",
+     "pkg": "studio-bridge"
+    },
+    {
+     "name": "under-load",
+     "tests": "new.txt",
+     "pkg": "studio-bridge",
+     "times": 10,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "new.txt",
+    "names": [
+     "key-made-at-each-try",
+     "sent-said-on-a-lost-answer",
+     "not-sent-said-on-a-lost-answer",
+     "reopened-page-sends",
+     "sends-with-a-save-unanswered",
+     "sends-the-newer-version-by-itself",
+     "replay-of-a-withdrawn-send-says-sent",
+     "forbidden-read-as-signed-out",
+     "both-tabs-send",
+     "another-persons-record-sent",
+     "a-tab-that-takes-over-sends-by-itself",
+     "a-second-press-is-a-second-send",
+     "an-early-refusal-says-not-sent",
+     "a-send-leaves-after-its-two-minutes",
+     "asked-for-again-without-end",
+     "busy-is-asked-once-more",
+     "the-plan-is-not-read-after-its-answer",
+     "changes-are-taken-while-the-venue-has-it",
+     "a-name-nobody-typed-goes-too",
+     "an-ended-sign-in-forgets-the-key",
+     "a-send-that-ended-stays-noted",
+     "a-button-though-the-load-says-no",
+     "an-empty-room-can-be-sent",
+     "withdraw-offered-though-the-load-says-no",
+     "the-page-reloads-over-what-they-have-to-read",
+     "left-while-it-is-sent-and-nothing-asked",
+     "changed-since-is-not-said",
+     "a-first-save-does-not-learn-that-it-can-be-sent",
+     "the-key-does-not-travel",
+     "the-browsers-secret-goes-with-a-send",
+     "a-record-from-before-cannot-be-read",
+     "a-broken-send-is-read-as-one",
+     "a-refused-withdrawal-is-not-read-after",
+     "a-press-that-waits-is-not-noted",
+     "one-that-came-late-is-not-said",
+     "an-emptied-room-goes",
+     "the-venues-own-page-does-not-hear-of-a-review",
+     "the-switch-before-the-key",
+     "anybodys-key-will-do",
+     "the-digest-before-the-removals",
+     "the-venue-is-told-at-each-asking",
+     "a-note-goes-to-the-venue",
+     "a-send-names-the-versions-revision"
+    ],
+    "pkg": "studio-bridge"
+   }
+  }
+ }
+}

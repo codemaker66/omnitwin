@@ -1,0 +1,158 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlanSaveRequest } from "@omnitwin/types/plan-save";
+import { PLAN_SEND_KEY_HEADER, type PlanSendRequest } from "@omnitwin/types/plan-send";
+import { browserNetwork } from "../../browser/network.js";
+import type { NetworkPort } from "../../ports/index.js";
+import { later } from "./made-up-browser.js";
+
+const PLAN = "11111111-1111-4111-8111-111111111111";
+const SAVE = "22222222-2222-4222-8222-222222222222";
+const KEY = "33333333-3333-4333-8333-333333333333";
+const SEND: PlanSendRequest = { revision: 4, digest: "a".repeat(64), removals: 1 };
+const PERSON = { token: "a token", claimSecret: null };
+const MAKER = { token: null, claimSecret: "a secret of this browser's" };
+/** The adapter reads nothing of what it sends. */
+const bodyOf = (body: object): PlanSaveRequest => body as PlanSaveRequest;
+const BODY = bodyOf({ document: { room: "a name in it" } });
+const json = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8" } });
+
+interface Sent { readonly address: string; readonly init: RequestInit }
+
+/** The adapter over a made-up fetch, and all that it sent. */
+function sending(answer: (sent: Sent) => Promise<Response> = () => Promise.resolve(json(200, {})), visible = true): { readonly network: NetworkPort; readonly sent: Sent[] } {
+  const sent: Sent[] = [];
+  const network = browserNetwork({ api: "https://api.example", visible: () => visible, fetch: (address, init) => {
+    sent.push({ address, init });
+    return answer({ address, init });
+  } });
+  return { network, sent };
+}
+const headersOf = ({ init }: Sent): Record<string, string> => Object.fromEntries(new Headers(init.headers).entries());
+
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { vi.useRealTimers(); });
+
+describe("the seven requests", () => {
+  it("each goes to its own address with its own method, built from the reference alone", async () => {
+    const { network, sent } = sending();
+    await network.load("ABC234", PERSON, 10_000);
+    await network.load("a/b?view=room", PERSON, 10_000);
+    await network.state(PLAN, PERSON, 10_000);
+    await network.save(PLAN, SAVE, BODY, PERSON, 10_000);
+    await network.newOpen();
+    await network.make({ id: PLAN, venueSlug: "trades-hall", spaceSlug: "grand-hall" }, MAKER, 10_000);
+    await network.withdraw(PLAN, PERSON, 10_000);
+    await network.send(PLAN, KEY, SEND, PERSON, 10_000);
+    expect(sent.map(({ address, init }) => `${String(init.method)} ${address}`)).toEqual([
+      "GET https://api.example/plans/ABC234",
+      "GET https://api.example/plans/a%2Fb%3Fview%3Droom",
+      `GET https://api.example/plans/${PLAN}/state`,
+      `PUT https://api.example/plans/${PLAN}/document`,
+      "GET https://api.example/plans/new",
+      "POST https://api.example/plans",
+      `POST https://api.example/configurations/${PLAN}/review/withdraw`,
+      `POST https://api.example/configurations/${PLAN}/review/submit`,
+    ]);
+    expect(headersOf(sent[3]!)).toMatchObject({ "idempotency-key": SAVE, "content-type": "application/json", authorization: "Bearer a token" });
+    expect([sent[3]!.init.body, sent[6]!.init.body]).toEqual([JSON.stringify(BODY), "{}"]);
+  });
+
+  it("a send names the version that was on screen, under its own key, and a name only when it was given one", async () => {
+    const { network, sent } = sending();
+    await network.send(PLAN, KEY, SEND, PERSON, 10_000);
+    await network.send(PLAN, KEY, { ...SEND, name: "Autumn dinner" }, PERSON, 10_000);
+    expect(sent.map(({ init }) => JSON.parse(init.body as string) as unknown)).toEqual([SEND, { ...SEND, name: "Autumn dinner" }]);
+    for (const one of sent) expect(headersOf(one)).toMatchObject({ [PLAN_SEND_KEY_HEADER]: KEY, "content-type": "application/json", authorization: "Bearer a token" });
+  });
+
+  it("the secret is in its header and in no address, and the older routes never get it", async () => {
+    const { network, sent } = sending();
+    await network.load(PLAN, MAKER, 10_000);
+    await network.withdraw(PLAN, { token: "a token", claimSecret: MAKER.claimSecret }, 10_000);
+    await network.send(PLAN, KEY, SEND, { token: "a token", claimSecret: MAKER.claimSecret }, 10_000);
+    expect(headersOf(sent[0]!)["x-plan-claim-secret"]).toBe(MAKER.claimSecret);
+    expect(headersOf(sent[0]!)["authorization"]).toBeUndefined();
+    expect([sent[1]!, sent[2]!].map((one) => headersOf(one)["x-plan-claim-secret"])).toEqual([undefined, undefined]);
+    expect(sent.map(({ address }) => decodeURIComponent(address)).join(" ")).not.toContain("secret");
+  });
+
+  it("asked whether new plans can be made, it says nothing of who asks", async () => {
+    const { network, sent } = sending();
+    await network.newOpen();
+    expect(headersOf(sent[0]!)).toEqual({ accept: "application/json" });
+  });
+
+  it("takes no cookie along, keeps nothing, follows no redirect and names no page", async () => {
+    const { network, sent } = sending();
+    await network.load(PLAN, PERSON, 10_000);
+    expect(sent[0]!.init).toMatchObject({ credentials: "omit", cache: "no-store", redirect: "manual", referrerPolicy: "no-referrer" });
+  });
+
+  it("a redirect is no answer", async () => {
+    // What a browser gives for one that it was told not to follow: no status, no headers, no body.
+    const { network } = sending(() => Promise.resolve(Response.error()));
+    expect(await network.load(PLAN, PERSON, 10_000)).toEqual({ kind: "response", status: 0, isJson: false, json: null });
+  });
+
+  it.each([
+    ["a page of HTML", new Response("<p>Signed in to the hotel's network</p>", { status: 200, headers: { "content-type": "text/html" } }), 200],
+    ["JSON that was cut short", new Response('{"data":{"revi', { status: 200, headers: { "content-type": "application/json" } }), 200],
+    ["a gateway's empty 502", new Response(null, { status: 502 }), 502],
+  ])("an answer that is not JSON is marked so: %s", async (_what, response, status) => {
+    const { network } = sending(() => Promise.resolve(response));
+    expect(await network.load(PLAN, PERSON, 10_000)).toEqual({ kind: "response", status, isJson: false, json: null });
+  });
+
+  it("a refusal keeps its status and its body", async () => {
+    const { network } = sending(() => Promise.resolve(json(409, { code: "REVISION_CONFLICT" })));
+    expect(await network.save(PLAN, SAVE, BODY, PERSON, 10_000)).toEqual({ kind: "response", status: 409, isJson: true, json: { code: "REVISION_CONFLICT" } });
+  });
+
+  it("a connection that fails is no answer, and none of them rejects", async () => {
+    const { network } = sending(() => Promise.reject(new TypeError("Failed to fetch")));
+    expect(await network.make({ id: PLAN, venueSlug: "trades-hall", spaceSlug: "grand-hall" }, MAKER, 10_000)).toEqual({ kind: "none", why: "failed" });
+  });
+
+  it("past the time it is given the server has not answered, and the request is let go", async () => {
+    const { network, sent } = sending(({ init }) => new Promise((_answer, refuse) => {
+      init.signal?.addEventListener("abort", () => { refuse(new DOMException("Aborted", "AbortError")); });
+    }));
+    const answer = network.load(PLAN, PERSON, 4_000);
+    await vi.advanceTimersByTimeAsync(3_999);
+    expect(sent[0]!.init.signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await answer).toEqual({ kind: "none", why: "timeout" });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("a body that runs past the limit is no answer either", async () => {
+    const rest = later<string>();
+    const slow = Object.assign(new Response(null, { status: 200, headers: { "content-type": "application/json" } }), { text: () => rest.promise });
+    const { network } = sending(() => Promise.resolve(slow));
+    const answer = network.load(PLAN, PERSON, 4_000);
+    await vi.advanceTimersByTimeAsync(4_000);
+    rest.resolve("{}");
+    expect(await answer).toEqual({ kind: "none", why: "timeout" });
+  });
+
+  it("with nothing left of its time it is not sent", async () => {
+    const { network, sent } = sending();
+    expect([await network.save(PLAN, SAVE, BODY, PERSON, 0), sent.length]).toEqual([{ kind: "none", why: "timeout" }, 0]);
+  });
+
+  it("a send that leaves as the page goes is one the browser finishes too", async () => {
+    const { network, sent } = sending(undefined, false);
+    await network.send(PLAN, KEY, SEND, PERSON, 10_000);
+    expect(sent[0]!.init.keepalive).toBe(true);
+  });
+
+  it("a save sent as the page goes is one the browser finishes without it, unless it is too large for that", async () => {
+    const large = bodyOf({ document: "é".repeat(30_000) });
+    const [seen, going] = [sending(), sending(undefined, false)];
+    await seen.network.save(PLAN, SAVE, BODY, PERSON, 10_000);
+    await going.network.save(PLAN, SAVE, BODY, PERSON, 10_000);
+    await going.network.save(PLAN, SAVE, large, PERSON, 10_000);
+    await going.network.load(PLAN, PERSON, 10_000);
+    expect([...seen.sent, ...going.sent].map(({ init }) => init.keepalive)).toEqual([false, true, false, false]);
+  });
+});
