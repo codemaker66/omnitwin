@@ -54,6 +54,8 @@ vi.mock("../../../api/building-checks.js", () => ({
   unmarkBuildingCheck: () => Promise.reject(new Error("not in this test")),
   replaceBuildingChecks: () => Promise.reject(new Error("not in this test")),
 }));
+// The night: nothing happened on any, and nobody writes on one.
+vi.mock("../../../api/night-close.js", async () => (await import("../../../test/quiet-nights.js")).quietNights());
 vi.mock("../../../api/rota.js", () => ({
   getRotaFloorWeek: (_venueId: string, start: string | null) => Promise.resolve({
     venueId: VENUE, timeZone: "Europe/London", weekStart: start ?? "", from: new Date().toISOString(), to: new Date().toISOString(), access: "read",

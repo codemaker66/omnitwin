@@ -57,6 +57,7 @@ describe("what is said of it", () => {
   it("names whose it is, one or several, with or without a name", () => {
     expect(sentWhen(workOf(ELAINE))).toBe("It is sent when Elaine signs in here.");
     expect(sentWhen({ authorUserId: ELAINE.id })).toBe("It is sent when they sign in here.");
+    expect(sentWhen(workOf(ELAINE), 2)).toBe("They are sent when Elaine signs in here.");
     expect(askToRemove(workOf(ELAINE), "issue “Lift”")).toBe("Remove Elaine’s issue “Lift” from this device? It was never sent, and it cannot be brought back.");
     expect(askToRemove({}, "issue “Lift”")).toMatch(/^Remove the issue/u);
     expect(askToRemove({ authorUserId: ELAINE.id }, "issue “Lift”")).toMatch(/^Remove a colleague’s issue/u);

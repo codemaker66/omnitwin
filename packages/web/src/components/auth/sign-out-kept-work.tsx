@@ -5,6 +5,7 @@ import { answeredWithin, DEVICE_WAIT_BEFORE_SENDING_MS } from "../../lib/device-
 import { deviceKeepsEventDayWork } from "../../lib/event-day-kept.js";
 import { listPendingEventDayOps } from "../../lib/event-day-offline-queue.js";
 import { isTheirs } from "../../lib/kept-work.js";
+import { nightWorkOf, nightWorkOnThisPage } from "../../lib/night-kept.js";
 import { listPendingProgress } from "../../lib/progress-sync-queue.js";
 import { countRefusedOf } from "../../lib/refused-work.js";
 import { loadOptional } from "../../route-error-boundary.js";
@@ -17,6 +18,11 @@ import { loadOptional } from "../../route-error-boundary.js";
 // tried once more now. Nothing here holds the sign-out up: a device that does
 // not say in a second what it holds is not waited for, and Sign out stays
 // there while a try is on its way.
+//
+// What was pressed on a night is counted with it (lib/night-kept.ts). A device
+// that is full may not have kept some of that: it is on this page only, and the
+// question says that it goes with the page. So does one that the venue would
+// not take: nothing waits then, and it is asked about all the same.
 // ---------------------------------------------------------------------------
 
 /** How long one more try is waited for before what is left is counted. */
@@ -26,6 +32,17 @@ interface KeptCount {
   readonly changes: number;
   /** Whether checks on a setup sheet are among them: an old one is asked about. */
   readonly checks: boolean;
+  /** How many of them this device could not keep: they go when the page goes. */
+  readonly onlyHere: number;
+  /** How many beside them the venue would not take on a night and this device could not keep: they wait for nothing, and go when the page goes. */
+  readonly refusedHere: number;
+  /** Whether the device has said what it holds: without that, only what this page holds is known. */
+  readonly heard: boolean;
+}
+
+/** Whether a sign-out leaves something unsent, or takes something for good. */
+function isAskedAbout({ changes, refusedHere }: KeptCount): boolean {
+  return changes + refusedHere > 0;
 }
 
 interface Asking {
@@ -36,36 +53,73 @@ interface Asking {
   /** A try has ended, and these are what it could not send. */
   readonly tried: boolean;
   /** Once nothing waits after a try: how many of theirs the server refused
-   *  for good, now or before, and a page keeps set aside here. */
+   *  for good, now or before, and this device keeps set aside. */
   readonly refused: number;
 }
 
 async function keptWorkOf(person: string): Promise<KeptCount> {
-  const [ops, ticks] = await Promise.all([listPendingEventDayOps(), listPendingProgress()]);
+  const [ops, ticks, nights] = await Promise.all([listPendingEventDayOps(), listPendingProgress(), nightWorkOf(person)]);
   const checks = ticks.filter((op) => isTheirs(op, person)).length;
-  return { changes: ops.filter((op) => isTheirs(op, person)).length + checks, checks: checks > 0 };
+  return {
+    changes: ops.filter((op) => isTheirs(op, person)).length + checks + nights.waiting, checks: checks > 0,
+    onlyHere: nights.onlyHere.waiting, refusedHere: nights.onlyHere.refused, heard: true,
+  };
 }
 
-function stillWaits({ changes, checks }: KeptCount): string {
-  const waits = changes === 1
-    ? "One change you made on this device has not been sent. It stays here under your name, and is sent when you sign in here again."
-    : `${String(changes)} changes you made on this device have not been sent. They stay here under your name, and are sent when you sign in here again.`;
-  return checks ? `${waits} A check on a setup sheet that is over twelve hours old by then is asked about on its sheet first.` : waits;
+/** What a sign-out would take, where the device has not said what it holds. */
+function onThisPage(person: string): KeptCount {
+  const { waiting, refused } = nightWorkOnThisPage(person);
+  return { changes: waiting, checks: false, onlyHere: waiting, refusedHere: refused, heard: false };
 }
 
-function nothingWaits(refused: number): string {
-  const nothing = "Nothing you did on this device is waiting to be sent.";
-  if (refused === 0) return nothing;
-  return refused === 1
-    ? `${nothing} One change of yours was not recorded. It is named on the page you made it on, to copy or discard.`
-    : `${nothing} ${String(refused)} changes of yours were not recorded. They are named on the pages you made them on, to copy or discard.`;
+/** How many changes of theirs the server refused for good, or the venue would not take on a night, that this device keeps. */
+async function refusedOf(person: string): Promise<number> {
+  const [setAside, nights] = await Promise.all([countRefusedOf(person), nightWorkOf(person)]);
+  return setAside + nights.refused - nights.onlyHere.refused;
+}
+
+/** What a sign-out takes for good: `which` says how many, with its verb. */
+function goesWithThePage(which: string, count: number): string {
+  return `${which} on this page only: this device could not keep ${count === 1 ? "it, and it is" : "them, and they are"} lost when you sign out.`;
+}
+
+/** The refused ones that a sign-out takes; `more` where others that were refused have just been named. */
+function refusedGoes(count: number, more: boolean): string {
+  const besides = more ? " more" : "";
+  return count === 1
+    ? `${goesWithThePage(`One${besides} change of yours that was not recorded is`, count)} Its words can be copied on the Day Board first.`
+    : `${goesWithThePage(`${String(count)}${besides} changes of yours that were not recorded are`, count)} Their words can be copied on the Day Board first.`;
+}
+
+function stillWaits({ changes, checks, onlyHere, refusedHere }: KeptCount): string {
+  const said = [changes === 1 ? "One change you made on this device has not been sent." : `${String(changes)} changes you made on this device have not been sent.`];
+  if (onlyHere > 0) {
+    const which = onlyHere < changes ? `${String(onlyHere)} of them ${onlyHere === 1 ? "is" : "are"}` : onlyHere === 1 ? "It is" : "They are";
+    said.push(goesWithThePage(which, onlyHere));
+  }
+  if (onlyHere === 0) said.push(changes === 1 ? "It stays here under your name, and is sent when you sign in here again." : "They stay here under your name, and are sent when you sign in here again.");
+  else if (onlyHere < changes) said.push("The rest stays here under your name, and is sent when you sign in here again.");
+  if (checks) said.push("A check on a setup sheet that is over twelve hours old by then is asked about on its sheet first.");
+  if (refusedHere > 0) said.push(refusedGoes(refusedHere, false));
+  return said.join(" ");
+}
+
+function nothingWaits(refused: number, { refusedHere, heard }: KeptCount): string {
+  const said = [heard ? "Nothing you did on this device is waiting to be sent." : "This device does not say whether anything you did on it is waiting to be sent."];
+  if (refused > 0) {
+    said.push(refused === 1
+      ? "One change of yours was not recorded. It is named on the page you made it on, to copy or discard."
+      : `${String(refused)} changes of yours were not recorded. They are named on the pages you made them on, to copy or discard.`);
+  }
+  if (refusedHere > 0) said.push(refusedGoes(refusedHere, refused > 0));
+  return said.join(" ");
 }
 
 /** `askFirst` signs out at once when nothing of this person's waits on the
- *  device, or once they choose to go; `question` is the dialog to show
- *  meanwhile. Staying, focus goes back to the control signed out from, as the
- *  dialog hands it back; `onStay` gives it a place when that control has gone
- *  from sight. */
+ *  device or would be lost with this page, or once they choose to go;
+ *  `question` is the dialog to show meanwhile. Staying, focus goes back to the
+ *  control signed out from, as the dialog hands it back; `onStay` gives it a
+ *  place when that control has gone from sight. */
 export function useSignOutKeptWork(person: string | null, onStay: () => void): {
   readonly askFirst: (signOut: () => void) => void;
   readonly question: ReactElement | null;
@@ -73,8 +127,8 @@ export function useSignOutKeptWork(person: string | null, onStay: () => void): {
   const [asking, setAsking] = useState<Asking | null>(null);
   const counting = useRef(false);
   const askFirst = useCallback((signOut: () => void): void => {
-    // A browser that keeps nothing between visits has nothing waiting.
-    if (person === null || !deviceKeepsEventDayWork()) {
+    // A browser that keeps nothing between visits has nothing but what this page itself holds.
+    if (person === null || (!deviceKeepsEventDayWork() && !isAskedAbout(onThisPage(person)))) {
       signOut();
       return;
     }
@@ -82,8 +136,8 @@ export function useSignOutKeptWork(person: string | null, onStay: () => void): {
     counting.current = true;
     void answeredWithin(keptWorkOf(person).catch(() => null), DEVICE_WAIT_BEFORE_SENDING_MS).then((device) => {
       counting.current = false;
-      const kept = device.answered ? device.value : null;
-      if (kept === null || kept.changes === 0) signOut();
+      const kept = (device.answered ? device.value : null) ?? onThisPage(person);
+      if (!isAskedAbout(kept)) signOut();
       else setAsking({ person, signOut, kept, trying: false, tried: false, refused: 0 });
     });
   }, [person]);
@@ -108,7 +162,7 @@ export function useSignOutKeptWork(person: string | null, onStay: () => void): {
         // An empty queue is not all sent: a refused change is set aside, and
         // only then leaves the queue. So the queue is read first.
         const aside = kept.changes > 0 ? null
-          : await answeredWithin(countRefusedOf(now.person).catch(() => 0), DEVICE_WAIT_BEFORE_SENDING_MS);
+          : await answeredWithin(refusedOf(now.person).catch(() => 0), DEVICE_WAIT_BEFORE_SENDING_MS);
         const refused = aside?.answered === true ? aside.value : 0;
         setAsking((current) => (current === null ? null : { ...current, kept, trying: false, tried: true, refused }));
       });
@@ -122,9 +176,10 @@ export function useSignOutKeptWork(person: string | null, onStay: () => void): {
     <ConfirmModal
       key={noneWaits ? "none" : "waiting"}
       title={noneWaits ? "Sign out?" : "Sign out with work not sent yet?"}
-      message={noneWaits ? nothingWaits(asking.refused) : stillWaits(asking.kept)}
-      errorMessage={asking.tried && !noneWaits
-        ? "Not everything could be sent just now. Nothing is lost: try again, or sign out and sign in here later." : null}
+      message={noneWaits ? nothingWaits(asking.refused, asking.kept) : stillWaits(asking.kept)}
+      errorMessage={!asking.tried || noneWaits ? null : asking.kept.onlyHere + asking.kept.refusedHere > 0
+        ? "Not everything could be sent just now. Try again, or stay signed in until nothing waits."
+        : "Not everything could be sent just now. Nothing is lost: try again, or sign out and sign in here later."}
       confirmLabel="Sign out"
       confirmColor="var(--vv-forest)"
       cancelLabel="Stay signed in"

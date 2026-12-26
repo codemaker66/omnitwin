@@ -46,10 +46,12 @@ export function describeObservationKind(kind: ObservationKind): string {
 
 /** The facts a slab offers next, from the latest fact it has. The API records
  *  any kind (a fact is a fact); this table is what a person is offered so the
- *  common path is one tap. Cleaned is terminal for the slot's day. */
+ *  common path is one tap. Done is offered from every fact but the last two,
+ *  and last where nothing was recorded: a room nobody tapped all evening can
+ *  still be said to be over. Cleaned is terminal for the slot's day. */
 export function nextObservationKinds(latest: ObservationKind | null): readonly ObservationKind[] {
   switch (latest) {
-    case null: return ["set", "doors-open", "live"];
+    case null: return ["set", "doors-open", "live", "done"];
     case "set": return ["doors-open", "live", "done"];
     case "doors-open": return ["live", "done"];
     case "live": return ["flipping", "done"];

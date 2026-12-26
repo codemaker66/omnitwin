@@ -37,7 +37,7 @@ describe("observation vocabulary", () => {
   });
 
   it("offers the next facts from each; cleaned is terminal", () => {
-    expect(nextObservationKinds(null)).toEqual(["set", "doors-open", "live"]);
+    expect(nextObservationKinds(null)).toEqual(["set", "doors-open", "live", "done"]);
     expect(nextObservationKinds("set")).toEqual(["doors-open", "live", "done"]);
     expect(nextObservationKinds("doors-open")).toEqual(["live", "done"]);
     expect(nextObservationKinds("live")).toEqual(["flipping", "done"]);

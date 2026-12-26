@@ -1,7 +1,7 @@
 import { expect, request, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
 import {
-  BookingSchema, CalendarResponseSchema, CLIENT_FILE_ENTRY_KINDS, LiveClientFileSchema, SlotObservationSchema,
-  type Booking, type CalendarResponse, type LiveClientFile, type SlotObservation,
+  BookingSchema, CalendarResponseSchema, CLIENT_FILE_ENTRY_KINDS, LiveClientFileSchema, NightSchema, NightsSchema, SlotObservationSchema,
+  type Booking, type CalendarResponse, type LiveClientFile, type Night, type Nights, type SlotObservation,
 } from "@omnitwin/types";
 import { z } from "zod";
 import { API_ORIGIN, CONTROL_ORIGIN } from "./addresses.js";
@@ -170,6 +170,16 @@ export async function readClientFile(api: APIRequestContext, contactId: string):
 /** What the venue's rooms were seen doing between two instants, as stored. */
 export async function readObservations(api: APIRequestContext, venueId: string, from: string, to: string): Promise<readonly SlotObservation[]> {
   return read(api, `/venues/${venueId}/observations?${new URLSearchParams({ from, to }).toString()}`, z.array(SlotObservationSchema));
+}
+
+/** The venue's nights as the office's list has them, the newest first. */
+export async function readNights(api: APIRequestContext, venueId: string): Promise<Nights> {
+  return read(api, `/venues/${venueId}/nights`, NightsSchema);
+}
+
+/** One night of the venue, by its date, as stored. */
+export async function readNight(api: APIRequestContext, venueId: string, day: string): Promise<Night> {
+  return read(api, `/venues/${venueId}/nights/${day}`, NightSchema);
 }
 
 /** A time of day in the venue's own zone, as the Diary writes it: "13:00". */

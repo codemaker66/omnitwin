@@ -2,10 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/client.js";
 import { deviceStoreRows, emptyDeviceStores } from "../../test/device-store.js";
 import { ELAINE, GRAHAM, signIn, workOf } from "../../test/floor-people.js";
+import { keepClose } from "../../test/night-rows.js";
+import { nightVenue } from "../../test/night-venue.js";
 import {
   enqueueEventDayIssueCreate, enqueueEventDayObservation, enqueueEventDayRequestStep, enqueueEventDayTaskStatus, listPendingEventDayOps,
 } from "../event-day-offline-queue.js";
 import { keepIssueWhileSending } from "../event-day-kept.js";
+import { readNightRows } from "../night-kept.js";
 import { enqueueProgress, listPendingProgress } from "../progress-sync-queue.js";
 import { sendKeptWork } from "../send-kept-work.js";
 
@@ -17,7 +20,10 @@ import { sendKeptWork } from "../send-kept-work.js";
 
 vi.mock("../idb-cache.js", async (importOriginal) =>
   (await import("../../test/device-store.js")).withDeviceStores(await importOriginal()));
-const api = vi.hoisted(() => ({ status: vi.fn(), issue: vi.fn(), observe: vi.fn(), move: vi.fn() }));
+const api = vi.hoisted(() => ({ status: vi.fn(), issue: vi.fn(), observe: vi.fn(), move: vi.fn(), closeNight: vi.fn() }));
+vi.mock("../../api/night-close.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../api/night-close.js")>(), closeNight: api.closeNight,
+}));
 vi.mock("../../api/event-day-ops.js", () => ({ updateOpsTaskStatus: api.status, createEventDayIssue: api.issue }));
 vi.mock("../../api/observations.js", () => ({ recordVenueObservation: api.observe }));
 vi.mock("../../api/requests.js", () => ({ moveVenueRequest: api.move }));
@@ -88,6 +94,22 @@ describe("one more try at what a person left on this device", () => {
     expect(writes).toEqual([]);
     expect((await listPendingEventDayOps()).map((op) => op.kind)).toEqual(["task_status"]);
     expect(await listPendingProgress()).toHaveLength(1);
+  });
+
+  it.each([
+    ["the setup sheet, which sends its own checks", "yes", ["check"]],
+    ["a page where the rest does not get through", "no", []],
+  ] as const)("sends what they closed of a night and waits for it, on %s, and leaves a colleague's", async (_page, rest, sentHere) => {
+    sheet();
+    const venue = nightVenue(ELAINE);
+    api.closeNight.mockImplementation(venue.sender.close);
+    if (rest === "no") api.observe.mockRejectedValue(new ApiError(0, "Failed to fetch", "NETWORK_ERROR"));
+    await enqueueEventDayObservation(ELAINE.venueId, FACT, workOf(ELAINE));
+    await keepClose(ELAINE, `her-close-${rest}`);
+    await keepClose(GRAHAM, `his-close-${rest}`);
+    await sendKeptWork(ELAINE.id, sentHere);
+    expect(venue.arrived).toEqual(["close"]);
+    expect((await readNightRows()).map((row) => row.authorUserId)).toEqual([GRAHAM.id]);
   });
 
   it("leaves what the server refuses for the page it belongs to, and goes on to the rest", async () => {

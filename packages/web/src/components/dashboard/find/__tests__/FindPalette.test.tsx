@@ -164,10 +164,12 @@ describe("Find in the staff header", () => {
     renderShell();
     const find = openFind();
     const pages = within(find).getAllByRole("option").map((option) => option.getAttribute("aria-label")?.split(",")[0]);
-    expect(pages).toEqual(["Plan", "Diary", "Hallkeeper", "Rota", "Enquiries", "Pipeline", "Pending reviews",
+    expect(pages).toEqual(["Plan", "Diary", "Hallkeeper", "Rota", "Enquiries", "Pipeline", "Pending reviews", "Nights",
       "Executive analytics", "Proposals", "Pricing", "Clients", "Reference loadouts", "Venue settings"]);
     fireEvent.change(field(), { target: { value: "room hire" } });
     expect(activeOption()).toBe("Pricing, page, Rates, and who changed them when");
+    fireEvent.change(field(), { target: { value: "damage" } });
+    expect(activeOption()).toBe("Nights, page, What was used and damaged, night by night");
     fireEvent.change(field(), { target: { value: "quotes" } });
     expect(activeOption()).toBe("Proposals, page, Proposals and their versions");
     // A client could be called that, so Enter waits until the clients have answered.

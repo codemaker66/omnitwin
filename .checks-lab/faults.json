@@ -1,0 +1,217 @@
+{
+ "a-close-goes-before-what-was-pressed-before-it": {
+  "file": "packages/web/src/lib/night-outbox.ts",
+  "from": "const row = shelf.rows().find((one) => isWaiting(one) && !stopped.has(nightKey(one)));",
+  "to": "const free = shelf.rows().filter((one) => isWaiting(one) && !stopped.has(nightKey(one)));\n      const row = free.find((one) => one.kind === \"close\") ?? free[0];"
+ },
+ "a-held-thing-does-not-hold-the-close": {
+  "file": "packages/web/src/lib/night-outbox.ts",
+  "from": "      } else {\n        holds.set(key, outcome.why);\n        stopped.add(key);",
+  "to": "      } else {\n        holds.set(key, outcome.why);\n        if (row.kind === \"close\") stopped.add(key); else await shelf.settle(row.id);"
+ },
+ "anybodys-press-is-sent": {
+  "file": "packages/web/src/lib/night-outbox.ts",
+  "from": "return row.refused === null && isTheirs(row);",
+  "to": "return row.refused === null;"
+ },
+ "a-refusal-to-somebody-else-ends-the-press": {
+  "file": "packages/web/src/lib/night-outbox.ts",
+  "from": "      if (!isTheirs(row)) return ON;\n",
+  "to": ""
+ },
+ "a-lost-answer-is-taken-for-an-arrival": {
+  "file": "packages/web/src/lib/night-outbox.ts",
+  "from": "      if (typeof meant === \"string\") return held(meant);\n      if (row.kind === \"remove\"",
+  "to": "      if (typeof meant === \"string\") { await taken(row, null); return ON; }\n      if (row.kind === \"remove\""
+ },
+ "a-lost-answer-is-taken-for-a-refusal": {
+  "file": "packages/web/src/lib/night-outbox.ts",
+  "from": "  if (status === 0 || status === 408) return \"no-answer\";",
+  "to": "  if (status === 0 || status === 408) return { code, message };"
+ },
+ "a-close-sent-again-is-another-close": {
+  "file": "packages/web/src/lib/night-outbox.ts",
+  "from": "{ key: row.id, closedAt: at }",
+  "to": "{ key: newOperationId(), closedAt: at }"
+ },
+ "the-moment-is-when-it-was-sent": {
+  "file": "packages/web/src/lib/night-outbox.ts",
+  "from": "const { venueId, day, at } = row;\n    switch (row.kind) {\n      case \"thing\"",
+  "to": "const { venueId, day } = row;\n    const at = nowIso();\n    switch (row.kind) {\n      case \"thing\""
+ },
+ "a-close-pressed-twice-is-two": {
+  "file": "packages/web/src/lib/night-outbox.ts",
+  "from": "    if (last(marks(base), false)?.kind === \"close\") return DONE;\n",
+  "to": ""
+ },
+ "a-thing-goes-without-its-photograph": {
+  "file": "packages/web/src/lib/night-outbox.ts",
+  "from": "photoIds: row.photos.flatMap((photo) => photo.fileId ?? [])",
+  "to": "photoIds: []"
+ },
+ "a-refused-press-is-gone": {
+  "file": "packages/web/src/lib/night-outbox.ts",
+  "from": "else await shelf.change(row.id, (stands) => ({ ...stands, sent: false, follows: null, refused }));",
+  "to": "else await shelf.settle(row.id);"
+ },
+ "the-version-that-was-read-is-not-named": {
+  "file": "packages/web/src/lib/night-outbox.ts",
+  "from": "...row, thing, revision: changes.revision ?? row.revision, photosAgain: false,",
+  "to": "...row, thing, revision: row.revision, photosAgain: false,"
+ },
+ "a-colleagues-press-can-be-taken-off-at-once": {
+  "file": "packages/web/src/lib/night-outbox.ts",
+  "from": "personHere() !== null && isOldEnoughToRemove(row.at, correctedNowMs())",
+  "to": "personHere() !== null"
+ },
+ "the-device-does-not-try-again-by-itself": {
+  "file": "packages/web/src/lib/night-outbox.ts",
+  "from": "    window.addEventListener(\"online\", go);\n",
+  "to": ""
+ },
+ "sign-out-does-not-count-the-nights-presses": {
+  "file": "packages/web/src/components/auth/sign-out-kept-work.tsx",
+  "from": "+ checks + nights.waiting,",
+  "to": "+ checks,"
+ },
+ "a-correction-to-a-report-on-its-way-again-is-dropped": {
+  "file": "packages/web/src/lib/night-outbox.ts",
+  "from": "if (going.thing === null || changes.thing === undefined || changes.photos === undefined) return pressed;",
+  "to": "if (going.thing !== null || changes.thing === undefined || changes.photos === undefined) return pressed;"
+ },
+ "the-press-goes-before-the-night-that-has-it": {
+  "file": "packages/web/src/lib/night-outbox.ts",
+  "from": "        tell(row, night);\n      }\n      await shelf.settle(row.id);\n",
+  "to": "      }\n      await shelf.settle(row.id);\n      if (night !== null) tell(row, night);\n"
+ },
+ "a-refused-press-that-only-this-page-has-goes-unasked": {
+  "file": "packages/web/src/components/auth/sign-out-kept-work.tsx",
+  "from": "  return changes + refusedHere > 0;",
+  "to": "  return changes > 0;"
+ },
+ "nothing-is-lost-is-said-beside-a-press-that-is": {
+  "file": "packages/web/src/components/auth/sign-out-kept-work.tsx",
+  "from": "asking.kept.onlyHere + asking.kept.refusedHere > 0",
+  "to": "asking.kept.onlyHere > 0"
+ },
+ "a-silent-device-is-said-to-hold-nothing": {
+  "file": "packages/web/src/components/auth/sign-out-kept-work.tsx",
+  "from": "onlyHere: waiting, refusedHere: refused, heard: false };",
+  "to": "onlyHere: waiting, refusedHere: refused, heard: true };"
+ },
+ "nothing-was-damaged-is-claimed": {
+  "file": "packages/web/src/lib/night-account.ts",
+  "from": "    ...itemLines(false),\n",
+  "to": "    ...(things.some((thing) => thing.kind === \"damage\") ? [] : [{ key: \"no-damage\", kind: \"damage\" as const, words: \"Nothing was damaged.\", missing: false, waiting: false, refs: [] }]),\n    ...itemLines(false),\n"
+ },
+ "the-last-guest-is-said-to-have-left": {
+  "file": "packages/web/src/lib/night-account.ts",
+  "from": "words: \"When the last guest left is not recorded.\"",
+  "to": "words: \"The last guest has left.\""
+ },
+ "an-unsaid-room-is-called-done": {
+  "file": "packages/web/src/lib/night-account.ts",
+  "from": "`Nobody has said that ${read.room} is done.`",
+  "to": "`${capital(read.room)} is done.`"
+ },
+ "an-uncleaned-room-says-no-more": {
+  "file": "packages/web/src/lib/night-account.ts",
+  "from": "}. Nobody has said that it is cleaned.`, true)",
+  "to": "}.`, true)"
+ },
+ "a-cleaned-room-is-called-done-as-well": {
+  "file": "packages/web/src/lib/night-account.ts",
+  "from": "${cleanedOnly ? \"cleaned\" : \"done and cleaned\"}",
+  "to": "${cleanedOnly ? \"done and cleaned\" : \"done and cleaned\"}"
+ },
+ "a-lock-up-half-ticked-is-ticked": {
+  "file": "packages/web/src/lib/night-account.ts",
+  "from": "if (ticked >= of) return",
+  "to": "if (ticked > 0) return"
+ },
+ "who-is-still-in-is-left-out": {
+  "file": "packages/web/src/lib/night-account.ts",
+  "from": "    return input.stillIn.map(({ id, name }) => ({ ...line, key: `supplier:${id}`, words: `${name.trim()} is still marked in.`, refs: [id] }));",
+  "to": "    return [];"
+ },
+ "a-thing-that-waits-does-not-say-so": {
+  "file": "packages/web/src/lib/night-account.ts",
+  "from": "thing.waits === \"no\" ? null : WAITS,",
+  "to": "null,"
+ },
+ "a-close-that-waits-is-said-to-stand": {
+  "file": "packages/web/src/lib/night-account.ts",
+  "from": "`Closed at ${closed}, ${WAITS}.`",
+  "to": "`Closed at ${closed}.`"
+ },
+ "a-time-that-waits-is-said-to-stand": {
+  "file": "packages/web/src/lib/night-account.ts",
+  "from": "`The last guest left at ${timeWords(waits.leftAt, clock)}, ${WAITS}.`",
+  "to": "`The last guest left at ${timeWords(waits.leftAt, clock)}.`"
+ },
+ "a-photograph-let-go-is-not-said": {
+  "file": "packages/web/src/lib/night-account.ts",
+  "from": "thing.photosGone ? \"photographs no longer kept\" : null,",
+  "to": "null,"
+ },
+ "written-after-the-close-is-not-said": {
+  "file": "packages/web/src/lib/night-account.ts",
+  "from": "thing.afterClose ? `added at ${addedAt}, after the close` : null,",
+  "to": "null,"
+ },
+ "the-close-does-not-name-the-last-guest": {
+  "file": "packages/web/src/lib/night-account.ts",
+  "from": "...(guestLine(input, clock)?.missing === true ? [\"when the last guest left\"] : []),",
+  "to": ""
+ },
+ "the-close-does-not-say-it-can-be-made-without": {
+  "file": "packages/web/src/lib/night-account.ts",
+  "from": " You can close without ${clauses.length === 1 ? \"it\" : \"them\"}.`",
+  "to": "`"
+ },
+ "a-day-later-has-no-date": {
+  "file": "packages/web/src/lib/night-account.ts",
+  "from": "return that ? time :",
+  "to": "return that || time !== \"\" ? time :"
+ },
+ "the-way-up-is-not-asked-for": {
+  "file": "packages/web/src/lib/night-photo.ts",
+  "from": "createImageBitmap(picture, { imageOrientation: \"from-image\" })",
+  "to": "createImageBitmap(picture)"
+ },
+ "a-small-one-goes-as-it-was-taken": {
+  "file": "packages/web/src/lib/night-photo.ts",
+  "from": "  const smaller = await drawnSmaller(picture, tools);",
+  "to": "  const smaller = picture.size < 5_000_000 ? null : await drawnSmaller(picture, tools);"
+ },
+ "the-longest-side-is-not-held": {
+  "file": "packages/web/src/lib/night-photo.ts",
+  "from": "NIGHT_PHOTO_SIDE_PX / Math.max(width, height)",
+  "to": "NIGHT_PHOTO_SIDE_PX / Math.min(width, height)"
+ },
+ "a-file-that-is-no-picture-is-kept": {
+  "file": "packages/web/src/lib/night-photo.ts",
+  "from": "  if (kind === null) return { ok: false, words: NOT_A_PHOTOGRAPH };\n",
+  "to": ""
+ },
+ "only-the-page-is-counted": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "const toLookThrough = waiting[0]?.nights ?? 0;",
+  "to": "const toLookThrough = Math.min(waiting[0]?.nights ?? 0, rows.length);"
+ },
+ "a-look-that-no-longer-stands-has-its-name": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "reviewedByName: standing === \"reviewed\" ? night.reviewedByName : null,",
+  "to": "reviewedByName: night.reviewedByName,"
+ },
+ "a-decision-taken-off-is-not-counted": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "or(isNull(venueNights.reviewedAt), eq(venueNights.decisionTakenOff, true), exists(undecided)),",
+  "to": "or(isNull(venueNights.reviewedAt), exists(undecided)),"
+ },
+ "a-fast-clock-keeps-its-moment": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "return new Date(Math.min(Date.parse(moment), now.getTime()));",
+  "to": "return new Date(Math.max(Date.parse(moment), 0));"
+ }
+}

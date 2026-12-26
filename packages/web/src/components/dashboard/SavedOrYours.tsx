@@ -20,10 +20,12 @@ export interface SavedOrYoursProps<K extends string> {
   readonly words: string;
   readonly fields: readonly FieldToSettle<K>[];
   readonly disabled?: boolean;
+  /** For a question that can come on its own while the person types elsewhere on the page: it takes the focus only where nothing has it. */
+  readonly yields?: boolean;
   readonly onChoose: (field: K, choice: "saved" | "yours") => void;
 }
 
-export function SavedOrYours<K extends string>({ words, fields, disabled = false, onChoose }: SavedOrYoursProps<K>): ReactElement {
+export function SavedOrYours<K extends string>({ words, fields, disabled = false, yields = false, onChoose }: SavedOrYoursProps<K>): ReactElement {
   const wordsId = useId();
   const groupRef = useRef<HTMLDivElement>(null);
   const asked = fields.map((field) => field.field).join(" ");
@@ -31,7 +33,11 @@ export function SavedOrYours<K extends string>({ words, fields, disabled = false
   // The question takes the focus when it comes, and again when one of its
   // fields is settled and its buttons have gone; where the focus goes after
   // the last one is the form's to say.
-  useEffect(() => { groupRef.current?.focus(); }, [asked]);
+  useEffect(() => {
+    const active = document.activeElement;
+    if (yields && active !== null && active !== document.body) return;
+    groupRef.current?.focus();
+  }, [asked, yields]);
 
   return (
     <div ref={groupRef} className="saved-or-yours" role="group" aria-labelledby={wordsId} tabIndex={-1} data-testid="saved-or-yours">

@@ -87,8 +87,11 @@ import { roomUses } from "./lib/loose-phases.js";
 import { boardFreshness, useBoardClock, useBreathPhase, useConnectionState } from "./lib/use-board-clock.js";
 import { useVenueClock } from "./lib/use-venue-timezone.js";
 import { deviceZone, zoneNote } from "../../components/hallkeeper/sheet-facts.js";
-import { boardDayAnchorMs, boardDayRange, useDayBoundary } from "./lib/board-day.js";
+import { boardDayAnchorMs, boardDayRange, boardDayStands, useDayBoundary } from "./lib/board-day.js";
 import { useOpenedPlace } from "./lib/use-opened-place.js";
+import { NightLines } from "./night/NightLine.js";
+import { NightPanel } from "./night/NightPanel.js";
+import { useBoardNights } from "./night/use-board-nights.js";
 import { useWakeLock } from "./lib/use-wake-lock.js";
 import { driftOffset } from "./lib/burn-in-drift.js";
 import { RoomCard, StateIcon, roomAnchor } from "./DayBoardRooms.js";
@@ -977,6 +980,23 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   const onFloor = !wall && user !== null && venueId !== null && user.venueId === venueId && hasRole(VENUE_FLOOR_ROLES, user.role);
   const lastNightDate = browsingToday && tickDays.length > 1 ? tickDays[0] ?? "" : "";
   const lastNightChecks = useBuildingChecks(venueId, lastNightDate, venueId !== null && !wall && lastNightDate !== "");
+  // Closing the night: tonight's line on the sheet, last night's while it may
+  // still be written, and the one that is open, by its own date.
+  const nightClock = useMemo(() => ({ timeZone, dayBoundaryHour }), [timeZone, dayBoundaryHour]);
+  const nightPerson = useMemo(() => (user === null || wall ? null : { id: user.id, name: user.name }), [user, wall]);
+  const nights = useBoardNights({
+    venueId,
+    person: nightPerson,
+    onFloor,
+    // Before the venue's night hours are known, the hours after midnight would be taken for a new night.
+    placed: boardDayStands(venueId, boundary, nowMs, timeZone),
+    hoursUnread: boundary.state === "retrying",
+    boardRead: status !== "loading",
+    office: administersVenue(user, venueId),
+    shownDate, today, openDays: tickDays, lastNightDate, clock: nightClock, nowMs, lanes,
+    observations: observationsApi, checks, lastNightChecks, suppliers,
+  });
+  const closeNight = nights.close;
   const dayArrivals = suppliers.arrivals;
   const earlierArrivals = suppliers.earlier;
   // The day's read holds every phase that falls on the day, whichever day its
@@ -1041,7 +1061,10 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   // its top. Elsewhere a slot under its room, or a request in the list above
   // the rooms, is brought into view once.
   const requestRef = useRef<HTMLElement>(null);
-  const openedKey = selected !== null ? `slot:${selected.slot.bookingId}` : requestShown !== null ? `request:${requestShown.id}` : null;
+  const nightRef = useRef<HTMLDivElement>(null);
+  const openedKey = selected !== null ? `slot:${selected.slot.bookingId}`
+    : requestShown !== null ? `request:${requestShown.id}`
+      : nights.open !== null ? `night:${nights.open.day}` : null;
   useEffect(() => {
     if (openedKey === null) return;
     if (beside) {
@@ -1049,7 +1072,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
       if (body !== null && typeof body.scrollTo === "function") body.scrollTo({ top: 0 });
       return;
     }
-    const opened = detailRef.current ?? requestRef.current;
+    const opened = detailRef.current ?? requestRef.current ?? nightRef.current;
     if (opened !== null && typeof opened.scrollIntoView === "function") opened.scrollIntoView({ block: "nearest" });
   }, [openedKey, beside]);
   // A request's line gives the keyboard to what it opened, and has it back.
@@ -1068,7 +1091,8 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     closePlace();
     setSelectedId(null);
     setOpenRequestId(null);
-  }, [closePlace]);
+    closeNight();
+  }, [closePlace, closeNight]);
   // A day somebody turns to is where they are now: the keyboard does not wait
   // there for what they had asked to open.
   const showDay = useCallback((date: string | null): void => {
@@ -1103,22 +1127,37 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     if (wall) return;
     stopFollowing();
     setOpenRequestId(null);
+    if (bookingId !== null) closeNight();
     setSelectedId((current) => (bookingId === null ? current : bookingId === current ? null : bookingId));
-  }, [wall, stopFollowing]);
+  }, [wall, stopFollowing, closeNight]);
   // A request on the panel belongs to today: reach it from whichever day is
   // on screen.
   const openRequest = useCallback((id: string, bookingId: string | null, line: HTMLElement): void => {
     if (wall) return;
     followOpened(line);
+    closeNight();
     setSelectedDate(null);
     setSelectedId(bookingId);
     setOpenRequestId(id);
-  }, [wall, followOpened]);
+  }, [wall, followOpened, closeNight]);
   // A press on a request's line opens it; on the one open on the panel, it
   // puts it away.
   const pressRequest = (id: string, bookingId: string | null, line: HTMLElement): void => {
     if (requestShown?.id === id) closeOpened();
     else openRequest(id, bookingId, line);
+  };
+
+  // One thing is open at a time: a night takes the place of a booking or a
+  // request. On a wide desk it stands away from its line, and the keyboard
+  // goes to it; elsewhere it unfolds under the line, and stays there.
+  const nightTakesFocus = useRef(false);
+  const nightPanelId = useId();
+  const pressNight = (day: string): void => {
+    stopFollowing();
+    setSelectedId(null);
+    setOpenRequestId(null);
+    nightTakesFocus.current = beside && nights.open?.day !== day;
+    nights.press(day);
   };
 
   const zone = useMemo(() => zoneNote(timeZone, deviceZone()), [timeZone]);
@@ -1344,6 +1383,18 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
         }}
       />
     </div>
+  );
+  const nightPanel = nights.open === null || nights.panel === null ? null : (
+    <NightPanel
+      key={nights.open.day}
+      id={nightPanelId}
+      night={nights.panel}
+      closed={nights.open.closed}
+      closeWaits={nights.open.closeWaits}
+      closeLabel={beside ? "Close, back to the requests" : "Close, back to the board"}
+      takesFocus={nightTakesFocus}
+      onClose={closeOpened}
+    />
   );
   // The rooms with a photograph large enough to stand on its own.
   const viewOf = (room: CalendarRoom): RoomPhoto | null => (venue.slug === null ? null : dayBoardRoomView(venue.slug, room.slug));
@@ -1688,6 +1739,13 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
             />
           )}
 
+          {/* Closing the night: after the building it is locked up with. */}
+          {(board !== null || status === "error" || nightPanel !== null) && (
+            <NightLines lines={nights.lines} unplaced={nights.unplaced} left={nights.left} openDay={nights.open?.day ?? null} panelId={nightPanelId} onPress={pressNight} focusTheDay={focusTheDay}>
+              {beside || nightPanel === null ? null : <div ref={nightRef} className="dayboard-detail-frame">{nightPanel}</div>}
+            </NightLines>
+          )}
+
           {/* The rooms, and which of them the counts or the list beside show. */}
           {board !== null && busyLanes > 0 && (
             <div className="dayboard-rooms-head">
@@ -1717,15 +1775,15 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
         </section>
 
         {/* A day that could not be read has nothing for the panel to hold. */}
-        {beside && (board !== null || status !== "error") && (
+        {beside && (board !== null || status !== "error" || nightPanel !== null) && (
           <div
             className="dayboard-panel"
             data-register="forest"
-            data-holds={detail !== null ? "slot" : picturedPhoto !== null ? "picture" : board === null || !venue.settled ? "loading" : "words"}
+            data-holds={detail !== null || nightPanel !== null ? "slot" : picturedPhoto !== null ? "picture" : board === null || !venue.settled ? "loading" : "words"}
           >
             <div className="dayboard-panel-body" ref={panelRef}>
-              {detail ?? rail}
-              {detail === null && pictured !== null && picturedPhoto !== null && (
+              {detail ?? nightPanel ?? rail}
+              {detail === null && nightPanel === null && pictured !== null && picturedPhoto !== null && (
                 <div className="dayboard-panel-space">
                   <RoomPicture key={pictured.room.id} className="dayboard-panel-picture" name={pictured.room.name} words={pictured.words} photo={picturedPhoto} />
                 </div>

@@ -18,13 +18,14 @@ import { useSignOutLayouts } from "../auth/sign-out-layouts.js";
 import { SignOutAskContext, StaffShellContext, useInStaffShell, useShellFrame, type AskBeforeSignOut, type ShellFrame, type StaffShell } from "./staff-shell.js";
 import { FindPalette } from "./find/FindPalette.js";
 import type { FindPlace, FindSource, FindTarget } from "./find/find-model.js";
+import { useNightsWaiting } from "./nights/nights-waiting.js";
 import { isE2EAuthBypassEnabled } from "../../lib/e2e-auth-bypass.js";
 import { leaveThisDevice, SIGN_OUT_UNFINISHED, signOutHere } from "../auth/leave-device.js";
 import { getDefaultRoute } from "../../lib/role-routing.js";
 import { usePlannerIntent } from "../../lib/planner-intent.js";
 import {
   ANALYTICS_ROLES, awaitsVenue, CLIENT_SEARCH_ROLES, COMMERCIAL_ROLES, CRM_PIPELINE_ROLES,
-  diaryVenueOf, EVENT_SCOPED_ROLES, hasRole, INVENTORY_WRITE_ROLES, LOADOUT_ROLES, opensDiary, PLANNER_ROLES,
+  diaryVenueOf, EVENT_SCOPED_ROLES, hasRole, INVENTORY_WRITE_ROLES, LOADOUT_ROLES, NIGHTS_ROLES, opensDiary, PLANNER_ROLES,
   PRICING_READ_ROLES, REVIEW_QUEUE_ROLES, ROTA_TAB_ROLES, TEAM_TAB_ROLES, VENUE_DAY_ROLES, WORKSPACE_ROLES,
 } from "../../lib/role-capabilities.js";
 import "./DashboardLayout.css";
@@ -33,7 +34,7 @@ import "./DashboardLayout.css";
 // DashboardLayout — shared venue navigation and a single workspace landmark
 // ---------------------------------------------------------------------------
 
-type DashboardView = "enquiries" | "pipeline" | "reviews" | "analytics" | "proposals" | "pricing" | "search" | "loadouts" | "settings" | "team" | "inventory" | "rota" | "onboarding" | "admin" | "stuckWork";
+type DashboardView = "enquiries" | "pipeline" | "reviews" | "nights" | "analytics" | "proposals" | "pricing" | "search" | "loadouts" | "settings" | "team" | "inventory" | "rota" | "onboarding" | "admin" | "stuckWork";
 
 interface DashboardLayoutProps {
   /** Present only on /dashboard, which owns the view switch itself. Every
@@ -67,7 +68,7 @@ interface DashboardLayoutProps {
 // that answers 403.
 type NavCapability =
   | "workspace" | "commercial" | "crmPipeline" | "analytics" | "clientSearch"
-  | "reviewQueue" | "venueAdmin" | "rota" | "pricing" | "team" | "loadouts" | "platformAdmin";
+  | "reviewQueue" | "nights" | "venueAdmin" | "rota" | "pricing" | "team" | "loadouts" | "platformAdmin";
 
 const NAV_ITEMS: readonly { view: DashboardView; label: string; capability: NavCapability }[] = [
   { view: "enquiries", label: "Enquiries", capability: "workspace" },
@@ -76,6 +77,10 @@ const NAV_ITEMS: readonly { view: DashboardView; label: string; capability: NavC
   // canManageCommercial: admin, manager, staff and sales.
   { view: "pipeline", label: "Pipeline", capability: "crmPipeline" },
   { view: "reviews", label: "Pending reviews", capability: "reviewQueue" },
+  // Nights is NightsDesk, reading api/night-close.js: routes/night-close.ts
+  // answers its list and takes a look through on canAdministerVenue. The
+  // floor's own side of a night is on the Day Board.
+  { view: "nights", label: "Nights", capability: "nights" },
   { view: "analytics", label: "Executive analytics", capability: "analytics" },
   // Proposals is ProposalsDesk, which reads api/proposals.js — already on
   // canManageCommercial, so the whole commercial set can open it.
@@ -158,6 +163,7 @@ export function canShowNavItem(
   if (item.capability === "analytics") return hasRole(ANALYTICS_ROLES, role);
   if (item.capability === "clientSearch") return hasRole(CLIENT_SEARCH_ROLES, role);
   if (item.capability === "reviewQueue") return hasRole(REVIEW_QUEUE_ROLES, role);
+  if (item.capability === "nights") return hasRole(NIGHTS_ROLES, role);
   if (item.capability === "rota") return hasRole(ROTA_TAB_ROLES, role);
   if (item.capability === "pricing") return hasRole(PRICING_READ_ROLES, role);
   if (item.capability === "team") return hasRole(TEAM_TAB_ROLES, role);
@@ -552,6 +558,9 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
     () => NAV_ITEMS.filter((item) => item.view !== "inventory" && item.view !== "rota" && canShowNavItem(item, role, platformRole)),
     [platformRole, role],
   );
+  // How many nights are still to look through, beside Nights, for those it is
+  // offered to. Asked for as the menu opens; unknown, nothing is said.
+  const nightsWaiting = useNightsWaiting(moreItems.some((item) => item.view === "nights") ? user?.venueId ?? null : null, openMenu === "more");
   // Find offers exactly the places this header offers, in its order, so it
   // never opens a page the person would be refused.
   const findPlaces = useMemo<readonly FindPlace[]>(() => {
@@ -641,7 +650,12 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
                 {moreItems.map((item) => <button key={item.view} type="button"
                   className={`dashboard-layout-menu-link${activeView === item.view ? " dashboard-layout-menu-link--active" : ""}`}
                   aria-current={activeView === item.view ? "page" : undefined} data-opens={addressOf(item.view)}
-                  onClick={() => { selectView(item.view); }}>{item.label}</button>)}
+                  onClick={() => { selectView(item.view); }}>
+                  {item.label}
+                  {item.view === "nights" && nightsWaiting !== null && nightsWaiting > 0 && <>
+                    {" "}<span className="dashboard-layout-menu-waits">{String(nightsWaiting)} to look through</span>
+                  </>}
+                </button>)}
                 {/* Event Architect is hidden for R1 (goal 18 §6 decision 8).
                     The route and the page stay; only the way in is closed, so
                     restoring it is this one link back. */}

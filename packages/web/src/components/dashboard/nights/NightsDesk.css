@@ -1,0 +1,209 @@
+/* The Nights desk (NightsDesk.tsx). The sheet, the panel and what is pressed
+   on them are the Enquiries desk's; here is only what a night needs of its
+   own: its sentences, the price under a thing, and its photographs. What is
+   read is in the serif, what is pressed in the sans; copper is what waits and
+   sage what is settled, and the words say each. Nothing travels. */
+
+:where(.nights-desk) p { margin: 0; overflow-wrap: anywhere; }
+.nights-desk :is(.enq-back, .enq-close, .enq-button) { min-height: 44px; }
+.nights-desk .enq-close { width: 44px; height: 44px; }
+.nights-desk .enq-link { display: inline-flex; align-items: center; gap: 8px; }
+
+/* --- about the building --- */
+
+.nights-building ul { margin: 0; padding: 0; list-style: none; }
+.nights-building li + li { border-top: 1px solid var(--house-rule); }
+.nights-building :is(h2, li):focus { outline: none; }
+.nights-building :is(h2, li):focus-visible { outline: 2px solid var(--house-ink-1); outline-offset: 2px; }
+.nights-building-wait { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; min-height: 56px; }
+
+.nights-building-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 16px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 56px;
+  padding: 14px 12px;
+  border: 0;
+  background: none;
+  color: var(--house-ink-1);
+  text-align: left;
+  cursor: pointer;
+}
+
+.nights-building-words { flex: 1 1 20ch; min-width: 0; font: 400 20px/1.4 var(--house-serif); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.nights-building-night { color: var(--house-ink-2); font: 400 14px/1.4 var(--house-sans); }
+
+/* --- the nights --- */
+
+.enq-row.nights-row { grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 3px 20px; padding-left: 16px; }
+.nights-row-date { font: 500 19px/1.3 var(--house-serif); letter-spacing: -0.005em; }
+.nights-row-words { grid-column: 1 / -1; color: var(--house-ink-2); font-size: 15px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.nights-row-standing { justify-self: end; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.nights-row-standing[data-tone="waits"] { color: var(--house-copper-text); }
+.nights-row-standing[data-tone="settled"] { color: var(--house-sage-text); }
+.nights-row-typed { grid-column: 1 / -1; color: var(--house-copper-text); font-size: 14px; }
+
+/* --- a night: how it stands, and its sentences --- */
+
+.nights-standing { margin-top: 12px; font-size: 15px; line-height: 1.5; }
+.nights-standing[data-tone="settled"] { color: var(--house-sage-lit); }
+.nights-standing[data-tone="waits"] > p:first-child { color: var(--house-copper-lit); font-weight: 600; }
+.nights-standing-why { color: var(--house-forest-ink-2); }
+
+.nights-account { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 22px 0 0; padding: 0; list-style: none; }
+.nights-words { font: 400 19px/1.45 var(--house-serif); font-variant-numeric: tabular-nums; }
+.nights-account > li:is([data-kind="used"], [data-kind="damage"]) { padding: 14px 0 16px; border-top: 1px solid var(--house-forest-rule); }
+.nights-account > li:is([data-kind="used"], [data-kind="damage"]):not(:has(+ li:is([data-kind="used"], [data-kind="damage"]))) { border-bottom: 1px solid var(--house-forest-rule); }
+.nights-mark { padding-top: 2px; color: var(--house-copper-lit); font-size: 14px; }
+.nights-whole-note { margin-top: 18px; color: var(--house-forest-ink-2); }
+
+/* --- what is charged for a thing --- */
+
+.nights-decision { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 4px; margin-top: 10px; }
+.nights-decision > .saved-or-yours { justify-self: stretch; }
+.nights-decided { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
+.nights-decided-charge { color: var(--house-sage-lit); font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.nights-decided-note { color: var(--house-forest-ink-2); overflow-wrap: anywhere; white-space: pre-wrap; }
+
+.nights-check { display: grid; justify-items: start; gap: 8px; padding-bottom: 8px; }
+.nights-check p { color: var(--house-copper-lit); }
+
+.nights-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; justify-self: stretch; }
+.nights-amount { display: grid; flex: 1 1 130px; gap: 4px; max-width: 220px; }
+.nights-note { display: grid; justify-self: stretch; gap: 4px; padding-top: 6px; }
+.nights-amount > label,
+.nights-note > label { color: var(--house-forest-ink-2); font-size: 14px; }
+
+.nights-amount > input,
+.nights-note > textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 11px 12px;
+  border: 1px solid var(--house-forest-edge);
+  border-radius: 3px;
+  background: var(--house-forest-field);
+  color: var(--house-forest-ink-1);
+  color-scheme: dark;
+  font: 400 16px/1.5 var(--house-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.nights-note > textarea { display: block; resize: vertical; }
+.nights-amount > input[aria-invalid="true"] { border-color: var(--house-brick-lit); border-width: 2px; padding: 10px 11px; }
+.nights-panel :is(input, textarea):read-only:not([type="checkbox"]) { opacity: 0.75; }
+
+.nights-nothing {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 8px 14px;
+  border: 1px solid var(--house-forest-edge);
+  border-radius: 3px;
+  color: var(--house-forest-ink-1);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.nights-nothing > input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--house-cream); color-scheme: dark; }
+.nights-nothing:has(input:checked) { border-color: var(--house-cream); }
+.nights-fault,
+.nights-problem { color: var(--house-brick-lit); font-size: 14.5px; line-height: 1.5; }
+
+.nights-text {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--house-forest-ink-1);
+  font: 500 14.5px/1.3 var(--house-sans);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--house-forest-edge);
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+
+.nights-text[aria-disabled="true"] { cursor: default; opacity: 0.7; }
+
+.nights-gone { display: grid; gap: 8px; margin: 18px 0 0; padding: 12px 14px; border: 1px solid var(--house-copper-lit); border-radius: 3px; list-style: none; }
+
+/* --- the one press for the whole night --- */
+
+.nights-end { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 26px; }
+/* What is said of a press comes into a place that is already there, or it is not read out. */
+.nights-end > div:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; }
+.nights-lacking { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
+.nights-lacking > p { color: var(--house-copper-lit); font-weight: 600; }
+.nights-lacking > ul { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; margin: 0; padding: 0; list-style: none; }
+.nights-sum { font: 400 21px/1.4 var(--house-serif); font-variant-numeric: tabular-nums; }
+.nights-press { width: 100%; min-height: 54px; }
+.nights-hint { color: var(--house-forest-ink-2); font-size: 14.5px; }
+.nights-outcome,
+.nights-all { color: var(--house-sage-lit); font: 400 21px/1.4 var(--house-serif); font-variant-numeric: tabular-nums; }
+:is(.nights-outcome, .nights-all):focus { outline: none; }
+:is(.nights-outcome, .nights-all):focus-visible { outline: 2px solid var(--house-cream); outline-offset: 4px; }
+.nights-outcome:empty { display: none; }
+.nights-onward { display: grid; gap: 12px; }
+.nights-onward > p:not(.nights-all) { color: var(--house-forest-ink-2); }
+
+.nights-unread { display: grid; justify-items: start; gap: 10px; margin-top: 18px; padding: 12px 14px; border: 1px solid var(--house-forest-edge); border-radius: 3px; }
+
+/* --- photographs --- */
+
+.nights-photos { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 0; padding: 0; list-style: none; }
+.nights-photo { display: block; width: 96px; height: 96px; padding: 0; border: 1px solid var(--house-forest-edge); border-radius: 3px; background: var(--house-forest-deep); cursor: zoom-in; overflow: hidden; }
+.nights-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.nights-photo-none { color: var(--house-forest-ink-2); font-size: 14px; }
+
+.nights-large {
+  position: fixed;
+  inset: 0;
+  z-index: 420;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  justify-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: var(--house-forest-deep);
+  color: var(--house-forest-ink-1);
+  overscroll-behavior: contain;
+  cursor: zoom-out;
+}
+
+.nights-large > img { max-width: 100%; max-height: 100%; min-height: 0; align-self: center; object-fit: contain; }
+.nights-large p { margin: 0; overflow-wrap: anywhere; }
+.nights-large-close {
+  justify-self: end;
+  min-width: 88px;
+  min-height: 46px;
+  padding: 10px 18px;
+  border: 1px solid var(--house-forest-edge);
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: 500 15px/1.2 var(--house-sans);
+  cursor: pointer;
+}
+.nights-large-caption { max-width: 60ch; font: 400 18px/1.45 var(--house-serif); text-align: center; }
+.nights-large-none { align-self: center; font-size: 16px; }
+
+@media (hover: hover) and (pointer: fine) {
+  .nights-building-note:hover { background: var(--house-sheet-hover); }
+  .nights-text:hover { text-decoration-color: currentColor; }
+  .nights-large-close:hover { background: #ffffff12; }
+}
+
+@media (max-width: 760px) {
+  .enq-row.nights-row { grid-template-columns: minmax(0, 1fr); padding-left: 14px; }
+  .nights-row-standing { justify-self: start; }
+  .nights-building-note { padding: 12px 0; }
+  .nights-building-words { font-size: 19px; }
+}

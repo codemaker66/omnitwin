@@ -1,0 +1,374 @@
+/* Closing the night (NightClose.tsx), on the board's forest panel. Drawn for a
+   phone's width, which the panel on a wide desk is too: one column, read from
+   the top to the close. Reading is in the serif, pressing in the sans; copper
+   is what is still to be said, sage what is settled, and the words say each. */
+
+.night {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding-top: 16px;
+  color: var(--house-forest-ink-1);
+  font: 400 15px/1.5 var(--house-sans);
+}
+
+:where(.night) p { margin: 0; overflow-wrap: anywhere; }
+
+.night-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* --- the account --- */
+
+.night-account {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.night-account > li { display: grid; gap: 0; justify-items: start; }
+.night-account > li[data-missing] { padding: 6px 0 12px; }
+.night-account > li:focus,
+.night-stamp:focus,
+.night-device:focus { outline: none; }
+.night-account > li:focus-visible,
+.night-stamp:focus-visible { outline: 2px solid var(--house-cream); outline-offset: 4px; }
+
+.night-words {
+  font: 400 19px/1.45 var(--house-serif);
+  font-variant-numeric: tabular-nums;
+}
+
+/* What is still to be said: its sentence says so, and the mark finds it. */
+.night-account > li[data-missing] > .night-words::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 9px;
+  border-radius: 50%;
+  background: var(--house-copper-lit);
+  vertical-align: 2px;
+}
+
+.night-stamp {
+  margin-bottom: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--house-forest-rule);
+  color: var(--house-sage-lit);
+  font: 400 21px/1.4 var(--house-serif);
+  font-variant-numeric: tabular-nums;
+}
+
+.night-reviewed { margin-bottom: 14px; color: var(--house-forest-ink-2); }
+
+/* --- what is pressed --- */
+
+.night-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-width: 88px;
+  min-height: 46px;
+  padding: 10px 18px;
+  border: 1px solid var(--house-forest-edge);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--house-forest-ink-1);
+  font: 500 15px/1.2 var(--house-sans);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--house-motion-press) var(--house-ease-out);
+}
+
+.night-account .night-button { margin-top: 8px; }
+
+.night-button.is-solid,
+.night-button.is-close {
+  border-color: var(--house-cream);
+  background: var(--house-cream);
+  color: var(--house-ink-1);
+  font-weight: 600;
+}
+
+.night-button.is-close { width: 100%; min-height: 54px; font-size: 16px; }
+.night-button[aria-disabled="true"],
+.night-button[data-full] { cursor: default; opacity: 0.7; }
+
+.night-quiet {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--house-forest-ink-1);
+  font: 500 14px/1.2 var(--house-sans);
+  text-decoration: underline;
+  text-decoration-color: var(--house-forest-edge);
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+
+.night-quiets,
+.night-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; }
+
+.night-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+  padding-bottom: 8px;
+}
+
+.night-ask > p:first-child { flex-basis: 100%; font-weight: 600; }
+
+.night :is(button, a, input, select, textarea):focus-visible { outline: 2px solid var(--house-cream); outline-offset: 2px; }
+
+@media (hover: hover) and (pointer: fine) {
+  .night-button:not([aria-disabled="true"]):hover { background: #ffffff12; }
+  .night-button.is-solid:not([aria-disabled="true"]):hover,
+  .night-button.is-close:not([aria-disabled="true"]):hover { background: var(--house-cream-hover); }
+  .night-quiet:hover { text-decoration-color: currentColor; }
+}
+
+/* Why something did not go, under what was pressed. */
+.night-problem { flex-basis: 100%; padding-top: 6px; color: var(--house-brick-lit); font-size: 14.5px; }
+.night-problem:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.night-hint { color: var(--house-forest-ink-2); font-size: 14px; font-weight: 400; }
+.night-hint:empty { display: none; }
+
+/* --- the fields --- */
+
+.night input:not([type="checkbox"], [type="file"]),
+.night select,
+.night textarea {
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1px solid var(--house-forest-edge);
+  border-radius: 3px;
+  background: var(--house-forest-field);
+  color: var(--house-forest-ink-1);
+  color-scheme: dark;
+  /* Sixteen and not less: a phone zooms the page into a smaller field. */
+  font: 400 16px/1.4 var(--house-sans);
+}
+
+.night textarea { display: block; width: 100%; min-height: 76px; resize: vertical; }
+.night select { width: 100%; }
+
+.night-field { display: grid; gap: 6px; }
+.night-field > label,
+.night-guest > label { font-weight: 600; }
+
+.night-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 0 20px;
+}
+
+.night-form .night-problem { padding-top: 0; }
+
+.night-quantity { display: flex; gap: 8px; }
+.night-quantity input { width: 88px; text-align: center; font-variant-numeric: tabular-nums; }
+
+.night-step {
+  width: 52px;
+  min-height: 48px;
+  padding: 0;
+  border: 1px solid var(--house-forest-edge);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--house-forest-ink-1);
+  font: 400 22px/1 var(--house-sans);
+  cursor: pointer;
+  /* Pressed fast, it counts and does not zoom. */
+  touch-action: manipulation;
+}
+
+.night-step[aria-disabled="true"] { cursor: default; opacity: 0.55; }
+
+.night-guest { display: grid; gap: 6px; padding-top: 8px; }
+.night-guest-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.night-guest-row .night-button { margin-top: 0; }
+.night-guest-row input { min-width: 128px; font-variant-numeric: tabular-nums; }
+/* Offered, and nobody's word yet. */
+.night-guest-row input[data-suggested] { border-style: dashed; }
+
+.night-checks { display: grid; margin: 4px 0 0; padding: 0; list-style: none; }
+
+.night-checks label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  font-size: 16px;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.night-checks input {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--house-cream);
+  color-scheme: dark;
+}
+
+/* --- photographs --- */
+
+.night-photos { display: grid; gap: 10px; }
+.night-photo-list { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.night-photo { display: grid; justify-items: center; width: 96px; }
+
+.night-photo img,
+.night-photo-name {
+  box-sizing: border-box;
+  width: 96px;
+  height: 96px;
+  border: 1px solid var(--house-forest-rule);
+  border-radius: 3px;
+  background: var(--house-forest-deep);
+  object-fit: cover;
+}
+
+.night-photo-name { display: grid; place-items: center; padding: 6px; font-size: 13px; text-align: center; }
+
+.night-photo-remove {
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--house-forest-ink-1);
+  font: 500 14px/1.2 var(--house-sans);
+  text-decoration: underline;
+  text-decoration-color: var(--house-forest-edge);
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+
+.night-photo-take { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+/* The box itself is out of sight: its label is the button, and shows where the keyboard is. */
+.night-photo-take input:focus-visible + label { outline: 2px solid var(--house-cream); outline-offset: 2px; }
+
+/* --- the three presses, and what was not added --- */
+
+.night-add { margin-top: 22px; border-top: 1px solid var(--house-forest-rule); }
+
+.night-heading {
+  margin: 0;
+  padding: 16px 0 4px;
+  color: var(--house-forest-ink-3);
+  font: 600 12px/1.4 var(--house-sans);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.night-add-one { border-bottom: 1px solid var(--house-forest-rule); }
+
+.night-add-button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 14px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--house-forest-ink-1);
+  font: 500 16px/1.3 var(--house-sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+/* The sign is for the eye: whoever hears the button is told that it opens. */
+.night-add-button::after { content: "+"; content: "+" / ""; margin-left: auto; color: var(--house-forest-ink-3); font-size: 20px; font-weight: 300; }
+.night-add-button[aria-expanded="true"]::after { content: "–"; content: "–" / ""; }
+
+.night-unadded { display: grid; gap: 12px; margin-top: 20px; }
+.night-unadded p { color: var(--house-copper-lit); }
+.night-unadded .night-problem { color: var(--house-brick-lit); }
+.night-unadded .night-actions { padding-top: 6px; }
+
+/* --- the close --- */
+
+.night-end { display: grid; gap: 14px; justify-items: start; margin-top: 24px; }
+.night-end > p { color: var(--house-forest-ink-2); }
+.night-end > .night-problem { padding-top: 0; color: var(--house-brick-lit); }
+
+/* --- what the device and the connection say --- */
+
+.night-note {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--house-forest-edge);
+  border-radius: 3px;
+  line-height: 1.5;
+}
+
+.night-note .night-button { margin-top: 10px; }
+
+.night-device { min-width: 0; }
+.night-device:has(.night-kept, .saved-or-yours) { display: grid; gap: 12px; margin-bottom: 18px; }
+
+.night-kept {
+  padding: 12px 14px;
+  border: 1px solid var(--house-copper-lit);
+  border-radius: 3px;
+  line-height: 1.5;
+}
+
+.night-kept-button {
+  padding: 10px 14px;
+  border: 1px solid var(--house-forest-edge);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--house-forest-ink-1);
+  font: 500 15px/1.2 var(--house-sans);
+  cursor: pointer;
+}
+
+.night-others { min-width: 0; }
+.night-others:has(.night-kept, .night-note) { margin-top: 20px; }
+
+.night-sending { margin-top: 14px; color: var(--house-forest-ink-2); font-size: 14px; }
+
+/* What opens and what is on its way comes into being where it stands: nothing
+   travels. A press that is answered at once never shows that it was sent. */
+@keyframes night-appears { from { opacity: 0; } }
+.night-form,
+.night-stamp { animation: night-appears var(--house-motion-reveal) var(--house-ease-out); }
+.night-sending { animation: night-appears var(--house-motion-reveal) var(--house-ease-out) 700ms backwards; }
+
+@media (prefers-reduced-motion: reduce) {
+  .night-form,
+  .night-stamp { animation: none; }
+  .night-sending { animation-duration: 1ms; }
+}

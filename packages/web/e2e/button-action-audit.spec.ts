@@ -2351,6 +2351,8 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await expect(page.getByRole("button", { name: "Admin", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Pending reviews" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Executive analytics" })).toHaveCount(0);
+    // A hallkeeper closes the night on the Day Board; looking it through, with what is charged, is the office's.
+    await expect(page.getByRole("button", { name: /^Nights/u })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Venue settings" })).toBeVisible();
   });
 
@@ -2379,6 +2381,7 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await expect(page.getByRole("button", { name: "Executive analytics" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Pipeline" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Proposals" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Nights/u })).toBeVisible();
     await expect(page.getByRole("button", { name: "Clients & access" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Admin", exact: true })).toHaveCount(0);
 

@@ -41,7 +41,7 @@ const WEATHERS: readonly [Weather, ...Weather[]] = ["fair", "errors", "empty", "
 
 interface Group { readonly name: string; readonly as: Who; readonly pages: (stack: JourneyStack) => readonly string[] }
 
-const DESKS = ["enquiries", "pipeline", "reviews", "analytics", "proposals", "pricing", "search", "loadouts", "settings", "team", "inventory", "rota", "onboarding", "admin", "stuckWork"];
+const DESKS = ["enquiries", "pipeline", "reviews", "analytics", "proposals", "pricing", "search", "loadouts", "settings", "team", "inventory", "rota", "onboarding", "admin", "stuckWork", "nights"];
 
 const GROUPS: readonly Group[] = [
   { name: "the front door", as: null, pages: () => ["/", "/pricing", "/welcome", "/trades-house", "/trades-house/discover-your-craft", "/work-in-progress", "/landing", "/demo", "/fresh"] },
