@@ -1,5 +1,6 @@
-import { and, desc, eq, isNull, notLike, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, notLike, sql } from "drizzle-orm";
 import {
+  BOARD_EVERY_ROOM,
   CreateEventDayIssueInputSchema,
   EventDayChangesSinceLastHandoffSchema,
   EventDayIssueSchema,
@@ -19,8 +20,10 @@ import {
   type EventDayChangesSinceLastHandoff,
   type EventDayIssue,
   type EventDayOpsBoard,
+  type EventDayRoomPack,
   type EventDaySupplierArrival,
   type EventPhase,
+  type OpsHandoffPackBundle,
   type OpsStatusUpdate,
   type OpsTask,
   type OpsTaskStatus,
@@ -32,23 +35,27 @@ import {
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import {
+  bookings,
+  configurations,
   eventDayIssues,
   eventPhases,
   events,
   handoffPacks,
   opsStatusUpdates,
   opsTasks,
+  spaces,
+  supplierInstructions,
   taskAssignments,
   taskCompletionEvents,
 } from "../db/schema.js";
-import { getOpsHandoffPackBundle } from "./ops-compiler.js";
-import { newestHandoffPack } from "./newest-handoff-pack.js";
+import { getOpsHandoffPackBundle, serializeSupplierInstruction } from "./ops-compiler.js";
+import { newestHandoffPack, newestHandoffPackOfEachRoom, type RoomHandoffPack } from "./newest-handoff-pack.js";
 import { mayBeGiven } from "./venue-stands.js";
 import { recordEventPlanChange } from "./event-plan-lifecycle.js";
 import { clipped } from "./client-answer-notice.js";
 import { heldTogether, staffNote, statusLine } from "./event-day-staff-words.js";
 import { wallDay, wallTime } from "./booking-move-feed.js";
-import { listEventArrivals, type EventArrival } from "./supplier-arrivals.js";
+import { BOOKING_LIVE, listEventArrivals, type EventArrival } from "./supplier-arrivals.js";
 
 /**
  * Who the event's change feed names for a tick or a logged issue (the signed-in
@@ -376,14 +383,167 @@ export async function loadEventForOpsBoard(db: Database, eventId: string): Promi
   return eventRow ?? null;
 }
 
-export async function getEventDayOpsBoard(db: Database, eventRow: EventRow): Promise<EventDayOpsBoard> {
-  // The pack that stands for the event, by the one rule the compiler and the
-  // supplier passes share (newest-handoff-pack.ts).
-  const latestPackRow = await newestHandoffPack(db, { eventId: eventRow.id, venueId: eventRow.venueId });
+/**
+ * Which rooms' tasks a page asked the board for (BOARD_ROOMS_HEADER): every
+ * room of the event, or the room of one layout; or null, when it asked
+ * nothing, as every page from before an event was read room by room does. That
+ * page is answered as it always was, with the event's newest pack alone: its
+ * schemas refuse a key they do not know, and a setup sheet from before refuses
+ * tasks of more than one pack.
+ */
+export type BoardRoomsAsked = typeof BOARD_EVERY_ROOM | { readonly configId: string } | null;
 
-  const handoffPack = latestPackRow === null
-    ? null
-    : await getOpsHandoffPackBundle(db, latestPackRow.id);
+/** What a title may hold: OpsTaskSchema's, and SupplierInstructionSchema's. */
+const TASK_TITLE_MAX = 240;
+const SUPPLIER_TITLE_MAX = 200;
+
+/** A line of a pack with its room before its title: "Grand Hall: Set 10 x
+ *  Round table". Its own title, when no room is given. */
+function inRoom<Line extends { readonly title: string }>(line: Line, room: string | undefined, longest: number): Line {
+  return room === undefined ? line : { ...line, title: clipped(`${room}: ${line.title}`, longest) };
+}
+
+/** The rooms of an event's board, and the name of the room each phase of its
+ *  running order is in (none for a phase with no room). */
+interface RoomsOnTheBoard {
+  readonly rooms: readonly RoomHandoffPack[];
+  readonly roomOfPhase: ReadonlyMap<string, string>;
+}
+
+/**
+ * The rooms whose tasks an event's board holds: each room with a standing pack
+ * of the event, in the venue's order. A room is left out only when the Diary
+ * says the event is somewhere else: an event that moved from the Saloon to the
+ * Grand Hall still has the Saloon's old pack, and nobody should set the
+ * Saloon. So, once a booking of the event is live, a room counts when one of
+ * them is in it or the running order names it. With none live the Diary says
+ * nothing, and every room counts. The room of the event's newest pack always
+ * does: it is the pack that every other reader of the event is shown.
+ */
+async function roomsOnTheBoard(db: Database, event: EventRow): Promise<RoomsOnTheBoard> {
+  const [rooms, booked, phases] = await Promise.all([
+    newestHandoffPackOfEachRoom(db, { eventId: event.id, venueId: event.venueId }),
+    db.selectDistinct({ spaceId: bookings.spaceId }).from(bookings)
+      .where(and(eq(bookings.eventId, event.id), eq(bookings.venueId, event.venueId), BOOKING_LIVE)),
+    db.select({ id: eventPhases.id, spaceId: spaces.id, room: spaces.name }).from(eventPhases)
+      .innerJoin(spaces, eq(spaces.id, eventPhases.spaceId))
+      .where(eq(eventPhases.eventId, event.id)),
+  ]);
+  const inTheDiary = new Set(booked.map((booking) => booking.spaceId));
+  const inTheRunningOrder = new Set(phases.map((phase) => phase.spaceId));
+  return {
+    rooms: inTheDiary.size === 0 ? rooms : rooms.filter((room) =>
+      room.newestOfEvent || inTheDiary.has(room.spaceId) || inTheRunningOrder.has(room.spaceId)),
+    roomOfPhase: new Map(phases.map((phase) => [phase.id, phase.room])),
+  };
+}
+
+/** A task as the board of these rooms lists it: with its room before its title
+ *  when there is more than one. A room flip is named by the room of its phase,
+ *  whichever pack lists it, and by none when the phase has none; any other
+ *  task by `roomOfPack`, the room its pack sets. */
+function taskOnTheBoard(task: OpsTask, { rooms, roomOfPhase }: RoomsOnTheBoard, roomOfPack: string): OpsTask {
+  if (rooms.length < 2) return task;
+  const room = task.kind !== "room_flip" ? roomOfPack : task.phaseId === null ? undefined : roomOfPhase.get(task.phaseId);
+  return inRoom(task, room, TASK_TITLE_MAX);
+}
+
+/** The handoff half of the board; `roomPacks` only for a page that asked for every room. */
+interface BoardHandoff {
+  readonly handoffPack: OpsHandoffPackBundle | null;
+  readonly roomPacks?: readonly EventDayRoomPack[];
+}
+
+/**
+ * The event's newest pack, whole, but holding the set-up tasks and the
+ * supplier lines of every room (roomsOnTheBoard), room by room, each named by
+ * its room when there is more than one. The room flips are the newest pack's
+ * alone: every pack repeats the same ones, and the newest carries their ticks
+ * (compileOpsHandoffPackFromConfiguration). The other kinds of task are left
+ * out: the board has no button for them, and counts again over this very list
+ * after a press.
+ */
+async function everyRoomsHandoff(db: Database, eventRow: EventRow): Promise<BoardHandoff> {
+  const board = await roomsOnTheBoard(db, eventRow);
+  const { rooms } = board;
+  const newest = rooms.find((room) => room.newestOfEvent);
+  if (newest === undefined) return { handoffPack: null, roomPacks: [] };
+
+  const others = rooms.filter((room) => room !== newest).map((room) => room.id);
+  const [bundle, otherTasks, otherSupplierLines] = await Promise.all([
+    getOpsHandoffPackBundle(db, newest.id),
+    others.length === 0 ? [] : db.select().from(opsTasks)
+      .where(and(inArray(opsTasks.handoffPackId, others), eq(opsTasks.kind, "setup")))
+      .orderBy(opsTasks.sortOrder, opsTasks.id),
+    others.length === 0 ? [] : db.select().from(supplierInstructions)
+      .where(inArray(supplierInstructions.handoffPackId, others))
+      .orderBy(supplierInstructions.sortOrder, supplierInstructions.id),
+  ]);
+  if (bundle === null) return { handoffPack: null, roomPacks: [] };
+
+  const setupTasks = [...bundle.opsTasks, ...otherTasks.map(serializeOpsTask)].filter((task) => task.kind === "setup");
+  const supplierLines = [...bundle.supplierInstructions, ...otherSupplierLines.map(serializeSupplierInstruction)];
+  return {
+    handoffPack: {
+      ...bundle,
+      opsTasks: [
+        ...rooms.flatMap((room) => setupTasks.filter((task) => task.handoffPackId === room.id)
+          .map((task) => taskOnTheBoard(task, board, room.roomName))),
+        ...bundle.opsTasks.filter((task) => task.kind === "room_flip")
+          .map((task) => taskOnTheBoard(task, board, newest.roomName)),
+      ],
+      supplierInstructions: rooms.flatMap((room) => supplierLines.filter((line) => line.handoffPackId === room.id)
+        .map((line) => inRoom(line, rooms.length > 1 ? room.roomName : undefined, SUPPLIER_TITLE_MAX))),
+    },
+    roomPacks: rooms.map((room) => ({
+      handoffPackId: room.id, configId: room.configId, roomName: room.roomName, version: room.version, sourceLabel: room.sourceLabel,
+    })),
+  };
+}
+
+/** The room of a layout of the venue, or null: another venue's layout, a
+ *  deleted one and an id that is no layout all read alike, so an answer never
+ *  says which of them it was. */
+async function roomOfLayout(db: Database, venueId: string, configId: string): Promise<string | null> {
+  const [layout] = await db.select({ spaceId: configurations.spaceId }).from(configurations)
+    .where(and(eq(configurations.id, configId), eq(configurations.venueId, venueId), isNull(configurations.deletedAt)))
+    .limit(1);
+  return layout?.spaceId ?? null;
+}
+
+/** A room's own pack with each room flip as it stands for the event: on the
+ *  event's newest pack, where the floor ticks it (everyRoomsHandoff). Every
+ *  pack lists the flips, so the sheet of a room compiled earlier would
+ *  otherwise ask for one that is done. */
+async function withTheEventsFlips(db: Database, eventRow: EventRow, bundle: OpsHandoffPackBundle): Promise<OpsHandoffPackBundle> {
+  if (!bundle.opsTasks.some((task) => task.kind === "room_flip")) return bundle;
+  const newest = await newestHandoffPack(db, { eventId: eventRow.id, venueId: eventRow.venueId });
+  if (newest === null || newest.id === bundle.pack.id) return bundle;
+  const flips = await db.select().from(opsTasks).where(and(eq(opsTasks.handoffPackId, newest.id), eq(opsTasks.kind, "room_flip")));
+  // One flip for each phase that turns the room round (compileRoomFlipTasks). Its
+  // `sourceRef` goes on naming the phase when that is deleted and `phaseId` is empty.
+  const ofPhase = new Map(flips.map((flip) => [flip.sourceRef, serializeOpsTask(flip)]));
+  return {
+    ...bundle,
+    opsTasks: bundle.opsTasks.map((task) => {
+      const flip = task.kind === "room_flip" && task.sourceRef !== null ? ofPhase.get(task.sourceRef) : undefined;
+      return flip === undefined ? task : { ...task, status: flip.status, updatedAt: flip.updatedAt };
+    }),
+  };
+}
+
+async function boardHandoff(db: Database, eventRow: EventRow, asked: BoardRoomsAsked): Promise<BoardHandoff> {
+  if (asked === BOARD_EVERY_ROOM) return everyRoomsHandoff(db, eventRow);
+  const spaceId = asked === null ? null : await roomOfLayout(db, eventRow.venueId, asked.configId);
+  // The pack that stands for the event, by the one rule the compiler and the
+  // supplier passes share (newest-handoff-pack.ts); or for the room asked for.
+  const pack = await newestHandoffPack(db, { eventId: eventRow.id, venueId: eventRow.venueId, ...(spaceId === null ? {} : { spaceId }) });
+  const bundle = pack === null ? null : await getOpsHandoffPackBundle(db, pack.id);
+  return { handoffPack: bundle === null || spaceId === null ? bundle : await withTheEventsFlips(db, eventRow, bundle) };
+}
+
+export async function getEventDayOpsBoard(db: Database, eventRow: EventRow, asked: BoardRoomsAsked = null): Promise<EventDayOpsBoard> {
+  const { handoffPack, roomPacks } = await boardHandoff(db, eventRow, asked);
 
   const [phaseRows, assignmentRows, issueRows, updateRows, escalationRows, arrivals] = await Promise.all([
     db.select().from(eventPhases).where(eq(eventPhases.eventId, eventRow.id)).orderBy(eventPhases.sortOrder),
@@ -415,7 +575,26 @@ export async function getEventDayOpsBoard(db: Database, eventRow: EventRow): Pro
     escalationNotes: buildEscalationNotes(issues, escalationRows.map((row) => row.message)),
     changesSinceLastHandoff: buildChanges(handoffPack),
     sourceStatus: handoffPack === null ? "missing_handoff" : "ready",
+    ...(roomPacks === undefined ? {} : { roomPacks }),
   });
+}
+
+/**
+ * A task as the board of every room lists it, for the answer to a press there:
+ * the page puts that answer in the row's place until its next reading, and the
+ * row would lose its room's name for as long. By the same rooms and the same
+ * words as the board. Only the title is another; nothing stored is changed.
+ */
+export async function taskOnEveryRoomsBoard(db: Database, task: OpsTask): Promise<OpsTask> {
+  const [pack] = await db.select({ event: events, room: spaces.name })
+    .from(handoffPacks)
+    .innerJoin(events, eq(handoffPacks.eventId, events.id))
+    .innerJoin(configurations, eq(handoffPacks.configId, configurations.id))
+    .innerJoin(spaces, eq(configurations.spaceId, spaces.id))
+    .where(eq(handoffPacks.id, task.handoffPackId))
+    .limit(1);
+  if (pack === undefined) return task;
+  return taskOnTheBoard(task, await roomsOnTheBoard(db, pack.event), pack.room);
 }
 
 async function loadTaskWithEvent(db: Database, opsTaskId: string): Promise<{

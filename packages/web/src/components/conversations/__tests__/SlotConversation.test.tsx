@@ -708,6 +708,109 @@ describe("what the slot's threads hold", () => {
     expect(await screen.findByText(/^No notes yet/u)).toBeTruthy();
     expect(screen.queryByText(UNREAD)).toBeNull();
   });
+
+  describe("while the page is out of sight", () => {
+    const sight = (state: DocumentVisibilityState): void => { vi.spyOn(document, "visibilityState", "get").mockReturnValue(state); };
+    const hearsOfIt = (): void => { act(() => { document.dispatchEvent(new Event("visibilitychange")); }); };
+    const settle = async (): Promise<void> => { await act(async () => { await new Promise((done) => { setTimeout(done, 0); }); }); };
+    const askedFrom = (): readonly number[] => mocks.messages.mock.calls.map((call) => (call[1] as { readonly after: number }).after);
+    // What this device has marked as read is remembered from case to case, so a
+    // case about marking has messages that no other has shown: cursors from 1001.
+    let written: Message[] = [];
+
+    beforeEach(() => {
+      mocks.threads.mockResolvedValue([floor]);
+      houseHolds(() => written);
+    });
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it("marks what came while the page was out of sight as read when it is looked at again, once", async () => {
+      const lift = fromFiona(1001, "The lift is out.");
+      written = [lift];
+      sight("hidden");
+      const view = render(<SlotConversation bookingId={BOOKING} roomName="Grand Hall" requests={[]} nowMs={NOW_MS} />);
+      await screen.findByText("The lift is out.");
+      // The page is told of a change and is still out of sight.
+      hearsOfIt();
+      expect(mocks.markReceipt).not.toHaveBeenCalled();
+
+      sight("visible");
+      hearsOfIt();
+      await waitFor(() => { expect(mocks.markReceipt.mock.calls).toEqual([[lift.id, { mark: "read" }]]); });
+      hearsOfIt();
+      expect(mocks.markReceipt).toHaveBeenCalledTimes(1);
+
+      // Another comes, and the slot is closed before anybody has looked.
+      sight("hidden");
+      written = [lift, fromFiona(1002, "It is back.")];
+      await arrives(floor);
+      await screen.findByText("It is back.");
+      view.unmount();
+      sight("visible");
+      hearsOfIt();
+      expect(mocks.markReceipt).toHaveBeenCalledTimes(1);
+    });
+
+    it("says that a message was read again at the next look when the first word of it was lost", async () => {
+      const lift = fromFiona(1003, "The lift is out.");
+      written = [lift];
+      mocks.markReceipt.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+      renderSlot();
+      await waitFor(() => { expect(mocks.markReceipt).toHaveBeenCalledTimes(1); });
+      await settle();
+      hearsOfIt();
+      await waitFor(() => { expect(mocks.markReceipt.mock.calls).toEqual([[lift.id, { mark: "read" }], [lift.id, { mark: "read" }]]); });
+    });
+
+    it("asks once more for what comes after a message that arrives out of sight, and no further", async () => {
+      written = [fromFiona(5, "Doors at six.")];
+      sight("hidden");
+      const opened = askedFrom().length;
+      renderSlot();
+      await screen.findByText("Doors at six.");
+      await settle();
+      // What it held when it was opened out of sight has arrived as well.
+      expect(askedFrom().slice(opened)).toContain(5);
+      let before = askedFrom().length;
+      written = [...written, fromFiona(6, "And the lights.")];
+      await arrives(floor);
+      await screen.findByText("And the lights.");
+      await settle();
+      expect(askedFrom().slice(before)).toEqual([5, 6]);
+
+      // Her own note from another phone: she has nobody to tell that it came.
+      before = askedFrom().length;
+      written = [...written, message({ id: "00000000-0000-4000-8000-00000000e015", threadId: FLOOR_THREAD, cursor: 7, authorUserId: elaine.id, authorName: "Elaine", authorRole: "hallkeeper", body: "Both seen to." })];
+      await arrives(floor);
+      await screen.findByText("Both seen to.");
+      await settle();
+      expect(askedFrom().slice(before)).toEqual([6]);
+
+      // The whole conversation read again, with nothing in it that is new here.
+      before = askedFrom().length;
+      await act(async () => {
+        for (const listener of listeners) listener({ kind: "caughtUp", cursor: 7 });
+        await Promise.resolve();
+      });
+      await settle();
+      expect(askedFrom().slice(before)).toEqual([0]);
+    });
+
+    it("asks nothing more about a message that arrives in sight, where it is marked as read at once", async () => {
+      written = [fromFiona(5, "Doors at six.")];
+      sight("visible");
+      renderSlot();
+      await screen.findByText("Doors at six.");
+      await settle();
+      const before = askedFrom().length;
+      const lights = fromFiona(1004, "And the lights.");
+      written = [...written, lights];
+      await arrives(floor);
+      await waitFor(() => { expect(mocks.markReceipt).toHaveBeenCalledWith(lights.id, { mark: "read" }); });
+      await settle();
+      expect(askedFrom().slice(before)).toEqual([5]);
+    });
+  });
 });
 
 describe("audiences", () => {

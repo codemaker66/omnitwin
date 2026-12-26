@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
+import Fastify, { type LightMyRequestResponse } from "fastify";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { promotedHoldFromActionPath } from "@omnitwin/types";
+import { DiaryCommandAckSchema, holdPromotionActionPath, promotedHoldFromActionPath, type DiaryCommand } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
-import { transitionBookingCore, type MutationActor } from "../services/booking-mutations.js";
+import { bookingRoutes } from "../routes/bookings.js";
+import { transitionBookingCore, updateBookingCore, type BookingDbConn, type BookingMutationResult, type MutationActor } from "../services/booking-mutations.js";
+import { executeDiaryCommand, executeRecorded, realDiaryCommandDeps, type DiaryCommandExecution } from "../services/diary-commands.js";
 import { insertBoundBookings } from "../services/event-binding.js";
 import { loadPromotionDraft } from "../services/hold-promotion.js";
 
@@ -349,5 +352,259 @@ describe.skipIf(target === undefined)("the promoted 2nd option is told, on migra
       await pool.query(`DROP TRIGGER IF EXISTS ${fn} ON event_plan_notifications`);
       await pool.query(`DROP FUNCTION IF EXISTS ${fn}()`);
     }
+  });
+
+  // The answer to a release can be lost after it was saved. The page asks again
+  // under the same command id, and is told once more which hold is 1st option
+  // now: that is the client to ring. The names are read back from the notices
+  // the release wrote, by a moment the database keeps to the microsecond, which
+  // only a real one can show.
+  describe("a release asked about again", () => {
+    type Ladder = Awaited<ReturnType<typeof ladder>>;
+    type Notice = typeof schema.eventPlanNotifications.$inferInsert;
+
+    function release(bookingId: string): DiaryCommand {
+      return { kind: "booking.transition", commandId: randomUUID(), bookingId, payload: { toState: "released" } };
+    }
+
+    /** The command over the live channel, by the office. The same command sent twice is one asked about again. */
+    function send(f: Ladder, command: DiaryCommand): Promise<DiaryCommandExecution> {
+      return executeDiaryCommand(db, f.actor, f.venueId, command, realDiaryCommandDeps(db));
+    }
+
+    /** The same command by request, its id as the Idempotency-Key. */
+    async function request(f: Ladder, command: DiaryCommand): Promise<LightMyRequestResponse> {
+      if (command.kind !== "booking.transition") throw new Error("Only a step is asked for by request here");
+      const server = Fastify();
+      await server.register(bookingRoutes, { db, prefix: "/bookings" });
+      try {
+        return await server.inject({
+          method: "POST",
+          url: `/bookings/${command.bookingId}/transition`,
+          // A signed-in person in a test carries no address.
+          headers: { authorization: `Bearer ${JSON.stringify({ ...f.actor, email: "fixture" })}`, "idempotency-key": command.commandId },
+          payload: command.payload,
+        });
+      } finally {
+        await server.close();
+      }
+    }
+
+    /** A write of the office's own, recorded as a step is: its notices stand in its transaction. */
+    function recorded(f: Ladder, commandId: string, write: (conn: BookingDbConn) => Promise<BookingMutationResult>): Promise<DiaryCommandExecution> {
+      return executeRecorded(db, f.actor, f.venueId, { commandId, kind: "booking.transition" }, write, realDiaryCommandDeps(db));
+    }
+
+    /** Another hold in the ladder's room. */
+    async function hold(f: Ladder, title: string, rank: number, startsAt: Date, endsAt: Date) {
+      const [made] = await insertBoundBookings(db, [
+        { id: randomUUID(), venueId: f.venueId, spaceId: f.spaceId, kind: "hold", title, startsAt, endsAt, rank, ownerUserId: f.office, createdBy: f.office,
+          nextAction: "Call the client", decisionAt: new Date("2030-05-30T16:00:00.000Z"), nextActionDueAt: new Date("2030-05-20T09:00:00.000Z") },
+      ]);
+      if (made === undefined) throw new Error("the hold was not made");
+      return { id: made.id, title: made.title, ownerUserId: made.ownerUserId };
+    }
+
+    function notice(venueId: string, holdId: string, more: Partial<Notice> = {}): Notice {
+      return { venueId, audienceRole: "staff", title: "Another notice", body: "Written beside the step.", actionPath: holdPromotionActionPath("2030-06-15", holdId), ...more };
+    }
+
+    async function standing(id: string) {
+      const [row] = await db.select().from(schema.bookings).where(eq(schema.bookings.id, id));
+      return row;
+    }
+
+    /** The one behind the 1st option, as an answer names it. */
+    const second = (f: Ladder) => ({ id: f.second, title: "MacLeod wedding", ownerUserId: f.secondOwner });
+    const naming = (...holds: readonly { id: string; title: string; ownerUserId: string | null }[]) => ({ changes: [], promotedToFirst: holds });
+
+    it("names the hold that moved up when the release is asked about again", async () => {
+      const f = await ladder();
+      const command = release(f.first);
+      const sent = await send(f, command);
+      expect(sent.ack).toMatchObject({ outcome: "applied", replay: false, resequence: { promotedToFirst: [second(f)] } });
+      const told = await noticesFor(f.venueId);
+      expect(told).toHaveLength(1);
+
+      const again = await send(f, command);
+      expect(again.ack).toMatchObject({ outcome: "applied", replay: true, status: 200, booking: { id: f.first, state: "released" } });
+      expect(again.ack.resequence).toEqual(naming(second(f)));
+      // As the page reads it off the live channel.
+      expect(DiaryCommandAckSchema.parse(JSON.parse(JSON.stringify(again.ack))).resequence).toEqual(naming(second(f)));
+      // Asking does nothing: one release, its own notice, and nothing announced.
+      expect(again.changed).toBeNull();
+      expect(await db.select().from(schema.bookingStatusHistory).where(eq(schema.bookingStatusHistory.bookingId, f.first))).toHaveLength(1);
+      expect(await noticesFor(f.venueId)).toEqual(told);
+    });
+
+    it("names it when the second time is by request", async () => {
+      const f = await ladder();
+      const command = release(f.first);
+      expect((await send(f, command)).ack).toMatchObject({ outcome: "applied", replay: false });
+      const reply = await request(f, command);
+      expect(reply.statusCode, reply.body).toBe(200);
+      expect(reply.headers["idempotency-replay"]).toBe("true");
+      expect(reply.json()).toMatchObject({ data: { id: f.first, state: "released" }, resequence: naming(second(f)) });
+    });
+
+    it("names a hold with no owner once", async () => {
+      const f = await ladder();
+      await db.update(schema.bookings).set({ ownerUserId: null }).where(eq(schema.bookings.id, f.second));
+      const command = release(f.first);
+      expect((await send(f, command)).ack).toMatchObject({ outcome: "applied", replay: false });
+      // One notice for each role of the office, and both name the hold.
+      expect((await noticesFor(f.venueId)).map((row) => promotedHoldFromActionPath(row.actionPath))).toEqual([f.second, f.second]);
+
+      const asked: unknown[][] = [];
+      const listened = drizzle(pool, { schema, logger: { logQuery: (_query, params) => { asked.push(params); } } });
+      const again = await executeDiaryCommand(listened, f.actor, f.venueId, command, realDiaryCommandDeps(listened));
+      expect(again.ack.resequence).toEqual(naming({ ...second(f), ownerUserId: null }));
+      // And it is looked up once, not once for each notice.
+      expect(asked.flat().filter((param) => param === f.second)).toEqual([f.second]);
+    });
+
+    it("names two holds when the one that left stood across both, the first to start first", async () => {
+      const f = await ladder();
+      const other = await hold(f, "Grant ceilidh", 2, DAY, DAY_END);
+      // The lower id starts later, so the order is by the time and not by the id.
+      const [evening, afternoon] = [second(f), other].sort((a, b) => a.id < b.id ? -1 : 1);
+      if (evening === undefined || afternoon === undefined) throw new Error("two holds are needed");
+      await db.update(schema.bookings).set({ endsAt: new Date("2030-06-15T18:00:00.000Z") }).where(eq(schema.bookings.id, afternoon.id));
+      await db.update(schema.bookings).set({ startsAt: new Date("2030-06-15T20:00:00.000Z") }).where(eq(schema.bookings.id, evening.id));
+
+      const command = release(f.first);
+      const sent = await send(f, command);
+      expect(sent.ack.resequence?.promotedToFirst.map((promoted) => promoted.id).sort()).toEqual([evening.id, afternoon.id]);
+      expect((await send(f, command)).ack.resequence).toEqual(naming(afternoon, evening));
+    });
+
+    // The page says "is now 1st option" as it reads the answer, so a colleague's
+    // change between the two answers counts. Each is asked about before it too,
+    // when the hold is still 1st and is named.
+    it.each<[string, (f: Ladder) => Promise<unknown>, Record<string, unknown>]>([
+      // An ended hold keeps the option it had, as its record.
+      ["released", (f) => transitionBookingCore(db, f.actor, f.second, { toState: "released" }), { status: "released", rank: 1 }],
+      ["confirmed", (f) => transitionBookingCore(db, { ...f.actor, role: "admin" }, f.second, { toState: "ink" }), { kind: "ink", status: "active" }],
+      ["deleted", (f) => db.update(schema.bookings).set({ deletedAt: new Date() }).where(eq(schema.bookings.id, f.second)),
+        { kind: "hold", status: "active", rank: 1, deletedAt: expect.any(Date) }],
+      ["put to 2nd option", (f) => updateBookingCore(db, f.actor, f.second, { rank: 2 }), { kind: "hold", status: "active", rank: 2 }],
+    ])("names only a hold that is still 1st option: not one %s since", async (_since, change, stands) => {
+      const f = await ladder();
+      const command = release(f.first);
+      expect((await send(f, command)).ack).toMatchObject({ outcome: "applied", replay: false });
+      expect((await send(f, command)).ack.resequence).toEqual(naming(second(f)));
+
+      await change(f);
+      expect(await standing(f.second)).toMatchObject(stands);
+      const again = await send(f, command);
+      expect(again.ack).toMatchObject({ outcome: "applied", replay: true, booking: { id: f.first } });
+      expect(again.ack).not.toHaveProperty("resequence");
+    });
+
+    it("names only a hold that is still 1st option: one given another title since, by the new one", async () => {
+      const f = await ladder();
+      const command = release(f.first);
+      expect((await send(f, command)).ack).toMatchObject({ outcome: "applied", replay: false });
+      expect(await updateBookingCore(db, f.actor, f.second, { title: "MacLeod and Grant wedding" })).toMatchObject({ ok: true });
+      expect((await send(f, command)).ack.resequence).toEqual(naming({ ...second(f), title: "MacLeod and Grant wedding" }));
+    });
+
+    it("names nobody when nobody moved up", async () => {
+      const f = await ladder();
+      const command = release(f.second);
+      expect((await send(f, command)).ack).toMatchObject({ outcome: "applied", replay: false, resequence: { promotedToFirst: [] } });
+      const again = await send(f, command);
+      expect(again.ack).toMatchObject({ outcome: "applied", replay: true });
+      expect(again.ack).not.toHaveProperty("resequence");
+      const reply = await request(f, command);
+      expect(reply.statusCode, reply.body).toBe(200);
+      expect(reply.json()).toMatchObject({ data: { id: f.second, state: "released" }, resequence: null });
+    });
+
+    it("names only its own release's holds", async () => {
+      const f = await ladder();
+      const nextWeek = [new Date("2030-06-22T16:00:00.000Z"), new Date("2030-06-22T23:00:00.000Z")] as const;
+      const ahead = await hold(f, "Fraser wedding", 1, ...nextWeek);
+      const behind = await hold(f, "Robertson ceilidh", 2, ...nextWeek);
+      const one = release(f.first), other = release(ahead.id);
+      expect((await send(f, one)).ack).toMatchObject({ outcome: "applied", replay: false });
+      expect((await send(f, other)).ack).toMatchObject({ outcome: "applied", replay: false });
+      expect((await send(f, one)).ack.resequence).toEqual(naming(second(f)));
+      expect((await send(f, other)).ack.resequence).toEqual(naming(behind));
+    });
+
+    it("takes no other notice for a hold that moved up", async () => {
+      const f = await ladder();
+      const [dinner] = await insertBoundBookings(db, [
+        { id: randomUUID(), venueId: f.venueId, spaceId: f.spaceId, kind: "ink", title: "Chamber dinner",
+          startsAt: new Date("2030-06-15T21:00:00.000Z"), endsAt: new Date("2030-06-16T00:00:00.000Z"), createdBy: f.office },
+      ]);
+      if (dinner === undefined) throw new Error("the confirmed booking was not made");
+      // It was a hold once, as most are: that it left a hold stands on record, from another day.
+      await db.insert(schema.bookingStatusHistory).values({ bookingId: dinner.id, fromState: "hold", toState: "ink", changedBy: f.office });
+      // A confirmed booking goes. The 1st option under it is told that its date
+      // is free, by a notice that names it; it has not moved up.
+      const cancel = randomUUID();
+      const calledOff = (): Promise<DiaryCommandExecution> => recorded(f, cancel, async (conn) => {
+        const result = await transitionBookingCore(conn, { ...f.actor, role: "admin" }, dinner.id, { toState: "cancelled" });
+        await conn.insert(schema.eventPlanNotifications).values(notice(f.venueId, f.first));
+        return result;
+      });
+      expect((await calledOff()).ack).toMatchObject({ outcome: "applied", replay: false });
+      expect((await noticesFor(f.venueId)).map((row) => promotedHoldFromActionPath(row.actionPath))).toEqual([f.first, f.first]);
+      expect(await standing(f.first)).toMatchObject({ kind: "hold", status: "active", rank: 1 });
+      const again = await calledOff();
+      expect(again.ack).toMatchObject({ outcome: "applied", replay: true, booking: { id: dinner.id, state: "cancelled" } });
+      expect(again.ack).not.toHaveProperty("resequence");
+
+      // A hold's own release beside it is still answered with who moved up.
+      const command = release(f.first);
+      expect((await send(f, command)).ack).toMatchObject({ outcome: "applied", replay: false });
+      expect((await send(f, command)).ack.resequence).toEqual(naming(second(f)));
+      expect((await calledOff()).ack).not.toHaveProperty("resequence");
+    });
+
+    it("names no hold of another venue, and none from a notice of another venue or of an event", async () => {
+      const f = await ladder(), theirs = await ladder();
+      const elsewhere = await hold(f, "Fraser wedding", 1, new Date("2030-06-22T16:00:00.000Z"), new Date("2030-06-22T23:00:00.000Z"));
+      const eventId = (await standing(elsewhere.id))?.eventId;
+      if (eventId === null || eventId === undefined) throw new Error("the hold has no event");
+      const commandId = randomUUID();
+      const released = (): Promise<DiaryCommandExecution> => recorded(f, commandId, async (conn) => {
+        const result = await transitionBookingCore(conn, f.actor, f.first, { toState: "released" });
+        await conn.insert(schema.eventPlanNotifications).values([
+          notice(f.venueId, theirs.first),
+          notice(theirs.venueId, elsewhere.id),
+          notice(f.venueId, elsewhere.id, { eventId }),
+          notice(f.venueId, elsewhere.id, { actionPath: "/diary?goto=2030-06-22" }),
+          notice(f.venueId, elsewhere.id, { actionPath: null }),
+        ]);
+        return result;
+      });
+      expect((await released()).ack).toMatchObject({ outcome: "applied", replay: false });
+      expect((await released()).ack.resequence).toEqual(naming(second(f)));
+    });
+
+    it("gives nothing to another venue", async () => {
+      const f = await ladder();
+      const command = release(f.first);
+      expect((await send(f, command)).ack).toMatchObject({ outcome: "applied", replay: false });
+      const stranger: MutationActor = { id: await person(f.otherVenueId, "staff", "Other Office"), venueId: f.otherVenueId, role: "staff", platformRole: "none" };
+      const asked = await executeDiaryCommand(db, stranger, f.otherVenueId, command, realDiaryCommandDeps(db));
+      expect(asked).toEqual({
+        ack: { type: "diary.ack", commandId: command.commandId, outcome: "rejected", replay: false, status: 403, code: "FORBIDDEN", error: "Forbidden" },
+        changed: null,
+      });
+    });
+
+    it("names nobody for a release that was refused", async () => {
+      const f = await ladder();
+      expect((await send(f, release(f.first))).ack).toMatchObject({ outcome: "applied", replay: false });
+      const refused = release(f.first);
+      expect((await send(f, refused)).ack).toMatchObject({ outcome: "rejected", replay: false, code: "INVALID_TRANSITION" });
+      const again = await send(f, refused);
+      expect(again.ack).toMatchObject({ outcome: "rejected", replay: true, code: "INVALID_TRANSITION" });
+      expect(again.ack).not.toHaveProperty("resequence");
+    });
   });
 });

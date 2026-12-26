@@ -3,11 +3,14 @@ import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { and, eq, ne } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { BOARD_EVERY_ROOM, BOARD_ROOMS_HEADER, EventDayOpsBoardSchema, STAFF_WORDS_HEADER, safePlanningLanguage, type EventDayOpsBoard } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { opsHandoffRoutes } from "../routes/ops-handoff.js";
 import { eventRoutes } from "../routes/events.js";
+import { eventDayEventRoutes, eventDayOpsTaskRoutes } from "../routes/event-day-ops.js";
+import { getOpsHandoffPackBundle } from "../services/ops-compiler.js";
 import { proposalEventContext } from "../services/proposal-event.js";
 import { getEventDayOpsBoard, loadEventForOpsBoard, updateOpsTaskStatus } from "../services/event-day-ops.js";
 import { approveSnapshot, createSnapshot } from "../services/sheet-snapshot.js";
@@ -60,6 +63,8 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     server = Fastify({ logger: { level: "warn", stream: { write: (line: string) => { logLines.push(line); } } } });
     await server.register(opsHandoffRoutes, { db, prefix: "/ops" });
     await server.register(eventRoutes, { db, prefix: "/events" });
+    await server.register(eventDayEventRoutes, { db, prefix: "/events" });
+    await server.register(eventDayOpsTaskRoutes, { db, prefix: "/ops-tasks" });
     await server.ready();
   }, 120000);
   afterAll(async () => { await server?.close(); await pool?.end(); await observer?.end(); });
@@ -94,10 +99,10 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
   }
 
   /** A venue's event with one approved layout; with `roomFlip`, a running order that turns the room round. */
-  async function fixture(options: { notes?: boolean; roomFlip?: boolean } = {}) {
+  async function fixture(options: { notes?: boolean; roomFlip?: boolean; roomName?: string } = {}) {
     const venueId = randomUUID(); const roomId = randomUUID(); const userId = randomUUID(); const eventId = randomUUID();
     await db.insert(schema.venues).values({ id: venueId, name: "TEST ONLY recompile venue", slug: `recompile-${venueId}`, address: "Disposable fixture" });
-    await db.insert(schema.spaces).values({ id: roomId, venueId, name: "TEST ONLY hall", slug: `hall-${roomId}`, widthM: "12", lengthM: "8", heightM: "6", floorPlanOutline: OUTLINE });
+    await db.insert(schema.spaces).values({ id: roomId, venueId, name: options.roomName ?? "TEST ONLY hall", slug: `hall-${roomId}`, widthM: "12", lengthM: "8", heightM: "6", floorPlanOutline: OUTLINE });
     await db.insert(schema.users).values({ id: userId, venueId, email: `${userId}@recompile.invalid`, name: "TEST ONLY manager", role: "admin" });
     await db.insert(schema.events).values({ id: eventId, venueId, createdBy: userId, name: "TEST ONLY dinner", startsAt: new Date("2026-12-04T18:00:00.000Z") });
     if (options.roomFlip === true) {
@@ -112,6 +117,28 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     return { venueId, eventId, userId, roomId, headers, ...first };
   }
   type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+  /** Another room of the venue, with an approved layout of its own for the same event. */
+  async function anotherRoom(f: Fixture, name: string, sortOrder: number, options: { notes?: boolean } = {}) {
+    const roomId = randomUUID();
+    await db.insert(schema.spaces).values({ id: roomId, venueId: f.venueId, name, slug: `room-${roomId}`, sortOrder,
+      widthM: "12", lengthM: "8", heightM: "6", floorPlanOutline: OUTLINE });
+    return { roomId, ...await layout({ venueId: f.venueId, roomId, userId: f.userId, eventId: f.eventId, headers: f.headers, ...options }) };
+  }
+
+  /** A wedding that dines in the Grand Hall and dances in the Saloon, which comes after it in the venue's order. */
+  async function twoRooms(options: { roomFlip?: boolean; notes?: boolean; names?: readonly [string, string] } = {}) {
+    const [hallName, saloonName] = options.names ?? ["Grand Hall", "Saloon"];
+    const hall = await fixture({ ...options, roomName: hallName });
+    return { hall, saloon: await anotherRoom(hall, saloonName, 1, { notes: options.notes === true }) };
+  }
+
+  /** The new pack a compile made, and never one that stood already. */
+  async function compiled(room: Pick<Fixture, "compile">): Promise<PackBody["data"]["pack"]> {
+    const answer = await room.compile();
+    expect(answer.statusCode, answer.body).toBe(201);
+    return answer.json<PackBody>().data.pack;
+  }
 
   async function board(f: Fixture) {
     const event = await loadEventForOpsBoard(db, f.eventId);
@@ -172,11 +199,11 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     return id;
   }
 
-  /** What the new pack's audit row says became of the floor's marks. */
-  async function progressRecorded(packId: string): Promise<unknown> {
+  /** What the new pack's audit row says became of the floor's marks: its own room's, or the room flips' that came from another pack. */
+  async function progressRecorded(packId: string, of: "taskProgress" | "roomFlipProgress" = "taskProgress"): Promise<unknown> {
     const [audit] = await db.select({ metadata: schema.generalAuditLog.metadata }).from(schema.generalAuditLog)
       .where(and(eq(schema.generalAuditLog.action, "ops_handoff.compiled"), eq(schema.generalAuditLog.targetId, packId)));
-    return audit?.metadata?.["taskProgress"];
+    return audit?.metadata?.[of];
   }
 
   it("returns the event's pack again for the same approved plan, and the floor keeps what it has done", async () => {
@@ -804,6 +831,90 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     expect(taskOf(after, (task) => task.title === notes.title, "rest of the table's notes").status).toBe("done");
   });
 
+  /** Words the venue may not say in public, as a planner writes them to the crew. */
+  const BAR_NOTE = "TEST ONLY Johnnie Walker Black Label for the toast. Drapes are not fire approved.";
+  const ON_THE_DAY = "TEST ONLY AV production ready by 17:00.";
+  /** As the eye reads it: a no-break space and hyphen as plain ones. */
+  const plain = (text: string): string => text.replaceAll("\u00a0", " ").replaceAll("\u2011", "-");
+
+  /** The fixture with those words on its table and in its special instructions, approved. */
+  async function worded(): Promise<Fixture> {
+    const f = await fixture();
+    await approveChanged(f, async () => {
+      await db.update(schema.configurations).set({ metadata: { instructions: { ...INSTRUCTIONS, specialInstructions: ON_THE_DAY } } })
+        .where(eq(schema.configurations.id, f.configId));
+      await db.update(schema.placedObjects).set({ metadata: { groupId: f.tableId, notes: BAR_NOTE }, coordinateWriteToken: randomUUID() })
+        .where(eq(schema.placedObjects.id, f.tableId));
+    });
+    return f;
+  }
+
+  it("stores and serves the words as written", async () => {
+    const f = await worded();
+    const first = await f.compile();
+    expect(first.statusCode, first.body).toBe(201);
+    const pack = first.json<PackBody>().data.pack;
+
+    // The pack's own page, and the event-day board: both read it with the pack's strict schemas.
+    const opened = await server.inject({ method: "GET", url: `/ops/handoff-packs/${pack.id}`, headers: f.headers });
+    expect(opened.statusCode, opened.body).toBe(200);
+    const page = opened.json<{ data: { opsTasks: readonly TaskLine[]; beoDocument: { body: string } } }>().data;
+    expect(plain(page.beoDocument.body)).toContain(`Special instructions: ${ON_THE_DAY}\n`);
+    const shown = (await board(f)).handoffPack;
+    if (shown === null) throw new Error("The board shows no pack");
+    expect(plain(shown.beoDocument.body)).toContain(`Special instructions: ${ON_THE_DAY}\n`);
+    for (const tasks of [page.opsTasks, shown.opsTasks]) {
+      const details = tasks.filter((task) => task.kind === "setup").map((task) => plain(task.detail));
+      expect(details).toEqual([expect.stringMatching(/^Place in .+\.$/u)]);
+      expect(details[0]?.endsWith(` Notes: ${BAR_NOTE}`)).toBe(true);
+    }
+
+    // Compiled again with nothing changed: the same pack, and what was finished still is.
+    const setTable = taskOf(await tasksOf(pack.id), (task) => task.kind === "setup", "set-up task");
+    await updateOpsTaskStatus(db, { opsTaskId: setTable.id, status: "done", actorUserId: f.userId });
+    const second = await f.compile();
+    expect(second.statusCode, second.body).toBe(200);
+    expect(second.json<PackBody>().data.pack.id).toBe(pack.id);
+    expect(taskOf(await tasksOf(pack.id), (task) => task.id === setTable.id, "set-up task").status).toBe("done");
+    expect((await board(f)).setupProgress.doneTasks).toBe(1);
+  });
+
+  // A pack made while the crew's own pack was still reworded. It is never
+  // rewritten; the next compile says the planner's words in a new one.
+  it("a pack made before keeps its answers, and its successor says the words", async () => {
+    const f = await worded();
+    const first = await f.compile();
+    expect(first.statusCode, first.body).toBe(201);
+    const firstPack = first.json<PackBody>().data.pack;
+    const lines = await tasksOf(firstPack.id);
+    const setTable = taskOf(lines, (task) => task.kind === "setup", "set-up task");
+    const chairsAway = taskOf(lines, (task) => task.title === "Break down TEST ONLY chair", "breakdown task for the chairs");
+    const reworded = safePlanningLanguage(plain(setTable.detail));
+    expect(reworded).toContain("review-gated tier for the toast. Drapes are not requires appropriate fire review.");
+    await pool.query("UPDATE ops_tasks SET detail = $2 WHERE id = $1", [setTable.id, reworded]);
+    await updateOpsTaskStatus(db, { opsTaskId: setTable.id, status: "done", actorUserId: f.userId });
+    await updateOpsTaskStatus(db, { opsTaskId: chairsAway.id, status: "done", actorUserId: f.userId });
+    const marked = await tasksOf(firstPack.id);
+    const marks = await marksOf(firstPack.id);
+    expect(marks).toHaveLength(2);
+
+    const second = await f.compile();
+    expect(second.statusCode, second.body).toBe(201);
+    const secondPack = second.json<PackBody>().data.pack;
+    expect(secondPack.id).not.toBe(firstPack.id);
+    const after = await tasksOf(secondPack.id);
+    const setAgain = taskOf(after, (task) => task.kind === "setup", "set-up task");
+    expect(plain(setAgain.detail).endsWith(` Notes: ${BAR_NOTE}`)).toBe(true);
+    // The crew was told something else before, so that task is to do again; the other is still done.
+    expect(after.map((task) => [task.title, task.status])).toEqual(
+      lines.map((task) => [task.title, task.id === chairsAway.id ? "done" : "todo"]),
+    );
+    expect(await progressRecorded(secondPack.id)).toEqual({ fromPackId: firstPack.id, kept: 1, leftOnEarlierPack: 1 });
+    // The earlier pack is as it stood, its marks on it.
+    expect(await tasksOf(firstPack.id)).toEqual(marked);
+    expect(await marksOf(firstPack.id)).toEqual(marks);
+  });
+
   it("keeps the floor's marks on a newly approved plan that leaves the pieces where they stood", async () => {
     const f = await fixture();
     const first = await f.compile();
@@ -889,6 +1000,115 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     expect(await progressRecorded(packA.id)).toBeUndefined();
   });
 
+  // An event in two rooms has a pack for each. The event's newest pack was the
+  // only one a new pack took ticks from, so the Grand Hall compiled again
+  // after the Saloon found every tick of the morning gone.
+  it("keeps a room's ticks when another room was compiled in between", async () => {
+    const { hall, saloon } = await twoRooms();
+    const hallkeeperId = await hallkeeperOf(hall.venueId);
+    const hallPack = await compiled(hall);
+    const lines = await tasksOf(hallPack.id);
+    await updateOpsTaskStatus(db, { opsTaskId: taskOf(lines, (task) => task.kind === "setup", "set-up task").id, status: "done", actorUserId: hallkeeperId });
+    await updateOpsTaskStatus(db, { opsTaskId: taskOf(lines, (task) => task.kind === "breakdown", "breakdown task").id, status: "blocked", actorUserId: hallkeeperId, note: "TEST ONLY van late" });
+    const marks = await marksOf(hallPack.id);
+    expect(marks).toHaveLength(2);
+
+    // None of them is the Saloon's, though a line of it reads the same.
+    const saloonPack = await compiled(saloon);
+    expect(await marksOf(saloonPack.id)).toEqual([]);
+    expect(await progressRecorded(saloonPack.id)).toBeUndefined();
+
+    await db.update(schema.events).set({ status: "confirmed" }).where(eq(schema.events.id, hall.eventId));
+    const again = await compiled(hall);
+    expect(await marksOf(again.id)).toEqual(marks);
+    expect(await progressRecorded(again.id)).toEqual({ fromPackId: hallPack.id, kept: 2, leftOnEarlierPack: 0 });
+    expect(await progressRecorded(again.id, "roomFlipProgress")).toBeUndefined();
+    // The Grand Hall's is the event's newest pack again: compiling is how the office chooses it.
+    expect((await board(hall)).handoffPack?.pack.id).toBe(again.id);
+  });
+
+  it("takes no ticks from another layout of the same room when another room was compiled in between", async () => {
+    const { hall, saloon } = await twoRooms();
+    const replan = await layout({ venueId: hall.venueId, roomId: hall.roomId, userId: hall.userId, eventId: hall.eventId, headers: hall.headers });
+    const markAll = async (packId: string): Promise<void> => {
+      for (const task of await tasksOf(packId)) await updateOpsTaskStatus(db, { opsTaskId: task.id, status: "done", actorUserId: hall.userId });
+    };
+    await markAll((await compiled(hall)).id);
+    await markAll((await compiled(replan)).id);
+    await compiled(saloon);
+    // The room's newest pack is the other layout's: that plan was set, not this one.
+    const again = await compiled(hall);
+    expect(await marksOf(again.id)).toEqual([]);
+    expect(await progressRecorded(again.id)).toBeUndefined();
+  });
+
+  // Every pack lists every room flip of the event's running order, in the same
+  // words, so its tick belongs to the event and follows it from room to room.
+  it("carries a finished room flip to whichever room is compiled next", async () => {
+    const { hall, saloon } = await twoRooms({ roomFlip: true });
+    const isFlip = (task: TaskLine): boolean => task.kind === "room_flip";
+    const hallPack = await compiled(hall);
+    const hallLines = await tasksOf(hallPack.id);
+    const hallkeeperId = await hallkeeperOf(hall.venueId);
+    // A set-up line, a pack-down line that the Saloon's pack asks for in the same words, and the flip.
+    for (const task of [taskOf(hallLines, (one) => one.kind === "setup", "set-up task"), taskOf(hallLines, (one) => one.kind === "breakdown", "breakdown task")]) {
+      await updateOpsTaskStatus(db, { opsTaskId: task.id, status: "done", actorUserId: hall.userId });
+    }
+    await updateOpsTaskStatus(db, { opsTaskId: taskOf(hallLines, isFlip, "room flip").id, status: "in_progress", actorUserId: hallkeeperId, note: "TEST ONLY tables first" });
+    const flipOf = async (packId: string) => (await marksOf(packId)).filter((mark) => mark.words.startsWith("room_flip: "));
+    const started = await flipOf(hallPack.id);
+    expect(started).toMatchObject([{ status: "in_progress", moves: [{ actor: hallkeeperId, note: "TEST ONLY tables first" }] }]);
+
+    // The flip goes to the Saloon's pack with its history, and nothing else does.
+    const saloonPack = await compiled(saloon);
+    expect(await marksOf(saloonPack.id)).toEqual(started);
+    expect(await progressRecorded(saloonPack.id)).toBeUndefined();
+    expect(await progressRecorded(saloonPack.id, "roomFlipProgress")).toEqual({ fromPackId: hallPack.id, kept: 1, leftOnEarlierPack: 0 });
+
+    // Finished there, it comes back to the Grand Hall as it was finished: from
+    // the event's newest pack, not from the Grand Hall's own older one, once.
+    await updateOpsTaskStatus(db, { opsTaskId: taskOf(await tasksOf(saloonPack.id), isFlip, "room flip").id, status: "done", actorUserId: hall.userId });
+    const finished = await flipOf(saloonPack.id);
+    expect(finished).toMatchObject([{ status: "done", moves: [{ to: "in_progress" }, { to: "done" }] }]);
+    const again = await compiled(hall);
+    expect(await flipOf(again.id)).toEqual(finished);
+    expect((await marksOf(again.id)).map((mark) => mark.words.split(":")[0])).toEqual(["setup", "room_flip", "breakdown"]);
+    expect(await progressRecorded(again.id)).toEqual({ fromPackId: hallPack.id, kept: 2, leftOnEarlierPack: 0 });
+    expect(await progressRecorded(again.id, "roomFlipProgress")).toEqual({ fromPackId: saloonPack.id, kept: 1, leftOnEarlierPack: 0 });
+
+    // A new layout of the Grand Hall is another plan, so nothing else is taken from the last one: the flip is the event's all the same.
+    const replan = await layout({ venueId: hall.venueId, roomId: hall.roomId, userId: hall.userId, eventId: hall.eventId, headers: hall.headers });
+    const replanned = await compiled(replan);
+    expect(await marksOf(replanned.id)).toEqual(finished);
+    expect(await progressRecorded(replanned.id)).toBeUndefined();
+    expect(await progressRecorded(replanned.id, "roomFlipProgress")).toEqual({ fromPackId: again.id, kept: 1, leftOnEarlierPack: 0 });
+
+    // The running order drops the flip: its mark stays where it was made, and the record says so.
+    await db.delete(schema.eventPhases).where(and(eq(schema.eventPhases.eventId, hall.eventId), eq(schema.eventPhases.templateKey, "room-flip")));
+    const without = await compiled(saloon);
+    expect((await tasksOf(without.id)).filter(isFlip)).toEqual([]);
+    expect(await progressRecorded(without.id, "roomFlipProgress")).toEqual({ fromPackId: replanned.id, kept: 0, leftOnEarlierPack: 1 });
+  });
+
+  it("keeps a room's ticks on a newly approved plan that moves nothing, when another room was compiled in between", async () => {
+    const { hall, saloon } = await twoRooms();
+    const hallPack = await compiled(hall);
+    await updateOpsTaskStatus(db, { opsTaskId: taskOf(await tasksOf(hallPack.id), (task) => task.kind === "setup", "set-up task").id, status: "done", actorUserId: hall.userId });
+    const marks = await marksOf(hallPack.id);
+    // The Saloon has the same table in another place, so that the two sheets differ.
+    await approveChanged({ ...hall, ...saloon }, async () => {
+      await db.update(schema.placedObjects).set({ positionX: "2", coordinateWriteToken: randomUUID() }).where(eq(schema.placedObjects.id, saloon.tableId));
+    });
+    await compiled(saloon);
+    // The lines are held against the Grand Hall's own earlier sheet, not the Saloon's.
+    await approveChanged(hall, async () => {
+      await db.update(schema.configurations).set({ name: "TEST ONLY dinner, renamed" }).where(eq(schema.configurations.id, hall.configId));
+    });
+    const again = await compiled(hall);
+    expect(await marksOf(again.id)).toEqual(marks);
+    expect(await progressRecorded(again.id)).toEqual({ fromPackId: hallPack.id, kept: 1, leftOnEarlierPack: 0 });
+  });
+
   it("waits for a mark still being written when the compile reaches its task, and keeps it", async () => {
     const f = await fixture();
     const first = await f.compile();
@@ -961,5 +1181,401 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     expect(unlinked.statusCode, unlinked.body).toBe(409);
     expect(unlinked.json<{ code: string }>().code).toBe("EVENT_CONFIGURATION_BINDING_REQUIRED");
     expect((await board(f)).handoffPack?.pack.id).toBe(pack.id);
+  });
+
+  // The board as its pages read it, through its route. A page says in a header
+  // which rooms it wants; one that says nothing, as every page from before
+  // this does, gets the event's newest pack alone.
+  describe("the board of an event in several rooms", () => {
+    function readBoard(f: Fixture, asks?: string, headers: Record<string, string> = f.headers) {
+      return server.inject({ method: "GET", url: `/events/${f.eventId}/ops-board`, headers: { ...headers, ...(asks === undefined ? {} : { [BOARD_ROOMS_HEADER]: asks }) } });
+    }
+
+    /** The board a page is answered with, read with the page's own schema. */
+    async function boardAsked(f: Fixture, asks?: string): Promise<EventDayOpsBoard> {
+      const answer = await readBoard(f, asks);
+      expect(answer.statusCode, answer.body).toBe(200);
+      return EventDayOpsBoardSchema.parse(answer.json<{ data: unknown }>().data);
+    }
+
+    function press(f: Fixture, opsTaskId: string, payload: Record<string, unknown>, asks?: string) {
+      return server.inject({ method: "PATCH", url: `/ops-tasks/${opsTaskId}/status`, payload,
+        headers: { ...f.headers, ...(asks === undefined ? {} : { [BOARD_ROOMS_HEADER]: asks }) } });
+    }
+
+    /** The titles of a pack's tasks of one kind, as they are stored, in its own order. */
+    async function titlesOf(packId: string, kind: string): Promise<readonly string[]> {
+      return (await tasksOf(packId)).filter((task) => task.kind === kind).map((task) => task.title);
+    }
+
+    async function supplierTitlesOf(packId: string): Promise<readonly string[]> {
+      const rows = await db.select({ title: schema.supplierInstructions.title }).from(schema.supplierInstructions)
+        .where(eq(schema.supplierInstructions.handoffPackId, packId)).orderBy(schema.supplierInstructions.sortOrder);
+      return rows.map((row) => row.title);
+    }
+
+    /** The titles the board lists its tasks under, in its order. */
+    function listed(shown: EventDayOpsBoard): readonly string[] {
+      return shown.handoffPack?.opsTasks.map((task) => task.title) ?? [];
+    }
+
+    function roomsOf(shown: EventDayOpsBoard): readonly string[] | undefined {
+      return shown.roomPacks?.map((room) => room.roomName);
+    }
+
+    /** A booking of the event in a room, inked unless `over` says otherwise. */
+    async function booked(f: Fixture, spaceId: string, over: Partial<typeof schema.bookings.$inferInsert> = {}): Promise<string> {
+      const id = randomUUID();
+      await db.insert(schema.bookings).values({ id, venueId: f.venueId, spaceId, eventId: f.eventId, kind: "ink", title: "TEST ONLY wedding",
+        startsAt: new Date("2026-12-04T16:00:00.000Z"), endsAt: new Date("2026-12-04T23:00:00.000Z"), ...over });
+      return id;
+    }
+
+    it("shows every room's tasks to a page that asks, each named by its room", async () => {
+      const { hall, saloon } = await twoRooms({ notes: true });
+      const lecternAssetId = randomUUID();
+      await db.insert(schema.assetDefinitions).values({ id: lecternAssetId, name: "TEST ONLY lectern", category: "lectern", widthM: "0.6", depthM: "0.5", heightM: "1.2", collisionType: "box" });
+      await approveChanged(hall, async () => {
+        await db.insert(schema.placedObjects).values({ configurationId: hall.configId, assetDefinitionId: lecternAssetId, positionX: "-4", positionY: "0", positionZ: "-3",
+          coordinateSpace: "real_m_v1", coordinateWriteToken: randomUUID() });
+      });
+      const hallPack = await compiled(hall);
+      const saloonPack = await compiled(saloon);
+      // The Grand Hall has more than one line, and they stand in another order than they were written in, so that their own shows.
+      expect((await titlesOf(hallPack.id, "setup")).length).toBeGreaterThan(1);
+      await pool.query("UPDATE ops_tasks SET sort_order = 500 - sort_order WHERE handoff_pack_id = $1 AND kind = 'setup'", [hallPack.id]);
+      const shown = await boardAsked(hall, BOARD_EVERY_ROOM);
+
+      const expected = [
+        ...(await titlesOf(hallPack.id, "setup")).map((title) => `Grand Hall: ${title}`),
+        ...(await titlesOf(saloonPack.id, "setup")).map((title) => `Saloon: ${title}`),
+      ];
+      expect(expected).toContain("Grand Hall: Set 1 x TEST ONLY round table with 2 chairs");
+      expect(listed(shown)).toEqual(expected);
+      // Neither pack's supplier or breakdown tasks, which that page has no button for.
+      expect(new Set(shown.handoffPack?.opsTasks.map((task) => task.kind))).toEqual(new Set(["setup"]));
+      expect(shown.handoffPack?.supplierInstructions.map((line) => line.title)).toEqual([
+        ...(await supplierTitlesOf(hallPack.id)).map((title) => `Grand Hall: ${title}`),
+        ...(await supplierTitlesOf(saloonPack.id)).map((title) => `Saloon: ${title}`),
+      ]);
+      expect(shown.handoffPack?.supplierInstructions.map((line) => line.title)).toContain("Grand Hall: Load-in access notes");
+      expect(shown.setupProgress).toEqual({ totalTasks: expected.length, doneTasks: 0, blockedTasks: 0, activeTasks: expected.length, percent: 0 });
+
+      // The pack is the event's newest, whole but for those two lists, and the
+      // changes and the status are that pack's.
+      const newest = await getOpsHandoffPackBundle(db, saloonPack.id);
+      expect(shown.handoffPack?.pack).toEqual(newest?.pack);
+      expect({ ...shown.handoffPack, opsTasks: [], supplierInstructions: [] }).toEqual({ ...newest, opsTasks: [], supplierInstructions: [] });
+      const plain = await boardAsked(hall);
+      expect(shown.changesSinceLastHandoff).toEqual(plain.changesSinceLastHandoff);
+      expect(shown.sourceStatus).toBe("ready");
+      expect(shown.roomPacks).toEqual([
+        { handoffPackId: hallPack.id, configId: hall.configId, roomName: "Grand Hall", version: 1, sourceLabel: "Approved configuration snapshot v2" },
+        { handoffPackId: saloonPack.id, configId: saloon.configId, roomName: "Saloon", version: 1, sourceLabel: "Approved configuration snapshot v1" },
+      ]);
+
+      // A tick in each room, and the bar counts both.
+      for (const packId of [hallPack.id, saloonPack.id]) {
+        const task = taskOf(await tasksOf(packId), (one) => one.kind === "setup", "set-up task");
+        expect((await press(hall, task.id, { status: "done" })).statusCode).toBe(200);
+      }
+      const after = await boardAsked(hall, BOARD_EVERY_ROOM);
+      expect(after.setupProgress).toMatchObject({ totalTasks: expected.length, doneTasks: 2 });
+      expect(after.handoffPack?.opsTasks.filter((task) => task.status === "done").map((task) => task.handoffPackId)).toEqual([hallPack.id, saloonPack.id]);
+
+      // The rooms come in the venue's order, whichever was compiled last.
+      await db.update(schema.spaces).set({ sortOrder: -1 }).where(eq(schema.spaces.id, saloon.roomId));
+      expect(roomsOf(await boardAsked(hall, BOARD_EVERY_ROOM))).toEqual(["Saloon", "Grand Hall"]);
+      // Two rooms at the same place in it come by name.
+      await db.update(schema.spaces).set({ sortOrder: 0 }).where(eq(schema.spaces.id, saloon.roomId));
+      expect(roomsOf(await boardAsked(hall, BOARD_EVERY_ROOM))).toEqual(["Grand Hall", "Saloon"]);
+      await db.update(schema.spaces).set({ name: "Annexe" }).where(eq(schema.spaces.id, saloon.roomId));
+      expect(roomsOf(await boardAsked(hall, BOARD_EVERY_ROOM))).toEqual(["Annexe", "Grand Hall"]);
+    });
+
+    it("reads each room's newest standing pack, and names no room when there is only one", async () => {
+      const { hall, saloon } = await twoRooms({ notes: true });
+      expect(await boardAsked(hall, BOARD_EVERY_ROOM)).toEqual({ ...await boardAsked(hall), roomPacks: [] });
+
+      const first = await compiled(hall);
+      const only = await boardAsked(hall, BOARD_EVERY_ROOM);
+      expect(roomsOf(only)).toEqual(["Grand Hall"]);
+      expect(listed(only)).toEqual(["Set 1 x TEST ONLY round table with 2 chairs"]);
+      expect(only.handoffPack?.supplierInstructions.map((line) => line.title)).toEqual(await supplierTitlesOf(first.id));
+
+      // Compiled again after the Saloon: one line of the Grand Hall's, from its newer pack.
+      await compiled(saloon);
+      const again = await compiled(hall);
+      const both = await boardAsked(hall, BOARD_EVERY_ROOM);
+      expect(both.handoffPack?.pack.id).toBe(again.id);
+      expect(both.roomPacks?.[0]).toMatchObject({ roomName: "Grand Hall", handoffPackId: again.id, version: 2 });
+      expect(listed(both)).toEqual(["Grand Hall: Set 1 x TEST ONLY round table with 2 chairs", "Saloon: Set 1 x TEST ONLY round table with 2 chairs"]);
+
+      // A deleted layout's pack stands for nothing.
+      await db.update(schema.configurations).set({ deletedAt: new Date() }).where(eq(schema.configurations.id, hall.configId));
+      expect(roomsOf(await boardAsked(hall, BOARD_EVERY_ROOM))).toEqual(["Saloon"]);
+    });
+
+    it("lists a room flip once", async () => {
+      const { hall, saloon } = await twoRooms({ roomFlip: true });
+      await compiled(hall);
+      const saloonPack = await compiled(saloon);
+      const flips = async () => (await boardAsked(hall, BOARD_EVERY_ROOM)).handoffPack?.opsTasks.filter((task) => task.kind === "room_flip");
+
+      // Both packs list it. It is the newest pack's line, where it is ticked, and the last on the board.
+      const [flip, ...more] = await flips() ?? [];
+      expect(more).toEqual([]);
+      expect(flip).toMatchObject({ handoffPackId: saloonPack.id, title: "Grand Hall: Prepare room flip 1" });
+      expect(listed(await boardAsked(hall, BOARD_EVERY_ROOM)).at(-1)).toBe("Grand Hall: Prepare room flip 1");
+      expect((await boardAsked(hall, BOARD_EVERY_ROOM)).setupProgress.totalTasks).toBe(3);
+
+      // Its phase turns the Saloon round instead, though no layout says so; then no room.
+      const phase = and(eq(schema.eventPhases.eventId, hall.eventId), eq(schema.eventPhases.templateKey, "room-flip"));
+      await db.update(schema.eventPhases).set({ spaceId: saloon.roomId }).where(phase);
+      expect((await flips())?.map((task) => task.title)).toEqual(["Saloon: Prepare room flip 1"]);
+      await db.update(schema.eventPhases).set({ spaceId: null }).where(phase);
+      expect((await flips())?.map((task) => task.title)).toEqual(["Prepare room flip 1"]);
+    });
+
+    it("leaves out a room the event has moved away from", async () => {
+      const { hall, saloon } = await twoRooms();
+      await compiled(hall);
+      const saloonPack = await compiled(saloon);
+      const rooms = async (): Promise<readonly string[] | undefined> => {
+        const shown = await boardAsked(hall, BOARD_EVERY_ROOM);
+        // The event's newest pack is there each time, and the list holds the rooms named beside it.
+        expect(shown.handoffPack?.pack.id).toBe(saloonPack.id);
+        expect(shown.handoffPack?.opsTasks.map((task) => task.handoffPackId)).toEqual(shown.roomPacks?.map((room) => room.handoffPackId));
+        return roomsOf(shown);
+      };
+      expect(await rooms()).toEqual(["Grand Hall", "Saloon"]);
+
+      // The Diary has the event in the Saloon. In the Grand Hall it holds only
+      // an interest, a booking that was cancelled, and somebody else's event.
+      const inTheSaloon = await booked(hall, saloon.roomId);
+      await booked(hall, hall.roomId, { kind: "prospect" });
+      await booked(hall, hall.roomId, { status: "cancelled" });
+      const anotherEventId = randomUUID();
+      await db.insert(schema.events).values({ id: anotherEventId, venueId: hall.venueId, createdBy: hall.userId, name: "TEST ONLY lunch" });
+      await booked(hall, hall.roomId, { eventId: anotherEventId });
+      expect(await rooms()).toEqual(["Saloon"]);
+      // One room is left, so its lines need no name before them.
+      expect(listed(await boardAsked(hall, BOARD_EVERY_ROOM))).toEqual(["Set 1 x TEST ONLY round table with 2 chairs"]);
+
+      // The running order still uses the Grand Hall.
+      const phaseId = randomUUID();
+      await db.insert(schema.eventPhases).values({ id: phaseId, eventId: hall.eventId, spaceId: hall.roomId, name: "Ceremony", sortOrder: 0, durationMinutes: 60 });
+      expect(await rooms()).toEqual(["Grand Hall", "Saloon"]);
+      await db.delete(schema.eventPhases).where(eq(schema.eventPhases.id, phaseId));
+      expect(await rooms()).toEqual(["Saloon"]);
+
+      // No booking is live any more, so the Diary says nothing of where the event is.
+      await db.update(schema.bookings).set({ status: "cancelled" }).where(eq(schema.bookings.id, inTheSaloon));
+      expect(await rooms()).toEqual(["Grand Hall", "Saloon"]);
+
+      // Booked in the Grand Hall alone: the Saloon's pack is the event's newest, and stays.
+      await booked(hall, hall.roomId, { startsAt: new Date("2026-12-05T16:00:00.000Z"), endsAt: new Date("2026-12-05T23:00:00.000Z") });
+      expect(await rooms()).toEqual(["Grand Hall", "Saloon"]);
+    });
+
+    it("answers a layout's sheet with its own room's pack", async () => {
+      const { hall, saloon } = await twoRooms({ notes: true });
+      const annexe = await anotherRoom(hall, "Annexe", 2);
+      const hallPack = await compiled(hall);
+      await compiled(saloon);
+      await updateOpsTaskStatus(db, { opsTaskId: taskOf(await tasksOf(hallPack.id), (task) => task.kind === "setup", "set-up task").id, status: "done", actorUserId: hall.userId });
+
+      // The Grand Hall's own pack, whole and in its own words, though the Saloon's is newer.
+      const sheet = await boardAsked(hall, hall.configId);
+      expect(sheet.handoffPack).toEqual(await getOpsHandoffPackBundle(db, hallPack.id));
+      expect(sheet.setupProgress).toMatchObject({ totalTasks: 1, doneTasks: 1, percent: 100 });
+      expect(sheet.changesSinceLastHandoff.handoffPackId).toBe(hallPack.id);
+      expect(sheet.sourceStatus).toBe("ready");
+      expect("roomPacks" in sheet).toBe(false);
+
+      // A room with no pack has none; no other room's stands in for it.
+      const empty = await boardAsked(hall, annexe.configId);
+      expect({ pack: empty.handoffPack, status: empty.sourceStatus, changes: empty.changesSinceLastHandoff.handoffPackId, total: empty.setupProgress.totalTasks })
+        .toEqual({ pack: null, status: "missing_handoff", changes: null, total: 0 });
+      expect("roomPacks" in empty).toBe(false);
+
+      // Another venue's layout, one that is no layout, a deleted one, and words
+      // that ask for nothing: each is answered as if nothing had been asked.
+      const plain = await boardAsked(hall);
+      const elsewhere = await fixture();
+      await db.update(schema.configurations).set({ deletedAt: new Date() }).where(eq(schema.configurations.id, annexe.configId));
+      for (const asks of [elsewhere.configId, randomUUID(), annexe.configId, "every room", `${BOARD_EVERY_ROOM}, ${BOARD_EVERY_ROOM}`, `${hall.configId}, ${hall.configId}`]) {
+        expect(await boardAsked(hall, asks), asks).toEqual(plain);
+      }
+
+      // A newer layout of the same room: its pack is the room's now, and the sheet says so of itself.
+      const replan = await layout({ venueId: hall.venueId, roomId: hall.roomId, userId: hall.userId, eventId: hall.eventId, headers: hall.headers });
+      const newer = await compiled(replan);
+      expect((await boardAsked(hall, hall.configId)).handoffPack?.pack).toMatchObject({ id: newer.id, configId: replan.configId });
+    });
+
+    // The floor ticks a flip on the event's newest pack. The Grand Hall's own pack is older, and its sheet lists the flip too.
+    it("shows a room flip on a sheet as it stands for the event", async () => {
+      const { hall, saloon } = await twoRooms({ roomFlip: true });
+      // Dinner is cleared for the dancing: a second flip.
+      await db.insert(schema.eventPhases).values({ eventId: hall.eventId, spaceId: hall.roomId, name: "Turnaround", templateKey: "room-flip", sortOrder: 3, durationMinutes: 30 });
+      const hallPack = await compiled(hall);
+      const flipsIn = async (packId: string) => (await tasksOf(packId)).filter((task) => task.kind === "room_flip");
+      const statusesOn = async (configId: string) => (await boardAsked(hall, configId)).handoffPack?.opsTasks
+        .filter((task) => task.kind === "room_flip").map((task) => [task.handoffPackId, task.title, task.status]);
+      const flip = (packId: string, first: string, second: string) => [[packId, "Prepare room flip 1", first], [packId, "Prepare room flip 2", second]];
+      const [early] = await flipsIn(hallPack.id);
+      expect((await press(hall, early?.id ?? "", { status: "done" })).statusCode).toBe(200);
+      const saloonPack = await compiled(saloon);
+      expect(await statusesOn(hall.configId)).toEqual(flip(hallPack.id, "done", "todo"));
+
+      // On the board the first is found not to be done after all, and the second is.
+      const [first, second] = await flipsIn(saloonPack.id);
+      expect((await press(hall, first?.id ?? "", { status: "todo" }, BOARD_EVERY_ROOM)).statusCode).toBe(200);
+      const pressed = await press(hall, second?.id ?? "", { status: "done" }, BOARD_EVERY_ROOM);
+      expect(pressed.statusCode, pressed.body).toBe(200);
+      expect(await statusesOn(saloon.configId)).toEqual(flip(saloonPack.id, "todo", "done"));
+      expect(await statusesOn(hall.configId)).toEqual(flip(hallPack.id, "todo", "done"));
+      const sheet = await boardAsked(hall, hall.configId);
+      expect(sheet.setupProgress).toMatchObject({ totalTasks: 3, doneTasks: 1 });
+      expect(sheet.handoffPack?.opsTasks.find((task) => task.title === "Prepare room flip 2")?.updatedAt).toBe(pressed.json<{ data: { updatedAt: string } }>().data.updatedAt);
+      // Only what the sheet is answered with: the older pack's own rows are as the floor left them.
+      expect((await flipsIn(hallPack.id)).map((task) => task.status)).toEqual(["done", "todo"]);
+
+      // The running order is written anew. Until the rooms are compiled again, the sheet goes on saying what the board says.
+      await db.delete(schema.eventPhases).where(eq(schema.eventPhases.eventId, hall.eventId));
+      expect(await statusesOn(hall.configId)).toEqual(flip(hallPack.id, "todo", "done"));
+    });
+
+    it("gives a page that asks nothing today's board", async () => {
+      const { hall, saloon } = await twoRooms({ notes: true, roomFlip: true });
+      await compiled(hall);
+      const saloonPack = await compiled(saloon);
+      const answer = await readBoard(hall);
+      expect(answer.statusCode, answer.body).toBe(200);
+      const { data } = answer.json<{ data: Record<string, unknown> }>();
+      // Key for key: the schemas a page from before this carries refuse any other.
+      expect(Object.keys(data).sort()).toEqual(["assignments", "changesSinceLastHandoff", "escalationNotes", "event", "handoffPack", "issues", "phases",
+        "setupProgress", "sourceStatus", "statusUpdates", "supplierArrivals"]);
+      expect(data["handoffPack"]).toEqual(await getOpsHandoffPackBundle(db, saloonPack.id));
+
+      // The answer is another for another question, so it names both headers, and it is never kept.
+      const varies = (answer.headers["vary"] ?? "").toLowerCase().split(",").map((name) => name.trim());
+      expect(varies).toEqual(expect.arrayContaining([STAFF_WORDS_HEADER, BOARD_ROOMS_HEADER]));
+      expect(answer.headers["cache-control"]).toBe("private, no-store");
+
+      // What changed since the last handoff is asked elsewhere, of the event alone: the question is not heard there.
+      const changes = await server.inject({ method: "GET", url: `/events/${hall.eventId}/changes-since-last-handoff`, headers: { ...hall.headers, [BOARD_ROOMS_HEADER]: hall.configId } });
+      expect(changes.statusCode, changes.body).toBe(200);
+      expect(changes.json<{ data: { handoffPackId: string } }>().data.handoffPackId).toBe(saloonPack.id);
+    });
+
+    it("keeps the board readable with a room name of 200 characters", async () => {
+      const { hall, saloon } = await twoRooms({ notes: true, names: ["H".repeat(200), "S".repeat(200)] });
+      await compiled(hall);
+      await compiled(saloon);
+      // boardAsked reads the body with the page's schema, which holds a title to 240 characters and a supplier line's to 200.
+      const shown = await boardAsked(hall, BOARD_EVERY_ROOM);
+      expect(listed(shown)).toEqual([`${"H".repeat(200)}: Set 1 x TEST ONLY round table with 2…`, `${"S".repeat(200)}: Set 1 x TEST ONLY round table with 2…`]);
+      const lines = shown.handoffPack?.supplierInstructions.map((line) => line.title) ?? [];
+      expect(new Set(lines)).toEqual(new Set([`${"H".repeat(199)}…`, `${"S".repeat(199)}…`]));
+      expect(roomsOf(shown)).toEqual(["H".repeat(200), "S".repeat(200)]);
+    });
+
+    // The page puts the answer to a press in the row's place until its next
+    // reading, so the answer names the room as the board does.
+    it("answers a press with the room's name only when asked, and never fails for the name", async () => {
+      const { hall, saloon } = await twoRooms({ roomFlip: true });
+      const hallPack = await compiled(hall);
+      const saloonPack = await compiled(saloon);
+      const setTable = taskOf(await tasksOf(hallPack.id), (task) => task.kind === "setup", "set-up task");
+      const plain = "Set 1 x TEST ONLY round table with 2 chairs";
+      expect(setTable.title).toBe(plain);
+      const titleIn = (answer: Awaited<ReturnType<typeof press>>): string => answer.json<{ data: { title: string } }>().data.title;
+
+      // Saved, and the same press sent again under its key.
+      for (let sent = 0; sent < 2; sent += 1) {
+        const asked = await press(hall, setTable.id, { status: "in_progress", idempotencyKey: `press-${setTable.id}` }, BOARD_EVERY_ROOM);
+        expect(asked.statusCode, asked.body).toBe(200);
+        expect(asked.json<{ data: unknown }>().data).toMatchObject({ id: setTable.id, status: "in_progress", title: `Grand Hall: ${plain}` });
+        expect((asked.headers["vary"] ?? "").toLowerCase()).toContain(BOARD_ROOMS_HEADER);
+      }
+      const shown = await boardAsked(hall, BOARD_EVERY_ROOM);
+      expect(shown.handoffPack?.opsTasks.find((task) => task.id === setTable.id)?.title).toBe(`Grand Hall: ${plain}`);
+      // A page that does not ask, and a sheet that asks for its layout, read the task's own words.
+      expect(titleIn(await press(hall, setTable.id, { status: "todo" }))).toBe(plain);
+      expect(titleIn(await press(hall, setTable.id, { status: "in_progress" }, hall.configId))).toBe(plain);
+      // A flip is named as the board names it: by its phase's room, not by the pack's.
+      const flip = taskOf(await tasksOf(saloonPack.id), (task) => task.kind === "room_flip", "room flip");
+      expect(titleIn(await press(hall, flip.id, { status: "done" }, BOARD_EVERY_ROOM))).toBe("Grand Hall: Prepare room flip 1");
+
+      // The task has moved on: the refusal shows it as it stands, named the same way.
+      const conflicted = (asks?: string) => press(hall, setTable.id, { status: "done", expectedStatus: "blocked" }, asks);
+      const refusedTitle = async (asks?: string): Promise<string> => {
+        const refused = await conflicted(asks);
+        expect(refused.statusCode, refused.body).toBe(409);
+        const body = refused.json<{ code: string; details: { task: { title: string; status: string } } }>();
+        expect({ code: body.code, status: body.details.task.status }).toEqual({ code: "TASK_STATUS_CONFLICT", status: "in_progress" });
+        return body.details.task.title;
+      };
+      expect(await refusedTitle(BOARD_EVERY_ROOM)).toBe(`Grand Hall: ${plain}`);
+      expect(await refusedTitle()).toBe(plain);
+
+      // The rooms cannot be read once, after the tick is saved: it is still
+      // answered as saved, in the task's own words, and the log says why.
+      const roomsUnread = vi.spyOn(db, "selectDistinctOn");
+      try {
+        const unread = (): never => { throw new Error("TEST ONLY rooms unread"); };
+        roomsUnread.mockImplementationOnce(unread);
+        const saved = await press(hall, setTable.id, { status: "done" }, BOARD_EVERY_ROOM);
+        expect(saved.statusCode, saved.body).toBe(200);
+        expect(saved.json<{ data: unknown }>().data).toMatchObject({ status: "done", title: plain });
+        expect(taskOf(await tasksOf(hallPack.id), (task) => task.id === setTable.id, "pressed task").status).toBe("done");
+        const warnings = logLines.filter((line) => line.includes(setTable.id) && line.includes("event_day.task_room_unread"));
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]).not.toContain(plain);
+        roomsUnread.mockImplementationOnce(unread);
+        expect((await press(hall, setTable.id, { status: "todo", expectedStatus: "blocked" }, BOARD_EVERY_ROOM)).json<{ details: { task: unknown } }>().details.task)
+          .toMatchObject({ status: "done", title: plain });
+        expect(roomsUnread).toHaveBeenCalledTimes(2);
+      } finally {
+        roomsUnread.mockRestore();
+      }
+
+      // The name is the answer's alone: what is stored, and what the change feed quotes, is the task's own title.
+      expect((await tasksOf(hallPack.id)).find((task) => task.id === setTable.id)?.title).toBe(plain);
+      const feed = await db.select({ summary: schema.eventPlanChanges.summary }).from(schema.eventPlanChanges).where(eq(schema.eventPlanChanges.eventId, hall.eventId));
+      const quoted = feed.map((change) => change.summary).filter((summary) => summary.includes(plain));
+      expect(quoted).toHaveLength(4);
+      expect(feed.map((change) => change.summary).join("\n")).not.toContain("Grand Hall:");
+
+      // A tablet that has not read the board since the Grand Hall was compiled again presses the earlier pack's task.
+      expect((await compiled(hall)).id).not.toBe(hallPack.id);
+      expect(titleIn(await press(hall, setTable.id, { status: "todo" }, BOARD_EVERY_ROOM))).toBe(`Grand Hall: ${plain}`);
+    });
+
+    it("names no room in the answer to a press when the event has only one", async () => {
+      const hall = await fixture({ roomName: "Grand Hall" });
+      const only = await compiled(hall);
+      const task = taskOf(await tasksOf(only.id), (one) => one.kind === "setup", "set-up task");
+      const answer = await press(hall, task.id, { status: "done" }, BOARD_EVERY_ROOM);
+      expect(answer.statusCode, answer.body).toBe(200);
+      expect(answer.json<{ data: { title: string } }>().data.title).toBe(task.title);
+    });
+
+    it("answers nobody but the venue's own team, whatever is asked", async () => {
+      const { hall, saloon } = await twoRooms();
+      await compiled(hall);
+      await compiled(saloon);
+      const elsewhere = await fixture();
+      const theirs = await hallkeeperOf(elsewhere.venueId);
+      const outsider = { authorization: `Bearer ${JSON.stringify({ id: theirs, email: `${theirs}@recompile.invalid`, role: "hallkeeper", platformRole: "none", venueId: elsewhere.venueId })}` };
+      for (const asks of [BOARD_EVERY_ROOM, hall.configId]) {
+        const refused = await readBoard(hall, asks, outsider);
+        expect(refused.statusCode, refused.body).toBe(403);
+        expect(refused.body).not.toContain("Grand Hall");
+        expect((await readBoard(hall, asks, {})).statusCode).toBe(401);
+      }
+    });
   });
 });

@@ -13,7 +13,7 @@ import { PUBLIC_CLAIM_PHRASES, type EventDayIssue, type EventDayOpsBoard } from 
 // leaves a phrase its own rule still refuses, which then threw and took the
 // whole board down for every page.
 //
-// Two kinds of reader still carry that rule, and one field carries it for
+// Three kinds of reader still carry that rule, and one field carries it for
 // every reader. For these alone each phrase the rule refuses is HELD TOGETHER
 // (heldTogether): its spaces become no-break spaces and its hyphen a no-break
 // hyphen. The words read exactly as written, keep their length, and pass the
@@ -26,6 +26,11 @@ import { PUBLIC_CLAIM_PHRASES, type EventDayIssue, type EventDayOpsBoard } from 
 //   - The board's stored status lines ("Issue logged: <title>."), which the API
 //     as it was before reads with the rule: held together when written
 //     (statusLine), so a rollback of the API never blanks a board.
+//   - The handoff pack of an event, the crew's own working paper, whose schemas
+//     carry the rule in every reader (SafeOpsTextSchema: the open page, Mission
+//     Control, an older API). What the planner and the client wrote is held
+//     together when the pack is compiled (Wording, ops-compiler.ts), never what
+//     a supplier can be sent, nor a pack without an event.
 //   - A supplier arrival's detail on the board, the room and the door in the
 //     office's words, whose schema (EventDaySupplierArrivalSchema) carries the
 //     rule: held together each time the board is read (supplierArrivalLine in
@@ -38,8 +43,8 @@ import { PUBLIC_CLAIM_PHRASES, type EventDayIssue, type EventDayOpsBoard } from 
 // and the header's check in routes/event-day-ops.ts) once no page from before
 // this release can still be open, a week at the earliest after this release's
 // web went live (follow-up of T-803). The status-line half stays while any API
-// that reads status lines with the rule may be rolled back to, and the
-// arrival's detail while its schema carries the rule.
+// that reads status lines with the rule may be rolled back to, and the pack's
+// and the arrival's while their schemas carry the rule.
 // ---------------------------------------------------------------------------
 
 /** The most an escalation note or a status line holds, as the board has

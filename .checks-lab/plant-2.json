@@ -1,0 +1,682 @@
+[
+ {
+  "name": "a room is asked for and every room's pack counts",
+  "file": "packages/api/src/services/newest-handoff-pack.ts",
+  "old": "scope.spaceId === undefined ? undefined : eq(configurations.spaceId, scope.spaceId),",
+  "new": "undefined,",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a deleted layout's pack still stands",
+  "file": "packages/api/src/services/newest-handoff-pack.ts",
+  "old": "    isNull(configurations.deletedAt),\n",
+  "new": "",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "the rooms come by name and not in the venue's order",
+  "file": "packages/api/src/services/newest-handoff-pack.ts",
+  "old": "asc(ofEachRoom.roomOrder), asc(ofEachRoom.roomName)",
+  "new": "asc(ofEachRoom.roomName)",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "each room's first pack stands and not its newest",
+  "file": "packages/api/src/services/newest-handoff-pack.ts",
+  "old": ".orderBy(configurations.spaceId, ...NEWEST_FIRST)",
+  "new": ".orderBy(configurations.spaceId, asc(handoffPacks.compiledAt))",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a cancelled booking keeps a room on the board",
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "old": "eq(bookings.venueId, event.venueId), BOOKING_LIVE))",
+  "new": "eq(bookings.venueId, event.venueId)))",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "somebody else's event keeps a room on the board",
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "old": "and(eq(bookings.eventId, event.id), eq(bookings.venueId, event.venueId), BOOKING_LIVE)",
+  "new": "and(eq(bookings.venueId, event.venueId), BOOKING_LIVE)",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a room of the running order is left out",
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "old": " || inTheRunningOrder.has(room.spaceId)",
+  "new": "",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "the room of the newest pack is left out",
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "old": "room.newestOfEvent || ",
+  "new": "",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "no booking at all takes every room but one away",
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "old": "inTheDiary.size === 0 ? rooms : ",
+  "new": "",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "the board loses the room flips",
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "old": "bundle.opsTasks.filter((task) => task.kind === \"room_flip\")",
+  "new": "bundle.opsTasks.filter((task) => task.kind === \"note\")",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a flip is named by the pack's room",
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "old": "task.kind !== \"room_flip\" ? roomOfPack : task.phaseId === null ? undefined : roomOfPhase.get(task.phaseId)",
+  "new": "roomOfPack",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "the only room is named before every task",
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "old": "  if (rooms.length < 2) return task;\n",
+  "new": "",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "the only room is named before every supplier line",
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "old": "inRoom(line, rooms.length > 1 ? room.roomName : undefined, SUPPLIER_TITLE_MAX)",
+  "new": "inRoom(line, room.roomName, SUPPLIER_TITLE_MAX)",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a long room name breaks the board",
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "old": "clipped(`${room}: ${line.title}`, longest)",
+  "new": "`${room}: ${line.title}`",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a page that did not ask is sent the rooms",
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "old": "...(roomPacks === undefined ? {} : { roomPacks }),",
+  "new": "roomPacks: [...(roomPacks ?? [])],",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "another venue's layout is looked up",
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "old": "and(eq(configurations.id, configId), eq(configurations.venueId, venueId), isNull(configurations.deletedAt))",
+  "new": "and(eq(configurations.id, configId), isNull(configurations.deletedAt))",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a deleted layout is looked up",
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "old": "eq(configurations.venueId, venueId), isNull(configurations.deletedAt))",
+  "new": "eq(configurations.venueId, venueId))",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a sheet is given the event's newest pack",
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "old": ", ...(spaceId === null ? {} : { spaceId }) }",
+  "new": " }",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "the answer does not say that it varies by the question",
+  "file": "packages/api/src/routes/event-day-ops.ts",
+  "old": "varyBy(reply, STAFF_WORDS_HEADER, BOARD_ROOMS_HEADER);",
+  "new": "varyBy(reply, STAFF_WORDS_HEADER);",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "any words ask for every room",
+  "file": "packages/api/src/routes/event-day-ops.ts",
+  "old": "if (asked === BOARD_EVERY_ROOM) return BOARD_EVERY_ROOM;",
+  "new": "if (asked !== undefined && !ConfigurationIdSchema.safeParse(asked).success) return BOARD_EVERY_ROOM;",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a saved tick comes back as a failure for want of a name",
+  "file": "packages/api/src/routes/event-day-ops.ts",
+  "old": "\"a pressed task was answered without its room's name\");\n    return task;",
+  "new": "\"a pressed task was answered without its room's name\");\n    throw err;",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a refused tick loses its room's name",
+  "file": "packages/api/src/routes/event-day-ops.ts",
+  "old": "task: await taskFor(db, request, err.task)",
+  "new": "task: err.task",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a ticked task loses its room's name",
+  "file": "packages/api/src/routes/event-day-ops.ts",
+  "old": "OpsTaskSchema.parse(await taskFor(db, request, result.task))",
+  "new": "OpsTaskSchema.parse(result.task)",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a room's ticks are looked for on the event's newest pack",
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "old": "if (own !== null && own.configId === input.configId) {",
+  "new": "if (own !== null && own.configId === input.configId && standing?.id === own.id) {",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "the flips' ticks stay behind on the other room's pack",
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "old": "freshOn(\"same sheet\"), (task) => lineBasis(\"same sheet\", task), THE_EVENTS_KINDS)",
+  "new": "freshOn(\"same sheet\"), () => null, THE_EVENTS_KINDS)",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "the flips are taken from both packs",
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "old": "elsewhere === null ? undefined : THE_ROOMS_KINDS",
+  "new": "undefined",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "another room's lines come in the wrong order",
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "old": "      .orderBy(opsTasks.sortOrder, opsTasks.id),",
+  "new": "      .orderBy(desc(opsTasks.sortOrder), opsTasks.id),",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "rooms at the same place come in any order",
+  "file": "packages/api/src/services/newest-handoff-pack.ts",
+  "old": "asc(ofEachRoom.roomOrder), asc(ofEachRoom.roomName), asc(ofEachRoom.spaceId)",
+  "new": "asc(ofEachRoom.roomOrder), asc(ofEachRoom.spaceId)",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a room's lines are held against another room's sheet",
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "old": "await sheetEvidenceOf(tx, own.snapshotId)",
+  "new": "await sheetEvidenceOf(tx, standing?.snapshotId ?? own.snapshotId)",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a flip that was dropped leaves no word of its mark",
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "old": "if (flips.kept + flips.leftOnEarlierPack > 0) roomFlipProgress",
+  "new": "if (flips.kept > 0) roomFlipProgress",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "what changed is answered for one room",
+  "file": "packages/api/src/routes/event-day-ops.ts",
+  "old": "getEventDayOpsBoard(db, eventRow);",
+  "new": "getEventDayOpsBoard(db, eventRow, boardRoomsAsked(request));",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a new layout of the room forgets the finished flip",
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "old": "(standing.id !== own?.id || standing.configId !== input.configId)",
+  "new": "standing.id !== own?.id",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a sheet asks for a flip that is done",
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "old": "if (newest === null || newest.id === bundle.pack.id) return bundle;",
+  "new": "if (newest !== null) return bundle;",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a flip on a sheet only ever goes forward",
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "old": "{ ...task, status: flip.status, updatedAt: flip.updatedAt }",
+  "new": "{ ...task, status: task.status === \"todo\" ? flip.status : task.status, updatedAt: flip.updatedAt }",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "every flip on a sheet is the first one",
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "old": "task.sourceRef !== null ? ofPhase.get(task.sourceRef) : undefined",
+  "new": "task.sourceRef !== null ? [...ofPhase.values()][0] : undefined",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a flip is lost to the sheet with its phase",
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "old": "new Map(flips.map((flip) => [flip.sourceRef, serializeOpsTask(flip)]))",
+  "new": "new Map(flips.map((flip) => [flip.phaseId, serializeOpsTask(flip)]))",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-handoff-recompile-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a room's name may be of any length",
+  "file": "packages/types/src/event-day-ops.ts",
+  "old": "roomName: z.string().trim().min(1).max(200),",
+  "new": "roomName: z.string().trim().min(1),",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/types",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/event-day-ops.test.ts"
+  ]
+ },
+ {
+  "name": "the question's own words change",
+  "file": "packages/types/src/event-day-ops.ts",
+  "old": "export const BOARD_EVERY_ROOM = \"every-room\";",
+  "new": "export const BOARD_EVERY_ROOM = \"all-rooms\";",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/types",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/event-day-ops.test.ts"
+  ]
+ }
+]

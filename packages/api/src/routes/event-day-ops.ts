@@ -2,7 +2,10 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { and, desc, eq, isNull, notExists, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
+  BOARD_EVERY_ROOM,
+  BOARD_ROOMS_HEADER,
   ChangeFeedItemSchema,
+  ConfigurationIdSchema,
   CreateEventDayIssueInputSchema,
   EventDayChangesSinceLastHandoffSchema,
   toEventPlanAudienceRole,
@@ -15,6 +18,7 @@ import {
   UpdateOpsTaskStatusConflictSchema,
   UpdateOpsTaskStatusInputSchema,
   type EventDayIssue,
+  type OpsTask,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import { eventPhases, eventPlanChangeAcknowledgements, eventPlanChanges, events, handoffPacks, opsTasks } from "../db/schema.js";
@@ -31,8 +35,10 @@ import {
   getEventDayOpsBoard,
   loadEventForOpsBoard,
   logEventDayIssue,
+  taskOnEveryRoomsBoard,
   updateEventDayIssue,
   updateOpsTaskStatus,
+  type BoardRoomsAsked,
   type LoggedEventDayIssue,
 } from "../services/event-day-ops.js";
 import { boardForOlderPages, issueForOlderPages } from "../services/event-day-staff-words.js";
@@ -62,20 +68,50 @@ function readsStaffWords(request: FastifyRequest): boolean {
   return request.headers[STAFF_WORDS_HEADER] === STAFF_WORDS_AS_WRITTEN;
 }
 
-/** An answer whose form depends on that header says so (Vary), so that no
- *  cache, now or later, hands one page the form meant for the other. Added to
- *  what the reply already varies by (the CORS layer's Origin), never over it. */
-function varyByStaffWords(reply: FastifyReply): void {
+/** Which rooms' tasks the page asked for (BOARD_ROOMS_HEADER). A page from
+ *  before the question does not ask, and any other words, or two answers at
+ *  once, ask for nothing. */
+function boardRoomsAsked(request: FastifyRequest): BoardRoomsAsked {
+  const asked = request.headers[BOARD_ROOMS_HEADER];
+  if (asked === BOARD_EVERY_ROOM) return BOARD_EVERY_ROOM;
+  const layout = ConfigurationIdSchema.safeParse(asked);
+  return layout.success ? { configId: layout.data } : null;
+}
+
+/** An answer whose form depends on a header of the request says so (Vary), so
+ *  that no cache, now or later, hands one page the form meant for another.
+ *  Added to what the reply already varies by (the CORS layer's Origin), never
+ *  over it. */
+function varyBy(reply: FastifyReply, ...headers: readonly string[]): void {
   const current = reply.getHeader("vary");
   const listed = typeof current === "string" ? current : Array.isArray(current) ? current.join(",") : "";
   const names = listed.split(",").map((name) => name.trim()).filter((name) => name.length > 0);
-  if (!names.some((name) => name === "*" || name.toLowerCase() === STAFF_WORDS_HEADER)) names.push(STAFF_WORDS_HEADER);
+  for (const header of headers) {
+    if (!names.some((name) => name === "*" || name.toLowerCase() === header)) names.push(header);
+  }
   reply.header("vary", names.join(", "));
 }
 
 /** An issue as this request's page can read it. */
 function issueFor(request: FastifyRequest, issue: EventDayIssue): EventDayIssue {
   return readsStaffWords(request) ? issue : issueForOlderPages(issue);
+}
+
+/**
+ * The task a press is answered with, as this request's page lists it: with its
+ * room before its title for a page that asked for every room. Read once the
+ * tick is committed, or refused, and it is only a name: if it cannot be read,
+ * the answer keeps the task's own title and the log says why. A tick that was
+ * saved must never come back as a failure.
+ */
+async function taskFor(db: Database, request: FastifyRequest, task: OpsTask): Promise<OpsTask> {
+  if (boardRoomsAsked(request) !== BOARD_EVERY_ROOM) return task;
+  try {
+    return await taskOnEveryRoomsBoard(db, task);
+  } catch (err) {
+    request.log.warn({ event: "event_day.task_room_unread", opsTaskId: task.id, err }, "a pressed task was answered without its room's name");
+    return task;
+  }
 }
 
 async function requireEventAccess(
@@ -148,14 +184,14 @@ export async function eventDayEventRoutes(server: FastifyInstance, opts: { db: D
   server.get("/:id/ops-board", { preHandler: [authenticate] }, async (request, reply) => {
     // Never kept by a browser or a cache, as the board's sibling reads are not.
     reply.header("Cache-Control", "private, no-store");
-    varyByStaffWords(reply);
+    varyBy(reply, STAFF_WORDS_HEADER, BOARD_ROOMS_HEADER);
     const params = EventIdParam.safeParse(request.params);
     if (!params.success) return validationError(reply, params.error.issues);
 
     const eventRow = await requireEventAccess(db, request, reply, params.data.id);
     if (eventRow === null) return;
 
-    const board = await getEventDayOpsBoard(db, eventRow);
+    const board = await getEventDayOpsBoard(db, eventRow, boardRoomsAsked(request));
     return { data: EventDayOpsBoardSchema.parse(readsStaffWords(request) ? board : boardForOlderPages(board)) };
   });
 
@@ -209,7 +245,7 @@ export async function eventDayEventRoutes(server: FastifyInstance, opts: { db: D
   });
 
   server.post("/:id/issues", { preHandler: [authenticate] }, async (request, reply) => {
-    varyByStaffWords(reply);
+    varyBy(reply, STAFF_WORDS_HEADER);
     const params = EventIdParam.safeParse(request.params);
     if (!params.success) return validationError(reply, params.error.issues);
 
@@ -257,7 +293,7 @@ export async function eventDayEventRoutes(server: FastifyInstance, opts: { db: D
   });
 
   server.patch("/:id/issues/:issueId", { preHandler: [authenticate] }, async (request, reply) => {
-    varyByStaffWords(reply);
+    varyBy(reply, STAFF_WORDS_HEADER);
     const params = IssueParam.safeParse(request.params);
     if (!params.success) return validationError(reply, params.error.issues);
 
@@ -294,6 +330,7 @@ export async function eventDayOpsTaskRoutes(server: FastifyInstance, opts: { db:
   const { db } = opts;
 
   server.patch("/:id/status", { preHandler: [authenticate] }, async (request, reply) => {
+    varyBy(reply, BOARD_ROOMS_HEADER);
     const params = OpsTaskIdParam.safeParse(request.params);
     if (!params.success) return validationError(reply, params.error.issues);
 
@@ -319,7 +356,7 @@ export async function eventDayOpsTaskRoutes(server: FastifyInstance, opts: { db:
         changeActor: { actorRole: toEventPlanAudienceRole(request.user.role), actorLabel: request.user.email },
       });
 
-      return { data: OpsTaskSchema.parse(result.task) };
+      return { data: OpsTaskSchema.parse(await taskFor(db, request, result.task)) };
     } catch (err) {
       if (err instanceof EventDayTaskNotFoundError) {
         return reply.status(404).send({ error: "Task not found", code: "NOT_FOUND" });
@@ -330,7 +367,7 @@ export async function eventDayOpsTaskRoutes(server: FastifyInstance, opts: { db:
         return reply.status(409).send({
           error: "This task moved on before this status arrived.",
           code: "TASK_STATUS_CONFLICT",
-          details: UpdateOpsTaskStatusConflictSchema.parse({ task: err.task }),
+          details: UpdateOpsTaskStatusConflictSchema.parse({ task: await taskFor(db, request, err.task) }),
         });
       }
       // An erasure of a person whose event this is holds the event while it

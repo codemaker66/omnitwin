@@ -28,6 +28,11 @@ with no account. Stage 1 of "A Door for Everyone Outside" (October 2026).
   event, its link does not open. No migration backfills the column.
 - **One live link per pass.** Making a link closes the earlier ones. The pass
   row is locked while the link is made, so a withdrawal that lands first wins.
+- **Withdrawing asks once.** A withdrawn pass never opens again, so the press
+  opens a question in the pass's own row. A withdrawal whose answer is lost is
+  never called a failure: the board says that it cannot tell and reads itself
+  again. Withdrawing twice is safe, because the API answers the second as the
+  first.
 - **Fresh pass, not edit.** A pass's content never changes. When the plan moves
   on, staff make a fresh pass that names the one it replaces
   (`supersedesPackId`): only the same venue, the same event and the same holder
@@ -85,6 +90,18 @@ configuration behind it.
 A part's note goes on the pass word for word: nothing reads it for a price or a
 client's details. So the sheet that makes a pass shows every note whole, and its
 sentence promises only what the rest of the pass leaves out.
+
+A part may have no arrival time. When none of the chosen parts has one, the sheet
+says so before the pass is made. The words over the message (`messageCarries`)
+name only what the message holds and, with no arrival time in it, ask staff to
+tell the supplier when to arrive.
+
+## What the supplier's page is sent
+
+The API still sends the venue's own record of the plan (`source`,
+`changesSincePreviousHandoff`), which the page never shows. Both are optional in
+`SupplierSafePackViewSchema`. The API can stop sending them once no page older
+than that change is in use: such a page refuses to open without them.
 
 ## Checks
 

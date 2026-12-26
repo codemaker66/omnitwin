@@ -56,6 +56,45 @@ function packFixture(): SupplierCoordinationPack {
   });
 }
 
+/** What a supplier's page is sent today, with the venue's own record of the plan. */
+function supplierViewFixture() {
+  return {
+    title: "Technical supplier coordination pack",
+    venueName: "Trades Hall",
+    supplierName: "Technical Supplier",
+    contactName: "Sam Supplier",
+    contactEmail: "sam@example.com",
+    contactPhone: null,
+    status: "issued",
+    safeStatus: "supplier_safe_operations_handoff",
+    issuedAt: NOW,
+    expiresAt: null,
+    source: {
+      sourceLabel: "Approved configuration snapshot v3",
+      handoffVersion: 3,
+      compiledAt: NOW,
+      snapshotHashPrefix: HASH.slice(0, 12),
+      sourceDigest: HASH,
+    },
+    changesSincePreviousHandoff: {
+      summary: "No previous approved snapshot is available for comparison.",
+      addedCount: 0,
+      removedCount: 0,
+      changedCount: 0,
+    },
+    items: [{
+      title: "Technical supplier handoff",
+      detail: "Confirm delivery, setup order, and removal timing against the handoff pack.",
+      kind: "requirement",
+      arrivalWindow: "08:00-10:00",
+      sourceRef: "snapshot.totals",
+      sortOrder: 0,
+    }],
+    acknowledgements: [],
+    supplierNotice: "Supplier-facing planning handoff from approved venue operations data. Confirm details with the venue team before arrival.",
+  };
+}
+
 describe("supplier coordination contracts", () => {
   it("parses a supplier-safe coordination pack", () => {
     const parsed = SupplierCoordinationPackSchema.parse(packFixture());
@@ -108,47 +147,29 @@ describe("supplier coordination contracts", () => {
   });
 
   it("keeps public supplier views smaller than internal packs", () => {
-    const publicView = SupplierSafePackViewSchema.parse({
-      title: "Technical supplier coordination pack",
-      venueName: "Trades Hall",
-      supplierName: "Technical Supplier",
-      contactName: "Sam Supplier",
-      contactEmail: "sam@example.com",
-      contactPhone: null,
-      status: "issued",
-      safeStatus: "supplier_safe_operations_handoff",
-      issuedAt: NOW,
-      expiresAt: null,
-      source: {
-        sourceLabel: "Approved configuration snapshot v3",
-        handoffVersion: 3,
-        compiledAt: NOW,
-        snapshotHashPrefix: HASH.slice(0, 12),
-        sourceDigest: HASH,
-      },
-      changesSincePreviousHandoff: {
-        summary: "No previous approved snapshot is available for comparison.",
-        addedCount: 0,
-        removedCount: 0,
-        changedCount: 0,
-      },
-      items: [{
-        title: "Technical supplier handoff",
-        detail: "Confirm delivery, setup order, and removal timing against the handoff pack.",
-        kind: "requirement",
-        arrivalWindow: "08:00-10:00",
-        sourceRef: "snapshot.totals",
-        sortOrder: 0,
-      }],
-      acknowledgements: [],
-      supplierNotice: "Supplier-facing planning handoff from approved venue operations data. Confirm details with the venue team before arrival.",
-    });
+    const publicView = SupplierSafePackViewSchema.parse(supplierViewFixture());
 
-    expect(publicView.source.snapshotHashPrefix).toHaveLength(12);
+    expect(publicView.source?.snapshotHashPrefix).toHaveLength(12);
     expect(SupplierSafePackViewSchema.safeParse({
       ...publicView,
       createdBy: "00000000-0000-4000-8000-000000000507",
     }).success).toBe(false);
+  });
+
+  it("opens a supplier's view with or without the venue's record of the plan", () => {
+    const view = supplierViewFixture();
+    const { source, ...withoutSource } = view;
+    const { changesSincePreviousHandoff: changes, ...withoutChanges } = view;
+    const { changesSincePreviousHandoff: _both, ...withoutEither } = withoutSource;
+    expect(SupplierSafePackViewSchema.safeParse(withoutSource).success).toBe(true);
+    expect(SupplierSafePackViewSchema.safeParse(withoutChanges).success).toBe(true);
+    expect(SupplierSafePackViewSchema.parse(withoutEither)).toEqual(withoutEither);
+
+    // What is sent is still checked in full, and nothing else may come with it.
+    expect(SupplierSafePackViewSchema.parse(view)).toEqual(view);
+    expect(SupplierSafePackViewSchema.safeParse({ ...view, source: { ...source, sourceDigest: "not a digest" } }).success).toBe(false);
+    expect(SupplierSafePackViewSchema.safeParse({ ...view, changesSincePreviousHandoff: { ...changes, addedCount: -1 } }).success).toBe(false);
+    expect(SupplierSafePackViewSchema.safeParse({ ...withoutEither, handoffPackId: HANDOFF_PACK_ID }).success).toBe(false);
   });
 
   it("produces deterministic supplier pack digests", () => {

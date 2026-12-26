@@ -4,7 +4,7 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { PriceEstimateResponseSchema, VENUE_ACCESS_ENQUIRY_TYPE, VENVIEWER_PRICING_ENQUIRY_TYPE } from "@omnitwin/types";
+import { VENUE_ACCESS_ENQUIRY_TYPE, VENVIEWER_PRICING_ENQUIRY_TYPE } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { publicEnquiryRoutes } from "../routes/public-enquiries.js";
 import { enquiryRoutes } from "../routes/enquiries.js";
@@ -640,47 +640,39 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
       expect((await transition(enquiryId, "approved", caterer)).statusCode).toBe(403);
     });
 
-    it("shows an enquiry's quote to sales but not to a hallkeeper, who may open the enquiry", async () => {
+    // An enquiry holds a day and a number of guests but no times, so a price
+    // worked out from it alone could only guess them. The venue's team gives the
+    // room, the day and the times instead (POST /venues/:venueId/pricing/estimate).
+    it("has no price of its own to ask for: the address answers as one the API does not have, to everybody, while the enquiry still opens", async () => {
       const enquiryId = await submitEnquiry();
-      const as = (role: string): { authorization: string } => ({
-        authorization: `Bearer ${JSON.stringify({ ...staff, id: randomUUID(), role })}`,
-      });
-      const hallkeeperOpens = await server.inject({ method: "GET", url: `/enquiries/${enquiryId}`, headers: as("hallkeeper") });
-      expect(hallkeeperOpens.statusCode).toBe(200);
-      const hallkeeperQuote = await server.inject({ method: "GET", url: `/enquiries/${enquiryId}/quote`, headers: as("hallkeeper") });
-      expect(hallkeeperQuote.statusCode).toBe(403);
-      for (const role of ["sales", "manager", "staff"]) {
-        const quote = await server.inject({ method: "GET", url: `/enquiries/${enquiryId}/quote`, headers: as(role) });
-        expect(quote.statusCode, `${role}: ${quote.body}`).toBe(200);
-      }
-    });
-
-    // Blake, 17 October 2026: a visitor asks for a quote and is never shown a
-    // price. The enquirer owns the enquiry and may change its date while it
-    // is a draft, so their own quote would price any date, a raised one from
-    // a Pricing desk suggestion included.
-    it("never prices the enquiry for the enquirer, though they may open it", async () => {
-      const enquiryId = await submitEnquiry();
+      // The venue does hold a rate for the enquiry's own day, so there would be a figure to give.
       await pool.query(`INSERT INTO pricing_rules (venue_id, name, type, amount, currency, is_active, valid_from, valid_to)
         VALUES ($1, 'Grand Hall, Friday 2 October', 'flat_rate', '3150.00', 'GBP', true, '2026-10-02', '2026-10-02')`, [VENUE]);
       const enquirer = { id: randomUUID(), email: ORGANISER, role: "client", venueId: null };
       await pool.query("UPDATE enquiries SET user_id = $1 WHERE id = $2", [enquirer.id, enquiryId]);
-      const asEnquirer = { authorization: `Bearer ${JSON.stringify(enquirer)}` };
+      const signedIn = (who: Record<string, string | null>): Record<string, string> => ({ authorization: `Bearer ${JSON.stringify(who)}` });
+      const asRole = (role: string): Record<string, string> => signedIn({ ...staff, id: randomUUID(), role });
+      const asHallkeeper = asRole("hallkeeper");
+      const asEnquirer = signedIn(enquirer);
 
-      const opens = await server.inject({ method: "GET", url: `/enquiries/${enquiryId}`, headers: asEnquirer });
-      expect(opens.statusCode).toBe(200);
-      const quote = await server.inject({ method: "GET", url: `/enquiries/${enquiryId}/quote`, headers: asEnquirer });
-      expect(quote.statusCode).toBe(403);
-      expect(quote.json()).toEqual({ error: "Insufficient permissions", code: "FORBIDDEN" });
+      const readers: readonly (readonly [string, Record<string, string>])[] = [
+        ["sales", asRole("sales")], ["manager", asRole("manager")], ["staff", asRole("staff")],
+        ["hallkeeper", asHallkeeper], ["the enquirer", asEnquirer], ["signed out", {}],
+      ];
+      const url = `/enquiries/${enquiryId}/quote`;
+      const answers: (readonly [string, number, unknown])[] = [];
+      for (const [reader, headers] of readers) {
+        const res = await server.inject({ method: "GET", url, headers });
+        answers.push([reader, res.statusCode, res.json<unknown>()]);
+      }
+      // The whole body: "Enquiry not found" is a 404 as well, from a route that is there.
+      const noSuchAddress = { message: `Route GET:${url} not found`, error: "Not Found", statusCode: 404 };
+      expect(answers).toEqual(readers.map(([reader]) => [reader, 404, noSuchAddress]));
 
-      // The venue's own team still sees the dated rate in the quote it sends.
-      const sales = await server.inject({
-        method: "GET", url: `/enquiries/${enquiryId}/quote`,
-        headers: { authorization: `Bearer ${JSON.stringify({ ...staff, id: randomUUID(), role: "sales" })}` },
-      });
-      expect(sales.statusCode).toBe(200);
-      expect(sales.headers["cache-control"]).toBe("private, no-store");
-      expect(sales.json<{ data: { total: number } }>().data.total).toBe(3150);
+      for (const [reader, headers] of [["hallkeeper", asHallkeeper], ["the enquirer", asEnquirer]] as const) {
+        const opens = await server.inject({ method: "GET", url: `/enquiries/${enquiryId}`, headers });
+        expect(opens.statusCode, `${reader}: ${opens.body}`).toBe(200);
+      }
     });
 
     // The desk tells the team that only they see a note. The enquiry's own
@@ -721,31 +713,6 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
       await move(withdrawn, staff, "under_review", "Ring before Friday.");
       await move(withdrawn, enquirer, "withdrawn", "We found another date.");
       expect(await notesFor(withdrawn, enquirer)).toEqual([["submitted", null], ["under_review", null], ["withdrawn", "We found another date."]]);
-    });
-
-    // No screen saves a currency other than pounds, so a rate held in another
-    // one can only have been written straight into the table. The quote the
-    // desk shows for the enquiry stays a pound figure: for the enquiry's 120
-    // guests the price a head below would add 6,000 to it.
-    it("gives an enquiry's quote in pounds on a price list that holds a rate in another currency: that rate is never added, and is named", async () => {
-      const enquiryId = await submitEnquiry();
-      const rate = `INSERT INTO pricing_rules (venue_id, name, type, amount, currency, is_active)
-        VALUES ($1, $2, $3, $4, $5, true)`;
-      await pool.query(rate, [VENUE, "Grand Hall hire", "flat_rate", "3150.00", "GBP"]);
-      await pool.query(rate, [VENUE, "Dinner", "per_head", "50.00", "EUR"]);
-
-      const res = await server.inject({
-        method: "GET", url: `/enquiries/${enquiryId}/quote`,
-        headers: { authorization: `Bearer ${JSON.stringify({ ...staff, id: randomUUID(), role: "sales" })}` },
-      });
-      expect(res.statusCode, res.body).toBe(200);
-      const quote = PriceEstimateResponseSchema.safeParse(res.json<{ data: unknown }>().data);
-      if (!quote.success) throw new Error(quote.error.message);
-      expect(quote.data).toEqual({
-        lineItems: [{ ruleName: "Grand Hall hire", description: "Flat rate", amount: 3150 }],
-        subtotal: 3150, modifiers: [], total: 3150, currency: "GBP",
-        otherCurrencyRates: [{ ruleName: "Dinner", currency: "EUR" }],
-      });
     });
 
     // Owning an enquiry makes someone its customer, not the venue's team: a

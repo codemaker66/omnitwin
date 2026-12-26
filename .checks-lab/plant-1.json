@@ -1,0 +1,130 @@
+[
+ {
+  "name": "the page asks for one room",
+  "file": "packages/web/src/api/event-day-ops.ts",
+  "old": "[BOARD_ROOMS_HEADER]: forLayout ?? BOARD_EVERY_ROOM",
+  "new": "[BOARD_ROOMS_HEADER]: forLayout ?? \"\"",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/api/__tests__/event-day-board-rooms.test.ts"
+  ]
+ },
+ {
+  "name": "a sheet asks for every room",
+  "file": "packages/web/src/api/event-day-ops.ts",
+  "old": "forLayout ?? BOARD_EVERY_ROOM",
+  "new": "BOARD_EVERY_ROOM",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/api/__tests__/event-day-board-rooms.test.ts"
+  ]
+ },
+ {
+  "name": "the board no longer asks for staff's own words",
+  "file": "packages/web/src/api/event-day-ops.ts",
+  "old": "{ ...AS_WRITTEN.headers, [BOARD_ROOMS_HEADER]",
+  "new": "{ [BOARD_ROOMS_HEADER]",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/api/__tests__/event-day-board-rooms.test.ts"
+  ]
+ },
+ {
+  "name": "a press asks nothing",
+  "file": "packages/web/src/api/event-day-ops.ts",
+  "old": "OpsTaskSchema, { headers: { [BOARD_ROOMS_HEADER]: BOARD_EVERY_ROOM } });",
+  "new": "OpsTaskSchema);",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/api/__tests__/event-day-board-rooms.test.ts"
+  ]
+ },
+ {
+  "name": "one room is linked as if there were several",
+  "file": "packages/web/src/components/hallkeeper/HallkeeperEventLinks.tsx",
+  "old": "board.roomPacks.length > 1",
+  "new": "board.roomPacks.length > 0",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/hallkeeper/__tests__/HallkeeperEventLinks.test.tsx"
+  ]
+ },
+ {
+  "name": "every room's handoff link leads to the newest",
+  "file": "packages/web/src/components/hallkeeper/HallkeeperEventLinks.tsx",
+  "old": "to={`/ops/handoff/${room.handoffPackId}`}",
+  "new": "to={`/ops/handoff/${pack?.id ?? \"\"}`}",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/hallkeeper/__tests__/HallkeeperEventLinks.test.tsx"
+  ]
+ },
+ {
+  "name": "a sheet opens with the event's newest pack",
+  "file": "packages/web/src/components/hallkeeper/useHallkeeperContext.ts",
+  "old": "    getEventDayOpsBoard(requestedEventId, configId),",
+  "new": "    getEventDayOpsBoard(requestedEventId),",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/hallkeeper/__tests__/useHallkeeperContext.test.tsx"
+  ]
+ },
+ {
+  "name": "a sheet reads another room's pack a minute later",
+  "file": "packages/web/src/components/hallkeeper/useHallkeeperContext.ts",
+  "old": "void getEventDayOpsBoard(requestedEventId, configId).then",
+  "new": "void getEventDayOpsBoard(requestedEventId).then",
+  "cwd": ".",
+  "cmd": [
+   "pnpm",
+   "--filter",
+   "@omnitwin/web",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/hallkeeper/__tests__/useHallkeeperContext.test.tsx"
+  ]
+ }
+]

@@ -276,6 +276,14 @@ describe("useHallkeeperContext", () => {
       expect(getConfig).toHaveBeenCalledTimes(layoutsRead);
     });
 
+    // The event's newest handoff can be another room's: the sheet asks for its own.
+    it("asks for its own layout, first and again", async () => {
+      await opened();
+      expect(vi.mocked(getEventDayOpsBoard).mock.calls).toEqual([[EVENT_ID, CONFIG_A]]);
+      await minutes(1);
+      expect(vi.mocked(getEventDayOpsBoard).mock.calls).toEqual([[EVENT_ID, CONFIG_A], [EVENT_ID, CONFIG_A]]);
+    });
+
     it("keeps what it last read when a later read fails, says so, and is right again at the next answer", async () => {
       vi.mocked(getEventDayOpsBoard).mockResolvedValueOnce(reported()).mockRejectedValueOnce(new Error("Network unavailable")).mockResolvedValue(board());
       const result = await opened();

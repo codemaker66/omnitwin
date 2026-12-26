@@ -41,11 +41,27 @@ function createMayHaveSaved(error: unknown): boolean {
   return !(typeof status === "number" && status >= 400 && status < 500);
 }
 
-/** A press in one of the registry's dialogs that could not be confirmed. */
+/** The strip that offers a deleted room or rule back, named by the id of what it offers. */
+type OfferedBack = `offered ${string}`;
+const offeredBack = (id: string): OfferedBack => `offered ${id}`;
+
+/** What a press came to when it did not simply go through, refused or not confirmed: in one of the registry's dialogs,
+ *  or under the strip that offers a deleted room or rule back. */
 interface Doubt {
-  readonly about: Exclude<keyof typeof UNCONFIRMED, "restoreSpace">;
+  readonly about: Exclude<keyof typeof UNCONFIRMED, "restoreSpace"> | "saveRule" | OfferedBack;
   readonly words: string;
 }
+
+/** A create that was sent and never answered: nobody knows whether it was stored, and a later press may find its slug
+ *  taken by that very one. It is known by who pressed, and by what stood in the registry before it was first sent. */
+interface UnansweredCreate {
+  readonly slug: string;
+  readonly person: string | null;
+  readonly known: ReadonlySet<string>;
+}
+
+/** The person who pressed is still the one signed in. The server's words can name a room, so they are for them alone. */
+const stillSignedIn = (person: string | null): boolean => (useAuthStore.getState().user?.id ?? null) === person;
 
 const isMissing = (error: unknown): boolean => error instanceof ApiError && error.status === 404;
 const isSlugTaken = (error: unknown): boolean => error instanceof ApiError && error.code === "SLUG_EXISTS";
@@ -346,7 +362,7 @@ export function AdminPanel(): ReactElement {
   // A corner's distance that cannot be read, in the room form that is open:
   // the plan does not hold it, and the save waits for it.
   const [outlinePartial, setOutlinePartial] = useState(false);
-  // A press whose answer never came, said in the dialog it was made in.
+  // A press that was refused, or whose answer never came, said in the dialog it was made in or under its strip.
   const [doubt, setDoubt] = useState<Doubt | null>(null);
   /** False once the registry has been left: nobody would read what is said in its dialogs. */
   const onScreen = useRef(true);
@@ -358,6 +374,10 @@ export function AdminPanel(): ReactElement {
   // to be settled; and what this dialog has sent without an answer.
   const [editSpaceAsked, setEditSpaceAsked] = useState<readonly RoomField[]>([]);
   const editSpaceUnanswered = useRef<readonly Partial<RoomFormValues>[]>([]);
+  const venuesUnanswered = useRef<readonly UnansweredCreate[]>([]);
+  const spacesUnanswered = useRef<readonly UnansweredCreate[]>([]);
+  /** A save of the pricing rule form that is open was never answered: it may be stored. */
+  const ruleSaveUnanswered = useRef(false);
   const editSpaceSettled = useRef(false);
   const editSpaceSaveRef = useRef<HTMLButtonElement>(null);
   const editSpaceCancelRef = useRef<HTMLButtonElement>(null);
@@ -392,7 +412,8 @@ export function AdminPanel(): ReactElement {
 
   const generatedVenueSlug = useMemo(() => slugify(venueName), [venueName]);
   const createVenueDisabled = creatingVenue || venueName.trim() === "" || venueAddress.trim() === "";
-  const createSpaceDisabled = creatingSpace ||
+  // A deleted room that is on its way back closes the form when it lands, so nothing else is sent from it meanwhile.
+  const createSpaceDisabled = creatingSpace || (restoringSpace && slugHolder !== null) ||
     spaceName.trim() === "" ||
     spaceHeight.trim() === "" ||
     outlinePartial ||
@@ -514,21 +535,52 @@ export function AdminPanel(): ReactElement {
       });
   }, [addToast, loadPricingRules, pricingRequest, venueRequest]);
 
-  /** What a press came to when it did not simply go through: in its own dialog,
-   *  or, once the registry has been left, in a notice for the person who
-   *  pressed. It stays until it is read: work of theirs may not be saved. */
+  const undoSpace = deletedSpace !== null && deletedSpace.venueId === selectedVenue?.id ? deletedSpace : null;
+  /** The strips that can say why what they offer did not come back: those in
+   *  sight, which none is behind an open dialog, while nothing else is said,
+   *  since one thing is said at a time. */
+  const strips = useRef<readonly Doubt["about"][]>([]);
+  useEffect(() => {
+    const covered = selectedVenue === null || showDeleteVenue || deletingSpaceId !== null || editingSpace !== null || ruleForm !== null;
+    // A rule whose delete is on its way takes the last one's strip as it lands.
+    const offers = showCreateSpace ? [slugHolder] : covered ? [] : [undoSpace, deletingRuleId === null ? deletedRule : null];
+    strips.current = doubt === null ? offers.flatMap((offer) => offer === null ? [] : [offeredBack(offer.id)]) : [];
+  });
+
+  /** What a press came to when it did not simply go through: in its own dialog
+   *  or under its own strip, or, once the registry has been left or that strip
+   *  has no place to say it, in a notice for the person who pressed. It stays
+   *  until it is read: work of theirs may not be saved. */
   const tell = (person: string | null, about: Doubt["about"], words: string, left: string = words): void => {
-    if (onScreen.current) setDoubt({ about, words });
-    else addToast(left, "error", { person, stay: true });
+    const noPlace = about.startsWith("offered ") && !strips.current.includes(about);
+    if (!onScreen.current || noPlace) addToast(left, "error", { person, stay: true });
+    else if (stillSignedIn(person)) setDoubt({ about, words });
+  };
+  /** Why what a strip offers did not come back: beside the strip, not in it, since the strip is read out by itself. */
+  const underStrip = useRef<HTMLDivElement>(null);
+  const whyNotBack = (offer: { readonly id: string } | null): ReactNode => offer !== null && doubt?.about === offeredBack(offer.id)
+    ? <div ref={underStrip} className="admin-panel-inline-error" role="alert"><p>{doubt.words}</p></div> : null;
+  // On a small screen that can be below the edge. It is brought into view while its strip is in sight, and never
+  // fetches back someone who has gone on elsewhere.
+  useEffect(() => {
+    const strip = underStrip.current?.previousElementSibling?.getBoundingClientRect();
+    if (strip !== undefined && strip.bottom > 0 && strip.top < window.innerHeight) underStrip.current?.scrollIntoView({ block: "nearest" });
+  }, [doubt]);
+  /** What the form that is open remembers of this person's unanswered presses. Another person's stay as they are, and
+   *  no press is matched with somebody else's. */
+  const remember = (which: { current: readonly UnansweredCreate[] }, person: string | null, theirs: readonly UnansweredCreate[]): void => {
+    which.current = [...which.current.filter((press) => press.person !== person), ...theirs];
   };
 
   const handleCreateVenue = async (): Promise<void> => {
     if (createVenueDisabled) return;
     const person = viewerId;
     const sent = { name: venueName.trim(), slug: generatedVenueSlug, address: venueAddress.trim() };
-    // The venues as they stood at the press, so one read back can be told apart.
-    const known = new Set(venues.map((venue) => venue.id));
-    const unsureBefore = doubt?.about === "createVenue";
+    const unansweredBefore = venuesUnanswered.current.filter((press) => press.person === person);
+    const others = unansweredBefore.filter((press) => press.slug !== sent.slug);
+    // The venues as they stood before this name was first sent, so one read back can be told apart.
+    const earlier = unansweredBefore.find((press) => press.slug === sent.slug);
+    const known = earlier?.known ?? new Set(venues.map((venue) => venue.id));
     const created = (): void => {
       addToast("Venue created", "success");
       setShowCreateVenue(false);
@@ -536,23 +588,32 @@ export function AdminPanel(): ReactElement {
       setVenueAddress("");
       loadVenues();
     };
+    /** `unanswered`: earlier presses that may still have made a venue, so nobody is told that there is none. */
+    const refused = (error: unknown, unanswered: readonly UnansweredCreate[]): void => {
+      const words = actionError(error, "Failed to create venue");
+      remember(venuesUnanswered, person, unanswered);
+      tell(person, "createVenue", words, unanswered.length > 0 ? LEFT_BEFORE_ANSWER.createVenue : `Your venue was not created. ${words}`);
+    };
     setCreatingVenue(true);
     setDoubt(null);
     try {
       await spacesApi.createVenue(sent);
       created();
     } catch (error: unknown) {
-      // A slug already taken, after a press that was never answered, may be that press's own venue.
-      if (!saveMayHaveLanded(error) && !(unsureBefore && isSlugTaken(error))) {
-        addToast(actionError(error, "Failed to create venue"), "error");
+      // A slug already taken, after a press with that very slug was never answered, may be that press's own venue.
+      if (!saveMayHaveLanded(error) && !(earlier !== undefined && isSlugTaken(error))) {
+        // This press stored nothing, and says nothing of an earlier one that was never answered.
+        refused(error, unansweredBefore);
         return;
       }
       const now = await spacesApi.listVenues().catch(() => null);
       if (now?.some((venue) => !known.has(venue.id) && venue.slug === sent.slug && venue.name === sent.name && venue.address === sent.address) === true) {
         created();
-      } else if (isSlugTaken(error)) {
-        addToast(actionError(error, "Failed to create venue"), "error");
+      } else if (now !== null && isSlugTaken(error)) {
+        // A new venue with this slug and another address may still be the earlier press's own, sent before the address was put right.
+        refused(error, now.some((venue) => !known.has(venue.id) && venue.slug === sent.slug) ? unansweredBefore : others);
       } else {
+        remember(venuesUnanswered, person, [...others, { slug: sent.slug, person, known }]);
         tell(person, "createVenue", UNCONFIRMED.createVenue[now === null ? "unread" : "missing"], LEFT_BEFORE_ANSWER.createVenue);
       }
     } finally {
@@ -562,15 +623,18 @@ export function AdminPanel(): ReactElement {
 
   const handleCreateSpace = async (): Promise<void> => {
     if (selectedVenue === null || createSpaceDisabled) return;
+    const person = viewerId;
+    const unansweredBefore = spacesUnanswered.current.filter((press) => press.person === person);
     const heightM = Number.parseFloat(spaceHeight);
     if (!Number.isFinite(heightM) || heightM <= 0) {
-      addToast("Height must be a positive number", "error");
+      // Nothing is sent, so an earlier press that was never answered stays so.
+      tell(person, "createSpace", "Height must be a positive number");
       return;
     }
-    const person = viewerId;
     const sent = { name: spaceName.trim(), slug: slugify(spaceName), heightM, floorPlanOutline: spaceOutline };
-    const known = new Set(selectedVenue.spaces.map((space) => space.id));
-    const unsureBefore = doubt?.about === "createSpace";
+    const others = unansweredBefore.filter((press) => press.slug !== sent.slug);
+    const earlier = unansweredBefore.find((press) => press.slug === sent.slug);
+    const known = earlier?.known ?? new Set(selectedVenue.spaces.map((space) => space.id));
     const created = (): void => {
       addToast("Space created", "success");
       setShowCreateSpace(false);
@@ -579,9 +643,12 @@ export function AdminPanel(): ReactElement {
       setSpaceOutline([]);
       handleSelectVenue(selectedVenue.id);
     };
-    const refused = (error: unknown): void => {
-      setSlugHolder(spacesApi.deletedRoomHoldingSlug(error));
-      addToast(actionError(error, "Failed to create space"), "error", { person });
+    const refused = (error: unknown, unanswered: readonly UnansweredCreate[]): void => {
+      // The offer names the deleted room, so it is for the person who pressed, as the words are.
+      setSlugHolder(stillSignedIn(person) ? spacesApi.deletedRoomHoldingSlug(error) : null);
+      const words = actionError(error, "Failed to create space");
+      remember(spacesUnanswered, person, unanswered);
+      tell(person, "createSpace", words, unanswered.length > 0 ? LEFT_BEFORE_ANSWER.createSpace : `Your space was not created. ${words}`);
     };
     setCreatingSpace(true);
     setDoubt(null);
@@ -589,16 +656,19 @@ export function AdminPanel(): ReactElement {
       await spacesApi.createSpace(selectedVenue.id, sent);
       created();
     } catch (error: unknown) {
-      if (!saveMayHaveLanded(error) && !(unsureBefore && isSlugTaken(error))) {
-        refused(error);
+      if (!saveMayHaveLanded(error) && !(earlier !== undefined && isSlugTaken(error))) {
+        refused(error, unansweredBefore);
         return;
       }
       const now = await spacesApi.getVenue(selectedVenue.id).catch(() => null);
       if (now?.spaces.some((space) => !known.has(space.id) && space.slug === sent.slug && changedRoomFields(sent, storedRoom(space)).length === 0) === true) {
         created();
-      } else if (isSlugTaken(error)) {
-        refused(error);
+      } else if (isSlugTaken(error) && (now !== null || spacesApi.deletedRoomHoldingSlug(error) !== null)) {
+        // A slug that a deleted room still holds was never this person's: that is known though the venue cannot be read.
+        // One that a new room holds may be the earlier press's own, sent before the size was put right.
+        refused(error, now?.spaces.some((space) => !known.has(space.id) && space.slug === sent.slug) === true ? unansweredBefore : others);
       } else {
+        remember(spacesUnanswered, person, [...others, { slug: sent.slug, person, known }]);
         tell(person, "createSpace", UNCONFIRMED.createSpace[now === null ? "unread" : "missing"], LEFT_BEFORE_ANSWER.createSpace);
       }
     } finally {
@@ -612,6 +682,7 @@ export function AdminPanel(): ReactElement {
     // shown to them alone. So is a refusal of any change to a room, which
     // repeats the server's words, and those name the room.
     const person = viewerId;
+    const refused = (words: string): void => { tell(person, offeredBack(room.id), words); };
     const back = (): void => {
       addToast(`"${room.name}" is back`, "success", { person });
       setDeletedSpace(null);
@@ -625,19 +696,20 @@ export function AdminPanel(): ReactElement {
       handleSelectVenue(selectedVenue.id);
     };
     setRestoringSpace(true);
+    setDoubt(null);
     try {
       await spacesApi.restoreSpace(selectedVenue.id, room.id);
       back();
     } catch (error: unknown) {
       // "No deleted room with that id" may mean that it is back already.
       if (!saveMayHaveLanded(error) && !isMissing(error)) {
-        addToast(actionError(error, "Could not bring the space back. It is still deleted."), "error", { person });
+        refused(actionError(error, "Could not bring the space back. It is still deleted."));
         return;
       }
       const now = await spacesApi.getVenue(selectedVenue.id).catch(() => null);
       if (now?.spaces.some((space) => space.id === room.id) === true) back();
-      else if (isMissing(error)) addToast(actionError(error, "Could not bring the space back."), "error", { person });
-      else addToast(UNCONFIRMED.restoreSpace[now === null ? "unread" : "missing"], "error", { person });
+      else if (isMissing(error)) refused(actionError(error, "Could not bring the space back."));
+      else refused(UNCONFIRMED.restoreSpace[now === null ? "unread" : "missing"]);
     } finally {
       setRestoringSpace(false);
     }
@@ -699,12 +771,12 @@ export function AdminPanel(): ReactElement {
 
   const handleEditSpace = async (): Promise<void> => {
     if (selectedVenue === null || editingSpace === null || editSpaceDisabled) return;
+    const person = viewerId;
     const heightM = Number.parseFloat(editSpaceHeight);
     if (!Number.isFinite(heightM) || heightM <= 0) {
-      addToast("Name and positive height required", "error");
+      tell(person, "editSpace", "Name and positive height required");
       return;
     }
-    const person = viewerId;
     const typed = editSpaceTyped;
     const shown = storedRoom(editingSpace);
     // Only what this person changed goes, with what the form showed for it.
@@ -747,11 +819,14 @@ export function AdminPanel(): ReactElement {
       const changed = spacesApi.spaceFromRefusal(error);
       if (changed !== null) {
         if (onScreen.current) meet(changed);
-        else addToast(LEFT_BEFORE_ANSWER.editSpaceChanged, "error", { person, stay: true });
+        // An earlier save that was never answered may be stored beside the colleague's change.
+        else addToast(editSpaceUnanswered.current.length > 0 ? LEFT_BEFORE_ANSWER.editSpace : LEFT_BEFORE_ANSWER.editSpaceChanged, "error", { person, stay: true });
       } else if (isMissing(error)) {
         tell(person, "editSpace", UNCONFIRMED.editSpace.gone);
       } else if (!saveMayHaveLanded(error)) {
-        addToast(actionError(error, "Failed to update space"), "error", { person });
+        const words = actionError(error, "Failed to update space");
+        // An earlier save that was never answered may be stored, so nobody is told that nothing was.
+        tell(person, "editSpace", words, editSpaceUnanswered.current.length > 0 ? LEFT_BEFORE_ANSWER.editSpace : `Your changes to the space were not saved. ${words}`);
       } else {
         editSpaceUnanswered.current = [...editSpaceUnanswered.current, changes];
         const now = await spacesApi.getVenue(selectedVenue.id).catch(() => null);
@@ -789,8 +864,8 @@ export function AdminPanel(): ReactElement {
       if (isMissing(error)) {
         deleted();
       } else if (!saveMayHaveLanded(error)) {
-        // In the question itself, as for a venue, and only to the person who pressed: the server's words name the room.
-        if ((useAuthStore.getState().user?.id ?? null) === person) tell(person, "deleteSpace", actionError(error, "The space could not be deleted."));
+        // In the question itself, as for a venue.
+        tell(person, "deleteSpace", actionError(error, "The space could not be deleted."));
       } else {
         const now = await spacesApi.getVenue(selectedVenue.id).catch(() => null);
         if (now !== null && now.spaces.every((space) => space.id !== spaceId)) deleted();
@@ -814,6 +889,8 @@ export function AdminPanel(): ReactElement {
     setRuleFormOpened(fields);
     ruleFormTurn.current += 1;
     setRuleCheck(null);
+    setDoubt(null);
+    ruleSaveUnanswered.current = false;
     setRuleForm(form);
   };
 
@@ -877,6 +954,8 @@ export function AdminPanel(): ReactElement {
 
   const handleSaveRule = async (): Promise<void> => {
     if (selectedVenue === null || ruleForm === null || saveRuleDisabled) return;
+    const person = viewerId;
+    setDoubt(null);
     const amountMinor = parsePoundsToMinor(ruleAmount);
     // An amount that is held is never sent, so it need not be read.
     if (amountMinor === null && ruleAmountNote === null) {
@@ -924,8 +1003,11 @@ export function AdminPanel(): ReactElement {
       if (ruleForm.mode === "create" && createMayHaveSaved(error)) {
         // The create carries no key the API could answer a repeat with, so a
         // second press could add the rule twice: the list is read again
-        // first, and the form says what it found.
-        void checkLostCreate(selectedVenue.id, body, known);
+        // first, and the form says what it found. Read again without it, the
+        // rule may still come: a later refusal is of that press alone.
+        ruleSaveUnanswered.current = true;
+        if (onScreen.current) void checkLostCreate(selectedVenue.id, body, known);
+        else tell(person, "saveRule", RULE_UNCONFIRMED);
         return;
       }
       const refused = pricingApi.rateChangedSinceSeen(error);
@@ -934,7 +1016,16 @@ export function AdminPanel(): ReactElement {
         keepTypedOver(refused.rule, selectedVenue.spaces);
         return;
       }
-      addToast(ruleSaveError(error, ruleForm.mode === "edit" ? "Failed to save pricing rule" : "Failed to create pricing rule"), "error");
+      const changing = ruleForm.mode === "edit";
+      const words = ruleSaveError(error, changing ? "Failed to save pricing rule" : "Failed to create pricing rule");
+      // Nobody is told that a rule was not saved when nobody knows, of this press or of one before it in this form.
+      ruleSaveUnanswered.current ||= saveMayHaveLanded(error);
+      const left = ruleSaveUnanswered.current
+        ? (changing ? LEFT_BEFORE_ANSWER.editRule : RULE_UNCONFIRMED)
+        : `${changing ? "Your changes to the pricing rule were not saved." : "The pricing rule was not created."} ${words}`;
+      // A rule that is gone cannot be opened again to see what it says: the server's own words say what became of it.
+      const gone = changing && (refused !== null || isMissing(error));
+      tell(person, "saveRule", words, gone ? words : left);
     } finally {
       setSavingRule(false);
     }
@@ -942,13 +1033,16 @@ export function AdminPanel(): ReactElement {
 
   const handleDeleteRule = async (rule: PricingRule): Promise<void> => {
     if (selectedVenue === null || deletingRuleId !== null) return;
+    const person = viewerId;
     setDeletingRuleId(rule.id);
+    setDoubt(null);
     try {
       await pricingApi.deletePricingRule(selectedVenue.id, rule.id);
       setDeletedRule(rule);
       loadPricingRules(selectedVenue.id);
     } catch (error: unknown) {
-      addToast(actionError(error, "Failed to delete pricing rule"), "error");
+      // The rule's row can be far down a long table and out of sight, so the notice stays until it is read.
+      addToast(actionError(error, "Failed to delete pricing rule"), "error", { person, stay: true });
     } finally {
       setDeletingRuleId(null);
     }
@@ -959,13 +1053,14 @@ export function AdminPanel(): ReactElement {
     // The person bringing it back, taken now: the notice naming the rule is shown to them alone.
     const person = viewerId;
     setRestoringRule(true);
+    setDoubt(null);
     try {
       await pricingApi.restorePricingRule(selectedVenue.id, deletedRule.id, deletedRule.isActive);
       addToast(`Pricing rule "${deletedRule.name}" is back`, "success", { person });
       setDeletedRule(null);
       loadPricingRules(selectedVenue.id);
     } catch (error: unknown) {
-      addToast(actionError(error, "Could not bring the pricing rule back. It is still deleted."), "error");
+      tell(person, offeredBack(deletedRule.id), actionError(error, "Could not bring the pricing rule back. It is still deleted."));
     } finally {
       setRestoringRule(false);
     }
@@ -1048,6 +1143,7 @@ export function AdminPanel(): ReactElement {
               className="admin-panel-button admin-panel-button--primary"
               onClick={() => {
                 setDoubt(null);
+                spacesUnanswered.current = [];
                 setShowCreateSpace(true);
               }}
             >
@@ -1055,23 +1151,25 @@ export function AdminPanel(): ReactElement {
             </button>
           </div>
 
-          {deletedSpace !== null && deletedSpace.venueId === selectedVenue.id && (
+          {undoSpace !== null && (
             <div className="admin-panel-undo" role="status">
-              <span>Deleted &ldquo;{deletedSpace.name}&rdquo;.</span>
+              <span>Deleted &ldquo;{undoSpace.name}&rdquo;.</span>
               <button
                 type="button"
                 className="admin-panel-button admin-panel-button--secondary"
                 disabled={restoringSpace}
                 aria-busy={restoringSpace}
-                aria-label={`Undo: bring back ${deletedSpace.name}`}
+                aria-label={`Undo: bring back ${undoSpace.name}`}
                 onClick={() => {
-                  void handleRestoreSpace(deletedSpace);
+                  void handleRestoreSpace(undoSpace);
                 }}
               >
                 {restoringSpace && <ActivityIndicator size={16} />} Undo
               </button>
             </div>
           )}
+          {/* While New Space is open, the form's own strip has it. */}
+          {showCreateSpace ? null : whyNotBack(undoSpace)}
 
           {selectedVenue.spaces.length === 0 ? (
             <div className="admin-panel-empty">No spaces yet. Create one before layout planning, pricing, or loadout work can be trusted.</div>
@@ -1161,6 +1259,7 @@ export function AdminPanel(): ReactElement {
               </button>
             </div>
           )}
+          {whyNotBack(deletedRule)}
           {pricingRequests > 0 && <ActivityStatus>Loading pricing rules…</ActivityStatus>}
           {pricingRules.length === 0 ? (
             // Said only when the rules were read: a failed read knows nothing.
@@ -1262,7 +1361,6 @@ export function AdminPanel(): ReactElement {
               </>
             )}
           >
-            {doubt?.about === "createSpace" ? <div className="admin-panel-inline-error" role="alert"><p>{doubt.words}</p></div> : null}
             {/* Held while the save is on its way: the form closes once it lands,
                 so words typed meanwhile would go with it. */}
             <TextField label="Space Name" value={spaceName} onChange={(name) => { setSpaceName(name); setSlugHolder(null); }} placeholder="Grand Hall" disabled={creatingSpace} />
@@ -1272,7 +1370,7 @@ export function AdminPanel(): ReactElement {
                 <button
                   type="button"
                   className="admin-panel-button admin-panel-button--secondary"
-                  disabled={restoringSpace}
+                  disabled={restoringSpace || creatingSpace}
                   aria-busy={restoringSpace}
                   aria-label={`Bring back ${slugHolder.name}`}
                   onClick={() => {
@@ -1283,11 +1381,14 @@ export function AdminPanel(): ReactElement {
                 </button>
               </div>
             )}
+            {whyNotBack(slugHolder)}
             <div className="admin-panel-field admin-panel-field--wide">
               <span>Floor plan</span>
               <PolygonEditor value={spaceOutline} onChange={setSpaceOutline} onPartial={setOutlinePartial} disabled={creatingSpace} />
             </div>
             <TextField label="Height (m)" value={spaceHeight} onChange={setSpaceHeight} type="number" step="0.1" min="0" placeholder="7" disabled={creatingSpace} />
+            {/* The last thing in a form that scrolls: at its top it would be out of sight for whoever has just pressed the button. */}
+            {doubt?.about === "createSpace" ? <div className="admin-panel-inline-error" role="alert"><p>{doubt.words}</p></div> : null}
           </FormModal>
         ) : null}
 
@@ -1426,6 +1527,7 @@ export function AdminPanel(): ReactElement {
                 {ruleWindowNote ?? WINDOW_COPY.hint}
               </p>
             </fieldset>
+            {doubt?.about === "saveRule" ? <div className="admin-panel-inline-error" role="alert"><p>{doubt.words}</p></div> : null}
           </FormModal>
         ) : null}
 
@@ -1497,7 +1599,6 @@ export function AdminPanel(): ReactElement {
               </>
             )}
           >
-            {doubt?.about === "editSpace" ? <div className="admin-panel-inline-error" role="alert"><p>{doubt.words}</p></div> : null}
             {editSpaceAsked.length > 0 ? (
               <SavedOrYours
                 words={SPACE_CHANGED_ELSEWHERE}
@@ -1518,6 +1619,8 @@ export function AdminPanel(): ReactElement {
               <PolygonEditor value={editSpaceOutline} onChange={setEditSpaceOutline} onPartial={setOutlinePartial} disabled={updatingSpace} />
             </div>
             <TextField label="Height (m)" value={editSpaceHeight} onChange={setEditSpaceHeight} type="number" step="0.1" min="0" disabled={updatingSpace} />
+            {/* Above the buttons, as in New Space. */}
+            {doubt?.about === "editSpace" ? <div className="admin-panel-inline-error" role="alert"><p>{doubt.words}</p></div> : null}
           </FormModal>
         ) : null}
       </section>
@@ -1536,6 +1639,7 @@ export function AdminPanel(): ReactElement {
           className="admin-panel-button admin-panel-button--primary"
           onClick={() => {
             setDoubt(null);
+            venuesUnanswered.current = [];
             setShowCreateVenue(true);
           }}
         >
@@ -1606,12 +1710,12 @@ export function AdminPanel(): ReactElement {
             </>
           )}
         >
-          {doubt?.about === "createVenue" ? <div className="admin-panel-inline-error" role="alert"><p>{doubt.words}</p></div> : null}
           <TextField label="Venue Name" value={venueName} onChange={setVenueName} placeholder="Trades Hall Glasgow" disabled={creatingVenue} />
           <TextField label="Address" value={venueAddress} onChange={setVenueAddress} placeholder="85 Glassford Street, Glasgow G1 1UH" disabled={creatingVenue} />
           <div className="admin-panel-slug-preview" aria-live="polite">
             Slug: {generatedVenueSlug !== "" ? generatedVenueSlug : "auto-generated from name"}
           </div>
+          {doubt?.about === "createVenue" ? <div className="admin-panel-inline-error" role="alert"><p>{doubt.words}</p></div> : null}
         </FormModal>
       ) : null}
     </section>

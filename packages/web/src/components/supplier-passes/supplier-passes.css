@@ -8,6 +8,16 @@
    in an edge, and the words carry the meaning on their own.
 --------------------------------------------------------------------------- */
 
+/* The section's name takes the focus when what held it has gone. */
+.supplier-passes [tabindex="-1"]:focus-visible {
+  outline: var(--vv-focus-ring);
+  outline-offset: 2px;
+}
+
+.supplier-passes [tabindex="-1"]:focus:not(:focus-visible) {
+  outline: none;
+}
+
 .supplier-passes-head > div { min-width: 0; }
 .supplier-passes-issue { margin-top: 12px; }
 .supplier-passes-issue:disabled { cursor: default; opacity: 0.55; }
@@ -91,6 +101,9 @@
 .supplier-passes-action:active:not(:disabled) { transform: scale(0.97); }
 .supplier-passes-action:disabled { cursor: default; opacity: 0.55; }
 .supplier-passes-action:focus-visible { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }
+
+/* The question before a pass is withdrawn: a line of its own under the row's buttons. */
+.supplier-passes-ask { display: grid; flex: 1 1 100%; font-size: 0.9rem; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
 
 .supplier-passes-group {
   color: var(--hk-ink-dim);

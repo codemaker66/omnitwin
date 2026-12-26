@@ -645,16 +645,24 @@ describe("a comparison's own address", () => {
 
 describe("a choice stays with its own comparison", () => {
   const CHOICE_FAILED = "That option could not be saved. No selection was changed; try again.";
+  const TAKEN = "A layout of this comparison has already been chosen. Reload the page to see which.";
+  const FAILED_IN_DOUBT = "That option could not be saved. An earlier choice here got no answer and may have been saved. Reload the page to see.";
+  const CHOSEN_FIRST = "Another layout of this comparison was chosen first, and that choice is final. It is marked below; yours was not used.";
+  const NO_ANSWER = "No answer came, so this page cannot tell whether the layout was chosen. Choose it again: the same choice is saved only once.";
+  /** The API's answer when another layout of the set has been chosen. */
+  const SELECTION_CONFLICT = new ApiError(409, "A different candidate has already been selected for this run", "CANDIDATE_SELECTION_CONFLICT");
+  const TOO_MANY = new ApiError(429, "Too many requests", "RATE_LIMITED");
   type Candidate = PersistedEventArchitectRun["run"]["candidates"][number];
+  type Strategy = Candidate["strategy"];
 
-  function balancedIn(comparison: PersistedEventArchitectRun): Candidate {
-    const candidate = comparison.run.candidates.find(({ strategy }) => strategy === "balanced");
-    if (candidate === undefined) throw new Error("balanced candidate missing");
+  function candidateIn(comparison: PersistedEventArchitectRun, strategy: Strategy): Candidate {
+    const candidate = comparison.run.candidates.find((one) => one.strategy === strategy);
+    if (candidate === undefined) throw new Error(`${strategy} candidate missing`);
     return candidate;
   }
 
-  function choiceIn(comparison: PersistedEventArchitectRun): EventArchitectCandidateSelection {
-    const candidate = balancedIn(comparison);
+  function choiceIn(comparison: PersistedEventArchitectRun, strategy: Strategy = "balanced"): EventArchitectCandidateSelection {
+    const candidate = candidateIn(comparison, strategy);
     return {
       runId: comparison.run.runId,
       candidateId: candidate.candidateId,
@@ -666,9 +674,9 @@ describe("a choice stays with its own comparison", () => {
     };
   }
 
-  /** The comparison as the server reads it once its balanced layout is chosen. */
-  function chosen(comparison: PersistedEventArchitectRun): PersistedEventArchitectRun {
-    const choice = choiceIn(comparison);
+  /** The comparison as the server reads it once one of its layouts is chosen. */
+  function chosen(comparison: PersistedEventArchitectRun, strategy: Strategy = "balanced"): PersistedEventArchitectRun {
+    const choice = choiceIn(comparison, strategy);
     return {
       ...comparison,
       selectedCandidateId: choice.candidateId,
@@ -685,6 +693,34 @@ describe("a choice stays with its own comparison", () => {
 
   function plannerLink(): string | null {
     return screen.queryByRole("link", { name: /Open in planner/u })?.getAttribute("href") ?? null;
+  }
+
+  /** What the page says of a choice that is not saved, or null. */
+  function choiceAlert(): string | null {
+    return screen.queryByRole("alert")?.textContent?.trim() ?? null;
+  }
+
+  /** Comparison A opened at its address, and "Select Balanced" pressed in it. */
+  async function chooseAt(a: PersistedEventArchitectRun): Promise<ReturnType<typeof held<EventArchitectCandidateSelection>>> {
+    const answer = held<EventArchitectCandidateSelection>();
+    mockGetEventArchitectRun.mockResolvedValueOnce(a);
+    mockSelectEventArchitectCandidate.mockReturnValueOnce(answer.promise);
+    renderPage(addressOf(a));
+    await screen.findByText(runLine(a));
+    press("Select Balanced");
+    expect(screen.getByText("Saving exact snapshot")).toBeTruthy();
+    return answer;
+  }
+
+  /** "Comfort first" stands as every chosen layout does: its card marked, the other two locked, the planner and the sign-off its own. */
+  async function expectComfortFirstChosen(comparison: PersistedEventArchitectRun): Promise<void> {
+    const choice = choiceIn(comparison, "comfort_first");
+    await waitFor(() => { expect(plannerLink()).toBe(choice.plannerPath); });
+    expect(screen.getByRole("button", { name: "Comfort first selected" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Select Balanced" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Select Capacity first" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("heading", { name: "Ops review evidence" })).toBeTruthy();
+    await waitFor(() => { expect(mockGetEventArchitectOpsReview).toHaveBeenCalledWith(choice.candidateId, expect.any(AbortSignal)); });
   }
 
   /** Comparison A opened at its address, "Select Balanced" pressed in it, and comparison B generated before the answer. */
@@ -774,14 +810,15 @@ describe("a choice stays with its own comparison", () => {
   it("offers the choice again, as the same request, when its comparison is opened after the choice failed", async () => {
     const { a, b } = comparisons();
     const answer = await chooseInTheFirstThenGenerate(a, b);
+    // Every reading of A from here on, after a lost answer and at its address, names no choice.
+    mockGetEventArchitectRun.mockResolvedValue(a);
     await answer.fail(UNREACHABLE);
-    mockGetEventArchitectRun.mockResolvedValueOnce(a);
     press("Back");
     await screen.findByText(runLine(a));
-    expect(screen.queryByText(CHOICE_FAILED)).toBeNull();
+    expect(choiceAlert()).toBeNull();
     mockSelectEventArchitectCandidate.mockRejectedValueOnce(UNREACHABLE);
     press("Select Balanced");
-    expect(await screen.findByText(CHOICE_FAILED)).toBeTruthy();
+    expect(await screen.findByText(NO_ANSWER)).toBeTruthy();
     expect(mockSelectEventArchitectCandidate.mock.calls[1]).toEqual(mockSelectEventArchitectCandidate.mock.calls[0]);
     // Generate takes the words away, as it always did.
     mockCreateEventArchitectRun.mockRejectedValueOnce(UNREACHABLE);
@@ -789,18 +826,20 @@ describe("a choice stays with its own comparison", () => {
     await screen.findByText("Comparison unavailable");
     press("Return to the brief");
     expect(screen.getByText(runLine(a))).toBeTruthy();
-    expect(screen.queryByText(CHOICE_FAILED)).toBeNull();
+    expect(choiceAlert()).toBeNull();
   });
 
   it("does not say a choice failed when the comparison read again has it", async () => {
     const { a, b } = comparisons();
     mockCreateEventArchitectRun.mockResolvedValueOnce(a).mockResolvedValueOnce(b);
     mockSelectEventArchitectCandidate.mockRejectedValueOnce(UNREACHABLE);
+    // The connection is still down when the page looks up what was chosen.
+    mockGetEventArchitectRun.mockRejectedValueOnce(UNREACHABLE);
     renderPage(addressOf(a), "/event-architect");
     await generateFor("30");
     await screen.findByText(runLine(a));
     press("Select Balanced");
-    await screen.findByText(CHOICE_FAILED);
+    await screen.findByText(NO_ANSWER);
     await generateFor("40");
     await screen.findByText(runLine(b));
     await waitFor(() => { expect(screen.getByTestId("address").textContent).not.toBe(addressOf(a)); });
@@ -809,10 +848,13 @@ describe("a choice stays with its own comparison", () => {
     press("Back");
     await screen.findByText(runLine(a));
     expect(plannerLink()).toBe(choiceIn(a).plannerPath);
-    expect(screen.queryByText(CHOICE_FAILED)).toBeNull();
+    expect(choiceAlert()).toBeNull();
   });
 
-  it("does not say a choice failed when its answer is lost after the comparison read again has it", async () => {
+  it.each([
+    ["is lost", () => UNREACHABLE],
+    ["is a refusal", () => TOO_MANY],
+  ])("does not say a choice failed when its answer %s after the comparison read again has one", async (_became, failure) => {
     const { a, b } = comparisons();
     const answer = await chooseInTheFirstThenGenerate(a, b);
     mockGetEventArchitectRun.mockResolvedValueOnce(chosen(a));
@@ -821,8 +863,237 @@ describe("a choice stays with its own comparison", () => {
     // It is chosen, so it is not said to be on its way as well.
     expect(screen.queryByText("Saving exact snapshot")).toBeNull();
     expect(screen.getByRole("button", { name: "Balanced selected" })).toHaveProperty("disabled", true);
-    await answer.fail(UNREACHABLE);
+    mockGetEventArchitectRun.mockResolvedValue(chosen(a));
+    await answer.fail(failure());
     expect(plannerLink()).toBe(choiceIn(a).plannerPath);
+    expect(choiceAlert()).toBeNull();
+  });
+
+  it("shows the layout as chosen when somebody else had just chosen the same one", async () => {
+    const { a } = comparisons();
+    const answer = await chooseAt(a);
+    mockGetEventArchitectRun.mockResolvedValueOnce(chosen(a));
+    await answer.fail(SELECTION_CONFLICT);
+    await waitFor(() => { expect(plannerLink()).toBe(choiceIn(a).plannerPath); });
+    expect(choiceAlert()).toBeNull();
+    expect(screen.getByRole("button", { name: "Balanced selected" })).toHaveProperty("disabled", true);
+  });
+
+  it("shows the layout a colleague chose first, and does not ask to try again", async () => {
+    const { a } = comparisons();
+    const answer = await chooseAt(a);
+    mockGetEventArchitectRun.mockResolvedValueOnce(chosen(a, "comfort_first"));
+    await answer.fail(SELECTION_CONFLICT);
+    await expectComfortFirstChosen(a);
+    expect(choiceAlert()).toBe(CHOSEN_FIRST);
     expect(screen.queryByText(CHOICE_FAILED)).toBeNull();
+    expect(mockGetEventArchitectRun).toHaveBeenCalledTimes(2);
+    expect(mockGetEventArchitectRun.mock.calls[1]?.[0]).toBe(a.run.runId);
+  });
+
+  it("says that a layout was chosen already when it cannot read which", async () => {
+    const { a } = comparisons();
+    const answer = await chooseAt(a);
+    const reading = held<PersistedEventArchitectRun>();
+    mockGetEventArchitectRun.mockReturnValueOnce(reading.promise);
+    await answer.fail(SELECTION_CONFLICT);
+    await waitFor(() => { expect(choiceAlert()).toBe(TAKEN); });
+    expectSelectButtons("enabled");
+    await waitFor(() => { expect(mockGetEventArchitectRun).toHaveBeenCalledTimes(2); });
+    await reading.fail(UNREACHABLE);
+    expect(choiceAlert()).toBe(TAKEN);
+    expectSelectButtons("enabled");
+    expect(plannerLink()).toBeNull();
+  });
+
+  it("asks to try again when the comparison changed, and reads nothing again", async () => {
+    const { a } = comparisons();
+    const answer = await chooseAt(a);
+    await answer.fail(new ApiError(409, "The Event Architect run changed before candidate selection", "REQUEST_DIGEST_CONFLICT"));
+    await waitFor(() => { expect(choiceAlert()).toBe(CHOICE_FAILED); });
+    expectSelectButtons("enabled");
+    expect(mockGetEventArchitectRun).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["was turned away, another being chosen", SELECTION_CONFLICT],
+    ["got no answer", UNREACHABLE],
+  ])("says nothing on another comparison when a choice in the one before it %s", async (_became, failure) => {
+    const { a, b } = comparisons();
+    const answer = await chooseInTheFirstThenGenerate(a, b);
+    const reading = held<PersistedEventArchitectRun>();
+    mockGetEventArchitectRun.mockReturnValueOnce(reading.promise);
+    await answer.fail(failure);
+    await waitFor(() => { expect(mockGetEventArchitectRun.mock.calls.map(([asked]: readonly unknown[]) => asked)).toEqual([a.run.runId, a.run.runId]); });
+    expect(screen.getByText(runLine(b))).toBeTruthy();
+    expect(choiceAlert()).toBeNull();
+    await reading.land(chosen(a, "comfort_first"));
+    expect(screen.getByText(runLine(b))).toBeTruthy();
+    expect(choiceAlert()).toBeNull();
+    expect(plannerLink()).toBeNull();
+    expectSelectButtons("enabled");
+
+    // It is kept for the comparison it belongs to, also when that is read from before the choice.
+    mockGetEventArchitectRun.mockResolvedValueOnce(a);
+    press("Back");
+    await screen.findByText(runLine(a));
+    await expectComfortFirstChosen(a);
+    expect(choiceAlert()).toBeNull();
+  });
+
+  it("says that nobody can tell when a choice's answer is lost, and offers it again as the same request", async () => {
+    const { a } = comparisons();
+    const answer = await chooseAt(a);
+    const reading = held<PersistedEventArchitectRun>();
+    mockGetEventArchitectRun.mockReturnValueOnce(reading.promise);
+    await answer.fail(UNREACHABLE);
+    await waitFor(() => { expect(choiceAlert()).toBe(NO_ANSWER); });
+    expectSelectButtons("enabled");
+    await waitFor(() => { expect(mockGetEventArchitectRun).toHaveBeenCalledTimes(2); });
+    await reading.land(a);
+    expect(choiceAlert()).toBe(NO_ANSWER);
+    expectSelectButtons("enabled");
+    expect(plannerLink()).toBeNull();
+
+    mockSelectEventArchitectCandidate.mockResolvedValueOnce(choiceIn(a));
+    press("Select Balanced");
+    await waitFor(() => { expect(plannerLink()).toBe(choiceIn(a).plannerPath); });
+    expect(mockSelectEventArchitectCandidate).toHaveBeenCalledTimes(2);
+    expect(mockSelectEventArchitectCandidate.mock.calls[1]).toEqual(mockSelectEventArchitectCandidate.mock.calls[0]);
+    expect(choiceAlert()).toBeNull();
+  });
+
+  it("shows the choice when its answer was lost but it was kept", async () => {
+    const { a } = comparisons();
+    const answer = await chooseAt(a);
+    mockGetEventArchitectRun.mockResolvedValueOnce(chosen(a));
+    await answer.fail(UNREACHABLE);
+    await waitFor(() => { expect(plannerLink()).toBe(choiceIn(a).plannerPath); });
+    expect(choiceAlert()).toBeNull();
+    expect(screen.getByRole("button", { name: "Balanced selected" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Select Comfort first" })).toHaveProperty("disabled", true);
+  });
+
+  it("shows another layout that was chosen first when a choice's answer was lost", async () => {
+    const { a } = comparisons();
+    const answer = await chooseAt(a);
+    mockGetEventArchitectRun.mockResolvedValueOnce(chosen(a, "comfort_first"));
+    await answer.fail(UNREACHABLE);
+    await expectComfortFirstChosen(a);
+    expect(choiceAlert()).toBe(CHOSEN_FIRST);
+  });
+
+  it("keeps the doubt when the second press is turned away, and the third", async () => {
+    const { a } = comparisons();
+    const answer = await chooseAt(a);
+    mockGetEventArchitectRun.mockResolvedValue(a);
+    await answer.fail(UNREACHABLE);
+    await waitFor(() => { expect(choiceAlert()).toBe(NO_ANSWER); });
+    for (const presses of [2, 3]) {
+      const again = held<EventArchitectCandidateSelection>();
+      mockSelectEventArchitectCandidate.mockReturnValueOnce(again.promise);
+      press("Select Balanced");
+      expect(choiceAlert()).toBeNull();
+      await again.fail(TOO_MANY);
+      await waitFor(() => { expect(choiceAlert()).toBe(NO_ANSWER); });
+      expect(mockSelectEventArchitectCandidate).toHaveBeenCalledTimes(presses);
+    }
+  });
+
+  it("says that nothing changed when a first press is turned away, but not after another layout's answer was lost", async () => {
+    const { a } = comparisons();
+    const answer = await chooseAt(a);
+    await answer.fail(TOO_MANY);
+    await waitFor(() => { expect(choiceAlert()).toBe(CHOICE_FAILED); });
+    expect(mockGetEventArchitectRun).toHaveBeenCalledTimes(1);
+
+    mockGetEventArchitectRun.mockResolvedValue(a);
+    mockSelectEventArchitectCandidate.mockRejectedValueOnce(UNREACHABLE).mockRejectedValueOnce(TOO_MANY);
+    press("Select Balanced");
+    await waitFor(() => { expect(choiceAlert()).toBe(NO_ANSWER); });
+    press("Select Capacity first");
+    await waitFor(() => { expect(choiceAlert()).toBe(FAILED_IN_DOUBT); });
+    expectSelectButtons("enabled");
+  });
+
+  it("looks up what became of an earlier choice when the next one is turned away", async () => {
+    const { a } = comparisons();
+    const answer = await chooseAt(a);
+    // The connection is still down when the page looks for the first time.
+    mockGetEventArchitectRun.mockRejectedValueOnce(UNREACHABLE).mockResolvedValueOnce(chosen(a));
+    await answer.fail(UNREACHABLE);
+    await waitFor(() => { expect(choiceAlert()).toBe(NO_ANSWER); });
+    mockSelectEventArchitectCandidate.mockRejectedValueOnce(TOO_MANY);
+    press("Select Comfort first");
+    await waitFor(() => { expect(plannerLink()).toBe(choiceIn(a).plannerPath); });
+    expect(choiceAlert()).toBeNull();
+    expect(screen.getByRole("button", { name: "Balanced selected" })).toHaveProperty("disabled", true);
+    expect(mockGetEventArchitectRun).toHaveBeenCalledTimes(3);
+  });
+
+  it("lets the doubt go once the same choice was looked at and refused", async () => {
+    const { a } = comparisons();
+    const answer = await chooseAt(a);
+    mockGetEventArchitectRun.mockResolvedValue(a);
+    await answer.fail(UNREACHABLE);
+    await waitFor(() => { expect(choiceAlert()).toBe(NO_ANSWER); });
+    for (const refusal of [new ApiError(409, "The Event Architect run changed before candidate selection", "REQUEST_DIGEST_CONFLICT"), TOO_MANY]) {
+      mockSelectEventArchitectCandidate.mockRejectedValueOnce(refusal);
+      press("Select Balanced");
+      await waitFor(() => { expect(choiceAlert()).toBe(CHOICE_FAILED); });
+    }
+  });
+
+  it("does not let a late reading take a choice away", async () => {
+    const { a } = comparisons();
+    const answer = await chooseAt(a);
+    const reading = held<PersistedEventArchitectRun>();
+    mockGetEventArchitectRun.mockReturnValueOnce(reading.promise);
+    await answer.fail(UNREACHABLE);
+    await waitFor(() => { expect(mockGetEventArchitectRun).toHaveBeenCalledTimes(2); });
+    mockSelectEventArchitectCandidate.mockResolvedValueOnce(choiceIn(a));
+    press("Select Balanced");
+    await waitFor(() => { expect(plannerLink()).toBe(choiceIn(a).plannerPath); });
+    await reading.land(a);
+    expect(plannerLink()).toBe(choiceIn(a).plannerPath);
+    expect(screen.getByRole("button", { name: "Balanced selected" })).toHaveProperty("disabled", true);
+    expect(choiceAlert()).toBeNull();
+  });
+
+  it.each([
+    ["names no choice", (reading: ReturnType<typeof held<PersistedEventArchitectRun>>, a: PersistedEventArchitectRun) => reading.land(a)],
+    ["fails", (reading: ReturnType<typeof held<PersistedEventArchitectRun>>) => reading.fail(UNREACHABLE)],
+  ])("does not let a late reading that %s take a second press away", async (_became, end) => {
+    const { a } = comparisons();
+    const answer = await chooseAt(a);
+    const reading = held<PersistedEventArchitectRun>();
+    mockGetEventArchitectRun.mockReturnValueOnce(reading.promise);
+    await answer.fail(UNREACHABLE);
+    await waitFor(() => { expect(mockGetEventArchitectRun).toHaveBeenCalledTimes(2); });
+    const again = held<EventArchitectCandidateSelection>();
+    mockSelectEventArchitectCandidate.mockReturnValueOnce(again.promise);
+    press("Select Balanced");
+    await end(reading, a);
+    expect(screen.getByText("Saving exact snapshot")).toBeTruthy();
+    expectSelectButtons("disabled");
+    expect(choiceAlert()).toBeNull();
+    await again.land(choiceIn(a));
+    await waitFor(() => { expect(plannerLink()).toBe(choiceIn(a).plannerPath); });
+  });
+
+  it("reads the sign-off's clock from the chosen layout's venue, also for an administrator who has none", async () => {
+    useAuthStore.getState().setUser({
+      id: USER_ID, email: "administrator@example.test", role: "planner", platformRole: "admin", venueId: null, name: "Platform Administrator",
+    });
+    mockListVenues.mockResolvedValue([]);
+    mockGetVenue.mockResolvedValue({ ...VENUE, timezone: "UTC" });
+    const { a } = comparisons();
+    mockGetEventArchitectRun.mockResolvedValue(chosen(a));
+    renderPage(addressOf(a));
+
+    expect(await screen.findByRole("heading", { name: "Ops review evidence" })).toBeTruthy();
+    await waitFor(() => { expect(mockGetVenue).toHaveBeenCalledWith(VENUE_ID); });
+    // This computer keeps UTC too, so the clock is not named once it is read.
+    await waitFor(() => { expect(screen.queryByText(/by the venue's clock/u)).toBeNull(); });
   });
 });

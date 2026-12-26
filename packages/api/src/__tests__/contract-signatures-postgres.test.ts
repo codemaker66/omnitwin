@@ -260,6 +260,46 @@ describe.skipIf(paymentsTestUrl === undefined)("the contract's electronic signat
     expect(await kept(f)).toEqual([[2, "1. Deposit 30%."], [1, "1. Deposit 25%."]]);
   }, 30_000);
 
+  const signaturesOn = async (version: StaffContractVersion): Promise<number> =>
+    (await pool.query("SELECT id FROM proposal_contract_signatures WHERE contract_version_id = $1", [version.id])).rowCount ?? 0;
+
+  it.each([
+    ["was withdrawn", "UPDATE proposal_share_tokens SET revoked_at = now() WHERE id = $1"],
+    ["was taken away", "DELETE FROM proposal_share_tokens WHERE id = $1"],
+  ])("keeps no signature that waited while its link %s", async (_, change) => {
+    const f = await seedAcceptedProposal(pool);
+    const version = (await prepare(f)).body.data as StaffContractVersion;
+    const waiting = async (): Promise<number> => Number((await pool.query<{ held: string }>(
+      "SELECT count(*) AS held FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'", [connectionName])).rows[0]?.held);
+    const holder = await pool.connect();
+    let pressed: ReturnType<typeof sign> | undefined;
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT id FROM proposals WHERE id = $1 FOR UPDATE", [f.proposalId]);
+      await holder.query(change, [f.shareTokenId]);
+      pressed = sign(f, version);
+      await expect.poll(waiting, { timeout: 10_000 }).toBe(1);
+      await holder.query("COMMIT");
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      holder.release();
+      await Promise.allSettled([pressed]);
+    }
+    expect(await pressed).toEqual({ status: 404, body: { error: "Not found", code: "NOT_FOUND" } });
+    expect(await signaturesOn(version)).toBe(0);
+  }, 30_000);
+
+  it("keeps a signature made before its link was withdrawn, and shows it to the staff", async () => {
+    const f = await seedAcceptedProposal(pool);
+    const version = (await prepare(f)).body.data as StaffContractVersion;
+    expect((await sign(f, version)).status).toBe(201);
+    await pool.query("UPDATE proposal_share_tokens SET revoked_at = now() WHERE id = $1", [f.shareTokenId]);
+    expect((await read(f)).status).toBe(404);
+    expect(await signaturesOn(version)).toBe(1);
+    const staff = await call<StaffContractView>("GET", `/proposals/${f.proposalId}/contract`, f.staff);
+    expect(staff.body.data?.versions[0]?.signature).toMatchObject({ signerName: "Ada Client", shareTokenPrefix: f.token.slice(0, 8) });
+  });
+
   it("stores terms that do not say what they were begun from, as before", async () => {
     const f = await seedAcceptedProposal(pool);
     await prepare(f, "1. Deposit 25%.");

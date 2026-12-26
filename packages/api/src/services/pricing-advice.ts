@@ -45,6 +45,9 @@ const PART_MINUTES: Readonly<Record<DayPart, readonly [number, number]>> = {
   evening: [18 * 60, 30 * 60],
 };
 const MINUTES_PER_DAY = 1440;
+/** The minute of the next morning at which an evening is over: 06:00. The
+ *  estimate reads an event's end by it too (price-calculator.ts spanEndMinute). */
+export const EVENING_OVER_BY_MINUTE = PART_MINUTES.evening[1] - MINUTES_PER_DAY;
 const DAY_MS = 86_400_000;
 
 // --- Thresholds, kept in one place so the tests can name them -------------
