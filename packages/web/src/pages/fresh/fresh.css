@@ -374,6 +374,10 @@
   color: var(--fr-ochre-ink);
   animation: fr-breathe 3.4s ease-in-out infinite alternate;
 }
+/* Each of its frames sets the headline anew, which on a phone held up the page that was pressed for (lib/route-ahead.ts). */
+[data-pressed] .fr-kinetic {
+  animation-play-state: paused;
+}
 @keyframes fr-breathe {
   from {
     font-variation-settings: "opsz" 144, "SOFT" 0, "WONK" 0;

@@ -88,3 +88,11 @@ export async function takeAhead(path: string, askingWith: string | null, signal?
   const answered = await untilStopped(asked, signal);
   return answered !== null && answered.askedWith === askingWith && isNew(answered) ? answered.response : null;
 }
+
+/** The same for a page that asks by itself and not through the client: the
+ *  answer that came ahead, or what `ask` brings, asked at once where nothing
+ *  was asked ahead. */
+export async function aheadOr(path: string, askingWith: string | null, signal: AbortSignal | undefined, ask: () => Promise<Response>): Promise<Response> {
+  if (!ahead.has(path)) return ask();
+  return await takeAhead(path, askingWith, signal) ?? ask();
+}

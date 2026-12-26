@@ -429,6 +429,28 @@ test.describe("Hallkeeper Page — route protection", () => {
       await expect(again).toHaveCount(0, { timeout: 10_000 });
       await expect(visitor.getByText(waits, { exact: true })).toBeVisible({ timeout: 10_000 });
     }
+
+    // The form brings a width of its own: 400 pixels, or the screen's less 40. On a phone that is wider than its panel,
+    // and it ran to the edge of the screen; on a tablet it stood at the panel's left (T-1080). A box as wide as Clerk
+    // makes its own stands in for it.
+    const form = visitor.getByRole("region", { name: "Secure sign in form" });
+    await form.locator(".sign-in-place").evaluate((place) => {
+      const clerks = document.createElement("style");
+      clerks.textContent = ".cl-cardBox { box-sizing: border-box; width: 25rem; max-width: calc(100vw - 2.5rem); height: 400px; }";
+      document.head.append(clerks);
+      place.innerHTML = '<div class="cl-rootBox"><div class="cl-cardBox"></div></div>';
+    });
+    // It has come: nothing of the wait stands over it.
+    await expect(visitor.getByText("Loading secure sign-in.", { exact: true })).toHaveCount(0);
+    for (const [width, itsWidth] of [[320, 270], [375, 325], [480, 400], [768, 400], [1280, 400]] as const) {
+      await visitor.setViewportSize({ width, height: 812 });
+      const [panel, box] = [await form.boundingBox(), await form.locator(".cl-cardBox").boundingBox()];
+      if (panel === null || box === null) throw new Error("the form is not drawn");
+      expect(box.width, `the form's width on a screen of ${String(width)}`).toBeGreaterThanOrEqual(itsWidth);
+      const [left, right] = [box.x - panel.x, panel.x + panel.width - box.x - box.width];
+      expect(left, `the form's place on a screen of ${String(width)}`).toBeGreaterThanOrEqual(0);
+      expect(Math.abs(left - right), `the form's middle on a screen of ${String(width)}`).toBeLessThanOrEqual(1);
+    }
     await visitor.context().close();
   });
 });
@@ -586,7 +608,12 @@ test.describe("Hallkeeper Page — approval stamp banner", () => {
 
   test("a rejected sheet says so in a band above its work", async ({ page }) => {
     await seedAuthenticatedPlanner(page);
-    await mockSheetData(page);
+    // With the link by which an open sheet asks whether it is still the one in force.
+    await mockSheetData(page, { ...MOCK_SHEET, paperCheck: {
+      url: `https://site.example/sheet-check?c=${CONFIG_ID}`, qr: { size: 21, rows: Array.from({ length: 21 }, () => "1".repeat(21)) },
+    } });
+    let inForce: { readonly state: string; readonly currentVersion?: number } = { state: "not_approved" };
+    await page.route(`${API}/public/sheet-check?*`, (route) => { void route.fulfill({ json: { data: inForce } }); });
     // Registered after the fixture's own review route, so it answers first. At first it has no answer to give.
     let signal = false;
     await page.route(`${API}/configurations/${CONFIG_ID}/review/available-transitions`, (route) => {
@@ -631,6 +658,17 @@ test.describe("Hallkeeper Page — approval stamp banner", () => {
     // until then they stay as they were.
     await expect(page.getByRole("checkbox", { name: /Stage Platform/u })).toBeEnabled();
     expect(await unreadableText(page, ".hkf-app", "rejected sheet")).toEqual([]);
+
+    // The venue approves a later version while this one stands open. The sheet says that, and nothing beside it (T-1080).
+    inForce = { state: "superseded", currentVersion: 2 };
+    await page.evaluate(() => { window.dispatchEvent(new Event("online")); });
+    const mark = page.getByRole("alert").filter({ hasText: "Not the approved sheet" });
+    await expect(mark).toContainText("Set up from v2.");
+    await expect(page.locator(".hkf-approval-band:visible")).toHaveCount(1);
+    await expect(band).toHaveCount(0);
+    await page.emulateMedia({ media: "print" });
+    await expect(paper.getByText("Not the approved sheet", { exact: true })).toBeVisible();
+    await expect(paper).not.toContainText("Rejected");
   });
 
   test("does NOT render the approval banner when approval is null", async ({ page }) => {
