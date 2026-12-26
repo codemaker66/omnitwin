@@ -29,9 +29,20 @@ function tryTheLine(): void {
 /** Loads the page that was asked for whole: its address is in the bar already.
  *  Past the browser's store, which only Firefox still tells apart: it gives up
  *  a dead line for nothing less. */
-function loadWhole(): void {
+export function loadWhole(): void {
   const page: { readonly reload: (pastStore: boolean) => void } = window.location;
   page.reload(true);
+}
+
+/** Whether what calls this has stood on the page for so long that it should
+ *  say so, and offer a way on: as long as a page may take to open. */
+export function useLongWait(): boolean {
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { setLong(true); }, PAGE_SLOW_MS);
+    return () => { window.clearTimeout(timer); };
+  }, []);
+  return long;
 }
 
 /**
