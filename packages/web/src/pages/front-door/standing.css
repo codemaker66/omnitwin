@@ -13,8 +13,9 @@ body { height: auto; background: #14100c; }
 #vv-front-door .rooms__stage { padding-bottom: 0; }
 
 /* The web fonts wait for the app: asked for now, they would hold its files back
-   on a weak line. The words stand in the very faces the page shows until its
-   fonts have come. A browser that has been here has them, and starts with them. */
+   on a weak line. The page takes over in the type named here and goes on in it
+   until its own faces have come (lib/front-door-block.ts). A browser that has been
+   here has them, and starts with them. */
 #vv-front-door:not(.has-faces) {
   --fr-display: Georgia, serif;
   --fr-body: Georgia, serif;

@@ -43,17 +43,48 @@ function keepLit(link: HTMLElement, { backgroundColor, color }: CSSStyleDeclarat
   requestAnimationFrame(look);
 }
 
+/** The page's three types (fresh.css), and the site's family for each. */
+const TYPES = { "--fr-display": "Fraunces", "--fr-body": "Newsreader", "--fr-ui": "Geist" };
+
+/** The faces of a family that the page's words use: upright, in every weight, for
+ *  plain letters. To a browser a weight is a face of its own, though the file is
+ *  the same. Where a later rule replaces one (self-hosted-fonts.ts), the later
+ *  alone counts: document.fonts.load() would fetch both files. */
+function facesOf(family: string): readonly FontFace[] {
+  const faces = new Map<string, FontFace>();
+  for (const face of document.fonts) {
+    if (face.family.replace(/["']/gu, "") === family && face.style === "normal" && /^U\+0*20-/iu.test(face.unicodeRange)) faces.set(face.weight, face);
+  }
+  return [...faces.values()];
+}
+
+/** On a first visit the screen stands in the browser's own type (standing.css).
+ *  The page goes on in it until its faces have come: Firefox shows no word at all
+ *  for the first 100 ms in which a face it is set in is on its way, whatever
+ *  font-display says. Where they never come, the words stay in the browser's own. */
+function keepType(page: HTMLElement, standing: HTMLElement): void {
+  if (standing.classList.contains("has-faces") || !("fonts" in document)) return;
+  const stands = getComputedStyle(standing);
+  const types = Object.entries(TYPES).map(([type, family]) => ({ type, family, now: stands.getPropertyValue(type) }));
+  for (const { type, family, now } of types) {
+    page.style.setProperty(type, now);
+    void Promise.allSettled(facesOf(family).map((face) => face.load())).then(() => { page.style.removeProperty(type); });
+  }
+}
+
 /**
  * Puts the page in the place of the standing first screen, with the keyboard on
- * the link it was on, the link under a mouse still lit and the photograph never
- * gone. False while somebody is pressing on that screen: their press would come
- * to nothing. Then nothing has happened yet, and `whenLetGo` says when to try
- * again.
+ * the link it was on, the link under a mouse still lit, and neither the words nor
+ * the photograph ever gone. False while somebody is pressing on that screen:
+ * their press would come to nothing. Then nothing has happened yet, and
+ * `whenLetGo` says when to try again.
  */
 export function takeOverFirstScreen(page: HTMLElement): boolean {
   const standing = standingFirstScreen();
   if (standing === null) return true;
   if (pressedOnFirstScreen()) return false;
+
+  keepType(page, standing);
 
   const places = [...standing.querySelectorAll(PLACES)];
   const ownPlaces = page.querySelectorAll<HTMLElement>(PLACES);
