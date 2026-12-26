@@ -236,6 +236,84 @@ describe("the page takes the place of its first screen", () => {
     expect(decode).not.toHaveBeenCalled();
   });
 
+  describe("in the type that the screen has", () => {
+    const TYPES = ["--fr-display", "--fr-body", "--fr-ui"] as const;
+    const type = (): string[] => TYPES.map((name) => ownPage()?.style.getPropertyValue(name) ?? "no page");
+    const BROWSERS_OWN = ["Georgia, serif", "Georgia, serif", "system-ui, sans-serif"];
+    const SITES = ["", "", ""];
+
+    const PLAIN = "U+0020-007E, U+00A0";
+    /** The site's faces as a browser lists them. */
+    const LISTED = [
+      ["Fraunces", "italic", "300 700", PLAIN], ["Fraunces", "normal", "300 700", PLAIN],
+      ["Geist", "normal", "400", "U+0100-02BA, U+2020"], ["Geist", "normal", "400", PLAIN], ["Geist", "normal", "600", PLAIN],
+      ["Newsreader", "normal", "400", PLAIN], ["Newsreader", "normal", "600", PLAIN],
+      // Firefox on Windows has a build of its own, whose rules come after the others.
+      ["Geist", "normal", "400", PLAIN, "of Windows"], ["Geist", "normal", "600", PLAIN, "of Windows"],
+    ] as const;
+
+    /** The page takes over in a browser that fetches a face when it is asked to. Says how each one that was asked for ends. */
+    function takeOverIn(has: "the browser's own type" | "the site's faces"): Map<string, { comes: () => void; fails: () => void }> {
+      const asked = new Map<string, { comes: () => void; fails: () => void }>();
+      Object.defineProperty(document, "fonts", { configurable: true, value: LISTED.map(([family, style, weight, unicodeRange, build = ""]) => ({
+        family: `"${family}"`, style, weight, unicodeRange,
+        load: () => new Promise<void>((resolve, reject) => {
+          asked.set([family, style, weight, unicodeRange === PLAIN ? "" : "other letters", build].filter((word) => !["", "normal"].includes(word)).join(" "),
+            { comes: resolve, fails: () => { reject(new Error("no such file")); } });
+        }),
+      })) });
+      open("/");
+      const standing = standingFirstScreen();
+      // As its own sheet has them (standing.css).
+      TYPES.forEach((name, at) => { standing?.style.setProperty(name, BROWSERS_OWN[at] ?? ""); });
+      standing?.classList.toggle("has-faces", has === "the site's faces");
+      mount();
+      return asked;
+    }
+    const settled = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0); });
+
+    afterEach(() => { Reflect.deleteProperty(document, "fonts"); });
+
+    it("until the site's faces have come, each type for itself", async () => {
+      const asked = takeOverIn("the browser's own type");
+      expect(type()).toEqual(BROWSERS_OWN);
+      asked.get("Fraunces 300 700")?.comes();
+      await settled();
+      expect(type()).toEqual(["", "Georgia, serif", "system-ui, sans-serif"]);
+      // One weight is not the whole of it.
+      asked.get("Geist 400 of Windows")?.comes();
+      await settled();
+      expect(type()).toEqual(["", "Georgia, serif", "system-ui, sans-serif"]);
+      for (const face of asked.values()) face.comes();
+      await settled();
+      expect(type()).toEqual(SITES);
+    });
+
+    it("and lets go of it where a face cannot be had, so that those that came are used", async () => {
+      const asked = takeOverIn("the browser's own type");
+      for (const [face, { comes, fails }] of asked) (face === "Geist 600 of Windows" ? fails : comes)();
+      await settled();
+      expect(type()).toEqual(SITES);
+    });
+
+    it("and fetches no file that its words do not use", () => {
+      expect([...takeOverIn("the browser's own type").keys()]).toEqual(
+        ["Fraunces 300 700", "Newsreader 400", "Newsreader 600", "Geist 400 of Windows", "Geist 600 of Windows"]);
+    });
+
+    it("which is the site's own for somebody who has been here: nothing to wait for", () => {
+      const asked = takeOverIn("the site's faces");
+      expect(type()).toEqual(SITES);
+      expect(asked.size).toBe(0);
+    });
+
+    it("and somebody who has left meanwhile takes none of it along", () => {
+      takeOverIn("the browser's own type");
+      cleanup();
+      expect(document.querySelector('[style*="--fr-"]')).toBeNull();
+    });
+  });
+
   it.each(["Plan an event", "Log in", "Take the panorama tour"])("keeps the keyboard on %s", (name) => {
     open("/");
     link(name).focus();

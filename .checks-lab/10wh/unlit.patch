@@ -1,0 +1,11 @@
+diff --git a/packages/web/src/lib/front-door-block.ts b/packages/web/src/lib/front-door-block.ts
+--- a/packages/web/src/lib/front-door-block.ts
++++ b/packages/web/src/lib/front-door-block.ts
+@@ -99,7 +99,6 @@
+   const underMouse = places.findIndex((element) => element.matches("a:hover"));
+   const lit = places[underMouse];
+   const ownLit = ownPlaces[underMouse];
+-  if (lit !== undefined && ownLit !== undefined) keepLit(ownLit, getComputedStyle(lit));
+ 
+   // Both are drawn in the same frame as the words (decoding="sync"), but the
+   // page's own may have no picture yet: it is still on its way, or the browser

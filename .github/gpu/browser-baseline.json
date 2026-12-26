@@ -1373,11 +1373,11 @@
     {
       "date": "2026-12-25",
       "reason": "The first screen of the public front door now stands in index.html, and the page takes its place when it has come. Its words are held to the page's by a unit test. That the two screens are the same in every property the browser draws them by, that no frame goes without the hall's name or its photograph, that a link under the keyboard or a resting mouse keeps its colours, and that a press before the page is there still leads to the form, are the browser's to show, so one browser case holds them.",
-      "sourceCommit": "571ed438c7958294a9aa59ea427c12514a25bb23",
+      "sourceCommit": "b8c37cbfa3beebafe05a6abe77afe51c6c2f081e",
       "sourceFile": "packages/web/e2e/front-door-first-screen.spec.ts",
-      "sourceFileGitBlobSha256": "59b82074bd85020172bb81e165100696f2bfc394dce6aa3b76fc14a2ce7e8a14",
+      "sourceFileGitBlobSha256": "6de98d4ec35d8b27832f5a51f462530f98265ffb7b1ef0bd9dbd333214df5311",
       "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
-      "inventorySha256": "c2c5055a3264eede7bd09dfbc332f5b1d0207a9661549793fccbca375b9d7857",
+      "inventorySha256": "72deea1776aa8db33e3368e515a7a5caae46793a69eb5ea5297181d9191412b3",
       "caseIds": [
         "03b37dc17a6fa6fcf135-e620ab96ad5aa1e9cddc"
       ],
