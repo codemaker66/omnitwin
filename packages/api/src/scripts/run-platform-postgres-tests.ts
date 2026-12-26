@@ -140,6 +140,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/plan-save-races-postgres.test.ts",
   // ...and cut off at each statement, or with its answer lost: the same save sent again leaves one version.
   "src/__tests__/plan-save-failures-postgres.test.ts",
+  // ...and many devices at once, beside everything else that happens to a plan: one seeded history, read back from the database and judged (T-1105).
+  "src/__tests__/plan-save-history-postgres.test.ts",
   // A new plan kept as one document, with the switch open: whole or not at all, the same request again the same plan, another's id taken,
   // and what meets the plan next, from its first save to the sweep and the hallkeeper's sheet of an empty room (T-926).
   "src/__tests__/plan-new-postgres.test.ts",
