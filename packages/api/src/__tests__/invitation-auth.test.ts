@@ -24,7 +24,7 @@ interface RecordedUpdate {
 interface MockDbState {
   readonly inserted: RecordedInsert[];
   readonly updated: RecordedUpdate[];
-  readonly calls: { transactions: number; linkedLookups: number };
+  readonly calls: { transactions: number; firstReads: number };
 }
 
 interface MockQuery extends Promise<readonly unknown[]> {
@@ -86,7 +86,7 @@ function makeMockDb(options: {
   readonly invitationClaimSucceeds?: boolean;
   readonly venueExists?: boolean;
 } = {}): { readonly db: Database; readonly state: MockDbState } {
-  const state: MockDbState = { inserted: [], updated: [], calls: { transactions: 0, linkedLookups: 0 } };
+  const state: MockDbState = { inserted: [], updated: [], calls: { transactions: 0, firstReads: 0 } };
   let userSelectCount = 0;
   let invitationSelectCount = 0;
   const invitationClaimSucceeds = options.invitationClaimSucceeds ?? true;
@@ -103,17 +103,16 @@ function makeMockDb(options: {
   const db = {
     select: (fields?: Record<string, unknown>) => ({
       from: (table: unknown) => ({
+        // The lock-free first read: every account by this identity or this
+        // address, or a row without one, each saying if an invitation waits.
+        leftJoin: (_table: unknown, _condition: unknown) => {
+          state.calls.firstReads += 1;
+          const accounts = [options.existingByClerk, options.existingByEmail].filter((account) => account !== undefined);
+          return query((accounts.length === 0 ? [null] : accounts).map((user) => ({ invited: hasActiveInvitation, user })));
+        },
         where: (_condition: unknown) => {
-            // The lock-free linked-account read: a projected users select whose
-            // NOT EXISTS subquery excludes identities with a pending invitation.
+            // The part of the first read that looks for an invitation.
             if (fields !== undefined && table === userInvitations) return query([]);
-            if (fields !== undefined && table === users) {
-              state.calls.linkedLookups += 1;
-              const linked = options.existingByClerk;
-              if (linked === undefined || hasActiveInvitation) return query([]);
-              const record = asRecord(linked);
-              return query([Object.fromEntries(Object.keys(fields).map((key) => [key, record[key]]))]);
-            }
 
             if (table === users) {
               userSelectCount += 1;
@@ -308,7 +307,7 @@ describe("Clerk invitation access policy", () => {
       platformRole: "admin",
       venueId: VENUE_ID,
     });
-    expect(state.calls).toEqual({ transactions: 0, linkedLookups: 1 });
+    expect(state.calls).toEqual({ transactions: 0, firstReads: 1 });
     expect(state.inserted).toHaveLength(0);
     expect(state.updated).toHaveLength(0);
   });
@@ -323,7 +322,7 @@ describe("Clerk invitation access policy", () => {
     const user = await getUserByClerkId(db, "clerk_linked", "invited@example.com");
 
     expect(user).toMatchObject({ id: linked.id, role: "admin", venueId: VENUE_ID });
-    expect(state.calls).toEqual({ transactions: 1, linkedLookups: 1 });
+    expect(state.calls).toEqual({ transactions: 1, firstReads: 1 });
     expect(state.updated.map((update) => update.table)).toEqual([users, userInvitations, workspaceMemberships]);
   });
 
@@ -335,7 +334,7 @@ describe("Clerk invitation access policy", () => {
     });
 
     expect(await getUserByClerkId(db, "clerk_linked", "invited@example.com")).toMatchObject({ id: linked.id, role: "planner" });
-    expect(state.calls).toEqual({ transactions: 0, linkedLookups: 1 });
+    expect(state.calls).toEqual({ transactions: 0, firstReads: 1 });
   });
 
   it("does not create a planner user for an uninvited Clerk identity", async () => {
@@ -344,6 +343,7 @@ describe("Clerk invitation access policy", () => {
     const user = await getUserByClerkId(db, "clerk_uninvited", "stranger@example.com");
 
     expect(user).toBeNull();
+    expect(state.calls).toEqual({ transactions: 0, firstReads: 1 });
     expect(state.inserted).toHaveLength(0);
     expect(state.updated).toHaveLength(0);
   });
