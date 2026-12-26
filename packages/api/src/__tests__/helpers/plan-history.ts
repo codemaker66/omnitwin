@@ -279,7 +279,7 @@ export async function runHistory(bench: SavingBench, options: RunOptions): Promi
           save = composeSave(stored, work);
           answer = await settled(save);
         }
-      } else if (manner < 0.46) {
+      } else if (manner < 0.5) {
         // A copy that is not this version, though it says so, as after a browser was put back from a copy: never to be stored.
         const other = planDocumentDigest(withPieces(from.document, (pieces) => pieces.slice(1)));
         await settled(composeSave({ ...from, digest: other }, work));

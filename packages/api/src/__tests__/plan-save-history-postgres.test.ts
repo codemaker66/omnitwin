@@ -24,7 +24,7 @@ import { STORED_NOTE, storedPlan, type StoredPlan } from "./helpers/stored-plans
 // says whether both can be true. plan-history-check.test.ts shows that it says
 // so of a history in which something was lost.
 //
-// The gate plays one seed. VENVIEWER_PLAN_SAVE_RUN=whole plays twelve longer
+// The gate plays one seed. VENVIEWER_PLAN_SAVE_RUN=whole plays twelve
 // ones, and VENVIEWER_PLAN_HISTORY_SEED=<number> that one alone.
 //
 // Opt-in, disposable PostgreSQL only.
@@ -49,7 +49,7 @@ const { "its maker": MAKER, "its maker, signed in": MAKER_SIGNED_IN, "a link": L
 
 const asked = Number(process.env["VENVIEWER_PLAN_HISTORY_SEED"] ?? "");
 const SEEDS: readonly number[] = Number.isSafeInteger(asked) && asked > 0 ? [asked] : WHOLE_RUN ? Array.from({ length: 12 }, (_, n) => 1_101 + n) : [1_105];
-const TURNS = WHOLE_RUN ? 16 : 6;
+const TURNS = 16;
 /** How long a run may go on beginning new work. It needs a small part of it; one that does not is told as that, and not as a lost save. */
 const LIMIT_MS = 90_000;
 
@@ -158,13 +158,13 @@ describe.skipIf(target === undefined)("many devices saving the same plans, on th
     let ran: Awaited<ReturnType<typeof runHistory>>;
     try {
       for (const { id } of [visitors, owned, old]) await log.begin(id);
-      ran = await runHistory(bench, { seed, devices, acts, turns: TURNS, ends: WHOLE_RUN ? 40 : 10, api, limitMs: LIMIT_MS });
+      ran = await runHistory(bench, { seed, devices, acts, turns: TURNS, ends: 40, api, limitMs: LIMIT_MS });
       history = { states: await log.states(), asked: ran.asked, ended: ran.ended };
     } finally {
       await log.close();
     }
 
-    const again = `Seed ${String(seed)}. The same work again: VENVIEWER_PLAN_HISTORY_SEED=${String(seed)}${WHOLE_RUN ? " VENVIEWER_PLAN_SAVE_RUN=whole" : ""}, this file. The order in which the server meets it differs each time.`;
+    const again = `Seed ${String(seed)}. The same work again: VENVIEWER_PLAN_HISTORY_SEED=${String(seed)}, this file. The order in which the server meets it differs each time.`;
     const untrue = untrueIn(history);
     const told = untrue.slice(0, 12).map(({ rule, planId, says }) => `[${rule}] plan ${planId.slice(0, 8)}: ${says}`);
     expect(told, [again, ...told, ...[...new Set(untrue.map(({ planId }) => planId))].filter((id) => id !== "").slice(0, 2).map((id) => tellHistory(history, id))].join("\n")).toEqual([]);

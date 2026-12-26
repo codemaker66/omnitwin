@@ -34,7 +34,7 @@ that against what each device sent and was answered:
 
 Every decision comes from one seed, which the failure names: `VENVIEWER_PLAN_HISTORY_SEED=<seed>`. The order in which the
 server meets the requests is its own each time, so the failure also prints what was asked and what the database wrote down.
-The gate plays one seed; `VENVIEWER_PLAN_SAVE_RUN=whole` plays twelve longer ones.
+The gate plays one seed; `VENVIEWER_PLAN_SAVE_RUN=whole` plays twelve.
 
 A run begins nothing new after ninety seconds. One that did not get through says so, and not that a save was lost.
 
