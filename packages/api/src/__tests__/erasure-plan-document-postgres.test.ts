@@ -14,6 +14,8 @@ import { mergeInstructions, settledInstructions } from "../lib/event-instruction
 import { PLAN_ROWS_WRITER_SETTING } from "../lib/plan-rows-guard.js";
 import { peopleRoutes } from "../routes/people.js";
 import { guestLeadLockKey } from "../services/guest-lead-lock.js";
+import { eraseFoundPerson, findPersonRecords } from "../services/people-erasure.js";
+import { lockPerson } from "../services/people-records.js";
 import { verifyPlanProjections } from "../services/plan-verify.js";
 import { plantDocumentPlan, withDocumentPlans } from "./helpers/document-plan.js";
 import { openPeopleFixture, PLATFORM_TARGET, type PeopleFixture, type PeopleFixtureUser } from "./support/people-platform-fixture.js";
@@ -26,7 +28,9 @@ import { openPeopleFixture, PLATFORM_TARGET, type PeopleFixture, type PeopleFixt
 // meet at are database behaviour a mock cannot prove. Whether a plan's rows
 // are still what its stored document says is asked of the nightly check
 // itself (verifyPlanProjections); what the rewording does to each text is in
-// people-erasure-plan.test.ts, which needs no database.
+// people-erasure-plan.test.ts, which needs no database. Then the plans that a
+// person made under an account of their own, which no enquiry, proposal or
+// event leads to (T-1098).
 //
 // Opt-in, disposable PostgreSQL only. Never consults DATABASE_URL or .env.
 // ---------------------------------------------------------------------------
@@ -74,6 +78,8 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person and the plans t
   const peopleIds: string[] = [];
   // The plans the nightly check reads: it writes an audit row for one that differs.
   const planIds: string[] = [];
+  // The sign-in accounts the cases make: their plans go first, by their venues.
+  const accountIds: string[] = [];
   // The connection that looks for statements waiting on a lock; opened by the first case that needs it.
   let watcher: Client | undefined;
   afterAll(async () => {
@@ -84,6 +90,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person and the plans t
       await f.pool.query("DELETE FROM guest_leads WHERE email = ANY($1::text[])", [leadEmails]);
       await f.pool.query("DELETE FROM general_audit_log WHERE target_id = ANY($1::text[])", [[...peopleIds, ...planIds]]);
       await f.pool.query("DELETE FROM general_audit_log WHERE actor_user_id = ANY($1::uuid[])", [Object.values(f.users)]);
+      await f.pool.query("DELETE FROM users WHERE id = ANY($1::uuid[])", [accountIds]);
     }
     await watcher?.end();
     await f?.close();
@@ -709,5 +716,162 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person and the plans t
       expect(StoredPlanDocumentV1Schema.parse((await storedRow(plan)).document)).toEqual(documentOf({ ...table, label: "Table for Erased" }));
       expect(await verifyPlanProjections(f.db)).toEqual({ checked: 1, mismatched: 0, unread: 0 });
     });
+  });
+
+  // A plan somebody made under their own account and never sent stands on no
+  // enquiry, proposal or event: only the account leads to it.
+
+  /** A sign-in account with that address: a customer's, on no venue's team. */
+  async function account(email: string): Promise<string> {
+    const id = only(await f.db.insert(schema.users).values({ email, name: "TEST ONLY account", role: "planner" }).returning({ id: schema.users.id }), "account").id;
+    accountIds.push(id);
+    return id;
+  }
+
+  /** A plan kept as rows that an account owns and nothing else leads to; its name and one piece name the person. */
+  async function planOf(ownerId: string, name: string, more: { readonly venueId?: string; readonly spaceId?: string; readonly deletedAt?: Date } = {}): Promise<string> {
+    const id = only(await f.db.insert(schema.configurations).values({ venueId: f.venueId, spaceId, userId: ownerId, name: `TEST ONLY dinner for ${name}`,
+      layoutStyle: "dinner-rounds", ...more }).returning({ id: schema.configurations.id }), "plan").id;
+    await piece(id, { displayLabel: `Table for ${name}` });
+    return id;
+  }
+
+  const ownerOf = (planId: string): Promise<unknown> => value("SELECT user_id AS value FROM configurations WHERE id = $1", [planId]);
+
+  it("takes a person's name out of every plan under their own account, and leaves the plans and the account theirs", async () => {
+    await withDocumentPlans(f.pool, async () => {
+      const name = "Morag Ownplan";
+      const who = await person(name);
+      const owner = await account(who.email);
+      const rows = await planOf(owner, name);
+      const removed = await planOf(owner, name, { deletedAt: new Date() });
+      const stored = randomUUID();
+      await plantDocumentPlan(f.pool, { id: stored, venueId: f.venueId, spaceId, ownerId: owner, isPublicPreview: false,
+        stored: documentOf(standing({ label: `Table for ${name}` })) });
+      planIds.push(stored);
+      const plans = [rows, removed, stored];
+      const before = new Map<string, Awaited<ReturnType<typeof planRow>>>();
+      for (const id of plans) before.set(id, await planRow(id));
+
+      const erased = await post(`/people/${who.id}/erase`, "admin");
+      expect(erased.statusCode, erased.body).toBe(200);
+
+      for (const id of plans) {
+        const was = before.get(id);
+        if (was === undefined) throw new Error("plan fixture missing");
+        expect(await everyCopy(id)).not.toContain("Ownplan");
+        expect(await planRow(id)).toEqual({ ...was, removals: was.removals + 1 });
+        expect(await ownerOf(id)).toBe(owner);
+      }
+      expect(await value("SELECT email AS value FROM users WHERE id = $1", [owner])).toBe(who.email);
+      expect(await verifyPlanProjections(f.db)).toEqual({ checked: 1, mismatched: 0, unread: 0 });
+    });
+  });
+
+  it("takes it out of a plan they made here with the account they work with at another venue", async () => {
+    const name = "Una Otherteam";
+    const who: Person = { id: await f.addPerson({ name, emails: [`otherstaff-${f.venueId}@example.test`] }), name, email: `otherstaff-${f.venueId}@example.test` };
+    peopleIds.push(who.id);
+    const plan = await planOf(f.users.otherStaff, name);
+    const erased = await post(`/people/${who.id}/erase`, "admin");
+    expect(erased.statusCode, erased.body).toBe(200);
+    expect(await everyCopy(plan)).not.toContain("Otherteam");
+  });
+
+  it("leaves a plan alone that is at another venue, is somebody else's now, or belongs to whoever sent an enquiry for them", async () => {
+    const name = "Elspeth Notours";
+    const who = await person(name);
+    const owner = await account(who.email);
+    const elsewhere = randomUUID();
+    await f.db.insert(schema.spaces).values({ id: elsewhere, venueId: f.otherVenueId, name: "TEST ONLY Hall", slug: `hall-${randomUUID()}`,
+      widthM: "8", lengthM: "12", heightM: "4", floorPlanOutline: [{ x: 0, y: 0 }, { x: 8, y: 0 }, { x: 8, y: 12 }, { x: 0, y: 12 }] });
+    const atAnotherVenue = await planOf(owner, name, { venueId: f.otherVenueId, spaceId: elsewhere });
+    // They made it and somebody else has taken it over: it is that account's now.
+    const takenOver = await planOf(await account(`takes-over-${randomUUID()}@example.test`), name);
+    // A planner sent the enquiry for them, from the planner's own address and account.
+    const planners = `planner-${randomUUID()}@example.test`;
+    leadEmails.push(planners);
+    await f.db.insert(schema.enquiries).values({ venueId: f.venueId, spaceId, name, guestName: name, email: planners, guestEmail: who.email, contactId: who.id });
+    const thePlanners = await planOf(await account(planners), name);
+
+    const erased = await post(`/people/${who.id}/erase`, "admin");
+    expect(erased.statusCode, erased.body).toBe(200);
+
+    for (const id of [atAnotherVenue, takenOver, thePlanners]) {
+      expect(await everyCopy(id)).toContain(`dinner for ${name}`);
+      expect(await everyCopy(id)).toContain(`Table for ${name}`);
+      expect((await planRow(id)).removals).toBe(1);
+    }
+  });
+
+  it("leaves the plans of an account that another person here shares", async () => {
+    const name = "Catriona Sharedbox";
+    const who = await person(name);
+    peopleIds.push(await f.addPerson({ name: "Duncan Otherhalf", emails: [who.email] }));
+    const plan = await planOf(await account(who.email), name);
+    const erased = await post(`/people/${who.id}/erase`, "admin");
+    expect(erased.statusCode, erased.body).toBe(200);
+    expect(await everyCopy(plan)).toContain(`Table for ${name}`);
+  });
+
+  it.each([
+    { whose: "somebody on this venue's team", user: "staff", name: "Greta Houseteam" },
+    { whose: "a platform administrator", user: "platformAdmin", name: "Hamish Platform" },
+  ] as const)("leaves the house's plans, made by $whose who is erased as a client", async ({ user, name }) => {
+    const id = await f.addPerson({ name, emails: [`${user.toLowerCase()}-${f.venueId}@example.test`] });
+    peopleIds.push(id);
+    const plan = await planOf(f.users[user], name);
+    const erased = await post(`/people/${id}/erase`, "admin");
+    expect(erased.statusCode, erased.body).toBe(200);
+    expect(await everyCopy(plan)).toContain(`dinner for ${name}`);
+    expect(await everyCopy(plan)).toContain(`Table for ${name}`);
+  });
+
+  it("leaves the plans of an account that goes on when the 24-month pass erases the person", async () => {
+    const name = "Oighrig Goeson";
+    const who = await person(name);
+    const plan = await planOf(await account(who.email), name);
+    // As the pass does it (people-retention.ts): the records found without the account's plans, then erased.
+    const outcome = await f.db.transaction(async (tx) => {
+      const lock = await lockPerson(tx, f.venueId, who.id);
+      if (lock.state !== "live") throw new Error(`The person is ${lock.state}`);
+      return eraseFoundPerson(tx, lock.row, await findPersonRecords(tx, lock.row), { actorUserId: null, now: new Date() });
+    });
+    expect(outcome.ok).toBe(true);
+    expect(await value("SELECT name AS value FROM contacts WHERE id = $1", [who.id])).toBe("Erased");
+    expect(await everyCopy(plan)).toContain(`Table for ${name}`);
+    expect((await planRow(plan)).removals).toBe(1);
+  });
+
+  it("is tried again when they make another plan while the erasure waits, and then takes their name out of both", async () => {
+    const name = "Peigi Midway";
+    const who = await person(name);
+    const owner = await account(who.email);
+    const first = await planOf(owner, name);
+    const holder = await connected();
+    const inFlight: Promise<unknown>[] = [];
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT id FROM configurations WHERE id = $1 FOR UPDATE", [first]);
+      const erasing = kept(inFlight, post(`/people/${who.id}/erase`, "admin"));
+      await waitForStatement('%from "configurations"%for update%', "the erasure at the first plan's row");
+      const second = await planOf(owner, name);
+      await holder.query("COMMIT");
+      const answered = await erasing;
+      expect(answered.statusCode, answered.body).toBe(409);
+      expect(answered.json<{ code: string }>().code).toBe("RETRY");
+      // Nothing was changed by the attempt.
+      expect(await everyCopy(first)).toContain(`Table for ${name}`);
+      expect(await value("SELECT name AS value FROM contacts WHERE id = $1", [who.id])).toBe(name);
+
+      const again = await post(`/people/${who.id}/erase`, "admin");
+      expect(again.statusCode, again.body).toBe(200);
+      expect(await everyCopy(first)).not.toContain("Midway");
+      expect(await everyCopy(second)).not.toContain("Midway");
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      await Promise.allSettled(inFlight);
+      await holder.end();
+    }
   });
 });

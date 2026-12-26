@@ -1,0 +1,92 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "the-suite-of-the-change",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh the-suite-of-the-change 1 0 src/__tests__/erasure-plan-document-postgres.test.ts"
+    },
+    {
+     "name": "a-clean-database-for-the-faults",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "their-own-plans-are-not-looked-for",
+     "run": "bash .checks-lab/fault.sh their-own-plans-are-not-looked-for same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "another-venues-plans-too",
+     "run": "bash .checks-lab/fault.sh another-venues-plans-too same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-teams-plans-too",
+     "run": "bash .checks-lab/fault.sh the-teams-plans-too same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-platform-administrators-plans-too",
+     "run": "bash .checks-lab/fault.sh a-platform-administrators-plans-too same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "another-venues-team-is-left-out",
+     "run": "bash .checks-lab/fault.sh another-venues-team-is-left-out same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-shared-address-counts",
+     "run": "bash .checks-lab/fault.sh a-shared-address-counts same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-address-of-an-enquiry-counts",
+     "run": "bash .checks-lab/fault.sh the-address-of-an-enquiry-counts same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-night-pass-takes-them-too",
+     "run": "bash .checks-lab/fault.sh the-night-pass-takes-them-too same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "no-second-look-under-the-locks",
+     "run": "bash .checks-lab/fault.sh no-second-look-under-the-locks same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-suite-of-the-change-ten-times-under-load",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh the-suite-of-the-change-ten-times-under-load 10 3 src/__tests__/erasure-plan-document-postgres.test.ts"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/__tests__/erasure-plan-document-postgres.test.ts src/services/people-erasure.ts"
+    },
+    {
+     "name": "every-suite-of-people-and-erasure",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh every-suite-of-people-and-erasure 1 0 src/__tests__/check-people-book-postgres.test.ts src/__tests__/erasure-frozen-plan-postgres.test.ts src/__tests__/people-duplicates-postgres.test.ts src/__tests__/people-enquiry-link-failure-postgres.test.ts src/__tests__/people-enquiry-link-postgres.test.ts src/__tests__/people-erasure-given-on-postgres.test.ts src/__tests__/people-erasure-postgres.test.ts src/__tests__/people-erasure-spine-links-postgres.test.ts src/__tests__/people-merge-postgres.test.ts src/__tests__/people-routes-postgres.test.ts src/__tests__/venue-team-removal-postgres.test.ts"
+    },
+    {
+     "name": "platform-gate-2-of-3",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 2/3"
+    }
+   ]
+  }
+ }
+}
