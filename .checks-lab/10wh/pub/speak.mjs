@@ -1,5 +1,6 @@
 // A built site over HTTPS on this machine that speaks in one of two ways, and can hold files back. The same files, the same Brotli, the same cache rules either way.
 //   node speak.mjs --dist=<built site> --public=<folder> --config=<vercel.json> --port=<port> --speak=1|2
+//     Every answer has the live site's Cross-Origin-Opener-Policy, for which a browser begins the page in a process of its own (--alone=no leaves it out).
 //     --speak=1  HTTP/1.1 alone, as a browser hears it behind an office's proxy that opens the line;   --speak=2  HTTP/2 alone, as the live site
 // At http://127.0.0.1:<port + 2>:  /hold?a&b  holds every file with one of these in its name;  /go  lets all go;  /reset  begins the list anew;  /log  gives it (when a file was asked for, when its last byte was handed over).
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -22,14 +23,14 @@ const ready = new Map();
 const read = (file) => { if (!ready.has(file)) { const bytes = readFileSync(file); ready.set(file, TEXT.has(extname(file)) ? brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 6 } }) : bytes); } return ready.get(file); };
 let log = [], parts = [], waiting = []; const began = performance.now(), now = () => Math.round(performance.now() - began);
 const handle = (request, answer) => {
-  const path = new URL(request.url, "https://site.localhost").pathname, row = { what: "site", at: now(), path, speaks: request.httpVersion, method: request.method, status: 200, done: null }; log.push(row);
+  const path = new URL(request.url, "https://site.localhost").pathname, row = { what: "site", wall: Date.now(), at: now(), path, speaks: request.httpVersion, method: request.method, status: 200, done: null }; log.push(row);
   let file = fileAt(path);
   if (file === null) { const rule = rewrites.find(([p]) => p.test(path)); file = rule !== undefined ? fileAt(rule[1]) ?? fileAt("/index.html") : extname(path) === "" ? fileAt("/index.html") : null; }
   if (file === null) { row.status = 404; answer.writeHead(404); answer.end("not here"); return; }
   const send = () => {
     const body = read(file), kind = extname(file);
     answer.on("finish", () => { row.done = now(); });
-    answer.writeHead(200, { "content-type": TYPES[kind] ?? "application/octet-stream", "content-length": body.length, "cache-control": cacheFor(path), ...(TEXT.has(kind) ? { "content-encoding": "br" } : {}) });
+    answer.writeHead(200, { "content-type": TYPES[kind] ?? "application/octet-stream", "content-length": body.length, "cache-control": cacheFor(path), ...(args.alone === "no" ? {} : { "cross-origin-opener-policy": "same-origin" }), ...(TEXT.has(kind) ? { "content-encoding": "br" } : {}) });
     answer.end(request.method === "HEAD" ? undefined : body);
   };
   if (parts.some((p) => path.includes(p))) waiting.push(send); else send();

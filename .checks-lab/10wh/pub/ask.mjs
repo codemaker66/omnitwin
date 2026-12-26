@@ -1,6 +1,7 @@
 // In which order does each browser ask for the front page's files, by the server's own list? A new browser for every visit, in turns between the documents.
 //   node ask.mjs --engine=webkit --goes=5 --line=oldphone now=https://site.localhost:5660 sheet=https://site.localhost:5664 ...   (the server's list is at the port two further on)
 // Every time is counted by the machine's own clock from the moment the visit is begun, not by the page's own, which may begin late.
+//     --size=desk  a computer's window, not a phone's
 //     --visits=2   each go is a browser with a folder of its own, as somebody's own browser is; once the first visit has fallen silent it is shut, and "/" is opened a second time in a new tab.
 import { createRequire } from "node:module";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -36,7 +37,7 @@ async function secondVisit(context, first, site, books) {
 const got = Object.fromEntries(sites.map(([n]) => [n, []]));
 for (let go = 0; go < Number(args.goes ?? 5); go += 1) for (const [name, site] of go % 2 === 0 ? sites : [...sites].reverse()) {
   const books = `http://127.0.0.1:${Number(new URL(site).port) + 2}`;
-  const launch = { headless: true, ...(args.engine === "chromium" ? { channel: "chromium" } : {}) }, look = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, locale: "en-GB", serviceWorkers: "block", ignoreHTTPSErrors: true };
+  const launch = { headless: true, ...(args.engine === "chromium" ? { channel: "chromium" } : {}) }, look = { ...(args.size === "desk" ? { viewport: { width: 1440, height: 900 } } : { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 }), locale: "en-GB", serviceWorkers: "block", ignoreHTTPSErrors: true };
   const visitor = args.visits === "2", own_folder = visitor ? mkdtempSync(join(tmpdir(), "visitor-")) : null, browser = visitor ? await playwright[args.engine].launchPersistentContext(own_folder, { ...launch, ...look }) : await playwright[args.engine].launch(launch);
   try {
     const context = visitor ? browser : await browser.newContext(look), page = await context.newPage();
@@ -50,7 +51,7 @@ for (let go = 0; go < Number(args.goes ?? 5); go += 1) for (const [name, site] o
     writeFileSync(`${RESULTS}/built-${name}.html`, html);
     const kind = (p) => sheets.has(p) ? "sheet" : app.has(p) ? "app" : own.has(p) ? "page" : p.includes("/ladder/grand-hall-room") ? "photo" : p.endsWith(".woff2") ? "font" : "other";
     const files = after.map((r) => ({ kind: kind(r.path), at: r.at - start, path: r.path, status: r.status })), twice = Object.entries(Object.groupBy(files, (f) => f.path)).filter(([p, l]) => l.length > 1 && kind(p) !== "other").map(([p, l]) => `${p.split("/").pop()} ${l.length}x`);
-    got[name].push({ files, seen, twice, ...(visitor ? { again: await secondVisit(context, page, site, books) } : {}) });
+    seen.server = Math.round(rows[from].wall - begun); got[name].push({ files, seen, twice, speaks: rows[from].speaks, ...(visitor ? { again: await secondVisit(context, page, site, books) } : {}) });
   } catch (error) { got[name].push({ failed: String(error).slice(0, 200) }); }
   await browser.close(); if (own_folder !== null) rmSync(own_folder, { recursive: true, force: true });
 }
@@ -63,14 +64,14 @@ for (const [name, all] of Object.entries(got)) {
   const letters = rows.map((r) => r.files.map((f) => ({ sheet: "s", app: "a", page: "p", photo: "H", font: "f", other: "" })[f.kind]).join("").replace(/(.)\1+/gu, (run, c) => `${c}${run.length}`));
   const at = told.map((k) => { const first = rows.map((r) => r.files.find((f) => f.kind === k)?.at ?? NaN), last = rows.map((r) => r.files.filter((f) => f.kind === k).at(-1)?.at ?? NaN); return `${k} ${mid(first)}${mid(last) === mid(first) ? "" : `..${mid(last)}`}`; }).join(", ");
   const behind = rows.filter((r) => { const at = (k) => r.files.flatMap((f, i) => f.kind === k ? [i] : []); return at("sheet")[0] < at("app")[0] && Math.max(...at("sheet"), ...at("app"), ...at("page")) < at("photo")[0]; }).length;
-  console.log(`ask | ${args.engine} ${args.line} ${name} n${rows.length} | a sheet first, the photograph behind the sheets, the app and the page's own: ${behind} of ${rows.length} | order ${[...new Set(letters)].join("  ")} | ms after the page: ${at} | twice: ${[...new Set(rows.flatMap((r) => r.twice))].join(", ") || "nothing"} | words ${mid(rows.map((r) => r.seen.words))} [${rows.map((r) => r.seen.words).join(" ")}], page ${mid(rows.map((r) => r.seen.page))} [${rows.map((r) => r.seen.page).join(" ")}], photograph ${mid(rows.map((r) => r.seen.hall))} [${rows.map((r) => r.seen.hall).join(" ")}] | the page's own clock begins at ${mid(rows.map((r) => r.seen.origin))} [${rows.map((r) => r.seen.origin).join(" ")}]`);
+  console.log(`ask | ${args.engine} ${args.line} ${name} n${rows.length} | a sheet first, the photograph behind the sheets, the app and the page's own: ${behind} of ${rows.length} | order ${[...new Set(letters)].join("  ")} | ms after the page: ${at} | twice: ${[...new Set(rows.flatMap((r) => r.twice))].join(", ") || "nothing"} | words ${mid(rows.map((r) => r.seen.words))} [${rows.map((r) => r.seen.words).join(" ")}], page ${mid(rows.map((r) => r.seen.page))} [${rows.map((r) => r.seen.page).join(" ")}], photograph ${mid(rows.map((r) => r.seen.hall))} [${rows.map((r) => r.seen.hall).join(" ")}] | the page's own clock begins at ${mid(rows.map((r) => r.seen.origin))} [${rows.map((r) => r.seen.origin).join(" ")}], the server is asked for the document at ${mid(rows.map((r) => r.seen.server))} [${rows.map((r) => r.seen.server).join(" ")}]${rows[0].speaks === undefined ? "" : `, HTTP/${[...new Set(rows.map((r) => r.speaks))].join("+")}`}`);
 }
 if (args.visits === "2") for (const [name, all] of Object.entries(got)) {
   const rows = all.filter((r) => r.failed === undefined).map((r) => r.again); if (rows.length === 0) continue;
   const show = (k) => `${mid(rows.map((r) => r.seen[k]))} [${rows.map((r) => r.seen[k]).join(" ")}]`;
   console.log(`ask | ${args.engine} ${args.line} ${name} SECOND VISIT n${rows.length} | words ${show("words")}, page ${show("page")}, photograph ${show("hall")} | the page's own clock begins at ${show("origin")} | asked for again: ${rows.map((r) => r.asked.length).join(" ")} files, ${[...new Set(rows.flatMap((r) => r.asked.map(([p, st]) => `${p.split("/").pop() || "/"} ${st}`)))].slice(0, 12).join(", ")}`);
 }
-if (args.visits === "2" && got.before !== undefined && got.after !== undefined) for (const [visit, of] of [["first", (r) => r.seen], ["second", (r) => r.again.seen]]) {
-  const pairs = got.before.map((b, i) => [b, got.after[i]]).filter(([b, a]) => b.failed === undefined && a?.failed === undefined).map(([b, a]) => of(a).page - of(b).page);
-  console.log(`ask | ${args.engine} ${args.line} "can be used", ${visit} visit, after less before, go by go: ${pairs.join(" ")} ms, middle ${mid(pairs)}, later in ${pairs.filter((d) => d > 0).length} of ${pairs.length}`);
-}
+if (got.before !== undefined && got.after !== undefined) for (const [visit, of] of [["first", (r) => r.seen], ...(args.visits === "2" ? [["second", (r) => r.again.seen]] : [])]) {
+  for (const what of visit === "first" ? ["words", "page", "hall"] : ["page"]) { const pairs = got.before.map((b, i) => [b, got.after[i]]).filter(([b, a]) => b.failed === undefined && a?.failed === undefined).map(([b, a]) => of(a)[what] - of(b)[what]);
+  console.log(`ask | ${args.engine} ${args.line} ${{ words: "the words", page: "can be used", hall: "the photograph" }[what]}, ${visit} visit, after less before, go by go: ${pairs.join(" ")} ms, middle ${mid(pairs)}, later in ${pairs.filter((d) => d > 0).length} of ${pairs.length}`);
+} }
