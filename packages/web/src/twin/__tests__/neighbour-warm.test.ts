@@ -164,8 +164,6 @@ interface Harness {
   readonly acquired: string[];
   /** Every upload step, in order — one entry per call. */
   readonly steps: string[];
-  /** The deadline each of those steps was handed. */
-  readonly deadlines: IdleDeadlineLike[];
   /** Textures whose upload has completed. */
   readonly uploaded: string[];
   readonly released: string[];
@@ -182,15 +180,10 @@ const ROOMY: IdleDeadlineLike = { didTimeout: false, timeRemaining: () => 49 };
 
 function harness(
   ids: readonly string[],
-  opts: {
-    readonly failing?: readonly string[];
-    readonly stepsPerTexture?: number;
-    readonly now?: () => number;
-  } = {},
+  opts: { readonly failing?: readonly string[]; readonly stepsPerTexture?: number } = {},
 ): Harness {
   const acquired: string[] = [];
   const steps: string[] = [];
-  const deadlines: IdleDeadlineLike[] = [];
   const uploaded: string[] = [];
   const stepsPerTexture = opts.stepsPerTexture ?? 1;
   const released: string[] = [];
@@ -206,9 +199,8 @@ function harness(
         resolvers.set(id, resolve);
       });
     },
-    upload: (texture, deadline) => {
+    upload: (texture) => {
       steps.push(texture);
-      deadlines.push(deadline);
       const done = steps.filter((step) => step === texture).length >= stepsPerTexture;
       if (done) {
         uploaded.push(texture);
@@ -222,13 +214,11 @@ function harness(
     cancelSlice: () => {
       cancelled += 1;
     },
-    now: opts.now,
   });
 
   return {
     acquired,
     steps,
-    deadlines,
     uploaded,
     released,
     pendingSlices: () => slices.length,
@@ -348,44 +338,6 @@ describe("runNeighbourWarmQueue — the deadline check", () => {
     await h.settle("a");
     await h.slice({ didTimeout: true, timeRemaining: () => 0 });
     expect(h.uploaded).toEqual(["a"]);
-  });
-
-  it("uploads a step at a time while every slice is short, once each has waited its time out", async () => {
-    // An animation leaves a few milliseconds of every frame: the page idles, so
-    // no callback ever times out, and no slice is long enough.
-    const FRAME_MS = 10;
-    let clock = 0;
-    const h = harness(["a"], { stepsPerTexture: 4, now: () => clock });
-    await h.slice();
-    await h.settle("a");
-    const steppedAt: number[] = [];
-    for (; h.uploaded.length === 0 && clock < 5000; clock += FRAME_MS) {
-      const before = h.steps.length;
-      await h.slice({ didTimeout: false, timeRemaining: () => 5 });
-      if (h.steps.length > before) steppedAt.push(clock);
-    }
-    expect(h.uploaded).toEqual(["a"]);
-    // Refused first at 0; after a step the next one is refused a frame later.
-    const period = NEIGHBOUR_WARM_TIMEOUT_MS + FRAME_MS;
-    expect(steppedAt).toEqual([0, 1, 2, 3].map((n) => NEIGHBOUR_WARM_TIMEOUT_MS + n * period));
-    // Each is told that its time ran out: the short slice's own word would stop
-    // it after the first strip.
-    expect(h.deadlines.map(canUploadInSlice)).toEqual([true, true, true, true]);
-  });
-
-  it("starts the wait anew after a step that found its slice", async () => {
-    let clock = 0;
-    const h = harness(["a"], { stepsPerTexture: 3, now: () => clock });
-    const short: IdleDeadlineLike = { didTimeout: false, timeRemaining: () => 5 };
-    await h.slice();
-    await h.settle("a");
-    await h.slice(short);
-    clock = NEIGHBOUR_WARM_TIMEOUT_MS - 1;
-    await h.slice(ROOMY);
-    expect(h.steps).toHaveLength(1);
-    clock = NEIGHBOUR_WARM_TIMEOUT_MS + 1;
-    await h.slice(short); // the first refusal of the second step, not the end of its wait
-    expect(h.steps).toHaveLength(1);
   });
 });
 

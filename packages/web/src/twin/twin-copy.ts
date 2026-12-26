@@ -38,12 +38,6 @@ export const TWIN_ERROR_LINE =
   "The panorama tour couldn't load.";
 export const TWIN_RETRY_LABEL = "Try again";
 
-/** The building's model was asked for (dollhouse or plan) and did not come. */
-export const TWIN_MODEL_ERROR_LINE = "The building model could not load.";
-
-/** It is on its way to somebody who stands in the dollhouse or the plan. */
-export const TWIN_MODEL_LOADING_LINE = "Loading the building model…";
-
 /** Production posture while the bundle host is not yet published (Task 12). */
 export const TWIN_PREPARING_LINE =
   "The twin is being prepared. Walk the photographs meanwhile.";
@@ -190,8 +184,6 @@ export function allTwinCopy(): readonly string[] {
     TWIN_VIEW_RETRY_LOADING_LINE,
     TWIN_ERROR_LINE,
     TWIN_RETRY_LABEL,
-    TWIN_MODEL_ERROR_LINE,
-    TWIN_MODEL_LOADING_LINE,
     TWIN_PREPARING_LINE,
     TWIN_DISCLOSURE,
     twinStageLine(1),

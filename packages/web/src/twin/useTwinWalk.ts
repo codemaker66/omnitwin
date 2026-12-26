@@ -54,8 +54,6 @@ export interface TwinWalk {
   readonly progress: number;
   /** Nav-graph partners of the current node — where the gold rings stand. */
   readonly neighbors: readonly string[];
-  /** Nav-graph partners of any node, such as the one being hopped to. */
-  readonly neighborsOf: (id: string) => readonly string[];
   /**
    * Walk to a node. Ids that are neither nav-graph neighbors of the current
    * node nor requested with `teleport: true` (the minimap's mode) are
@@ -216,11 +214,10 @@ export function useTwinWalk(manifest: TwinManifest): TwinWalk {
   // Never leave a frame loop running after unmount.
   useEffect(() => cancelHopLoop, [cancelHopLoop]);
 
-  const neighborsOf = useCallback(
-    (id: string): readonly string[] => adjacency.get(id) ?? [],
-    [adjacency],
+  const neighbors = useMemo(
+    () => adjacency.get(currentId) ?? [],
+    [adjacency, currentId],
   );
-  const neighbors = useMemo(() => neighborsOf(currentId), [neighborsOf, currentId]);
 
-  return { currentId, targetId, progress, neighbors, neighborsOf, hopTo };
+  return { currentId, targetId, progress, neighbors, hopTo };
 }

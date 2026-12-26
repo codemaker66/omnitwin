@@ -436,13 +436,10 @@ export function ParallaxStage({
   const bReady = targetNode !== undefined && uniforms.uMapB.value !== null;
   uniforms.uProgress.value = bReady ? progress : 0;
 
-  // The mesh may land in the middle of a hop. Without A's picture on it, it
-  // would stand black in front of both panos for a frame or more.
   const hopping = targetNode !== undefined && progress > 0 && progress < 1;
-  const shown = hopping && uniforms.uMapA.value !== null;
 
   return (
-    <group quaternion={E57_TO_THREE_QUAT} position={MESH_OFFSET_M} visible={shown}>
+    <group quaternion={E57_TO_THREE_QUAT} position={MESH_OFFSET_M} visible={hopping}>
       {projected !== null && <primitive object={projected.mesh} />}
       <PanoFeed
         nodeId={currentNode.id}

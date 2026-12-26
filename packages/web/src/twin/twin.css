@@ -320,9 +320,7 @@
   position: absolute;
   top: calc(100% + 8px);
   left: 0;
-  /* Stops short of Enquire, whose words grow with the reader's letter size. */
-  width: min(300px, calc(100vw - 82px - 3rem));
-  white-space: normal;
+  width: min(300px, calc(100vw - 64px));
   display: grid;
   gap: 10px;
   padding: 12px;
@@ -335,7 +333,6 @@
 
 .vv-twin-load-error button {
   justify-self: start;
-  min-height: 44px;
   padding: 8px 12px;
   border: 1px solid currentColor;
   border-radius: 8px;

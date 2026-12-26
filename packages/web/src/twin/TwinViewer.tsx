@@ -11,9 +11,8 @@ import {
 } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
-import { MeshErrorBoundary } from "../components/MeshErrorBoundary.js";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { OrbitControls, useGLTF } from "@react-three/drei";
+import { OrbitControls } from "@react-three/drei";
 import {
   Euler,
   Mesh,
@@ -28,7 +27,6 @@ import {
   type Plane,
 } from "three";
 import type { TwinManifest, TwinScanNode } from "@omnitwin/types";
-import { twinEquirectPath } from "@omnitwin/types/twin";
 import {
   DOLLHOUSE_DOT_RADIUS_M,
   DollhouseStage,
@@ -56,8 +54,6 @@ import {
   type IdleDeadlineLike,
   type WarmCandidate,
 } from "./neighbour-warm.js";
-import { fetchMeshAhead, letGoOfMesh, meshWasRead } from "./mesh-bytes.js";
-import { renewPano } from "./pano-bytes.js";
 import { ParallaxStage } from "./ParallaxStage.js";
 import { TravelControls } from "./TravelControls.js";
 import { PanoStage } from "./PanoStage.js";
@@ -85,9 +81,6 @@ import {
   TWIN_MODE_GROUP_LABEL,
   TWIN_MODE_PLAN_LABEL,
   TWIN_MODE_WALK_LABEL,
-  TWIN_MODEL_ERROR_LINE,
-  TWIN_MODEL_LOADING_LINE,
-  TWIN_RETRY_LABEL,
   TWIN_SURFACE_LABEL,
   TWIN_DETAIL_LOADING_LINE,
   TWIN_VIEW_RETRY_LOADING_LINE,
@@ -810,25 +803,17 @@ function cancelWarmSlice(handle: number): void {
  * stashed and performed in later slices, behind a live deadline check, one
  * bounded texture-residency step per slice. The previous neighbour set's
  * registry refs are released as the walk moves on.
- *
- * It rests while the visitor's own view waits for its pictures: on a slow line
- * a neighbour's would stand beside them. Moving on gives up the picture on its
- * way, unless it is of the view they are walking to.
  */
 function NeighborWarmer({
   neighbors,
   currentNode,
   nodesById,
   assetBase,
-  resting,
-  ownViewRef,
 }: {
   readonly neighbors: readonly string[];
   readonly currentNode: TwinScanNode;
   readonly nodesById: ReadonlyMap<string, TwinScanNode>;
   readonly assetBase: string;
-  readonly resting: boolean;
-  readonly ownViewRef: Readonly<MutableRefObject<{ readonly nodeId: string }>>;
 }): null {
   const gl = useThree((state) => state.gl);
   const queue = useMemo(() => {
@@ -842,52 +827,33 @@ function NeighborWarmer({
     return planNeighbourWarm(e57PointToThree(currentNode.pose.t), candidates);
   }, [neighbors, nodesById, currentNode]);
 
-  useEffect(() => {
-    if (resting) return;
-    const leaving = new AbortController();
-    let fetching: string | null = null;
-    const dispose = runNeighbourWarmQueue<Texture>({
-      ids: queue,
-      acquire: async (id) => {
-        fetching = id;
-        // warmEquirectBase hands the texture to its callback synchronously
-        // once decoded; stash it rather than uploading, so the ~33.5 MB
-        // upload can be spent in slices that have time for it.
-        const slot: { texture: Texture | null } = { texture: null };
-        const release = await warmEquirectBase(id, assetBase, (texture) => {
-          slot.texture = texture;
-        }, leaving.signal);
-        const texture = slot.texture;
-        if (texture === null) {
-          release();
-          return null;
-        }
-        return { texture, release };
-      },
-      upload: (texture, deadline) =>
-        advanceTextureResidency(gl, texture, () => canUploadInSlice(deadline)),
-      requestSlice: requestWarmSlice,
-      cancelSlice: cancelWarmSlice,
-      releaseOnDispose: deferWarmReleases,
-    });
-    return () => {
-      dispose();
-      if (fetching !== ownViewRef.current.nodeId) leaving.abort();
-    };
-  }, [queue, assetBase, gl, resting, ownViewRef]);
-  return null;
-}
-
-/** A walk asks for the building's model this often; one that never comes, or
- *  cannot be read, would otherwise be fetched again at every view. */
-const WALK_MESH_TRIES = 3;
-
-/** The dollhouse and the plan may stand without the building's model for this long before they say that it is coming. */
-const MESH_WAIT_UNTOLD_MS = 1000;
-
-/** Stands with the building's model under one Suspense, so it is put up when the model is there. */
-function ModelArrival({ onThere }: { readonly onThere: () => void }): null {
-  useEffect(onThere, [onThere]);
+  useEffect(
+    () =>
+      runNeighbourWarmQueue<Texture>({
+        ids: queue,
+        acquire: async (id) => {
+          // warmEquirectBase hands the texture to its callback synchronously
+          // once decoded; stash it rather than uploading, so the ~33.5 MB
+          // upload can be spent in slices that have time for it.
+          const slot: { texture: Texture | null } = { texture: null };
+          const release = await warmEquirectBase(id, assetBase, (texture) => {
+            slot.texture = texture;
+          });
+          const texture = slot.texture;
+          if (texture === null) {
+            release();
+            return null;
+          }
+          return { texture, release };
+        },
+        upload: (texture, deadline) =>
+          advanceTextureResidency(gl, texture, () => canUploadInSlice(deadline)),
+        requestSlice: requestWarmSlice,
+        cancelSlice: cancelWarmSlice,
+        releaseOnDispose: deferWarmReleases,
+      }),
+    [queue, assetBase, gl],
+  );
   return null;
 }
 
@@ -1154,10 +1120,17 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
   // The browser can take the canvas's graphics away (a backgrounded phone, a
   // driver reset); this brings them back, or gives the tour a new canvas.
   const graphics = useTwinGraphicsRecovery();
-  // Somebody has reached for the dollhouse or the plan, or was there, so the
-  // mesh's loader is sent for it (finding [33]): a walk-only visitor on a phone
-  // never downloads its ~7 MB.
+  // Dollhouse warm gating (finding [33]): only desktops with memory headroom
+  // pay the ~7 MB glb speculatively; everyone else waits for intent so a
+  // walk-only mobile visitor never downloads it.
   const [warmMesh, setWarmMesh] = useState(false);
+  const desktopCanWarm = useMemo(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return false;
+    }
+    const mem = (navigator as { deviceMemory?: number }).deviceMemory;
+    return (mem === undefined || mem >= 4) && window.matchMedia("(pointer: fine)").matches;
+  }, []);
 
   // The opening: the canvas holds black until the first pano texture is on
   // stage, then fades in (CSS, ~500 ms; reduced motion cuts straight in).
@@ -1322,6 +1295,10 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
     };
   }, [shimmerPhase]);
 
+  // Hop smoothness: neighbours' full panos are cache-warmed while the
+  // visitor lingers, so travel sharpens from disk, not the network.
+  useTwinPrefetch(manifest.imagery === "equirect" ? walk.neighbors : [], assetBase);
+
   // The dive (Phase 2, Task 6): down = dollhouse → node (arrive lands the
   // walk there); up = surfacing (mode already dollhouse; flight ends on the
   // orbit boot vantage so the rig re-boot is a visual no-op).
@@ -1347,99 +1324,31 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
   const extent = useMemo(() => nodeExtent(manifest.nodes), [manifest]);
   const dollhouseCutawayInsetM = dollhouseCutawayInsetForVenue(manifest.venueSlug);
 
+  // Warm the dollhouse so a Surface dive never flies through an unloaded void.
+  // Intent (a hover/focus on the mesh affordances) warms immediately; a capable
+  // desktop also warms speculatively after a beat so its dive is always instant
+  // — but a mobile / low-memory walk-only visitor never pays the 7 MB unless
+  // they reach for the mesh (finding [33]). The walk's own first paint still
+  // never competes with the fetch (the 2.5 s delay).
+  useEffect(() => {
+    if (meshUrl === null || !(desktopCanWarm || warmMesh)) {
+      return;
+    }
+    const timer = window.setTimeout(
+      () => {
+        preloadDollhouse(meshUrl);
+      },
+      warmMesh ? 0 : 2500,
+    );
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [meshUrl, desktopCanWarm, warmMesh]);
+
   const nodesById = useMemo(
     () => new Map<string, TwinScanNode>(manifest.nodes.map((node) => [node.id, node])),
     [manifest],
   );
-
-  // The line belongs to the view the visitor stands in, or is walking to: its
-  // own pictures first, then its neighbours', nearest first (the likeliest next
-  // step, and the order NeighborWarmer decodes them in), then the mesh. A mesh
-  // mode shows no panorama, so there the line is the mesh's at once.
-  const ownViewId = walk.targetId ?? walk.currentId;
-  const { neighborsOf } = walk;
-  const ownNeighboursNearestFirst = useMemo(() => {
-    const own = nodesById.get(ownViewId);
-    if (own === undefined) return [];
-    const candidates = neighborsOf(ownViewId).flatMap((id): WarmCandidate[] => {
-      const node = nodesById.get(id);
-      return node === undefined ? [] : [{ id, position: e57PointToThree(node.pose.t) }];
-    });
-    return planNeighbourWarm(e57PointToThree(own.pose.t), candidates, candidates.length);
-  }, [nodesById, ownViewId, neighborsOf]);
-  const line = useTwinPrefetch(
-    manifest.imagery === "equirect" && mode === "walk" ? ownViewId : null,
-    ownNeighboursNearestFirst,
-    assetBase,
-    panoRetries[ownViewId] ?? 0,
-  );
-  // Whether the walk's mesh waits for its turn, is on its way, or is its loader's.
-  const [meshTurn, setMeshTurn] = useState<"waits" | "comes" | "loads">("waits");
-  const walkMeshMisses = useRef(0);
-  // A mesh that does not come leaves the walk as it is and gives its turn back:
-  // it is asked for again when a next view has everything. The dollhouse and
-  // the plan are nothing without it. There a first failure may be an old one,
-  // kept from a line that has long come back, so it is answered by asking
-  // again; a second one is told.
-  const [meshAsk, setMeshAsk] = useState<"first" | "again" | "failed">("first");
-  const [meshAskedIn, setMeshAskedIn] = useState(mode);
-  const [meshHere, setMeshHere] = useState(false);
-  if (meshAskedIn !== mode) {
-    setMeshAskedIn(mode);
-    // Its loader may still be at it: the walk does not fetch it beside that.
-    if (mode === "walk" && meshAsk !== "failed") setWarmMesh(true);
-    // Between the dollhouse and the plan a request under way goes on.
-    setMeshAsk(mode === "walk" || meshAsk === "failed" ? "first" : meshAsk);
-  }
-  const onMeshError = (): void => {
-    // The loader keeps a failure and would throw it at whoever asks next.
-    if (meshUrl !== null) {
-      useGLTF.clear(meshUrl);
-      meshWasRead(meshUrl, false);
-    }
-    setMeshTurn("waits");
-    setWarmMesh(false);
-    setMeshHere(false);
-    if (mode === "walk") walkMeshMisses.current += 1;
-    else setMeshAsk((ask) => ask === "first" ? "again" : "failed");
-  };
-  const onMeshThere = useCallback(() => {
-    walkMeshMisses.current = 0;
-    if (meshUrl !== null) meshWasRead(meshUrl, true);
-    setMeshTurn("loads");
-    setMeshHere(true);
-  }, [meshUrl]);
-  // Whoever stands in the dollhouse or the plan without it is told that it is
-  // coming, but not when it is there within a moment: the words would flicker.
-  const meshAwaited = mode !== "walk" && meshAsk !== "failed" && !meshHere;
-  const [meshWaitTold, setMeshWaitTold] = useState(false);
-  useEffect(() => {
-    if (!meshAwaited) return;
-    const timer = window.setTimeout(() => {
-      setMeshWaitTold(true);
-    }, MESH_WAIT_UNTOLD_MS);
-    return () => {
-      window.clearTimeout(timer);
-      setMeshWaitTold(false);
-    };
-  }, [meshAwaited]);
-
-  // Intent (a hover/focus on the mesh affordances) sends for the mesh at once,
-  // so that a Surface dive is less likely to fly through an unloaded void. On a
-  // computer the walk has fetched it before that, when it had its turn. A file
-  // on its way is waited for, by the dollhouse too: a second request would
-  // start again from nothing.
-  useEffect(() => {
-    // The dollhouse and the plan ask for themselves: a failure in here would be
-    // kept unseen, and answer the next press on "Try again".
-    if (mode !== "walk" || meshUrl === null || meshTurn === "comes" || !warmMesh) return;
-    const timer = window.setTimeout(() => {
-      preloadDollhouse(meshUrl);
-    }, 0);
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [mode, meshUrl, meshTurn, warmMesh]);
 
   const currentNode = nodesById.get(walk.currentId);
   const targetNode = walk.targetId === null ? undefined : nodesById.get(walk.targetId);
@@ -1482,29 +1391,6 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
       window.clearTimeout(timer);
     };
   }, [stageLive, parallaxReady]);
-  // The mesh's ~7 MB go the first time that a view has had everything it wants.
-  // Somebody who has reached for the mesh has sent its loader for it already.
-  const meshWanted = useRef(false);
-  meshWanted.current = warmMesh || mode !== "walk";
-  useEffect(() => {
-    if (line !== "free" || !parallaxReady || walkMeshMisses.current >= WALK_MESH_TRIES) return;
-    setMeshTurn((turn) => turn !== "waits" ? turn : meshWanted.current ? "loads" : "comes");
-  }, [line, parallaxReady]);
-  useEffect(() => {
-    if (meshTurn !== "comes" || meshUrl === null) return;
-    const leaving = new AbortController();
-    void fetchMeshAhead(meshUrl, leaving.signal).then((came) => {
-      if (leaving.signal.aborted) return;
-      if (!came) walkMeshMisses.current += 1;
-      setMeshTurn(came ? "loads" : "waits");
-    });
-    return () => {
-      leaving.abort();
-    };
-  }, [meshTurn, meshUrl]);
-  useEffect(() => () => {
-    if (meshUrl !== null) letGoOfMesh(meshUrl);
-  }, [meshUrl]);
   // "In motion" holds true through the sub-frame gaps BETWEEN chained hops, so
   // the arriving pano keeps deferring its heavy base upload for the whole walk —
   // not just one hop — and fires it only once you actually stop (~250 ms after
@@ -1811,23 +1697,18 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
                 currentNode={currentNode}
                 nodesById={nodesById}
                 assetBase={assetBase}
-                resting={line === "own"}
-                ownViewRef={activePanoRef}
               />
             )}
-            {parallaxReady && meshTurn === "loads" && meshUrl !== null && (
-              <MeshErrorBoundary meshUrl={meshUrl} fallback={null} onError={onMeshError}>
-                <Suspense fallback={null}>
-                  <ParallaxStage
-                    meshUrl={meshUrl}
-                    assetBase={assetBase}
-                    currentNode={currentNode}
-                    targetNode={targetNode}
-                    progress={walk.progress}
-                  />
-                  <ModelArrival onThere={onMeshThere} />
-                </Suspense>
-              </MeshErrorBoundary>
+            {parallaxReady && meshUrl !== null && (
+              <Suspense fallback={null}>
+                <ParallaxStage
+                  meshUrl={meshUrl}
+                  assetBase={assetBase}
+                  currentNode={currentNode}
+                  targetNode={targetNode}
+                  progress={walk.progress}
+                />
+              </Suspense>
             )}
             {/* The building's own navigation graph, drawn on the floor it
                 describes. Mounted BEFORE the nav rings so the rings paint over
@@ -1857,47 +1738,37 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
         ) : (
           meshUrl !== null && (
             <>
-              {meshAsk !== "failed" && meshTurn !== "comes" && (
-                <MeshErrorBoundary
-                  key={meshAsk === "first" ? "first" : "again"}
+              <Suspense fallback={null}>
+                <DollhouseStage
                   meshUrl={meshUrl}
-                  fallback={null}
-                  onError={onMeshError}
-                >
-                  <Suspense fallback={null}>
-                    <DollhouseStage
-                      meshUrl={meshUrl}
-                      nodes={manifest.nodes}
-                      currentId={walk.currentId}
-                      cutaway={
-                        dollhouseCutawayInsetM === undefined
-                          ? undefined
-                          : {
-                              enabled: mode === "dollhouse" && !dive.diving,
-                              target: extent.center,
-                              insetM: dollhouseCutawayInsetM,
-                              ...(dollhouseCutawayMinimumY === undefined
-                                ? {}
-                                : { minimumY: dollhouseCutawayMinimumY }),
-                            }
-                      }
-                      onDive={(id) => {
-                        // A dot press while measuring would fly the visitor into
-                        // the walk mid-measurement, taking the geometry the picks
-                        // were made against off stage with it.
-                        if (measureArmed) {
-                          return;
+                  nodes={manifest.nodes}
+                  currentId={walk.currentId}
+                  cutaway={
+                    dollhouseCutawayInsetM === undefined
+                      ? undefined
+                      : {
+                          enabled: mode === "dollhouse" && !dive.diving,
+                          target: extent.center,
+                          insetM: dollhouseCutawayInsetM,
+                          ...(dollhouseCutawayMinimumY === undefined
+                            ? {}
+                            : { minimumY: dollhouseCutawayMinimumY }),
                         }
-                        dive.dive(id, {
-                          position: [...orbitPosRef.current],
-                          direction: "down",
-                        });
-                      }}
-                    />
-                    <ModelArrival onThere={onMeshThere} />
-                  </Suspense>
-                </MeshErrorBoundary>
-              )}
+                  }
+                  onDive={(id) => {
+                    // A dot press while measuring would fly the visitor into
+                    // the walk mid-measurement, taking the geometry the picks
+                    // were made against off stage with it.
+                    if (measureArmed) {
+                      return;
+                    }
+                    dive.dive(id, {
+                      position: [...orbitPosRef.current],
+                      direction: "down",
+                    });
+                  }}
+                />
+              </Suspense>
               <MeshOrbitRig mode={mode} extent={extent} enabled={!dive.diving} />
               <CameraProbe position={orbitPosRef} />
               {measureArmed && (
@@ -2025,31 +1896,12 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
               : "This view could not load."}</span>
             <button type="button" onClick={() => {
               retryingPanoRef.current = walk.currentId;
-              for (const lod of panoFailure.hasPreview ? [4096] as const : [512, 4096] as const) {
-                renewPano(`${assetBase}/${twinEquirectPath(walk.currentId, lod)}`);
-              }
               setPanoFailure(null);
               setShimmerPhase("loading");
               setPanoRetries((previous) => ({
                 ...previous, [walk.currentId]: (previous[walk.currentId] ?? 0) + 1,
               }));
             }}>Retry view</button>
-          </div>
-        )}
-        {meshAwaited && meshWaitTold && (
-          <span className="vv-twin-load-shimmer" role="status">
-            <ActivityIndicator size={24} /> {TWIN_MODEL_LOADING_LINE}
-          </span>
-        )}
-        {mode !== "walk" && meshAsk === "failed" && (
-          <div className="vv-twin-load-error" role="status">
-            <span>{TWIN_MODEL_ERROR_LINE}</span>
-            <button type="button" onClick={() => {
-              setMeshAsk("again");
-              setMeshWaitTold(true);
-              // This button goes; the keyboard stays with the mode they are in.
-              viewerRef.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus();
-            }}>{TWIN_RETRY_LABEL}</button>
           </div>
         )}
       </div>

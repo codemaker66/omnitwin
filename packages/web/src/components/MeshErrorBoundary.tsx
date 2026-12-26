@@ -4,7 +4,6 @@ interface MeshErrorBoundaryProps {
   readonly children: ReactNode;
   readonly fallback: ReactNode;
   readonly meshUrl: string;
-  readonly onError?: () => void;
 }
 
 interface MeshErrorBoundaryState {
@@ -25,7 +24,6 @@ export class MeshErrorBoundary extends Component<MeshErrorBoundaryProps, MeshErr
   override componentDidCatch(error: Error): void {
     // eslint-disable-next-line no-console
     console.warn(`VenViewer: GLB load failed for ${this.props.meshUrl}, falling back to procedural mesh.`, error);
-    this.props.onError?.();
   }
 
   override componentDidUpdate(prevProps: MeshErrorBoundaryProps): void {

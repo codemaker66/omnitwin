@@ -42,8 +42,8 @@ import { prefersReducedMotion } from "./reduced-motion.js";
 // The optimized GLB (meshopt geometry + WebP textures) loads through drei's
 // useGLTF the first time dollhouse mode opens — no eager preload, so
 // walk-only visitors never pay the 7 MB at first paint. TwinViewer warms it
-// via preloadDollhouse() when somebody reaches for it, so the Surface dive is
-// less likely to fly through an unloaded void. The mesh root carries
+// via preloadDollhouse() once the walk has been idle a beat, so the Surface
+// dive never flies through an unloaded void. The mesh root carries
 // E57_TO_THREE_QUAT + MESH_OFFSET_M (twin-basis, the single calibration
 // surface); the node dots live OUTSIDE that group at e57PointToThree(t), so
 // mesh and dots agree exactly when the basis conversion is right — which is
@@ -107,8 +107,8 @@ function configureDollhouseLoader(loader: GLTFLoader): void {
 
 /**
  * Warm the dollhouse GLB (fetch + meshopt decode into drei's cache) so a
- * Surface dive started from walk mode is less likely to fly through an unloaded
- * void. TwinViewer calls this when somebody reaches for the dollhouse or the plan.
+ * Surface dive started from walk mode never flies through an unloaded void.
+ * TwinViewer schedules this once the walk has been idle a beat.
  */
 export function preloadDollhouse(meshUrl: string): void {
   useGLTF.preload(meshUrl, true, true, configureDollhouseLoader);
