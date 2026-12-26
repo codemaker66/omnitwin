@@ -9,7 +9,7 @@ import type { Env } from "../env.js";
 
 // ---------------------------------------------------------------------------
 // The server drops a socket that says nothing for 30 seconds. The passes over
-// every venue and the drafts an AI writes may take longer before they say
+// every venue, a person's erasure and the drafts an AI writes may take longer before they say
 // anything. On a real port, because the in-memory injector has no socket to
 // drop: here the server's own limit is a fifth of a second, and each pass
 // takes half a second.
@@ -66,6 +66,7 @@ vi.mock("../services/competitor-watch-data.js", async (importOriginal) => ({
 const { adminRoutes } = await import("../routes/admin.js");
 const { aiAssistantRoutes } = await import("../routes/ai-assistant.js");
 const { competitorWatchRoutes } = await import("../routes/competitor-watch.js");
+const { peopleRoutes } = await import("../routes/people.js");
 const { allowSilence, longPass } = await import("../middleware/long-request.js");
 
 const platformAdmin = JSON.stringify({ id: "u1", email: "admin@example.test", role: "admin", platformRole: "admin", venueId: "v1" });
@@ -151,6 +152,15 @@ describe("Check the pages now, on a venue's own Pricing desk", () => {
   it("answers though the pages take longer than the socket's limit", async () => {
     await server.register(competitorWatchRoutes, { db: {} as Database, prefix: "/venues/:venueId/competitor-watch" });
     expect(await call("/venues/81818181-8181-4181-8181-818181818181/competitor-watch/page-checks")).toBe(200);
+  });
+});
+
+describe("a person's own erasure", () => {
+  it("answers with its counts though it searches for longer than the socket's limit", async () => {
+    const personId = "82828282-8282-4282-8282-828282828282";
+    const db = { transaction: () => slowly({ kind: "erased", personId, counts: {} }) } as unknown as Database;
+    await server.register(peopleRoutes, { db, prefix: "/people" });
+    expect(await call(`/people/${personId}/erase`)).toBe(200);
   });
 });
 
