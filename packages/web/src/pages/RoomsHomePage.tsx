@@ -346,7 +346,9 @@ function FrontDoor({ onHeld }: { readonly onHeld: () => void }): ReactElement {
               // The page's largest paint. Lowercase via spread: react-dom 18.3
               // drops the camelCase prop (see FreshPage's hero).
               {...({ fetchpriority: "high" } as { readonly fetchpriority: string })}
-              decoding="async"
+              // In the same frame as the words around it. With "async" a browser may draw those first, and the hall
+              // went dark for some frames as this page took the place of index.html's first screen.
+              decoding="sync"
             />
             <div className="rooms__heroInk" aria-hidden="true" />
             <div className="rooms__heroText">

@@ -70,9 +70,10 @@ export function takeOverFirstScreen(page: HTMLElement): boolean {
   const ownLit = ownPlaces[underMouse];
   if (lit !== undefined && ownLit !== undefined) keepLit(ownLit, getComputedStyle(lit));
 
-  // A browser may take some frames to draw a new <img>, even one whose picture it
-  // has already. Until it has drawn the page's own, the one on the screen stays
-  // beneath; and for good where the page's own never gets a picture to draw.
+  // Both are drawn in the same frame as the words (decoding="sync"), but the
+  // page's own may have no picture yet: a browser that may not use the one it has
+  // any more asks for it anew. Until it has drawn the page's own, the one on the
+  // screen stays beneath; and for good where the page's own never gets a picture.
   const shown = standing.querySelector("img");
   const photograph = page.querySelector("img");
   if (shown !== null && photograph !== null) {

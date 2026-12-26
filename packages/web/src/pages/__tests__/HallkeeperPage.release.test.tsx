@@ -162,7 +162,7 @@ describe("the phone names the release the paper names", () => {
       }
     }
     expect(rows.map((row) => row.join(""))).toEqual(V3.paperCheck?.qr.rows);
-    expect(V3.paperCheck?.url).toMatch(/\/sheet-check\?s=[0-9a-f-]{36}&v=3&h=[0-9a-f]{16}$/u);
+    expect(V3.paperCheck?.url).toMatch(/\/sheet-check\?s=[0-9a-f-]{36}&v=3&h=[0-9a-f]{16}&t=[0-9a-f]{16}$/u);
   });
 });
 
@@ -245,7 +245,7 @@ describe("the phone says when it is no longer the version in force", () => {
     expect(mark.textContent).toContain("v4");
     expect(mark.textContent).toContain("v3");
     expect(vi.mocked(checkSheetPaper)).toHaveBeenCalledWith(
-      { s: expect.stringMatching(/^[0-9a-f-]{36}$/u) as unknown, v: 3, h: expect.stringMatching(/^[0-9a-f]{16}$/u) as unknown },
+      { s: expect.stringMatching(/^[0-9a-f-]{36}$/u) as unknown, v: 3, h: expect.stringMatching(/^[0-9a-f]{16}$/u) as unknown, t: expect.stringMatching(/^[0-9a-f]{16}$/u) as unknown },
       expect.any(AbortSignal),
     );
     // A print made from this screen says so too.

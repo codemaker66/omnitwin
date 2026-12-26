@@ -164,6 +164,15 @@ describe("the page takes the place of its first screen", () => {
     expect(ownPage()?.classList.contains("rooms--resolved")).toBe(true);
   });
 
+  // With "async" a browser may draw the words around it first: Safari's engine showed the hall dark for some frames.
+  it("asks for both photographs to be drawn in the same frame as the words", () => {
+    open("/");
+    const photographs = (): (string | null)[] => [...document.querySelectorAll(".rooms__hero img")].map((image) => image.getAttribute("decoding"));
+    expect(photographs()).toEqual(["sync"]);
+    mount();
+    expect(photographs()).toEqual(["sync", "sync"]);
+  });
+
   it.each([
     ["until the page's own has been drawn", true, 1_535],
     ["until the page's own is there, though the browser could not say when it was drawn", false, 1_535],
