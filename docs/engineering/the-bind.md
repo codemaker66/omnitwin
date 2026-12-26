@@ -62,7 +62,9 @@ Postgres tests.
 (`EVENT_STATUS_FOLLOWS_DIARY`), and hours that its live bookings contradict
 (`EVENT_TIMES_FOLLOW_DIARY`, with the Diary's own in the answer): from the first
 confirmed booking's start to the last one's end, or across the live options
-before anything is confirmed. With nothing live the event's hours are its own.
+before anything is confirmed. An end is judged where it is given: hours that already
+differ can be put right one end at a time. With nothing live the event's hours are its
+own.
 The Diary calendar no longer paints or checks
 the phases of a `lost` or `cancelled` event, so a released competing option's
 plan leaves the room. An event that gave its last booking to another one ends the

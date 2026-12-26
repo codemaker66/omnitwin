@@ -1,0 +1,132 @@
+{
+ "a-deadlock-is-an-error-of-the-server": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "error instanceof LadderMoved || lockConflictOf(error) !== null",
+  "to": "error instanceof LadderMoved"
+ },
+ "a-deadlock-is-never-tried-again": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "if (tries < LADDER_TRIES) continue;",
+  "to": "if (tries < LADDER_TRIES && error instanceof LadderMoved) continue;"
+ },
+ "a-new-booking-in-a-deadlock-is-an-error": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "    if (lockConflictOf(error) !== null) return LOCK_CONFLICT;\n",
+  "to": ""
+ },
+ "a-step-in-a-deadlock-is-an-error": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "    if (lockConflictOf(error) !== null) return BOOKING_STATE_CHANGED;\n",
+  "to": ""
+ },
+ "the-panel-blames-a-colleague-for-its-own-save": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "!putThereByOwn(refused.rule, refused.fields, ruleUnanswered.current)",
+  "to": "refused.fields.length > 0"
+ },
+ "the-panel-takes-a-colleagues-price-for-its-own": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "refused.rule === null || !putThereByOwn(refused.rule, refused.fields, ruleUnanswered.current)",
+  "to": "refused.rule === null"
+ },
+ "the-panel-does-not-look-after-a-lost-answer": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "if (ruleForm.mode === \"edit\" && saveMayHaveLanded(error)) {",
+  "to": "if (savingRule && ruleForm.mode === \"edit\" && saveMayHaveLanded(error)) {"
+ },
+ "the-panel-says-saved-without-reading-it": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "if (now !== undefined && putThereByOwn(now, PRICING_RULE_SEEN_FIELDS.filter((field) => change[field] !== undefined), [change])) {",
+  "to": "if (now !== undefined) {"
+ },
+ "a-price-goes-over-guest-bands": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "if (banded || ruleAmount === ruleFormOpened.amount)",
+  "to": "if (ruleAmount === ruleFormOpened.amount)"
+ },
+ "a-way-of-charging-goes-over-guest-bands": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "if (banded || ruleType === ruleFormOpened.type)",
+  "to": "if (ruleType === ruleFormOpened.type)"
+ },
+ "a-form-left-is-said-to-keep-the-words": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "if (refused !== null && !onScreen.current) {",
+  "to": "if (refused !== null && savingRule) {"
+ },
+ "one-field-of-its-own-makes-all-its-own": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "return fields.length > 0 && fields.every((field) =>",
+  "to": "return fields.length > 0 && fields.some((field) =>"
+ },
+ "a-time-with-its-seconds-is-another": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "value.slice(0, 5) : value ?? null",
+  "to": "value : value ?? null"
+ },
+ "the-desk-blames-a-colleague-for-its-own-save": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": "!putThereByOwn(refused.rule, refused.fields, unanswered.current.get(ruleId) ?? [])",
+  "to": "refused.fields.length > 0"
+ },
+ "the-desk-takes-a-colleagues-price-for-its-own": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": "refused.rule === null || !putThereByOwn(refused.rule, refused.fields, unanswered.current.get(ruleId) ?? [])",
+  "to": "refused.rule === null"
+ },
+ "a-notice-speaks-of-a-version-beside": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": "withoutBesideWords(text)",
+  "to": "text"
+ },
+ "a-read-that-failed-is-not-asked-again": {
+  "file": "packages/web/src/components/dashboard/ClientsDesk.tsx",
+  "from": "  }, [today, nowMs]);",
+  "to": "  }, [today]);"
+ },
+ "last-nights-list-is-taken-for-todays": {
+  "file": "packages/web/src/components/dashboard/ClientsDesk.tsx",
+  "from": "if (upcoming.every(({ preferredDate }) => preferredDate === null || preferredDate >= today)) listedFor.current = today;",
+  "to": "listedFor.current = today;"
+ },
+ "the-lists-are-asked-for-every-minute": {
+  "file": "packages/web/src/components/dashboard/ClientsDesk.tsx",
+  "from": "if (listedFor.current === today || asking.current?.day === today) return;",
+  "to": "if (asking.current?.day === today) return;"
+ },
+ "a-slow-answer-is-asked-for-again": {
+  "file": "packages/web/src/components/dashboard/ClientsDesk.tsx",
+  "from": "if (listedFor.current === today || asking.current?.day === today) return;",
+  "to": "if (listedFor.current === today) return;"
+ },
+ "the-keyboard-goes-to-save": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSuppliers.tsx",
+  "from": "    setProblem(busy ? STILL_SAVING : finishWords);\n    firstRef.current?.focus();",
+  "to": "    setProblem(busy ? STILL_SAVING : finishWords);\n    saveRef.current?.focus();"
+ },
+ "to-finish-it-hides-why-it-is-not-saved": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSuppliers.tsx",
+  "from": "const said = !stands ? unsaved : problem === finishWords && unsaved !== \"\" ? ",
+  "to": "const said = !stands ? unsaved : problem === \"\" && unsaved !== \"\" ? "
+ },
+ "an-add-is-told-to-save": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSuppliers.tsx",
+  "from": "`${submitLabel} or cancel this first, then open another.`",
+  "to": "`${submitLabel === \"\" ? \"\" : \"Save\"} or cancel this first, then open another.`"
+ },
+ "the-end-not-given-is-judged-too": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "const endIsAnother = patch.endsAt !== undefined && next.endsAt",
+  "to": "const endIsAnother = next.endsAt"
+ },
+ "the-start-not-given-is-judged-too": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "const startIsAnother = patch.startsAt !== undefined && next.startsAt",
+  "to": "const startIsAnother = next.startsAt"
+ },
+ "a-wrong-end-passes-beside-a-wrong-start": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "(startIsAnother || endIsAnother)",
+  "to": "startIsAnother"
+ }
+}

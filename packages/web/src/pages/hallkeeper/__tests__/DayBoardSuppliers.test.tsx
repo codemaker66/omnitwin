@@ -479,15 +479,19 @@ describe("SuppliersSection", () => {
     view.rerender(<SuppliersSection {...props} arrivals={[arrival({ revision: 2, note: "Six players" })]} />);
     await act(async () => { answer.resolve("saved"); await answer.promise; });
     expect(within(form).getByLabelText<HTMLInputElement>("Door").value).toBe("the Hutcheson Street door");
-    expect(within(form).getByRole("status").textContent).toBe("Saved, but without your latest changes: check the form, then save again.");
+    const SAVED_WITHOUT = "Saved, but without your latest changes: check the form, then save again.";
+    expect(within(form).getByRole("status").textContent).toBe(SAVED_WITHOUT);
     expect(within(form).queryByRole("group")).toBeNull();
+    // Another form asked for over it takes none of that away.
+    fireEvent.click(screen.getByRole("button", { name: "Add a supplier" }));
+    expect(within(form).getByRole("status").textContent).toBe(`${SAVED_WITHOUT} Save or cancel this first, then open another.`);
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ id: BAND }), 2,
       expect.objectContaining({ note: "Six players", entrance: "the Hutcheson Street door" }), expect.objectContaining({ earlierUnanswered: false }));
     await waitFor(() => { expect(screen.queryByRole("form")).toBeNull(); });
   });
 
-  it("opens no other form over one that is written in: it says to finish that one, with the keyboard on its button", () => {
+  it("opens no other form over one that is written in: it says to finish that one, with the keyboard in its first box and never on its button", () => {
     const FINISH = "Save or cancel this first, then open another.";
     const flowers = arrival({ id: FLOWERS, supplierName: "Thistle & Fern Flowers", arrivesAt: at("15:00"), leavesBy: null });
     show({ arrivals: [arrival(), flowers], canPlan: true });
@@ -508,7 +512,7 @@ describe("SuppliersSection", () => {
       expect(screen.getAllByRole("form")).toEqual([change]);
       expect(within(change).getByLabelText<HTMLTextAreaElement>("Note").value).toBe("Two buckets");
       expect(within(change).getByRole("status").textContent).toBe(FINISH);
-      expect(document.activeElement).toBe(within(change).getByRole("button", { name: "Save" }));
+      expect(document.activeElement).toBe(within(change).getByLabelText("Supplier"));
     }
     // Taken out again there is nothing to finish, and nothing in the way.
     fireEvent.change(within(change).getByLabelText("Note"), { target: { value: "Five players" } });
@@ -519,8 +523,8 @@ describe("SuppliersSection", () => {
     fireEvent.change(within(add).getByLabelText("Supplier"), { target: { value: "DJ Morven" } });
     press("Change The Kelvin Reelers");
     expect(screen.getAllByRole("form")).toEqual([add]);
-    expect(within(add).getByRole("status").textContent).toBe(FINISH);
-    expect(document.activeElement).toBe(within(add).getByRole("button", { name: "Add" }));
+    expect(within(add).getByRole("status").textContent).toBe("Add or cancel this first, then open another.");
+    expect(document.activeElement).toBe(within(add).getByLabelText("Supplier"));
   });
 
   it("does not say that an add with no answer is not saved when another form is asked for, before and after they are listed", async () => {
@@ -536,7 +540,7 @@ describe("SuppliersSection", () => {
     const asksFor = (name: string): void => {
       fireEvent.click(screen.getByRole("button", { name }));
       expect(screen.getAllByRole("form")).toEqual([form]);
-      expect(within(form).getByRole("status").textContent).toBe("Save or cancel this first, then open another.");
+      expect(within(form).getByRole("status").textContent).toBe("Add or cancel this first, then open another.");
       expect(screen.getByRole("region", { name: "Suppliers" }).textContent).not.toMatch(/not saved|saved yet/iu);
     };
     // Nobody can tell whether they were added.
