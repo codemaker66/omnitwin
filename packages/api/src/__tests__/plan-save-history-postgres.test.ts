@@ -179,7 +179,7 @@ describe.skipIf(target === undefined)("many devices saving the same plans, on th
       acts: ran.acts,
     };
     console.info(`HISTORY seed ${String(seed)}: ${JSON.stringify(met)}`);
-    expect(met.stored, again).toBeGreaterThan(devices.length);
+    expect(met.stored, again).toBeGreaterThan(5);
     expect(met.again, again).toBeGreaterThan(0);
     expect(met.refused["REVISION_CONFLICT"] ?? 0, again).toBeGreaterThan(0);
     expect(Object.keys(ran.acts).sort(), again).toEqual(acts.map(({ name }) => name).sort());

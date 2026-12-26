@@ -127,11 +127,30 @@ export async function runHistory(bench: SavingBench, options: RunOptions): Promi
   const until = performance.now() + options.limitMs;
   const inTime = (): boolean => performance.now() < until;
 
-  /** The minute of every limiter is over before anybody's allowance in it can be. */
-  const counted = (): void => {
+  let out = 0;
+  let minute: Promise<void> | null = null;
+  /**
+   * One request of a device. The minute of every limiter is over before anybody's allowance in it can be, and the clock
+   * is moved on only while no device waits for an answer: a request has so long to wait for a connection, by that clock.
+   */
+  async function counted<T>(request: () => Promise<T>): Promise<T> {
+    while (minute !== null) await minute;
     requests += 1;
-    if (requests % 60 === 0) bench.nextMinute();
-  };
+    if (requests % 60 === 0) {
+      minute = (async () => {
+        while (out > 0) await pause(1);
+        bench.nextMinute();
+        minute = null;
+      })();
+      await minute;
+    }
+    out += 1;
+    try {
+      return await request();
+    } finally {
+      out -= 1;
+    }
+  }
 
   async function device(one: HistoryDevice, index: number): Promise<void> {
     const chance = chanceFrom(options.seed * 1_000 + index);
@@ -144,12 +163,13 @@ export async function runHistory(bench: SavingBench, options: RunOptions): Promi
     const answered = (): void => { answers.set(plan.id, (answers.get(plan.id) ?? 0) + 1); };
 
     async function send(save: ComposedSave): Promise<SentSave> {
-      counted();
-      const sentAt = moment += 1;
-      const answer = await bench.server.inject({
-        method: "PUT", url: `/plans/${plan.id}/document`, remoteAddress,
-        headers: { "content-type": "application/json", "idempotency-key": save.saveId, ...headers }, payload: JSON.stringify(save.body),
-      });
+      const { sentAt, answer } = await counted(async () => ({
+        sentAt: moment += 1,
+        answer: await bench.server.inject({
+          method: "PUT", url: `/plans/${plan.id}/document`, remoteAddress,
+          headers: { "content-type": "application/json", "idempotency-key": save.saveId, ...headers }, payload: JSON.stringify(save.body),
+        }),
+      }));
       const refusal = answer.statusCode === 200 ? {} : answer.json<{ code?: string; details?: unknown }>();
       const record: SentSave = {
         kind: "save", device: name, asker: who, planId: plan.id, sentAt, answeredAt: moment += 1, saveId: save.saveId, body: save.body,
@@ -163,9 +183,9 @@ export async function runHistory(bench: SavingBench, options: RunOptions): Promi
     /** The plan as it now is for this device; null when it is not there for it. */
     async function open(): Promise<DeviceCopy | null> {
       for (let tries = 0; tries < TRIES; tries += 1) {
-        counted();
-        const sentAt = moment += 1;
-        const answer = await bench.server.inject({ method: "GET", url: `/plans/${plan.id}`, headers, remoteAddress });
+        const { sentAt, answer } = await counted(async () => ({
+          sentAt: moment += 1, answer: await bench.server.inject({ method: "GET", url: `/plans/${plan.id}`, headers, remoteAddress }),
+        }));
         const answeredAt = moment += 1;
         answered();
         if (answer.statusCode === 403 || answer.statusCode === 404) return null;

@@ -297,8 +297,12 @@ export function untrueIn({ states, asked, ended }: PlanHistory): readonly Untrue
   }
 
   // Each connection that is ended can fail the one request it was working for, and nothing else may.
-  const failed = saves.filter(({ status }) => status >= 500).length;
-  if (failed > ended) found.push({ rule: "answers", planId: "", says: `${String(failed)} saves failed on the server, and only ${String(ended)} connections were ended` });
+  const failed = saves.filter(({ status }) => status >= 500);
+  if (failed.length > ended) {
+    const answers = failed.map(({ status, code }) => `${String(status)} ${code ?? "without a code"}`);
+    const each = [...new Set(answers)].sort().map((answer) => `${String(answers.filter((one) => one === answer).length)} times ${answer}`).join(", ");
+    found.push({ rule: "answers", planId: "", says: `${String(failed.length)} saves failed on the server (${each}), and only ${String(ended)} connections were ended` });
+  }
   return found;
 }
 
