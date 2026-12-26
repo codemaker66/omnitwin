@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useLocation } from "react-router-dom";
-import { ActivityIndicator } from "./Activity.js";
+import { ActivityIndicator, ActivityStatus } from "./Activity.js";
 import { ArrivalFiligree } from "./ArrivalFiligree.js";
 import {
   isPlannerArrivalPath,
@@ -8,6 +8,7 @@ import {
   resolveArrivalMedia,
   type ArrivalMediaPlate,
 } from "./arrival-media.js";
+import { standingFirstScreen, waitSaidIn } from "../../lib/front-door-block.js";
 import { prefersReducedMotion } from "../../lib/reduced-motion.js";
 import "./RouteArrival.css";
 
@@ -30,6 +31,15 @@ function defaultHeadingForRoute(pathname: string, plate: ArrivalMediaPlate | nul
 /** A route's real pending state. Never waits for images, video, or a timer. */
 export function RouteArrival(): ReactElement {
   const { pathname, search } = useLocation();
+  // The front door's first screen stands above this, so the wait goes on where index.html's own left off: below the
+  // hall, and said once it has lasted a while, which may have been before the app came.
+  if (standingFirstScreen() !== null) {
+    return (
+      <div className="vv-activity-boot" style={{ animationDelay: `${String(waitSaidIn())}ms` }}>
+        <ActivityStatus>Opening Venviewer…</ActivityStatus>
+      </div>
+    );
+  }
   // A visitor opening the tour is not opening a "Workspace": name the page
   // they asked for and what is happening, as the tour's own stages do.
   if (TOUR_PATH.test(pathname)) {

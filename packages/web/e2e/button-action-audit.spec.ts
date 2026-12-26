@@ -1961,6 +1961,8 @@ test.describe("SS++ button and action inventory", () => {
       path: "/",
       waitFor: async (page) => {
         await expect(page.getByRole("heading", { level: 1, name: "Grand Hall", exact: true })).toBeVisible();
+        // The hall's name stands in the document before the rest of the page is there.
+        await expect(page.getByRole("heading", { name: "More rooms", exact: true })).toBeVisible();
       },
     },
     {

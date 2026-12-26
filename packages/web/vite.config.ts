@@ -12,6 +12,7 @@ import { splatStagingPlugin } from "./src/lib/splat-staging-plugin";
 import { venueStructuredDataPlugin } from "./src/lib/venue-structured-data-plugin";
 import { routeDocumentsPlugin } from "./src/lib/route-documents-plugin";
 import { homeRoutePreloadPlugin } from "./src/lib/home-route-preload-plugin";
+import { frontDoorBlockPlugin } from "./src/lib/front-door-block-plugin";
 
 // ---------------------------------------------------------------------------
 // Vite config — punch list #16 bundle splitting
@@ -39,8 +40,15 @@ export default defineConfig(({ mode }) => {
   // shared venue truth (T-649), so it can never drift from the page's figures.
   // Each public page also gets a titled copy of index.html, so crawlers that
   // do not run JavaScript read its own title (src/lib/route-documents.ts).
-  // The home route's chunks are preloaded from index.html (home-route-preload-plugin.ts).
-  const plugins: PluginOption[] = [react(), venueStructuredDataPlugin(), homeRoutePreloadPlugin(), routeDocumentsPlugin()];
+  // The home route's chunks are preloaded from index.html (home-route-preload-plugin.ts),
+  // and its first screen stands there until they have come (front-door-block-plugin.ts).
+  const plugins: PluginOption[] = [
+    react(),
+    venueStructuredDataPlugin(),
+    homeRoutePreloadPlugin(),
+    frontDoorBlockPlugin(),
+    routeDocumentsPlugin(),
+  ];
 
   // Captured splat tiles are staged outside the repository (roughly a gigabyte
   // across the eight Trades Hall rooms), so `public/` cannot hold them. In

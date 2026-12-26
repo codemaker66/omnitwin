@@ -17,10 +17,12 @@ export const SEED_USER = {
   id: STAFF, email: "catherine@moves.example.test", role: "admin", platformRole: "none", venueId: VENUE_ID, name: "Catherine Tait",
 };
 
-/** These two open on a photograph, which is most of what there is to see. */
-const FRONT_DOOR = { heading: at("h1", "Grand Hall"), main: { sel: "img.rooms__heroPoster", loaded: true, within: ".rooms__hero" } };
+/** These two open on a photograph, which is most of what there is to see. The front door's is the app's own page, not the
+ *  first screen that stands in the document before it (lib/front-door-block-plugin.ts). */
+const FRONT_DOOR = { heading: at("[data-testid='rooms-home'] h1", "Grand Hall"),
+  main: { sel: "[data-testid='rooms-home'] img.rooms__heroPoster", loaded: true, within: ".rooms__hero" } };
 /** Its foot, where the browser returns someone who pressed a link there. */
-const FRONT_DOOR_FOOT = { heading: at(".rooms__footLinks a, #enquire a, h1"), main: at(".rooms__footLegal a, #enquire button, .rooms__heroActions a") };
+const FRONT_DOOR_FOOT = { heading: at(".rooms__footLinks a, #enquire a, [data-testid='rooms-home'] h1"), main: at(".rooms__footLegal a, #enquire button, [data-testid='rooms-home'] .rooms__heroActions a") };
 const ABOUT = { heading: at("h1"), main: { sel: "img.fr-hero-photo", loaded: true } };
 const SIGN_IN = { heading: at("h1", "Sign in"), main: at(".auth-page__form-shell") };
 const LEGAL = { heading: at("h1"), main: at("main p") };

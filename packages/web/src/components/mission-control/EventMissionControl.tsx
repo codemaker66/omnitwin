@@ -21,18 +21,17 @@ import {
   Users,
 } from "lucide-react";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
-import {
-  resolveRotaTimeZone,
-  type EventMissionBoard,
-  type EventMissionEvent,
-  type EventMissionIncident,
-  type EventMissionIncidentSeverity,
-  type EventMissionIncidentStatus,
-  type EventMissionPhase,
-  type EventMissionReplay,
-  type EventMissionTask,
-  type EventMissionTimeline,
-  type OpsTaskStatus,
+import type {
+  EventMissionBoard,
+  EventMissionEvent,
+  EventMissionIncident,
+  EventMissionIncidentSeverity,
+  EventMissionIncidentStatus,
+  EventMissionPhase,
+  EventMissionReplay,
+  EventMissionTask,
+  EventMissionTimeline,
+  OpsTaskStatus,
 } from "@omnitwin/types";
 import { ApiError, api } from "../../api/client.js";
 import {
@@ -48,7 +47,6 @@ import {
   transitionEventMissionTask,
   updateEventMissionIncident,
 } from "../../api/event-mission-control.js";
-import { useVenueClock } from "../../pages/hallkeeper/lib/use-venue-timezone.js";
 import "../../styles/hallkeeper-register.css";
 import "./EventMissionControl.css";
 
@@ -74,12 +72,6 @@ interface IncidentDraft {
   readonly severity: EventMissionIncidentSeverity;
 }
 
-/** An older moment as it was read, and the number it was asked for. */
-interface LoadedReplay {
-  readonly sequence: number;
-  readonly answer: EventMissionReplay;
-}
-
 type MissionLoadState = "loading" | "absent" | "ready" | "error";
 
 const EMPTY_INCIDENT: IncidentDraft = { title: "", detail: "", severity: "attention" };
@@ -89,9 +81,6 @@ const POLL_INTERVAL_MS = 5_000;
  *  still lands one. */
 const POLL_PATIENCE_MS = 15_000;
 const POLL_PATIENCE_AT_MOST_MS = 60_000;
-/** How often a finished mission is read: a colleague may still acknowledge
- *  something in it. */
-const FINISHED_INTERVAL_MS = 60_000;
 const PRESENCE_INTERVAL_MS = 10_000;
 const MAX_TIMELINE_PAGES = 20;
 
@@ -157,11 +146,10 @@ export function acknowledgementSummary(event: EventMissionEvent): { readonly tit
   }
 }
 
-/** A phase's place in the evening, in words: the one now, the one next. In an
- *  older moment nothing is "now": the phase then running names the moment. */
-function phaseWord(phase: EventMissionPhase, nextId: string | null, moment: number | null): string {
+/** A phase's place in the evening, in words: the one now, the one next. */
+function phaseWord(phase: EventMissionPhase, nextId: string | null): string {
   switch (phase.status) {
-    case "active": return moment === null ? "Now" : `At #${String(moment)}`;
+    case "active": return "Now";
     case "completed": return "Done";
     case "skipped": return "Skipped";
     case "pending": return phase.id === nextId ? "Next" : "Later";
@@ -173,10 +161,10 @@ function isStale(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 409 || error.status === 422);
 }
 
-function formatMissionTime(iso: string, timeZone: string): string {
+function formatMissionTime(iso: string): string {
   const value = new Date(iso);
   if (Number.isNaN(value.getTime())) return "Time unavailable";
-  return value.toLocaleTimeString("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return value.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
 function replaceTask(board: EventMissionBoard, task: EventMissionTask): EventMissionBoard {
@@ -341,11 +329,7 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
   const [loadState, setLoadState] = useState<MissionLoadState>("loading");
   const [board, setBoard] = useState<EventMissionBoard | null>(null);
   const [timeline, setTimeline] = useState<EventMissionTimeline | null>(null);
-  const [replay, setReplay] = useState<LoadedReplay | null>(null);
-  // Whether the point the slider stands at did not load, and how often
-  // somebody has pressed "Try again".
-  const [replayFailed, setReplayFailed] = useState(false);
-  const [replayAttempt, setReplayAttempt] = useState(0);
+  const [replay, setReplay] = useState<EventMissionReplay | null>(null);
   const [viewingSequence, setViewingSequence] = useState(0);
   // One write at a time, named by its exact action ("phase:<id>:active"), so
   // only the pressed control says it is working.
@@ -364,29 +348,12 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
   // act on something not yet read.
   const [focusTarget, setFocusTarget] = useState<string | null>(null);
   const [sessionId] = useState(createUuid);
-  // The page looks back from the first move of the slider, whether or not
-  // that moment has loaded. Only the present may be acted on.
-  const looksBack = board !== null && viewingSequence < board.latestSequence;
-  // The mission and its two numbers as they stand this instant: a press and a
-  // poll can both come before the page is drawn again.
-  const missionIdRef = useRef<string | null>(null);
   const latestSequenceRef = useRef(0);
-  const viewingSequenceRef = useRef(0);
   // When the mission was last read, and whether a later read has failed or
   // gone unanswered: "Live now" is said only while the reads come back.
   const [readAt, setReadAt] = useState(() => new Date().toISOString());
   const [behind, setBehind] = useState(false);
-  // Seen again after a long absence, and not read since.
-  const [catchingUp, setCatchingUp] = useState(false);
-  const readAtRef = useRef(readAt);
-  const refreshRef = useRef<AbortController | null>(null);
-  // A finished mission whose last read came back is read less often.
-  const restsRef = useRef(false);
   const timelineRef = useRef<EventMissionTimeline | null>(null);
-  // Every time here is the venue's. A zone that this browser does not know
-  // would throw in each of them, and take the page down.
-  const { timeZone } = useVenueClock(board?.mission.venueId ?? null);
-  const venueZone = resolveRotaTimeZone(timeZone);
 
   useEffect(() => {
     if (focusTarget === null) return;
@@ -406,65 +373,33 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
     });
   }, []);
 
-  /** Goes to a number in the history. What did not load was the number before,
-   *  so that is forgotten, and at the end no older moment is kept. */
-  const viewSequence = useCallback((sequence: number) => {
-    viewingSequenceRef.current = sequence;
-    setViewingSequence(sequence);
-    setReplayFailed(false);
-    if (sequence >= latestSequenceRef.current) setReplay(null);
-  }, []);
-
-  /** Whether a press comes from someone who looks back. A press can come
-   *  after the slider has moved and before the button has left the page. */
-  const pressLooksBack = useCallback(() => viewingSequenceRef.current < latestSequenceRef.current, []);
-
   const applyBoard = useCallback((next: EventMissionBoard) => {
-    const wasAtTheEnd = viewingSequenceRef.current === latestSequenceRef.current;
-    const isAnotherMission = missionIdRef.current !== next.mission.id;
-    missionIdRef.current = next.mission.id;
-    latestSequenceRef.current = next.latestSequence;
+    const previousLatestSequence = latestSequenceRef.current;
     setBoard(next);
     setLoadState("ready");
-    if (wasAtTheEnd || isAnotherMission) viewSequence(next.latestSequence);
-    if (isAnotherMission) {
-      // A line of history or a question about one mission means nothing in
-      // another, no more than its numbers do.
-      setTimeline(null);
-      setEndConfirm(false);
-      showError("mission-complete", null);
-    }
-  }, [showError, viewSequence]);
-
-  const markRead = useCallback(() => {
-    const now = new Date().toISOString();
-    readAtRef.current = now;
-    setReadAt(now);
-    setBehind(false);
-    setCatchingUp(false);
+    setViewingSequence((current) => current === previousLatestSequence ? next.latestSequence : current);
+    latestSequenceRef.current = next.latestSequence;
   }, []);
 
   const loadMission = useCallback(async (signal?: AbortSignal, silent = false): Promise<void> => {
-    const givenUp = (): boolean => signal?.aborted === true;
     if (!silent) setLoadState("loading");
     try {
       const next = await getEventMission(props.eventId, signal);
-      if (givenUp()) return;
       applyBoard(next);
       const currentTimeline = timelineRef.current?.missionId === next.mission.id
         ? timelineRef.current
         : null;
       const afterSequence = silent ? currentTimeline?.events.at(-1)?.sequence ?? 0 : 0;
       const loadedTimeline = await loadMissionTimelinePages(next.mission.id, signal, afterSequence);
-      if (givenUp()) return;
       const nextTimeline = currentTimeline !== null && afterSequence > 0
         ? { ...loadedTimeline, events: mergeTimelineEvents(currentTimeline.events, loadedTimeline.events) }
         : loadedTimeline;
       timelineRef.current = nextTimeline;
       setTimeline(nextTimeline);
-      markRead();
+      setReadAt(new Date().toISOString());
+      setBehind(false);
     } catch (error) {
-      if (givenUp()) return;
+      if (signal?.aborted === true) return;
       if (error instanceof ApiError && error.status === 404) {
         setBoard(null);
         setTimeline(null);
@@ -473,23 +408,10 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
         setLoadState("absent");
         return;
       }
-      if (!silent) {
-        setLoadState("error");
-        return;
-      }
-      // One that dies while nobody looks may have died with the phone's
-      // sleep. The return asks anew, and that read says how the line is.
-      if (document.visibilityState !== "hidden") setBehind(true);
+      if (silent) setBehind(true);
+      else setLoadState("error");
     }
-  }, [applyBoard, markRead, props.eventId]);
-
-  /** The read after a write. Like the tick's, it is not asked for while the
-   *  page is hidden, and is given up when it has been hidden meanwhile. */
-  const refresh = useCallback(() => {
-    if (document.visibilityState === "hidden") return;
-    refreshRef.current ??= new AbortController();
-    void loadMission(refreshRef.current.signal, true);
-  }, [loadMission]);
+  }, [applyBoard, props.eventId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -501,71 +423,39 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
     props.onMissionActiveChange?.(board?.mission.status === "live");
   }, [board?.mission.status, props.onMissionActiveChange]);
 
-  const hasBoard = board !== null;
-  const finished = board !== null && board.mission.status !== "live";
-  useEffect(() => { restsRef.current = finished && !behind && loadState === "ready"; }, [behind, finished, loadState]);
-
-  // It depends on nothing that a read can change: its clean-up gives up the
-  // read under way, and between a board that says the mission is over, or that
-  // another has begun, and the lines of its history there is still one.
   useEffect(() => {
-    if (!hasBoard) return;
+    if (board === null) return;
     let asked: { readonly at: number; readonly controller: AbortController } | null = null;
     let patience = POLL_PATIENCE_MS;
-    let lastAskedAt = Date.now();
-    const ask = (): void => {
-      const read = { at: Date.now(), controller: new AbortController() };
-      asked = read;
-      lastAskedAt = read.at;
-      void loadMission(read.controller.signal, true).finally(() => {
-        if (asked !== read) return;
-        asked = null;
-        patience = POLL_PATIENCE_MS;
-      });
-    };
     const interval = window.setInterval(() => {
-      if (document.visibilityState === "hidden") return;
       if (asked !== null) {
         if (Date.now() - asked.at < patience) return;
         // No answer at all: say so, and ask again rather than wait for ever.
         asked.controller.abort();
         patience = Math.min(patience * 2, POLL_PATIENCE_AT_MOST_MS);
         setBehind(true);
-      } else if (restsRef.current && Date.now() - lastAskedAt < FINISHED_INTERVAL_MS) return;
-      ask();
+      }
+      const read = { at: Date.now(), controller: new AbortController() };
+      asked = read;
+      void loadMission(read.controller.signal, true).finally(() => {
+        if (asked !== read) return;
+        asked = null;
+        patience = POLL_PATIENCE_MS;
+      });
     }, POLL_INTERVAL_MS);
-    const seenAgain = (): void => {
-      if (document.visibilityState === "hidden") return;
-      // What was under way may have died with the phone's sleep, and being
-      // hidden is not a line that does not answer.
-      asked?.controller.abort();
-      refreshRef.current?.abort();
-      refreshRef.current = null;
-      patience = POLL_PATIENCE_MS;
-      if (Date.now() - Date.parse(readAtRef.current) > POLL_PATIENCE_MS) setCatchingUp(true);
-      // The same goes for a point of the history that was on its way.
-      setReplayFailed(false);
-      setReplayAttempt((count) => count + 1);
-      ask();
-    };
-    document.addEventListener("visibilitychange", seenAgain);
     return () => {
       window.clearInterval(interval);
-      document.removeEventListener("visibilitychange", seenAgain);
       asked?.controller.abort();
     };
-  }, [hasBoard, loadMission]);
+  }, [board?.mission.id, loadMission]);
 
-  // A finished mission is sent no heartbeat, and the operator leaves its
-  // presence list as someone who closes the page does.
-  const heartbeatMissionId = board === null || finished ? null : board.mission.id;
+  const heartbeatMissionId = board?.mission.id ?? null;
   const heartbeatPhaseId = board?.phases.find((phase) => phase.status === "active")?.phaseId ?? null;
-  const heartbeatView = looksBack ? "replay" : "board";
+  const heartbeatView = replay === null ? "board" : "replay";
 
   useEffect(() => {
     if (heartbeatMissionId === null) return;
     const heartbeat = (): void => {
-      if (document.visibilityState === "hidden") return;
       void heartbeatEventMissionPresence(heartbeatMissionId, {
         sessionId,
         activePhaseId: heartbeatPhaseId,
@@ -575,11 +465,7 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
     };
     heartbeat();
     const interval = window.setInterval(heartbeat, PRESENCE_INTERVAL_MS);
-    document.addEventListener("visibilitychange", heartbeat);
-    return () => {
-      window.clearInterval(interval);
-      document.removeEventListener("visibilitychange", heartbeat);
-    };
+    return () => { window.clearInterval(interval); };
   }, [heartbeatMissionId, heartbeatPhaseId, heartbeatView, sessionId]);
 
   useEffect(() => {
@@ -589,33 +475,28 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
     };
   }, [heartbeatMissionId, sessionId]);
 
-  // What the page shows while it looks back: the older moment, or nothing yet
-  // and so still the latest.
-  const missionId = board?.mission.id ?? null;
-  const loaded = looksBack && replay !== null && replay.answer.missionId === missionId ? replay : null;
-  const shown = loaded?.answer ?? null;
-  const shownSequence = shown?.throughSequence ?? board?.latestSequence ?? 0;
-  const wantedSequence = looksBack && loaded?.sequence !== viewingSequence ? viewingSequence : null;
-
-  // What has happened up to a number never changes, so a point is read once,
-  // however often the board is read meanwhile.
   useEffect(() => {
-    if (missionId === null || wantedSequence === null) return;
+    if (board === null || viewingSequence >= board.latestSequence) {
+      setReplay(null);
+      showError("replay", null);
+      return;
+    }
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      void getEventMissionReplay(missionId, wantedSequence, controller.signal)
-        .then((answer) => {
-          if (!controller.signal.aborted) setReplay({ sequence: wantedSequence, answer });
+      void getEventMissionReplay(board.mission.id, viewingSequence, controller.signal)
+        .then((next) => {
+          setReplay(next);
+          showError("replay", null);
         })
         .catch(() => {
-          if (!controller.signal.aborted) setReplayFailed(true);
+          if (!controller.signal.aborted) showError("replay", "That point in the history did not load. Move the slider to try again.");
         });
     }, 180);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [missionId, replayAttempt, wantedSequence]);
+  }, [board, showError, viewingSequence]);
 
   const startMission = useCallback(() => {
     if (props.handoffPackId === null || busy !== null) return;
@@ -626,7 +507,6 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
       idempotencyKey: `start:${props.eventId}:${props.handoffPackId}`.slice(0, 160),
     }).then((next) => {
       applyBoard(next);
-      markRead();
       setFocusTarget("mission-heading");
     }).catch((error: unknown) => {
       // Another device started it first: show that mission.
@@ -638,10 +518,10 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
         ? "The handoff pack for this event could not be found."
         : `The mission did not start. ${RETRY}`);
     }).finally(() => { setBusy(null); });
-  }, [applyBoard, busy, loadMission, markRead, props.eventId, props.handoffPackId, showError]);
+  }, [applyBoard, busy, loadMission, props.eventId, props.handoffPackId, showError]);
 
   const transitionPhase = useCallback((phase: EventMissionPhase, status: EventMissionPhase["status"]) => {
-    if (board === null || busy !== null || pressLooksBack()) return;
+    if (board === null || busy !== null) return;
     setBusy(`phase:${phase.id}:${status}`);
     showError("phases", null);
     void transitionEventMissionPhase(board.mission.id, phase.id, {
@@ -659,12 +539,12 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
         : `${phase.name} was not changed. ${RETRY}`);
     }).finally(() => {
       setBusy(null);
-      refresh();
+      void loadMission(undefined, true);
     });
-  }, [board, busy, pressLooksBack, refresh, showError]);
+  }, [board, busy, loadMission, showError]);
 
   const completeMission = useCallback(() => {
-    if (board === null || board.mission.status !== "live" || busy !== null || pressLooksBack()) return;
+    if (board === null || board.mission.status !== "live" || busy !== null) return;
     setBusy("mission-complete");
     showError("mission-complete", null);
     void transitionEventMissionStatus(board.mission.id, {
@@ -685,12 +565,12 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
       showError("mission-complete", `The mission is still live. ${RETRY}`);
     }).finally(() => {
       setBusy(null);
-      refresh();
+      void loadMission(undefined, true);
     });
-  }, [board, busy, pressLooksBack, refresh, showError]);
+  }, [board, busy, loadMission, showError]);
 
   const transitionTask = useCallback((task: EventMissionTask, status: OpsTaskStatus) => {
-    if (board === null || busy !== null || pressLooksBack()) return;
+    if (board === null || busy !== null) return;
     const card = `task:${task.id}`;
     setBusy(`${card}:${status}`);
     showError(card, null);
@@ -707,12 +587,12 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
         : `Not saved. ${RETRY}`);
     }).finally(() => {
       setBusy(null);
-      refresh();
+      void loadMission(undefined, true);
     });
-  }, [board, busy, pressLooksBack, refresh, showError]);
+  }, [board, busy, loadMission, showError]);
 
   const moveIncident = useCallback((incident: EventMissionIncident, status: EventMissionIncidentStatus) => {
-    if (board === null || busy !== null || pressLooksBack()) return;
+    if (board === null || busy !== null) return;
     const card = `incident:${incident.id}`;
     setBusy(`${card}:${status}`);
     showError(card, null);
@@ -734,12 +614,10 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
           : `Not saved. ${RETRY}`);
     }).finally(() => {
       setBusy(null);
-      refresh();
+      void loadMission(undefined, true);
     });
-  }, [board, busy, pressLooksBack, refresh, showError]);
+  }, [board, busy, loadMission, showError]);
 
-  // Not held back while someone looks back: what waits is about now, and
-  // stays on the page.
   const acknowledge = useCallback((event: EventMissionEvent) => {
     if (board === null || busy !== null) return;
     const key = `ack:${event.id}`;
@@ -762,13 +640,13 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
       })
       .finally(() => {
         setBusy(null);
-        refresh();
+        void loadMission(undefined, true);
       });
-  }, [board, busy, refresh, showError]);
+  }, [board, busy, loadMission, showError]);
 
   const submitIncident = useCallback((event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (board === null || busy !== null || pressLooksBack()) return;
+    if (board === null || busy !== null) return;
     const activePhaseId = board.phases.find((phase) => phase.status === "active")?.phaseId ?? null;
     setBusy("incident-form");
     showError("incident-form", null);
@@ -784,15 +662,15 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
     }).catch(() => { showError("incident-form", `The incident was not logged. ${RETRY}`); })
       .finally(() => {
         setBusy(null);
-        refresh();
+        void loadMission(undefined, true);
       });
-  }, [board, busy, incidentDraft, pressLooksBack, refresh, showError]);
+  }, [board, busy, incidentDraft, loadMission, showError]);
 
   const activePhase = board?.phases.find((phase) => phase.status === "active") ?? null;
   const replayEvents = useMemo(() => {
     if (timeline === null) return [];
-    return timeline.events.filter((event) => event.sequence <= shownSequence).slice(-10).reverse();
-  }, [shownSequence, timeline]);
+    return timeline.events.filter((event) => event.sequence <= viewingSequence).slice(-10).reverse();
+  }, [timeline, viewingSequence]);
   const acknowledgedIds = useMemo(
     () => new Set([...(board?.acknowledgements.map((ack) => ack.acknowledgedEventId) ?? []), ...acknowledgedHere]),
     [acknowledgedHere, board?.acknowledgements],
@@ -832,11 +710,10 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
     );
   }
 
-  const displayedTasks = shown?.state.tasks ?? board.tasks;
-  const displayedPhases = shown?.state.phases ?? board.phases;
-  const displayedIncidents = shown?.state.incidents ?? board.incidents;
-  const isLiveEdge = !looksBack && board.mission.status === "live";
-  const isLiveNow = isLiveEdge && !behind && !catchingUp;
+  const displayedTasks = replay?.state.tasks ?? board.tasks;
+  const displayedPhases = replay?.state.phases ?? board.phases;
+  const displayedIncidents = replay?.state.incidents ?? board.incidents;
+  const isLiveEdge = replay === null && board.mission.status === "live";
   const ownsControls = props.ownsExecutionControls ?? true;
   // Decision 7 hands the ops board the TASK grid and the INCIDENT form, and
   // nothing else. The phase rail stays live here: a mission whose phases can
@@ -857,21 +734,6 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
   const missionHeading = board.mission.status === "live"
     ? activePhase === null ? "Mission live · phase not started" : `Now · ${activePhase.name}`
     : board.mission.status === "completed" ? "Mission complete · replay retained" : "Mission cancelled · replay retained";
-
-  const moveSlider = (sequence: number): void => {
-    if (sequence >= board.latestSequence) {
-      // The end is the newest there is: a read may have moved it since the
-      // page was last drawn.
-      viewSequence(latestSequenceRef.current);
-      return;
-    }
-    viewSequence(sequence);
-    // Neither question may stand open again on the return, nor what went
-    // wrong when it was answered.
-    setEndConfirm(false);
-    showError("mission-complete", null);
-    setSkipConfirm(null);
-  };
 
   const phaseButton = (phase: EventMissionPhase, status: EventMissionPhase["status"], label: string, working: string): ReactElement => {
     const key = `phase:${phase.id}:${status}`;
@@ -894,8 +756,7 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
           <span>{SEVERITY_WORD[incident.severity]}</span>
           <strong id={`mission-incident-${incident.id}`}>{incident.title}</strong>
           <p>{incident.detail}</p>
-          {/* About a press of now, so not said of an older moment. */}
-          {!looksBack && errors.has(card) && <p className="mission-card-error" role="alert">{errors.get(card)}</p>}
+          {errors.has(card) && <p className="mission-card-error" role="alert">{errors.get(card)}</p>}
         </div>
         <div className="mission-incident-side">
           <small>{INCIDENT_STATUS_WORD[incident.status]}</small>
@@ -919,22 +780,20 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
           <h2 id="mission-heading" tabIndex={-1}>{missionHeading}</h2>
         </div>
         <div className="mission-command-actions">
-          <div className="mission-live-state" data-live={isLiveNow}>
-            <span /> {looksBack ? shown !== null ? `Replay · #${String(shownSequence)}` : "Showing the latest"
-              : isLiveEdge ? isLiveNow ? "Live now" : `As at ${formatMissionTime(readAt, venueZone)}`
-                : board.mission.status === "cancelled" ? "Cancelled" : "Complete"}
+          <div className="mission-live-state" data-live={isLiveEdge && !behind}>
+            <span /> {isLiveEdge ? behind ? `As at ${formatMissionTime(readAt)}` : "Live now" : replay !== null ? `Replay · #${String(viewingSequence)}` : board.mission.status === "cancelled" ? "Cancelled" : "Complete"}
           </div>
-          {isLiveEdge && (
+          {board.mission.status === "live" && replay === null && (
             <button type="button" id="mission-finish" className="mission-complete-trigger" onClick={() => { setEndConfirm(true); }}>Finish mission</button>
           )}
         </div>
       </header>
 
       <p className="mission-behind" role="status">
-        {behind ? `Mission Control could not be read again, so this is how it stood at ${formatMissionTime(readAt, venueZone)}. It keeps trying.` : ""}
+        {behind ? `Mission Control could not be read again, so this is how it stood at ${formatMissionTime(readAt)}. It keeps trying.` : ""}
       </p>
 
-      {isLiveEdge && endConfirm && (
+      {endConfirm && (
         <section className="mission-complete-confirm" role="alert">
           <div><strong>Complete this live mission?</strong><p>Phase, task, incident, and acknowledgement history will become read-only and remain replayable.</p></div>
           <button type="button" onClick={() => { setEndConfirm(false); showError("mission-complete", null); setFocusTarget("mission-finish"); }}>Keep live</button>
@@ -956,7 +815,7 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
                   <div id={`mission-waiting-${event.id}`}>
                     <strong>{summary.title}</strong>
                     {summary.detail !== null && <p>{summary.detail}</p>}
-                    <small>{event.actorLabel} · {formatMissionTime(event.occurredAt, venueZone)}</small>
+                    <small>{event.actorLabel} · {formatMissionTime(event.occurredAt)}</small>
                   </div>
                   <button type="button" aria-disabled={busy !== null} aria-busy={busy === key} aria-describedby={`mission-waiting-${event.id}`} onClick={() => { acknowledge(event); }}>
                     {busy === key && <ActivityIndicator size={18} />} {busy === key ? "Acknowledging…" : "Acknowledge"}
@@ -973,7 +832,7 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
         {ownsControls && <article><Activity aria-hidden="true" /><strong>{displayedTasks.filter((task) => task.status === "done").length}/{displayedTasks.length}</strong><span>tasks complete</span></article>}
         <article><AlertTriangle aria-hidden="true" /><strong>{openIncidents.length}</strong><span>open incidents</span></article>
         <article><Users aria-hidden="true" /><strong>{board.presence.length}</strong><span>active operators</span></article>
-        <article><Clock3 aria-hidden="true" /><strong>#{shownSequence}</strong><span>timeline cursor</span></article>
+        <article><Clock3 aria-hidden="true" /><strong>#{viewingSequence}</strong><span>timeline cursor</span></article>
       </div>
 
       <section className="mission-phase-rail" aria-labelledby="mission-phase-title">
@@ -981,7 +840,7 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
         <ol>
           {orderedPhases.map((phase) => (
             <li key={phase.id} data-status={phase.status}>
-              <div><span>{phaseWord(phase, nextPhase?.id ?? null, shown === null ? null : shownSequence)}</span><strong>{phase.name}</strong></div>
+              <div><span>{phaseWord(phase, nextPhase?.id ?? null)}</span><strong>{phase.name}</strong></div>
               {isLiveEdge && phase.status === "active" && phaseButton(phase, "completed", "Complete", "Completing…")}
               {isLiveEdge && phase.id === nextPhase?.id && (
                 <div className="mission-phase-actions">
@@ -999,15 +858,15 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
             {phaseButton(skipping, "skipped", `Skip ${skipping.name}`, "Skipping…")}
           </div>
         )}
-        {!looksBack && errors.has("phases") && <p className="mission-card-error" role="alert">{errors.get("phases")}</p>}
+        {errors.has("phases") && <p className="mission-card-error" role="alert">{errors.get("phases")}</p>}
       </section>
 
       <div className="mission-grid">
-        <MissionSpatialMap tasks={board.tasks} replay={shown} />
+        <MissionSpatialMap tasks={board.tasks} replay={replay} />
         <section className="mission-presence" aria-labelledby="mission-presence-title">
           <div className="mission-panel-heading"><Users aria-hidden="true" /><div><h3 id="mission-presence-title">Team presence</h3><p>Online status does not confirm venue attendance.</p></div></div>
           {board.presence.length === 0 ? <p className="mission-empty-copy">No recent operator activity.</p> : (
-            <ul>{board.presence.map((person) => <li key={person.sessionId}><span>{person.displayName.slice(0, 1).toUpperCase()}</span><div><strong>{person.displayName}</strong><small>{person.role} · {person.view}</small></div><time>{formatMissionTime(person.lastSeenAt, venueZone)}</time></li>)}</ul>
+            <ul>{board.presence.map((person) => <li key={person.sessionId}><span>{person.displayName.slice(0, 1).toUpperCase()}</span><div><strong>{person.displayName}</strong><small>{person.role} · {person.view}</small></div><time>{formatMissionTime(person.lastSeenAt)}</time></li>)}</ul>
           )}
         </section>
       </div>
@@ -1040,25 +899,13 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
         </section>
 
         <section className="mission-timeline" aria-labelledby="mission-timeline-title">
-          <div className="mission-panel-heading"><Rewind aria-hidden="true" /><div><h3 id="mission-timeline-title" tabIndex={-1}>History</h3><p>Replay what happened. The live event continues.</p></div></div>
+          <div className="mission-panel-heading"><Rewind aria-hidden="true" /><div><h3 id="mission-timeline-title">History</h3><p>Replay what happened. The live event continues.</p></div></div>
           <label>Replay through sequence {viewingSequence}
-            <input type="range" min="0" max={board.latestSequence} value={viewingSequence} onChange={(event) => { moveSlider(Number(event.target.value)); }} />
+            <input type="range" min="0" max={board.latestSequence} value={viewingSequence} onChange={(event) => { setViewingSequence(Number(event.target.value)); }} />
           </label>
-          {looksBack && (
-            <button type="button" className="mission-return-live" onClick={() => { moveSlider(board.latestSequence); setFocusTarget("mission-timeline-title"); }}>
-              {board.mission.status === "live" ? "Return to live" : "Return to the end"}
-            </button>
-          )}
-          {/* Below the button, so that nothing to press moves under a finger. */}
-          {wantedSequence !== null && (replayFailed ? (
-            <div className="mission-card-error mission-point-failed">
-              <p role="alert">{`#${String(wantedSequence)} did not load, so this is still ${shown === null ? "the latest" : `#${String(shownSequence)}`}.`}</p>
-              <button type="button" onClick={() => { setReplayFailed(false); setReplayAttempt((count) => count + 1); setFocusTarget("mission-timeline-title"); }}>Try again</button>
-            </div>
-          ) : (
-            <ActivityStatus className="mission-point-opening">{`Opening #${String(wantedSequence)}…`}</ActivityStatus>
-          ))}
-          <ol>{replayEvents.map((event) => <li key={event.id} data-kind={event.kind}><span>#{event.sequence}</span><div><strong>{eventLabel(event)}</strong><small>{event.actorLabel} · {formatMissionTime(event.occurredAt, venueZone)}</small></div></li>)}</ol>
+          {!isLiveEdge && <button type="button" className="mission-return-live" onClick={() => { setViewingSequence(board.latestSequence); }}>Return to live</button>}
+          {errors.has("replay") && <p className="mission-card-error" role="alert">{errors.get("replay")}</p>}
+          <ol>{replayEvents.map((event) => <li key={event.id} data-kind={event.kind}><span>#{event.sequence}</span><div><strong>{eventLabel(event)}</strong><small>{event.actorLabel} · {formatMissionTime(event.occurredAt)}</small></div></li>)}</ol>
         </section>
       </div>
     </section>

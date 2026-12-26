@@ -1,0 +1,2108 @@
+diff --git a/packages/web/e2e/accessibility-route-audit.spec.ts b/packages/web/e2e/accessibility-route-audit.spec.ts
+index b7a09d67d4a..3a4f146f85b 100644
+--- a/packages/web/e2e/accessibility-route-audit.spec.ts
++++ b/packages/web/e2e/accessibility-route-audit.spec.ts
+@@ -461,8 +461,7 @@ const routeSpecs: readonly RouteSpec[] = [
+     routeName: "public rooms home",
+     contrastTarget: "client",
+     path: "/",
+-    // The hall's own name stands in the document before the rest of the page is there.
+-    readyText: "More rooms",
++    readyText: "Grand Hall",
+     readyRole: "heading",
+     mockRoutes: mockNoRoutes,
+   },
+diff --git a/packages/web/e2e/button-action-audit.spec.ts b/packages/web/e2e/button-action-audit.spec.ts
+index 89f98950c76..c430d065cd4 100644
+--- a/packages/web/e2e/button-action-audit.spec.ts
++++ b/packages/web/e2e/button-action-audit.spec.ts
+@@ -1961,8 +1961,6 @@ test.describe("SS++ button and action inventory", () => {
+       path: "/",
+       waitFor: async (page) => {
+         await expect(page.getByRole("heading", { level: 1, name: "Grand Hall", exact: true })).toBeVisible();
+-        // The hall's name stands in the document before the rest of the page is there.
+-        await expect(page.getByRole("heading", { name: "More rooms", exact: true })).toBeVisible();
+       },
+     },
+     {
+diff --git a/packages/web/e2e/front-door-first-screen.spec.ts b/packages/web/e2e/front-door-first-screen.spec.ts
+deleted file mode 100644
+index f45d4ceef5e..00000000000
+--- a/packages/web/e2e/front-door-first-screen.spec.ts
++++ /dev/null
+@@ -1,174 +0,0 @@
+-import { expect, test, type Page } from "@playwright/test";
+-
+-// ---------------------------------------------------------------------------
+-// The front door's first screen stands in index.html, and the page takes its
+-// place when it has come (src/lib/front-door-block.ts). Its words are held to
+-// the page's by a unit test. That it looks the same, that nobody sees the
+-// change, and that a press before it still counts are the browser's to show.
+-// ---------------------------------------------------------------------------
+-
+-const STANDING = "#vv-front-door";
+-const PAGE = "[data-testid='rooms-home']";
+-/** The page's own script, by the name each server gives it: the development server, and the app built for these cases. */
+-const PAGE_SCRIPT = /\/(?:src\/pages\/RoomsHomePage\.tsx|assets\/RoomsHomePage-[\w-]+\.js)/u;
+-/** The faces that the page's words are set in. */
+-const PAGE_FACES = /\/(?:fraunces|newsreader|geist)-normal-[\w.-]+\.woff2/u;
+-
+-/** The ways in light up slowly: this one is under the keyboard here, the other under a resting mouse. */
+-const WAY_IN = "Walk the room";
+-const OTHER_WAY_IN = "Plan Grand Hall";
+-
+-interface Watched { frames: number; without: number; bare: number; moved: number; faded: number; unset: number; shift: number }
+-declare global { interface Window { __watched: Watched } }
+-
+-/** From now on, frame by frame: is the hall's name ever gone, or elsewhere? Does one of the ways in change its colours?
+- *  Is there ever no photograph of the hall that the browser has a picture for? Is a word ever set in a face that has not
+- *  come? Chrome shows such a word in another face meanwhile, but Firefox shows nothing in its place. */
+-function watch(): void {
+-  const seen: Watched = { frames: 0, without: 0, bare: 0, moved: 0, faded: 0, unset: 0, shift: 0 };
+-  window.__watched = seen;
+-  const names = (): Element[] => [...document.querySelectorAll("h1.rooms__heroName")].filter((name) => name.checkVisibility({ opacityProperty: true }));
+-  const first = names()[0]?.getBoundingClientRect().top;
+-  const lit = (): string => [...document.querySelectorAll(".rooms__heroActions a")].map((way) => {
+-    const { color, backgroundColor } = getComputedStyle(way);
+-    return `${color} on ${backgroundColor}`;
+-  }).join(", ");
+-  const was = lit();
+-  const plain = (family: string | undefined): string => family?.replace(/["']/gu, "").trim() ?? "";
+-  const unset = (): number => {
+-    // First of all: once Chrome is asked how a word is set, it takes a weight that is missing from a file that it has.
+-    const faces = [...document.fonts].filter((face) => /^U\+0*20-/iu.test(face.unicodeRange)).map(({ family, style, weight, status }) => ({ family: plain(family), style, weight, status }));
+-    return [...document.querySelectorAll("#vv-front-door *, [data-testid='rooms-home'] *")].filter((element) => {
+-      const words = [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent).join("").trim();
+-      const { fontStyle, fontWeight, fontFamily } = getComputedStyle(element);
+-      const sites = faces.filter(({ family }) => family === plain(fontFamily.split(",")[0]));
+-      // The measured line, which no visitor's build has, names a face of its own from the first.
+-      return words !== "" && sites.length > 0 && !element.matches(".rooms__measure") && element.checkVisibility()
+-        && !sites.some(({ style, weight, status }) => {
+-          const [from = 0, to = from] = weight.split(" ").map(Number);
+-          return status === "loaded" && style === fontStyle && from <= Number(fontWeight) && Number(fontWeight) <= to;
+-        });
+-    }).length;
+-  };
+-  // Told of a change of the page's type before the browser has drawn or asked for anything in it.
+-  new MutationObserver(() => { seen.unset += unset(); }).observe(document, { subtree: true, attributes: true, attributeFilter: ["style"] });
+-  const look = (): void => {
+-    const now = names();
+-    seen.frames += 1;
+-    if (now.length !== 1) seen.without += 1;
+-    else if (now[0]?.getBoundingClientRect().top !== first) seen.moved += 1;
+-    if (![...document.querySelectorAll<HTMLImageElement>(".rooms__hero img")].some((image) => image.complete && image.naturalWidth > 0)) seen.bare += 1;
+-    if (lit() !== was) seen.faded += 1;
+-    seen.unset += unset();
+-    requestAnimationFrame(look);
+-  };
+-  requestAnimationFrame(look);
+-  new PerformanceObserver((list) => {
+-    for (const entry of list.getEntries() as (PerformanceEntry & { readonly value: number })[]) seen.shift += entry.value;
+-  }).observe({ type: "layout-shift" });
+-}
+-
+-/** Everything down to the hall: where it is, and every property of how it is drawn, once nothing of it fades any more. */
+-async function drawn(page: Page, root: string): Promise<readonly object[]> {
+-  return page.evaluate(async (selector) => {
+-    const screen = document.querySelector(selector);
+-    const hall = screen?.querySelector(".rooms__hero");
+-    if (screen === null || hall === null || hall === undefined) return [];
+-    const upToTheHall = [...screen.querySelectorAll("*")].filter((element) => element.tagName !== "STYLE"
+-      && (hall.contains(element) || (element.compareDocumentPosition(hall) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0));
+-    await Promise.all(upToTheHall.flatMap((element) => element.getAnimations()).map((fade) => fade.finished));
+-    return upToTheHall.map((element) => {
+-      const { x, y, width, height } = element.getBoundingClientRect();
+-      const around = element.contains(hall) && element !== hall;
+-      const style = getComputedStyle(element);
+-      const properties = [...style].filter((name) => !(
+-        // The fade is for whoever has no first screen. A value with a name (--) draws nothing until a property uses it.
+-        name.startsWith("transition") || name.startsWith("--")
+-        // What holds the hall goes on below it on the page. It writes no words itself, and only the development server gives
+-        // it another colour for them, because the site's styles come in another order.
+-        || (around && /^(?:height|block-size|padding-bottom|padding-block-end|perspective-origin|transform-origin|(?!background-).*color)$/u.test(name))));
+-      return {
+-        what: `${element.tagName.toLowerCase()}.${element.getAttribute("class") ?? ""}`,
+-        at: around ? [x, y, width] : [x, y, width, height],
+-        ...Object.fromEntries(properties.map((name) => [name, style.getPropertyValue(name)])),
+-      };
+-    });
+-  }, root);
+-}
+-
+-test("the front door's first screen stands before its page is there, and the page takes its place unseen", async ({ page }) => {
+-  let letIn = (): void => undefined;
+-  let held = Promise.resolve();
+-  const hold = (): void => { held = new Promise((resolve) => { letIn = resolve; }); };
+-  let letFacesIn = (): void => undefined;
+-  let facesHeld = Promise.resolve();
+-  const holdFaces = (): void => { facesHeld = new Promise((resolve) => { letFacesIn = resolve; }); };
+-  const pictures: string[] = [];
+-  page.on("request", (request) => { if (request.url().includes("/ladder/grand-hall-room")) pictures.push(request.url()); });
+-  await page.route(PAGE_SCRIPT, async (route) => { await held; await route.continue(); });
+-  await page.route("**/*.woff2", (route) => route.abort());
+-  // A face may have been asked for by a page that has gone before it is let in.
+-  await page.route(PAGE_FACES, async (route) => { await facesHeld; await route.continue().catch(() => undefined); });
+-  // With a route the browser keeps nothing, so the page's own photograph is asked for anew, as for somebody who comes back
+-  // when the one they have may no longer be used. It takes its time.
+-  await page.route("**/ladder/grand-hall-room*", async (route) => { await new Promise((resolve) => { setTimeout(resolve, 200); }); await route.continue(); });
+-
+-  for (const [width, height] of [[390, 844], [1440, 900]] as const) {
+-    const at = `at ${String(width)} by ${String(height)}`;
+-    await page.setViewportSize({ width, height });
+-    hold();
+-    holdFaces();
+-    await page.goto("/");
+-    const standing = page.locator(STANDING);
+-    await expect(standing.getByRole("heading", { level: 1, name: "Grand Hall" })).toBeVisible();
+-    await expect.poll(() => standing.locator("img").evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
+-    // The app runs, and with it, on the development server, come the site's common styles, which a built page has from the
+-    // start. The wait is still said below the hall.
+-    await expect(page.locator("#vv-bootstrap")).toHaveCount(0);
+-    await expect(page.getByRole("status").filter({ hasText: "Opening Venviewer" })).toBeInViewport();
+-    // The keyboard: past the skip link, the head's three links and the planner.
+-    for (let step = 0; step < 6; step += 1) await page.keyboard.press("Tab");
+-    await expect(standing.getByRole("link", { name: WAY_IN })).toBeFocused();
+-    await standing.getByRole("link", { name: OTHER_WAY_IN }).hover();
+-
+-    const before = await drawn(page, STANDING);
+-    expect(before.length).toBeGreaterThan(12);
+-    await page.evaluate(watch);
+-    letIn();
+-    await expect(page.locator(PAGE)).toBeVisible();
+-    await expect(standing).toHaveCount(0);
+-    // The photograph that stood there goes once the page's own has come.
+-    await expect(page.locator(`${PAGE} .rooms__hero img`)).toHaveCount(1);
+-    // The link under the mouse is let go once the browser has found the mouse on it.
+-    await expect.poll(() => page.locator(PAGE).getByRole("link", { name: OTHER_WAY_IN }).evaluate((way) => way.style.length)).toBe(0);
+-    expect.soft(await drawn(page, PAGE), `the same screen ${at}`).toEqual(before);
+-    await expect(page.locator(PAGE).getByRole("link", { name: WAY_IN })).toBeFocused();
+-    await expect(page.getByRole("heading", { name: "More rooms" })).toBeVisible();
+-    const watched = await page.evaluate(() => window.__watched);
+-    expect(watched.frames).toBeGreaterThan(5);
+-    expect.soft(watched, `nothing went, moved or lit up again ${at}`).toMatchObject({ without: 0, bare: 0, moved: 0, faded: 0, unset: 0, shift: 0 });
+-
+-    // The site's faces come, and only now is anything set in them.
+-    const name = page.locator(PAGE).getByRole("heading", { level: 1 });
+-    await expect(name).toHaveCSS("font-family", /^Georgia/u);
+-    letFacesIn();
+-    await expect(name).toHaveCSS("font-family", /^"?Fraunces/u);
+-    await expect(page.locator(PAGE).getByRole("link", { name: OTHER_WAY_IN })).toHaveCSS("font-family", /^"?Geist/u);
+-    await expect(page.locator(PAGE)).toHaveCSS("font-family", /^"?Newsreader/u);
+-    expect.soft((await page.evaluate(() => window.__watched)).unset, `no word is set in a face that has not come ${at}`).toBe(0);
+-  }
+-
+-  // Pressed before the page and its form are there: the page brings them to it.
+-  hold();
+-  await page.goto("/");
+-  await page.locator(STANDING).getByRole("link", { name: "Ask about a date" }).click();
+-  letIn();
+-  await expect(page.getByTestId("enquiry-composer")).toBeInViewport();
+-
+-  // The same document at another address: it neither shows nor asks for any of it.
+-  pictures.length = 0;
+-  await page.goto("/privacy");
+-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+-  await expect(page.locator(`${STANDING}, template`)).toHaveCount(0);
+-  expect(pictures).toEqual([]);
+-});
+diff --git a/packages/web/e2e/production-smoke.spec.ts b/packages/web/e2e/production-smoke.spec.ts
+index b2713cf5be8..3fe36b754c8 100644
+--- a/packages/web/e2e/production-smoke.spec.ts
++++ b/packages/web/e2e/production-smoke.spec.ts
+@@ -121,8 +121,7 @@ test("the API answers on every health surface", async ({ request }) => {
+ test("the front door stands", async ({ page }) => {
+   await page.goto("/");
+   await expect(page).toHaveTitle(/Trades Hall/i);
+-  // The app's own page: its first screen stands in the document before the app has started, and would be there without it.
+-  await expect(page.getByTestId("rooms-home").getByRole("main")).toBeVisible({ timeout: 20_000 });
++  await expect(page.locator("main, [role=main]").first()).toBeVisible({ timeout: 20_000 });
+ });
+ 
+ test("a signed-in coordinator reaches the Diary: live calendar, presence, welcome", async ({ page }) => {
+diff --git a/packages/web/e2e/public-acquisition-visual-performance.spec.ts b/packages/web/e2e/public-acquisition-visual-performance.spec.ts
+index ba447181695..287abb953f9 100644
+--- a/packages/web/e2e/public-acquisition-visual-performance.spec.ts
++++ b/packages/web/e2e/public-acquisition-visual-performance.spec.ts
+@@ -226,14 +226,13 @@ async function recordFrameAndVisualState(
+ 
+ /** The venue's own photographs, each from its display-sized WebP ladder. */
+ async function expectUpdatedPublicPhotoSet(page: Page): Promise<void> {
+-  // The hall and its name stand in the document before the rest of the page is there.
+-  await expect.poll(() => page.evaluate(() => Array.from(document.querySelectorAll("img"))
+-    .map((image) => image.getAttribute("src") ?? ""))).toEqual(expect.arrayContaining([
+-    "/images/venue/ladder/grand-hall-room-1535.webp",
+-    "/images/venue/ladder/reception-room-1536.webp",
+-    "/images/venue/ladder/saloon-room-1535.webp",
+-    "/images/rooms/supplied/ladder/robert-adam-room-1120.webp",
+-  ]));
++  const imageSources = await page.evaluate(() => Array.from(document.querySelectorAll("img"))
++    .map((image) => image.getAttribute("src") ?? ""));
++
++  expect(imageSources).toContain("/images/venue/ladder/grand-hall-room-1535.webp");
++  expect(imageSources).toContain("/images/venue/ladder/reception-room-1536.webp");
++  expect(imageSources).toContain("/images/venue/ladder/saloon-room-1535.webp");
++  expect(imageSources).toContain("/images/rooms/supplied/ladder/robert-adam-room-1120.webp");
+ }
+ 
+ async function expectFrontDoorActionsInsideViewport(page: Page): Promise<void> {
+diff --git a/packages/web/index.html b/packages/web/index.html
+index b040ddbdc74..edb76fd9aa2 100644
+--- a/packages/web/index.html
++++ b/packages/web/index.html
+@@ -96,9 +96,7 @@
+           if (!(part instanceof HTMLScriptElement) || part.type !== "module" || failed || leaving) return;
+           failed = true;
+           free(part.src);
+-          // The words need the opening screen. Once that is there, nothing waits for the rest of the page, which a style sheet
+-          // on its way can hold up.
+-          if (!opening()) addEventListener("DOMContentLoaded", reopen); else reopen();
++          if (document.readyState === "loading") addEventListener("DOMContentLoaded", reopen); else reopen();
+         }, true);
+ 
+         // Nothing has failed, but the app has not started. A line can die without a word, and Chrome and Edge never notice by
+@@ -131,8 +129,18 @@
+     <link rel="stylesheet" href="/src/styles/fonts/site-slim.css" />
+     <title>Trades Hall of Glasgow — weddings and events</title>
+     <script>
++      // The front door's largest paint is its Grand Hall photograph, which the
++      // route names only after the app has loaded. Start it while the app boots.
++      // This must stay identical to the hero's srcset and sizes in
++      // RoomsHomePage (RoomsHomePage.test.tsx checks) or it downloads twice.
+       if (location.pathname === "/") {
+-        document.documentElement.dataset.routeBoot = "front-door";
++        var heroPreload = document.createElement("link");
++        heroPreload.rel = "preload";
++        heroPreload.as = "image";
++        heroPreload.setAttribute("imagesrcset", "/images/venue/ladder/grand-hall-room-480.webp 480w, /images/venue/ladder/grand-hall-room-768.webp 768w, /images/venue/ladder/grand-hall-room-1120.webp 1120w, /images/venue/ladder/grand-hall-room-1535.webp 1535w");
++        heroPreload.setAttribute("imagesizes", "100vw");
++        heroPreload.setAttribute("fetchpriority", "high");
++        document.head.appendChild(heroPreload);
+       } else if (/^\/(?:plan(?:\/[^/]+)?|v\/[^/]+\/plan)\/?$/.test(location.pathname)) {
+         // Planner routes enter on the dark Living Threshold so there is no bright ivory flash before React mounts.
+         // The poster preloaded here is the plate the app's curtain shows first: resolveArrivalMedia over the
+@@ -201,29 +209,10 @@
+         }
+       }
+     </script>
+-    <!-- The build writes here, in this order: the names of the style sheets, the
+-         app's scripts and the home route's own files. The sheets themselves
+-         stand at the end of <head>, so no script here waits for them
++    <!-- The build writes the home route's chunk preloads here, before the page's
++         stylesheet links so the script does not wait for them
+          (src/lib/home-route-preload-plugin.ts). -->
+     <!-- home-route-preload -->
+-    <script>
+-      // The front door's largest paint is its Grand Hall photograph, which the
+-      // route names only after the app has loaded. Start it while the app boots,
+-      // behind the page's own files above: they are asked for in this order and
+-      // sent in it, and on a weak phone the photograph in front of them kept the
+-      // page from being used for two and a half seconds (26 December 2026).
+-      // This must stay identical to the hero's srcset and sizes in
+-      // RoomsHomePage (RoomsHomePage.test.tsx checks) or it downloads twice.
+-      if (location.pathname === "/") {
+-        var heroPreload = document.createElement("link");
+-        heroPreload.rel = "preload";
+-        heroPreload.as = "image";
+-        heroPreload.setAttribute("imagesrcset", "/images/venue/ladder/grand-hall-room-480.webp 480w, /images/venue/ladder/grand-hall-room-768.webp 768w, /images/venue/ladder/grand-hall-room-1120.webp 1120w, /images/venue/ladder/grand-hall-room-1535.webp 1535w");
+-        heroPreload.setAttribute("imagesizes", "100vw");
+-        heroPreload.setAttribute("fetchpriority", "high");
+-        document.head.appendChild(heroPreload);
+-      }
+-    </script>
+     <!-- Static social/meta card: link scrapers (WhatsApp, iMessage, Instagram,
+          Facebook) do not execute JavaScript, so the shared-link first
+          impression must live here, not in the client-side route effects.
+@@ -369,9 +358,6 @@
+       </div>
+       <noscript><style>#vv-bootstrap { display: none; }</style><p class="vv-activity-boot">Enable JavaScript to open Venviewer.</p></noscript>
+     </div>
+-    <!-- The front door's first screen, written here by src/lib/front-door-block-plugin.ts and shown at "/" alone. It stays
+-         behind the opening screen: its script waits for the style sheets, and the watch above counts on that screen. -->
+-    <!-- front-door-block --><!-- /front-door-block -->
+     <!-- No onerror here: the build writes this tag anew and drops it. The first script above answers for it. -->
+     <script type="module" src="/src/main.tsx"></script>
+   </body>
+diff --git a/packages/web/scripts/page-moves/moves.mjs b/packages/web/scripts/page-moves/moves.mjs
+index 576bb1d84fe..357407d8329 100644
+--- a/packages/web/scripts/page-moves/moves.mjs
++++ b/packages/web/scripts/page-moves/moves.mjs
+@@ -17,12 +17,10 @@ export const SEED_USER = {
+   id: STAFF, email: "catherine@moves.example.test", role: "admin", platformRole: "none", venueId: VENUE_ID, name: "Catherine Tait",
+ };
+ 
+-/** These two open on a photograph, which is most of what there is to see. The front door's is the app's own page, not the
+- *  first screen that stands in the document before it (lib/front-door-block-plugin.ts). */
+-const FRONT_DOOR = { heading: at("[data-testid='rooms-home'] h1", "Grand Hall"),
+-  main: { sel: "[data-testid='rooms-home'] img.rooms__heroPoster", loaded: true, within: ".rooms__hero" } };
++/** These two open on a photograph, which is most of what there is to see. */
++const FRONT_DOOR = { heading: at("h1", "Grand Hall"), main: { sel: "img.rooms__heroPoster", loaded: true, within: ".rooms__hero" } };
+ /** Its foot, where the browser returns someone who pressed a link there. */
+-const FRONT_DOOR_FOOT = { heading: at(".rooms__footLinks a, #enquire a, [data-testid='rooms-home'] h1"), main: at(".rooms__footLegal a, #enquire button, [data-testid='rooms-home'] .rooms__heroActions a") };
++const FRONT_DOOR_FOOT = { heading: at(".rooms__footLinks a, #enquire a, h1"), main: at(".rooms__footLegal a, #enquire button, .rooms__heroActions a") };
+ const ABOUT = { heading: at("h1"), main: { sel: "img.fr-hero-photo", loaded: true } };
+ const SIGN_IN = { heading: at("h1", "Sign in"), main: at(".auth-page__form-shell") };
+ const LEGAL = { heading: at("h1"), main: at("main p") };
+diff --git a/packages/web/src/__tests__/client-surface-contrast.test.ts b/packages/web/src/__tests__/client-surface-contrast.test.ts
+index c8fd78ee486..199ec6b2dd5 100644
+--- a/packages/web/src/__tests__/client-surface-contrast.test.ts
++++ b/packages/web/src/__tests__/client-surface-contrast.test.ts
+@@ -20,7 +20,7 @@ import { describe, expect, it } from "vitest";
+ const css = (path: string): string => readFileSync(path, "utf8");
+ const HOUSE = css("src/styles/house-tokens.css");
+ const FRESH = css("src/pages/fresh/fresh.css");
+-const HOME = css("src/pages/front-door/first-screen.css") + css("src/pages/front-door/walk.css") + css("src/pages/RoomsHomePage.css");
++const HOME = css("src/pages/RoomsHomePage.css");
+ const PROPOSAL = css("src/components/proposal/ProposalDocument.css");
+ const SUPPLIER = css("src/pages/SupplierPortalPage.css");
+ 
+diff --git a/packages/web/src/__tests__/first-file-fails.test.tsx b/packages/web/src/__tests__/first-file-fails.test.tsx
+index 6d2a4638af4..1de7a355c9c 100644
+--- a/packages/web/src/__tests__/first-file-fails.test.tsx
++++ b/packages/web/src/__tests__/first-file-fails.test.tsx
+@@ -253,25 +253,17 @@ describe("the app's first script, when it will not load", () => {
+     expect(reload).not.toHaveBeenCalled();
+   });
+ 
+-  it("waits until the opening screen has been read, so that there is a place for its words", async () => {
+-    const read = document.body.innerHTML;
+-    document.body.innerHTML = "";
++  it("waits until the page has been read, so that there is a place for its words", async () => {
++    const state = vi.spyOn(document, "readyState", "get").mockReturnValue("loading");
+     open({ onLine: false });
+     willNotLoad(firstScript());
+-    expect(screen.queryByRole("alert")).toBeNull();
++    expect(opening()).toBe("Opening Venviewer…");
+ 
+-    document.body.innerHTML = read;
++    state.mockReturnValue("interactive");
+     page.dispatchEvent(new Event("DOMContentLoaded"));
+     await expectWords();
+   });
+ 
+-  it("does not wait for what comes after the opening screen, which a style sheet on its way can hold up", async () => {
+-    vi.spyOn(document, "readyState", "get").mockReturnValue("loading");
+-    open({ onLine: false });
+-    willNotLoad(firstScript());
+-    await expectWords();
+-  });
+-
+   it("is answered for once, though its pieces fail one after the other", async () => {
+     open();
+     willNotLoad(firstScript());
+diff --git a/packages/web/src/__tests__/planner-boot-prefetch.test.ts b/packages/web/src/__tests__/planner-boot-prefetch.test.ts
+index 1c6a72ad53d..8afdb8badc3 100644
+--- a/packages/web/src/__tests__/planner-boot-prefetch.test.ts
++++ b/packages/web/src/__tests__/planner-boot-prefetch.test.ts
+@@ -16,8 +16,8 @@ import {
+ // (lib/planner-route-start.ts), in the size the hall will choose, with the WebGPU and Data Saver rules a script that
+ // runs before the app cannot apply. This guard is T-875 PR1's contract too: its link verdict lives in the same block.
+ // Every script in index.html, by what it carries: the app's own module is fetched by its src; an inline one runs
+-// before the app, so this guard runs them all: the watch over the page's own files (first-file-fails.test.tsx), the
+-// boot script and the front door's photograph.
++// before the app, so this guard runs them all: the watch over the page's own files (first-file-fails.test.tsx) and the
++// boot script.
+ const SCRIPTS = [...readFileSync(path.resolve("index.html"), "utf8").matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gu)]
+   .map((match) => ({ attributes: match[1] ?? "", body: match[2] ?? "" }));
+ const INLINE = SCRIPTS.filter((script) => !/(?:^|\s)src\s*=/u.test(script.attributes));
+@@ -100,9 +100,9 @@ afterEach(() => {
+ });
+ 
+ describe("the planner's boot script and the Grand Hall's survey files", () => {
+-  it("finds the boot script in index.html, one of its three inline scripts", () => {
++  it("finds the boot script in index.html, one of its two inline scripts", () => {
+     expect(SCRIPTS.length).toBeGreaterThan(INLINE.length);
+-    expect(INLINE).toHaveLength(3);
++    expect(INLINE).toHaveLength(2);
+     expect(BOOT).toContain("venviewer.arrival.rooms.v1");
+     expect(BOOT).toContain("imagesrcset");
+   });
+@@ -163,8 +163,7 @@ describe("the planner's boot preloads follow the app's curtain on every planner
+     async (address) => {
+       expect(await bootRoomFiles(DESKTOP, 1536, address)).toEqual([]);
+       expect(preloadedPoster()).toBeNull();
+-      // The front door has a mark of its own: its first screen comes straight after the opening one.
+-      expect(document.documentElement.dataset.routeBoot).toBe(address === "/" ? "front-door" : undefined);
++      expect(document.documentElement.dataset.routeBoot).toBeUndefined();
+     },
+   );
+ });
+diff --git a/packages/web/src/__tests__/public-copy-sweep.test.ts b/packages/web/src/__tests__/public-copy-sweep.test.ts
+index 0c8c2c08ecb..1bb8c3e1407 100644
+--- a/packages/web/src/__tests__/public-copy-sweep.test.ts
++++ b/packages/web/src/__tests__/public-copy-sweep.test.ts
+@@ -321,43 +321,6 @@ describe("public copy sweep — the built bundle", () => {
+     }
+   });
+ 
+-  it("holds nothing up before the opening screen while a style sheet is on its way, in every page that the build writes", async () => {
+-    // A plain script waits for the style sheets above it, and what is below it is not read meanwhile. The watch over a dead
+-    // line (T-1066) looks for the opening screen, so below such a script it would do nothing just when it is needed.
+-    const pages = (await distTextFiles()).filter((file) => /[\\/]dist[\\/](?:index|route-documents[\\/][^\\/]+)\.html$/u.test(file));
+-    if (pages.length === 0) {
+-      expect(process.env["REQUIRE_WEB_DIST"], "the Build job must sweep the bundle it built").not.toBe("1");
+-      return;
+-    }
+-    for (const file of pages) {
+-      const html = (await readFile(file, "utf8")).replace(/<!--[\s\S]*?-->/gu, "");
+-      const sheet = html.indexOf('<link rel="stylesheet"');
+-      const opening = html.indexOf('id="vv-bootstrap"');
+-      expect(sheet, file).toBeGreaterThan(-1);
+-      expect(opening, file).toBeGreaterThan(sheet);
+-      expect(html.slice(sheet, opening).match(/<script(?![^>]*type="(?:module|application\/ld\+json)")[^>]*>/gu), file).toBeNull();
+-    }
+-  });
+-
+-  it("asks for the style sheets first and for the photograph of the hall last, in every page that the build writes", async () => {
+-    // A line sends files in the order they are asked for (home-route-preload-plugin.ts). In another one an old phone waits a
+-    // second longer for the words, or two and a half for a page that can be used, and nothing on the screen says why.
+-    const pages = (await distTextFiles()).filter((file) => /[\\/]dist[\\/](?:index|route-documents[\\/][^\\/]+)\.html$/u.test(file));
+-    if (pages.length === 0) {
+-      expect(process.env["REQUIRE_WEB_DIST"], "the Build job must sweep the bundle it built").not.toBe("1");
+-      return;
+-    }
+-    for (const file of pages) {
+-      const html = (await readFile(file, "utf8")).replace(/<!--[\s\S]*?-->/gu, "");
+-      const sheets = [...html.matchAll(/<link rel="stylesheet"[^>]* href="[^"]+"/gu)].map(([tag]) => / href="[^"]+"/u.exec(tag)?.[0] ?? "");
+-      const scripts = [html.indexOf('<script type="module"'), html.indexOf("var modules = ")];
+-      expect(Math.min(...scripts), file).toBeGreaterThan(-1);
+-      expect(sheets.length, file).toBeGreaterThan(0);
+-      for (const sheet of sheets) expect(html.indexOf(sheet), `${file}:${sheet} in front of the app and the page`).toBeLessThan(Math.min(...scripts));
+-      expect(html.indexOf("heroPreload = "), `${file}: the photograph behind them`).toBeGreaterThan(Math.max(...scripts));
+-    }
+-  });
+-
+   it("ships none of the front door's retired strings in dist/", async () => {
+     const files = await distTextFiles();
+     if (files.length === 0) {
+diff --git a/packages/web/src/components/shared/Activity.css b/packages/web/src/components/shared/Activity.css
+index d9ea3913cba..06e57b49b95 100644
+--- a/packages/web/src/components/shared/Activity.css
++++ b/packages/web/src/components/shared/Activity.css
+@@ -14,11 +14,6 @@
+   background: #f2edda;
+   font: 14px/1.5 system-ui, sans-serif;
+ }
+-/* At "/" the front door's own first screen comes out straight after this one
+-   (lib/front-door-block-plugin.ts), so nobody sees this one first. Should that
+-   screen not come, this one shows after a second. */
+-[data-route-boot="front-door"] .vv-activity-boot { animation: vv-activity-held 1ms 1s backwards; }
+-@keyframes vv-activity-held { from { opacity: 0; } }
+ html[data-route-boot="planner"],
+ html[data-route-boot="planner"] body {
+   background: #0c0907;
+diff --git a/packages/web/src/components/shared/RouteArrival.tsx b/packages/web/src/components/shared/RouteArrival.tsx
+index 39521019c1b..6a1afd135c0 100644
+--- a/packages/web/src/components/shared/RouteArrival.tsx
++++ b/packages/web/src/components/shared/RouteArrival.tsx
+@@ -1,6 +1,6 @@
+ import { useEffect, useRef, useState, type ReactElement } from "react";
+ import { useLocation } from "react-router-dom";
+-import { ActivityIndicator, ActivityStatus } from "./Activity.js";
++import { ActivityIndicator } from "./Activity.js";
+ import { ArrivalFiligree } from "./ArrivalFiligree.js";
+ import {
+   isPlannerArrivalPath,
+@@ -8,7 +8,6 @@ import {
+   resolveArrivalMedia,
+   type ArrivalMediaPlate,
+ } from "./arrival-media.js";
+-import { standingFirstScreen, waitSaidIn } from "../../lib/front-door-block.js";
+ import { prefersReducedMotion } from "../../lib/reduced-motion.js";
+ import "./RouteArrival.css";
+ 
+@@ -31,15 +30,6 @@ function defaultHeadingForRoute(pathname: string, plate: ArrivalMediaPlate | nul
+ /** A route's real pending state. Never waits for images, video, or a timer. */
+ export function RouteArrival(): ReactElement {
+   const { pathname, search } = useLocation();
+-  // The front door's first screen stands above this, so the wait goes on where index.html's own left off: below the
+-  // hall, and said once it has lasted a while, which may have been before the app came.
+-  if (standingFirstScreen() !== null) {
+-    return (
+-      <div className="vv-activity-boot" style={{ animationDelay: `${String(waitSaidIn())}ms` }}>
+-        <ActivityStatus>Opening Venviewer…</ActivityStatus>
+-      </div>
+-    );
+-  }
+   // A visitor opening the tour is not opening a "Workspace": name the page
+   // they asked for and what is happening, as the tour's own stages do.
+   if (TOUR_PATH.test(pathname)) {
+diff --git a/packages/web/src/lib/__tests__/home-route-preload-plugin.test.ts b/packages/web/src/lib/__tests__/home-route-preload-plugin.test.ts
+index a521e5dc694..d8db457c67e 100644
+--- a/packages/web/src/lib/__tests__/home-route-preload-plugin.test.ts
++++ b/packages/web/src/lib/__tests__/home-route-preload-plugin.test.ts
+@@ -1,10 +1,8 @@
+-import { readFileSync } from "node:fs";
+ import { afterEach, describe, expect, it, vi } from "vitest";
+ import type { Rollup } from "vite";
+ import {
+   HOME_ROUTE_PRELOAD_MARKER,
+   PLANNER_PATH_PATTERN,
+-  filesInOrder,
+   homeRoutePreload,
+   homeRoutePreloadScript,
+   injectHomeRoutePreload,
+@@ -103,34 +101,6 @@ describe("injectHomeRoutePreload", () => {
+   });
+ });
+ 
+-// A line sends files in the order they are asked for. In another order the page can be used seconds later on a weak phone,
+-// and nothing on the screen says why.
+-describe("the order in which a page's files are asked for", () => {
+-  const entry = '<script type="module" crossorigin src="/assets/index-a.js"></script>';
+-  const shared = '<link rel="modulepreload" crossorigin href="/assets/react-vendor-b.js">';
+-  const sheet = (name: string): string => `<link rel="stylesheet" crossorigin href="/assets/${name}.css">`;
+-  const named = (name: string): string => `<link rel="preload" as="style" crossorigin href="/assets/${name}.css">`;
+-  const mark = HOME_ROUTE_PRELOAD_MARKER;
+-
+-  it("names every style sheet first, in their own order, then the app's scripts, and leaves the sheets where they are", () => {
+-    const html = filesInOrder(`<head>${mark}<script>photograph()</script>\n    ${entry}\n    ${shared}\n    ${sheet("shared-c")}\n    ${sheet("index-d")}\n  </head>`);
+-    expect(html).toBe(`<head>${named("shared-c")}\n    ${named("index-d")}\n    ${entry}\n    ${shared}\n    ${mark}<script>photograph()</script>\n    ${sheet("shared-c")}\n    ${sheet("index-d")}\n  </head>`);
+-  });
+-
+-  it("stops the build when the files are not where it puts them, rather than shipping the slower page", () => {
+-    const files = `${entry}${shared}${sheet("index-d")}`;
+-    for (const page of [`${mark}${entry}${shared}`, `${mark}${shared}${sheet("index-d")}`, `${mark}${sheet("shared-c")}${entry}${sheet("index-d")}`, `${files}${mark}`]) {
+-      expect(() => filesInOrder(`<head>${page}</head>`), page).toThrow(/home-route-preload: \d of the page's \d style sheets/u);
+-    }
+-  });
+-
+-  it("asks for the hall's photograph behind the front door's own files", () => {
+-    const index = readFileSync("index.html", "utf8");
+-    expect(index.split("heroPreload.setAttribute(\"imagesrcset\"")).toHaveLength(2);
+-    expect(index.indexOf("heroPreload")).toBeGreaterThan(index.indexOf(HOME_ROUTE_PRELOAD_MARKER));
+-  });
+-});
+-
+ describe("homeRoutePreloadScript", () => {
+   const script = homeRoutePreloadScript({ modules: ["assets/a.js"], styles: ["assets/a.css"] }, "/");
+ 
+@@ -211,7 +181,7 @@ describe("plannerRoutePreloadScript", () => {
+       return element;
+     });
+     vi.stubGlobal("fetch", fetchMock);
+-    // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the inline script, as index.html runs it
++    // eslint-disable-next-line @typescript-eslint/no-implied-eval, no-new-func -- the inline script, as index.html runs it
+     new Function(script)();
+     return [...document.head.querySelectorAll("link")];
+   }
+diff --git a/packages/web/src/lib/front-door-block-plugin.ts b/packages/web/src/lib/front-door-block-plugin.ts
+deleted file mode 100644
+index 8417761b065..00000000000
+--- a/packages/web/src/lib/front-door-block-plugin.ts
++++ /dev/null
+@@ -1,138 +0,0 @@
+-import { readFile } from "node:fs/promises";
+-import { resolve } from "node:path";
+-import { transformWithEsbuild, type Plugin } from "vite";
+-import { gaussianSplatsAvailable } from "./splat-access.js";
+-
+-// ---------------------------------------------------------------------------
+-// The front door's first screen, in the document itself.
+-//
+-// "/" used to be the opening screen until the app and the page's own files had
+-// come: six seconds on a weak phone, and as long as a dead line lasts. Its first
+-// screen needs none of them: the head with its links, the hall, its name, a line
+-// and the ways in. So index.html carries those words, with the rules they need,
+-// and the page takes over when it is there (lib/front-door-block.ts).
+-//
+-// index.html is served for every address that has no document of its own, so:
+-// - the screen lies in a <template>, which no browser shows or reads out, and the
+-//   script behind it brings it out at "/" alone. Firefox reads ahead in there for
+-//   pictures and would fetch the hall for every address, so the picture's own
+-//   names wait under others (data-src, data-srcset) until the script has them;
+-// - both stand behind the opening screen. A script waits for the style sheets
+-//   above it, and holds up everything below it: the document's watch over a line
+-//   that has died (index.html, T-1066) looks for the opening screen, and must
+-//   find it while a style sheet is still on its way;
+-// - the titled copies for other pages are written without it (route-documents.ts).
+-// Without JavaScript the page says what it always said.
+-//
+-// The words are the page's own. pages/front-door/first-screen.html is written,
+-// and held, by the test that renders the page (front-door-first-screen.test.tsx),
+-// and first-screen.css is the very sheet the page uses. A build that may draw the
+-// hall itself (development, a preview) offers a walk where a visitor's build
+-// offers the tour: lines that only one of them has end with whose they are.
+-// ---------------------------------------------------------------------------
+-
+-export const FRONT_DOOR_ID = "vv-front-door";
+-const TEMPLATE_ID = `${FRONT_DOOR_ID}-template`;
+-const OPEN = "<!-- front-door-block -->";
+-const CLOSE = "<!-- /front-door-block -->";
+-const FILES = "src/pages/front-door";
+-
+-/**
+- * Brings the screen out at "/", as soon as the style sheets are there.
+- *
+- * - The type is the page's own only where this browser has the site's stylesheets
+- *   from an earlier visit, and so its fonts: all of them, because the build says
+- *   which one names the fonts. Firefox on Windows gets a build of its own
+- *   (self-hosted-fonts.ts), which only the app knows how to ask for.
+- * - "Ask about a date" leads to a form that comes with the app, which then brings
+- *   the visitor there (use-hash-target.ts). Until then the wait is said at once.
+- * - A link is not taken away from under a finger: `data-pressed` stands while one
+- *   is down, and "vv-free" says when its click has done its work, or it is up and
+- *   none has come. No end of a press is certain (a menu can swallow it), so three
+- *   seconds are the most.
+- * - Back can lead from "/" to another address within the same document.
+- */
+-export const FRONT_DOOR_SCRIPT = `(function () {
+-  var template = document.getElementById("${TEMPLATE_ID}"), sheets = document.querySelectorAll('link[rel="stylesheet"]'), block, photograph, kept, end;
+-  template.remove();
+-  if (location.pathname !== "/") return;
+-  block = document.importNode(template.content, true).firstElementChild;
+-  photograph = block.querySelector("img");
+-  ["srcset", "src"].forEach(function (name) { photograph.setAttribute(name, photograph.dataset[name]); delete photograph.dataset[name]; });
+-  kept = sheets.length > 0 && [].every.call(sheets, function (sheet) { var file = performance.getEntriesByName(sheet.href)[0]; return file && file.transferSize === 0 && file.decodedBodySize > 0; });
+-  if (kept && !/Windows NT.*Firefox\\//.test(navigator.userAgent)) block.classList.add("has-faces");
+-  if (location.hash === "#enquire") block.classList.add("is-asked");
+-  document.body.insertBefore(block, document.getElementById("root"));
+-  function free() { delete block.dataset.pressed; block.dispatchEvent(new Event("vv-free")); }
+-  function freeIn(time) { clearTimeout(end); end = setTimeout(free, time); }
+-  function up() { freeIn(100); }
+-  block.addEventListener("pointerdown", function (event) {
+-    if (event.button !== 0) return;
+-    block.dataset.pressed = "";
+-    freeIn(3000);
+-    addEventListener("pointerup", up, { once: true });
+-    addEventListener("pointercancel", up, { once: true });
+-  });
+-  block.addEventListener("click", function (event) { if (event.target.closest('a[href="#enquire"]')) block.classList.add("is-asked"); freeIn(0); });
+-  addEventListener("popstate", function back() {
+-    if (location.pathname !== "/") block.remove();
+-    if (!block.isConnected) removeEventListener("popstate", back);
+-  });
+-})();`;
+-
+-/** Replaces exactly one match, or throws: a build must stop rather than publish
+- *  a front door without its first screen, or with half of it. */
+-function once(text: string, pattern: RegExp, replacement: string, what: string): string {
+-  const found = text.match(new RegExp(pattern.source, "gu"))?.length ?? 0;
+-  if (found !== 1) throw new Error(`front-door-block: expected one ${what}, found ${String(found)}`);
+-  return text.replace(pattern, () => replacement);
+-}
+-
+-/** How the lines end that only one kind of build has: the one that offers a walk
+- *  through the hall it may draw, and the one that offers the tour (splat-access.ts). */
+-export const ONLY_WITH = { walk: "<!-- walk -->", tour: "<!-- tour -->" } as const;
+-
+-/** The template and its script, as the page of this kind of build draws the screen. */
+-export function frontDoorBlock(words: string, styles: string, offers: keyof typeof ONLY_WITH): string {
+-  const others = ONLY_WITH[offers === "walk" ? "tour" : "walk"];
+-  let screen = words.split("\n").filter((line) => !line.trimEnd().endsWith(others)).join("\n")
+-    .replace(/<!--[\s\S]*?-->/gu, "").replace(/>\s*\n\s*</gu, "><").trim();
+-  if (!/<h1\b[^>]*>[^<]+<\/h1>/u.test(screen)) throw new Error("front-door-block: first-screen.html has no name for the hall");
+-  screen = once(screen, /^<div id="vv-front-door"[^>]*>/u, `${/^<[^>]*>/u.exec(screen)?.[0] ?? ""}<style>${styles.trim()}</style>`, "screen");
+-  screen = once(screen, /<img [^>]*>/u, (/<img [^>]*>/u.exec(screen)?.[0] ?? "").replace(/ (src|srcset)=/gu, " data-$1="), "photograph");
+-  if (!/<img [^>]*data-src="[^>]*data-srcset="/u.test(screen)) throw new Error("front-door-block: the photograph in first-screen.html has no address");
+-  return `<template id="${TEMPLATE_ID}">${screen}</template>\n<script>\n${FRONT_DOOR_SCRIPT}\n</script>`;
+-}
+-
+-/** Writes the block between its two marks; a page without them is an error, not a silent skip. */
+-export function injectFrontDoorBlock(html: string, block: string): string {
+-  return once(html, new RegExp(`${OPEN}\\s*${CLOSE}`, "u"), `${OPEN}${block}${CLOSE}`, `place for it in index.html (${OPEN})`);
+-}
+-
+-export function frontDoorBlockPlugin(): Plugin {
+-  let root = "";
+-  let offers: keyof typeof ONLY_WITH = "tour";
+-  return {
+-    name: "venviewer-front-door-block",
+-    configResolved(config) {
+-      root = config.root;
+-      // The page asks for the host as well, and offers no walk at the live one whatever the build (splat-access.ts). Here
+-      // nobody knows it: a preview's build served there would change these words for the tour as its page comes.
+-      const deployed: unknown = config.define?.["import.meta.env.VITE_DEPLOY_ENV"];
+-      offers = gaussianSplatsAvailable({
+-        DEV: config.env["DEV"] === true,
+-        VITE_DEPLOY_ENV: typeof deployed === "string" ? deployed.replace(/"/gu, "") : undefined,
+-      }) ? "walk" : "tour";
+-    },
+-    transformIndexHtml: {
+-      order: "post",
+-      async handler(html) {
+-        const read = (name: string): Promise<string> => readFile(resolve(root, FILES, name), "utf8");
+-        const sheets = ["first-screen.css", ...(offers === "walk" ? ["walk.css"] : []), "standing.css"];
+-        const [words, ...rules] = await Promise.all([read("first-screen.html"), ...sheets.map(read)]);
+-        const styles = await transformWithEsbuild(rules.join("\n"), "front-door.css", { loader: "css", minify: true, sourcemap: false });
+-        return injectFrontDoorBlock(html, frontDoorBlock(words, styles.code, offers));
+-      },
+-    },
+-  };
+-}
+diff --git a/packages/web/src/lib/front-door-block.ts b/packages/web/src/lib/front-door-block.ts
+deleted file mode 100644
+index 1d0a9110b3f..00000000000
+--- a/packages/web/src/lib/front-door-block.ts
++++ /dev/null
+@@ -1,127 +0,0 @@
+-// ---------------------------------------------------------------------------
+-// The front door's first screen may stand in the document before the app is
+-// there (front-door-block-plugin.ts). The page draws the same screen and takes
+-// its place in one go, before the browser paints: nobody sees the change.
+-// ---------------------------------------------------------------------------
+-
+-/** The first screen that index.html brought, while it stands. */
+-export function standingFirstScreen(): HTMLElement | null {
+-  return document.getElementById("vv-front-door");
+-}
+-
+-/** Whether somebody is pressing on that screen just now. */
+-export function pressedOnFirstScreen(): boolean {
+-  return standingFirstScreen()?.dataset["pressed"] !== undefined;
+-}
+-
+-/** In how many milliseconds the wait below that screen is said: 1.2 seconds after
+- *  the first paint, as for index.html's own (pages/front-door/standing.css). Less
+- *  than nothing once it stands there. */
+-export function waitSaidIn(): number {
+-  const painted = performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? 0;
+-  return Math.round(painted + 1_200 - performance.now());
+-}
+-
+-/** Where the keyboard can stand on the first screen, in the order of the page. */
+-const PLACES = "a[href], main";
+-
+-/** Keeps a link in the colours it had under a resting mouse until the browser has
+- *  found the mouse on it, which takes some frames. If the mouse has left, 300 ms. */
+-function keepLit(link: HTMLElement, { backgroundColor, color }: CSSStyleDeclaration): void {
+-  const until = performance.now() + 300;
+-  Object.assign(link.style, { transition: "none", backgroundColor, color });
+-  const look = (): void => {
+-    if (!link.matches(":hover") && performance.now() < until) {
+-      requestAnimationFrame(look);
+-      return;
+-    }
+-    link.style.backgroundColor = "";
+-    link.style.color = "";
+-    void getComputedStyle(link).backgroundColor;
+-    link.style.transition = "";
+-  };
+-  requestAnimationFrame(look);
+-}
+-
+-/** The page's three types (fresh.css), and the site's family for each. */
+-const TYPES = { "--fr-display": "Fraunces", "--fr-body": "Newsreader", "--fr-ui": "Geist" };
+-
+-/** The faces of a family that the page's words use: upright, in every weight, for
+- *  plain letters. To a browser a weight is a face of its own, though the file is
+- *  the same. Where a later rule replaces one (self-hosted-fonts.ts), the later
+- *  alone counts: document.fonts.load() would fetch both files. */
+-function facesOf(family: string): readonly FontFace[] {
+-  const faces = new Map<string, FontFace>();
+-  for (const face of document.fonts) {
+-    if (face.family.replace(/["']/gu, "") === family && face.style === "normal" && /^U\+0*20-/iu.test(face.unicodeRange)) faces.set(face.weight, face);
+-  }
+-  return [...faces.values()];
+-}
+-
+-/** On a first visit the screen stands in the browser's own type (standing.css).
+- *  The page goes on in it until its faces have come: Firefox shows no word at all
+- *  for the first 100 ms in which a face it is set in is on its way, whatever
+- *  font-display says. Where they never come, the words stay in the browser's own. */
+-function keepType(page: HTMLElement, standing: HTMLElement): void {
+-  if (standing.classList.contains("has-faces") || !("fonts" in document)) return;
+-  const stands = getComputedStyle(standing);
+-  const types = Object.entries(TYPES).map(([type, family]) => ({ type, family, now: stands.getPropertyValue(type) }));
+-  for (const { type, family, now } of types) {
+-    page.style.setProperty(type, now);
+-    void Promise.allSettled(facesOf(family).map((face) => face.load())).then(() => { page.style.removeProperty(type); });
+-  }
+-}
+-
+-/**
+- * Puts the page in the place of the standing first screen, with the keyboard on
+- * the link it was on, the link under a mouse still lit, and neither the words nor
+- * the photograph ever gone. False while somebody is pressing on that screen:
+- * their press would come to nothing. Then nothing has happened yet, and
+- * `whenLetGo` says when to try again.
+- */
+-export function takeOverFirstScreen(page: HTMLElement): boolean {
+-  const standing = standingFirstScreen();
+-  if (standing === null) return true;
+-  if (pressedOnFirstScreen()) return false;
+-
+-  keepType(page, standing);
+-
+-  const places = [...standing.querySelectorAll(PLACES)];
+-  const ownPlaces = page.querySelectorAll<HTMLElement>(PLACES);
+-  const own = ownPlaces[places.findIndex((element) => element === document.activeElement)];
+-  if (own !== undefined) {
+-    // A link lights up slowly under the keyboard. This one did so on the screen that goes, and must not do it again.
+-    own.style.transition = "none";
+-    own.focus({ preventScroll: true });
+-    void getComputedStyle(own).backgroundColor;
+-    own.style.transition = "";
+-  }
+-  const underMouse = places.findIndex((element) => element.matches("a:hover"));
+-  const lit = places[underMouse];
+-  const ownLit = ownPlaces[underMouse];
+-  if (lit !== undefined && ownLit !== undefined) keepLit(ownLit, getComputedStyle(lit));
+-
+-  // Both are drawn in the same frame as the words (decoding="sync"), but the
+-  // page's own may have no picture yet: it is still on its way, or the browser
+-  // asks for it anew. Until it has come, the one on the screen stays beneath;
+-  // and for good where it never comes.
+-  const shown = standing.querySelector("img");
+-  const photograph = page.querySelector("img");
+-  if (shown !== null && photograph !== null) {
+-    shown.alt = "";
+-    photograph.before(shown);
+-    const gone = (): void => { requestAnimationFrame(() => { requestAnimationFrame(() => { shown.remove(); }); }); };
+-    // Never decode(): while a decoding that it asked for runs, Safari's engine draws
+-    // nothing for the photograph, and the two share one picture, so both go dark.
+-    if (photograph.complete && photograph.naturalWidth > 0) gone();
+-    else photograph.addEventListener("load", gone, { once: true });
+-  }
+-  standing.remove();
+-  return true;
+-}
+-
+-/** Calls back once the press on the standing first screen is over and has done its work. */
+-export function whenLetGo(then: () => void): void {
+-  if (pressedOnFirstScreen()) standingFirstScreen()?.addEventListener("vv-free", then, { once: true });
+-  else then();
+-}
+diff --git a/packages/web/src/lib/home-route-preload-plugin.ts b/packages/web/src/lib/home-route-preload-plugin.ts
+index 7e8865e2722..43c719e6481 100644
+--- a/packages/web/src/lib/home-route-preload-plugin.ts
++++ b/packages/web/src/lib/home-route-preload-plugin.ts
+@@ -18,19 +18,6 @@ import type { Plugin, Rollup } from "vite";
+ // stylesheet link: a parser-inserted script waits for the stylesheets above it,
+ // so one injected at the end of <head> would start a CSS round trip late.
+ //
+-// Files are sent in the order they are asked for, so that order is the build's
+-// to keep (measured 26 December 2026 on a weak phone's line, seven visits each):
+-// - the site's style sheets first. Nothing is painted before they are there, and
+-//   behind 140 KB of scripts that was a second later;
+-// - then the entry script, its shared code and the home route's files;
+-// - the photograph of the hall last (index.html has its script behind the
+-//   marker). It is larger than all of them together, and in front of them it kept
+-//   the page from being used until 5.5 seconds instead of 3.0.
+-// The document itself has to have that order (filesInOrder). Chrome and Firefox
+-// read ahead for files while the scripts in <head> have yet to run, but Safari's
+-// engine asks for them as it comes to them: there the page waited behind the
+-// photograph in three of five visits, 4.4 seconds instead of 1.9.
+-//
+ // Fonts are deliberately NOT preloaded: Chrome holds rendering for font
+ // preloads in <head>, and on the front door they delayed first paint and the
+ // app's own download more than they saved (measured 2026-09-24).
+@@ -270,28 +257,6 @@ export function injectHomeRoutePreload(
+     `<script>\n${homeRoutePreloadScript(preload, base)}\n</script>${plannerScript}`);
+ }
+ 
+-/**
+- * Names the page's style sheets at the marker, and moves its entry script and the
+- * code that shares to it, so that the document asks for them in that order.
+- *
+- * Vite writes the entry, then its shared code, then the sheets, at the end of
+- * <head>. The sheets themselves stay there: a plain script behind one waits for
+- * it. A page that does not look like that is an error, not a silent skip: it
+- * would be as slow as before and say nothing.
+- */
+-export function filesInOrder(html: string): string {
+-  const all = html.match(/<link rel="stylesheet"[^>]*>/gu)?.length ?? 0;
+-  const files = /<script type="module"[^>]* src="[^"]*"[^>]*><\/script>(?:\s*<link [^>]*>)*/u.exec(html)?.[0] ?? "";
+-  const sheets = files.match(/<link rel="stylesheet"[^>]*>/gu) ?? [];
+-  if (all === 0 || sheets.length !== all || html.indexOf(files) < html.indexOf(HOME_ROUTE_PRELOAD_MARKER)) {
+-    throw new Error(`home-route-preload: ${String(sheets.length)} of the page's ${String(all)} style sheets stand behind its entry script at the end of <head>, where the build puts them`);
+-  }
+-  const named = sheets.map((sheet) => sheet.replace('rel="stylesheet"', 'rel="preload" as="style"'));
+-  const scripts = files.replace(/\s*<link rel="stylesheet"[^>]*>/gu, "");
+-  return html.replace(files, () => sheets.join("\n    "))
+-    .replace(HOME_ROUTE_PRELOAD_MARKER, () => [...named, scripts, HOME_ROUTE_PRELOAD_MARKER].join("\n    "));
+-}
+-
+ export function homeRoutePreloadPlugin(): Plugin {
+   let base = "/";
+   return {
+@@ -305,7 +270,7 @@ export function homeRoutePreloadPlugin(): Plugin {
+       handler(html, context) {
+         if (context.bundle === undefined || context.chunk === undefined) return html;
+         return injectHomeRoutePreload(
+-          filesInOrder(html),
++          html,
+           homeRoutePreload(context.bundle, context.chunk),
+           base,
+           plannerRoutePreload(context.bundle, context.chunk),
+diff --git a/packages/web/src/lib/route-documents.ts b/packages/web/src/lib/route-documents.ts
+index 1456b537d71..53a98d9d470 100644
+--- a/packages/web/src/lib/route-documents.ts
++++ b/packages/web/src/lib/route-documents.ts
+@@ -7,8 +7,7 @@
+ // the front door's canonical address on every page. The build writes a copy of
+ // index.html for each public page below, with that page's own title,
+ // description and canonical address (route-documents-plugin.ts), and
+-// vercel.json serves each path its copy. The app inside is unchanged. The front
+-// door's first screen (front-door-block-plugin.ts) stays with the front door.
++// vercel.json serves each path its copy. The app inside is unchanged.
+ //
+ // Only pages a person can open without signing in, and that have one fixed
+ // title, belong here. The route inventory test proves every path here is a
+@@ -149,21 +148,18 @@ function removeLineOnce(html: string, pattern: RegExp, what: string): string {
+ 
+ const CANONICAL_LINK = /<link rel="canonical" href="[^"]*" \/>/u;
+ const OG_URL = /<meta property="og:url" content="[^"]*" \/>/u;
+-const FRONT_DOOR_BLOCK = /<!-- front-door-block -->[\s\S]*?<!-- \/front-door-block -->/u;
+ 
+ /** index.html as one route's document: its title, description, canonical
+  *  address and the matching Open Graph tags. An unlisted document drops the
+  *  canonical address and og:url (a scraper keeps the address it was given) and
+- *  adds noindex. The front door's first screen goes. Everything else is
+- *  unchanged. */
++ *  adds noindex. Everything else is unchanged. */
+ export function routeDocumentHtml(indexHtml: string, document: RouteDocument): string {
+   const url = `${SITE_ORIGIN}${document.paths[0]}`;
+   const title = escapeAttribute(document.title);
+   const description = escapeAttribute(document.description);
+   const newline = indexHtml.includes("\r\n") ? "\r\n" : "\n";
+   const robots = document.unlisted === true ? `${newline}    <meta name="robots" content="noindex, nofollow" />` : "";
+-  let html = replaceOnce(indexHtml, FRONT_DOOR_BLOCK, "", "place for the front door's first screen");
+-  html = replaceOnce(html, /<title>[^<]*<\/title>/u, `<title>${escapeText(document.title)}</title>`, "<title>");
++  let html = replaceOnce(indexHtml, /<title>[^<]*<\/title>/u, `<title>${escapeText(document.title)}</title>`, "<title>");
+   html = replaceOnce(html, /<meta name="description" content="[^"]*" \/>/u,
+     `<meta name="description" content="${description}" />${robots}`, "description");
+   html = document.unlisted === true
+diff --git a/packages/web/src/pages/RoomsHomePage.css b/packages/web/src/pages/RoomsHomePage.css
+index 52da61f127e..50408010078 100644
+--- a/packages/web/src/pages/RoomsHomePage.css
++++ b/packages/web/src/pages/RoomsHomePage.css
+@@ -7,11 +7,184 @@
+  * enquiry composer — using the Fresh paper's tokens and grammar (fresh.css,
+  * pinned to its light theme on the root), so the composer here and on /fresh
+  * is one component in one register. Copper is the only accent on the stage;
+- * Fraunces sets display, Geist Mono the numbers.
+- *
+- * The rules of the first screen, the head and the hall, are in
+- * front-door/first-screen.css, which comes before this sheet, and the measured
+- * line is in front-door/walk.css. */
++ * Fraunces sets display, Geist Mono the numbers. */
++
++.rooms {
++  --ink: #14100c;
++  --ink-raised: #1b1713;
++  --stone: #f2ecdf;
++  --stone-dim: #b5aa97;
++  --copper: #c98a5b;
++  /* Copper as TEXT on the stage. #c98a5b measures 6.55:1 on the warm ink and
++     client text holds 7:1 (goals/01), so words take the register's lit copper
++     (8.7:1); borders and fills keep --copper. */
++  --copper-text: var(--house-accent-copper-bright);
++  --hairline: rgba(242, 236, 223, 0.12);
++
++  min-height: 100vh;
++  font-family: var(--fr-body, "Newsreader", Georgia, serif);
++}
++
++/* ── masthead ─────────────────────────────────────────────── */
++
++.rooms__masthead {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  justify-content: space-between;
++  gap: 1rem;
++  /* viewport-fit=cover is on, so the notch insets are real numbers here. */
++  padding: 1rem clamp(1rem, 4vw, 3rem);
++  padding-left: max(clamp(1rem, 4vw, 3rem), env(safe-area-inset-left));
++  padding-right: max(clamp(1rem, 4vw, 3rem), env(safe-area-inset-right));
++  background: #f4efe4;
++  color: #203c31;
++  border-bottom: 1px solid #d5d0c3;
++}
++
++.rooms__identity { display: grid; gap: 0.25rem; line-height: 1.3; }
++
++.rooms__primaryNav {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: 0.35rem;
++  font-family: var(--fr-ui, "Geist", system-ui, sans-serif);
++  font-size: 0.84rem;
++}
++
++.rooms__primaryNav a {
++  display: inline-flex;
++  align-items: center;
++  justify-content: center;
++  min-height: 44px;
++  padding: 0.6rem 0.85rem;
++  border: 1px solid transparent;
++  border-radius: 999px;
++  color: #203c31;
++  text-decoration: none;
++}
++
++.rooms__primaryNav a:hover { background: #e3e6db; }
++.rooms__primaryNav .rooms__navPlan { background: #203c31; color: #fff9ec; }
++.rooms__primaryNav .rooms__navPlan:hover { background: #315344; }
++.rooms__primaryNav .rooms__navLogin { border-color: #839486; }
++.rooms__primaryNav a:focus-visible { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }
++
++.rooms__wordmark {
++  font-family: var(--fr-display, "Fraunces", Georgia, serif);
++  font-size: 1.05rem;
++  font-weight: 500;
++  letter-spacing: 0.01em;
++}
++
++.rooms__venue {
++  font-family: var(--fr-ui, "Geist", system-ui, sans-serif);
++  font-size: 0.78rem;
++  /* Forest authority (8.5:1 on the masthead); #586658 was 5.3:1. */
++  color: var(--vv-forest-2);
++}
++
++/* ── the stage: hero and rail on warm ink ─────────────────── */
++
++.rooms__stage {
++  background: var(--ink);
++  color: var(--stone);
++  padding-bottom: clamp(2.5rem, 6vw, 4rem);
++}
++
++.rooms__hero {
++  position: relative;
++  isolation: isolate;
++  min-height: min(72vh, 40rem);
++  display: flex;
++  align-items: flex-end;
++  overflow: hidden;
++}
++
++.rooms__heroPoster {
++  position: absolute;
++  inset: 0;
++  z-index: -2;
++  width: 100%;
++  height: 100%;
++  object-fit: cover;
++  object-position: center 55%;
++}
++
++/* Ink wash so type stays legible over any room. Not decoration: it is the
++ * only thing standing between sandstone text and a bright ceiling. */
++.rooms__heroInk {
++  position: absolute;
++  inset: 0;
++  z-index: -1;
++  background:
++    linear-gradient(to top, var(--ink) 2%, rgba(20, 16, 12, 0.72) 34%, rgba(20, 16, 12, 0.12) 72%);
++}
++
++.rooms__heroText {
++  padding: clamp(1.5rem, 5vw, 3.5rem);
++  max-width: 46rem;
++}
++
++.rooms__heroName {
++  margin: 0;
++  font-family: var(--fr-display, "Fraunces", Georgia, serif);
++  font-size: clamp(2.4rem, 7vw, 4.6rem);
++  font-weight: 300;
++  line-height: 1.02;
++  letter-spacing: -0.015em;
++}
++
++.rooms__heroLede {
++  max-width: 34rem;
++  margin: 0.9rem 0 0;
++  font-size: clamp(1rem, 1.9vw, 1.15rem);
++  line-height: 1.55;
++  color: var(--stone);
++}
++
++/* ── the measured line: this page's signature ─────────────── */
++
++.rooms__measure {
++  display: block;
++  margin: 0.7rem 0 0;
++  font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
++  font-size: 0.79rem;
++  font-variant-numeric: tabular-nums;
++  letter-spacing: 0.01em;
++  color: var(--stone-dim);
++}
++
++.rooms__measure--hero {
++  font-size: 0.88rem;
++  color: var(--stone);
++}
++
++.rooms__enter {
++  display: inline-flex;
++  align-items: center;
++  justify-content: center;
++  min-height: 44px;
++  padding: 0.62rem 1.5rem;
++  border: 1px solid var(--copper);
++  border-radius: 999px;
++  color: var(--copper-text);
++  font-family: var(--fr-ui, "Geist", system-ui, sans-serif);
++  font-size: 0.85rem;
++  line-height: 1.3;
++  text-decoration: none;
++  transition: background-color 180ms ease, color 180ms ease;
++}
++
++.rooms__enter:hover,
++.rooms__enter:focus-visible { background: var(--copper); color: var(--ink); }
++
++.rooms__heroActions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-top: 1.4rem; }
++.rooms__enter--plan { background: #f4efe4; border-color: #f4efe4; color: #203c31; font-weight: 600; }
++.rooms__enter--plan:hover,
++.rooms__enter--plan:focus-visible { background: #e1e7da; color: #203c31; }
++.rooms__enter:focus-visible { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }
+ 
+ /* ── rail ─────────────────────────────────────────────────── */
+ 
+@@ -266,6 +439,11 @@
+   color: var(--fr-ink-2);
+ }
+ 
++/* The skip link puts focus on the whole page body. The whole page is what was
++   reached, so it wears no ring (the dashboard's rule); the next Tab lands on
++   the hero's first action, which shows the copper ring as every control does. */
++.rooms__main:focus { outline: none; }
++
+ /* ── resolve-in on load ───────────────────────────────────── */
+ 
+ .rooms__hero,
+@@ -281,6 +459,9 @@
+ }
+ 
+ @media (max-width: 640px) {
++  .rooms__primaryNav { width: 100%; }
++  .rooms__primaryNav a { flex: 1 0 auto; }
++  .rooms__hero { min-height: 62vh; }
+   .rooms__track { grid-auto-columns: minmax(13rem, 76vw); }
+ 
+   /* Five columns do not fit a phone: each room becomes its own block, its
+diff --git a/packages/web/src/pages/RoomsHomePage.tsx b/packages/web/src/pages/RoomsHomePage.tsx
+index eb03c0e3c35..967977cf8b2 100644
+--- a/packages/web/src/pages/RoomsHomePage.tsx
++++ b/packages/web/src/pages/RoomsHomePage.tsx
+@@ -1,5 +1,5 @@
+ import { roomPosterSources } from "../lib/room-posters.js";
+-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
++import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+ import { Link, NavigationType, useNavigationType } from "react-router-dom";
+ import {
+   roomCardFacts,
+@@ -9,7 +9,6 @@ import {
+ import { isRoomWalkable } from "../data/room-walk-exposure.js";
+ import { footprint, stateLine } from "../lib/room-card-copy.js";
+ import { gaussianSplatsAvailable } from "../lib/splat-access.js";
+-import { pressedOnFirstScreen, standingFirstScreen, takeOverFirstScreen, whenLetGo } from "../lib/front-door-block.js";
+ import { useHashTarget } from "../lib/use-hash-target.js";
+ import type { OpeningPicture } from "../lib/picture-ahead.js";
+ import { usePlannerIdlePrefetch, usePlannerIntent } from "../lib/planner-intent.js";
+@@ -59,8 +58,6 @@ import {
+   roomCapacityLine,
+ } from "./home-copy.js";
+ import "./fresh/fresh.css";
+-import "./front-door/first-screen.css";
+-import "./front-door/walk.css";
+ import "./RoomsHomePage.css";
+ 
+ // ---------------------------------------------------------------------------
+@@ -229,25 +226,7 @@ export function frontDoorPicture(): OpeningPicture {
+ /** Whether this visit has had the front door on the screen already. */
+ let frontDoorShown = false;
+ 
+-/**
+- * The page. On a whole load its first screen is there already (index.html
+- * carries it, lib/front-door-block-plugin.ts), and the page takes its place. If
+- * somebody is pressing a link of it just then, the page waits for their press.
+- */
+-export function RoomsHomePage(): ReactElement | null {
+-  const [held, setHeld] = useState(pressedOnFirstScreen);
+-  useEffect(() => { if (held) whenLetGo(() => { setHeld(false); }); }, [held]);
+-  const wait = useCallback(() => { setHeld(true); }, []);
+-  return held ? null : <FrontDoor onHeld={wait} />;
+-}
+-
+-function FrontDoor({ onHeld }: { readonly onHeld: () => void }): ReactElement {
+-  const page = useRef<HTMLDivElement>(null);
+-  const [stood] = useState(() => standingFirstScreen() !== null);
+-  useLayoutEffect(() => {
+-    if (page.current !== null && !takeOverFirstScreen(page.current)) onHeld();
+-  }, [onHeld]);
+-
++export function RoomsHomePage(): ReactElement {
+   const slugs = useMemo(() => roomsWithCardFacts(), []);
+   const heroBundle = roomCardFacts(HERO_ROOM);
+   const heroStill = roomPosterSources(HERO_ROOM);
+@@ -288,10 +267,9 @@ function FrontDoor({ onHeld }: { readonly onHeld: () => void }): ReactElement {
+   // Resolve the page in once, as the visit begins: the house motion rule is
+   // that things resolve in place rather than arriving from somewhere. Someone
+   // who comes here from another page, or comes back, gets it at once: the fade
+-  // would hold a finished page back for half a second each time. So does whoever
+-  // has its first screen before them already: that must not fade a second time.
++  // would hold a finished page back for half a second each time.
+   const cameFromAPage = useNavigationType() !== NavigationType.Pop;
+-  const [resolved, setResolved] = useState(() => frontDoorShown || cameFromAPage || stood);
++  const [resolved, setResolved] = useState(() => frontDoorShown || cameFromAPage);
+   useEffect(() => {
+     frontDoorShown = true;
+     const frame = requestAnimationFrame(() => { setResolved(true); });
+@@ -303,7 +281,6 @@ function FrontDoor({ onHeld }: { readonly onHeld: () => void }): ReactElement {
+     // grammar. It is pinned to its light theme: the page's one dark element is
+     // the photographed hall, and the browser chrome takes the same ivory.
+     <div
+-      ref={page}
+       className={`rooms fr-root${resolved ? " rooms--resolved" : ""}`}
+       data-theme="light"
+       data-testid="rooms-home"
+@@ -346,9 +323,7 @@ function FrontDoor({ onHeld }: { readonly onHeld: () => void }): ReactElement {
+               // The page's largest paint. Lowercase via spread: react-dom 18.3
+               // drops the camelCase prop (see FreshPage's hero).
+               {...({ fetchpriority: "high" } as { readonly fetchpriority: string })}
+-              // Drawn in the same frame as the words around it, as in index.html's first screen, not whenever the
+-              // browser likes.
+-              decoding="sync"
++              decoding="async"
+             />
+             <div className="rooms__heroInk" aria-hidden="true" />
+             <div className="rooms__heroText">
+diff --git a/packages/web/src/pages/__tests__/front-door-first-screen.test.tsx b/packages/web/src/pages/__tests__/front-door-first-screen.test.tsx
+deleted file mode 100644
+index a1382345fdd..00000000000
+--- a/packages/web/src/pages/__tests__/front-door-first-screen.test.tsx
++++ /dev/null
+@@ -1,499 +0,0 @@
+-import { readFileSync } from "node:fs";
+-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+-import { MemoryRouter } from "react-router-dom";
+-import type { ResolvedConfig } from "vite";
+-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+-import { RouteArrival } from "../../components/shared/RouteArrival.js";
+-import { FRONT_DOOR_SCRIPT, frontDoorBlock, frontDoorBlockPlugin, injectFrontDoorBlock, ONLY_WITH } from "../../lib/front-door-block-plugin.js";
+-import { standingFirstScreen } from "../../lib/front-door-block.js";
+-import { ROUTE_DOCUMENTS, routeDocumentHtml } from "../../lib/route-documents.js";
+-import { RoomsHomePage } from "../RoomsHomePage.js";
+-
+-// ---------------------------------------------------------------------------
+-// The front door's first screen stands in index.html before the app is there.
+-// These hold its words to the page's own, keep it off every other address, and
+-// play what a visitor may be doing as the page takes its place. How it looks as
+-// it does so is the browser's to show: e2e/front-door-first-screen.spec.ts.
+-// ---------------------------------------------------------------------------
+-
+-const WORDS = "src/pages/front-door/first-screen.html";
+-const NOTE = "<!-- The first screen of the front door as the page draws it, for index.html (src/lib/front-door-block-plugin.ts).\n"
+-  + "     Written by src/pages/__tests__/front-door-first-screen.test.tsx, which fails when the page says anything else.\n"
+-  + "     To write it anew: pnpm --filter @omnitwin/web exec vitest run src/pages/__tests__/front-door-first-screen.test.tsx -u -->";
+-const page = <MemoryRouter initialEntries={["/"]}><RoomsHomePage /></MemoryRouter>;
+-
+-type Offers = keyof typeof ONLY_WITH;
+-
+-/** The page of one kind of build as somebody first meets it, line by line, less everything that comes after the hall. */
+-function firstScreenOfThePage(offers: Offers): string[] {
+-  // In development the page may draw the hall itself, as in a preview: it offers the walk. A visitor's build offers the tour.
+-  vi.stubEnv("DEV", offers === "walk");
+-  cleanup();
+-  const whole = render(page).container.querySelector(".rooms");
+-  const hall = whole?.querySelector(".rooms__hero");
+-  if (!(whole instanceof HTMLElement) || !(hall instanceof HTMLElement)) throw new Error("The page has no hall");
+-  for (let at: Element = hall; at !== whole; at = at.parentElement ?? whole) {
+-    while (at.nextSibling !== null) at.nextSibling.remove();
+-  }
+-  whole.removeAttribute("data-testid");
+-  whole.classList.add("rooms--resolved");
+-  // First of its attributes, where the build looks for it.
+-  return whole.outerHTML.replace("<div ", '<div id="vv-front-door" ').replace(/></gu, ">\n<").split("\n");
+-}
+-
+-/** Both kinds in one: a line that only one of them has ends with whose it is. */
+-function together(walk: readonly string[], tour: readonly string[]): string {
+-  const lines: string[] = [];
+-  let next = 0;
+-  for (const line of walk) {
+-    const same = tour.indexOf(line, next);
+-    if (same === -1) lines.push(line + ONLY_WITH.walk);
+-    else {
+-      for (; next < same; next += 1) lines.push(`${tour[next] ?? ""}${ONLY_WITH.tour}`);
+-      lines.push(line);
+-      next = same + 1;
+-    }
+-  }
+-  return `${NOTE}\n${lines.join("\n")}\n`;
+-}
+-
+-/** Opens index.html at an address, as far as its own script goes. */
+-function open(address: string): void {
+-  window.history.replaceState({}, "", address);
+-  document.body.innerHTML = `<div id="root"></div>${frontDoorBlock(readFileSync(WORDS, "utf8"), "", "tour")}`;
+-  // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the document's own script, as the browser runs it
+-  const run = new Function(FRONT_DOOR_SCRIPT) as () => void;
+-  run();
+-}
+-
+-/** What the browser's clock says of a file or a moment. */
+-function entry(said: Partial<PerformanceResourceTiming>): PerformanceEntry {
+-  return { name: "", entryType: "", startTime: 0, duration: 0, toJSON: () => said, ...said };
+-}
+-
+-const link = (name: string): HTMLElement => screen.getByRole("link", { name });
+-const ownPage = (): HTMLElement | null => screen.queryByTestId("rooms-home");
+-const app = (): HTMLElement => document.getElementById("root") ?? document.body;
+-const mount = (): void => { render(page, { container: app() }); };
+-
+-beforeEach(() => {
+-  // As a visitor's build.
+-  vi.stubEnv("DEV", false);
+-  vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(false);
+-});
+-afterEach(() => {
+-  cleanup();
+-  vi.useRealTimers();
+-  vi.restoreAllMocks();
+-  vi.unstubAllEnvs();
+-  document.body.innerHTML = "";
+-  window.history.replaceState({}, "", "/");
+-});
+-
+-describe("the front door's first screen in index.html", () => {
+-  it("says what the page says, word for word", async () => {
+-    await expect(together(firstScreenOfThePage("walk"), firstScreenOfThePage("tour"))).toMatchFileSnapshot("../front-door/first-screen.html");
+-  });
+-
+-  it.each<Offers>(["tour", "walk"])("says in a build that offers the %s what the page of that build says", (offers) => {
+-    const written = frontDoorBlock(readFileSync(WORDS, "utf8"), "", offers).replace("<style></style>", "").replace(/ data-(src|srcset)=/gu, " $1=");
+-    expect(written).toContain(`>${firstScreenOfThePage(offers).join("")}<`);
+-  });
+-
+-  it("has the page's own photograph at the front door, under its own names", () => {
+-    const words = readFileSync(WORDS, "utf8");
+-    open("/");
+-    const photograph = document.querySelector("img");
+-    for (const name of ["src", "srcset", "sizes"]) expect(photograph?.getAttribute(name), name).toBe(new RegExp(` ${name}="([^"]+)"`, "u").exec(words)?.[1]);
+-    expect(Object.keys(photograph?.dataset ?? { none: "" })).toEqual([]);
+-  });
+-
+-  it("is brought out at the front door, and at no other address that index.html is served for", () => {
+-    open("/");
+-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Grand Hall");
+-    expect(document.querySelector("template")).toBeNull();
+-    expect(standingFirstScreen()?.nextElementSibling).toBe(app());
+-    for (const address of ["/login", "/fresh", "/dashboard", "/room/grand-hall", "/index.html", "/nowhere"]) {
+-      open(address);
+-      expect(standingFirstScreen(), address).toBeNull();
+-      expect(document.querySelector("template, img, h1"), address).toBeNull();
+-    }
+-  });
+-
+-  it("goes when Back leads from it to another address", () => {
+-    open("/");
+-    window.history.replaceState({}, "", "/#enquire");
+-    window.dispatchEvent(new PopStateEvent("popstate"));
+-    expect(standingFirstScreen()).not.toBeNull();
+-    window.history.replaceState({}, "", "/fresh");
+-    window.dispatchEvent(new PopStateEvent("popstate"));
+-    expect(standingFirstScreen()).toBeNull();
+-  });
+-
+-  it("starts in the site's own type only where this browser has it already", () => {
+-    // How many bytes of each came over the line: none for one that the browser had.
+-    const cameOver: Record<string, number> = { "http://localhost:3000/assets/shared-abc.css": 0, "http://localhost:3000/assets/index-abc.css": 9_000 };
+-    const sheets = Object.keys(cameOver).map((href) => {
+-      const sheet = document.head.appendChild(Object.assign(document.createElement("link"), { rel: "stylesheet" }));
+-      // The address alone: with an attribute, happy-dom would go and ask for the file.
+-      Object.defineProperty(sheet, "href", { value: href });
+-      return sheet;
+-    });
+-    vi.spyOn(performance, "getEntriesByName").mockImplementation((name) => [entry({ transferSize: cameOver[name] ?? 0, decodedBodySize: 40_000 })]);
+-    const ownType = (): boolean | undefined => { open("/"); return standingFirstScreen()?.classList.contains("has-faces"); };
+-    try {
+-      // One of two is new since the last visit, and it may be the one with the fonts.
+-      expect(ownType()).toBe(false);
+-      cameOver["http://localhost:3000/assets/index-abc.css"] = 0;
+-      expect(ownType()).toBe(true);
+-      // Google serves Firefox on Windows a build of its own, which only the app asks for.
+-      vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:161.0) Gecko/20100101 Firefox/161.0");
+-      expect(ownType()).toBe(false);
+-    } finally {
+-      for (const sheet of sheets) sheet.remove();
+-    }
+-  });
+-});
+-
+-describe("the page takes the place of its first screen", () => {
+-  it("in one go, with no fade, and leaves nothing of it behind", () => {
+-    open("/");
+-    mount();
+-    expect(standingFirstScreen()).toBeNull();
+-    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+-    expect(ownPage()?.classList.contains("rooms--resolved")).toBe(true);
+-  });
+-
+-  // Not whenever the browser likes.
+-  it("asks for both photographs to be drawn in the same frame as the words", () => {
+-    open("/");
+-    const photographs = (): (string | null)[] => [...document.querySelectorAll(".rooms__hero img")].map((image) => image.getAttribute("decoding"));
+-    expect(photographs()).toEqual(["sync"]);
+-    mount();
+-    expect(photographs()).toEqual(["sync", "sync"]);
+-  });
+-
+-  /** The page takes over while its own photograph is there (its width), or has none yet or never (0). */
+-  function takeOverWith(width: number, complete: boolean): { shown: Element | null | undefined; own: HTMLImageElement | undefined; comes: () => void } {
+-    vi.useFakeTimers();
+-    const wide = vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(width);
+-    const whole = vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(complete);
+-    open("/");
+-    const shown = standingFirstScreen()?.querySelector("img");
+-    mount();
+-    const pictures = [...ownPage()?.querySelectorAll<HTMLImageElement>(".rooms__hero img") ?? []];
+-    expect(pictures).toHaveLength(2);
+-    expect(pictures[0]).toBe(shown);
+-    const own = pictures[1];
+-    // Said once.
+-    expect(screen.getAllByRole("img").filter((image) => image.classList.contains("rooms__heroPoster"))).toEqual([own]);
+-    const comes = (): void => {
+-      wide.mockReturnValue(1_535);
+-      whole.mockReturnValue(true);
+-      if (own !== undefined) fireEvent.load(own);
+-    };
+-    return { shown, own, comes };
+-  }
+-
+-  it("lets the photograph on the screen go as soon as the page's own is drawn, where the browser has that already", async () => {
+-    const { shown, own } = takeOverWith(1_535, true);
+-    await vi.advanceTimersByTimeAsync(100);
+-    expect(shown?.isConnected).toBe(false);
+-    expect(own?.isConnected).toBe(true);
+-  });
+-
+-  it.each([
+-    ["nothing of it is there yet", 0],
+-    ["its size is known, but not all of it is there", 1_535],
+-  ] as const)("keeps the photograph on the screen until the page's own has come: %s", async (_when, width) => {
+-    const { shown, own, comes } = takeOverWith(width, false);
+-    await vi.advanceTimersByTimeAsync(1_000);
+-    expect(shown?.isConnected).toBe(true);
+-    comes();
+-    await vi.advanceTimersByTimeAsync(100);
+-    expect(shown?.isConnected).toBe(false);
+-    expect(own?.isConnected).toBe(true);
+-  });
+-
+-  it("keeps the photograph on the screen where the page's own has failed, and until another size of it comes", async () => {
+-    const { shown, own, comes } = takeOverWith(0, true);
+-    if (own !== undefined) fireEvent.error(own);
+-    await vi.advanceTimersByTimeAsync(5_000);
+-    expect(shown?.isConnected).toBe(true);
+-    comes();
+-    await vi.advanceTimersByTimeAsync(100);
+-    expect(shown?.isConnected).toBe(false);
+-    expect(own?.isConnected).toBe(true);
+-  });
+-
+-  // While a decoding that decode() asked for runs, Safari's engine draws the hall nowhere, though it is there.
+-  it.each([["there already", 1_535, true], ["still on its way", 0, false]] as const)("never calls decode() on a photograph that is %s", async (_when, width, complete) => {
+-    const decode = vi.spyOn(HTMLImageElement.prototype, "decode").mockResolvedValue(undefined);
+-    const { shown, comes } = takeOverWith(width, complete);
+-    comes();
+-    await vi.advanceTimersByTimeAsync(100);
+-    expect(shown?.isConnected).toBe(false);
+-    expect(decode).not.toHaveBeenCalled();
+-  });
+-
+-  describe("in the type that the screen has", () => {
+-    const TYPES = ["--fr-display", "--fr-body", "--fr-ui"] as const;
+-    const type = (): string[] => TYPES.map((name) => ownPage()?.style.getPropertyValue(name) ?? "no page");
+-    const BROWSERS_OWN = ["Georgia, serif", "Georgia, serif", "system-ui, sans-serif"];
+-    const SITES = ["", "", ""];
+-
+-    const PLAIN = "U+0020-007E, U+00A0";
+-    /** The site's faces as a browser lists them. */
+-    const LISTED = [
+-      ["Fraunces", "italic", "300 700", PLAIN], ["Fraunces", "normal", "300 700", PLAIN],
+-      ["Geist", "normal", "400", "U+0100-02BA, U+2020"], ["Geist", "normal", "400", PLAIN], ["Geist", "normal", "600", PLAIN],
+-      ["Newsreader", "normal", "400", PLAIN], ["Newsreader", "normal", "600", PLAIN],
+-      // Firefox on Windows has a build of its own, whose rules come after the others.
+-      ["Geist", "normal", "400", PLAIN, "of Windows"], ["Geist", "normal", "600", PLAIN, "of Windows"],
+-    ] as const;
+-
+-    /** The page takes over in a browser that fetches a face when it is asked to. Says how each one that was asked for ends. */
+-    function takeOverIn(has: "the browser's own type" | "the site's faces"): Map<string, { comes: () => void; fails: () => void }> {
+-      const asked = new Map<string, { comes: () => void; fails: () => void }>();
+-      Object.defineProperty(document, "fonts", { configurable: true, value: LISTED.map(([family, style, weight, unicodeRange, build = ""]) => ({
+-        family: `"${family}"`, style, weight, unicodeRange,
+-        load: () => new Promise<void>((resolve, reject) => {
+-          asked.set([family, style, weight, unicodeRange === PLAIN ? "" : "other letters", build].filter((word) => !["", "normal"].includes(word)).join(" "),
+-            { comes: resolve, fails: () => { reject(new Error("no such file")); } });
+-        }),
+-      })) });
+-      open("/");
+-      const standing = standingFirstScreen();
+-      // As its own sheet has them (standing.css).
+-      TYPES.forEach((name, at) => { standing?.style.setProperty(name, BROWSERS_OWN[at] ?? ""); });
+-      standing?.classList.toggle("has-faces", has === "the site's faces");
+-      mount();
+-      return asked;
+-    }
+-    const settled = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0); });
+-
+-    afterEach(() => { Reflect.deleteProperty(document, "fonts"); });
+-
+-    it("until the site's faces have come, each type for itself", async () => {
+-      const asked = takeOverIn("the browser's own type");
+-      expect(type()).toEqual(BROWSERS_OWN);
+-      asked.get("Fraunces 300 700")?.comes();
+-      await settled();
+-      expect(type()).toEqual(["", "Georgia, serif", "system-ui, sans-serif"]);
+-      // One weight is not the whole of it.
+-      asked.get("Geist 400 of Windows")?.comes();
+-      await settled();
+-      expect(type()).toEqual(["", "Georgia, serif", "system-ui, sans-serif"]);
+-      for (const face of asked.values()) face.comes();
+-      await settled();
+-      expect(type()).toEqual(SITES);
+-    });
+-
+-    it("and lets go of it where a face cannot be had, so that those that came are used", async () => {
+-      const asked = takeOverIn("the browser's own type");
+-      for (const [face, { comes, fails }] of asked) (face === "Geist 600 of Windows" ? fails : comes)();
+-      await settled();
+-      expect(type()).toEqual(SITES);
+-    });
+-
+-    it("and fetches no file that its words do not use", () => {
+-      expect([...takeOverIn("the browser's own type").keys()]).toEqual(
+-        ["Fraunces 300 700", "Newsreader 400", "Newsreader 600", "Geist 400 of Windows", "Geist 600 of Windows"]);
+-    });
+-
+-    it("which is the site's own for somebody who has been here: nothing to wait for", () => {
+-      const asked = takeOverIn("the site's faces");
+-      expect(type()).toEqual(SITES);
+-      expect(asked.size).toBe(0);
+-    });
+-
+-    it("and somebody who has left meanwhile takes none of it along", () => {
+-      takeOverIn("the browser's own type");
+-      cleanup();
+-      expect(document.querySelector('[style*="--fr-"]')).toBeNull();
+-    });
+-  });
+-
+-  it.each(["Plan an event", "Log in", "Take the panorama tour"])("keeps the keyboard on %s", (name) => {
+-    open("/");
+-    link(name).focus();
+-    mount();
+-    expect(ownPage()?.contains(document.activeElement)).toBe(true);
+-    expect(document.activeElement).toBe(link(name));
+-  });
+-
+-  it("leaves the keyboard alone where it was not on that screen", () => {
+-    open("/");
+-    mount();
+-    expect(document.activeElement).toBe(document.body);
+-  });
+-
+-  it("waits for a press to do its work", () => {
+-    vi.useFakeTimers();
+-    open("/");
+-    const pressed = vi.fn((event: Event) => { event.preventDefault(); });
+-    link("Log in").addEventListener("click", pressed);
+-    fireEvent.pointerDown(link("Log in"), { button: 0 });
+-    mount();
+-    expect(ownPage()).toBeNull();
+-    fireEvent.pointerUp(link("Log in"));
+-    fireEvent.click(link("Log in"));
+-    expect(pressed).toHaveBeenCalledTimes(1);
+-    act(() => { vi.advanceTimersByTime(100); });
+-    expect(ownPage()).not.toBeNull();
+-    expect(standingFirstScreen()).toBeNull();
+-  });
+-
+-  it("does not wait for ever for a press whose end nobody tells", () => {
+-    vi.useFakeTimers();
+-    open("/");
+-    fireEvent.pointerDown(link("Log in"), { button: 0 });
+-    mount();
+-    act(() => { vi.advanceTimersByTime(3_000); });
+-    expect(ownPage()).not.toBeNull();
+-  });
+-
+-  it("does not take a second press for the first one's end", () => {
+-    vi.useFakeTimers();
+-    open("/");
+-    // A first press of which nobody told the end, and a second one two and a half seconds later.
+-    fireEvent.pointerDown(link("Log in"), { button: 0 });
+-    vi.advanceTimersByTime(2_500);
+-    fireEvent.pointerDown(link("Log in"), { button: 0 });
+-    mount();
+-    act(() => { vi.advanceTimersByTime(2_900); });
+-    expect(ownPage()).toBeNull();
+-    act(() => { vi.advanceTimersByTime(100); });
+-    expect(ownPage()).not.toBeNull();
+-  });
+-
+-  it("listens to nothing more once it has gone", () => {
+-    const here = new Map<string, number>();
+-    const count = (step: number) => (type: string): void => { here.set(type, (here.get(type) ?? 0) + step); };
+-    const add = vi.spyOn(window, "addEventListener").mockImplementation(count(1));
+-    const remove = vi.spyOn(window, "removeEventListener").mockImplementation(count(-1));
+-    open("/");
+-    // Until somebody presses, only the way back is watched.
+-    expect([...here]).toEqual([["popstate", 1]]);
+-    const back = add.mock.calls[0]?.[1];
+-    standingFirstScreen()?.remove();
+-    if (typeof back === "function") back(new PopStateEvent("popstate"));
+-    expect(remove).toHaveBeenCalledTimes(1);
+-    expect(here.get("popstate")).toBe(0);
+-  });
+-});
+-
+-describe("the wait below the first screen", () => {
+-  const wait = (): HTMLElement | null => document.querySelector("#root > .vv-activity-boot");
+-
+-  it("is said at once to somebody who asked for the form", () => {
+-    open("/");
+-    expect(standingFirstScreen()?.classList.contains("is-asked")).toBe(false);
+-    fireEvent.click(link("Ask about a date"));
+-    expect(standingFirstScreen()?.classList.contains("is-asked")).toBe(true);
+-    open("/#enquire");
+-    expect(standingFirstScreen()?.classList.contains("is-asked")).toBe(true);
+-  });
+-
+-  it("goes on in the same words once the app runs, and the route's own card stays away", () => {
+-    open("/");
+-    vi.spyOn(performance, "now").mockReturnValue(3_000);
+-    vi.spyOn(performance, "getEntriesByName").mockReturnValue([entry({ startTime: 1_300 })]);
+-    render(<MemoryRouter><RouteArrival /></MemoryRouter>, { container: app() });
+-    expect(wait()?.textContent).toBe("Opening Venviewer…");
+-    // Said since 2.5 seconds, so it does not go away and come back.
+-    expect(wait()?.style.animationDelay).toBe("-500ms");
+-    expect(screen.queryByTestId("route-arrival")).toBeNull();
+-  });
+-});
+-
+-describe("the build", () => {
+-  const INDEX = readFileSync("index.html", "utf8");
+-  const words = (): string => readFileSync(WORDS, "utf8");
+-  /** Every class that a sheet has a rule for, and every class on the screen. */
+-  const namedIn = (sheet: string): string[] =>
+-    [...new Set([...readFileSync(sheet, "utf8").replace(/\/\*[\s\S]*?\*\//gu, "").matchAll(/\.([a-z][\w-]*)/giu)].map(([, name]) => name ?? ""))];
+-  const onTheScreen = (offers: Offers): string[] =>
+-    [...new Set([...frontDoorBlock(words(), "", offers).matchAll(/ class="([^"]*)"/gu)].flatMap(([, names]) => (names ?? "").split(" ")))];
+-
+-  async function built(define: Record<string, string> = {}, DEV = false): Promise<string> {
+-    const plugin = frontDoorBlockPlugin();
+-    const { configResolved, transformIndexHtml } = plugin;
+-    if (typeof configResolved !== "function" || typeof transformIndexHtml !== "object" || !("handler" in transformIndexHtml)) throw new Error("The plugin has no such steps");
+-    const config: Pick<ResolvedConfig, "root" | "env" | "define"> = { root: process.cwd(), env: { DEV }, define };
+-    await configResolved.call({} as never, config as ResolvedConfig);
+-    const html = await transformIndexHtml.handler.call({} as never, INDEX, {} as never);
+-    if (typeof html !== "string") throw new Error("The plugin gave no page");
+-    return html;
+-  }
+-
+-  // The opening screen first: the block's script waits for the style sheets and holds up what is below it, and the watch over
+-  // a dead line (T-1066) does nothing while there is no opening screen. The built page is held by public-copy-sweep.test.ts.
+-  it("writes the screen into index.html, behind the opening screen, and into no other page's document", async () => {
+-    const html = await built();
+-    const at = html.indexOf('<template id="vv-front-door-template"><div id="vv-front-door"');
+-    expect(at).toBeGreaterThan(html.indexOf('<div id="vv-bootstrap"'));
+-    expect(html.indexOf('<div id="vv-bootstrap"')).toBeGreaterThan(-1);
+-    expect(html).toContain("<h1 class=\"rooms__heroName\" id=\"rooms-hero-name\">Grand Hall</h1>");
+-    expect(html).toContain(".rooms__heroName{");
+-    // An older browser drops a whole rule for one selector it does not know, so :has() stands in a rule of its own. What went
+-    // wrong is said at once: the wait holds its own words back, and the message stands in the same box.
+-    expect(html).toMatch(/\}#root>:has\(\[role="?alert"?\]\)\{[^}]*animation:none/u);
+-    for (const document of ROUTE_DOCUMENTS) {
+-      const other = routeDocumentHtml(html, document);
+-      expect(other, document.name).not.toMatch(/vv-front-door|rooms__|Grand Hall<|<template/u);
+-      expect(other, document.name).toContain('<div id="root">');
+-    }
+-  });
+-
+-  // Firefox reads ahead for pictures inside a <template> too: it fetched the hall for the tour, the sign-in and every staff page.
+-  it("names nothing in the document that a browser could fetch before the screen is brought out", async () => {
+-    for (const html of [await built(), await built({ "import.meta.env.VITE_DEPLOY_ENV": '"preview"' })]) {
+-      const written = /<template[\s\S]*<\/template>/u.exec(html)?.[0] ?? "";
+-      const lying = new DOMParser().parseFromString(written, "text/html").querySelector("template")?.content;
+-      if (lying === undefined) throw new Error("The built document has no such template");
+-      expect(lying.querySelector("h1")?.textContent).toBe("Grand Hall");
+-      const named = [...lying.querySelectorAll("*")].flatMap((element) => [...element.attributes]
+-        .filter(({ name, value }) => /^(?:src|srcset|imagesrcset|poster|background|data|action|xlink:href)$/u.test(name) || (name === "href" && element.localName !== "a") || /url\(/iu.test(value))
+-        .map(({ name, value }) => `${element.localName} ${name}=${value}`));
+-      expect(named).toEqual([]);
+-      expect([...lying.querySelectorAll("style")].map((style) => style.textContent).join("")).not.toMatch(/url\(|@import|image-set/iu);
+-    }
+-  });
+-
+-  // index.html is the document of the tour, the sign-in and every staff page too: each byte of this is on their line.
+-  it("carries no rule for anything that is not on the screen", () => {
+-    for (const [sheet, offers] of [["first-screen.css", "tour"], ["walk.css", "walk"]] as const) {
+-      const named = namedIn(`src/pages/front-door/${sheet}`);
+-      expect(named.length, sheet).toBeGreaterThan(1);
+-      expect(named.filter((name) => !onTheScreen(offers).includes(name)), sheet).toEqual([]);
+-    }
+-  });
+-
+-  // A rule for that screen in the rest of the page's sheet would come over it as the page takes its place. The fade is for
+-  // whoever comes to a page that has no first screen standing.
+-  it("leaves no rule of the screen in the rest of the page's sheet", () => {
+-    const rest = namedIn("src/pages/RoomsHomePage.css");
+-    expect(onTheScreen("walk").filter((name) => rest.includes(name)).sort()).toEqual(["rooms--resolved", "rooms__hero"]);
+-  });
+-
+-  it("offers the tour or the walk as the page of that build does", async () => {
+-    for (const [html, offers] of [
+-      [await built(), "tour"], [await built({ "import.meta.env.VITE_DEPLOY_ENV": '"production"' }), "tour"],
+-      [await built({ "import.meta.env.VITE_DEPLOY_ENV": '"preview"' }), "walk"], [await built({}, true), "walk"],
+-    ] as const) {
+-      expect(html.includes('href="/tour"')).toBe(offers === "tour");
+-      expect(html.includes(".rooms__measure{") && html.includes('href="/room/grand-hall"')).toBe(offers === "walk");
+-      expect(html).not.toContain(ONLY_WITH[offers]);
+-    }
+-  });
+-
+-  it("stops rather than publish a front door without it", () => {
+-    const block = frontDoorBlock(words(), "", "tour");
+-    expect(() => injectFrontDoorBlock(INDEX.replace("<!-- /front-door-block -->", ""), block)).toThrow(/front-door-block/u);
+-    expect(() => frontDoorBlock("", "", "tour")).toThrow(/no name for the hall/u);
+-    expect(() => frontDoorBlock(words().replace('id="vv-front-door"', ""), "", "tour")).toThrow(/screen/u);
+-    expect(() => frontDoorBlock(words().replace(/<img [^>]*>/u, ""), "", "tour")).toThrow(/photograph/u);
+-    expect(() => frontDoorBlock(words().replace(" srcset=", " sources="), "", "tour")).toThrow(/photograph/u);
+-  });
+-});
+diff --git a/packages/web/src/pages/front-door/first-screen.css b/packages/web/src/pages/front-door/first-screen.css
+deleted file mode 100644
+index 9b5c425fbc0..00000000000
+--- a/packages/web/src/pages/front-door/first-screen.css
++++ /dev/null
+@@ -1,178 +0,0 @@
+-/* The front door's first screen: its head, and the hall with the ways in.
+- *
+- * These rules are used twice. The page has them as any other sheet of its own
+- * (RoomsHomePage.tsx), and the build writes them into index.html, where this
+- * screen stands from the first paint on, before the app is there
+- * (lib/front-door-block-plugin.ts). So nothing that only the rest of the page
+- * needs belongs here: every rule is on the line before the first word is. */
+-
+-.rooms {
+-  --ink: #14100c;
+-  --ink-raised: #1b1713;
+-  --stone: #f2ecdf;
+-  --stone-dim: #b5aa97;
+-  --copper: #c98a5b;
+-  /* Copper as TEXT on the stage. #c98a5b measures 6.55:1 on the warm ink and
+-     client text holds 7:1 (goals/01), so words take the register's lit copper
+-     (8.7:1); borders and fills keep --copper. */
+-  --copper-text: var(--house-accent-copper-bright);
+-  --hairline: rgba(242, 236, 223, 0.12);
+-
+-  min-height: 100vh;
+-  font-family: var(--fr-body, "Newsreader", Georgia, serif);
+-}
+-
+-/* ── masthead ─────────────────────────────────────────────── */
+-
+-.rooms__masthead {
+-  display: flex;
+-  flex-wrap: wrap;
+-  align-items: center;
+-  justify-content: space-between;
+-  gap: 1rem;
+-  /* viewport-fit=cover is on, so the notch insets are real numbers here. */
+-  padding: 1rem clamp(1rem, 4vw, 3rem);
+-  padding-left: max(clamp(1rem, 4vw, 3rem), env(safe-area-inset-left));
+-  padding-right: max(clamp(1rem, 4vw, 3rem), env(safe-area-inset-right));
+-  background: #f4efe4;
+-  color: #203c31;
+-  border-bottom: 1px solid #d5d0c3;
+-}
+-
+-.rooms__identity { display: grid; gap: 0.25rem; line-height: 1.3; }
+-
+-.rooms__primaryNav {
+-  display: flex;
+-  flex-wrap: wrap;
+-  align-items: center;
+-  gap: 0.35rem;
+-  font-family: var(--fr-ui, "Geist", system-ui, sans-serif);
+-  font-size: 0.84rem;
+-}
+-
+-.rooms__primaryNav a {
+-  display: inline-flex;
+-  align-items: center;
+-  justify-content: center;
+-  min-height: 44px;
+-  padding: 0.6rem 0.85rem;
+-  border: 1px solid transparent;
+-  border-radius: 999px;
+-  color: #203c31;
+-  text-decoration: none;
+-}
+-
+-.rooms__primaryNav a:hover { background: #e3e6db; }
+-.rooms__primaryNav .rooms__navPlan { background: #203c31; color: #fff9ec; }
+-.rooms__primaryNav .rooms__navPlan:hover { background: #315344; }
+-.rooms__primaryNav .rooms__navLogin { border-color: #839486; }
+-.rooms__primaryNav a:focus-visible { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }
+-
+-.rooms__wordmark {
+-  font-family: var(--fr-display, "Fraunces", Georgia, serif);
+-  font-size: 1.05rem;
+-  font-weight: 500;
+-  letter-spacing: 0.01em;
+-}
+-
+-.rooms__venue {
+-  font-family: var(--fr-ui, "Geist", system-ui, sans-serif);
+-  font-size: 0.78rem;
+-  /* Forest authority (8.5:1 on the masthead); #586658 was 5.3:1. */
+-  color: var(--vv-forest-2);
+-}
+-
+-/* ── the stage: hero and rail on warm ink ─────────────────── */
+-
+-.rooms__stage {
+-  background: var(--ink);
+-  color: var(--stone);
+-  padding-bottom: clamp(2.5rem, 6vw, 4rem);
+-}
+-
+-.rooms__hero {
+-  position: relative;
+-  isolation: isolate;
+-  min-height: min(72vh, 40rem);
+-  display: flex;
+-  align-items: flex-end;
+-  overflow: hidden;
+-}
+-
+-.rooms__heroPoster {
+-  position: absolute;
+-  inset: 0;
+-  z-index: -2;
+-  width: 100%;
+-  height: 100%;
+-  object-fit: cover;
+-  object-position: center 55%;
+-}
+-
+-/* Ink wash so type stays legible over any room. Not decoration: it is the
+- * only thing standing between sandstone text and a bright ceiling. */
+-.rooms__heroInk {
+-  position: absolute;
+-  inset: 0;
+-  z-index: -1;
+-  background:
+-    linear-gradient(to top, var(--ink) 2%, rgba(20, 16, 12, 0.72) 34%, rgba(20, 16, 12, 0.12) 72%);
+-}
+-
+-.rooms__heroText {
+-  padding: clamp(1.5rem, 5vw, 3.5rem);
+-  max-width: 46rem;
+-}
+-
+-.rooms__heroName {
+-  margin: 0;
+-  font-family: var(--fr-display, "Fraunces", Georgia, serif);
+-  font-size: clamp(2.4rem, 7vw, 4.6rem);
+-  font-weight: 300;
+-  line-height: 1.02;
+-  letter-spacing: -0.015em;
+-}
+-
+-.rooms__heroLede {
+-  max-width: 34rem;
+-  margin: 0.9rem 0 0;
+-  font-size: clamp(1rem, 1.9vw, 1.15rem);
+-  line-height: 1.55;
+-  color: var(--stone);
+-}
+-
+-.rooms__enter {
+-  display: inline-flex;
+-  align-items: center;
+-  justify-content: center;
+-  min-height: 44px;
+-  padding: 0.62rem 1.5rem;
+-  border: 1px solid var(--copper);
+-  border-radius: 999px;
+-  color: var(--copper-text);
+-  font-family: var(--fr-ui, "Geist", system-ui, sans-serif);
+-  font-size: 0.85rem;
+-  line-height: 1.3;
+-  text-decoration: none;
+-  transition: background-color 180ms ease, color 180ms ease;
+-}
+-
+-.rooms__enter:hover,
+-.rooms__enter:focus-visible { background: var(--copper); color: var(--ink); }
+-
+-.rooms__heroActions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-top: 1.4rem; }
+-.rooms__enter--plan { background: #f4efe4; border-color: #f4efe4; color: #203c31; font-weight: 600; }
+-.rooms__enter--plan:hover,
+-.rooms__enter--plan:focus-visible { background: #e1e7da; color: #203c31; }
+-.rooms__enter:focus-visible { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }
+-
+-/* The skip link puts focus on the whole page body. The whole page is what was
+-   reached, so it wears no ring (the dashboard's rule); the next Tab lands on
+-   the hero's first action, which shows the copper ring as every control does. */
+-.rooms__main:focus { outline: none; }
+-
+-@media (max-width: 640px) {
+-  .rooms__primaryNav { width: 100%; }
+-  .rooms__primaryNav a { flex: 1 0 auto; }
+-  .rooms__hero { min-height: 62vh; }
+-}
+diff --git a/packages/web/src/pages/front-door/first-screen.html b/packages/web/src/pages/front-door/first-screen.html
+deleted file mode 100644
+index debd18ae0a2..00000000000
+--- a/packages/web/src/pages/front-door/first-screen.html
++++ /dev/null
+@@ -1,36 +0,0 @@
+-<!-- The first screen of the front door as the page draws it, for index.html (src/lib/front-door-block-plugin.ts).
+-     Written by src/pages/__tests__/front-door-first-screen.test.tsx, which fails when the page says anything else.
+-     To write it anew: pnpm --filter @omnitwin/web exec vitest run src/pages/__tests__/front-door-first-screen.test.tsx -u -->
+-<div id="vv-front-door" class="rooms fr-root rooms--resolved" data-theme="light">
+-<a class="vv-skip-link" href="#main-content">Skip to main content</a>
+-<header class="rooms__masthead">
+-<div class="rooms__identity">
+-<span class="rooms__wordmark">Venviewer</span>
+-<span class="rooms__venue">Trades Hall of Glasgow</span>
+-</div>
+-<nav class="rooms__primaryNav" aria-label="Primary">
+-<a class="rooms__navPlan" href="/plan?space=grand-hall">Plan an event</a>
+-<a href="#enquire">Ask about a date</a>
+-<a class="rooms__navLogin" href="/login" data-discover="true">Log in</a>
+-</nav>
+-</header>
+-<main id="main-content" class="rooms__main" tabindex="-1">
+-<div class="rooms__stage">
+-<section class="rooms__hero" aria-labelledby="rooms-hero-name">
+-<img class="rooms__heroPoster" src="/images/venue/ladder/grand-hall-room-1535.webp" srcset="/images/venue/ladder/grand-hall-room-480.webp 480w, /images/venue/ladder/grand-hall-room-768.webp 768w, /images/venue/ladder/grand-hall-room-1120.webp 1120w, /images/venue/ladder/grand-hall-room-1535.webp 1535w" sizes="100vw" alt="The Grand Hall set for a wedding beneath its chandeliers" width="1280" height="720" fetchpriority="high" decoding="sync">
+-<div class="rooms__heroInk" aria-hidden="true">
+-</div>
+-<div class="rooms__heroText">
+-<h1 class="rooms__heroName" id="rooms-hero-name">Grand Hall</h1>
+-<p class="rooms__measure rooms__measure--hero">10.1 × 19.9 × 6.9 m</p><!-- walk -->
+-<p class="rooms__heroLede">Weddings, dinners and conferences in Robert Adam's Glasgow hall.</p>
+-<div class="rooms__heroActions">
+-<a class="rooms__enter rooms__enter--plan" href="/plan?space=grand-hall">Plan Grand Hall</a>
+-<a class="rooms__enter" href="/room/grand-hall" data-discover="true">Walk the room</a><!-- walk -->
+-<a class="rooms__enter" href="/tour" data-discover="true">Take the panorama tour</a><!-- tour -->
+-</div>
+-</div>
+-</section>
+-</div>
+-</main>
+-</div>
+diff --git a/packages/web/src/pages/front-door/standing.css b/packages/web/src/pages/front-door/standing.css
+deleted file mode 100644
+index 047d207e495..00000000000
+--- a/packages/web/src/pages/front-door/standing.css
++++ /dev/null
+@@ -1,50 +0,0 @@
+-/* While the front door's first screen stands in the document and the app is
+- * still on its way (lib/front-door-block-plugin.ts). The build writes this
+- * sheet into that screen, so every rule here goes when the page takes over. */
+-
+-/* The page's own ground below the hall, so that the screen has no ivory foot;
+-   and its scrollbar, so that nothing moves aside when the page takes over. */
+-html { overflow-anchor: none; overflow-y: scroll; }
+-body { height: auto; background: #14100c; }
+-
+-/* What fresh.css gives the page itself; and no space for the rooms below. */
+-#vv-front-door { min-height: 0; line-height: 1.65; }
+-#vv-front-door :focus-visible { border-radius: 2px; }
+-#vv-front-door .rooms__stage { padding-bottom: 0; }
+-
+-/* The web fonts wait for the app: asked for now, they would hold its files back
+-   on a weak line. The page takes over in the type named here and goes on in it
+-   until its own faces have come (lib/front-door-block.ts). A browser that has been
+-   here has them, and starts with them. */
+-#vv-front-door:not(.has-faces) {
+-  --fr-display: Georgia, serif;
+-  --fr-body: Georgia, serif;
+-  --fr-ui: system-ui, sans-serif;
+-}
+-
+-/* Below the hall, where the rooms will be: the wait, which says nothing until
+-   it has lasted a while, or what went wrong. #root has no box of its own
+-   meanwhile, so nothing counts as moved when the page takes its place. */
+-#root { display: contents; }
+-#root > div { min-height: 0 !important; }
+-#root > .vv-activity-boot {
+-  gap: 16px;
+-  place-items: start;
+-  padding: clamp(1.25rem, 5vw, 3rem) clamp(1rem, 4vw, 3rem);
+-  background: #14100c;
+-  color: #f2ecdf;
+-  animation: vv-front-door-wait 1ms 1.2s backwards;
+-}
+-@keyframes vv-front-door-wait { from { opacity: 0; } }
+-#root .vv-activity-status--panel { gap: 0.65em; padding: 0; border: 0; background: none; font: inherit; }
+-#root .vv-activity-indicator { width: 28px; height: 28px; }
+-#root .vv-boot-failed,
+-#root .vv-boot-slow { position: static; text-align: left; }
+-#root > [role="alert"] { padding: 24px; }
+-
+-/* What somebody asked for, and what went wrong, are said where they look: at
+-   the foot of the window, however low it is. The hall can still be scrolled to.
+-   What went wrong is said at once: only the wait holds its words back. */
+-#vv-front-door.is-asked ~ #root > .vv-activity-boot { position: sticky; bottom: 0; animation: none; }
+-#root > [role="alert"] { position: sticky; bottom: 0; }
+-#root > :has([role="alert"]) { position: sticky; bottom: 0; animation: none; }
+diff --git a/packages/web/src/pages/front-door/walk.css b/packages/web/src/pages/front-door/walk.css
+deleted file mode 100644
+index f47abb295f2..00000000000
+--- a/packages/web/src/pages/front-door/walk.css
++++ /dev/null
+@@ -1,18 +0,0 @@
+-/* The measured line: this page's signature. It stands beside a room that can be
+- * walked, so only a build that may draw the rooms has it, and only such a build
+- * carries these rules in index.html as well (lib/front-door-block-plugin.ts). */
+-
+-.rooms__measure {
+-  display: block;
+-  margin: 0.7rem 0 0;
+-  font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+-  font-size: 0.79rem;
+-  font-variant-numeric: tabular-nums;
+-  letter-spacing: 0.01em;
+-  color: var(--stone-dim);
+-}
+-
+-.rooms__measure--hero {
+-  font-size: 0.88rem;
+-  color: var(--stone);
+-}
+diff --git a/packages/web/vite.config.ts b/packages/web/vite.config.ts
+index e3fe5b6de37..6ee106cef1e 100644
+--- a/packages/web/vite.config.ts
++++ b/packages/web/vite.config.ts
+@@ -12,7 +12,6 @@ import { splatStagingPlugin } from "./src/lib/splat-staging-plugin";
+ import { venueStructuredDataPlugin } from "./src/lib/venue-structured-data-plugin";
+ import { routeDocumentsPlugin } from "./src/lib/route-documents-plugin";
+ import { homeRoutePreloadPlugin } from "./src/lib/home-route-preload-plugin";
+-import { frontDoorBlockPlugin } from "./src/lib/front-door-block-plugin";
+ 
+ // ---------------------------------------------------------------------------
+ // Vite config — punch list #16 bundle splitting
+@@ -40,15 +39,8 @@ export default defineConfig(({ mode }) => {
+   // shared venue truth (T-649), so it can never drift from the page's figures.
+   // Each public page also gets a titled copy of index.html, so crawlers that
+   // do not run JavaScript read its own title (src/lib/route-documents.ts).
+-  // The home route's chunks are preloaded from index.html (home-route-preload-plugin.ts),
+-  // and its first screen stands there until they have come (front-door-block-plugin.ts).
+-  const plugins: PluginOption[] = [
+-    react(),
+-    venueStructuredDataPlugin(),
+-    homeRoutePreloadPlugin(),
+-    frontDoorBlockPlugin(),
+-    routeDocumentsPlugin(),
+-  ];
++  // The home route's chunks are preloaded from index.html (home-route-preload-plugin.ts).
++  const plugins: PluginOption[] = [react(), venueStructuredDataPlugin(), homeRoutePreloadPlugin(), routeDocumentsPlugin()];
+ 
+   // Captured splat tiles are staged outside the repository (roughly a gigabyte
+   // across the eight Trades Hall rooms), so `public/` cannot hold them. In

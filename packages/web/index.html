@@ -96,7 +96,9 @@
           if (!(part instanceof HTMLScriptElement) || part.type !== "module" || failed || leaving) return;
           failed = true;
           free(part.src);
-          if (document.readyState === "loading") addEventListener("DOMContentLoaded", reopen); else reopen();
+          // The words need the opening screen. Once that is there, nothing waits for the rest of the page, which a style sheet
+          // on its way can hold up.
+          if (!opening()) addEventListener("DOMContentLoaded", reopen); else reopen();
         }, true);
 
         // Nothing has failed, but the app has not started. A line can die without a word, and Chrome and Edge never notice by
@@ -129,18 +131,8 @@
     <link rel="stylesheet" href="/src/styles/fonts/site-slim.css" />
     <title>Trades Hall of Glasgow — weddings and events</title>
     <script>
-      // The front door's largest paint is its Grand Hall photograph, which the
-      // route names only after the app has loaded. Start it while the app boots.
-      // This must stay identical to the hero's srcset and sizes in
-      // RoomsHomePage (RoomsHomePage.test.tsx checks) or it downloads twice.
       if (location.pathname === "/") {
-        var heroPreload = document.createElement("link");
-        heroPreload.rel = "preload";
-        heroPreload.as = "image";
-        heroPreload.setAttribute("imagesrcset", "/images/venue/ladder/grand-hall-room-480.webp 480w, /images/venue/ladder/grand-hall-room-768.webp 768w, /images/venue/ladder/grand-hall-room-1120.webp 1120w, /images/venue/ladder/grand-hall-room-1535.webp 1535w");
-        heroPreload.setAttribute("imagesizes", "100vw");
-        heroPreload.setAttribute("fetchpriority", "high");
-        document.head.appendChild(heroPreload);
+        document.documentElement.dataset.routeBoot = "front-door";
       } else if (/^\/(?:plan(?:\/[^/]+)?|v\/[^/]+\/plan)\/?$/.test(location.pathname)) {
         // Planner routes enter on the dark Living Threshold so there is no bright ivory flash before React mounts.
         // The poster preloaded here is the plate the app's curtain shows first: resolveArrivalMedia over the
@@ -209,10 +201,29 @@
         }
       }
     </script>
-    <!-- The build writes the home route's chunk preloads here, before the page's
-         stylesheet links so the script does not wait for them
+    <!-- The build writes here, in this order: the names of the style sheets, the
+         app's scripts and the home route's own files. The sheets themselves
+         stand at the end of <head>, so no script here waits for them
          (src/lib/home-route-preload-plugin.ts). -->
     <!-- home-route-preload -->
+    <script>
+      // The front door's largest paint is its Grand Hall photograph, which the
+      // route names only after the app has loaded. Start it while the app boots,
+      // behind the page's own files above: they are asked for in this order and
+      // sent in it, and on a weak phone the photograph in front of them kept the
+      // page from being used for two and a half seconds (26 December 2026).
+      // This must stay identical to the hero's srcset and sizes in
+      // RoomsHomePage (RoomsHomePage.test.tsx checks) or it downloads twice.
+      if (location.pathname === "/") {
+        var heroPreload = document.createElement("link");
+        heroPreload.rel = "preload";
+        heroPreload.as = "image";
+        heroPreload.setAttribute("imagesrcset", "/images/venue/ladder/grand-hall-room-480.webp 480w, /images/venue/ladder/grand-hall-room-768.webp 768w, /images/venue/ladder/grand-hall-room-1120.webp 1120w, /images/venue/ladder/grand-hall-room-1535.webp 1535w");
+        heroPreload.setAttribute("imagesizes", "100vw");
+        heroPreload.setAttribute("fetchpriority", "high");
+        document.head.appendChild(heroPreload);
+      }
+    </script>
     <!-- Static social/meta card: link scrapers (WhatsApp, iMessage, Instagram,
          Facebook) do not execute JavaScript, so the shared-link first
          impression must live here, not in the client-side route effects.
@@ -358,6 +369,9 @@
       </div>
       <noscript><style>#vv-bootstrap { display: none; }</style><p class="vv-activity-boot">Enable JavaScript to open Venviewer.</p></noscript>
     </div>
+    <!-- The front door's first screen, written here by src/lib/front-door-block-plugin.ts and shown at "/" alone. It stays
+         behind the opening screen: its script waits for the style sheets, and the watch above counts on that screen. -->
+    <!-- front-door-block --><!-- /front-door-block -->
     <!-- No onerror here: the build writes this tag anew and drops it. The first script above answers for it. -->
     <script type="module" src="/src/main.tsx"></script>
   </body>

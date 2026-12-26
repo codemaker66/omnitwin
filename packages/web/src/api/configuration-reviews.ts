@@ -364,8 +364,6 @@ export interface PendingReviewEntry {
   readonly id: string;
   readonly name: string;
   readonly venueId: string;
-  /** The venue's name: null when it is not known, and absent from an API that does not name it yet. */
-  readonly venueName?: string | null | undefined;
   readonly spaceId: string;
   readonly userId: string | null;
   readonly reviewStatus: ConfigurationReviewStatus;
@@ -398,7 +396,6 @@ const PendingReviewEntrySchema = z.object({
   guestCount: z.number().int().nonnegative(),
   // The desk's row facts (roadmap X2). An API from before them says nothing,
   // and the desk then shows none rather than a guess.
-  venueName: z.string().nullable().optional(),
   spaceName: z.string().nullable().default(null),
   plannerName: z.string().nullable().default(null),
   eventStartsAt: z.iso.datetime().nullable().default(null),

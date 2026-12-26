@@ -7,7 +7,6 @@ import {
   layoutVariants,
   spaces,
   users,
-  venues,
 } from "../db/schema.js";
 import { bookingForSheet } from "./hallkeeper-sheet-v2-data.js";
 
@@ -15,9 +14,7 @@ import { bookingForSheet } from "./hallkeeper-sheet-v2-data.js";
 // What the Layout reviews desk shows on each row of its queue (roadmap X2):
 // the room, the planner, the event's date, and who moved the review into
 // the stage it is in, and when. A reviewer weighs a submission by "which
-// day, which room, whose plan, how long has it waited". Somebody who sees
-// every venue's layouts in one queue needs to know whose each one is, so the
-// venue is named too.
+// day, which room, whose plan, how long has it waited".
 //
 // The event date follows the setup sheet's own rule (bookingForSheet in
 // hallkeeper-sheet-v2-data.ts): of the live bookings that hold this layout's
@@ -27,7 +24,7 @@ import { bookingForSheet } from "./hallkeeper-sheet-v2-data.js";
 // bookings (the sales pipeline) and released or cancelled rows are not the
 // event.
 //
-// Each fact is read once for the whole queue, never once a row.
+// Four queries for the whole queue rather than four per row.
 // ---------------------------------------------------------------------------
 
 export interface PendingReviewRow {
@@ -39,8 +36,6 @@ export interface PendingReviewRow {
 }
 
 export interface PendingReviewFacts {
-  /** The name of the venue the layout is for, or null if the venue has gone. */
-  readonly venueName: string | null;
   /** The room's name, or null if the room has gone. */
   readonly spaceName: string | null;
   /** The planner's display name, or null when the layout has no planner account. */
@@ -54,7 +49,7 @@ export interface PendingReviewFacts {
 }
 
 const NO_FACTS: PendingReviewFacts = {
-  venueName: null, spaceName: null, plannerName: null, eventStartsAt: null, stageSince: null, stageByName: null,
+  spaceName: null, plannerName: null, eventStartsAt: null, stageSince: null, stageByName: null,
 };
 
 export async function pendingReviewFacts(
@@ -64,12 +59,10 @@ export async function pendingReviewFacts(
 ): Promise<ReadonlyMap<string, PendingReviewFacts>> {
   if (rows.length === 0) return new Map();
   const configIds = rows.map((row) => row.id);
-  const venueIds = [...new Set(rows.map((row) => row.venueId))];
   const spaceIds = [...new Set(rows.map((row) => row.spaceId))];
   const plannerIds = [...new Set(rows.flatMap((row) => row.userId === null ? [] : [row.userId]))];
 
-  const [venueRows, roomRows, plannerRows, linkRows, variantRows, historyRows] = await Promise.all([
-    db.select({ id: venues.id, name: venues.name }).from(venues).where(inArray(venues.id, venueIds)),
+  const [roomRows, plannerRows, linkRows, variantRows, historyRows] = await Promise.all([
     db.select({ id: spaces.id, name: spaces.name }).from(spaces).where(inArray(spaces.id, spaceIds)),
     plannerIds.length === 0 ? [] : db.select({ id: users.id, name: users.name, displayName: users.displayName })
       .from(users).where(inArray(users.id, plannerIds)),
@@ -117,7 +110,6 @@ export async function pendingReviewFacts(
     ))
     .orderBy(asc(bookings.startsAt), asc(bookings.id));
 
-  const venueName = new Map(venueRows.map((venue) => [venue.id, venue.name]));
   const roomName = new Map(roomRows.map((room) => [room.id, room.name]));
   const plannerName = new Map(plannerRows.map((planner) => [planner.id, planner.displayName ?? planner.name]));
 
@@ -131,7 +123,6 @@ export async function pendingReviewFacts(
     const move = historyRows.find((entry) => entry.configurationId === row.id && entry.toStatus === row.reviewStatus);
     facts.set(row.id, {
       ...NO_FACTS,
-      venueName: venueName.get(row.venueId) ?? null,
       spaceName: roomName.get(row.spaceId) ?? null,
       plannerName: row.userId === null ? null : plannerName.get(row.userId) ?? null,
       eventStartsAt: booking === null ? null : booking.startsAt.toISOString(),

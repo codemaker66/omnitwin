@@ -2,7 +2,7 @@ import { useId, type ReactElement, type RefObject } from "react";
 import type { PendingReviewEntry } from "../../../api/configuration-reviews.js";
 import { eventDateParts } from "../enquiries/enquiry-desk-format.js";
 import { Seal } from "../enquiries/EnquiryOverview.js";
-import { eventCalendarDate, queueAge, queueDetails, stagePhrase, venueShown, type ReviewFilter, type StageCounts } from "./review-desk-format.js";
+import { eventCalendarDate, queueAge, queueDetails, stagePhrase, type ReviewFilter, type StageCounts } from "./review-desk-format.js";
 import { PanelBar, type PanelNavigation } from "./ReviewPanel.js";
 
 // ---------------------------------------------------------------------------
@@ -30,8 +30,6 @@ interface ReviewOverviewProps {
   /** The longest-waiting layout to start, if any. */
   readonly next: PendingReviewEntry | null;
   readonly nowMs: number;
-  /** The reader sees every venue's layouts, so the next one names its venue. */
-  readonly acrossVenues: boolean;
   readonly recorded: Recorded | null;
   /** The next review that waits on the venue, from the recorded one's place. */
   readonly after: PendingReviewEntry | null;
@@ -53,9 +51,8 @@ export function ReviewOverview(props: ReviewOverviewProps): ReactElement {
   );
 }
 
-function RecordedMove({ recorded, after, unread, acrossVenues, headingRef, onOpen }: ReviewOverviewProps & { readonly recorded: Recorded }): ReactElement {
+function RecordedMove({ recorded, after, unread, headingRef, onOpen }: ReviewOverviewProps & { readonly recorded: Recorded }): ReactElement {
   const nextId = useId();
-  const venueAfter = after === null ? null : venueShown(after, acrossVenues);
   return (
     <>
       <p className="enq-eyebrow">{recorded.movedElsewhere ? "Changed while it was open here" : "Recorded"}</p>
@@ -68,7 +65,7 @@ function RecordedMove({ recorded, after, unread, acrossVenues, headingRef, onOpe
               Open the next review
             </button>
           </div>
-          <p className="enq-next__hint" id={nextId}>Next: {after.name}{venueAfter === null ? "" : `, ${venueAfter}`}</p>
+          <p className="enq-next__hint" id={nextId}>Next: {after.name}</p>
         </>
       ) : unread ? (
         <p className="enq-next__hint">The queue could not be read again, so what else is waiting is not known.</p>
@@ -79,7 +76,7 @@ function RecordedMove({ recorded, after, unread, acrossVenues, headingRef, onOpe
   );
 }
 
-function NextMove({ counts, unread, next, nowMs, acrossVenues, headingRef, onOpen, onFilter }: ReviewOverviewProps): ReactElement {
+function NextMove({ counts, unread, next, nowMs, headingRef, onOpen, onFilter }: ReviewOverviewProps): ReactElement {
   if (counts === null && unread) {
     return (
       <>
@@ -104,7 +101,7 @@ function NextMove({ counts, unread, next, nowMs, acrossVenues, headingRef, onOpe
       <>
         <p className="enq-eyebrow">Next up{age === null ? "" : ` · submitted ${age}`}</p>
         <h2 ref={headingRef} tabIndex={-1}>{next.name}</h2>
-        <p>{[date?.full ?? "Not in the Diary yet", ...queueDetails(next, acrossVenues)].join(" · ")}</p>
+        <p>{[date?.full ?? "Not in the Diary yet", ...queueDetails(next)].join(" · ")}</p>
         <div className="enq-actions">
           <button type="button" className="enq-cta" onClick={() => { onOpen(next); }}>Open the longest-waiting layout</button>
         </div>
