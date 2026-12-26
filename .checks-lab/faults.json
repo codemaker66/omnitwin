@@ -1,0 +1,492 @@
+{
+ "the-floor-is-offered-it": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "user.venueId === venueId && hasRole(EVENT_WRITE_ROLES, user.role)",
+  "to": "user.venueId === venueId"
+ },
+ "another-venue-is-offered-it": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "user.venueId === venueId && hasRole(EVENT_WRITE_ROLES, user.role)",
+  "to": "hasRole(EVENT_WRITE_ROLES, user.role)"
+ },
+ "a-venviewer-administrator-is-not": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "user.platformRole === \"admin\" || (",
+  "to": "false || ("
+ },
+ "two-presses-are-two-changes": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "draft === null || draft.saving || draft.asks.length > 0",
+  "to": "draft === null || draft.asks.length > 0"
+ },
+ "saved-with-the-question-open": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "draft === null || draft.saving || draft.asks.length > 0",
+  "to": "draft === null || draft.saving"
+ },
+ "a-wrong-figure-is-sent": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "    if (wrong !== undefined) {",
+  "to": "    if (false) {"
+ },
+ "the-keyboard-stays-off-the-wrong-box": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "      formRef.current?.querySelector<HTMLInputElement>(`input[name=\"${wrong}\"]`)?.focus();\n",
+  "to": ""
+ },
+ "escape-closes-the-panel-too": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "    event.stopPropagation();\n",
+  "to": ""
+ },
+ "escape-throws-it-away": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "putAway(waits(draft));",
+  "to": "putAway(false);"
+ },
+ "discard-keeps-it": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "onClick={() => { if (!saving) putAway(false); }}",
+  "to": "onClick={() => { if (!saving) putAway(true); }}"
+ },
+ "the-page-is-not-told-on-opening": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "      if (expected !== guests) onNumbers(",
+  "to": "      if (expected === -1) onNumbers("
+ },
+ "the-page-is-not-told-of-a-save": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "    onNumbers(numbers, followed);\n",
+  "to": ""
+ },
+ "the-page-is-not-told-of-a-colleagues": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "      onNumbers(numbers, null);\n      // Over an earlier",
+  "to": "      // Over an earlier"
+ },
+ "a-colleagues-number-unasked": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "return { reading, typed, asks: ask, saving: false,",
+  "to": "return { reading, typed, asks: [], saving: false,"
+ },
+ "a-lost-answer-is-a-refusal": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "const refused = theirs === null && !saveMayHaveLanded(failure);",
+  "to": "const refused = theirs === null;"
+ },
+ "a-lost-save-that-landed-is-asked-again": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "numbers[field as EventNumberField] === count",
+  "to": "numbers[field as EventNumberField] === null && count === 0"
+ },
+ "unread-is-said-to-be-unsaved": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "...wanted.given }, said: NO_ANSWER }",
+  "to": "...wanted.given }, said: NO_ANSWER_UNCHANGED }"
+ },
+ "no-end-to-the-wait": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "givenUp.signal), SAVE_LIMIT_MS)",
+  "to": "givenUp.signal), 9_000_000)"
+ },
+ "a-refusal-without-a-reason": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "  if (failure instanceof ApiError && failure.status === 403) return",
+  "to": "  if (false) return"
+ },
+ "one-persons-words-shown-to-another": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "useAuthStore((state) => state.user?.id ?? \"\")",
+  "to": "useAuthStore((state) => (state.user === null ? \"\" : \"anyone\"))"
+ },
+ "not-named-at-sign-out": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "(draft) => (waits(draft) ? 1 : 0)",
+  "to": "() => 0"
+ },
+ "walked-away-and-never-told": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "useToastStore.getState().addToast(`${eventName}. ${words}`, \"success\", { person }); return; }",
+  "to": "return; }"
+ },
+ "a-save-keeps-the-old-words": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "    change(() => null);\n    onNumbers(numbers, followed);",
+  "to": "    onNumbers(numbers, followed);"
+ },
+ "a-number-given-stands-for-ever": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-guests-shown.ts",
+  "from": "given !== null && given.over === copy",
+  "to": "given !== null"
+ },
+ "a-number-given-never-stands": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-guests-shown.ts",
+  "from": "given !== null && given.over === copy",
+  "to": "given !== null && given.over !== copy"
+ },
+ "it-stands-over-the-copy-saved-on": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-guests-shown.ts",
+  "from": "useLayoutEffect(() => { latest.current = copy; });",
+  "to": "useLayoutEffect(() => { latest.current ??= copy; });"
+ },
+ "a-stored-nought-is-shown": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-guests-shown.ts",
+  "from": "return [statedGuestCount(given !== null && given.over === copy ? given.count : stored), give];",
+  "to": "return [(given !== null && given.over === copy ? given.count : stored) ?? null, give];"
+ },
+ "every-409-is-a-colleagues-number": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "!saveMayHaveLanded(failure);",
+  "to": "!saveMayHaveLanded(failure) && !(failure instanceof ApiError && failure.status === 409);"
+ },
+ "the-old-number-put-back-is-taken-for-no-change": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "if (NUMBERS_IN_ORDER.some((field) => draft.inDoubt?.[field] !== undefined &&",
+  "to": "if (NUMBERS_IN_ORDER.some((field) => draft.inDoubt?.[field] === null &&"
+ },
+ "a-number-put-back-takes-what-is-stored-unasked": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "const take = untouched.filter((field) => draft.inDoubt?.[field] === undefined);",
+  "to": "const take = [...untouched];"
+ },
+ "a-doubt-let-go-in-silence": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "setSaved(inDoubt ? (kept ? KEPT_IN_DOUBT : LET_GO_IN_DOUBT) : kept ? KEPT : null);",
+  "to": "setSaved(!kept ? null : inDoubt ? KEPT_IN_DOUBT : KEPT);"
+ },
+ "a-doubt-is-not-kept-without-words": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "draft.saving || draft.inDoubt !== null || isTyped(draft);",
+  "to": "draft.saving || isTyped(draft);"
+ },
+ "a-save-given-up-on-goes-on": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "        givenUp.abort();\n",
+  "to": ""
+ },
+ "nothing-changed-is-said-over-a-save-on-its-way": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "before !== null && (before.saving || before.inDoubt !== null)",
+  "to": "before !== null && before.inDoubt !== null"
+ },
+ "the-unread-words-outlive-the-saves-answer": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "draft !== null && waits(draft) ? UNREAD_IN_DOUBT : null;",
+  "to": "UNREAD_IN_DOUBT;"
+ },
+ "the-keyboard-is-lost-when-nothing-can-be-read": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "        focusNext.current = \"button\";\n        setOpening({ at: \"failed\"",
+  "to": "        setOpening({ at: \"failed\""
+ },
+ "a-found-save-is-not-handed-to-the-page": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "before?.inDoubt?.headcountExpected === expected ? expected : null",
+  "to": "null"
+ },
+ "a-refusal-is-called-no-answer": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "theirs !== null ? { ...current, said:",
+  "to": "theirs === undefined ? { ...current, said:"
+ },
+ "no-word-of-how-they-stand": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "current.inDoubt !== null ? { ...next, said: AS_THEY_STAND } : next;",
+  "to": "next;"
+ },
+ "a-save-in-doubt-is-forgotten": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "inDoubt: { ...current.inDoubt, ...wanted.given }, said: NO_ANSWER",
+  "to": "said: NO_ANSWER"
+ },
+ "a-second-refusal-answers-for-the-first": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "if (refused && draft.inDoubt === null) {",
+  "to": "if (refused) {"
+ },
+ "nothing-changed-is-said-over-a-doubt": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "!opening.over ? UNREAD : draft",
+  "to": "UNREAD !== \"\" ? UNREAD : draft"
+ },
+ "the-doubt-outlives-the-reading": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "asks: ask, saving: false, inDoubt: null",
+  "to": "asks: ask, saving: false, inDoubt: draft.inDoubt"
+ },
+ "nothing-was-saved-is-said-when-part-of-it-was": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "draft.inDoubt === null ? { clash: REFUSED, moved: REFUSED, else: REFUSED } : {",
+  "to": "draft.inDoubt !== undefined ? { clash: REFUSED, moved: REFUSED, else: REFUSED } : {"
+ },
+ "numbers-that-moved-are-said-to-stand": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "moved ? words.moved : words.else",
+  "to": "words.else"
+ },
+ "a-deal-apart-unsaid": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "{apart !== null && <p",
+  "to": "{apart === \"\" && <p"
+ },
+ "two-numbers-said-over-a-new-one": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "const apart = countTyped(typed.headcountExpected) === reading.numbers.headcountExpected ? apartWords(reading) : null;",
+  "to": "const apart = apartWords(reading);"
+ },
+ "a-deal-is-said-to-be-brought-along-unheard": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "theirs === null && brought && Object",
+  "to": "theirs === null && Object"
+ },
+ "nothing-typed-is-called-a-change": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "{changed === null && inDoubt === null && readable ? \"Close\"",
+  "to": "{wanted === null && inDoubt === null && readable ? \"Close\""
+ },
+ "the-floor-will-be-asked-for-a-number-that-stands": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "{changed !== null && <p className=\"guest-numbers__note\">The floor will",
+  "to": "{wanted !== null && <p className=\"guest-numbers__note\">The floor will"
+ },
+ "a-comma-anywhere": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "/^(?:\\d+|\\d{1,3}(?:[, ]\\d{3})+)$/u",
+  "to": "/^[\\d, ]+$/u"
+ },
+ "nought-is-a-count": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "count >= 1 && count <= MOST_EVENT_GUESTS",
+  "to": "count >= 0 && count <= MOST_EVENT_GUESTS"
+ },
+ "no-most": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "count >= 1 && count <= MOST_EVENT_GUESTS",
+  "to": "count >= 1"
+ },
+ "an-empty-box-is-a-fault": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "return text.trim() !== \"\" && countTyped(text) === null;",
+  "to": "return countTyped(text) === null;"
+ },
+ "one-number-written-two-ways-is-two": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "  return countTyped(one) === countTyped(other);",
+  "to": "  return one === other;"
+ },
+ "every-number-is-sent": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "countTyped(typed[field]) !== shown[field]",
+  "to": "field !== null"
+ },
+ "what-was-shown-is-what-is-given": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "seen: Object.fromEntries(moved.map((field) => [field, shown[field]]))",
+  "to": "seen: Object.fromEntries(moved.map((field) => [field, countTyped(typed[field])]))"
+ },
+ "a-number-taken-away-leaves-the-deal": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "const copies: NumberFollowing[] = now === null ?",
+  "to": "const copies: NumberFollowing[] = false ?"
+ },
+ "a-copy-that-says-it-already-is-listed": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "copies.filter((copy) => copy.was !== now)",
+  "to": "copies"
+ },
+ "a-part-with-its-own-number-unsaid": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "part.guests === null || part.guests === now",
+  "to": "true"
+ },
+ "a-sent-proposal-unsaid": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "sent.guests === null || sent.guests === now",
+  "to": "true"
+ },
+ "an-approved-layout-unsaid": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "layout.guests === null || layout.guests === now",
+  "to": "true"
+ },
+ "fewer-places-unsaid": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "numbers.headcountSetFor < numbers.headcountExpected",
+  "to": "false"
+ },
+ "fewer-places-by-the-old-numbers": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "{ ...reading.numbers, ...given }",
+  "to": "{ ...given, ...reading.numbers }"
+ },
+ "a-long-day-read-out": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "carried.phases.length > 3",
+  "to": "carried.phases.length > 30"
+ },
+ "what-took-it-unsaid": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "took.length === 0 || now === null",
+  "to": "true"
+ },
+ "the-floor-unsaid": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "    ...(moved ? [\"The floor is asked to acknowledge it.\"] : []),\n",
+  "to": ""
+ },
+ "the-floor-is-asked-for-a-number-that-stands": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "...(moved ? [\"The floor",
+  "to": "...(true ? [\"The floor"
+ },
+ "a-copy-apart-is-not-brought-along": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "if (changed?.given.headcountExpected !== undefined || saidByAll(reading)) return changed;",
+  "to": "if (reading !== null) return changed;"
+ },
+ "a-number-is-sent-though-all-say-it": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "!== undefined || saidByAll(reading)) return changed;",
+  "to": "!== undefined) return changed;"
+ },
+ "a-number-typed-is-sent-as-the-old-one": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "if (changed?.given.headcountExpected !== undefined || saidByAll",
+  "to": "if (saidByAll"
+ },
+ "parts-of-the-day-listed-for-a-number-that-stands": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "...(was === now ? [] : follows.phases",
+  "to": "...(was === null ? [] : follows.phases"
+ },
+ "a-nought-is-a-number-apart": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "(copy.was ?? 0) !== (reading.numbers.headcountExpected ?? 0)",
+  "to": "copy.was !== reading.numbers.headcountExpected"
+ },
+ "a-lost-deal-offers-it": {
+  "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+  "from": "stage !== null && isOpenOpportunityStage(stage) ? deal.eventId : null",
+  "to": "deal.eventId"
+ },
+ "the-deal-shows-the-old-number": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "opportunity: { ...state.detail.opportunity, guestCount: given } } }",
+  "to": "opportunity: { ...state.detail.opportunity } } }"
+ },
+ "the-deal-is-not-read-again": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "    afterChange(id);\n  };\n\n  /** Reads the deal to tell",
+  "to": "  };\n\n  /** Reads the deal to tell"
+ },
+ "the-deals-list-is-not-read-again": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "onGuestNumbers={onGuestNumbers}",
+  "to": "onGuestNumbers={() => undefined}"
+ },
+ "a-declined-enquiry-offers-it": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "eventId={isOver(enquiry) ? null : enquiry.eventId}",
+  "to": "eventId={enquiry.eventId}"
+ },
+ "the-enquiry-shows-the-old-number": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "      setOpenedEnquiry((opened) => opened === null ? null : took(opened));\n",
+  "to": ""
+ },
+ "the-list-shows-the-old-number": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "      setList((previous) => ({ ...previous, rows: previous.rows.map(took) }));\n",
+  "to": ""
+ },
+ "the-enquiry-is-not-read-again": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "    void enquiriesApi.getEnquiry(id).then((read) => { applyUpdated(fresher(knownRef.current.get(id), read)); }, () => undefined);\n",
+  "to": ""
+ },
+ "an-ended-booking-offers-it": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "eventId={ended ? null : mode.booking.eventId}",
+  "to": "eventId={mode.booking.eventId}"
+ },
+ "the-booking-shows-the-old-number": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "            giveGuests(numbers.headcountExpected);\n",
+  "to": ""
+ },
+ "the-diary-is-not-read-again": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "            onBehind?.();\n          }} />",
+  "to": "          }} />"
+ },
+ "the-booking-reads-its-own-copy": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "(onBoard ?? mode.booking).guestCount",
+  "to": "mode.booking.guestCount"
+ },
+ "the-day-shows-the-old-number": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "          showGuests(readyBoard.event.id, numbers.headcountExpected);\n",
+  "to": ""
+ },
+ "the-day-is-not-read-again": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "numbers.headcountExpected);\n          readBoardAnew();",
+  "to": "numbers.headcountExpected);"
+ },
+ "the-deals-row-shows-the-old-number": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "(row.id === id ? { ...row, guestCount: given } : row)",
+  "to": "(row.id === id ? { ...row } : row)"
+ },
+ "the-booking-forgets-what-the-board-said": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "const onBoard = boardCopy ?? lastOnBoard;",
+  "to": "const onBoard = boardCopy;"
+ },
+ "an-older-board-brings-the-old-number-back": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "      else drawn = { ...drawn, event: { ...drawn.event, guestCount: guestsTold.count } };\n",
+  "to": ""
+ },
+ "the-number-goes-under-the-next-events-name": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "    // An event left meanwhile is read anew when it is opened again.\n    if (currentEventRef.current !== forEvent) return;\n    const count = expected ?? 0;",
+  "to": "    const count = expected ?? 0;"
+ },
+ "the-overview-keeps-the-old-number": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "longestWaiting: took(previous.value.longestWaiting) } });",
+  "to": "longestWaiting: previous.value.longestWaiting } });"
+ },
+ "the-counts-are-not-read-again": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "    // Read again from now on: a reading already out may hold the number as it was.\n    setCountsVersion((version) => version + 1);\n",
+  "to": ""
+ },
+ "the-overviews-older-copy-is-opened": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "    // The overview's copy is as old as the counts it came with.\n    setOpenedEnquiry(fresher(knownRef.current.get(enquiry.id), enquiry));",
+  "to": "    setOpenedEnquiry(enquiry);"
+ },
+ "the-events-other-enquiries-keep-the-old-number": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "one.id === id || (eventId !== null && one.eventId === eventId && !isOver(one))",
+  "to": "one.id === id"
+ },
+ "a-declined-enquiry-is-shown-the-new-number": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": " && one.eventId === eventId && !isOver(one))",
+  "to": " && one.eventId === eventId)"
+ },
+ "another-events-enquiry-is-shown-it": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "one.eventId === eventId && !isOver(one)",
+  "to": "!isOver(one)"
+ },
+ "an-event-that-is-over-offers-it": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "EVENTS_OVER.has(readyBoard.event.status) ? null : readyBoard.event.id",
+  "to": "readyBoard.event.id"
+ }
+}

@@ -7,6 +7,8 @@ import { PipelineDesk } from "../PipelineDesk.js";
 import { proposalStatusWords } from "../clients/clients-desk-format.js";
 import { useToastStore } from "../../../stores/toast-store.js";
 import { ToastContainer } from "../../shared/ToastContainer.js";
+import { giveExpected, numbersReading, numbersWritten } from "../../../test/event-numbers.js";
+import { forgetUnsentWords } from "../../../lib/unsent-words.js";
 
 // ---------------------------------------------------------------------------
 // The pipeline desk (roadmap X1): open deals by when their next step is due,
@@ -46,6 +48,14 @@ vi.mock("../../../api/proposals.js", async (importOriginal) => ({
 // competitor watch); its names come from here.
 const competitorNames = vi.hoisted(() => vi.fn());
 vi.mock("../../../api/competitor-watch.js", () => ({ getCompetitorNames: competitorNames }));
+
+// What a page does with an event's guest numbers, changed on it (T-1081).
+const eventNumbers = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn() }));
+vi.mock("../../../api/events.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../api/events.js")>(),
+  getEventNumbers: eventNumbers.get,
+  setEventNumbers: eventNumbers.set,
+}));
 
 // The person signed in goes through the real auth store, which tells the
 // notices who they are.
@@ -177,6 +187,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  forgetUnsentWords();
   useAuthStore.getState().logout();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -2925,5 +2936,61 @@ describe("a change whose answer never came", () => {
     changes[5]?.press(panel);
     expect(await screen.findByText("The note did not save. Your words are still here.")).toBeDefined();
     expect(mocks.getOpportunity.mock.calls.length).toBe(reads);
+  });
+});
+
+describe("the guest numbers of a deal's event", () => {
+  const guests = (): string => screen.getByText("guests", { selector: "dt" }).nextElementSibling?.textContent ?? "";
+  beforeEach(() => {
+    eventNumbers.get.mockReset().mockResolvedValue(numbersReading(160));
+    eventNumbers.set.mockReset().mockResolvedValue(numbersWritten(175));
+  });
+
+  it("shows the number just given on the deal, though the deal cannot be read again, and asks for the list anew", async () => {
+    mocks.getOpportunity.mockResolvedValueOnce(detail({}, { eventId: "event1" })).mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    render(<PipelineDesk />);
+    await openDeal();
+    expect(guests()).toBe("160");
+    const lists = mocks.getPipeline.mock.calls.length;
+    await giveExpected("175");
+    await waitFor(() => { expect(guests()).toBe("175"); });
+    expect(eventNumbers.set).toHaveBeenCalledWith("event1", { given: { headcountExpected: 175 }, seen: { headcountExpected: 160 } });
+    await waitFor(() => { expect(mocks.getPipeline.mock.calls.length).toBeGreaterThan(lists); });
+    expect(mocks.getOpportunity).toHaveBeenCalledTimes(2);
+    await settle();
+    expect(guests()).toBe("175");
+  });
+
+  it("shows it in the deal's row at once, though neither the list nor the deal can be read again", async () => {
+    mocks.getOpportunity.mockResolvedValueOnce(detail({}, { eventId: "event1" })).mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    render(<PipelineDesk />);
+    await openDeal();
+    expect(row(/^Henderson wedding,/u).getAttribute("aria-label")).toContain("160 guests");
+    mocks.getPipeline.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    await giveExpected("175");
+    await waitFor(() => { expect(row(/^Henderson wedding,/u).getAttribute("aria-label")).toContain("175 guests"); });
+    await settle();
+    expect(row(/^Henderson wedding,/u).getAttribute("aria-label")).toContain("175 guests");
+    expect(guests()).toBe("175");
+  });
+
+  it("shows the deal as it was read again, not the number given before that", async () => {
+    mocks.getOpportunity.mockResolvedValueOnce(detail({}, { eventId: "event1" })).mockResolvedValue(detail({}, { eventId: "event1", guestCount: 180 }));
+    render(<PipelineDesk />);
+    await openDeal();
+    await giveExpected("175");
+    await waitFor(() => { expect(guests()).toBe("180"); });
+  });
+
+  it("is not offered on a deal that was lost, nor on one without an event", async () => {
+    mocks.getOpportunity.mockResolvedValue(detail({}, { eventId: "event1", stage: "lost" }));
+    render(<PipelineDesk />);
+    await openDeal();
+    expect(screen.queryByRole("button", { name: "Change the guest numbers" })).toBeNull();
+    cleanup();
+    mocks.getOpportunity.mockResolvedValue(detail());
+    render(<PipelineDesk />);
+    await openDeal();
+    expect(screen.queryByRole("button", { name: "Change the guest numbers" })).toBeNull();
   });
 });

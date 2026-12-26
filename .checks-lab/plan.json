@@ -1,0 +1,213 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/guest-numbers.spec.ts e2e/support/guest-numbers-server.ts src/__tests__/EventDayOpsPage.test.tsx src/api/client.ts src/api/crm.ts src/api/enquiries.ts src/api/events.ts src/components/dashboard/EnquiriesView.tsx src/components/dashboard/PipelineDesk.tsx src/components/dashboard/__tests__/EnquiriesView.test.tsx src/components/dashboard/__tests__/PipelineDesk.test.tsx src/components/dashboard/enquiries/EnquiryPanel.tsx src/components/dashboard/pipeline/DealPanel.tsx src/components/shared/guest-numbers/GuestNumbers.tsx src/components/shared/guest-numbers/__tests__/GuestNumbers.test.tsx src/components/shared/guest-numbers/__tests__/guest-number-words.test.ts src/components/shared/guest-numbers/__tests__/use-guests-shown.test.ts src/components/shared/guest-numbers/guest-number-words.ts src/components/shared/guest-numbers/use-guests-shown.ts src/pages/EventDayOpsPage.tsx src/pages/diary/components/BookingDrawer.tsx src/pages/diary/components/__tests__/BookingDrawer.test.tsx src/test/event-numbers.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs h"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-guests.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-guests.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-guests.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/guest-numbers.spec.ts e2e/pipeline-desk.spec.ts e2e/enquiries-hand-offs.spec.ts e2e/diary-timetable.spec.ts e2e/event-day-offline.spec.ts --reporter=list --retries=0"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        }
+      ],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "web",
+        "names": [
+          "the-floor-is-offered-it",
+          "another-venue-is-offered-it",
+          "a-venviewer-administrator-is-not",
+          "two-presses-are-two-changes",
+          "saved-with-the-question-open",
+          "a-wrong-figure-is-sent",
+          "the-keyboard-stays-off-the-wrong-box",
+          "escape-closes-the-panel-too",
+          "escape-throws-it-away",
+          "discard-keeps-it",
+          "the-page-is-not-told-on-opening",
+          "the-page-is-not-told-of-a-save",
+          "the-page-is-not-told-of-a-colleagues",
+          "a-colleagues-number-unasked",
+          "a-lost-answer-is-a-refusal",
+          "a-lost-save-that-landed-is-asked-again",
+          "unread-is-said-to-be-unsaved",
+          "no-end-to-the-wait",
+          "a-refusal-without-a-reason",
+          "one-persons-words-shown-to-another",
+          "not-named-at-sign-out",
+          "walked-away-and-never-told",
+          "a-save-keeps-the-old-words",
+          "a-number-given-stands-for-ever",
+          "a-number-given-never-stands",
+          "it-stands-over-the-copy-saved-on",
+          "a-stored-nought-is-shown",
+          "every-409-is-a-colleagues-number",
+          "the-old-number-put-back-is-taken-for-no-change",
+          "a-number-put-back-takes-what-is-stored-unasked",
+          "a-doubt-let-go-in-silence",
+          "a-doubt-is-not-kept-without-words",
+          "a-save-given-up-on-goes-on",
+          "nothing-changed-is-said-over-a-save-on-its-way",
+          "the-unread-words-outlive-the-saves-answer",
+          "the-keyboard-is-lost-when-nothing-can-be-read",
+          "a-found-save-is-not-handed-to-the-page",
+          "a-refusal-is-called-no-answer",
+          "no-word-of-how-they-stand",
+          "a-save-in-doubt-is-forgotten",
+          "a-second-refusal-answers-for-the-first",
+          "nothing-changed-is-said-over-a-doubt",
+          "the-doubt-outlives-the-reading",
+          "nothing-was-saved-is-said-when-part-of-it-was",
+          "numbers-that-moved-are-said-to-stand",
+          "a-deal-apart-unsaid",
+          "two-numbers-said-over-a-new-one",
+          "a-deal-is-said-to-be-brought-along-unheard",
+          "nothing-typed-is-called-a-change",
+          "the-floor-will-be-asked-for-a-number-that-stands"
+        ]
+      }
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "web",
+        "names": [
+          "a-comma-anywhere",
+          "nought-is-a-count",
+          "no-most",
+          "an-empty-box-is-a-fault",
+          "one-number-written-two-ways-is-two",
+          "every-number-is-sent",
+          "what-was-shown-is-what-is-given",
+          "a-number-taken-away-leaves-the-deal",
+          "a-copy-that-says-it-already-is-listed",
+          "a-part-with-its-own-number-unsaid",
+          "a-sent-proposal-unsaid",
+          "an-approved-layout-unsaid",
+          "fewer-places-unsaid",
+          "fewer-places-by-the-old-numbers",
+          "a-long-day-read-out",
+          "what-took-it-unsaid",
+          "the-floor-unsaid",
+          "the-floor-is-asked-for-a-number-that-stands",
+          "a-copy-apart-is-not-brought-along",
+          "a-number-is-sent-though-all-say-it",
+          "a-number-typed-is-sent-as-the-old-one",
+          "parts-of-the-day-listed-for-a-number-that-stands",
+          "a-nought-is-a-number-apart"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "web",
+        "only": "guest numbers",
+        "names": [
+          "a-lost-deal-offers-it",
+          "the-deal-shows-the-old-number",
+          "the-deal-is-not-read-again",
+          "the-deals-list-is-not-read-again",
+          "a-declined-enquiry-offers-it",
+          "the-enquiry-shows-the-old-number",
+          "the-list-shows-the-old-number",
+          "the-enquiry-is-not-read-again",
+          "an-ended-booking-offers-it",
+          "the-booking-shows-the-old-number",
+          "the-diary-is-not-read-again",
+          "the-booking-reads-its-own-copy",
+          "the-day-shows-the-old-number",
+          "the-day-is-not-read-again",
+          "the-deals-row-shows-the-old-number",
+          "the-booking-forgets-what-the-board-said",
+          "an-older-board-brings-the-old-number-back",
+          "the-number-goes-under-the-next-events-name",
+          "the-overview-keeps-the-old-number",
+          "the-counts-are-not-read-again",
+          "the-overviews-older-copy-is-opened",
+          "the-events-other-enquiries-keep-the-old-number",
+          "a-declined-enquiry-is-shown-the-new-number",
+          "another-events-enquiry-is-shown-it",
+          "an-event-that-is-over-offers-it"
+        ]
+      }
+    }
+  }
+}

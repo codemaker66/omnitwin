@@ -40,6 +40,7 @@ import { DashboardLayout } from "../components/dashboard/DashboardLayout.js";
 import { HallkeeperEventLinks } from "../components/hallkeeper/HallkeeperEventLinks.js";
 import { SupplierPassesSection } from "../components/supplier-passes/SupplierPassesSection.js";
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
+import { GuestNumbers } from "../components/shared/guest-numbers/GuestNumbers.js";
 import { getCalendar } from "../api/diary.js";
 import { useAuthStore } from "../stores/auth-store.js";
 import { isBoardWorthy } from "./hallkeeper/lib/day-board-state.js";
@@ -390,6 +391,8 @@ function sessionEndedBy(err: unknown): boolean | null {
 /** Said beside the count while changes wait and the last send was refused
  *  because the session has ended (the owner's wording, 6 December 2026). */
 const SIGN_IN_TO_SEND = "Sign in again to send these.";
+/** What an event says once its day is over or will not be. */
+const EVENTS_OVER: ReadonlySet<string> = new Set(["closed", "cancelled", "lost"]);
 
 function makeIdempotencyKey(taskId: string, status: OpsTaskStatus): string {
   const suffix = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
@@ -1132,6 +1135,8 @@ export function EventDayOpsPage(): ReactElement {
   // The same for its issues: each as the server's last answer here gave it,
   // until a reading that set out after that answer has landed.
   const toldIssues = useRef<Map<string, ToldIssue>>(new Map());
+  // And for the event's guests, given or found here (showGuests).
+  const toldGuests = useRef<{ readonly eventId: string; readonly count: number; readonly readsOut: number } | null>(null);
 
   // The room's acknowledgements are read beside the board, never in front of
   // it: a slow read must not hold the board on its loading state. They are
@@ -1204,6 +1209,12 @@ export function EventDayOpsPage(): ReactElement {
     const told = [...toldIssues.current.values()].filter((one) => one.eventId === forEvent);
     for (const { issue, readsOut } of told) if (seq > readsOut) toldIssues.current.delete(issue.id);
     drawn = { ...drawn, issues: issuesAsTold(drawn.issues, told.filter((one) => seq <= one.readsOut).map((one) => one.issue)) };
+    // And the number of guests: a board read before it was given still says the old one.
+    const guestsTold = toldGuests.current;
+    if (guestsTold !== null && guestsTold.eventId === forEvent) {
+      if (seq > guestsTold.readsOut) toldGuests.current = null;
+      else drawn = { ...drawn, event: { ...drawn.event, guestCount: guestsTold.count } };
+    }
     const boardFresh = seq >= readsLandedRef.current;
     const feedFresh = seq > feedLandedRef.current && (changes !== null || boardFresh);
     if (!boardFresh && !feedFresh) return "stale";
@@ -1248,6 +1259,19 @@ export function EventDayOpsPage(): ReactElement {
     if (currentEventRef.current !== forEvent) return;
     setState((prev) => prev.kind === "ready"
       ? { kind: "ready", board: { ...prev.board, issues: issuesAsTold(prev.board.issues, [issue]) } }
+      : prev);
+  }, []);
+
+  /** The event's expected guests as a Save or a reading of its numbers gave
+   *  them, drawn at once and kept for the board readings that had set out by
+   *  then. The board says 0 where nobody has given a number. */
+  const showGuests = useCallback((forEvent: string, expected: number | null) => {
+    // An event left meanwhile is read anew when it is opened again.
+    if (currentEventRef.current !== forEvent) return;
+    const count = expected ?? 0;
+    toldGuests.current = { eventId: forEvent, count, readsOut: readsIssuedRef.current };
+    setState((prev) => prev.kind === "ready"
+      ? { kind: "ready", board: { ...prev.board, event: { ...prev.board.event, guestCount: count } } }
       : prev);
   }, []);
 
@@ -2130,6 +2154,7 @@ export function EventDayOpsPage(): ReactElement {
 
   const readyBoard = state.board;
   const startsAt = bookedStartsAt ?? readyBoard.event.startsAt;
+  const guests = statedGuestCount(readyBoard.event.guestCount);
 
   const issueItem = (issue: EventDayIssue): ReactElement => (
     <li key={issue.id} data-severity={issue.severity}>
@@ -2190,7 +2215,7 @@ export function EventDayOpsPage(): ReactElement {
             {formatEventDate(startsAt, timeZone)}
             {startsAt === null || Number.isNaN(Date.parse(startsAt)) ? "" : ` · ${formatTime(startsAt, timeZone)}${bookedStartsAt === null ? " (planned)" : ""}`}
             {zone === null ? "" : ` · ${zone}`}
-            {statedGuestCount(readyBoard.event.guestCount) === null ? "" : ` · ${String(readyBoard.event.guestCount)} guests`}
+            {guests === null ? "" : ` · ${String(guests)} guests`}
           </p>
         </div>
         <div className="event-day-sync">
@@ -2205,6 +2230,13 @@ export function EventDayOpsPage(): ReactElement {
           </button>
         </div>
       </header>
+
+      {/* Nobody on the floor is asked to acknowledge a number for a day that is over or will not be. */}
+      <GuestNumbers eventId={EVENTS_OVER.has(readyBoard.event.status) ? null : readyBoard.event.id} venueId={readyBoard.event.venueId} eventName={eventDisplayName(readyBoard.event, timeZone)}
+        guests={guests} onNumbers={(numbers) => {
+          showGuests(readyBoard.event.id, numbers.headcountExpected);
+          readBoardAnew();
+        }} />
 
       <HallkeeperEventLinks board={readyBoard} />
 
