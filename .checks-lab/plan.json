@@ -1,0 +1,78 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "new-cases-on-the-public-code",
+     "tests": "new.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "f58ab8165a23955c6d62a144b6e5f8cf4e5f187b",
+      "paths": [
+       "packages/web/src/pages/LoginPage.tsx",
+       "packages/web/src/pages/RegisterPage.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "new-cases",
+     "tests": "new.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "under-load",
+     "tests": "new.txt",
+     "pkg": "web",
+     "times": 10,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "new.txt",
+    "pkg": "web",
+    "names": [
+     "the-router-takes-the-planner",
+     "any-address-that-names-studio-is-loaded",
+     "it-is-loaded-twice",
+     "said-before-anybody-is-signed-in",
+     "sign-in-keeps-its-form",
+     "register-keeps-its-form",
+     "there-is-no-link"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "typecheck",
+     "dir": "packages/web",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/lib/auth-return.ts src/lib/__tests__/auth-return.test.ts src/hooks/use-return-once-signed-in.ts src/hooks/__tests__/use-return-once-signed-in.test.tsx src/components/auth/OpeningThePlanner.tsx src/pages/LoginPage.tsx src/pages/RegisterPage.tsx"
+    },
+    {
+     "name": "importers-and-guards",
+     "tests": "importers.txt",
+     "pkg": "web",
+     "workers": 4
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "build",
+     "run": "bash .checks-lab/build-frames.sh HEAD \"$RUNNER_TEMP/builds/after\""
+    },
+    {
+     "name": "look",
+     "run": "node .checks-lab/look.mjs \"$RUNNER_TEMP/builds/after\" \"$LAB_OUT/frames\""
+    }
+   ]
+  }
+ }
+}

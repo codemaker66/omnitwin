@@ -1,0 +1,37 @@
+{
+ "the-router-takes-the-planner": {
+  "file": "packages/web/src/lib/auth-return.ts",
+  "from": ".pathname.startsWith(\"/studio/\")",
+  "to": ".pathname.startsWith(\"/nowhere/\")"
+ },
+ "any-address-that-names-studio-is-loaded": {
+  "file": "packages/web/src/lib/auth-return.ts",
+  "from": ".pathname.startsWith(\"/studio/\")",
+  "to": ".href.includes(\"/studio\")"
+ },
+ "it-is-loaded-twice": {
+  "file": "packages/web/src/hooks/use-return-once-signed-in.ts",
+  "from": "asked.current = loading;",
+  "to": "void asked;"
+ },
+ "said-before-anybody-is-signed-in": {
+  "file": "packages/web/src/hooks/use-return-once-signed-in.ts",
+  "from": "isAuthenticated && user !== null && returnTo !== null",
+  "to": "returnTo !== null"
+ },
+ "sign-in-keeps-its-form": {
+  "file": "packages/web/src/pages/LoginPage.tsx",
+  "from": "{opening !== null ?",
+  "to": "{opening === \"\" ?"
+ },
+ "register-keeps-its-form": {
+  "file": "packages/web/src/pages/RegisterPage.tsx",
+  "from": "{opening !== null ?",
+  "to": "{opening === \"\" ?"
+ },
+ "there-is-no-link": {
+  "file": "packages/web/src/components/auth/OpeningThePlanner.tsx",
+  "from": "<a href={address}>Open the planner</a>",
+  "to": "Open the planner"
+ }
+}
