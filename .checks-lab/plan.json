@@ -1,0 +1,220 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "whole-web-suite-first-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=1/2"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "pnpm exec playwright install chromium"
+    },
+    {
+     "name": "captures-staged",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures || { sleep 20; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures; }"
+    },
+    {
+     "name": "cases-other-jobs-run",
+     "dir": ".",
+     "run": "{ cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > /tmp/not-cpu-tests.txt && wc -l /tmp/not-cpu-tests.txt"
+    },
+    {
+     "name": "the-app-the-cases-open-built",
+     "dir": "packages/web",
+     "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+    },
+    {
+     "name": "browser-shares-worked-out",
+     "dir": "packages/web",
+     "run": "rm -f /tmp/shares.env; GITHUB_ENV=/tmp/shares.env pnpm exec playwright test --list --test-list-invert=/tmp/not-cpu-tests.txt --reporter=../../.github/scripts/e2e-shard-weights.mjs && grep PWTEST_SHARD_WEIGHTS /tmp/shares.env"
+    },
+    {
+     "name": "browser-share-1-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 env $(cat /tmp/shares.env) E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=1/8 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "browser-share-2-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 env $(cat /tmp/shares.env) E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=2/8 --update-snapshots=none --reporter=list"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "planted-faults-h",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs h"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "pnpm exec playwright install chromium"
+    },
+    {
+     "name": "captures-staged",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures || { sleep 20; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures; }"
+    },
+    {
+     "name": "cases-other-jobs-run",
+     "dir": ".",
+     "run": "{ cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > /tmp/not-cpu-tests.txt && wc -l /tmp/not-cpu-tests.txt"
+    },
+    {
+     "name": "the-app-the-cases-open-built",
+     "dir": "packages/web",
+     "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+    },
+    {
+     "name": "browser-shares-worked-out",
+     "dir": "packages/web",
+     "run": "rm -f /tmp/shares.env; GITHUB_ENV=/tmp/shares.env pnpm exec playwright test --list --test-list-invert=/tmp/not-cpu-tests.txt --reporter=../../.github/scripts/e2e-shard-weights.mjs && grep PWTEST_SHARD_WEIGHTS /tmp/shares.env"
+    },
+    {
+     "name": "browser-share-3-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 env $(cat /tmp/shares.env) E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=3/8 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "browser-share-6-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 env $(cat /tmp/shares.env) E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=6/8 --update-snapshots=none --reporter=list"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "pnpm exec playwright install chromium"
+    },
+    {
+     "name": "captures-staged",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures || { sleep 20; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures; }"
+    },
+    {
+     "name": "cases-other-jobs-run",
+     "dir": ".",
+     "run": "{ cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > /tmp/not-cpu-tests.txt && wc -l /tmp/not-cpu-tests.txt"
+    },
+    {
+     "name": "the-app-the-cases-open-built",
+     "dir": "packages/web",
+     "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+    },
+    {
+     "name": "browser-shares-worked-out",
+     "dir": "packages/web",
+     "run": "rm -f /tmp/shares.env; GITHUB_ENV=/tmp/shares.env pnpm exec playwright test --list --test-list-invert=/tmp/not-cpu-tests.txt --reporter=../../.github/scripts/e2e-shard-weights.mjs && grep PWTEST_SHARD_WEIGHTS /tmp/shares.env"
+    },
+    {
+     "name": "browser-share-4-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 env $(cat /tmp/shares.env) E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=4/8 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "browser-share-5-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 env $(cat /tmp/shares.env) E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=5/8 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "every-journey-against-the-real-api",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "whole-web-suite-second-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=2/2"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "pnpm exec playwright install chromium"
+    },
+    {
+     "name": "captures-staged",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures || { sleep 20; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures; }"
+    },
+    {
+     "name": "cases-other-jobs-run",
+     "dir": ".",
+     "run": "{ cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > /tmp/not-cpu-tests.txt && wc -l /tmp/not-cpu-tests.txt"
+    },
+    {
+     "name": "the-app-the-cases-open-built",
+     "dir": "packages/web",
+     "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+    },
+    {
+     "name": "browser-shares-worked-out",
+     "dir": "packages/web",
+     "run": "rm -f /tmp/shares.env; GITHUB_ENV=/tmp/shares.env pnpm exec playwright test --list --test-list-invert=/tmp/not-cpu-tests.txt --reporter=../../.github/scripts/e2e-shard-weights.mjs && grep PWTEST_SHARD_WEIGHTS /tmp/shares.env"
+    },
+    {
+     "name": "browser-share-7-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 env $(cat /tmp/shares.env) E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=7/8 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "browser-share-8-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 env $(cat /tmp/shares.env) E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=8/8 --update-snapshots=none --reporter=list"
+    }
+   ]
+  },
+  "h": {
+   "steps": [],
+   "faults": {
+    "against": "against-h.txt",
+    "pkg": "web",
+    "only": "guest numbers",
+    "names": [
+     "a-lost-deal-offers-it",
+     "the-deal-shows-the-old-number",
+     "the-deal-is-not-read-again",
+     "the-deals-list-is-not-read-again",
+     "a-declined-enquiry-offers-it",
+     "the-enquiry-shows-the-old-number",
+     "the-list-shows-the-old-number",
+     "the-enquiry-is-not-read-again",
+     "an-ended-booking-offers-it",
+     "the-booking-shows-the-old-number",
+     "the-diary-is-not-read-again",
+     "the-booking-reads-its-own-copy",
+     "the-day-shows-the-old-number",
+     "the-day-is-not-read-again",
+     "the-deals-row-shows-the-old-number",
+     "the-booking-forgets-what-the-board-said",
+     "an-older-board-brings-the-old-number-back",
+     "the-number-goes-under-the-next-events-name",
+     "the-overview-keeps-the-old-number",
+     "the-counts-are-not-read-again",
+     "the-overviews-older-copy-is-opened",
+     "the-events-other-enquiries-keep-the-old-number",
+     "a-declined-enquiry-is-shown-the-new-number",
+     "another-events-enquiry-is-shown-it",
+     "an-event-that-is-over-offers-it"
+    ]
+   }
+  }
+ }
+}

@@ -19,7 +19,7 @@ import {
 import { NotSavedYet } from "./NotSavedYet.js";
 import { EnquiryStages } from "./enquiries/EnquiryStages.js";
 import { EnquiryLedger, enquiryName, type LedgerStamp } from "./enquiries/EnquiryLedger.js";
-import { EnquiryPanel, type ConfirmTarget, type PanelDiary, type PanelReply, type TransitionTarget } from "./enquiries/EnquiryPanel.js";
+import { EnquiryPanel, isOver, type ConfirmTarget, type PanelDiary, type PanelReply, type TransitionTarget } from "./enquiries/EnquiryPanel.js";
 import { EnquiryOverview } from "./enquiries/EnquiryOverview.js";
 import { approveUnread, enquiryStanding } from "./enquiries/enquiry-standing.js";
 import { useEnquiryDay } from "./enquiries/use-enquiry-day.js";
@@ -636,7 +636,8 @@ export function EnquiriesView({
     flaggedReadRef.current?.abort();
     setOpenedIndex(list.rows.findIndex((row) => row.id === enquiry.id));
     setSelectedId(enquiry.id);
-    setOpenedEnquiry(enquiry);
+    // The overview's copy is as old as the counts it came with.
+    setOpenedEnquiry(fresher(knownRef.current.get(enquiry.id), enquiry));
     // Come back to while its decision is on its way: the question, as it was left.
     const move = moves.get(enquiry.id);
     if (move !== undefined) confirmFromRef.current = move.from;
@@ -685,6 +686,22 @@ export function EnquiriesView({
       ? { ...previous, rows: previous.rows.map((e) => e.id === updated.id ? updated : e) }
       : { ...previous, ...withoutListedEnquiry(previous, updated.id) });
     setOpenedEnquiry((opened) => opened !== null && opened.id === updated.id ? updated : opened);
+  };
+
+  /** The guest numbers of an enquiry's event changed: the number it took is shown at once, in the overview's copy too and on the event's other open enquiries, and the enquiry as it stands when it has been read. */
+  const onGuestNumbers = ({ id, eventId = null }: Enquiry, followed: number | null): void => {
+    if (followed !== null) {
+      const took = (one: Enquiry): Enquiry =>
+        one.id === id || (eventId !== null && one.eventId === eventId && !isOver(one)) ? { ...one, estimatedGuests: followed } : one;
+      setList((previous) => ({ ...previous, rows: previous.rows.map(took) }));
+      setOpenedEnquiry((opened) => opened === null ? null : took(opened));
+      for (const known of [...knownRef.current.values()]) knownRef.current.set(known.id, took(known));
+      setCounts((previous) => previous.value === null || previous.value.longestWaiting === null ? previous
+        : { ...previous, value: { ...previous.value, longestWaiting: took(previous.value.longestWaiting) } });
+    }
+    // Read again from now on: a reading already out may hold the number as it was.
+    setCountsVersion((version) => version + 1);
+    void enquiriesApi.getEnquiry(id).then((read) => { applyUpdated(fresher(knownRef.current.get(id), read)); }, () => undefined);
   };
 
   /** The enquiry has moved: every part of the desk that counts or lists it follows. */
@@ -1116,6 +1133,7 @@ export function EnquiriesView({
           onCancel={cancelTransition}
           onLetNoteGo={letNoteGo}
           onCreateOpportunity={() => { void handleCreateOpportunity(selected); }}
+          onGuestNumbers={onGuestNumbers}
         />
       ) : opening ? (
         <section className="enq-panel enq-panel--opening" data-register="forest" aria-label="Opening enquiry">
