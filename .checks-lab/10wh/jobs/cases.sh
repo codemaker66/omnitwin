@@ -24,6 +24,8 @@ spoil() { local file=$1 rule=$2 what=$3 own=$4 told; shift 4; cp "$file" "$LAB/k
   fi; cp "$LAB/keep" "$file"; }
 timed spoil src/lib/front-door-block.ts '/photograph\.before\(shown\);/d' "the photograph on the screen goes before the page's own can be drawn" '^ *\+ +"bare": [1-9]' pnpm exec playwright test front-door-first-screen --retries=0 --reporter=list
 timed spoil src/lib/front-door-block.ts 's/photograph\.addEventListener\("load", gone, \{ once: true \}\)/gone()/' "a photograph that comes late is not waited for" '^ *\+ +"bare": [1-9]' pnpm exec playwright test front-door-first-screen --retries=0 --reporter=list
+timed spoil src/lib/front-door-block.ts '/^  keepType\(page, standing\);/d' "the page asks for its typefaces as it takes over" '^ *\+ +"unset": [1-9]' pnpm exec playwright test front-door-first-screen --retries=0 --reporter=list
+timed spoil src/lib/front-door-block.ts 's/, "600 1em Geist"//' "a weight that the page uses is not waited for" 'no word is set in a face that has not come' pnpm exec playwright test front-door-first-screen --retries=0 --reporter=list
 timed go others front-door-responsive navigation enquiry-letter public-acquisition-visual-performance || failed=1
 # The check of the live site, its case of the front door alone, played on this machine: neither address is the live one.
 PROD_SMOKE=1 SMOKE_BASE_URL=http://localhost:5173 SMOKE_API_URL=http://localhost:3001 timed go smoke production-smoke -g "the front door stands" || failed=1

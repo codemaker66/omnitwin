@@ -43,17 +43,41 @@ function keepLit(link: HTMLElement, { backgroundColor, color }: CSSStyleDeclarat
   requestAnimationFrame(look);
 }
 
+/** The page's three types (fresh.css), and every face of each that its words use.
+ *  A weight is a face of its own, though the file is the same. */
+const FACES = {
+  "--fr-display": ["1em Fraunces"],
+  "--fr-body": ["1em Newsreader", "500 1em Newsreader", "600 1em Newsreader"],
+  "--fr-ui": ["1em Geist", "500 1em Geist", "600 1em Geist"],
+};
+
+/** On a first visit the screen stands in the browser's own type (standing.css).
+ *  The page goes on in it until its faces have come: Firefox shows no word at all
+ *  for the first 100 ms in which a face it is set in is on its way, whatever
+ *  font-display says. Where they never come, the words stay in the browser's own. */
+function keepType(page: HTMLElement, standing: HTMLElement): void {
+  if (standing.classList.contains("has-faces") || !("fonts" in document)) return;
+  const stands = getComputedStyle(standing);
+  const types = Object.entries(FACES).map(([type, faces]) => ({ type, faces, now: stands.getPropertyValue(type) }));
+  for (const { type, faces, now } of types) {
+    page.style.setProperty(type, now);
+    void Promise.allSettled(faces.map((face) => document.fonts.load(face))).then(() => { page.style.removeProperty(type); });
+  }
+}
+
 /**
  * Puts the page in the place of the standing first screen, with the keyboard on
- * the link it was on, the link under a mouse still lit and the photograph never
- * gone. False while somebody is pressing on that screen: their press would come
- * to nothing. Then nothing has happened yet, and `whenLetGo` says when to try
- * again.
+ * the link it was on, the link under a mouse still lit, and neither the words nor
+ * the photograph ever gone. False while somebody is pressing on that screen:
+ * their press would come to nothing. Then nothing has happened yet, and
+ * `whenLetGo` says when to try again.
  */
 export function takeOverFirstScreen(page: HTMLElement): boolean {
   const standing = standingFirstScreen();
   if (standing === null) return true;
   if (pressedOnFirstScreen()) return false;
+
+  keepType(page, standing);
 
   const places = [...standing.querySelectorAll(PLACES)];
   const ownPlaces = page.querySelectorAll<HTMLElement>(PLACES);

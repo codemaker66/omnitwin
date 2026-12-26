@@ -236,6 +236,66 @@ describe("the page takes the place of its first screen", () => {
     expect(decode).not.toHaveBeenCalled();
   });
 
+  describe("in the type that the screen has", () => {
+    const TYPES = ["--fr-display", "--fr-body", "--fr-ui"] as const;
+    const type = (): string[] => TYPES.map((name) => ownPage()?.style.getPropertyValue(name) ?? "no page");
+    const BROWSERS_OWN = ["Georgia, serif", "Georgia, serif", "system-ui, sans-serif"];
+    const SITES = ["", "", ""];
+
+    /** A browser that fetches faces when it is asked to. Says how each one that was asked for ends. */
+    function takeOverIn(has: "the browser's own type" | "the site's faces"): Map<string, { comes: () => void; fails: () => void }> {
+      const asked = new Map<string, { comes: () => void; fails: () => void }>();
+      const load = (face: string): Promise<FontFace[]> => new Promise((resolve, reject) => {
+        asked.set(face, { comes: () => { resolve([]); }, fails: () => { reject(new Error("no such file")); } });
+      });
+      Object.defineProperty(document, "fonts", { configurable: true, value: { load } });
+      open("/");
+      const standing = standingFirstScreen();
+      // As its own sheet has them (standing.css).
+      TYPES.forEach((name, at) => { standing?.style.setProperty(name, BROWSERS_OWN[at] ?? ""); });
+      standing?.classList.toggle("has-faces", has === "the site's faces");
+      mount();
+      return asked;
+    }
+    const settled = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0); });
+
+    afterEach(() => { Reflect.deleteProperty(document, "fonts"); });
+
+    it("until the site's faces have come, each type for itself", async () => {
+      const asked = takeOverIn("the browser's own type");
+      expect(type()).toEqual(BROWSERS_OWN);
+      asked.get("1em Fraunces")?.comes();
+      await settled();
+      expect(type()).toEqual(["", "Georgia, serif", "system-ui, sans-serif"]);
+      // One weight is not the whole of it.
+      asked.get("1em Geist")?.comes();
+      await settled();
+      expect(type()).toEqual(["", "Georgia, serif", "system-ui, sans-serif"]);
+      for (const face of asked.values()) face.comes();
+      await settled();
+      expect(type()).toEqual(SITES);
+    });
+
+    it("and lets go of it where a face cannot be had, so that those that came are used", async () => {
+      const asked = takeOverIn("the browser's own type");
+      for (const [face, { comes, fails }] of asked) (face === "600 1em Geist" ? fails : comes)();
+      await settled();
+      expect(type()).toEqual(SITES);
+    });
+
+    it("which is the site's own for somebody who has been here: nothing to wait for", () => {
+      const asked = takeOverIn("the site's faces");
+      expect(type()).toEqual(SITES);
+      expect(asked.size).toBe(0);
+    });
+
+    it("and somebody who has left meanwhile takes none of it along", () => {
+      takeOverIn("the browser's own type");
+      cleanup();
+      expect(document.querySelector('[style*="--fr-"]')).toBeNull();
+    });
+  });
+
   it.each(["Plan an event", "Log in", "Take the panorama tour"])("keeps the keyboard on %s", (name) => {
     open("/");
     link(name).focus();

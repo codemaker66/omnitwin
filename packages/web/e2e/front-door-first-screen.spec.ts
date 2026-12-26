@@ -16,13 +16,14 @@ const PAGE_SCRIPT = /\/(?:src\/pages\/RoomsHomePage\.tsx|assets\/RoomsHomePage-[
 const WAY_IN = "Walk the room";
 const OTHER_WAY_IN = "Plan Grand Hall";
 
-interface Watched { frames: number; without: number; bare: number; moved: number; faded: number; shift: number }
+interface Watched { frames: number; without: number; bare: number; moved: number; faded: number; unset: number; shift: number }
 declare global { interface Window { __watched: Watched } }
 
 /** From now on, frame by frame: is the hall's name ever gone, or elsewhere? Does one of the ways in change its colours?
- *  Is there ever no photograph of the hall that the browser has a picture for? */
+ *  Is there ever no photograph of the hall that the browser has a picture for? Is a word ever set in a face that has not
+ *  come? Chrome shows such a word in another face meanwhile, but Firefox shows nothing in its place. */
 function watch(): void {
-  const seen: Watched = { frames: 0, without: 0, bare: 0, moved: 0, faded: 0, shift: 0 };
+  const seen: Watched = { frames: 0, without: 0, bare: 0, moved: 0, faded: 0, unset: 0, shift: 0 };
   window.__watched = seen;
   const names = (): Element[] => [...document.querySelectorAll("h1.rooms__heroName")].filter((name) => name.checkVisibility({ opacityProperty: true }));
   const first = names()[0]?.getBoundingClientRect().top;
@@ -31,6 +32,20 @@ function watch(): void {
     return `${color} on ${backgroundColor}`;
   }).join(", ");
   const was = lit();
+  const plain = (family: string | undefined): string => family?.replace(/["']/gu, "").trim() ?? "";
+  const unset = (): number => {
+    const sites = new Set([...document.fonts].map((face) => plain(face.family)));
+    return [...document.querySelectorAll("#vv-front-door *, [data-testid='rooms-home'] *")].filter((element) => {
+      const words = [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent).join("").trim();
+      const { fontStyle, fontWeight, fontFamily } = getComputedStyle(element);
+      const family = plain(fontFamily.split(",")[0]);
+      // The measured line, which no visitor's build has, names a face of its own from the first.
+      return words !== "" && sites.has(family) && !element.matches(".rooms__measure") && element.checkVisibility()
+        && !document.fonts.check(`${fontStyle} ${fontWeight} 16px "${family}"`, words);
+    }).length;
+  };
+  // Told of a change of the page's type before the browser has drawn or asked for anything in it.
+  new MutationObserver(() => { seen.unset += unset(); }).observe(document, { subtree: true, attributes: true, attributeFilter: ["style"] });
   const look = (): void => {
     const now = names();
     seen.frames += 1;
@@ -38,6 +53,7 @@ function watch(): void {
     else if (now[0]?.getBoundingClientRect().top !== first) seen.moved += 1;
     if (![...document.querySelectorAll<HTMLImageElement>(".rooms__hero img")].some((image) => image.complete && image.naturalWidth > 0)) seen.bare += 1;
     if (lit() !== was) seen.faded += 1;
+    seen.unset += unset();
     requestAnimationFrame(look);
   };
   requestAnimationFrame(look);
@@ -60,9 +76,8 @@ async function drawn(page: Page, root: string): Promise<readonly object[]> {
       const around = element.contains(hall) && element !== hall;
       const style = getComputedStyle(element);
       const properties = [...style].filter((name) => !(
-        // The page names its web fonts, which this test keeps away; the fade is for whoever has no first screen. A value with a
-        // name (--) draws nothing until a property uses it.
-        name === "font-family" || name.startsWith("transition") || name.startsWith("--")
+        // The fade is for whoever has no first screen. A value with a name (--) draws nothing until a property uses it.
+        name.startsWith("transition") || name.startsWith("--")
         // What holds the hall goes on below it on the page. It writes no words itself, and only the development server gives
         // it another colour for them, because the site's styles come in another order.
         || (around && /^(?:height|block-size|padding-bottom|padding-block-end|perspective-origin|transform-origin|(?!background-).*color)$/u.test(name))));
@@ -79,10 +94,14 @@ test("the front door's first screen stands before its page is there, and the pag
   let letIn = (): void => undefined;
   let held = Promise.resolve();
   const hold = (): void => { held = new Promise((resolve) => { letIn = resolve; }); };
+  let letFacesIn = (): void => undefined;
+  let facesHeld = Promise.resolve();
+  const holdFaces = (): void => { facesHeld = new Promise((resolve) => { letFacesIn = resolve; }); };
   const pictures: string[] = [];
   page.on("request", (request) => { if (request.url().includes("/ladder/grand-hall-room")) pictures.push(request.url()); });
   await page.route(PAGE_SCRIPT, async (route) => { await held; await route.continue(); });
-  await page.route("**/*.woff2", (route) => route.abort());
+  // A face may have been asked for by a page that has gone before it is let in.
+  await page.route("**/*.woff2", async (route) => { await facesHeld; await route.continue().catch(() => undefined); });
   // With a route the browser keeps nothing, so the page's own photograph is asked for anew, as for somebody who comes back
   // when the one they have may no longer be used. It takes its time.
   await page.route("**/ladder/grand-hall-room*", async (route) => { await new Promise((resolve) => { setTimeout(resolve, 200); }); await route.continue(); });
@@ -91,6 +110,7 @@ test("the front door's first screen stands before its page is there, and the pag
     const at = `at ${String(width)} by ${String(height)}`;
     await page.setViewportSize({ width, height });
     hold();
+    holdFaces();
     await page.goto("/");
     const standing = page.locator(STANDING);
     await expect(standing.getByRole("heading", { level: 1, name: "Grand Hall" })).toBeVisible();
@@ -119,7 +139,16 @@ test("the front door's first screen stands before its page is there, and the pag
     await expect(page.getByRole("heading", { name: "More rooms" })).toBeVisible();
     const watched = await page.evaluate(() => window.__watched);
     expect(watched.frames).toBeGreaterThan(5);
-    expect.soft(watched, `nothing went, moved or lit up again ${at}`).toMatchObject({ without: 0, bare: 0, moved: 0, faded: 0, shift: 0 });
+    expect.soft(watched, `nothing went, moved or lit up again ${at}`).toMatchObject({ without: 0, bare: 0, moved: 0, faded: 0, unset: 0, shift: 0 });
+
+    // The site's faces come, and only now is anything set in them.
+    const name = page.locator(PAGE).getByRole("heading", { level: 1 });
+    await expect(name).toHaveCSS("font-family", /^Georgia/u);
+    letFacesIn();
+    await expect(name).toHaveCSS("font-family", /^"?Fraunces/u);
+    await expect(page.locator(PAGE).getByRole("link", { name: OTHER_WAY_IN })).toHaveCSS("font-family", /^"?Geist/u);
+    await expect(page.locator(PAGE)).toHaveCSS("font-family", /^"?Newsreader/u);
+    expect.soft((await page.evaluate(() => window.__watched)).unset, `no word is set in a face that has not come ${at}`).toBe(0);
   }
 
   // Pressed before the page and its form are there: the page brings them to it.

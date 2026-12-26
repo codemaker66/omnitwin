@@ -345,10 +345,10 @@ index 00000000000..8417761b065
 +}
 diff --git a/packages/web/src/lib/front-door-block.ts b/packages/web/src/lib/front-door-block.ts
 new file mode 100644
-index 00000000000..15d1dac7cee
+index 00000000000..08f2e3c50f9
 --- /dev/null
 +++ b/packages/web/src/lib/front-door-block.ts
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,120 @@
 +// ---------------------------------------------------------------------------
 +// The front door's first screen may stand in the document before the app is
 +// there (front-door-block-plugin.ts). The page draws the same screen and takes
@@ -394,17 +394,41 @@ index 00000000000..15d1dac7cee
 +  requestAnimationFrame(look);
 +}
 +
++/** The page's three types (fresh.css), and every face of each that its words use.
++ *  A weight is a face of its own, though the file is the same. */
++const FACES = {
++  "--fr-display": ["1em Fraunces"],
++  "--fr-body": ["1em Newsreader", "500 1em Newsreader", "600 1em Newsreader"],
++  "--fr-ui": ["1em Geist", "500 1em Geist", "600 1em Geist"],
++};
++
++/** On a first visit the screen stands in the browser's own type (standing.css).
++ *  The page goes on in it until its faces have come: Firefox shows no word at all
++ *  for the first 100 ms in which a face it is set in is on its way, whatever
++ *  font-display says. Where they never come, the words stay in the browser's own. */
++function keepType(page: HTMLElement, standing: HTMLElement): void {
++  if (standing.classList.contains("has-faces") || !("fonts" in document)) return;
++  const stands = getComputedStyle(standing);
++  const types = Object.entries(FACES).map(([type, faces]) => ({ type, faces, now: stands.getPropertyValue(type) }));
++  for (const { type, faces, now } of types) {
++    page.style.setProperty(type, now);
++    void Promise.allSettled(faces.map((face) => document.fonts.load(face))).then(() => { page.style.removeProperty(type); });
++  }
++}
++
 +/**
 + * Puts the page in the place of the standing first screen, with the keyboard on
-+ * the link it was on, the link under a mouse still lit and the photograph never
-+ * gone. False while somebody is pressing on that screen: their press would come
-+ * to nothing. Then nothing has happened yet, and `whenLetGo` says when to try
-+ * again.
++ * the link it was on, the link under a mouse still lit, and neither the words nor
++ * the photograph ever gone. False while somebody is pressing on that screen:
++ * their press would come to nothing. Then nothing has happened yet, and
++ * `whenLetGo` says when to try again.
 + */
 +export function takeOverFirstScreen(page: HTMLElement): boolean {
 +  const standing = standingFirstScreen();
 +  if (standing === null) return true;
 +  if (pressedOnFirstScreen()) return false;
++
++  keepType(page, standing);
 +
 +  const places = [...standing.querySelectorAll(PLACES)];
 +  const ownPlaces = page.querySelectorAll<HTMLElement>(PLACES);
@@ -850,10 +874,10 @@ index 967977cf8b2..eb03c0e3c35 100644
              <div className="rooms__heroText">
 diff --git a/packages/web/src/pages/__tests__/front-door-first-screen.test.tsx b/packages/web/src/pages/__tests__/front-door-first-screen.test.tsx
 new file mode 100644
-index 00000000000..4948addf90f
+index 00000000000..40303ea7081
 --- /dev/null
 +++ b/packages/web/src/pages/__tests__/front-door-first-screen.test.tsx
-@@ -0,0 +1,421 @@
+@@ -0,0 +1,481 @@
 +import { readFileSync } from "node:fs";
 +import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 +import { MemoryRouter } from "react-router-dom";
@@ -1090,6 +1114,66 @@ index 00000000000..4948addf90f
 +    await vi.advanceTimersByTimeAsync(100);
 +    expect(shown?.isConnected).toBe(false);
 +    expect(decode).not.toHaveBeenCalled();
++  });
++
++  describe("in the type that the screen has", () => {
++    const TYPES = ["--fr-display", "--fr-body", "--fr-ui"] as const;
++    const type = (): string[] => TYPES.map((name) => ownPage()?.style.getPropertyValue(name) ?? "no page");
++    const BROWSERS_OWN = ["Georgia, serif", "Georgia, serif", "system-ui, sans-serif"];
++    const SITES = ["", "", ""];
++
++    /** A browser that fetches faces when it is asked to. Says how each one that was asked for ends. */
++    function takeOverIn(has: "the browser's own type" | "the site's faces"): Map<string, { comes: () => void; fails: () => void }> {
++      const asked = new Map<string, { comes: () => void; fails: () => void }>();
++      const load = (face: string): Promise<FontFace[]> => new Promise((resolve, reject) => {
++        asked.set(face, { comes: () => { resolve([]); }, fails: () => { reject(new Error("no such file")); } });
++      });
++      Object.defineProperty(document, "fonts", { configurable: true, value: { load } });
++      open("/");
++      const standing = standingFirstScreen();
++      // As its own sheet has them (standing.css).
++      TYPES.forEach((name, at) => { standing?.style.setProperty(name, BROWSERS_OWN[at] ?? ""); });
++      standing?.classList.toggle("has-faces", has === "the site's faces");
++      mount();
++      return asked;
++    }
++    const settled = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0); });
++
++    afterEach(() => { Reflect.deleteProperty(document, "fonts"); });
++
++    it("until the site's faces have come, each type for itself", async () => {
++      const asked = takeOverIn("the browser's own type");
++      expect(type()).toEqual(BROWSERS_OWN);
++      asked.get("1em Fraunces")?.comes();
++      await settled();
++      expect(type()).toEqual(["", "Georgia, serif", "system-ui, sans-serif"]);
++      // One weight is not the whole of it.
++      asked.get("1em Geist")?.comes();
++      await settled();
++      expect(type()).toEqual(["", "Georgia, serif", "system-ui, sans-serif"]);
++      for (const face of asked.values()) face.comes();
++      await settled();
++      expect(type()).toEqual(SITES);
++    });
++
++    it("and lets go of it where a face cannot be had, so that those that came are used", async () => {
++      const asked = takeOverIn("the browser's own type");
++      for (const [face, { comes, fails }] of asked) (face === "600 1em Geist" ? fails : comes)();
++      await settled();
++      expect(type()).toEqual(SITES);
++    });
++
++    it("which is the site's own for somebody who has been here: nothing to wait for", () => {
++      const asked = takeOverIn("the site's faces");
++      expect(type()).toEqual(SITES);
++      expect(asked.size).toBe(0);
++    });
++
++    it("and somebody who has left meanwhile takes none of it along", () => {
++      takeOverIn("the browser's own type");
++      cleanup();
++      expect(document.querySelector('[style*="--fr-"]')).toBeNull();
++    });
 +  });
 +
 +  it.each(["Plan an event", "Log in", "Take the panorama tour"])("keeps the keyboard on %s", (name) => {
@@ -1503,10 +1587,10 @@ index 00000000000..debd18ae0a2
 +</div>
 diff --git a/packages/web/src/pages/front-door/standing.css b/packages/web/src/pages/front-door/standing.css
 new file mode 100644
-index 00000000000..ac267cf8102
+index 00000000000..047d207e495
 --- /dev/null
 +++ b/packages/web/src/pages/front-door/standing.css
-@@ -0,0 +1,49 @@
+@@ -0,0 +1,50 @@
 +/* While the front door's first screen stands in the document and the app is
 + * still on its way (lib/front-door-block-plugin.ts). The build writes this
 + * sheet into that screen, so every rule here goes when the page takes over. */
@@ -1522,8 +1606,9 @@ index 00000000000..ac267cf8102
 +#vv-front-door .rooms__stage { padding-bottom: 0; }
 +
 +/* The web fonts wait for the app: asked for now, they would hold its files back
-+   on a weak line. The words stand in the very faces the page shows until its
-+   fonts have come. A browser that has been here has them, and starts with them. */
++   on a weak line. The page takes over in the type named here and goes on in it
++   until its own faces have come (lib/front-door-block.ts). A browser that has been
++   here has them, and starts with them. */
 +#vv-front-door:not(.has-faces) {
 +  --fr-display: Georgia, serif;
 +  --fr-body: Georgia, serif;
