@@ -1,0 +1,107 @@
+{
+ "a-gone-enquirys-files-stay": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "    for (const row of sent) {\n",
+  "to": "    for (const row of sent.slice(0, 0)) {\n"
+ },
+ "a-standing-enquiry-loses-its-files": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "      notExists(\n        tx.select({ one: sql`1` })\n          .from(enquiries)\n          .where(eq(enquiries.id, files.contextId)),\n      ),\n",
+  "to": ""
+ },
+ "only-an-enquiry-put-away-keeps-them": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "          .where(eq(enquiries.id, files.contextId)),",
+  "to": "          .where(and(eq(enquiries.id, files.contextId), eq(enquiries.state, \"archived\"))),"
+ },
+ "every-kind-under-an-id-no-enquiry-has": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "      eq(files.context, ENQUIRY_CONTEXT),\n",
+  "to": ""
+ },
+ "a-file-an-hour-old-goes": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "const cutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);",
+  "to": "const cutoff = new Date(now.getTime() - 60 * 60 * 1000);"
+ },
+ "every-file-is-counted-as-an-enquirys": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "      ofEnquiries: gone.length - ofPhotographs,",
+  "to": "      ofEnquiries: gone.length,"
+ },
+ "one-that-could-not-go-is-counted": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "      if (removed) gone.push(row.id);\n      else kept += 1;",
+  "to": "      gone.push(row.id);\n      if (!removed) kept += 1;"
+ },
+ "the-row-goes-though-its-file-could-not": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "        removed = false;\n",
+  "to": "        removed = true;\n"
+ },
+ "the-log-says-nothing-of-them": {
+  "file": "packages/api/src/scripts/run-cleanup.ts",
+  "from": "${String(result.ofEnquiries)} of them",
+  "to": "${String(result.kept)} of them"
+ },
+ "the-answer-leaves-them-out": {
+  "file": "packages/api/src/routes/admin.ts",
+  "from": "      deletedEnquiryFiles: orphanedFiles?.ofEnquiries ?? null,\n",
+  "to": ""
+ },
+ "the-answer-is-silent-about-one-that-stayed": {
+  "file": "packages/api/src/routes/admin.ts",
+  "from": "        + (files.kept === 0 ? \"\" : `, and kept ${String(files.kept)} whose object could not be deleted`));",
+  "to": "        );"
+ },
+ "a-decided-enquiry-is-taken-for-gone": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "          .where(eq(enquiries.id, files.contextId)),",
+  "to": "          .where(and(eq(enquiries.id, files.contextId), inArray(enquiries.state, [\"draft\", \"submitted\", \"archived\"]))),"
+ },
+ "one-run-takes-every-one-of-them": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "      if (gone.length - ofPhotographs === ENQUIRY_FILES_A_RUN) break;\n",
+  "to": ""
+ },
+ "the-newest-go-first": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "      .orderBy(files.uploadedAt)\n      .limit(ENQUIRY_FILES_READ)",
+  "to": "      .orderBy(sql`${files.uploadedAt} desc`)\n      .limit(ENQUIRY_FILES_READ)"
+ },
+ "the-photographs-take-the-places-of-the-files": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "      if (gone.length - ofPhotographs === ENQUIRY_FILES_A_RUN) break;",
+  "to": "      if (gone.length === ENQUIRY_FILES_A_RUN) break;"
+ },
+ "ten-that-cannot-go-hold-up-the-others": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "const ENQUIRY_FILES_READ = 50;",
+  "to": "const ENQUIRY_FILES_READ = 10;"
+ },
+ "one-that-could-not-go-is-said-to-wait": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "(left?.count ?? 0) - (kept - photographsKept)",
+  "to": "left?.count ?? 0"
+ },
+ "a-photograph-that-stayed-is-taken-off-what-waits": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "(left?.count ?? 0) - (kept - photographsKept)",
+  "to": "(left?.count ?? 0) - kept"
+ },
+ "the-log-is-silent-about-what-waits": {
+  "file": "packages/api/src/scripts/run-cleanup.ts",
+  "from": " (${String(result.enquiryFilesWaiting)} more of those wait for the next runs)",
+  "to": ""
+ },
+ "the-answer-leaves-out-what-waits": {
+  "file": "packages/api/src/routes/admin.ts",
+  "from": "      waitingEnquiryFiles: orphanedFiles?.enquiryFilesWaiting ?? null,\n",
+  "to": ""
+ },
+ "the-answers-words-are-silent-about-what-waits": {
+  "file": "packages/api/src/routes/admin.ts",
+  "from": "        + (files.enquiryFilesWaiting === 0 ? \"\" : ` (${String(files.enquiryFilesWaiting)} more of those wait for the next runs)`)\n",
+  "to": ""
+ }
+}
