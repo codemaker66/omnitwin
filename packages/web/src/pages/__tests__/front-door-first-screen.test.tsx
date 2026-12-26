@@ -164,7 +164,7 @@ describe("the page takes the place of its first screen", () => {
     expect(ownPage()?.classList.contains("rooms--resolved")).toBe(true);
   });
 
-  // With "async" a browser may draw the words around it first: Safari's engine showed the hall dark for some frames.
+  // Not whenever the browser likes.
   it("asks for both photographs to be drawn in the same frame as the words", () => {
     open("/");
     const photographs = (): (string | null)[] => [...document.querySelectorAll(".rooms__hero img")].map((image) => image.getAttribute("decoding"));
