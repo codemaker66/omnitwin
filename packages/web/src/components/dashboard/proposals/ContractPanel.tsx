@@ -9,7 +9,7 @@ import { formatMinorAsCurrency } from "../../../lib/money-input.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { recallTerms, rememberTerms, type WrittenTerms } from "./proposal-memory.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
-import { documentFacts } from "../../proposal/proposal-document-format.js";
+import { documentFacts, pricedForWords } from "../../proposal/proposal-document-format.js";
 import { venueMoment } from "../enquiries/enquiry-desk-format.js";
 import { OutOfDate } from "./OutOfDate.js";
 
@@ -230,6 +230,7 @@ function ContractBody({ proposal, view, stale, readOnly, onChanged, onOutOfDate 
 function VersionText({ version }: { readonly version: StaffContractVersion }): ReactElement {
   const { document } = version;
   const quote = document.quote;
+  const pricedFor = pricedForWords((quote?.lineItems ?? []).map((line) => line.quantity), document.event.guestCount, document.event.guestsGuaranteed);
   return (
     <details className="pr-contract__text" data-testid={`contract-text-${String(version.version)}`}>
       <summary>Read version {String(version.version)}{version.signature === null ? "" : ", as signed"}</summary>
@@ -241,7 +242,7 @@ function VersionText({ version }: { readonly version: StaffContractVersion }): R
           <div>
             <dt>Price</dt>
             <dd>
-              {formatMinorAsCurrency(quote.totalMinor, quote.currency)}, as quoted in version {String(document.proposal.version)}
+              {formatMinorAsCurrency(quote.totalMinor, quote.currency)}, as quoted in version {String(document.proposal.version)}{pricedFor === null ? "" : `. ${pricedFor}`}
               {quote.lineItems.length > 0 && (
                 <ul className="pr-contract__lines">
                   {quote.lineItems.map((line, index) => (

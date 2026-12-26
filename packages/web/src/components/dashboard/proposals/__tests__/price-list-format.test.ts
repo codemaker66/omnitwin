@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PricingRule } from "../../../../api/pricing.js";
 import type { Space } from "../../../../api/spaces.js";
-import { addedWords, priceEntry, priceListView, type PriceListEvent, type PriceListOffer } from "../price-list-format.js";
+import { addedWords, listGoesByWords, priceEntry, priceListView, type PriceListEvent, type PriceListOffer } from "../price-list-format.js";
 
 // ---------------------------------------------------------------------------
 // Add from price list (roadmap X1): what each entry costs for the event, the
@@ -235,6 +235,26 @@ describe("the price list for the event", () => {
       "Priced in another currency, and the quote is in pounds: Euro hire.",
       "Could not be read: Blank and Garbled.",
     ]);
+  });
+});
+
+describe("the number the client guarantees", () => {
+  const dinner = rule({ name: "Dinner", type: "per_head", amount: "65.00", minGuests: 100 });
+  const guaranteed = (count: number): PriceListEvent => ({ ...EVENT, guestCount: count, guaranteed: true });
+
+  it("never takes a price below its least number of guests", () => {
+    const offer = offered(priceEntry(dinner, guaranteed(80)));
+    expect(offer).toMatchObject({ atMinimum: true, line: { quantity: "100" } });
+    expect(addedWords(offer, 1)).toBe("Added Dinner at £65 a head for the minimum of 100 as line 1.");
+  });
+
+  it("is named over the quote while it is not the number expected", () => {
+    expect(listGoesByWords(126, 110)).toBe("The price list goes by the 110 guests guaranteed; 126 are expected.");
+    expect(listGoesByWords(1260, 1300)).toBe("The price list goes by the 1,300 guests guaranteed; 1,260 are expected.");
+    expect(listGoesByWords(null, 110)).toBe("The price list goes by the 110 guests guaranteed.");
+    expect(listGoesByWords(0, 110)).toBe("The price list goes by the 110 guests guaranteed.");
+    expect(listGoesByWords(126, null)).toBeNull();
+    expect(listGoesByWords(110, 110)).toBeNull();
   });
 });
 

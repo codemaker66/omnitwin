@@ -106,6 +106,13 @@ three numbers, what will follow a new one, and what keeps its own, sent proposal
 and approved layouts among them, each with the number it holds. A layout that is
 not approved yet keeps its own count too and is not in that answer.
 
+A proposal's price goes by the number guaranteed once there is one
+(`guestsPricedFor` in the shared types), and whether a room holds the guests by
+the number expected. A version keeps both among its facts as it is saved
+(`services/proposal-taken.ts`), and a contract takes them from the version
+accepted, so neither follows a later change. The key is absent while nobody has
+guaranteed a number, never null: what was saved before it existed keeps its hash.
+
 A change may say what its page showed of the numbers it sets (`seen`). One a
 colleague has set to something else since is refused with 409
 `EVENT_NUMBERS_CHANGED_SINCE_SEEN` and all three as they stand, and nothing is

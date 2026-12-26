@@ -1,0 +1,217 @@
+{
+ "the-guarantee-is-not-named": {
+  "file": "packages/web/src/components/proposal/proposal-document-format.ts",
+  "from": "const least = guaranteed ?? null;\n  if (least === null) return coming === null ? null : said(coming);",
+  "to": "const least = guaranteed ?? null;\n  if (least === null || coming !== null) return coming === null ? null : said(coming);"
+ },
+ "one-number-is-said-twice": {
+  "file": "packages/web/src/components/proposal/proposal-document-format.ts",
+  "from": "return coming === null || coming === least ?",
+  "to": "return coming === null ?"
+ },
+ "the-lines-are-not-read": {
+  "file": "packages/web/src/components/proposal/proposal-document-format.ts",
+  "from": "const forLeast = hasLineFor(least);",
+  "to": "const forLeast = true;"
+ },
+ "a-hire-is-one-guest": {
+  "file": "packages/web/src/components/proposal/proposal-document-format.ts",
+  "from": "count > 1 && quantities.includes(count)",
+  "to": "quantities.includes(count)"
+ },
+ "lines-for-both-are-for-one": {
+  "file": "packages/web/src/components/proposal/proposal-document-format.ts",
+  "from": "if (forLeast === forComing) return null;",
+  "to": "if (!forLeast && !forComing) return null;"
+ },
+ "a-quote-for-those-expected-unsaid": {
+  "file": "packages/web/src/components/proposal/proposal-document-format.ts",
+  "from": "  return coming === null ? null : `Priced for the ${said(coming)} guests expected; ${said(least)} guaranteed.`;",
+  "to": "  return null;"
+ },
+ "the-list-is-named-though-they-agree": {
+  "file": "packages/web/src/components/dashboard/proposals/price-list-format.ts",
+  "from": "if (guaranteed === null || expected === guaranteed) return null;",
+  "to": "if (guaranteed === null) return null;"
+ },
+ "none-expected-is-read-out": {
+  "file": "packages/web/src/components/dashboard/proposals/price-list-format.ts",
+  "from": "return expected === null || expected === 0 ?",
+  "to": "return expected === null ?"
+ },
+ "a-row-names-one-number": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "    : `${guests(row.guestCount)}, ${guaranteed.toLocaleString(\"en-GB\")} guaranteed`;",
+  "to": "    : guests(row.guestCount);"
+ },
+ "the-same-number-has-changed": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "if (now === undefined || now === was) return null;",
+  "to": "if (now === undefined) return null;"
+ },
+ "an-older-api-takes-it-back": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "if (now === undefined || now === was) return null;",
+  "to": "if ((now ?? null) === was) return null;"
+ },
+ "taken-back-unsaid": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "if (now === null) return `No number is guaranteed now.",
+  "to": "if (now === null) return `Nothing is known."
+ },
+ "a-template-says-those-expected": {
+  "file": "packages/web/src/components/dashboard/proposals/template-format.ts",
+  "from": "event.guaranteed === true ?",
+  "to": "false ?"
+ },
+ "the-sentence-speaks-for-a-line-between-the-two-numbers": {
+  "file": "packages/web/src/components/proposal/proposal-document-format.ts",
+  "from": "count > smaller && count !== named",
+  "to": "count > named"
+ },
+ "the-sentence-minds-no-dearer-line": {
+  "file": "packages/web/src/components/proposal/proposal-document-format.ts",
+  "from": "count > smaller && count !== named",
+  "to": "count < 0 && count > smaller && count !== named"
+ },
+ "a-head-is-priced-for-those-expected": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "guestCount: guaranteed ?? expected,",
+  "to": "guestCount: expected,"
+ },
+ "the-room-is-asked-for-the-guarantee": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "event={{ spaceId: priceEvent.spaceId, guestCount: expected }}",
+  "to": "event={priceEvent}"
+ },
+ "the-form-does-not-say-which": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "{pricedFor !== null && <p className=\"enq-next__hint\" data-testid=\"priced-for\">{pricedFor}</p>}",
+  "to": "{null}"
+ },
+ "the-form-says-the-list-only": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "const pricedFor = pricedForWords(draft.lines.map((line) => Number(line.quantity)), expected, guaranteed) ?? listGoesByWords(expected, guaranteed);",
+  "to": "const pricedFor = listGoesByWords(expected, guaranteed);"
+ },
+ "the-sent-quote-does-not-say-which": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "{pricedFor !== null && <p className=\"enq-next__hint\" data-testid=\"latest-priced-for\">{pricedFor}</p>}",
+  "to": "{null}"
+ },
+ "the-sent-quote-takes-todays-number": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "facts?.guestCount ?? null, facts?.guestsGuaranteed);",
+  "to": "facts?.guestCount ?? null, proposal.guestsGuaranteed);"
+ },
+ "a-change-since-is-unsaid": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "WITH_CLIENT.includes(proposal.status) ? guaranteedSinceWords(facts, proposal.guestsGuaranteed) : null",
+  "to": "null"
+ },
+ "a-change-is-said-twice-on-a-draft": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "WITH_CLIENT.includes(proposal.status) ? guaranteedSinceWords",
+  "to": "true ? guaranteedSinceWords"
+ },
+ "the-client-is-not-told-which": {
+  "file": "packages/web/src/components/proposal/ProposalDocument.tsx",
+  "from": "{pricedFor !== null && <p className=\"pd-aside\" data-testid=\"priced-for\">{pricedFor}</p>}",
+  "to": "{null}"
+ },
+ "the-contract-does-not-say-which": {
+  "file": "packages/web/src/components/proposal/ClientContract.tsx",
+  "from": "{pricedFor === null ? \"\" : `. ${pricedFor}`}",
+  "to": ""
+ },
+ "the-venues-copy-does-not-say-which": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "{pricedFor === null ? \"\" : `. ${pricedFor}`}",
+  "to": ""
+ },
+ "a-template-is-priced-for-those-expected": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "guestCount: guestsPricedFor(eventRead.event.facts) ?? proposal.guestCount,",
+  "to": "guestCount: eventRead.event.facts.guestCount ?? proposal.guestCount,"
+ },
+ "one-number-takes-a-line-of-its-own": {
+  "file": "packages/web/src/components/proposal/proposal-document-format.ts",
+  "from": "facts.guestCount > 0 && facts.guestCount !== facts.guestsGuaranteed;",
+  "to": "facts.guestCount > 0;"
+ },
+ "a-price-goes-by-those-expected": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "return facts.guestsGuaranteed ?? facts.guestCount;",
+  "to": "return facts.guestCount ?? facts.guestsGuaranteed ?? null;"
+ },
+ "nought-is-a-guarantee": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "guestsGuaranteed: z.number().int().positive().optional(),",
+  "to": "guestsGuaranteed: z.number().int().nonnegative().optional(),"
+ },
+ "an-old-version-gains-a-key": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "guestsGuaranteed: z.number().int().positive().optional(),",
+  "to": "guestsGuaranteed: z.number().int().positive().nullable().default(null),"
+ },
+ "the-number-is-dropped-unseen": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "  guestsGuaranteed: z.number().int().positive().optional(),\n",
+  "to": ""
+ },
+ "a-version-takes-no-guarantee": {
+  "file": "packages/api/src/services/proposal-taken.ts",
+  "from": "...(guaranteed > 0 ? { guestsGuaranteed: guaranteed } : {}),",
+  "to": ""
+ },
+ "nought-is-taken-for-a-number": {
+  "file": "packages/api/src/services/proposal-taken.ts",
+  "from": "...(guaranteed > 0 ? { guestsGuaranteed: guaranteed } : {}),",
+  "to": "...(event?.guaranteed != null ? { guestsGuaranteed: guaranteed } : {}),"
+ },
+ "it-takes-the-place-of-those-expected": {
+  "file": "packages/api/src/services/proposal-taken.ts",
+  "from": "guestCount: deal?.guestCount ?? enquiry?.estimatedGuests ?? null,",
+  "to": "guestCount: event?.guaranteed ?? deal?.guestCount ?? enquiry?.estimatedGuests ?? null,"
+ },
+ "the-deals-event-is-not-read": {
+  "file": "packages/api/src/services/proposal-taken.ts",
+  "from": "const eventId = proposal.eventId ?? deal?.eventId ?? enquiry?.eventId ?? null;",
+  "to": "const eventId = proposal.eventId ?? enquiry?.eventId ?? null;"
+ },
+ "an-older-version-gains-the-number": {
+  "file": "packages/api/src/services/proposal-taken.ts",
+  "from": "  return { eventDate, guestCount, occasion, roomName, roomSlug };",
+  "to": "  return clientFacts(db, proposal);"
+ },
+ "the-page-reads-the-event-of-today": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "facts: payload.data.facts ?? await factsOfAnOlderVersion(db,",
+  "to": "facts: await factsOfAnOlderVersion(db,"
+ },
+ "the-desk-reads-the-deal-first": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "COALESCE(${outerColumn(proposals.eventId)}, ${outerColumn(opportunities.eventId)}, ${outerColumn(enquiries.eventId)})",
+  "to": "COALESCE(${outerColumn(opportunities.eventId)}, ${outerColumn(proposals.eventId)}, ${outerColumn(enquiries.eventId)})"
+ },
+ "the-desk-leaves-the-enquiry-out": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "${outerColumn(opportunities.eventId)}, ${outerColumn(enquiries.eventId)})",
+  "to": "${outerColumn(opportunities.eventId)})"
+ },
+ "the-desk-reads-another-venues-event": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "        AND ${events.venueId} = ${outerColumn(proposals.venueId)}\n",
+  "to": ""
+ },
+ "the-desk-reads-a-deleted-event": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "\n        AND ${events.deletedAt} IS NULL)`,",
+  "to": ")`,"
+ },
+ "the-desk-says-nought": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "SELECT NULLIF(${events.headcountGuaranteed}, 0) FROM",
+  "to": "SELECT ${events.headcountGuaranteed} FROM"
+ }
+}

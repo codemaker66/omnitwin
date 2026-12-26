@@ -1,0 +1,2 @@
+src/__tests__/proposals-desk-postgres.test.ts
+src/__tests__/proposal-client-page-postgres.test.ts

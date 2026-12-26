@@ -1,0 +1,2 @@
+src/__tests__/contracts.test.ts
+src/__tests__/proposal.test.ts

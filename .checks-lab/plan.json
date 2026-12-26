@@ -1,0 +1,229 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/ProposalPage.test.tsx src/api/proposals.ts src/components/dashboard/__tests__/ProposalsDesk.test.tsx src/components/dashboard/proposals/ContractPanel.tsx src/components/dashboard/proposals/ProposalPanel.tsx src/components/dashboard/proposals/__tests__/ContractPanel.test.tsx src/components/dashboard/proposals/__tests__/price-list-format.test.ts src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts src/components/dashboard/proposals/__tests__/template-format.test.ts src/components/dashboard/proposals/price-list-format.ts src/components/dashboard/proposals/proposals-desk-format.ts src/components/dashboard/proposals/template-format.ts src/components/proposal/ClientContract.tsx src/components/proposal/ProposalDocument.tsx src/components/proposal/__tests__/ClientContract.test.tsx src/components/proposal/__tests__/proposal-document-format.test.ts src/components/proposal/proposal-document-format.ts"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/contract-signatures-postgres.test.ts src/__tests__/helpers/payments-db.ts src/__tests__/proposal-client-page-postgres.test.ts src/__tests__/proposal-message-draft-postgres.test.ts src/__tests__/proposal-next-version-postgres.test.ts src/__tests__/proposal-next-version.test.ts src/__tests__/proposals-desk-postgres.test.ts src/routes/proposals.ts src/services/proposal-message-draft.ts src/services/proposal-taken.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/contracts.test.ts src/__tests__/proposal.test.ts src/index.ts src/proposal.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-i",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs i"
+        },
+        {
+          "name": "planted-faults-j",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs j"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-prices.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-prices.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-prices.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/proposals-desk.spec.ts e2e/proposal-contract.spec.ts e2e/proposal-share-link.spec.ts --reporter=list --retries=0"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs h"
+        }
+      ],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "web",
+        "names": [
+          "the-guarantee-is-not-named",
+          "one-number-is-said-twice",
+          "the-lines-are-not-read",
+          "a-hire-is-one-guest",
+          "lines-for-both-are-for-one",
+          "a-quote-for-those-expected-unsaid",
+          "the-list-is-named-though-they-agree",
+          "none-expected-is-read-out",
+          "a-row-names-one-number",
+          "the-same-number-has-changed",
+          "an-older-api-takes-it-back",
+          "taken-back-unsaid",
+          "a-template-says-those-expected",
+          "the-sentence-speaks-for-a-line-between-the-two-numbers",
+          "the-sentence-minds-no-dearer-line"
+        ]
+      }
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "web",
+        "names": [
+          "a-head-is-priced-for-those-expected",
+          "the-room-is-asked-for-the-guarantee",
+          "the-form-does-not-say-which",
+          "the-form-says-the-list-only",
+          "the-sent-quote-does-not-say-which",
+          "the-sent-quote-takes-todays-number",
+          "a-change-since-is-unsaid",
+          "a-change-is-said-twice-on-a-draft",
+          "the-client-is-not-told-which",
+          "the-contract-does-not-say-which",
+          "the-venues-copy-does-not-say-which",
+          "a-template-is-priced-for-those-expected",
+          "one-number-takes-a-line-of-its-own"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "types",
+        "names": [
+          "a-price-goes-by-those-expected",
+          "nought-is-a-guarantee",
+          "an-old-version-gains-a-key",
+          "the-number-is-dropped-unseen"
+        ]
+      }
+    },
+    "i": {
+      "steps": [],
+      "faults": {
+        "against": "against-i.txt",
+        "pkg": "api",
+        "names": [
+          "a-version-takes-no-guarantee",
+          "nought-is-taken-for-a-number",
+          "it-takes-the-place-of-those-expected",
+          "the-deals-event-is-not-read"
+        ]
+      }
+    },
+    "j": {
+      "steps": [],
+      "faults": {
+        "against": "against-j.txt",
+        "pkg": "api",
+        "names": [
+          "an-older-version-gains-the-number",
+          "the-page-reads-the-event-of-today",
+          "the-desk-reads-the-deal-first",
+          "the-desk-leaves-the-enquiry-out",
+          "the-desk-reads-another-venues-event",
+          "the-desk-reads-a-deleted-event",
+          "the-desk-says-nought"
+        ]
+      }
+    }
+  }
+}

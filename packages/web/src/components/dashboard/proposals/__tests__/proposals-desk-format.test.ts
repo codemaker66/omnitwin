@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ProposalFacts, ProposalNextVersion, ProposalVersionPayload } from "@omnitwin/types";
 import type { DeskProposal, ProposalHistoryEntry } from "../../../../api/proposals.js";
 import {
-  composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, dueSentences, firstVersionWords, dueStillStanding, groupOf, layoutChoice, layoutFact, groupRows, historyMoments,
+  composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, dueSentences, firstVersionWords, dueStillStanding, groupOf, guaranteedSinceWords, layoutChoice, layoutFact, groupRows, historyMoments,
   linkVersionWords, recordsShown, savedLayoutWords,
   listWords, droppedChanges, notCarriedWords, proposalTone, proposalsSummary, putAsideWords, rowDetails, rowWhen, sameWords, startedAgainWords,
   takenChanges, aiWordsWatch, noteWithGuidance, answerConsequence, elsewhereWords, nameChange, replyReadWords, sendConsequence, versionSays,
@@ -76,6 +76,14 @@ describe("a row", () => {
     expect(rowDetails(row())).toEqual([]);
     expect(rowDetails(row({ clientName: "Elaine Crawford", eventType: "wedding", guestCount: 1, latestTotalMinor: 1_840_000, latestCurrency: "GBP" })))
       .toEqual(["Elaine Crawford", "Wedding", "1 guest", "£18,400"]);
+  });
+
+  it("names the number the client guarantees beside the one expected, or alone where they are one", () => {
+    expect(rowDetails(row({ guestCount: 160, guestsGuaranteed: 140 }))).toEqual(["160 guests, 140 guaranteed"]);
+    expect(rowDetails(row({ guestCount: 1160, guestsGuaranteed: 1200 }))).toEqual(["1,160 guests, 1,200 guaranteed"]);
+    expect(rowDetails(row({ guestCount: 140, guestsGuaranteed: 140 }))).toEqual(["140 guests guaranteed"]);
+    expect(rowDetails(row({ guestCount: null, guestsGuaranteed: 1 }))).toEqual(["1 guest guaranteed"]);
+    expect(rowDetails(row({ guestCount: 160, guestsGuaranteed: null }))).toEqual(["160 guests"]);
   });
 });
 
@@ -251,6 +259,26 @@ describe("the next version", () => {
     ]);
     expect(takenChanges({ ...next({ layout: "removed" }), facts: { saved: { ...FACTS, guestCount: null, occasion: null }, now: FACTS } }))
       .toEqual(["the guest count (now 160)", "the occasion (now Wedding)", "the layout drawing (now left out)"]);
+  });
+
+  it("names the number guaranteed among what a save takes, given, changed or taken back", () => {
+    expect(takenChanges(next({}, { guestsGuaranteed: 140 }))).toEqual(["the guest count from 160 to 160 expected, 140 guaranteed"]);
+    expect(takenChanges({ ...next(), facts: { saved: { ...FACTS, guestsGuaranteed: 140 }, now: { ...FACTS, guestsGuaranteed: 150 } } }))
+      .toEqual(["the guest count from 160 expected, 140 guaranteed to 160 expected, 150 guaranteed"]);
+    expect(takenChanges({ ...next(), facts: { saved: { ...FACTS, guestsGuaranteed: 140 }, now: FACTS } }))
+      .toEqual(["the guest count from 160 expected, 140 guaranteed to 160"]);
+  });
+
+  it("says of a version the client holds that the number guaranteed has changed since, and that the version has not", () => {
+    expect(guaranteedSinceWords(FACTS, 140)).toBe("140 guests are guaranteed now. This version was saved before that, and stays as it was sent.");
+    expect(guaranteedSinceWords(null, 1)).toBe("1 guest is guaranteed now. This version was saved before that, and stays as it was sent.");
+    expect(guaranteedSinceWords({ ...FACTS, guestsGuaranteed: 140 }, 1200)).toBe("1,200 guests are guaranteed now. This version was saved with 140, and stays as it was sent.");
+    expect(guaranteedSinceWords({ ...FACTS, guestsGuaranteed: 140 }, null))
+      .toBe("No number is guaranteed now. This version was saved with 140 guaranteed, and stays as it was sent.");
+    // The same number, none on either side, or an API that does not say.
+    expect(guaranteedSinceWords({ ...FACTS, guestsGuaranteed: 140 }, 140)).toBeNull();
+    expect(guaranteedSinceWords(FACTS, null)).toBeNull();
+    expect(guaranteedSinceWords({ ...FACTS, guestsGuaranteed: 140 }, undefined)).toBeNull();
   });
 
   it("leaves out what the client's page never shows, and names a room changed under the same name", () => {

@@ -504,6 +504,37 @@ describe("the open proposal", () => {
     expect(openDeal).toHaveBeenCalledWith("o1");
   });
 
+  it("says which number a quote the client holds is priced for, and when the number guaranteed has changed since, leaving it as it was sent", async () => {
+    const facts = { eventDate: "2026-11-20", guestCount: 120, occasion: "wedding", roomName: "Grand Hall", roomSlug: "grand-hall" };
+    const dinner = (quantity: number) => quoteSnapshot([{ description: "Dinner", quantity, unitAmountMinor: 12_000 }]);
+    const sent = { status: "sent", currentVersion: 2, sentVersion: 2, sentAt: "2026-09-30T10:00:00.000Z", guestCount: 120 };
+    existing = [proposal({ ...sent, guestsGuaranteed: 110 })];
+    mocks.getLatestProposalVersion.mockResolvedValue(version(2, { facts: { ...facts, guestsGuaranteed: 110 }, quote: dinner(110) }));
+    render(<ProposalsDesk />);
+    let panel = within(await openProposal());
+    expect((await panel.findByTestId("latest-priced-for")).textContent).toBe("Priced for the 110 guests guaranteed; 120 expected.");
+    expect(panel.getByText("120 expected, 110 guaranteed", { selector: "dd" })).toBeDefined();
+    expect(panel.queryByTestId("guaranteed-since")).toBeNull();
+
+    // The number goes up after the send: the sum and the lines stay, and the desk says so.
+    cleanup();
+    existing = [proposal({ ...sent, guestsGuaranteed: 118 })];
+    render(<ProposalsDesk />);
+    panel = within(await openProposal());
+    expect((await panel.findByTestId("guaranteed-since")).textContent)
+      .toBe("118 guests are guaranteed now. This version was saved with 110, and stays as it was sent.");
+    expect(panel.getByTestId("latest-priced-for").textContent).toBe("Priced for the 110 guests guaranteed; 120 expected.");
+    expect(panel.getByTestId("latest-quote-total").textContent).toBe("£13,200.00");
+
+    // A draft is told by the composer, which writes the next version.
+    cleanup();
+    existing = [proposal({ ...sent, status: "changes_requested", guestsGuaranteed: 118 })];
+    render(<ProposalsDesk />);
+    panel = within(await openProposal());
+    await panel.findByTestId("latest-quote-total");
+    expect(panel.queryByTestId("guaranteed-since")).toBeNull();
+  });
+
   it("closes with Escape and returns the reader to the proposal's row, and steps with j and k", async () => {
     existing = [proposal(), proposal({ id: "p2", title: "Winter dinner", updatedAt: "2026-09-29T09:00:00.000Z" })];
     render(<ProposalsDesk />);
@@ -3553,6 +3584,68 @@ describe("Add from price list", () => {
     await act(async () => { saved(version(2)); await Promise.resolve(); });
   });
 
+  it("prices a head for the guests the client guarantees, says so in the client's words, and keeps the room's check on those expected", async () => {
+    const now = { ...FACTS, guestsGuaranteed: 110 };
+    mocks.listPricingRules.mockResolvedValue([
+      price("dinner", { spaceId: null, name: "Dinner", type: "per_head", amount: "65.00", minGuests: 100 }),
+      price("service", { spaceId: null, name: "Service", type: "tiered", tiers: [{ upTo: 110, amount: 2100 }, { upTo: 150, amount: 2600 }] }),
+    ]);
+    mocks.getProposalNextVersion.mockResolvedValue({ basedOn: 1, layout: "none", facts: { saved: FACTS, now }, basis: "b".repeat(64) });
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    // Until a line is for one of the two numbers, it says which the list goes by.
+    await waitFor(() => { expect(panel.getByTestId("priced-for").textContent).toBe("The price list goes by the 110 guests guaranteed; 120 are expected."); });
+    expect(panel.getByTestId("composer-start").textContent).toContain("the guest count from 120 to 120 expected, 110 guaranteed");
+    fireEvent.click(panel.getByTestId("price-list-toggle"));
+    fireEvent.click(await panel.findByTestId("price-dinner"));
+    expect(panel.getByTestId<HTMLInputElement>("quote-qty-0").value).toBe("110");
+    expect(said(panel, "Added Dinner at £65 a head for 110 guests as line 1.")).toBeDefined();
+    expect(panel.getByTestId("priced-for").textContent).toBe("Priced for the 110 guests guaranteed; 120 expected.");
+    // A price by the number of guests takes the step of the 110, not of the 120.
+    fireEvent.click(panel.getByTestId("price-service"));
+    expect(panel.getByTestId<HTMLInputElement>("quote-price-1").value).toBe("2100");
+    // Whether the room holds them is asked of all who are expected.
+    expect(panel.getByTestId<HTMLInputElement>("capacity-guests").value).toBe("120");
+    // A line made up to the number expected is said to be for that one.
+    fireEvent.change(panel.getByTestId("quote-qty-0"), { target: { value: "120" } });
+    expect(panel.getByTestId("priced-for").textContent).toBe("Priced for the 120 guests expected; 110 guaranteed.");
+  });
+
+  it("names no number for a quote in which a price stands at its own least number, and says which one the list goes by", async () => {
+    const now = { ...FACTS, guestsGuaranteed: 80 };
+    mocks.listPricingRules.mockResolvedValue([
+      price("dinner", { spaceId: null, name: "Dinner", type: "per_head", amount: "65.00", minGuests: 100 }),
+      price("drinks", { spaceId: null, name: "Arrival drinks", type: "per_head", amount: "8.00" }),
+    ]);
+    mocks.getProposalNextVersion.mockResolvedValue({ basedOn: 1, layout: "none", facts: { saved: FACTS, now }, basis: "b".repeat(64) });
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    const goesBy = "The price list goes by the 80 guests guaranteed; 120 are expected.";
+    await waitFor(() => { expect(panel.getByTestId("priced-for").textContent).toBe(goesBy); });
+    fireEvent.click(panel.getByTestId("price-list-toggle"));
+    fireEvent.click(await panel.findByTestId("price-dinner"));
+    fireEvent.click(panel.getByTestId("price-drinks"));
+    expect(panel.getByTestId<HTMLInputElement>("quote-qty-0").value).toBe("100");
+    expect(panel.getByTestId<HTMLInputElement>("quote-qty-1").value).toBe("80");
+    expect(panel.getByTestId("priced-for").textContent).toBe(goesBy);
+    // Drinks for everybody expected do not make it a price for them all: dinner is for 100.
+    fireEvent.change(panel.getByTestId("quote-qty-1"), { target: { value: "120" } });
+    expect(panel.getByTestId("priced-for").textContent).toBe(goesBy);
+    // Once dinner is for them all too, it is.
+    fireEvent.change(panel.getByTestId("quote-qty-0"), { target: { value: "120" } });
+    expect(panel.getByTestId("priced-for").textContent).toBe("Priced for the 120 guests expected; 80 guaranteed.");
+  });
+
+  it("goes by the number expected, and says nothing of it, while none is guaranteed", async () => {
+    mocks.listPricingRules.mockResolvedValue([price("dinner", { spaceId: null, name: "Dinner", type: "per_head", amount: "65.00" })]);
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    fireEvent.click(await panel.findByTestId("price-list-toggle"));
+    fireEvent.click(await panel.findByTestId("price-dinner"));
+    await waitFor(() => { expect(panel.getByTestId<HTMLInputElement>("quote-qty-0").value).toBe("120"); });
+    expect(panel.queryByTestId("priced-for")).toBeNull();
+  });
+
   it("hands focus to the hours of a price an hour, which the proposal does not hold", async () => {
     render(<ProposalsDesk />);
     const panel = within(await openProposal());
@@ -3920,6 +4013,17 @@ describe("proposal templates", () => {
       expect(toggle.getAttribute("aria-expanded")).toBe("false");
       // Nothing was put aside: there was nothing to keep.
       expect(panel.queryByTestId("kept-version")).toBeNull();
+    });
+
+    it("prices its lines a head for the guests the client guarantees, once they have said a number", async () => {
+      mocks.getProposalEvent.mockResolvedValue({ facts: { ...FACTS, guestsGuaranteed: 110 }, spaceId: GH });
+      render(<ProposalsDesk />);
+      const element = await openProposal();
+      const panel = within(element);
+      fireEvent.click(await panel.findByTestId("template-toggle"));
+      fireEvent.click(await panel.findByRole("button", { name: "Use Grand Hall wedding" }));
+      await waitFor(() => { expect(quoteLines(element)[1]).toEqual(["Dinner", "110", "65"]); });
+      expect(panel.getByTestId("priced-for").textContent).toBe("Priced for the 110 guests guaranteed; 120 expected.");
     });
 
     it("asks before changing words already in the composer: Replace them, Add its lines, or Cancel", async () => {
