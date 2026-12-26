@@ -5,6 +5,7 @@ import { ClerkAuthBridge } from "../ClerkAuthBridge.js";
 import { WorkspaceAccessGate } from "../WorkspaceAccessGate.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { ApiError } from "../../../api/client.js";
+import { READING_LIMIT_MS } from "../../../api/reading-limit.js";
 import type { AuthSessionUser } from "../../../api/auth.js";
 import { forgetProposalMemory, rememberDraft } from "../../dashboard/proposals/proposal-memory.js";
 import { letPageGo } from "../../../lib/page-leave.js";
@@ -658,6 +659,29 @@ describe("authoritative account access", () => {
     expect(mocks.getCurrentAuthUser).toHaveBeenCalledTimes(2);
   });
 
+  // T-1096: the provider asks for the new token and waits for good, so "Checking access…" had no end.
+  it("gives a token refresh up that nobody answers, and offers to check again", async () => {
+    mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+    render(<Flow />);
+    await screen.findByRole("heading", { name: "Venue access pending" });
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(null, { status: 200 }))));
+      mocks.getToken.mockReturnValueOnce(new Promise<string | null>(() => undefined));
+      fireEvent.click(screen.getByRole("button", { name: "Check my access" }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(READING_LIMIT_MS - 1); });
+      expect(screen.getByText("Checking access…")).toBeDefined();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(screen.getByRole("alert").textContent).toContain("We could not confirm your venue access. Try again");
+      expect(mocks.getCurrentAuthUser).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+    mocks.getCurrentAuthUser.mockResolvedValueOnce(venueAdmin);
+    fireEvent.click(screen.getByRole("button", { name: "Check my access" }));
+    expect(await screen.findByText("Venue operations")).toBeDefined();
+  });
+
   it("discards a token refresh that finishes after the account signs out", async () => {
     mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(403, "Invite", "INVITATION_REQUIRED"))
       .mockResolvedValueOnce(venueAdmin);
@@ -874,7 +898,7 @@ describe("authoritative account access", () => {
 // from "not loaded yet", so every protected page stood at "Checking access…"
 // for ever. Nobody is signed in on a page whose sign-in could not load: the
 // bridge now says so, and a protected page sends the person to the sign-in
-// page, which already says "Secure sign-in is unavailable. Refresh the page."
+// page, which already says "Secure sign-in is unavailable." with Try again.
 describe("when secure sign-in itself cannot load", () => {
   beforeEach(() => {
     mocks.identity.isLoaded = false;
