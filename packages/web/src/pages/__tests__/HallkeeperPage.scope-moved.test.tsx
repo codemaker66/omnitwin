@@ -1,9 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { HallkeeperSheetV2Schema, type HallkeeperSheetV2 } from "@omnitwin/types";
 import { HallkeeperPage } from "../HallkeeperPage.js";
 import { ackProgress, listPendingProgress } from "../../lib/progress-sync-queue.js";
+import { ELAINE, signIn } from "../../test/floor-people.js";
 import { emptyDeviceStores, failDeviceWrites } from "../../test/device-store.js";
 
 // ---------------------------------------------------------------------------
@@ -250,8 +251,11 @@ async function queueIsEmpty(): Promise<void> {
   await waitFor(async () => { expect(await listPendingProgress()).toEqual([]); });
 }
 
+beforeEach(() => { signIn(ELAINE); });
+
 afterEach(async () => {
   cleanup();
+  signIn(null);
   vi.unstubAllGlobals();
   for (const queued of await listPendingProgress()) await ackProgress(queued.configId, queued.rowKey, queued.eventId ?? null);
   await emptyDeviceStores();

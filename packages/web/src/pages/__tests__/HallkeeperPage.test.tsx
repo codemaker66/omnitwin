@@ -4,6 +4,7 @@ import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { HallkeeperSheetV2Schema, type HallkeeperSheetV2 } from "@omnitwin/types";
 import { HallkeeperPage } from "../HallkeeperPage.js";
 import { useAuthStore } from "../../stores/auth-store.js";
+import { ELAINE, signIn, workOf } from "../../test/floor-people.js";
 import {
   ackProgress,
   listPendingProgress,
@@ -41,14 +42,19 @@ const CONFIG_A = "00000000-0000-4000-8000-000000000001";
 const CONFIG_B = "00000000-0000-4000-8000-000000000002";
 const ROW_KEY = "furniture|Centre|Round table|0";
 const checkedAt = "2026-09-07T08:00:00.000Z";
+/** Tapped a moment ago by the person signed in: what a sync sends. */
+const justQueued = (): Pick<QueuedProgressOp, "queuedAt" | "authorUserId" | "authorName" | "venueId"> =>
+  ({ queuedAt: new Date().toISOString(), ...workOf(ELAINE) });
 
 beforeEach(() => {
+  signIn(ELAINE);
   vi.mocked(listPendingProgress).mockReset().mockResolvedValue([]);
   vi.mocked(ackProgress).mockReset().mockResolvedValue(undefined);
 });
 
 afterEach(() => {
   cleanup();
+  signIn(null);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   // What a device remembers of the scopes its sheets showed does not carry into the next case.
@@ -391,7 +397,7 @@ describe("HallkeeperPage request and offline queue isolation", () => {
   it("stops replay activity on network failure while retained offline edits stay still", async () => {
     const replay = deferred<Response>();
     const queued: readonly QueuedProgressOp[] = [
-      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, queuedAt: checkedAt },
+      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, ...justQueued() },
     ];
     vi.mocked(listPendingProgress).mockResolvedValue(queued);
     vi.stubGlobal("fetch", vi.fn((input: string | URL | Request, init?: RequestInit): Promise<Response> => {
@@ -465,9 +471,10 @@ describe("HallkeeperPage request and offline queue isolation", () => {
 
   it("drains the current sheet's offline work without discarding another sheet's queued uncheck", async () => {
     const otherRowKey = "furniture|Centre|Other table|0";
+    const hers = justQueued();
     let queued: readonly QueuedProgressOp[] = [
-      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, queuedAt: checkedAt },
-      { configId: CONFIG_B, rowKey: otherRowKey, desiredChecked: false, queuedAt: checkedAt },
+      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, ...hers },
+      { configId: CONFIG_B, rowKey: otherRowKey, desiredChecked: false, ...hers },
     ];
     vi.mocked(listPendingProgress).mockImplementation(() => Promise.resolve(queued));
     vi.mocked(ackProgress).mockImplementation((configId, rowKey) => {
@@ -491,7 +498,7 @@ describe("HallkeeperPage request and offline queue isolation", () => {
 
     expect(ackProgress).not.toHaveBeenCalledWith(CONFIG_B, otherRowKey, null);
     expect(queued).toEqual([
-      { configId: CONFIG_B, rowKey: otherRowKey, desiredChecked: false, queuedAt: checkedAt },
+      { configId: CONFIG_B, rowKey: otherRowKey, desiredChecked: false, ...hers },
     ]);
     const writes = fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH");
     expect(writes).toHaveLength(1);
@@ -504,9 +511,10 @@ describe("HallkeeperPage request and offline queue isolation", () => {
   it("shows and drains the next sheet's queued work while the previous sheet's replay is still pending", async () => {
     const firstReplay = deferred<Response>();
     const secondReplay = deferred<Response>();
+    const hers = justQueued();
     let queued: readonly QueuedProgressOp[] = [
-      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, queuedAt: checkedAt },
-      { configId: CONFIG_B, rowKey: ROW_KEY, desiredChecked: true, queuedAt: checkedAt },
+      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, ...hers },
+      { configId: CONFIG_B, rowKey: ROW_KEY, desiredChecked: true, ...hers },
     ];
     vi.mocked(listPendingProgress).mockImplementation(() => Promise.resolve(queued));
     vi.mocked(ackProgress).mockImplementation((configId, rowKey) => {
@@ -550,7 +558,7 @@ describe("HallkeeperPage request and offline queue isolation", () => {
     expect(screen.queryByText("Syncing saved checks…")).toBeNull();
     expect(ackProgress).not.toHaveBeenCalledWith(CONFIG_A, ROW_KEY, null);
     expect(queued).toEqual([
-      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, queuedAt: checkedAt },
+      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, ...hers },
     ]);
 
     await act(async () => {
@@ -622,8 +630,8 @@ describe("HallkeeperPage carries the corridor's event", () => {
     const tonight = "00000000-0000-4000-8000-0000000000e1";
     const lastNight = "00000000-0000-4000-8000-0000000000e0";
     let queued: readonly QueuedProgressOp[] = [
-      { configId: CONFIG_A, eventId: tonight, rowKey: ROW_KEY, desiredChecked: true, queuedAt: checkedAt },
-      { configId: CONFIG_A, eventId: lastNight, rowKey: ROW_KEY, desiredChecked: false, queuedAt: checkedAt },
+      { configId: CONFIG_A, eventId: tonight, rowKey: ROW_KEY, desiredChecked: true, ...justQueued() },
+      { configId: CONFIG_A, eventId: lastNight, rowKey: ROW_KEY, desiredChecked: false, ...justQueued() },
     ];
     vi.mocked(listPendingProgress).mockImplementation(() => Promise.resolve(queued));
     vi.mocked(ackProgress).mockImplementation((configId, rowKey, eventId) => {
@@ -731,7 +739,7 @@ describe("HallkeeperPage carries the corridor's event", () => {
   it("replays a tick queued before ticks carried an event into this sheet's event, and clears it by its old key", async () => {
     const tonight = "00000000-0000-4000-8000-0000000000e1";
     let queued: readonly QueuedProgressOp[] = [
-      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, queuedAt: checkedAt },
+      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, ...justQueued() },
     ];
     vi.mocked(listPendingProgress).mockImplementation(() => Promise.resolve(queued));
     vi.mocked(ackProgress).mockImplementation((configId, rowKey, eventId) => {
@@ -808,7 +816,7 @@ describe("HallkeeperPage carries the corridor's event", () => {
 describe("HallkeeperPage keeps the checklist with the venue's team", () => {
   afterEach(() => { useAuthStore.setState({ user: null }); });
 
-  function signIn(role: string): void {
+  function signInAs(role: string): void {
     useAuthStore.setState({ user: { id: "00000000-0000-4000-8000-0000000000u1", email: "reader@example.test",
       role, platformRole: "none", venueId: role === "client" || role === "planner" ? null : "00000000-0000-4000-8000-0000000000v1",
       name: "Reader" } });
@@ -830,7 +838,7 @@ describe("HallkeeperPage keeps the checklist with the venue's team", () => {
   }
 
   it.each(["client", "planner"])("a %s reads the crew's ticks and cannot change them", async (role) => {
-    signIn(role);
+    signInAs(role);
     const fetchMock = serveTicked();
     mount();
 
@@ -847,9 +855,9 @@ describe("HallkeeperPage keeps the checklist with the venue's team", () => {
   // The queue is the device's. Sent in a client's name the venue team's
   // waiting tick could only be refused, and a refused tick is dropped.
   it("a client's sheet sends none of the venue team's waiting ticks, and drops none", async () => {
-    signIn("client");
+    signInAs("client");
     vi.mocked(listPendingProgress).mockResolvedValue([
-      { configId: CONFIG_A, eventId: null, rowKey: ROW_KEY, desiredChecked: false, queuedAt: checkedAt },
+      { configId: CONFIG_A, eventId: null, rowKey: ROW_KEY, desiredChecked: false, ...justQueued() },
     ]);
     const fetchMock = serveTicked();
     mount();
@@ -865,7 +873,7 @@ describe("HallkeeperPage keeps the checklist with the venue's team", () => {
   });
 
   it("the venue's hallkeeper still ticks", async () => {
-    signIn("hallkeeper");
+    signInAs("hallkeeper");
     const fetchMock = serveTicked();
     mount();
     const row = await screen.findByRole("checkbox", { name: /Round table/u, checked: true });
