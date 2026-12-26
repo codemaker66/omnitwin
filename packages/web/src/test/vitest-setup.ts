@@ -41,6 +41,13 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise
   // reaching the real network and surfacing as an intermittent ECONNREFUSED
   // that made the whole suite non-deterministic.
   if (LOOPBACK_HOSTS.has(url.hostname)) {
+    // Whether the line is alive. The app asks for its own address when a page
+    // has not come after two seconds (components/shared/PageOpening.tsx), and on
+    // a machine with too much to do the first page of a test file takes that
+    // long. Whatever serves a page answers this; it is no traffic of a test's.
+    if (init?.method === "HEAD" && url.pathname === window.location.pathname) {
+      return new Response(null, { status: 200 });
+    }
     // A request for a file that genuinely ships in public/ is not isolation
     // drift — it is an absent dev server. Reject it the way an offline fetch
     // rejects so components take their normal asset-unavailable fallback, and
