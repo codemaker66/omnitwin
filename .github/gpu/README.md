@@ -1,7 +1,7 @@
 # Browser release verification
 
-The reviewed browser inventory has 493 cases. Eight hosted CPU shards execute
-487 cases, a hosted built-site job executes one, and the five Twin performance
+The reviewed browser inventory has 494 cases. Eight hosted CPU shards execute
+488 cases, a hosted built-site job executes one, and the five Twin performance
 cases execute on the existing RTX 4090 through WSL D3D12. The final hosted job
 reconciles every case against the reviewed inventory, including the original
 skips and expected failures. What it holds the others against, the list of every
@@ -473,6 +473,16 @@ about a room, checks on the setup sheet, and work without a name are each kept
 with no connection, told to the next person and sent once under the one who did
 them, on a phone and at a desk. This changes the inventory from 485 to 493 and
 the CPU partition from 479 to 487.
+
+On 25 December 2026 one ordinary case is admitted in a spec of its own for the
+front door's first screen, which stands in the document before the page is
+there. On a phone and a computer the page takes its place with every property of
+every element as it was, never a frame without the hall's name or its photograph,
+the keyboard on the same link and the link under a resting mouse still lit;
+"Ask about a date" pressed before the page is there leads to the form; and
+another address shows none of it (`front-door-first-screen.spec.ts`).
+This changes the inventory from 493 to 494
+and the CPU partition from 487 to 488.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result

@@ -51,7 +51,10 @@ refusal prints exactly which variable is missing — `env.ts` fails fast).
 Rollback: redeploy the previous Railway deployment (checklist §8).
 
 **`the front door stands` fails**
-→ Web-side: check the Vercel deployment (SHA, build log). The API can be
+→ Web-side: check the Vercel deployment (SHA, build log). A visitor may still
+see the hall and its links: the page's first screen is in the document itself
+(T-1078). The check asks for the page of the app, which takes its place, so the
+app has not started. The API can be
 healthy while the web is broken and vice versa — the suite separates them
 deliberately. Rollback: redeploy the previous Vercel deployment.
 
