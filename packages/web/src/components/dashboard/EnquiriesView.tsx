@@ -559,7 +559,18 @@ export function EnquiriesView({
   // venue whose Diary this person reads, and worded for the panel.
   const day = useEnquiryDay(selected, diaryVenueId);
   const venue = selected === undefined ? undefined : venueOf(selected.venueId);
-  const standing = useMemo(() => {
+  const roomsUnread = venue === null;
+  // While the venue's own rooms cannot be read, the day's still name the room:
+  // nobody is told that it could not be read while that answer is on its way.
+  // A day that failed is no longer on its way, however often it is tried again.
+  const dayNamesRoom = roomsUnread && selected?.roomChosen !== false;
+  const dayRoom = dayNamesRoom ? day.answer?.day?.rooms.find((candidate) => candidate.id === selected?.spaceId) : undefined;
+  const dayComing = dayNamesRoom && (day.plan?.day ?? null) !== null && day.answer === null && !day.failed;
+  const askedRoom = dayRoom !== undefined ? { name: dayRoom.name, photo: null }
+    : selected === undefined || dayComing ? undefined : roomOf(selected);
+  const askedName = askedRoom?.name ?? null;
+  // Worded from the day and the venue's rooms together.
+  const worded = useMemo(() => {
     if (selected === undefined || day.answer === null) return null;
     const { answer } = day;
     const rooms = new Map(venue?.rooms ?? []);
@@ -573,57 +584,71 @@ export function EnquiriesView({
       },
       own: answer.own,
       rooms,
-      published: venue?.published ?? false,
+      published: venue?.published ?? null,
       nowMs,
     });
   }, [selected, day.answer, venue, nowMs]);
+  // The rooms' own first moments: words that they would change wait for them,
+  // and so does the list, whose order and figures are theirs. An answer that
+  // they can add nothing to is shown at once.
+  const waitsForRooms = venue === undefined && worded !== null && worded.waitsForRooms;
+  const standing = useMemo(() => {
+    if (worded === null || waitsForRooms) return null;
+    return venue === undefined && worded.figuresUnread ? { ...worded, rooms: [], figuresUnread: false } : worded;
+  }, [worded, waitsForRooms, venue]);
 
   // The panel's polite region says the answer once when a read lands after
-  // the enquiry is opened, and again only when a later read changes it.
+  // the enquiry is opened, and again only when a later read, of the day or of
+  // the venue's rooms, changes it. An answer kept from before is on screen as
+  // the enquiry opens, and is not said until it changes.
   const [diarySaid, setDiarySaid] = useState<string | null>(null);
-  const saidRef = useRef<{ readonly id: string; readonly said: string; readonly landedAtMs: number } | null>(null);
+  const saidRef = useRef<{ readonly id: string; readonly words: string; readonly spoken: boolean; readonly landedAtMs: number; readonly roomsUnread: boolean } | null>(null);
   const openedAtRef = useRef(Date.now());
   const landedAtMs = day.answer?.readAtMs ?? null;
   const standingSaid = standing?.said ?? null;
   useEffect(() => {
-    if (selectedId === null || standingSaid === null || landedAtMs === null || landedAtMs < openedAtRef.current) return;
-    const previous = saidRef.current;
-    if (previous !== null && previous.id === selectedId) {
-      if (previous.landedAtMs === landedAtMs) return;
-      saidRef.current = { id: selectedId, said: standingSaid, landedAtMs };
-      if (previous.said === standingSaid) return;
-    } else {
-      saidRef.current = { id: selectedId, said: standingSaid, landedAtMs };
-    }
-    setDiarySaid(standingSaid);
-  }, [selectedId, standingSaid, landedAtMs]);
+    if (selectedId === null || standingSaid === null || landedAtMs === null) return;
+    const previous = saidRef.current?.id === selectedId ? saidRef.current : null;
+    const landed = previous === null ? landedAtMs >= openedAtRef.current : previous.landedAtMs !== landedAtMs;
+    if (previous !== null && !landed && previous.roomsUnread === roomsUnread) return;
+    const changed = previous !== null && previous.words !== standingSaid;
+    const speaks = changed || (landed && previous?.spoken !== true);
+    saidRef.current = { id: selectedId, words: standingSaid, spoken: speaks || previous?.spoken === true, landedAtMs, roomsUnread };
+    if (speaks) setDiarySaid(standingSaid);
+  }, [selectedId, standingSaid, landedAtMs, roomsUnread]);
 
-  // What Approve says changes at most once: what was kept (or "Reading")
-  // until the read Approve asks for lands, then that, and no more.
-  const [approveRead, setApproveRead] = useState<{ readonly enquiryId: string; readonly after: number; readonly said: string | null } | null>(null);
+  // What Approve says is settled by the first good read of the day after it was
+  // pressed, and then changes no more. Until then: what was kept, "Reading", or
+  // that the read has failed, which a later one mends. Words that wait for the
+  // venue's rooms are settled when those come, and no failure undoes the read.
+  const [approveRead, setApproveRead] = useState<{
+    readonly enquiryId: string; readonly after: number; readonly read: boolean; readonly said: string | null;
+  } | null>(null);
   useEffect(() => {
     if (confirming !== "approved") setApproveRead(null);
   }, [confirming]);
   useEffect(() => {
-    if (approveRead === null || approveRead.said !== null || day.settled <= approveRead.after) return;
-    if (selected === undefined || selected.id !== approveRead.enquiryId) return;
-    const said = day.failed || standing === null ? approveUnread(selected, roomOf(selected)?.name ?? null) : standing.approve;
-    setApproveRead({ ...approveRead, said });
-  }, [approveRead, day.settled, day.failed, selected, standing, roomOf]);
+    if (approveRead === null || approveRead.said !== null || worded === null || selected?.id !== approveRead.enquiryId) return;
+    if (!approveRead.read && (day.settled <= approveRead.after || day.failed)) return;
+    if (!worded.waitsForRooms) setApproveRead({ ...approveRead, read: true, said: worded.approve });
+    else if (!approveRead.read) setApproveRead({ ...approveRead, read: true });
+  }, [approveRead, day.settled, day.failed, selected, worded]);
 
   const panelDiary = ((): PanelDiary | null => {
     if (selected === undefined || day.status === "off") return null;
-    const frozen = approveRead !== null && approveRead.enquiryId === selected.id ? approveRead.said : null;
-    const unread = day.status === "failed" ? approveUnread(selected, roomOf(selected)?.name ?? null) : null;
+    const approving = approveRead !== null && approveRead.enquiryId === selected.id ? approveRead : null;
+    const approveFailed = approving !== null && !approving.read && day.failed && day.settled > approving.after;
+    const unread = day.status === "failed" || approveFailed ? approveUnread(selected, askedName) : null;
     const asked = day.plan?.day ?? null;
     return {
-      status: day.status,
+      status: waitsForRooms ? "reading" : day.status,
+      reads: waitsForRooms ? "Reading the venue’s rooms…" : "Reading the Diary…",
       standing,
       failed: day.failed,
       failure: asked === null ? "The Diary could not be read." : "The Diary could not be read for that day.",
       reading: day.reading,
       readAt: day.answer !== null && nowMs - day.answer.readAtMs > DIARY_STALE_MS ? formatWallTime(day.answer.readAtMs) : null,
-      approve: frozen ?? standing?.approve ?? unread,
+      approve: approving?.said ?? (approveFailed ? unread : standing?.approve ?? unread),
       // The drawer's own rule, so the link never opens onto a refusal.
       holdHref: canHoldDate && diaryVenueId !== null && canHoldDateFor(selected) && holdRefusal(selected, diaryVenueId) === null
         ? diaryHoldHref(selected) : null,
@@ -842,7 +867,7 @@ export function EnquiriesView({
     confirmFromRef.current = selected.state;
     if (to === "approved") {
       // Approve says what the Diary says now, before the client is emailed.
-      setApproveRead({ enquiryId: selected.id, after: day.settled, said: null });
+      setApproveRead({ enquiryId: selected.id, after: day.settled, read: false, said: null });
       day.readNow();
     }
     setConfirming(to);
@@ -1088,7 +1113,8 @@ export function EnquiriesView({
         <EnquiryPanel
           key={selected.id}
           enquiry={selected}
-          room={roomOf(selected)}
+          room={askedRoom}
+          venueUnread={roomsUnread}
           nowMs={nowMs}
           history={history.id === selected.id ? history.entries : []}
           historyStatus={history.id === selected.id ? history.status : "loading"}

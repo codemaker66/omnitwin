@@ -26,10 +26,14 @@ const somebodyElse = sessionKeys();
 let readsOfUsers = 0;
 const standInDb = {
   select: () => ({
-    from: (table: unknown) => {
-      if (table === users) readsOfUsers += 1;
-      return { where: () => ({ limit: () => Promise.resolve(table === users ? [PERSON] : []) }) };
-    },
+    from: () => ({
+      where: () => [],
+      leftJoin: (table: unknown) => {
+        if (table === users) readsOfUsers += 1;
+        return Promise.resolve(["user_session_fixture", "user_somebody_else"].map((clerkId) => (
+          { invited: false, user: { ...PERSON, clerkId } })));
+      },
+    }),
   }),
 };
 

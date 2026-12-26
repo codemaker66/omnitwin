@@ -70,16 +70,20 @@ export function takeOverFirstScreen(page: HTMLElement): boolean {
   const ownLit = ownPlaces[underMouse];
   if (lit !== undefined && ownLit !== undefined) keepLit(ownLit, getComputedStyle(lit));
 
-  // A browser may take some frames to draw a new <img>, even one whose picture it
-  // has already. Until it has drawn the page's own, the one on the screen stays
-  // beneath; and for good where the page's own has no picture to draw.
+  // Both are drawn in the same frame as the words (decoding="sync"), but the
+  // page's own may have no picture yet: it is still on its way, or the browser
+  // asks for it anew. Until it has come, the one on the screen stays beneath;
+  // and for good where it never comes.
   const shown = standing.querySelector("img");
   const photograph = page.querySelector("img");
   if (shown !== null && photograph !== null) {
     shown.alt = "";
     photograph.before(shown);
-    const ready = (): void => { requestAnimationFrame(() => { requestAnimationFrame(() => { shown.remove(); }); }); };
-    photograph.decode().then(ready, () => { if (photograph.naturalWidth > 0) ready(); });
+    const gone = (): void => { requestAnimationFrame(() => { requestAnimationFrame(() => { shown.remove(); }); }); };
+    // Never decode(): while a decoding that it asked for runs, Safari's engine draws
+    // nothing for the photograph, and the two share one picture, so both go dark.
+    if (photograph.complete && photograph.naturalWidth > 0) gone();
+    else photograph.addEventListener("load", gone, { once: true });
   }
   standing.remove();
   return true;

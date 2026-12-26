@@ -29,8 +29,20 @@ export interface VenueDirectory {
 
 export interface VenueRooms {
   readonly roomOf: RoomLookup;
-  /** A venue's rooms; undefined while it is read, null when it could not be. */
+  /** A venue's rooms; undefined for the first moments of reading it, null
+   *  while it could not be read. */
   readonly venueOf: (venueId: string) => VenueDirectory | null | undefined;
+}
+
+/** How long a venue may take to answer before its rooms are said to be unread,
+ *  and before the question may be let go for a new one. */
+export const VENUE_WAIT_MS = 5_000;
+/** How often a desk in view asks again for a venue it has not read. */
+export const VENUE_RETRY_MS = 30_000;
+
+interface Question {
+  readonly askedAtMs: number;
+  readonly controller: AbortController;
 }
 
 interface ReadVenue {
@@ -39,13 +51,17 @@ interface ReadVenue {
 }
 
 /**
- * The rooms of the venues on the desk, from one read of each venue. A venue
- * that cannot be read is asked again the next time the desk's venues change;
- * until then its enquiries name no room rather than a guessed one.
+ * The rooms of the venues on the desk, from one read of each venue. One that
+ * could not be read, or is long in coming, counts as unread, and its enquiries
+ * name no room rather than a guessed one. It is asked for again while the desk
+ * is in view: a desk has one venue as a rule, so nothing else would ask again.
+ * A question that is still out by then may be on a line that has died, where
+ * no answer comes any more: it is let go, and asked anew.
  */
 export function useVenueRooms(venueIds: readonly string[]): VenueRooms {
   const [venues, setVenues] = useState<ReadonlyMap<string, ReadVenue | null>>(() => new Map());
-  const requested = useRef(new Set<string>());
+  /** The question that is out for a venue, or "read" once one was answered. */
+  const asked = useRef(new Map<string, Question | "read">());
   const mounted = useRef(true);
   const key = [...new Set(venueIds)].sort().join("\n");
 
@@ -54,26 +70,59 @@ export function useVenueRooms(venueIds: readonly string[]): VenueRooms {
     return () => { mounted.current = false; };
   }, []);
 
-  useEffect(() => {
-    for (const venueId of key === "" ? [] : key.split("\n")) {
-      if (requested.current.has(venueId)) continue;
-      requested.current.add(venueId);
-      void getVenue(venueId)
-        .then((venue) => {
-          if (!mounted.current) return;
-          const rooms = new Map(venue.spaces.map((space) => [space.id, { name: space.name, photo: roomPhoto(venue.slug, space.slug) }]));
-          const directory: VenueDirectory = {
-            rooms: new Map(venue.spaces.map((space) => [space.id, { name: space.name, slug: space.slug }])),
-            published: isTradesHallVenueSlug(venue.slug),
-          };
-          setVenues((previous) => new Map(previous).set(venueId, { rooms, directory }));
-        })
-        .catch(() => {
-          requested.current.delete(venueId);
-          if (mounted.current) setVenues((previous) => new Map(previous).set(venueId, null));
-        });
+  const ask = useCallback((venueId: string): void => {
+    const out = asked.current.get(venueId);
+    if (out === "read") return;
+    if (out !== undefined) {
+      if (Date.now() - out.askedAtMs < VENUE_WAIT_MS) return;
+      out.controller.abort();
     }
-  }, [key]);
+    const question: Question = { askedAtMs: Date.now(), controller: new AbortController() };
+    asked.current.set(venueId, question);
+    const unread = (): void => {
+      if (mounted.current) setVenues((previous) => previous.has(venueId) ? previous : new Map(previous).set(venueId, null));
+    };
+    const wait = window.setTimeout(unread, VENUE_WAIT_MS);
+    void getVenue(venueId, question.controller.signal)
+      .then((venue) => {
+        if (asked.current.get(venueId) !== question) return;
+        asked.current.set(venueId, "read");
+        if (!mounted.current) return;
+        const rooms = new Map(venue.spaces.map((space) => [space.id, { name: space.name, photo: roomPhoto(venue.slug, space.slug) }]));
+        const directory: VenueDirectory = {
+          rooms: new Map(venue.spaces.map((space) => [space.id, { name: space.name, slug: space.slug }])),
+          published: isTradesHallVenueSlug(venue.slug),
+        };
+        setVenues((previous) => new Map(previous).set(venueId, { rooms, directory }));
+      })
+      .catch(() => {
+        if (asked.current.get(venueId) !== question) return;
+        asked.current.delete(venueId);
+        unread();
+      })
+      .finally(() => { window.clearTimeout(wait); });
+  }, []);
+
+  useEffect(() => {
+    for (const venueId of key === "" ? [] : key.split("\n")) ask(venueId);
+  }, [key, ask]);
+
+  const unreadKey = key.split("\n").filter((venueId) => venues.get(venueId) === null).join("\n");
+  useEffect(() => {
+    if (unreadKey === "") return undefined;
+    const askInView = (): void => {
+      if (document.visibilityState === "hidden") return;
+      for (const venueId of unreadKey.split("\n")) ask(venueId);
+    };
+    const again = window.setInterval(askInView, VENUE_RETRY_MS);
+    window.addEventListener("online", askInView);
+    document.addEventListener("visibilitychange", askInView);
+    return () => {
+      window.clearInterval(again);
+      window.removeEventListener("online", askInView);
+      document.removeEventListener("visibilitychange", askInView);
+    };
+  }, [unreadKey, ask]);
 
   const roomOf = useCallback<RoomLookup>((enquiry) => {
     // An enquiry that named no room is filed under the venue's first room,

@@ -135,6 +135,27 @@ describe("the words of every record", () => {
     expect(say("conversation", { title: "Menu", type: "client-facing", messages: 1 })).toBe("Conversation | Menu | With the client | 1 message");
   });
 
+  /** A deal made on Monday 2 November 2026, and what its line says of it. */
+  const deal = (facts: ClientFileFacts): string =>
+    words(only([entry("deal", "2026-11-02T09:00:00.000Z", { title: "Henderson wedding", ...facts })]));
+
+  it("says the day a deal was won or lost, on the venue's clock", () => {
+    expect(deal({ state: "won", won: true, stateSince: "2026-12-01T10:00:00.000Z" })).toBe("Deal | Henderson wedding | Won on Tue 1 Dec 2026");
+    // Half past eleven on a summer night in UTC is the next day in Glasgow.
+    expect(deal({ state: "lost", won: false, stateSince: "2027-06-11T23:30:00.000Z" })).toBe("Deal | Henderson wedding | Lost on Sat 12 Jun 2027");
+  });
+
+  it("says won or lost alone where no day came with it", () => {
+    expect(deal({ state: "won", won: true })).toBe("Deal | Henderson wedding | Won");
+    expect(deal({ state: "lost", won: false })).toBe("Deal | Henderson wedding | Lost");
+    expect(deal({ state: "won", won: true, stateSince: "not a date" })).toBe("Deal | Henderson wedding | Won");
+    // The day an archived deal was filed is not the day it was won, and one
+    // still being worked on gives no day at all.
+    expect(deal({ state: "archived", won: true, stateSince: "2026-12-01T10:00:00.000Z" })).toBe("Deal | Henderson wedding | Won, now archived");
+    expect(deal({ state: "archived", won: false, stateSince: "2026-12-01T10:00:00.000Z" })).toBe("Deal | Henderson wedding | Archived");
+    expect(deal({ state: "proposal_sent", won: false, stateSince: "2026-12-01T10:00:00.000Z" })).toBe("Deal | Henderson wedding | Proposal sent");
+  });
+
   it("begins what stands under a title with a capital, and does not repeat that a task to do is to do", () => {
     const signed = only([entry("signature", "2026-11-02T09:00:00.000Z", { signer: "Ailsa Henderson", version: 1 })]);
     expect(detailWords(signed)).toBe("By Ailsa Henderson · version 1");

@@ -20,18 +20,10 @@ interface Watched { frames: number; without: number; bare: number; moved: number
 declare global { interface Window { __watched: Watched } }
 
 /** From now on, frame by frame: is the hall's name ever gone, or elsewhere? Does one of the ways in change its colours?
- *  Does the page ever stand there with a photograph of its own alone that the browser cannot draw yet? */
+ *  Is there ever no photograph of the hall that the browser has a picture for? */
 function watch(): void {
   const seen: Watched = { frames: 0, without: 0, bare: 0, moved: 0, faded: 0, shift: 0 };
   window.__watched = seen;
-  // A browser may take some frames to draw a new picture, even one that it has already. Here it takes ten.
-  let ready = false;
-  const decode = HTMLImageElement.prototype.decode;
-  HTMLImageElement.prototype.decode = async function slowly(): Promise<void> {
-    await decode.call(this);
-    for (let frame = 0; frame < 10; frame += 1) await new Promise(requestAnimationFrame);
-    ready = true;
-  };
   const names = (): Element[] => [...document.querySelectorAll("h1.rooms__heroName")].filter((name) => name.checkVisibility({ opacityProperty: true }));
   const first = names()[0]?.getBoundingClientRect().top;
   const lit = (): string => [...document.querySelectorAll(".rooms__heroActions a")].map((way) => {
@@ -44,7 +36,7 @@ function watch(): void {
     seen.frames += 1;
     if (now.length !== 1) seen.without += 1;
     else if (now[0]?.getBoundingClientRect().top !== first) seen.moved += 1;
-    if (!ready && document.querySelector("#vv-front-door") === null && document.querySelectorAll(".rooms__hero img").length < 2) seen.bare += 1;
+    if (![...document.querySelectorAll<HTMLImageElement>(".rooms__hero img")].some((image) => image.complete && image.naturalWidth > 0)) seen.bare += 1;
     if (lit() !== was) seen.faded += 1;
     requestAnimationFrame(look);
   };
@@ -91,6 +83,9 @@ test("the front door's first screen stands before its page is there, and the pag
   page.on("request", (request) => { if (request.url().includes("/ladder/grand-hall-room")) pictures.push(request.url()); });
   await page.route(PAGE_SCRIPT, async (route) => { await held; await route.continue(); });
   await page.route("**/*.woff2", (route) => route.abort());
+  // With a route the browser keeps nothing, so the page's own photograph is asked for anew, as for somebody who comes back
+  // when the one they have may no longer be used. It takes its time.
+  await page.route("**/ladder/grand-hall-room*", async (route) => { await new Promise((resolve) => { setTimeout(resolve, 200); }); await route.continue(); });
 
   for (const [width, height] of [[390, 844], [1440, 900]] as const) {
     const at = `at ${String(width)} by ${String(height)}`;
@@ -115,7 +110,7 @@ test("the front door's first screen stands before its page is there, and the pag
     letIn();
     await expect(page.locator(PAGE)).toBeVisible();
     await expect(standing).toHaveCount(0);
-    // The photograph that stood there goes once the browser has drawn the page's own.
+    // The photograph that stood there goes once the page's own has come.
     await expect(page.locator(`${PAGE} .rooms__hero img`)).toHaveCount(1);
     // The link under the mouse is let go once the browser has found the mouse on it.
     await expect.poll(() => page.locator(PAGE).getByRole("link", { name: OTHER_WAY_IN }).evaluate((way) => way.style.length)).toBe(0);

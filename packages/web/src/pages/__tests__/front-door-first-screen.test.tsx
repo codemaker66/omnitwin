@@ -164,33 +164,76 @@ describe("the page takes the place of its first screen", () => {
     expect(ownPage()?.classList.contains("rooms--resolved")).toBe(true);
   });
 
-  it.each([
-    ["until the page's own has been drawn", true, 1_535],
-    ["until the page's own is there, though the browser could not say when it was drawn", false, 1_535],
-    ["for good where the page's own has no picture", false, 0],
-  ] as const)("keeps the photograph on the screen %s", async (_when, drawn, width) => {
+  // With "async" a browser may draw the words around it first: Safari's engine showed the hall dark for some frames.
+  it("asks for both photographs to be drawn in the same frame as the words", () => {
+    open("/");
+    const photographs = (): (string | null)[] => [...document.querySelectorAll(".rooms__hero img")].map((image) => image.getAttribute("decoding"));
+    expect(photographs()).toEqual(["sync"]);
+    mount();
+    expect(photographs()).toEqual(["sync", "sync"]);
+  });
+
+  /** The page takes over while its own photograph is there (its width), or has none yet or never (0). */
+  function takeOverWith(width: number, complete: boolean): { shown: Element | null | undefined; own: HTMLImageElement | undefined; comes: () => void } {
     vi.useFakeTimers();
-    let tell = (): void => undefined;
-    vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(() => new Promise((ready, fail) => {
-      tell = () => { if (drawn) ready(); else fail(new Error("no picture")); };
-    }));
-    vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(width);
-    // The browser has the file already, which does not say that it can draw it in this frame.
-    vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(true);
+    const wide = vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(width);
+    const whole = vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(complete);
     open("/");
     const shown = standingFirstScreen()?.querySelector("img");
     mount();
     const pictures = [...ownPage()?.querySelectorAll<HTMLImageElement>(".rooms__hero img") ?? []];
     expect(pictures).toHaveLength(2);
     expect(pictures[0]).toBe(shown);
+    const own = pictures[1];
     // Said once.
-    expect(screen.getAllByRole("img").filter((image) => image.classList.contains("rooms__heroPoster"))).toEqual([pictures[1]]);
+    expect(screen.getAllByRole("img").filter((image) => image.classList.contains("rooms__heroPoster"))).toEqual([own]);
+    const comes = (): void => {
+      wide.mockReturnValue(1_535);
+      whole.mockReturnValue(true);
+      if (own !== undefined) fireEvent.load(own);
+    };
+    return { shown, own, comes };
+  }
+
+  it("lets the photograph on the screen go as soon as the page's own is drawn, where the browser has that already", async () => {
+    const { shown, own } = takeOverWith(1_535, true);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(shown?.isConnected).toBe(false);
+    expect(own?.isConnected).toBe(true);
+  });
+
+  it.each([
+    ["nothing of it is there yet", 0],
+    ["its size is known, but not all of it is there", 1_535],
+  ] as const)("keeps the photograph on the screen until the page's own has come: %s", async (_when, width) => {
+    const { shown, own, comes } = takeOverWith(width, false);
     await vi.advanceTimersByTimeAsync(1_000);
     expect(shown?.isConnected).toBe(true);
-    tell();
+    comes();
     await vi.advanceTimersByTimeAsync(100);
-    expect(shown?.isConnected).toBe(width === 0);
-    expect(pictures[1]?.isConnected).toBe(true);
+    expect(shown?.isConnected).toBe(false);
+    expect(own?.isConnected).toBe(true);
+  });
+
+  it("keeps the photograph on the screen where the page's own has failed, and until another size of it comes", async () => {
+    const { shown, own, comes } = takeOverWith(0, true);
+    if (own !== undefined) fireEvent.error(own);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(shown?.isConnected).toBe(true);
+    comes();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(shown?.isConnected).toBe(false);
+    expect(own?.isConnected).toBe(true);
+  });
+
+  // While a decoding that decode() asked for runs, Safari's engine draws the hall nowhere, though it is there.
+  it.each([["there already", 1_535, true], ["still on its way", 0, false]] as const)("never calls decode() on a photograph that is %s", async (_when, width, complete) => {
+    const decode = vi.spyOn(HTMLImageElement.prototype, "decode").mockResolvedValue(undefined);
+    const { shown, comes } = takeOverWith(width, complete);
+    comes();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(shown?.isConnected).toBe(false);
+    expect(decode).not.toHaveBeenCalled();
   });
 
   it.each(["Plan an event", "Log in", "Take the panorama tour"])("keeps the keyboard on %s", (name) => {
