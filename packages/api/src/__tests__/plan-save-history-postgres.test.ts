@@ -59,17 +59,13 @@ describe.skipIf(target === undefined)("many devices saving the same plans, on th
 
   beforeAll(async () => {
     if (target === undefined) throw new Error("Explicit test database required");
-    // The driver's own setting: what connects without a name of its own, which is the API, is called this in the database.
+    // The driver's own setting, read at each new connection: what connects without a name of its own, which here is the
+    // API alone, is called this in the database.
     process.env["PGAPPNAME"] = api;
-    try {
-      bench = await savingBench(target, "plan_save_history");
-      // It takes the name as it connects, which it does at its first request.
-      await bench.server.inject({ method: "GET", url: "/health/ready" });
-    } finally {
-      delete process.env["PGAPPNAME"];
-    }
+    bench = await savingBench(target, "plan_save_history");
   }, 180_000);
   afterAll(async () => {
+    delete process.env["PGAPPNAME"];
     if (bench === undefined) return;
     for (const table of ["proposals", "enquiries", "contacts"]) await bench.pool.query(`DELETE FROM ${table} WHERE venue_id = $1`, [bench.them.venueId]);
     await bench.close();
