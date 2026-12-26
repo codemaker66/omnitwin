@@ -1,0 +1,132 @@
+# Whole-project lab: proof only, never merged. It reads no secret, deploys nothing and changes nothing outside its own runner.
+# GitHub's own checkout action fetches from git servers on the same machine that go quiet, beside the watcher that ci.yml is to have.
+name: "Whole-project lab"
+on:
+  push:
+    branches: ["claude/whole-lab-*"]
+concurrency:
+  group: whole-lab-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  GIT_TRACE_CURL: /tmp/download.log
+  GIT_TRACE_CURL_NO_DATA: 1
+  GIT_TRACE_PACKET: /tmp/download.log
+  WATCH_THE_DOWNLOAD: >-
+    set +e; until [ -e package.json ]; do sleep 5;
+    if ! pgrep -f "index-pack|unpack-objects|rev-list" && pgrep --older 200 git-remote-http; then
+    { echo "::warning::The download of the code had not begun after 200 seconds. It is ended here, and tried up to three times in all. How far it had come:";
+    ps -C git,git-remote-http -o pid,etimes,stat,wchan:24,args; ss -tnpi | grep -A 1 git-remote;
+    tail -n 40 /tmp/download.log; } | grep -vi authorization > /proc/$(pgrep -of actions/checkout/)/fd/1;
+    pkill --older 200 ^git; sleep 10; pkill -KILL --older 210 ^git;
+    fi; done > /dev/null 2>&1 &
+jobs:
+  part:
+    name: Part ${{ matrix.image }}
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [ubuntu-latest, ubuntu-24.04]
+    steps:
+      - name: Watch over the download
+        run: eval "$WATCH_THE_DOWNLOAD"
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false, sparse-checkout: .checks-lab }
+      - name: The same text with fifteen seconds in place of two hundred
+        run: |
+          cp -r .checks-lab /tmp/lab
+          echo "LAB the trace of GitHub's own answer: $(grep -c . /tmp/download.log) lines, keys that are not hidden: $(grep -i authorization /tmp/download.log | grep -vci redacted)"
+          grep -vi authorization /tmp/download.log | grep -E "header|packet:" | cut -c1-150 | sed -n '1,12p;$p' | sed 's/^/LAB trace: /'
+          bash /tmp/lab/serve.sh
+          text=${WATCH_THE_DOWNLOAD//--older 200/--older 15}; text=${text//--older 210/--older 25}
+          echo "WATCH_THE_DOWNLOAD=$text" >> "$GITHUB_ENV"
+      - run: bash /tmp/lab/clear.sh "A server that is well"
+      - run: eval "$WATCH_THE_DOWNLOAD"
+      - name: A server that is well
+        id: well
+        continue-on-error: true
+        uses: actions/checkout@v5
+        with: { github-server-url: "http://127.0.0.1:8101", repository: nobody/nothing, ref: refs/heads/main, token: none, persist-credentials: false }
+      - run: echo "LAB well took $(( $(date +%s) - $(cat /tmp/began) )) s"
+      - run: bash /tmp/lab/clear.sh "No answer to the first question, once"
+      - run: eval "$WATCH_THE_DOWNLOAD"
+      - name: No answer to the first question, once
+        id: first
+        continue-on-error: true
+        uses: actions/checkout@v5
+        with: { github-server-url: "http://127.0.0.1:8102", repository: nobody/nothing, ref: refs/heads/main, token: none, persist-credentials: false }
+      - run: echo "LAB first took $(( $(date +%s) - $(cat /tmp/began) )) s"
+      - run: bash /tmp/lab/clear.sh "No answer to the second question, once"
+      - run: eval "$WATCH_THE_DOWNLOAD"
+      - name: No answer to the second question, once
+        id: second
+        continue-on-error: true
+        uses: actions/checkout@v5
+        with: { github-server-url: "http://127.0.0.1:8103", repository: nobody/nothing, ref: refs/heads/main, token: none, persist-credentials: false }
+      - run: echo "LAB second took $(( $(date +%s) - $(cat /tmp/began) )) s"
+      - run: bash /tmp/lab/clear.sh "No answer to the third question, once"
+      - run: eval "$WATCH_THE_DOWNLOAD"
+      - name: No answer to the third question, once
+        id: third
+        continue-on-error: true
+        uses: actions/checkout@v5
+        with: { github-server-url: "http://127.0.0.1:8104", repository: nobody/nothing, ref: refs/heads/main, token: none, persist-credentials: false }
+      - run: echo "LAB third took $(( $(date +%s) - $(cat /tmp/began) )) s"
+      - run: bash /tmp/lab/clear.sh "Slow, and well, a few files"
+      - run: eval "$WATCH_THE_DOWNLOAD"
+      - name: Slow, and well, a few files
+        id: slow
+        continue-on-error: true
+        uses: actions/checkout@v5
+        with: { github-server-url: "http://127.0.0.1:8105", repository: nobody/nothing, ref: refs/heads/main, token: none, persist-credentials: false }
+        env: { GIT_TRACE2_PERF: /tmp/order-slow.log }
+      - run: echo "LAB slow took $(( $(date +%s) - $(cat /tmp/began) )) s"
+      - run: bash /tmp/lab/clear.sh "Slow, and well, many files"
+      - run: eval "$WATCH_THE_DOWNLOAD"
+      - name: Slow, and well, many files
+        id: many
+        continue-on-error: true
+        uses: actions/checkout@v5
+        with: { github-server-url: "http://127.0.0.1:8109", repository: nobody/many, ref: refs/heads/main, token: none, persist-credentials: false }
+        env: { GIT_TRACE2_PERF: /tmp/order-many.log }
+      - run: echo "LAB many took $(( $(date +%s) - $(cat /tmp/began) )) s"
+      - run: bash /tmp/lab/clear.sh "Words without an end and no files, once"
+      - run: eval "$WATCH_THE_DOWNLOAD"
+      - name: Words without an end and no files, once
+        id: words
+        continue-on-error: true
+        uses: actions/checkout@v5
+        with: { github-server-url: "http://127.0.0.1:8106", repository: nobody/nothing, ref: refs/heads/main, token: none, persist-credentials: false }
+      - run: echo "LAB words took $(( $(date +%s) - $(cat /tmp/began) )) s"
+      - run: bash /tmp/lab/clear.sh "The program that asks stands still itself, once"
+      - run: eval "$WATCH_THE_DOWNLOAD"
+      - name: The program that asks stands still itself, once
+        id: stopped
+        continue-on-error: true
+        uses: actions/checkout@v5
+        with: { github-server-url: "http://127.0.0.1:8108", repository: nobody/nothing, ref: refs/heads/main, token: none, persist-credentials: false }
+      - run: echo "LAB stopped took $(( $(date +%s) - $(cat /tmp/began) )) s"
+      - run: bash /tmp/lab/clear.sh "No answer, always"
+      - run: eval "$WATCH_THE_DOWNLOAD"
+      - name: No answer, always
+        id: never
+        continue-on-error: true
+        uses: actions/checkout@v5
+        with: { github-server-url: "http://127.0.0.1:8107", repository: nobody/nothing, ref: refs/heads/main, token: none, persist-credentials: false }
+      - run: echo "LAB never took $(( $(date +%s) - $(cat /tmp/began) )) s"
+      - run: bash /tmp/lab/clear.sh "the end"
+      - if: always()
+        env:
+          WELL: ${{ steps.well.outcome }}
+          FIRST: ${{ steps.first.outcome }}
+          SECOND: ${{ steps.second.outcome }}
+          THIRD: ${{ steps.third.outcome }}
+          SLOW: ${{ steps.slow.outcome }}
+          MANY: ${{ steps.many.outcome }}
+          WORDS: ${{ steps.words.outcome }}
+          STOPPED: ${{ steps.stopped.outcome }}
+          NEVER: ${{ steps.never.outcome }}
+        run: bash /tmp/lab/read.sh
