@@ -45,6 +45,10 @@ interface Window {
    *  browser had kept, and handed to this page, has been asked for anew. */
   readonly __vvFilesMended?: () => Promise<unknown>;
   /** index.html's planner script (home-route-preload-plugin.ts): fetches the
-   *  planner's code for the next page. Absent in development. */
-  readonly __vvPlannerPrefetch?: () => void;
+   *  planner's code for the next page, or goes on with it, `atOnce` files at a
+   *  time (all of them, unless told). Absent in development. */
+  readonly __vvPlannerPrefetch?: (atOnce?: number) => void;
+  /** Asks for no more of them until that is called again. Whether it was
+   *  going on and some were still to come. */
+  readonly __vvPlannerPrefetchWait?: () => boolean;
 }

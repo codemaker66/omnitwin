@@ -15,7 +15,7 @@ import { PlannerArrivalShell, PlannerSuspenseUnderlay } from "./components/edito
 import { gaussianSplatsAvailable } from "./lib/splat-access.js";
 import { lazyWithPreload, type AheadLoadable, type Preloadable } from "./lib/lazy-with-preload.js";
 import { pictureAhead } from "./lib/picture-ahead.js";
-import { installRouteIntent, isRouteCodeHandle, useCodeWhenIdle, type RouteCodeHandle } from "./lib/route-ahead.js";
+import { hearPresses, installRouteIntent, isRouteCodeHandle, useCodeWhenIdle, type RouteCodeHandle } from "./lib/route-ahead.js";
 import { NewPageTitle, NewPageTop } from "./lib/new-page.js";
 import { installShortGlides } from "./lib/use-hash-target.js";
 import { VisitContext, visitOf } from "./lib/visit.js";
@@ -281,12 +281,11 @@ function StaffShellRoute(): ReactElement {
 
 /** Asks what a staff page will ask first, as its link goes down
  *  (lib/staff-questions-ahead.ts). Comes with the staff pages' own code. */
-let askStaffPageAhead: ((address: URL) => void) | null = null;
 const StaffQuestions: AheadLoadable = {
   preload: () => { void StaffQuestions.preloadAhead(); },
   preloadAhead: async () => {
     const questions = await loadAhead(() => import("./lib/staff-questions-ahead.js")).catch(() => null);
-    if (questions !== null) askStaffPageAhead = questions.askStaffPageAhead;
+    if (questions !== null) hearPresses(questions.askStaffPageAhead);
   },
 };
 
@@ -546,7 +545,7 @@ if (typeof window !== "undefined") installStaleChunkReload(window);
  *  page in the table below asks for that page's code (lib/route-ahead.ts). */
 function AppFrame(): ReactElement {
   const visit = visitOf(useLocation());
-  useEffect(() => installRouteIntent(router.routes, (address) => { askStaffPageAhead?.(address); }), []);
+  useEffect(() => installRouteIntent(router.routes), []);
   useEffect(() => installShortGlides(), []);
   return (
     <VisitContext.Provider value={visit}>

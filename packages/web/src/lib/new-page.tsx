@@ -25,6 +25,15 @@ import "./new-page.css";
 
 type AppRouter = Pick<ReturnType<typeof createBrowserRouter>, "state" | "subscribe">;
 
+/** The address of the page on the screen, once the app's frame stands. */
+let shown: string | null = null;
+
+/** Whether somebody has left the page on the screen for one that has not come
+ *  yet: the address bar already names that one. */
+export function nextPageOnItsWay(): boolean {
+  return shown !== null && shown !== window.location.pathname;
+}
+
 /** How long a page that somebody returns to may take to be as long again as it was. */
 const RETURN_FOLLOWED_MS = 3_000;
 
@@ -90,6 +99,7 @@ export function NewPageTop({ router }: { readonly router: AppRouter }): null {
   useLayoutEffect(() => {
     const from = drawn.current;
     drawn.current = location;
+    shown = location.pathname;
     if (from.pathname === location.pathname) return;
     stopReturn.current?.();
     const place = places.current.get(visitOf(location));
@@ -100,6 +110,7 @@ export function NewPageTop({ router }: { readonly router: AppRouter }): null {
   useEffect(() => () => {
     stopReturn.current?.();
     returned = false;
+    shown = null;
   }, []);
   return null;
 }

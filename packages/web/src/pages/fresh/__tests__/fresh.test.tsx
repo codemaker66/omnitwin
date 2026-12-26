@@ -192,6 +192,25 @@ describe("rates — every published rate, formatted", () => {
   });
 });
 
+describe("the word that breathes in the headline", () => {
+  it("stands still once a link to another page is pressed", () => {
+    const sheet = document.createElement("style");
+    sheet.textContent = readFileSync("src/pages/fresh/fresh.css", "utf8");
+    document.head.append(sheet);
+    try {
+      const { container } = render(<FreshPage />);
+      const playState = (): string[] => [...container.querySelectorAll("h1 .fr-kinetic")]
+        .map((word) => getComputedStyle(word).getPropertyValue("animation-play-state"));
+      expect(playState()).toEqual([""]);
+      document.documentElement.dataset["pressed"] = "";
+      expect(playState()).toEqual(["paused"]);
+    } finally {
+      delete document.documentElement.dataset["pressed"];
+      sheet.remove();
+    }
+  });
+});
+
 describe("theme — respects the system, remembers the choice", () => {
   it("defaults to auto and persists a manual override", () => {
     render(<FreshPage />);

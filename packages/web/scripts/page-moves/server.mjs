@@ -55,10 +55,10 @@ function makeCertificate() {
   }
 }
 
-/** As vercel.json has it: hashed files for ever, pictures for a day, pages asked for again each time. */
+/** As vercel.json has it: hashed files for ever, pictures for an hour, pages asked for again each time. */
 function cacheControl(pathname) {
   if (pathname.startsWith("/assets/")) return "public, max-age=31536000, immutable";
-  if (/^\/(?:images|media|rooms|room-plans|demo)\//u.test(pathname)) return "public, max-age=86400";
+  if (/^\/(?:images|media|rooms|room-plans|demo)\//u.test(pathname)) return "public, max-age=3600, stale-while-revalidate=604800";
   return "public, max-age=0, must-revalidate";
 }
 
