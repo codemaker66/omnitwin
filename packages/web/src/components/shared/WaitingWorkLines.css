@@ -1,0 +1,11 @@
+.vv-waiting-work-list { display: grid; gap: 8px; width: 100%; min-width: 0; }
+.vv-waiting-work-list:focus:not(:focus-visible) { outline: none; }
+/* Nothing waits and nothing was said: it stays in place for a screen reader, and takes no room. */
+.vv-waiting-work-list.is-empty { position: absolute; }
+.vv-waiting-work { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.vv-waiting-work-words { flex: 1 1 18rem; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.vv-waiting-work-question { flex: 1 1 18rem; margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.vv-waiting-work-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.vv-waiting-work-actions button { min-height: 44px; min-width: 88px; }
+.vv-waiting-work-said { margin: 0; }
+.vv-waiting-work-said:empty { position: absolute; }

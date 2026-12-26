@@ -1,4 +1,5 @@
 import { openCache, type CacheHandle } from "./idb-cache.js";
+import type { KeptWork } from "./kept-work.js";
 import { newOperationId } from "./operation-id.js";
 
 // ---------------------------------------------------------------------------
@@ -15,10 +16,13 @@ import { newOperationId } from "./operation-id.js";
 //   - On toggle, the HallkeeperPage attempts the PATCH immediately.
 //   - If the PATCH rejects (network error / 5xx), the operation is
 //     enqueued to IndexedDB under `{configId}:{rowKey}`.
-//   - The open sheet drains the whole device's queue, every sheet's
-//     ticks, by re-issuing each PATCH: when a sheet is opened, when the
-//     device comes back online, when the page is shown again, and
-//     every QUEUE_RETRY_MS while anything still waits.
+//   - The open sheet drains the ticks of the person signed in, every
+//     sheet's, by re-issuing each PATCH: when a sheet is opened, when
+//     the device comes back online, when the page is shown again, and
+//     every QUEUE_RETRY_MS while any of theirs still waits. Another
+//     person's ticks wait for them (lib/kept-work.ts).
+//   - An old tick is not sent by itself, and one the sheet has moved on
+//     from since is not sent at all (lib/kept-ticks.ts).
 //   - Successful re-issues delete the queue entry.
 //
 // The queue value shape is `{ configId, rowKey, desiredChecked,
@@ -35,7 +39,10 @@ import { newOperationId } from "./operation-id.js";
 // cleared, in place of a newer one.
 // ---------------------------------------------------------------------------
 
-export interface QueuedProgressOp {
+/** With who tapped it, their name, and the venue (KeptWork), when someone was
+ *  signed in: a tick is sent only while they are the one signed in. Ticks
+ *  queued before ticks carried them have none, or the author's id alone. */
+export interface QueuedProgressOp extends KeptWork {
   readonly configId: string;
   /**
    * The address the tick was made at: the event the sheet was opened for (its
@@ -60,13 +67,19 @@ export interface QueuedProgressOp {
    */
   readonly opId?: string;
   /**
-   * Who tapped it, when someone was signed in. A tick is sent under whoever
-   * is signed in when it replays; one the server refuses for good under
-   * someone else waits for its author, since the refusal may be about the
-   * person (a layout they may not see), and is named to them. Absent on
-   * ticks queued before ticks carried it.
+   * When it was tapped, by the venue's clock as far as this device knows it
+   * (lib/clock-offset.ts): what it is compared by with the server's time of
+   * the row's check. Absent on ticks queued before ticks carried it, which
+   * have `queuedAt`, the device's own clock.
    */
-  readonly authorUserId?: string;
+  readonly tappedAt?: string;
+  /**
+   * For the clearing of a check: the check it cleared, as the server's own
+   * time for it that the sheet showed when it was tapped. The server holding
+   * that very check still is the plainest sign that nobody has touched the row
+   * since. Absent when the sheet did not know it.
+   */
+  readonly against?: string;
 }
 
 const DB_NAME = "omnitwin-hallkeeper";
@@ -130,7 +143,8 @@ export async function enqueueProgress(
   rowKey: string,
   desiredChecked: boolean,
   eventId: string | null = null,
-  authorUserId: string | null = null,
+  author: KeptWork | null = null,
+  tap: Pick<QueuedProgressOp, "tappedAt" | "against"> = {},
 ): Promise<QueuedProgressOp> {
   if (!queueCache().durable) throw new Error(DEVICE_KEEPS_NOTHING);
   const op: QueuedProgressOp = {
@@ -140,7 +154,8 @@ export async function enqueueProgress(
     desiredChecked,
     queuedAt: new Date().toISOString(),
     opId: newOperationId(),
-    ...(authorUserId === null ? {} : { authorUserId }),
+    ...(author ?? {}),
+    ...tap,
   };
   await queueCache().put(keyFor(configId, rowKey, eventId), op);
   return op;
@@ -298,9 +313,8 @@ export type ReplayDisposition = "ack" | "keep";
  * access, malformed row) — replaying it can never succeed, so the op
  * must be dropped rather than retried forever (poison-message guard).
  * The exceptions are worth retrying: 401 says the session has ended, not
- * that the tick is wrong, and the same tick lands once someone is signed in
- * again, under whoever signs in next (a tick is a fact about the room, not
- * the person's word); 408 (timeout) and 429 (rate limited) are transient.
+ * that the tick is wrong, and the same tick lands once the person who made
+ * it is signed in again; 408 (timeout) and 429 (rate limited) are transient.
  * 5xx is a server-side blip — retriable.
  */
 export function isReplayStatusTerminal(status: number): boolean {
@@ -317,11 +331,10 @@ export function isReplayStatusTerminal(status: number): boolean {
  *   - terminal 4xx          → ack: it can never land, so it leaves the queue;
  *     the sheet sets it aside on the device first and names it, with Copy
  *     and Discard, to the person who made it (never dropped without a press)
- *   - 401 (session ended)   → keep (it lands under whoever signs in next)
- *   - 403 (not this person) → keep: a tablet goes round, and someone who may
- *     read the sheet but not tick it (who drew the layout, and is not of the
- *     venue's floor) signing in says nothing of the last hallkeeper's tick,
- *     which waits for someone who may send it. A live tap refused 403 is still taken back at once
+ *   - 401 (session ended)   → keep (it lands once they are signed in again)
+ *   - 403 (not this person) → keep: a role can be given back, and somebody
+ *     else can have signed in while the tick was on its way, whom the answer
+ *     may be about. A live tap refused 403 is still taken back at once
  *     (isReplayStatusTerminal). The drain sends no more of that sheet's
  *     ticks for them, goes on to the other sheets, and an open sheet tries
  *     again on its QUEUE_RETRY_MS beat, as for 401.

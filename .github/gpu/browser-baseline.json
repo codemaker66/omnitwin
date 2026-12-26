@@ -1334,6 +1334,27 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. They run in Chromium at its default size and once at a phone's, over a made-up platform; Studio is a page of one line. They do not cover Studio itself, its way back, a real sign-in, or a plan opened through an event's or a venue's address. The listing covers this one spec file, so a re-listing reproduces these identities, not this hash."
+    },
+    {
+      "date": "2026-12-26",
+      "reason": "A tablet on the floor goes from hand to hand, and what one person does on it with no connection must go out under that person and nobody else (T-1049). Whose work waits is kept in the browser's own database, outlives a sign-out and a reload, and is read by three pages that never see one another. Whether the next person's sign-in leaves it alone, and the first person's sends each piece once with its own key and time, is only true if the real store, a real sign-in and real pages agree, so eight browser cases hold it: a task and an issue, a fact about a room, checks on the setup sheet, and work that no name is with, each on a phone and at a desk.",
+      "sourceCommit": "1fb91d629ad7af03e82a3a62c855dd512fba2cb0",
+      "sourceFile": "packages/web/e2e/floor-work-its-author.spec.ts",
+      "sourceFileGitBlobSha256": "09fd2928a6c5f15f8ceae4f1f649d8096bfa985a0d6424b3c71d2ee62a57aebc",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/floor-work-its-author.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "c7b01bdafb2cb2f50af40826e50d4612092ae7776dd022714fc2c37b44db2f4e",
+      "caseIds": [
+        "1c53bf9b7defc5b8f4b3-3ad48d60756aa5a0c833",
+        "1c53bf9b7defc5b8f4b3-6481afdc2ef78d6617bb",
+        "1c53bf9b7defc5b8f4b3-6e16d926008ad722e328",
+        "1c53bf9b7defc5b8f4b3-799a39f9e736260dd07b",
+        "1c53bf9b7defc5b8f4b3-cc1a5416403efd29edfc",
+        "1c53bf9b7defc5b8f4b3-cf5055d9c6de848346af",
+        "1c53bf9b7defc5b8f4b3-d5d4131bdf41fb11f0ac",
+        "1c53bf9b7defc5b8f4b3-e4861ca634c357c60d57"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. The server is a stand-in in the browser that keeps what it is sent and takes the author of a write from the token it came with, as the real one does; the sign-in is the suite's own, not the provider's, and no live channel runs. The device's clock is held. The listing covers this one spec file, so a re-listing reproduces these identities, not this hash."
     }
   ],
   "cases": [
@@ -6509,6 +6530,94 @@
       "title": "work kept here on a plan that Studio has saved since: the refused save leads there, and the way back arrives with the work",
       "suitePath": [
         "planner-opens-in-studio.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1c53bf9b7defc5b8f4b3-cc1a5416403efd29edfc",
+      "file": "floor-work-its-author.spec.ts",
+      "title": "a task and an issue wait for Elaine, are told to Graham, and go under her name",
+      "suitePath": [
+        "floor-work-its-author.spec.ts",
+        "One tablet, two people in turn, on a phone"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1c53bf9b7defc5b8f4b3-799a39f9e736260dd07b",
+      "file": "floor-work-its-author.spec.ts",
+      "title": "a fact about a room waits for Elaine, is told to Graham in its slot, and goes under her name with the time of her tap",
+      "suitePath": [
+        "floor-work-its-author.spec.ts",
+        "One tablet, two people in turn, on a phone"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1c53bf9b7defc5b8f4b3-cf5055d9c6de848346af",
+      "file": "floor-work-its-author.spec.ts",
+      "title": "checks on the sheet wait for Elaine, are told to Graham on their rows, and go under her name",
+      "suitePath": [
+        "floor-work-its-author.spec.ts",
+        "One tablet, two people in turn, on a phone"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1c53bf9b7defc5b8f4b3-d5d4131bdf41fb11f0ac",
+      "file": "floor-work-its-author.spec.ts",
+      "title": "work that nobody’s name is with goes on a person’s word, and old work is asked about",
+      "suitePath": [
+        "floor-work-its-author.spec.ts",
+        "One tablet, two people in turn, on a phone"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1c53bf9b7defc5b8f4b3-6e16d926008ad722e328",
+      "file": "floor-work-its-author.spec.ts",
+      "title": "a task and an issue wait for Elaine, are told to Graham, and go under her name",
+      "suitePath": [
+        "floor-work-its-author.spec.ts",
+        "One tablet, two people in turn, on a desk"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1c53bf9b7defc5b8f4b3-e4861ca634c357c60d57",
+      "file": "floor-work-its-author.spec.ts",
+      "title": "a fact about a room waits for Elaine, is told to Graham in its slot, and goes under her name with the time of her tap",
+      "suitePath": [
+        "floor-work-its-author.spec.ts",
+        "One tablet, two people in turn, on a desk"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1c53bf9b7defc5b8f4b3-3ad48d60756aa5a0c833",
+      "file": "floor-work-its-author.spec.ts",
+      "title": "checks on the sheet wait for Elaine, are told to Graham on their rows, and go under her name",
+      "suitePath": [
+        "floor-work-its-author.spec.ts",
+        "One tablet, two people in turn, on a desk"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1c53bf9b7defc5b8f4b3-6481afdc2ef78d6617bb",
+      "file": "floor-work-its-author.spec.ts",
+      "title": "work that nobody’s name is with goes on a person’s word, and old work is asked about",
+      "suitePath": [
+        "floor-work-its-author.spec.ts",
+        "One tablet, two people in turn, on a desk"
       ],
       "project": "chromium",
       "expectedStatus": "passed"
