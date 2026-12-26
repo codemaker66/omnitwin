@@ -275,7 +275,7 @@ describe.skipIf(target === undefined)("the public forms' hidden trap, on the mig
     for (const notice of notices) {
       expect(notice).toMatchObject({
         title: "New enquiry",
-        body: `${String(payload.name)} enquired from the website for a wedding on 2027-06-12, without choosing a room. Open Enquiries to respond.`,
+        body: `${String(payload.name)} enquired from the website for a wedding on Saturday 12 June 2027, without choosing a room. Open Enquiries to respond.`,
       });
     }
 
