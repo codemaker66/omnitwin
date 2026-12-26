@@ -1,0 +1,1152 @@
+import { describe, expect, it } from "vitest";
+import type { PlanSendRequest } from "@omnitwin/types/plan-send";
+import { TIMING } from "../../core/protocol/timing.js";
+import { moment } from "../../core/protocol/words.js";
+import { deviceKey, scopeOf } from "../../core/records/scope.js";
+import type { BridgeRecordV1 } from "../../core/records/types.js";
+import { annasPlan, documentOf, moved, piece, PLAN, planOf, without, worded } from "../../model/protocol/made-up.js";
+import { currentOf, digestFor, serverWith, VENUE, type Asked, type ServerPlan, type ServerState } from "../../model/protocol/server.js";
+import { Session, START, type Sending, type Tab } from "../../model/protocol/session.js";
+import type { NetworkAnswer } from "../../ports/index.js";
+import { allIsWell, place, planAt, reads, revision } from "./at-the-page.js";
+
+// A plan is sent to its venue (contract 6.1). They press once, on a phone with one bar of signal, and have to know
+// whether the venue has the plan. The venue gets what was on their screen, once.
+
+const OPEN = { saveRoute: "open", adoption: "open", newPlans: "open", sendRoute: "open" } as const;
+const LAST_WAITS = 150_000;
+type AskedToSend = Extract<Asked, { readonly what: "send" }>;
+
+const theServer = (more: Partial<ServerPlan> = {}, server: Partial<Omit<ServerState, "plans">> = {}): ServerState => annasPlan(more, { switches: OPEN, ...server });
+async function opened(server = theServer(), options: ConstructorParameters<typeof Session>[1] = {}): Promise<{ readonly session: Session; readonly tab: Tab }> {
+  const session = new Session(server, options);
+  return { session, tab: await session.open(PLAN) };
+}
+/** The form is open, and nothing is answered but by the case. */
+async function asking(server?: ServerState): Promise<{ readonly session: Session; readonly tab: Tab }> {
+  const { session, tab } = await opened(server);
+  await tab.opensForm();
+  session.answers = false;
+  return { session, tab };
+}
+
+const sends = (session: Session): readonly AskedToSend[] => session.sent("send").filter((asked) => asked.what === "send");
+const keys = (session: Session): readonly string[] => [...new Set(sends(session).map((asked) => asked.key))];
+const bodyOf = (asked: AskedToSend | undefined): PlanSendRequest => asked?.body as PlanSendRequest;
+const recordOf = (session: Session, tab: Tab, person = "anna"): BridgeRecordV1 =>
+  JSON.parse(session.deviceOf(tab).kept.get(deviceKey(scopeOf(person, VENUE.id, PLAN), "bridge", "base")) ?? "null") as BridgeRecordV1;
+/** What the venue has: how often it was sent this plan, in how many versions, and how many messages it was given. */
+const atTheVenue = (session: Session): readonly number[] => {
+  const { sends: sent = [], frozen = [], notices = [] } = planAt(session);
+  return [sent.length, frozen.length, notices.length];
+};
+const time = (session: Session, iso: string | null): string => (iso === null ? "never" : moment(iso, session.wall));
+const PRESSED = moment(new Date(START).toISOString(), START);
+
+/** What a person reads of the send: the button where no form is open; and of the form what is under way, or why it stopped, or its title. */
+function says(tab: Tab): string {
+  const { button, form } = tab.sending;
+  if (form === null) return button ?? "nothing";
+  return form.working ?? (form.sendWords !== null || !form.title.startsWith("Sent") ? form.lines[0] : undefined) ?? form.title;
+}
+const claimsNothing = (tab: Tab): void => {
+  expect(`${says(tab)} ${tab.form.title} ${reads(tab)}`).not.toMatch(/\bsent\b/iu);
+};
+
+/** The request of one kind that somebody waits for. */
+function out(session: Session, what: Asked["what"]): Sending {
+  const one = session.wire.find((sending) => !sending.alone && sending.asked.what === what);
+  if (one === undefined) throw new Error(`No ${what} is on its way`);
+  return one;
+}
+async function answered(session: Session, what: Asked["what"], instead: NetworkAnswer | null = null): Promise<void> {
+  if (instead === null) session.arrive(out(session, what));
+  session.answer(out(session, what), instead);
+  await session.settle();
+}
+/** It reaches the platform, and its answer is lost on the way back. */
+async function answerLost(session: Session, what: Asked["what"]): Promise<void> {
+  session.arrive(out(session, what));
+  session.lose(out(session, what));
+  await session.settle();
+}
+/** It never reaches the platform. */
+async function lost(session: Session, what: Asked["what"]): Promise<void> {
+  session.lose(out(session, what), "failed");
+  await session.settle();
+}
+const refused = (status: number, code: string, more: object = {}): NetworkAnswer => ({ kind: "response", status, isJson: true, json: { error: "A sentence.", code, ...more } });
+
+describe("a plan is sent to its venue", () => {
+  it("pressed once in Saved: what was on screen goes, the venue is told once, and the page says when it went and takes no more changes", async () => {
+    const { session, tab } = await opened();
+    expect([reads(tab), tab.sending]).toEqual(["Saved", { button: "Send to The venue", form: null }]);
+    await tab.opensForm();
+    expect(tab.form).toMatchObject({ title: "Send this plan to The venue?", name: { label: "The plan's name", value: "A made-up plan", problem: null }, working: null, sendWords: "Send it now", closeWords: "Not now", actions: [] });
+    expect(tab.form.lines).toEqual([`It goes as it was saved at ${time(session, currentOf(planAt(session)).at)}.`, "Any event details already kept with this plan go too.", "It cannot be changed while the venue has it, unless you withdraw it."]);
+    session.answers = false;
+    await tab.sendsIt();
+    expect([says(tab), tab.form.sendWords, tab.form.name, tab.asksBeforeLeaving]).toEqual(["Sending to The venue\u2026", null, null, true]);
+    await session.pass(1000);
+    await answered(session, "send");
+    // Before the plan has been read again.
+    expect([says(tab), tab.shown.readOnly?.reason, await tab.change(moved(7)), tab.asksBeforeLeaving]).toEqual([`Sent to The venue at ${time(session, planAt(session).sentAt)}`, "sent", false, false]);
+    session.answers = true;
+    await session.settle();
+    expect([planAt(session).review, atTheVenue(session)]).toEqual(["submitted", [1, 1, 1]]);
+    expect(sends(session).map((asked) => asked.body)).toEqual([{ revision: 1, digest: digestFor(currentOf(planAt(session)).document, []), removals: planAt(session).removals }]);
+    expect([tab.sending.button, tab.offers, recordOf(session, tab).sending]).toEqual([null, ["withdraw"], null]);
+    await tab.shutsForm();
+    expect([tab.sending, reads(tab)]).toEqual([{ button: null, form: null }, `View only: sent to the venue | Sent to The venue at ${time(session, planAt(session).sentAt)}.`]);
+    allIsWell(session);
+  });
+
+  it("there is a button only in Saved, with something in the room, where the platform says that this person may", async () => {
+    const without = [
+      theServer({}, { switches: { ...OPEN, sendRoute: "closed" } }), theServer({ review: "submitted", sentAt: new Date(START).toISOString() }), theServer({ review: "approved" }),
+      serverWith([planOf(documentOf())], { switches: OPEN }), theServer({ owner: null }), theServer({ format: 1 }),
+    ];
+    for (const server of without) {
+      const { tab } = await opened(server);
+      expect(tab.sending).toEqual({ button: null, form: null });
+      await tab.opensForm();
+      expect(tab.sending.form).toBeNull();
+    }
+    const { session, tab } = await opened();
+    session.answers = false;
+    await tab.change(moved(3));
+    await session.pass(1500);
+    expect([tab.shown.words, tab.sending.button]).toEqual(["Saving", null]);
+    await lost(session, "save");
+    await session.pass(10_000);
+    expect([tab.shown.state, tab.sending.button]).toEqual(["not-saved", null]);
+    session.answers = true;
+    await session.pass(60_000);
+    expect([tab.shown.words, tab.sending.button]).toEqual(["Saved", "Send to The venue"]);
+  });
+
+  it("a plan that was kept as its rows can be sent as soon as its first save here has made it one of the new kind", async () => {
+    const { session, tab } = await opened(theServer({ format: 1 }));
+    expect(tab.sending.button).toBeNull();
+    await tab.change(moved(3));
+    await session.pass(1500);
+    expect([tab.shown.words, tab.sending.button]).toEqual(["Saved", "Send to The venue"]);
+    await tab.opensForm();
+    await tab.sendsIt();
+    expect([planAt(session).review, planAt(session).frozen?.at(-1)?.document.room.pieces[0]?.positionX]).toEqual(["submitted", 3]);
+    allIsWell(session);
+  });
+
+  it("signed in halfway: there is no button on a plan that is nobody's, and one as soon as it is theirs and what they made is saved", async () => {
+    const session = new Session(theServer({ owner: null }));
+    const tab = await session.open(PLAN, { person: null });
+    await tab.change(moved(3));
+    expect(tab.sending).toEqual({ button: null, form: null });
+    session.act({ type: "claim", planId: PLAN, by: "anna" });
+    tab.close();
+    await session.signIn(0, { kind: "signed-in", personId: "anna" });
+    tab.start();
+    await session.settle();
+    expect([tab.shown.words, tab.sending.button]).toEqual(["Saving", null]);
+    await session.pass(5000);
+    expect([tab.shown.words, tab.sending.button]).toEqual(["Saved", "Send to The venue"]);
+    await tab.opensForm();
+    await tab.sendsIt();
+    expect([planAt(session).review, planAt(session).frozen?.at(-1)?.document.room.pieces[0]?.positionX]).toEqual(["submitted", 3]);
+    allIsWell(session);
+  });
+
+  it("the plan's name is looked over: it goes only when they typed another, and one that cannot be a name is said beside the field", async () => {
+    const { session, tab } = await opened();
+    await tab.opensForm();
+    for (const [typed, problem] of [["   ", "A plan needs a name."], ["n".repeat(201), "A name can have up to 200 characters."]] as const) {
+      await tab.sendsIt(typed);
+      expect([tab.form.name?.problem, tab.form.name?.value, tab.form.sendWords, sends(session)]).toEqual([problem, typed, "Send it now", []]);
+    }
+    await tab.sendsIt("  The Smiths' dinner\u0000 ");
+    expect([bodyOf(sends(session)[0]).name, planAt(session).name, planAt(session).frozen?.at(-1)?.name, tab.form.lines[0]]).toEqual(["The Smiths' dinner", "The Smiths' dinner", "The Smiths' dinner", "You can look at it here. To change it, withdraw it first."]);
+  });
+
+  it("somebody had given the plan another name meanwhile: it goes under that one, and they are told so", async () => {
+    const { session, tab } = await opened();
+    await tab.opensForm();
+    session.server = { ...session.server, plans: { ...session.server.plans, [PLAN]: { ...planAt(session), name: "The board's dinner" } } };
+    await tab.sendsIt();
+    expect([bodyOf(sends(session)[0]).name, tab.form.lines[0]]).toEqual([undefined, "It went under the name it has now: The board's dinner."]);
+  });
+
+  it("somebody of the venue's sends it, and goes on changing it", async () => {
+    const session = new Session(theServer({}, { staff: ["ben"] }));
+    const tab = await session.open(PLAN, { person: "ben" });
+    await tab.opensForm();
+    expect(tab.form.lines).toHaveLength(2);
+    await tab.sendsIt();
+    expect([planAt(session).review, says(tab), tab.shown.readOnly, tab.sending.button]).toEqual(["submitted", `Sent to The venue at ${PRESSED}`, null, null]);
+    await tab.change(moved(3));
+    await session.pass(1500);
+    expect([tab.shown.words, place(session), planAt(session).frozen?.at(-1)?.document.room.pieces[0]?.positionX]).toEqual(["Saved", 3, 0]);
+    allIsWell(session);
+  });
+
+  it("somebody of the venue's has it open while its owner sends it: the button goes, and they go on changing it", async () => {
+    const session = new Session(theServer({}, { staff: ["ben"] }));
+    const tab = await session.open(PLAN, { person: "ben" });
+    expect(tab.sending.button).toBe("Send to The venue");
+    session.act({ type: "review", planId: PLAN, status: "submitted" });
+    await session.pass(TIMING.stateEveryMs + 1000);
+    expect([tab.sending.button, tab.shown.words, tab.shown.readOnly]).toEqual([null, "Saved", null]);
+    allIsWell(session);
+  });
+
+  it("the form is shut and nothing has gone; opened again it asks as before", async () => {
+    const { session, tab } = await opened();
+    await tab.opensForm();
+    await tab.shutsForm();
+    await session.pass(LAST_WAITS);
+    expect([tab.sending, sends(session)]).toEqual([{ button: "Send to The venue", form: null }, []]);
+    await tab.opensForm();
+    expect(tab.form.sendWords).toBe("Send it now");
+  });
+});
+
+describe("what is not saved goes first", () => {
+  it("pressed with a change still to be saved: it is saved, and then the plan follows by itself, as it was at the press", async () => {
+    const { session, tab } = await asking();
+    await tab.change(moved(3));
+    expect(tab.form).toMatchObject({ sendWords: "Send it now", lines: ["Your last changes are saved first, and go with it.", expect.any(String), expect.any(String)] });
+    await tab.sendsIt();
+    expect([says(tab), sends(session).length, session.sent("save").length]).toEqual(["Saving your last changes first\u2026", 0, 1]);
+    await answered(session, "save");
+    expect([says(tab), bodyOf(sends(session)[0]).revision]).toEqual(["Sending to The venue\u2026", 2]);
+    await answered(session, "send");
+    expect([says(tab), planAt(session).frozen?.at(-1)?.document.room.pieces[0]?.positionX]).toEqual([`Sent to The venue at ${PRESSED}`, 3]);
+    allIsWell(session);
+  });
+
+  it("no answer comes to that save: the plan does not go before it is known, and goes once it is", async () => {
+    const { session, tab } = await asking();
+    await tab.change(moved(3));
+    await tab.sendsIt();
+    await answerLost(session, "save");
+    expect([says(tab), sends(session)]).toEqual(["Saving your last changes first\u2026", []]);
+    await session.pass(1000);
+    expect(sends(session)).toEqual([]);
+    await answered(session, "save");
+    await answered(session, "send");
+    expect([says(tab), revision(session), atTheVenue(session)]).toEqual([`Sent to The venue at ${PRESSED}`, 2, [1, 1, 1]]);
+    allIsWell(session);
+  });
+
+  it("for two minutes it cannot be saved: the plan is not sent, they are told so, and it never goes by itself later", async () => {
+    const { session, tab } = await asking();
+    await tab.change(moved(3));
+    await tab.page("offline");
+    await tab.sendsIt();
+    await session.pass(TIMING.sendForMs - 1);
+    expect(says(tab)).toBe("Saving your last changes first\u2026");
+    await session.pass(1);
+    expect([says(tab), tab.form.sendWords, tab.form.closeWords, tab.shown.words]).toEqual(["Not sent. Your last changes were not saved in time.", null, "Close", "Offline: kept on this device"]);
+    session.answers = true;
+    await tab.page("online");
+    await session.pass(LAST_WAITS);
+    expect([tab.shown.words, sends(session), recordOf(session, tab).sending]).toEqual(["Saved", [], null]);
+    expect(tab.form.sendWords).toBe("Send it now");
+    allIsWell(session);
+  });
+
+  it("changed again after the press: the newer version is not what they pressed for, and it does not go by itself", async () => {
+    const { session, tab } = await asking();
+    await tab.change(moved(3));
+    await tab.sendsIt();
+    await tab.change(moved(4));
+    await answered(session, "save");
+    session.answers = true;
+    await session.pass(10_000);
+    expect([says(tab), sends(session), place(session), tab.form.sendWords]).toEqual(["The plan changed. Check it and send again.", [], 4, "Send it now"]);
+    await tab.sendsIt();
+    expect([planAt(session).review, bodyOf(sends(session)[0]).revision]).toEqual(["submitted", 3]);
+    allIsWell(session);
+  });
+
+  it("the room was emptied with the form open: an empty room is not sent, and they are told so", async () => {
+    const { session, tab } = await opened(serverWith([planOf(documentOf(piece(1)))], { switches: OPEN }));
+    await tab.opensForm();
+    await tab.change(without(1));
+    await tab.sendsIt();
+    expect([says(tab), tab.form.sendWords, sends(session)]).toEqual(["Not sent. There is nothing in the room yet.", null, []]);
+    await session.pass(LAST_WAITS);
+    expect([tab.shown.words, sends(session), recordOf(session, tab).sending]).toEqual(["Saved", [], null]);
+    allIsWell(session);
+  });
+
+  it("a colleague saved first: their choice between the two comes first, and nothing is sent", async () => {
+    const { session, tab } = await asking();
+    session.act({ type: "colleague-adds", planId: PLAN, piece: piece(9) });
+    await tab.change(moved(3));
+    await tab.sendsIt();
+    session.answers = true;
+    await session.settle();
+    expect([tab.shown.state, says(tab), sends(session), tab.form.sendWords]).toEqual(["changed-elsewhere", "The plan changed. Check it and send again.", [], null]);
+    await session.pass(LAST_WAITS);
+    expect(sends(session)).toEqual([]);
+    allIsWell(session);
+  });
+
+  it("changed while it is on its way to the venue: what had gone has gone, and the change is theirs to keep", async () => {
+    const { session, tab } = await asking();
+    await tab.sendsIt();
+    await tab.change(moved(3));
+    session.answers = true;
+    await session.pass(5000);
+    expect([planAt(session).frozen?.at(-1)?.document.room.pieces[0]?.positionX, tab.shown.cause, tab.offers.includes("withdraw-and-keep")]).toEqual([0, "sent", true]);
+    allIsWell(session);
+  });
+});
+
+describe("no answer comes", () => {
+  it("it had arrived: nobody says that it went, or that it did not; it is asked for again under the same key, and the venue has it once", async () => {
+    const { session, tab } = await asking();
+    await tab.sendsIt();
+    await answerLost(session, "send");
+    expect(says(tab)).toBe("No answer yet. The plan may have gone. Checking again.");
+    claimsNothing(tab);
+    await session.pass(999);
+    expect(sends(session)).toHaveLength(1);
+    await session.pass(1);
+    expect([sends(session).length, keys(session).length]).toEqual([2, 1]);
+    await answered(session, "send");
+    expect([says(tab), atTheVenue(session)]).toEqual([`Sent to The venue at ${PRESSED}`, [1, 1, 1]]);
+    allIsWell(session);
+  });
+
+  it("a fault of the platform's, a page that is not ours, or an answer nobody can read is no answer either", async () => {
+    const strange: readonly NetworkAnswer[] = [
+      refused(500, "INTERNAL_ERROR"), { kind: "response", status: 502, isJson: false, json: null }, { kind: "response", status: 200, isJson: false, json: null },
+      { kind: "response", status: 200, isJson: true, json: { data: { reviewStatus: "submitted" } } }, { kind: "none", why: "timeout" },
+    ];
+    for (const answer of strange) {
+      const { session, tab } = await asking();
+      await tab.sendsIt();
+      await answered(session, "send", answer);
+      expect(says(tab), JSON.stringify(answer)).toBe("No answer yet. The plan may have gone. Checking again.");
+      claimsNothing(tab);
+      session.answers = true;
+      await session.pass(1000);
+      expect([keys(session).length, says(tab), atTheVenue(session)]).toEqual([1, `Sent to The venue at ${time(session, planAt(session).sentAt)}`, [1, 1, 1]]);
+    }
+  });
+
+  it("for two minutes: no more is sent, the plan is read, and it is there. The time is the platform's own", async () => {
+    const { session, tab } = await asking();
+    await tab.sendsIt();
+    await session.pass(3000);
+    await answerLost(session, "send");
+    for (let waited = 0; waited < TIMING.sendForMs; waited += 1000) {
+      await session.pass(1000);
+      if (session.wire.some((one) => !one.alone && one.asked.what === "send")) await lost(session, "send");
+    }
+    claimsNothing(tab);
+    const { length } = sends(session);
+    await answered(session, "load");
+    expect([says(tab), atTheVenue(session), recordOf(session, tab).sending]).toEqual([`Sent to The venue at ${time(session, planAt(session).sentAt)}`, [1, 1, 1], null]);
+    await session.pass(LAST_WAITS);
+    expect(sends(session)).toHaveLength(length);
+    allIsWell(session);
+  });
+
+  it("one is on its way as the two minutes end: it is waited for, and when no answer comes the plan is read and no other leaves", async () => {
+    const { session, tab } = await asking();
+    await tab.sendsIt();
+    // The waits between them let one leave seven seconds before the end.
+    for (let passed = 0; passed < TIMING.sendForMs + 1000; passed += 1000) {
+      if (passed < TIMING.sendForMs - 10_000 && session.wire.some((one) => !one.alone && one.asked.what === "send")) await lost(session, "send");
+      await session.pass(1000);
+    }
+    const { length } = sends(session);
+    expect(says(tab)).toBe("No answer yet. The plan may have gone. Checking again.");
+    await answerLost(session, "send");
+    claimsNothing(tab);
+    await answered(session, "load");
+    expect([says(tab), sends(session).length, atTheVenue(session)]).toEqual([`Sent to The venue at ${time(session, planAt(session).sentAt)}`, length, [1, 1, 1]]);
+    allIsWell(session);
+  });
+
+  it("for two minutes, and it is not there: that is said with the time of their press, and the next press is another send", async () => {
+    const { session, tab } = await asking();
+    await tab.page("offline");
+    await tab.sendsIt();
+    await session.pass(TIMING.sendForMs);
+    claimsNothing(tab);
+    session.answers = true;
+    await tab.page("online");
+    await session.pass(60_000);
+    expect([says(tab), tab.form.sendWords, sends(session), planAt(session).review]).toEqual([`This plan is not with The venue. A send at ${PRESSED} was not finished.`, "Send it now", [], "draft"]);
+    await tab.sendsIt();
+    expect([planAt(session).review, says(tab)]).toEqual(["submitted", `Sent to The venue at ${time(session, planAt(session).sentAt)}`]);
+    allIsWell(session);
+  });
+
+  it("one that arrives after it was called unfinished: the page finds it at the venue, and says so", async () => {
+    const { session, tab } = await asking();
+    await tab.sendsIt();
+    session.lose(out(session, "send"));
+    await session.settle();
+    for (let waited = 0; waited < TIMING.sendForMs; waited += 1000) {
+      await session.pass(1000);
+      if (session.wire.some((one) => !one.alone && one.asked.what === "send")) await lost(session, "send");
+    }
+    await answered(session, "load");
+    expect(says(tab)).toBe(`This plan is not with The venue. A send at ${PRESSED} was not finished.`);
+    const late = session.wire.find((one) => one.alone && one.asked.what === "send");
+    if (late === undefined) throw new Error("It never left");
+    session.arrive(late);
+    session.answers = true;
+    await session.pass(61_000);
+    expect([says(tab), tab.shown.readOnly?.reason, atTheVenue(session)]).toEqual([`Sent to The venue at ${time(session, planAt(session).sentAt)}`, "sent", [1, 1, 1]]);
+    allIsWell(session);
+  });
+
+  it("the form is shut meanwhile: it stops nothing, the button opens it again, and it opens by itself when there is something to read", async () => {
+    const { session, tab } = await asking();
+    await tab.sendsIt();
+    await tab.shutsForm();
+    expect(tab.sending).toEqual({ button: "Send to The venue", form: null });
+    await answerLost(session, "send");
+    expect(tab.sending.form).toBeNull();
+    await tab.opensForm();
+    expect(says(tab)).toBe("No answer yet. The plan may have gone. Checking again.");
+    await tab.shutsForm();
+    session.answers = true;
+    await session.pass(1000);
+    expect([says(tab), keys(session).length]).toEqual([`Sent to The venue at ${PRESSED}`, 1]);
+  });
+});
+
+describe("pressed twice, in two tabs, and at two devices", () => {
+  it("a second press while the first is under way sends nothing, and the first is asked for again under its own key", async () => {
+    const { session, tab } = await asking();
+    await tab.sendsIt();
+    await tab.sendsIt("Another name");
+    await tab.sendsIt();
+    expect(sends(session)).toHaveLength(1);
+    await answerLost(session, "send");
+    session.answers = true;
+    await session.pass(5000);
+    expect([sends(session).length, keys(session).length, planAt(session).name, atTheVenue(session)]).toEqual([2, 1, undefined, [1, 1, 1]]);
+    allIsWell(session);
+  });
+
+  async function two(server = theServer(), options: ConstructorParameters<typeof Session>[1] = {}): Promise<{ readonly session: Session; readonly first: Tab; readonly second: Tab }> {
+    const { session, tab: first } = await opened(server, options);
+    return { session, first, second: await session.open(PLAN) };
+  }
+
+  it("pressed in the tab that does not send: the other one sends it, once, and both say the same", async () => {
+    const { session, first, second } = await two();
+    await second.opensForm();
+    session.answers = false;
+    await second.sendsIt();
+    expect([sends(session).length, session.wire.find((one) => one.asked.what === "send")?.tab, says(first), says(second)]).toEqual([1, first, "Sending to The venue\u2026", "Sending to The venue\u2026"]);
+    expect([first.sending.button, second.sending.button]).toEqual([null, null]);
+    await answerLost(session, "send");
+    expect([says(first), says(second)]).toEqual(Array(2).fill("No answer yet. The plan may have gone. Checking again."));
+    session.answers = true;
+    await session.pass(1000);
+    expect([says(first), says(second)]).toEqual(Array(2).fill(`Sent to The venue at ${PRESSED}`));
+    expect([keys(session).length, atTheVenue(session), first.shown.readOnly?.reason, second.shown.readOnly?.reason]).toEqual([1, [1, 1, 1], "sent", "sent"]);
+    allIsWell(session);
+  });
+
+  it("changed in that tab a moment before: its change is saved by the other one, and what goes is what was on its screen", async () => {
+    const { session, first, second } = await two();
+    await second.opensForm();
+    await second.change(moved(3));
+    await second.sendsIt();
+    await session.pass(5000);
+    expect([planAt(session).review, planAt(session).frozen?.at(-1)?.document.room.pieces[0]?.positionX, sends(session).length, says(first), says(second)])
+      .toEqual(["submitted", 3, 1, `Sent to The venue at ${PRESSED}`, `Sent to The venue at ${PRESSED}`]);
+    allIsWell(session);
+  });
+
+  it("pressed in both at once: one send", async () => {
+    const { session, first, second } = await two();
+    await first.opensForm();
+    await second.opensForm();
+    session.answers = false;
+    first.pressesSend();
+    second.pressesSend();
+    session.answers = true;
+    await session.pass(5000);
+    expect([keys(session).length, atTheVenue(session), says(first), says(second)]).toEqual([1, [1, 1, 1], `Sent to The venue at ${PRESSED}`, `Sent to The venue at ${PRESSED}`]);
+    allIsWell(session);
+  });
+
+  it("pressed in both, with no lock to be had and a change still to be saved: neither writes its key over the other's again and again, and the venue has it once", async () => {
+    const { session, first, second } = await two(theServer(), { locks: false });
+    await first.opensForm();
+    await second.opensForm();
+    session.answers = false;
+    await first.change(moved(3));
+    await first.sendsIt();
+    await second.sendsIt();
+    expect(session.faults).toEqual([]);
+    session.answers = true;
+    await session.pass(LAST_WAITS);
+    expect([atTheVenue(session), place(session), [first, second].some((tab) => says(tab) === `Sent to The venue at ${PRESSED}`)]).toEqual([[1, 1, 1], 3, true]);
+    allIsWell(session);
+  });
+
+  it("the tab that sends has been put to sleep: this one takes its place after three seconds, and sends what was pressed here", async () => {
+    const { session, first, second } = await two();
+    first.sleeps("kept");
+    await second.opensForm();
+    await second.sendsIt();
+    expect([sends(session), says(second)]).toEqual([[], "Sending to The venue\u2026"]);
+    await session.pass(TIMING.askedMs);
+    expect([says(second), atTheVenue(session)]).toEqual([`Sent to The venue at ${time(session, planAt(session).sentAt)}`, [1, 1, 1]]);
+    await first.wakes("visible");
+    await session.pass(LAST_WAITS);
+    expect([sends(session).length, first.shown.readOnly?.reason]).toEqual([1, "sent"]);
+    allIsWell(session);
+  });
+
+  it("it is put to sleep with the send on its way: this one reads the plan and says what stands, and sends nothing again", async () => {
+    for (const arrived of [true, false]) {
+      const { session, first, second } = await two();
+      await second.opensForm();
+      session.answers = false;
+      await second.sendsIt();
+      if (arrived) session.arrive(out(session, "send"));
+      first.sleeps("given-away");
+      if (!arrived) session.wire = [];
+      session.answers = true;
+      await session.settle();
+      const stands = arrived ? `Sent to The venue at ${PRESSED}` : `This plan is not with The venue. A send at ${PRESSED} was not finished.`;
+      expect([says(second), sends(session).length, planAt(session).review]).toEqual([stands, arrived ? 1 : 0, arrived ? "submitted" : "draft"]);
+      allIsWell(session);
+    }
+  });
+
+  it("it sleeps through the end of it, and the page that took its place has no word of it: awake again it says what is known, and never nothing", async () => {
+    const ends = [
+      { act: null, sees: `This plan is not with The venue. A send at ${PRESSED} was not finished.` },
+      { act: { type: "claim", planId: PLAN, by: "ben" }, sees: "You can no longer change this plan, and it is not known whether it was sent." },
+    ] as const;
+    for (const { act, sees } of ends) {
+      const { session, first, second } = await two();
+      await second.opensForm();
+      session.answers = false;
+      await second.sendsIt();
+      first.sleeps("given-away");
+      session.wire = [];
+      await second.reopen();
+      if (act !== null) session.act(act);
+      session.answers = true;
+      await session.pass(LAST_WAITS);
+      expect([says(first), sends(session)]).toEqual(["Sending to The venue\u2026", []]);
+      await first.wakes("restored");
+      await session.settle();
+      expect(says(first)).toBe(sees);
+      allIsWell(session);
+    }
+  });
+
+  it("and while the page that took its place cannot read the plan, it says that nobody knows", async () => {
+    const { session, first, second } = await two();
+    await second.opensForm();
+    session.answers = false;
+    await second.sendsIt();
+    await answerLost(session, "send");
+    first.sleeps("given-away");
+    await second.reopen();
+    await lost(session, "load");
+    await first.wakes("restored");
+    await session.settle();
+    expect([says(first), first.form.title]).toEqual(["It is not known whether this plan has gone. Reload to see.", "Send to The venue"]);
+    session.answers = true;
+    await session.pass(61_000);
+    expect([first.sending.form, second.sending.form, first.shown.readOnly?.reason, atTheVenue(session)]).toEqual([null, null, "sent", [1, 1, 1]]);
+    allIsWell(session);
+  });
+
+  it("it was not sent, and the plan has gone from another device since: neither tab goes on saying that it was not", async () => {
+    const { session, first, second } = await two();
+    await second.opensForm();
+    session.act({ type: "switches", switches: { ...OPEN, sendRoute: "closed" } });
+    await second.sendsIt();
+    expect([says(first), says(second)]).toEqual(Array(2).fill("Not sent. Sending a plan from here is not open yet."));
+    session.act({ type: "review", planId: PLAN, status: "submitted" });
+    await session.pass(61_000);
+    expect([first.sending.form, second.sending.form, first.shown.state, second.shown.state]).toEqual([null, null, "view-only", "view-only"]);
+    allIsWell(session);
+  });
+
+  it("a colleague saved, and the other tab opens that version while the send is on its way: what the colleague did is not taken for a change of theirs", async () => {
+    const { session, first, second } = await two();
+    await first.opensForm();
+    session.answers = false;
+    await first.sendsIt();
+    session.act({ type: "colleague-adds", planId: PLAN, piece: piece(9) });
+    await second.reopen();
+    await answered(session, "load");
+    expect(reads(second)).toBe("Saved | The newer saved version is open.");
+    await answered(session, "send");
+    const { base, sending } = recordOf(session, first);
+    expect([base?.revision, sending, says(first)]).toEqual([planAt(session).versions.length, null, "The plan changed. Check it and send again."]);
+    session.answers = true;
+    await session.pass(5000);
+    expect([reads(first), reads(second), session.sent("save").length, atTheVenue(session)]).toEqual(["Saved", "Saved | The newer saved version is open.", 0, [0, 0, 0]]);
+    allIsWell(session);
+  });
+
+  it("the other tab has opened a colleague's version a moment ago, and this one has not heard of it at the press: that version is not sent unseen, and stands as it was opened", async () => {
+    const { session, first, second } = await two();
+    await first.opensForm();
+    session.act({ type: "colleague-adds", planId: PLAN, piece: piece(9) });
+    session.answers = false;
+    await second.reopen();
+    session.arrive(out(session, "load"));
+    session.answer(out(session, "load"));
+    // The other tab does all that follows, and what it wrote has not been told here yet.
+    for (let turn = 0; turn < 50; turn += 1) await Promise.resolve();
+    await first.sendsIt();
+    expect([says(first), recordOf(session, first).base?.revision, sends(session)]).toEqual(["The plan changed. Check it and send again.", planAt(session).versions.length, []]);
+    session.answers = true;
+    await session.pass(5000);
+    expect([reads(first), session.sent("save").length, atTheVenue(session)]).toEqual(["Saved", 0, [0, 0, 0]]);
+    allIsWell(session);
+  });
+
+  it("the venue has given it back, and the tab that sends has not been loaded again since: pressed in one that has, it goes, and is not called already sent", async () => {
+    const { session, first, second } = await two();
+    await second.opensForm();
+    await second.sendsIt();
+    session.act({ type: "review", planId: PLAN, status: "changes_requested" });
+    await session.pass(61_000);
+    expect([first.offers, second.offers]).toEqual([["reload"], ["reload"]]);
+    await second.press("reload");
+    await second.opensForm();
+    await second.sendsIt();
+    await session.pass(1000);
+    // Nothing was changed since, so it is the same version, and they are told of it again.
+    expect([second.form.title, planAt(session).review, atTheVenue(session)]).toEqual([expect.stringMatching(/^Sent to The venue at 12:01$/u), "submitted", [2, 1, 2]]);
+    expect([first.shown.readOnly?.reason, second.shown.readOnly?.reason]).toEqual(["sent", "sent"]);
+    allIsWell(session);
+  });
+
+  it("it is put to sleep while it still saves their last changes: this one saves them, and the plan does not go by itself", async () => {
+    const { session, first, second } = await two();
+    await second.opensForm();
+    session.answers = false;
+    await second.change(moved(3));
+    await second.sendsIt();
+    await lost(session, "save");
+    first.sleeps("given-away");
+    session.answers = true;
+    await session.pass(LAST_WAITS);
+    expect([says(second), second.form.sendWords, sends(session), place(session)]).toEqual([`This plan is not with The venue. A send at ${PRESSED} was not finished.`, "Send it now", [], 3]);
+    allIsWell(session);
+  });
+
+  it("sent from another device a moment before: they read that the venue has it, and when it went", async () => {
+    const { session, tab } = await opened();
+    const other = await session.open(PLAN, { device: 1 });
+    await tab.opensForm();
+    await other.opensForm();
+    await other.sendsIt();
+    await session.pass(5000);
+    await tab.sendsIt();
+    expect([says(tab), tab.shown.readOnly?.reason, atTheVenue(session)]).toEqual([`This plan is already with The venue. It was sent at ${time(session, planAt(session).sentAt)}.`, "sent", [1, 1, 1]]);
+    allIsWell(session);
+  });
+
+  it("the venue has approved it meanwhile: it is not sent again, and they read that", async () => {
+    const { session, tab } = await asking();
+    session.act({ type: "review", planId: PLAN, status: "approved" });
+    session.answers = true;
+    await tab.sendsIt();
+    expect([says(tab), tab.shown.readOnly?.reason, atTheVenue(session)]).toEqual(["The venue has approved this plan, so it was not sent again.", "approved", [0, 0, 0]]);
+    allIsWell(session);
+  });
+
+  it("the form stands open while somebody else sends it: they are told before they press", async () => {
+    const { session, tab } = await opened();
+    await tab.opensForm();
+    session.act({ type: "review", planId: PLAN, status: "submitted" });
+    await session.pass(61_000);
+    expect([says(tab), tab.form.sendWords, sends(session)]).toEqual([`This plan is already with The venue. It was sent at ${PRESSED}.`, null, []]);
+  });
+});
+
+describe("who sends it", () => {
+  const ended = refused(401, "UNAUTHORIZED");
+
+  it("their sign-in was a moment out of date: a fresh one is asked for once, and it goes under the same key", async () => {
+    const { session, tab } = await asking();
+    await tab.sendsIt();
+    await answered(session, "send", ended);
+    expect(says(tab)).toBe("Sending to The venue\u2026");
+    await answered(session, "send");
+    expect([keys(session).length, says(tab), atTheVenue(session)]).toEqual([1, `Sent to The venue at ${PRESSED}`, [1, 1, 1]]);
+  });
+
+  it("their sign-in has ended: it was not sent, they are offered to sign in, and the page that comes back sends nothing by itself", async () => {
+    const { session, tab } = await asking();
+    await tab.sendsIt();
+    const before = keys(session);
+    await answered(session, "send", ended);
+    await answered(session, "send", ended);
+    expect([says(tab), tab.form.actions, tab.form.sendWords, tab.shown.words]).toEqual(["Not sent. Sign in to send this plan.", [{ id: "sign-in", label: "Sign in" }], null, "Saved"]);
+    await tab.press("sign-in");
+    expect(tab.went).toEqual([{ kind: "sign-in" }]);
+    const { length } = sends(session);
+    session.answers = true;
+    await tab.reopen();
+    await session.pass(LAST_WAITS);
+    expect([says(tab), tab.form.sendWords, sends(session).length, planAt(session).review]).toEqual([`This plan is not with The venue. A send at ${PRESSED} was not finished.`, "Send it now", length, "draft"]);
+    await tab.sendsIt();
+    expect([before.length, keys(session).length, keys(session)[0] === before[0], atTheVenue(session)]).toEqual([1, 1, false, [1, 1, 1]]);
+    allIsWell(session);
+  });
+
+  it("they sign in again in another tab: this page reads the plan, says what stands, and sends nothing by itself", async () => {
+    const { session, tab } = await asking();
+    await tab.sendsIt();
+    await answered(session, "send", ended);
+    await answered(session, "send", ended);
+    const { length } = sends(session);
+    session.answers = true;
+    await session.signIn(0, { kind: "signed-in", personId: "anna" });
+    expect([says(tab), tab.form.sendWords, sends(session).length]).toEqual([`This plan is not with The venue. A send at ${PRESSED} was not finished.`, "Send it now", length]);
+  });
+
+  it("they sign in again while the save before it still waits for its answer: once that is saved the plan is read, and the button is there again", async () => {
+    const { session, tab } = await asking();
+    await tab.change(moved(3));
+    await tab.sendsIt();
+    await session.signIn(0, { kind: "signed-out" });
+    expect(says(tab)).toBe("Not sent. Sign in to send this plan.");
+    await tab.shutsForm();
+    await session.signIn(0, { kind: "signed-in", personId: "anna" });
+    session.answers = true;
+    await session.pass(LAST_WAITS + 61_000);
+    expect([tab.shown.words, place(session), sends(session), recordOf(session, tab).sending]).toEqual(["Saved", 3, [], null]);
+    expect([tab.sending.button, says(tab)]).toEqual(["Send to The venue", `This plan is not with The venue. A send at ${PRESSED} was not finished.`]);
+    allIsWell(session);
+  });
+
+  it("it ends after a sending that nobody answered: nobody says that it was not sent, and after the sign-in the plan says that it was", async () => {
+    const { session, tab } = await asking();
+    await tab.sendsIt();
+    await answerLost(session, "send");
+    await session.pass(1000);
+    await answered(session, "send", ended);
+    await answered(session, "send", ended);
+    expect([says(tab), tab.form.actions.map(({ id }) => id)]).toEqual(["Sign in to see whether this plan has gone.", ["sign-in"]]);
+    session.answers = true;
+    await tab.reopen();
+    expect([tab.sending, reads(tab), atTheVenue(session)]).toEqual([{ button: null, form: null }, `View only: sent to the venue | Sent to The venue at ${PRESSED}.`, [1, 1, 1]]);
+    allIsWell(session);
+  });
+
+  it("the plan is not theirs any more: that is said, and it is not called an ended sign-in", async () => {
+    const { session, tab } = await asking();
+    session.server = { ...session.server, plans: { ...session.server.plans, [PLAN]: { ...planAt(session), owner: "ben" } } };
+    session.answers = true;
+    await tab.sendsIt();
+    expect([says(tab), tab.form.actions, tab.form.sendWords, atTheVenue(session)]).toEqual(["Not sent. You can no longer send this plan.", [], null, [0, 0, 0]]);
+  });
+
+  it("the plan is gone: that is said", async () => {
+    const { session, tab } = await asking();
+    session.act({ type: "delete", planId: PLAN });
+    session.answers = true;
+    await tab.sendsIt();
+    expect([says(tab), tab.form.sendWords, tab.shown.detail]).toEqual(["Not sent. This plan is no longer on Venviewer.", null, "This plan is no longer on Venviewer."]);
+  });
+
+  it("nobody could check who they are for two minutes: nothing can have gone, and that is what is said", async () => {
+    const { session, tab } = await asking();
+    session.tokens.set(0, { kind: "none" });
+    await tab.sendsIt();
+    await session.pass(TIMING.sendForMs);
+    expect([says(tab), sends(session)]).toEqual(["Not sent. Venviewer was busy. Try again.", []]);
+  });
+
+  it("somebody else has signed in, and this page has not heard of it yet: nothing goes in the other's name", async () => {
+    const { session, tab } = await asking(theServer({}, { staff: ["ben"] }));
+    session.signIns.set(0, { kind: "signed-in", personId: "ben" });
+    session.answers = true;
+    await tab.sendsIt();
+    expect([says(tab), sends(session), planAt(session).review]).toEqual(["Not sent. Sign in to send this plan.", [], "draft"]);
+    allIsWell(session);
+  });
+
+  it("somebody else signs in at this device: what one person had under way is neither sent for nor told to the other", async () => {
+    const { session, tab } = await asking(theServer({}, { staff: ["ben"] }));
+    await tab.sendsIt();
+    await lost(session, "send");
+    await session.signIn(0, { kind: "signed-in", personId: "ben" });
+    session.answers = true;
+    await session.settle();
+    await session.pass(LAST_WAITS);
+    expect([tab.person, tab.sending.form, sends(session), planAt(session).review]).toEqual(["ben", null, [], "draft"]);
+    expect(recordOf(session, tab, "anna").sending).not.toBeNull();
+    // They are back, and are told of it.
+    await session.signIn(0, { kind: "signed-in", personId: "anna" });
+    await session.pass(5000);
+    expect([tab.person, says(tab), sends(session)]).toEqual(["anna", `This plan is not with The venue. A send at ${PRESSED} was not finished.`, []]);
+    allIsWell(session);
+  });
+});
+
+describe("the page is left in the middle", () => {
+  it("while its last changes were being saved: opened again it sends nothing, and says that the send was not finished", async () => {
+    const { session, tab } = await asking();
+    await tab.change(moved(3));
+    await tab.sendsIt();
+    expect(tab.asksBeforeLeaving).toBe(true);
+    session.answers = true;
+    await tab.reopen();
+    await session.pass(LAST_WAITS);
+    expect([says(tab), sends(session), place(session)]).toEqual([`This plan is not with The venue. A send at ${PRESSED} was not finished.`, [], 3]);
+    await tab.shutsForm();
+    expect([tab.sending, recordOf(session, tab).sending]).toEqual([{ button: "Send to The venue", form: null }, null]);
+    allIsWell(session);
+  });
+
+  it("with the send on its way: opened again it reads the plan, and shows the time the venue has it since", async () => {
+    const { session, tab } = await asking();
+    await tab.sendsIt();
+    session.arrive(out(session, "send"));
+    session.answers = true;
+    await tab.reopen();
+    expect([tab.sending, reads(tab), sends(session).length, recordOf(session, tab).sending]).toEqual([{ button: null, form: null }, `View only: sent to the venue | Sent to The venue at ${PRESSED}.`, 1, null]);
+    allIsWell(session);
+  });
+
+  it("a colleague saved since, and later their own last version is brought back: what is said of that send is said once, and not again with it", async () => {
+    const { session, tab } = await opened();
+    await tab.change(moved(3));
+    await session.pass(1500);
+    await tab.opensForm();
+    session.answers = false;
+    await tab.sendsIt();
+    await lost(session, "send");
+    tab.close();
+    session.act({ type: "colleague-adds", planId: PLAN, piece: piece(9) });
+    session.answers = true;
+    tab.start();
+    await session.settle();
+    expect([says(tab), tab.offers]).toEqual([`This plan is not with The venue. A send at ${PRESSED} was not finished.`, ["restore"]]);
+    await tab.shutsForm();
+    await tab.press("restore");
+    await session.pass(LAST_WAITS);
+    expect([tab.sending.form, recordOf(session, tab).sending, sends(session)]).toEqual([null, null, []]);
+    allIsWell(session);
+  });
+
+  it("opened again with no connection: nothing is said of it before the plan has been read", async () => {
+    const { session, tab } = await asking();
+    await tab.sendsIt();
+    await lost(session, "send");
+    tab.online = false;
+    session.answers = true;
+    await tab.reopen();
+    expect([tab.sending, tab.shown.state]).toEqual([{ button: null, form: null }, "not-saved"]);
+    await tab.page("online");
+    await session.pass(60_000);
+    expect([says(tab), sends(session)]).toEqual([`This plan is not with The venue. A send at ${PRESSED} was not finished.`, []]);
+    allIsWell(session);
+  });
+
+  it("the phone was in a pocket for an hour: past the two minutes nothing leaves, whatever had been waiting", async () => {
+    for (const waiting of ["save", "send"] as const) {
+      const { session, tab } = await asking();
+      if (waiting === "save") await tab.change(moved(3));
+      await tab.sendsIt();
+      await lost(session, waiting);
+      const { length } = sends(session);
+      tab.sleeps("kept");
+      session.answers = true;
+      await session.pass(3_600_000);
+      await tab.wakes("restored");
+      await session.pass(LAST_WAITS);
+      expect([sends(session).length, planAt(session).review, says(tab)])
+        .toEqual([length, "draft", waiting === "save" ? "Not sent. Your last changes were not saved in time." : `This plan is not with The venue. A send at ${PRESSED} was not finished.`]);
+      allIsWell(session);
+    }
+  });
+
+  it("the browser had kept the page for the way back, a minute after the press: it is asked for again under its key", async () => {
+    const { session, tab } = await asking();
+    await tab.sendsIt();
+    session.arrive(out(session, "send"));
+    tab.sleeps("kept");
+    session.answers = true;
+    await session.pass(60_000);
+    await tab.wakes("restored");
+    await session.settle();
+    expect([keys(session).length, says(tab), atTheVenue(session)]).toEqual([1, `Sent to The venue at ${PRESSED}`, [1, 1, 1]]);
+    allIsWell(session);
+  });
+
+  it("everything this browser keeps is cleared in the middle of it: nothing of the plan is written back there", async () => {
+    for (const waiting of ["save", "send"] as const) {
+      const { session, tab } = await asking();
+      if (waiting === "save") await tab.change(moved(3));
+      await tab.sendsIt();
+      expect(session.wire.map(({ asked }) => asked.what)).toEqual([waiting]);
+      const base = deviceKey(scopeOf("anna", VENUE.id, PLAN), "bridge", "base");
+      expect(session.deviceOf(tab).kept.has(base)).toBe(true);
+      await session.clear(0);
+      await answered(session, waiting);
+      await session.pass(LAST_WAITS);
+      expect(session.deviceOf(tab).kept.has(base)).toBe(false);
+    }
+  });
+
+  it("they sign out while it is on its way, and this browser's records are cleared: nobody says that it was not sent", async () => {
+    const { session, tab } = await asking();
+    await tab.sendsIt();
+    // Work of theirs that is not saved keeps the page.
+    await tab.change(moved(3));
+    await session.signIn(0, { kind: "signed-out" });
+    expect(says(tab)).toBe("Sending to The venue\u2026");
+    await session.clear(0);
+    expect(says(tab)).toBe("Sign in to see whether this plan has gone.");
+    session.arrive(out(session, "send"));
+    expect(session.seen().sends).toEqual([]);
+  });
+
+  it("this device keeps nothing: the plan goes all the same, and the page asks before it is left", async () => {
+    const { session, tab } = await asking();
+    session.deviceOf(tab).full = true;
+    await tab.sendsIt();
+    expect([sends(session).length, tab.asksBeforeLeaving]).toEqual([1, true]);
+    await answered(session, "send");
+    expect([says(tab), atTheVenue(session)]).toEqual([`Sent to The venue at ${PRESSED}`, [1, 1, 1]]);
+  });
+});
+
+describe("the platform says no", () => {
+  it("a colleague saved before it arrived: nothing went, the newer version is brought in first, and then it can be sent", async () => {
+    const { session, tab } = await asking();
+    await tab.sendsIt();
+    session.act({ type: "colleague-adds", planId: PLAN, piece: piece(9) });
+    session.answers = true;
+    await session.settle();
+    expect([says(tab), tab.form.sendWords, tab.form.actions.map(({ id }) => id), atTheVenue(session)]).toEqual(["The plan changed. Check it and send again.", null, ["reload"], [0, 0, 0]]);
+    // It is not taken from under what they are reading, though Studio is at rest and the platform is asked twice how the plan stands.
+    await tab.rests(true);
+    const asks = session.sent("state").length;
+    await session.pass(2 * TIMING.stateEveryMs + 1000);
+    expect([tab.reloads, session.sent("state").length - asks, says(tab)]).toEqual([0, 2, "The plan changed. Check it and send again."]);
+    await tab.press("reload");
+    expect([tab.reloads, tab.sending]).toEqual([1, { button: "Send to The venue", form: null }]);
+    await tab.opensForm();
+    await tab.sendsIt();
+    expect([planAt(session).frozen?.at(-1)?.document.room.pieces.length, keys(session).length]).toEqual([3, 2]);
+    allIsWell(session);
+  });
+
+  it("words were taken out of it between the save and the send: it does not go before they have looked at it", async () => {
+    const { session, tab } = await opened(serverWith([planOf(documentOf(piece(1), piece(2)))], { switches: OPEN }));
+    await tab.change(worded(1, { label: "Mary Smith" }));
+    await session.pass(1500);
+    await tab.opensForm();
+    session.act({ type: "erasure", planId: PLAN, name: "Mary Smith" });
+    await tab.sendsIt();
+    expect([says(tab), tab.form.sendWords, tab.form.actions.map(({ id }) => id), atTheVenue(session)]).toEqual(["Some words were taken out of this plan for privacy. Look at it and send again.", null, ["reload"], [0, 0, 0]]);
+    await tab.press("reload");
+    await tab.opensForm();
+    await tab.sendsIt();
+    expect([planAt(session).review, JSON.stringify(planAt(session).frozen).includes("Mary Smith")]).toEqual(["submitted", false]);
+    allIsWell(session);
+  });
+
+  it("it was busy with the plan: the same again at once, three times; and then it was not sent", async () => {
+    const { session, tab } = await asking();
+    await tab.sendsIt();
+    for (let time_ = 0; time_ < TIMING.retryAtOnce; time_ += 1) await answered(session, "send", refused(409, "RETRY"));
+    expect(says(tab)).toBe("Sending to The venue\u2026");
+    await answered(session, "send", refused(409, "RETRY"));
+    session.answers = true;
+    await session.pass(LAST_WAITS);
+    expect([says(tab), tab.form.sendWords, planAt(session).review]).toEqual(["Not sent. Venviewer was busy. Try again.", "Send it now", "draft"]);
+    await tab.sendsIt();
+    expect(atTheVenue(session)).toEqual([1, 1, 1]);
+  });
+
+  it("too many requests: once more after the wait it names, and then it was not sent", async () => {
+    const slower = (seconds: number): NetworkAnswer => refused(429, "RATE_LIMITED", { details: { retryAfterSeconds: seconds } });
+    const { session, tab } = await asking();
+    await tab.sendsIt();
+    await answered(session, "send", slower(40));
+    await session.pass(39_999);
+    expect(session.wire.some((one) => one.asked.what === "send")).toBe(false);
+    await session.pass(1);
+    await answered(session, "send", slower(1));
+    expect(says(tab)).toBe("Not sent. Venviewer was busy. Try again.");
+    // The wait it names is longer than the press may still leave.
+    const other = await asking();
+    await other.tab.sendsIt();
+    await answered(other.session, "send", slower(121));
+    expect(says(other.tab)).toBe("Not sent. Venviewer was busy. Try again.");
+  });
+
+  it("a fault of this side's: it was not sent, the plan is read again, and the next press has a key of its own", async () => {
+    for (const answer of [refused(409, "IDEMPOTENCY_KEY_REUSED"), refused(400, "VALIDATION_ERROR"), refused(409, "PLAN_FORMAT_NEWER")]) {
+      const { session, tab } = await asking();
+      await tab.sendsIt();
+      const { asked: first } = out(session, "send");
+      const loads = session.sent("load").length;
+      await answered(session, "send", answer);
+      expect([says(tab), session.sent("load").length]).toEqual(["Not sent. Try again.", loads + 1]);
+      session.answers = true;
+      await session.settle();
+      await tab.sendsIt();
+      expect([says(tab), planAt(session).sends?.at(-1)?.key === (first.what === "send" ? first.key : "")]).toEqual([`Sent to The venue at ${PRESSED}`, false]);
+    }
+  });
+
+  it("the same after a sending that nobody answered: whether that one went is asked of the plan, and not guessed", async () => {
+    for (const answer of [refused(400, "VALIDATION_ERROR"), refused(403, "FORBIDDEN"), refused(404, "NOT_FOUND")]) {
+      const { session, tab } = await asking();
+      await tab.sendsIt();
+      await answerLost(session, "send");
+      await session.pass(1000);
+      await answered(session, "send", answer);
+      claimsNothing(tab);
+      await answered(session, "load");
+      expect([says(tab), atTheVenue(session)]).toEqual([`Sent to The venue at ${PRESSED}`, [1, 1, 1]]);
+    }
+  });
+
+  it("the same, and the plan cannot be read after it either: it is not known, and nobody says more than that", async () => {
+    for (const [gone, words] of [[false, "You can no longer change this plan, and it is not known whether it was sent."], [true, "This plan is no longer on Venviewer, and it is not known whether it was sent."]] as const) {
+      const { session, tab } = await asking();
+      await tab.sendsIt();
+      await answerLost(session, "send");
+      if (gone) session.act({ type: "delete", planId: PLAN });
+      else session.server = { ...session.server, plans: { ...session.server.plans, [PLAN]: { ...planAt(session), owner: "ben" } } };
+      session.answers = true;
+      await session.pass(5000);
+      expect([says(tab), tab.form.sendWords]).toEqual([words, null]);
+    }
+  });
+
+  it("sending was closed meanwhile: that is said, and there is no button from then on", async () => {
+    const { session, tab } = await asking();
+    session.act({ type: "switches", switches: { ...OPEN, sendRoute: "closed" } });
+    session.answers = true;
+    await tab.sendsIt();
+    expect([says(tab), tab.form.sendWords]).toEqual(["Not sent. Sending a plan from here is not open yet.", null]);
+    await tab.shutsForm();
+    expect([tab.sending, tab.shown.words]).toEqual([{ button: null, form: null }, "Saved"]);
+  });
+
+  it("no answer came, and the plan was taken back at another device before it was asked for again: nothing says that it is sent", async () => {
+    const { session, tab } = await asking();
+    await tab.sendsIt();
+    await answerLost(session, "send");
+    session.act({ type: "review", planId: PLAN, status: "withdrawn" });
+    session.answers = true;
+    await session.pass(1000);
+    expect([says(tab), tab.form.title, tab.shown.readOnly, tab.form.sendWords, atTheVenue(session)])
+      .toEqual(["This plan went to The venue, and it is not with them any more.", "Send this plan to The venue?", null, "Send it now", [1, 1, 1]]);
+    allIsWell(session);
+  });
+});
+
+describe("while the venue has it", () => {
+  async function sent(server = theServer()): Promise<{ readonly session: Session; readonly tab: Tab }> {
+    const { session, tab } = await opened(server);
+    await tab.opensForm();
+    await tab.sendsIt();
+    await tab.shutsForm();
+    return { session, tab };
+  }
+
+  it("withdraw it to change it: it is taken back, the page opens it for changes, and it can be sent again", async () => {
+    const { session, tab } = await sent();
+    expect(tab.shown.actions).toEqual([{ id: "withdraw", label: "Withdraw it to change it" }]);
+    await tab.press("withdraw");
+    expect([planAt(session).review, tab.shown.detail, tab.offers]).toEqual(["withdrawn", "This plan can be changed again. Reload to change it.", ["reload"]]);
+    await tab.press("reload");
+    await tab.change(moved(3));
+    await session.pass(1500);
+    expect([reads(tab), place(session)]).toEqual(["Saved", 3]);
+    await tab.opensForm();
+    await tab.sendsIt();
+    expect([planAt(session).review, atTheVenue(session), keys(session).length]).toEqual(["submitted", [2, 2, 2], 2]);
+    allIsWell(session);
+  });
+
+  it("two days later the venue has it still: the day is said with the time", async () => {
+    const { session, tab } = await sent();
+    session.wall += 2 * 86_400_000;
+    await tab.reopen();
+    expect(reads(tab)).toMatch(/^View only: sent to the venue \| Sent to The venue on Thursday at \d\d:00\.$/u);
+  });
+
+  it("withdrawn with the form still open: it does not go on saying that the plan was sent", async () => {
+    const { tab } = await opened();
+    await tab.opensForm();
+    await tab.sendsIt();
+    await tab.press("withdraw");
+    expect(tab.sending).toEqual({ button: null, form: null });
+  });
+
+  it("the venue had approved it a moment before: it is not withdrawn, and the page says how it stands", async () => {
+    const { session, tab } = await sent();
+    session.act({ type: "review", planId: PLAN, status: "approved" });
+    await tab.press("withdraw");
+    expect([reads(tab), tab.offers, planAt(session).review]).toEqual([`View only: approved | The plan was not withdrawn. Nothing was changed. Sent to The venue at ${PRESSED}.`, [], "approved"]);
+    allIsWell(session);
+  });
+
+  it("the venue asks for changes: the page opens the plan again, and it can be sent once more", async () => {
+    const { session, tab } = await sent();
+    session.act({ type: "review", planId: PLAN, status: "changes_requested" });
+    await session.pass(61_000);
+    expect(tab.offers).toEqual(["reload"]);
+    await tab.press("reload");
+    expect([reads(tab), tab.sending.button]).toEqual(["Saved", "Send to The venue"]);
+    allIsWell(session);
+  });
+
+  it.each([
+    ["went from here", false, /^Sent to The venue at 12:00$/u], ["had gone from their phone", true, /^This plan is already with The venue\. It was sent at 12:00\.$/u],
+  ])("it %s, the venue changes it and then asks for changes, and a second tab has read both first: this one does not go on saying that the venue has it", async (_how, fromPhone, words) => {
+    const { session, tab } = await opened(theServer({}, { staff: ["ben"] }));
+    await tab.opensForm();
+    if (fromPhone) {
+      const phone = await session.open(PLAN, { device: 2 });
+      await phone.opensForm();
+      await phone.sendsIt();
+      await session.pass(5000);
+    }
+    await tab.sendsIt();
+    const venues = await session.open(PLAN, { device: 1, person: "ben" });
+    await venues.change(moved(3));
+    await session.pass(61_000);
+    expect([says(tab), tab.shown.readOnly?.reason, tab.offers]).toEqual([expect.stringMatching(words), "sent", ["withdraw", "reload"]]);
+    session.act({ type: "review", planId: PLAN, status: "changes_requested" });
+    await session.open(PLAN);
+    await session.pass(61_000);
+    // The newer version is in the room that both show, so there is nothing left to load.
+    expect([reads(tab), place(session), tab.sending]).toEqual(["Saved", 3, { button: "Send to The venue", form: null }]);
+    allIsWell(session);
+  });
+
+  it("somebody of the venue's has changed it since it was sent: they are told that it was changed", async () => {
+    const { session, tab } = await sent(theServer({}, { staff: ["ben"] }));
+    const venues = await session.open(PLAN, { device: 1, person: "ben" });
+    await venues.change(moved(3));
+    await session.pass(5000);
+    await tab.reopen();
+    expect(reads(tab)).toBe(`View only: sent to the venue | The newer saved version is open. Sent to The venue at ${PRESSED}. The venue has changed this plan since it was sent.`);
+    allIsWell(session);
+  });
+});

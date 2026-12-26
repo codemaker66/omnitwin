@@ -291,16 +291,18 @@ export function canWithdraw(status: ConfigurationReviewStatus, user: JwtUser | n
 
 // --- Whether a save would be accepted --------------------------------------
 
-/** The two switches that open saving (contract 8.5): the save route, and which row plans may become document plans. */
+/** The switches (contract 8.5): whether plans are saved and made, which row plans may become document plans, and whether a plan is sent to its venue. */
 export interface PlanSwitches {
   readonly saveRoute: "closed" | "open";
   readonly adoption: "closed" | "named" | "open";
   /** The plans adoption is open to while it is `named`. */
   readonly adoptionPlanIds: ReadonlySet<string>;
+  /** Its own act: closing the save route does not close it. */
+  readonly sendRoute: "closed" | "open";
 }
 
-/** Everything closed: what every transaction is told until a release can store a plan document. */
-export const SWITCHES_CLOSED: PlanSwitches = Object.freeze({ saveRoute: "closed", adoption: "closed", adoptionPlanIds: new Set<string>() });
+/** Everything closed: what every transaction is told until an operator opens a switch, and whenever the switches cannot be read. */
+export const SWITCHES_CLOSED: PlanSwitches = Object.freeze({ saveRoute: "closed", adoption: "closed", adoptionPlanIds: new Set<string>(), sendRoute: "closed" });
 
 /** How a transaction learns the switches, in its own snapshot. */
 export type ReadPlanSwitches = (tx: Transaction) => Promise<PlanSwitches>;
@@ -308,14 +310,14 @@ export type ReadPlanSwitches = (tx: Transaction) => Promise<PlanSwitches>;
 /** The switches cannot be read, and asking again will not help: what holds them is not there, may not be read or is damaged. */
 export class SwitchesUnreadable extends Error {
   constructor(readonly sqlState: string, cause: unknown) {
-    super(`The switches that open saving cannot be read (SQLSTATE ${sqlState})`, { cause });
+    super(`The switches that open saving and sending cannot be read (SQLSTATE ${sqlState})`, { cause });
     this.name = "SwitchesUnreadable";
   }
 }
 
 /**
- * Does what goes by the switches, and does it again as with both closed when they cannot be read, so that a plan still
- * opens to look at, and a save or a new plan is refused as saving is not open and stays on its device. The whole of it is
+ * Does what goes by the switches, and does it again as with all of them closed when they cannot be read, so that a plan still
+ * opens to look at, and a save, a new plan or a send is refused as not open and stays on its device. The whole of it is
  * done again, because the read that failed ended its transaction. An answer of 500 reached error monitoring by itself;
  * this does not, so it is reported here, and said in the log once.
  */
@@ -325,7 +327,7 @@ export async function goingByTheSwitches<T>(switches: ReadPlanSwitches, log: Fas
   } catch (error) {
     if (!(error instanceof SwitchesUnreadable)) throw error;
     captureBackgroundError(error, { "plan.switches": "unreadable" });
-    log.error({ event: "plan.switches_unreadable", sqlState: error.sqlState }, "the switches that open saving cannot be read, so saving is closed");
+    log.error({ event: "plan.switches_unreadable", sqlState: error.sqlState }, "the switches that open saving and sending cannot be read, so both are closed");
     return work(() => Promise.resolve(SWITCHES_CLOSED));
   }
 }

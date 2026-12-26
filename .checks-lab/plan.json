@@ -1,0 +1,151 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-core",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.core.json"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/studio-bridge",
+     "run": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/"
+    },
+    {
+     "name": "build",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.build.json && node -e \"import('./dist/index.js').then((made) => { if (typeof made.createBridge !== 'function') process.exit(1); })\""
+    },
+    {
+     "name": "the-one-file",
+     "dir": "packages/studio-bridge",
+     "run": "VITE_API_URL=https://api.example.test VITE_CLERK_PUBLISHABLE_KEY=\"pk_test_$(printf 'made-up.example.test$' | base64)\" node scripts/build.mjs"
+    },
+    {
+     "name": "the-kit-is-packed",
+     "dir": "packages/studio-bridge",
+     "run": "node scripts/pack-kit.mjs \"$LAB_OUT/kit\" && ls -l \"$LAB_OUT/kit\" \"$LAB_OUT/kit/fixtures\""
+    },
+    {
+     "name": "e2e-typecheck",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+    },
+    {
+     "name": "e2e-lint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js --max-warnings 0 e2e/studio-bridge.spec.ts e2e/support/studio-bridge.ts"
+    },
+    {
+     "name": "package-scope",
+     "run": "node --test .github/scripts/package-scope.test.mjs"
+    },
+    {
+     "name": "every-case",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/vitest/vitest.mjs run --reporter=default"
+    },
+    {
+     "name": "under-load",
+     "tests": "load.txt",
+     "pkg": "studio-bridge",
+     "times": 5,
+     "busy": 3
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "browsers",
+     "run": "bash .checks-lab/install-browsers.sh"
+    },
+    {
+     "name": "browser-cases",
+     "dir": "packages/web",
+     "run": "E2E_START_SERVER=false E2E_BASE_URL=http://127.0.0.1:49123 node ./node_modules/@playwright/test/cli.js test e2e/studio-bridge.spec.ts --reporter=list --workers=1 --retries=0 --repeat-each=5 --update-snapshots=none"
+    },
+    {
+     "name": "the-key-does-not-travel-in-a-browser",
+     "run": "bash .checks-lab/fault-page.sh the-key-does-not-travel-in-a-browser e2e/studio-bridge.spec.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-device-keeps-nothing",
+     "run": "bash .checks-lab/fault-page.sh the-device-keeps-nothing e2e/studio-bridge.spec.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-other-tab-is-not-heard",
+     "run": "bash .checks-lab/fault-page.sh the-other-tab-is-not-heard e2e/studio-bridge.spec.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-choice-in-the-other-tab-is-lost",
+     "run": "bash .checks-lab/fault-page.sh a-choice-in-the-other-tab-is-lost e2e/studio-bridge.spec.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "not-yours-asks-to-sign-in",
+     "run": "bash .checks-lab/fault-page.sh not-yours-asks-to-sign-in e2e/studio-bridge.spec.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "sessions-without-a-send",
+     "run": "node .checks-lab/many.mjs 2 without-a-send src/__tests__/protocol/sessions.test.ts 5000001 12 1000 4"
+    },
+    {
+     "name": "sessions-without-a-send-on-devices-that-fail",
+     "run": "node .checks-lab/many.mjs 2 without-a-send-failing src/__tests__/records/bad-device.test.ts 5000001 8 1000 4"
+    },
+    {
+     "name": "searches",
+     "dir": "packages/studio-bridge",
+     "run": "BRIDGE_SEARCH=40000 node ./node_modules/vitest/vitest.mjs run src/__tests__/protocol/explore.send.test.ts src/__tests__/protocol/explore.save.test.ts src/__tests__/protocol/explore.tabs.test.ts --testTimeout=2400000 --maxWorkers=2"
+    },
+    {
+     "name": "searches-over-the-real-records",
+     "dir": "packages/studio-bridge",
+     "run": "BRIDGE_SEARCH=20000 node ./node_modules/vitest/vitest.mjs run src/__tests__/records/machine.worlds.test.ts --testTimeout=2400000"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "sessions-with-a-send",
+     "run": "node .checks-lab/many.mjs 3 with-a-send src/__tests__/protocol/sessions.send.test.ts 6000001 40 1000 4"
+    },
+    {
+     "name": "sessions-with-a-send-over-the-real-records",
+     "run": "node .checks-lab/many.mjs 3 with-a-send-real src/__tests__/records/machine.sessions.test.ts 6100001 12 1000 4 \"with a send\""
+    },
+    {
+     "name": "sessions-with-a-send-on-devices-that-fail",
+     "run": "node .checks-lab/many.mjs 3 with-a-send-failing src/__tests__/records/bad-device.send.test.ts 6200001 52 1000 4"
+    },
+    {
+     "name": "search-under-load",
+     "tests": "search.txt",
+     "pkg": "studio-bridge",
+     "times": 5,
+     "busy": 3
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "planted",
+     "run": "node .checks-lab/planted.mjs 0 1 4"
+    }
+   ]
+  }
+ }
+}

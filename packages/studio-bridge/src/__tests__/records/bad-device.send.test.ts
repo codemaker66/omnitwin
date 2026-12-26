@@ -1,0 +1,55 @@
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("../../model/protocol/records.js", async (original) => ({ ...await original<object>(), ...(await import("../../model/records/in-place.js")).inASession }));
+const { walkedOnABadDevice } = await import("../../model/records/misfortunes.js");
+
+// The made-up sessions with a send, on devices that fail as in bad-device.test.ts: the key of a send may not have been
+// kept, the page may die between the key and the request, and everything may be cleared while the plan is on its way.
+const FIRST = Number(process.env["BRIDGE_SESSIONS_FROM"] ?? 1);
+const COUNT = Number(process.env["BRIDGE_SESSIONS"] ?? 400);
+
+// Each of these once went wrong.
+const ONCE_WRONG = [
+  // Cleared while a send waited for its save: ending the send wrote the plan's record back, without its room.
+  412,
+  // Cleared after a sign-out, with the send on its way: the page said that it had not gone.
+  20142,
+  // Set-ups that the device had in a change it had written down were taken for this tab's alone, by the judge.
+  36415,
+  // Another tab had read that the venue had given the plan back, and this one went on saying that it was with them.
+  51153,
+  // The records of the plan were gone, and so then was the plan: only the second was said, and no reload was offered.
+  70248,
+  // The tab that sends still took a plan that had been given back for one that the venue has, and did not send it.
+  104497,
+  // The device kept nothing any more, just after another tab's change: Studio was not told of that change.
+  104631,
+  // The judge took a version for lost whose place a change had taken that the device kept, though it refused the page.
+  202196,
+  // Another tab had opened a colleague's version while the send was on its way: ending the send wrote the older record
+  // back beside it, and the colleague's change stood there as this person's own.
+  207566,
+] as const;
+
+describe("made-up sessions with a send, on devices that fail", () => {
+  it.each(ONCE_WRONG)("number %i, which once went wrong", async (seed) => {
+    const { wrong, story } = await walkedOnABadDevice(seed, { sends: true });
+    expect(wrong, story.join("\n")).toEqual([]);
+  });
+
+  it(`${String(COUNT)} of them: the venue gets what was on screen at the press, once, and each ends`, async () => {
+    const met = new Map<string, number>();
+    const wrong: string[] = [];
+    let [played, sends] = [0, 0];
+    for (let seed = FIRST; seed < FIRST + COUNT && wrong.length < 5; seed += 1) {
+      const session = await walkedOnABadDevice(seed, { sends: true });
+      played += 1;
+      sends += session.sends;
+      for (const state of session.met) met.set(state, (met.get(state) ?? 0) + 1);
+      if (session.wrong.length > 0) wrong.push(`session ${String(seed)}: ${session.wrong.join("; ")}\n  ${session.story.join("\n  ")}\n  ${JSON.stringify(Object.fromEntries(session.struck))}`);
+    }
+    process.stdout.write(`${String(played)} of ${String(COUNT)} sessions from number ${String(FIRST)} with a send on devices that fail, ${String(wrong.length)} of them wrong, ${String(sends)} sends sent; how many met each state: ${JSON.stringify(Object.fromEntries(met))}\n`);
+    expect(wrong.join("\n\n")).toBe("");
+    expect(sends).toBeGreaterThan(0);
+  }, 2_400_000);
+});
