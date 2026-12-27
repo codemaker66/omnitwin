@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  CONTRACT_TERMS_EDIT_ROLES,
   EVENT_ARCHITECT_OPS_REVIEW_ROLES,
   INVENTORY_ADJUSTER_ROLES,
   USER_ROLES,
@@ -41,6 +42,7 @@ import {
   opensDashboard,
   opensDiary,
   replyVenueOf,
+  setsContractTerms,
 } from "../role-capabilities.js";
 import { NAV_ITEMS, canShowNavItem } from "../../components/dashboard/DashboardLayout.js";
 import { canOpenDashboardView, dashboardViewFromSearchValue } from "../../pages/DashboardPage.js";
@@ -372,6 +374,19 @@ describe("venue administration (dash-ops-2)", () => {
     expect(administersVenue({ role: "planner", venueId: null, platformRole: "admin" }, "venue-2")).toBe(true);
     expect(administersVenue({ role: "admin", venueId: "venue-1", platformRole: "none" }, null)).toBe(false);
     expect(administersVenue(null, "venue-1")).toBe(false);
+  });
+});
+
+describe("who sets the venue's own terms for agreements", () => {
+  it("is the list the API reads, at their own venue, and a platform administrator at any", () => {
+    for (const role of USER_ROLES) {
+      const at = { role, venueId: "venue-1", platformRole: "none" };
+      expect(setsContractTerms(at, "venue-1"), `${role} at its venue`).toBe(hasRole(CONTRACT_TERMS_EDIT_ROLES, role));
+      expect(setsContractTerms(at, "venue-2"), `${role} elsewhere`).toBe(false);
+    }
+    expect(setsContractTerms({ role: "planner", venueId: null, platformRole: "admin" }, "venue-2")).toBe(true);
+    expect(setsContractTerms({ role: "admin", venueId: "venue-1", platformRole: "none" }, null)).toBe(false);
+    expect(setsContractTerms(null, "venue-1")).toBe(false);
   });
 });
 

@@ -1,0 +1,177 @@
+{
+ "an-agreement-prepares-itself-without-a-price": {
+  "file": "packages/api/src/services/contracts.ts",
+  "from": "      if ((await acceptedWithoutQuote(step, [accepted.id])).length > 0) return { state: \"none\", why: \"no_price\" };\n",
+  "to": ""
+ },
+ "the-list-does-not-look-for-a-price": {
+  "file": "packages/api/src/services/desk-agreements.ts",
+  "from": "priced: !unpriced.has(proposal.id)",
+  "to": "priced: true"
+ },
+ "a-later-draft-is-read-for-the-price": {
+  "file": "packages/api/src/services/accepted-quote.ts",
+  "from": "eq(proposalVersions.version, proposals.sentVersion)",
+  "to": "eq(proposalVersions.version, proposals.currentVersion)"
+ },
+ "a-quote-of-nought-is-a-price": {
+  "file": "packages/api/src/services/accepted-quote.ts",
+  "from": "(read.data.quote === null || read.data.quote.totalMinor === 0)",
+  "to": "read.data.quote === null"
+ },
+ "a-version-that-cannot-be-read-has-no-price": {
+  "file": "packages/api/src/services/accepted-quote.ts",
+  "from": "return read.success && (read.data.quote === null || read.data.quote.totalMinor === 0) ?",
+  "to": "return !read.success || read.data.quote === null || read.data.quote.totalMinor === 0 ?"
+ },
+ "the-price-is-asked-for-row-by-row": {
+  "file": "packages/api/src/services/desk-agreements.ts",
+  "from": "new Set(await acceptedWithoutQuote(db, accepted.filter((proposal) => !forAccepted(proposal)).map(({ id }) => id)))",
+  "to": "new Set((await Promise.all(accepted.filter((proposal) => !forAccepted(proposal)).map(({ id }) => acceptedWithoutQuote(db, [id])))).flat())"
+ },
+ "the-agreement-comes-without-its-contract": {
+  "file": "packages/api/src/routes/recorded-agreements.ts",
+  "from": "ProposalAgreementSchema.parse({ ...agreement, contract: await staffContractView(db, proposal, reportCorrupt(request)) })",
+  "to": "ProposalAgreementSchema.parse(agreement)"
+ },
+ "an-accepted-version-without-a-price-is-counted": {
+  "file": "packages/types/src/agreements.ts",
+  "from": "const missed = why !== \"no_price\" && why !== \"no_terms\";",
+  "to": "const missed = why !== \"no_terms\";"
+ },
+ "one-prepared-by-hand-without-a-price-is-not-waited-for": {
+  "file": "packages/types/src/agreements.ts",
+  "from": "if (latest === null || !latest.forAcceptedVersion) {",
+  "to": "if (latest === null || !latest.forAcceptedVersion || !priced) {"
+ },
+ "a-step-asks-for-all-that-stands-with-it": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "const partsId = waits ? null : openId;",
+  "to": "const partsId = openId;"
+ },
+ "a-step-counts-as-stopped-at-at-once": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "setPassing(null); }, STEP_SETTLE_MS);",
+  "to": "setPassing(null); }, 0);"
+ },
+ "a-step-is-never-stopped-at": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "setPassing(null); }, STEP_SETTLE_MS);",
+  "to": "setPassing(null); }, STEP_SETTLE_MS * 100);"
+ },
+ "a-row-pressed-waits-as-a-step-does": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "byReader || current !== id ? null : current",
+  "to": "current !== id ? null : current"
+ },
+ "the-rooms-are-asked-for-with-every-proposal": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "roomsVenueId === null || asked.has(roomsVenueId)",
+  "to": "roomsVenueId === null"
+ },
+ "rooms-that-could-not-be-read-are-never-asked-for-again": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "        asked.delete(roomsVenueId);\n",
+  "to": ""
+ },
+ "the-contract-does-not-wait-to-be-stopped-at": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "if (!waits) void read(); }, [read, readKey, waits, again]",
+  "to": "void read(); }, [read, readKey, waits, again]"
+ },
+ "the-deposit-does-not-wait-to-be-stopped-at": {
+  "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+  "from": "if (!waits) void read(); }",
+  "to": "void read(); }"
+ },
+ "the-payments-do-not-wait-to-be-stopped-at": {
+  "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+  "from": "if (!waits) void readPayments(); }",
+  "to": "void readPayments(); }"
+ },
+ "a-refused-part-is-never-asked-for-again": {
+  "file": "packages/web/src/components/dashboard/proposals/use-after-limit.ts",
+  "from": "      againRef.current();\n",
+  "to": ""
+ },
+ "a-part-refused-again-goes-round-and-round": {
+  "file": "packages/web/src/components/dashboard/proposals/use-after-limit.ts",
+  "from": "    if (own.current) return \"limit\";\n",
+  "to": ""
+ },
+ "a-refused-part-is-asked-for-on-a-page-nobody-sees": {
+  "file": "packages/web/src/components/dashboard/proposals/use-after-limit.ts",
+  "from": "    if (document.visibilityState === \"visible\") run();\n    else document.addEventListener(\"visibilitychange\", onSight);",
+  "to": "    run();"
+ },
+ "the-refused-parts-are-all-asked-for-at-once": {
+  "file": "packages/web/src/components/dashboard/proposals/use-after-limit.ts",
+  "from": "LIMIT_SPREAD_MS[0] + Math.random() * (LIMIT_SPREAD_MS[1] - LIMIT_SPREAD_MS[0])",
+  "to": "LIMIT_SPREAD_MS[0]"
+ },
+ "the-minute-is-not-waited-for": {
+  "file": "packages/web/src/components/dashboard/proposals/use-after-limit.ts",
+  "from": "  wait(afterMs + spread());",
+  "to": "  wait(spread());"
+ },
+ "a-refused-part-is-asked-for-after-the-person-has-gone-on": {
+  "file": "packages/web/src/components/dashboard/proposals/use-after-limit.ts",
+  "from": "    letGo();\n    own.current = due.current;",
+  "to": "    own.current = due.current;"
+ },
+ "the-time-the-api-gives-is-not-kept-to": {
+  "file": "packages/web/src/components/dashboard/proposals/use-after-limit.ts",
+  "from": "typeof said === \"number\" && said > 0 ? Math.min(said * 1_000, LIMIT_WINDOW_MS) : LIMIT_WINDOW_MS",
+  "to": "LIMIT_WINDOW_MS"
+ },
+ "a-refusal-reads-as-any-other-failure": {
+  "file": "packages/web/src/components/dashboard/proposals/use-after-limit.ts",
+  "from": "  if (failure === \"failed\") return plain;",
+  "to": "  if (failure !== \"limit\") return plain;"
+ },
+ "the-proposal-itself-is-never-asked-for-again": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "failure: openLimit.failed(error)",
+  "to": "failure: \"failed\""
+ },
+ "the-contract-is-asked-for-beside-its-agreement": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "    if (agreement.contract !== undefined) return { contract: agreement.contract, agreement, error: null };\n",
+  "to": ""
+ },
+ "the-contract-is-asked-for-when-too-much-was-asked": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "    if (limitLeftMs(error) !== null) return { contract: null, agreement: null, error };\n",
+  "to": ""
+ },
+ "the-panel-does-not-say-there-was-no-price": {
+  "file": "packages/web/src/components/dashboard/proposals/agreement-format.ts",
+  "from": "    case \"no_price\":\n      return \"No contract prepared itself, because the accepted version has no price. The form below prepares one if you want it.\";\n",
+  "to": ""
+ },
+ "a-row-without-a-price-misses-an-agreement": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "case \"no_price\": return null;",
+  "to": "case \"no_price\": return \"no agreement prepared yet\";"
+ },
+ "the-record-is-said-a-third-time": {
+  "file": "packages/web/src/components/dashboard/proposals/RecordedSignatures.tsx",
+  "from": "setSaid(signatureKeptHere(written))",
+  "to": "setSaid(signatureKeptWords(written))"
+ },
+ "a-notice-elsewhere-does-not-say-what-is-on-record": {
+  "file": "packages/web/src/components/dashboard/proposals/signature-press.ts",
+  "from": "notice(signatureKeptWords(made), \"success\")",
+  "to": "notice(\"It is on record.\", \"success\")"
+ },
+ "terms-already-saved-read-as-still-to-be-saved": {
+  "file": "packages/web/src/components/dashboard/contract-terms/contract-terms-form.ts",
+  "from": "typedTerms(words) === from.terms ? \"An\" : \"Once saved, an\"",
+  "to": "\"Once saved, an\""
+ },
+ "a-waiting-button-is-seen-through": {
+  "file": "packages/web/src/components/dashboard/contract-terms/ContractTermsSettings.css",
+  "from": "  cursor: default;\n  opacity: 1;",
+  "to": "  cursor: default;\n  opacity: 0.55;"
+ }
+}

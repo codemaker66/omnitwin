@@ -1,0 +1,207 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/button-action-audit.spec.ts e2e/journeys/job-07-record-a-signed-agreement.journey.ts e2e/journeys/job-08-record-a-deposit.journey.ts e2e/journeys/support/stack.ts e2e/proposal-contract.spec.ts e2e/proposals-desk.spec.ts src/__tests__/ProposalPage.test.tsx src/__tests__/page-text-contrast.test.ts src/api/__tests__/agreements.test.ts src/api/__tests__/proposals-agreements-count.test.ts src/api/__tests__/response-validation.test.ts src/api/agreements.ts src/api/proposals.ts src/components/dashboard/EnquiriesView.tsx src/components/dashboard/ProposalsDesk.tsx src/components/dashboard/VenueSettings.tsx src/components/dashboard/__tests__/EnquiriesAgreementsLine.test.tsx src/components/dashboard/__tests__/ProposalsDesk.agreements.test.tsx src/components/dashboard/__tests__/ProposalsDesk.deposits.test.tsx src/components/dashboard/__tests__/ProposalsDesk.reads.test.tsx src/components/dashboard/__tests__/ProposalsDesk.steps.test.tsx src/components/dashboard/__tests__/ProposalsDesk.test.tsx src/components/dashboard/__tests__/VenueSettings.test.tsx src/components/dashboard/__tests__/desk-words.test.ts src/components/dashboard/clients/__tests__/client-file-format.test.ts src/components/dashboard/clients/client-file-format.ts src/components/dashboard/contract-terms/ContractTermsSettings.tsx src/components/dashboard/contract-terms/__tests__/ContractTermsSettings.test.tsx src/components/dashboard/contract-terms/contract-terms-form.ts src/components/dashboard/desk-words.ts src/components/dashboard/enquiries/__tests__/enquiry-desk-format.test.ts src/components/dashboard/enquiries/__tests__/use-agreements-unsigned.test.ts src/components/dashboard/enquiries/enquiry-desk-format.ts src/components/dashboard/enquiries/use-agreements-unsigned.ts src/components/dashboard/proposals/ContractPanel.tsx src/components/dashboard/proposals/DepositPanel.tsx src/components/dashboard/proposals/OutOfDate.tsx src/components/dashboard/proposals/ProposalPanel.tsx src/components/dashboard/proposals/ProposalsStages.tsx src/components/dashboard/proposals/RecordedPayments.tsx src/components/dashboard/proposals/RecordedSignatures.tsx src/components/dashboard/proposals/__tests__/ContractPanel.test.tsx src/components/dashboard/proposals/__tests__/RecordedSignatures.test.tsx src/components/dashboard/proposals/__tests__/acceptance-format.test.ts src/components/dashboard/proposals/__tests__/agreement-format.test.ts src/components/dashboard/proposals/__tests__/proposal-memory.test.ts src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts src/components/dashboard/proposals/__tests__/signature-press.test.ts src/components/dashboard/proposals/__tests__/use-after-limit.test.ts src/components/dashboard/proposals/acceptance-format.ts src/components/dashboard/proposals/agreement-format.ts src/components/dashboard/proposals/proposal-memory.ts src/components/dashboard/proposals/proposals-desk-format.ts src/components/dashboard/proposals/signature-press.ts src/components/dashboard/proposals/use-after-limit.ts src/components/proposal/ClientContract.tsx src/components/proposal/ClientDeposit.tsx src/components/proposal/ClientPayments.tsx src/components/proposal/__tests__/ClientContract.test.tsx src/components/proposal/__tests__/ClientDeposit.test.tsx src/components/proposal/__tests__/proposal-document-format.test.ts src/components/proposal/proposal-document-format.ts src/lib/__tests__/agreement-words.test.ts src/lib/__tests__/role-capabilities.test.ts src/lib/agreement-words.ts src/lib/older-api.ts src/lib/role-capabilities.ts src/pages/DashboardPage.tsx src/pages/ProposalPage.tsx src/pages/__tests__/DashboardPage.agreements-link.test.tsx"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/agreements-on-acceptance-postgres.test.ts src/__tests__/agreements-recorded-migration.test.ts src/__tests__/agreements-table-postgres.test.ts src/__tests__/client-answer-notice.test.ts src/__tests__/client-file-postgres.test.ts src/__tests__/contract-signatures-postgres.test.ts src/__tests__/contract-signatures-reader.test.ts src/__tests__/helpers/event-writer-tables.ts src/__tests__/helpers/payments-db.ts src/__tests__/log-a-call-postgres.test.ts src/__tests__/people-erasure-postgres.test.ts src/__tests__/proposal-client-page-postgres.test.ts src/__tests__/proposals-client-response-postgres.test.ts src/__tests__/proposals-desk-postgres.test.ts src/__tests__/recorded-signatures-postgres.test.ts src/__tests__/stripe-webhook-postgres.test.ts src/db/schema.ts src/index.ts src/routes/contracts.ts src/routes/proposals.ts src/routes/recorded-agreements.ts src/scripts/check-required-postgres-suites.ts src/scripts/journeys-seed.ts src/scripts/journeys-stack.ts src/services/accepted-due.ts src/services/accepted-quote.ts src/services/client-answer-notice.ts src/services/client-file.ts src/services/contract-signatures.ts src/services/contract-terms.ts src/services/contracts.ts src/services/desk-agreements.ts src/services/people-erasure.ts src/services/recorded-signatures.ts src/utils/query.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/agreements.test.ts src/__tests__/contracts.test.ts src/agreements.ts src/client-file.ts src/contracts.ts src/index.ts src/user.ts"
+        },
+        {
+          "name": "every-journey-against-the-real-api",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs h"
+        },
+        {
+          "name": "planted-faults-i",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs i"
+        },
+        {
+          "name": "planted-faults-j",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs j"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-agree.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-agree.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-agree.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/proposals-desk.spec.ts e2e/proposal-contract.spec.ts e2e/proposal-deposit.spec.ts --reporter=list --retries=0"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "an-agreement-prepares-itself-without-a-price",
+          "the-list-does-not-look-for-a-price",
+          "a-later-draft-is-read-for-the-price",
+          "a-quote-of-nought-is-a-price",
+          "a-version-that-cannot-be-read-has-no-price",
+          "the-price-is-asked-for-row-by-row",
+          "the-agreement-comes-without-its-contract"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "types",
+        "names": [
+          "an-accepted-version-without-a-price-is-counted",
+          "one-prepared-by-hand-without-a-price-is-not-waited-for"
+        ]
+      }
+    },
+    "i": {
+      "steps": [],
+      "faults": {
+        "against": "against-i.txt",
+        "pkg": "web",
+        "names": [
+          "a-step-asks-for-all-that-stands-with-it",
+          "a-step-counts-as-stopped-at-at-once",
+          "a-step-is-never-stopped-at",
+          "a-row-pressed-waits-as-a-step-does",
+          "the-rooms-are-asked-for-with-every-proposal",
+          "rooms-that-could-not-be-read-are-never-asked-for-again",
+          "the-contract-does-not-wait-to-be-stopped-at",
+          "the-deposit-does-not-wait-to-be-stopped-at",
+          "the-payments-do-not-wait-to-be-stopped-at",
+          "a-refused-part-is-never-asked-for-again",
+          "a-part-refused-again-goes-round-and-round",
+          "a-refused-part-is-asked-for-on-a-page-nobody-sees",
+          "the-refused-parts-are-all-asked-for-at-once",
+          "the-minute-is-not-waited-for",
+          "a-refused-part-is-asked-for-after-the-person-has-gone-on",
+          "the-time-the-api-gives-is-not-kept-to",
+          "a-refusal-reads-as-any-other-failure",
+          "the-proposal-itself-is-never-asked-for-again"
+        ]
+      }
+    },
+    "j": {
+      "steps": [],
+      "faults": {
+        "against": "against-j.txt",
+        "pkg": "web",
+        "names": [
+          "the-contract-is-asked-for-beside-its-agreement",
+          "the-contract-is-asked-for-when-too-much-was-asked",
+          "the-panel-does-not-say-there-was-no-price",
+          "a-row-without-a-price-misses-an-agreement",
+          "the-record-is-said-a-third-time",
+          "a-notice-elsewhere-does-not-say-what-is-on-record",
+          "terms-already-saved-read-as-still-to-be-saved",
+          "a-waiting-button-is-seen-through"
+        ]
+      }
+    }
+  }
+}

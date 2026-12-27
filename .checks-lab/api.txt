@@ -1,0 +1,4 @@
+src/__tests__/agreements-recorded-migration.test.ts
+src/__tests__/client-answer-notice.test.ts
+src/__tests__/contract-signatures-reader.test.ts
+src/__tests__/migration-tail-readiness.test.ts

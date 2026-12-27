@@ -27,6 +27,7 @@ import {
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import type {
+  AcceptedByHandWay,
   DecisionActionClass,
   DecisionBody,
   DecisionEventKind,
@@ -46,7 +47,12 @@ import type {
   CaptureSourceKind,
   CompetitorTier,
   PageCheckOutcome,
+  PaymentDirection,
+  PaymentMethod,
+  PaymentReversalReason,
   PriceBasis,
+  SignatureWithdrawalReason,
+  SignedByHandWay,
   VatStatement,
   AnalyticsSnapshotPayload,
   BookingKind,
@@ -2719,6 +2725,11 @@ export const proposalStatusHistory = pgTable("proposal_status_history", {
   changedBy: uuid("changed_by").references(() => users.id),
   note: text("note"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  // Migration 0128: how, and on which day of the venue's calendar, a client
+  // told the venue that they accept, on a line the venue wrote. Empty on
+  // every other line, the client's own press included.
+  acceptedHow: varchar("accepted_how", { length: 10 }).$type<AcceptedByHandWay>(),
+  acceptedOn: date("accepted_on"),
 }, (table) => [
   index("proposal_status_history_proposal_idx").on(table.proposalId),
 ]);
@@ -2933,6 +2944,7 @@ export const proposalDepositRequests = pgTable("proposal_deposit_requests", {
   unique("proposal_deposit_requests_id_venue_unique").on(table.id, table.venueId),
   uniqueIndex("proposal_deposit_requests_one_in_force").on(table.proposalId).where(sql`${table.cancelledAt} IS NULL`),
   index("proposal_deposit_requests_proposal_idx").on(table.proposalId, table.createdAt),
+  uniqueIndex("proposal_deposit_requests_id_proposal_venue_idx").on(table.id, table.proposalId, table.venueId),
 ]);
 
 export const depositPayments = pgTable("deposit_payments", {
@@ -2965,6 +2977,50 @@ export const depositPayments = pgTable("deposit_payments", {
   index("deposit_payments_request_idx").on(table.depositRequestId, table.createdAt),
 ]);
 
+/**
+ * What the venue's own people wrote down of money taken by bank, card, cash
+ * or cheque, and of money given back (T-943). Append-only: triggers refuse
+ * every delete and truncate, and every update but the one that takes the free
+ * words out. A mistake is taken back by a `reversal` row, which one key holds
+ * to the same venue, proposal, kind, amount and currency as the row it names,
+ * once per row. The CHECKs and the triggers live in the migration.
+ */
+export const payments = pgTable("payments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  venueId: uuid("venue_id").notNull().references(() => venues.id),
+  proposalId: uuid("proposal_id").notNull(),
+  kind: varchar("kind", { length: 20 }).$type<PaymentDirection | "reversal">().notNull(),
+  amountMinor: integer("amount_minor").notNull(),
+  currency: varchar("currency", { length: 3 }).notNull(),
+  method: varchar("method", { length: 20 }).$type<PaymentMethod>(),
+  paidOn: date("paid_on"),
+  depositRequestId: uuid("deposit_request_id"),
+  reference: varchar("reference", { length: 140 }),
+  note: varchar("note", { length: 500 }),
+  wordsRemovedAt: timestamp("words_removed_at", { withTimezone: true }),
+  reversesId: uuid("reverses_id"),
+  reversesKind: varchar("reverses_kind", { length: 20 }).$type<PaymentDirection>(),
+  reason: varchar("reason", { length: 20 }).$type<PaymentReversalReason>(),
+  idempotencyKey: uuid("idempotency_key").notNull(),
+  /** An id without a key, as a contract's writer is. */
+  recordedBy: uuid("recorded_by").notNull(),
+  /** The clock at the write, not at the transaction's start: the rows' order is the order they were let through. */
+  recordedAt: timestamp("recorded_at", { withTimezone: true }).default(sql`clock_timestamp()`).notNull(),
+}, (table) => [
+  foreignKey({ columns: [table.proposalId, table.venueId], foreignColumns: [proposals.id, proposals.venueId], name: "payments_proposal_venue_fk" }),
+  foreignKey({ columns: [table.depositRequestId, table.proposalId, table.venueId], foreignColumns: [proposalDepositRequests.id, proposalDepositRequests.proposalId, proposalDepositRequests.venueId], name: "payments_deposit_request_fk" }),
+  unique("payments_reversal_target_unique").on(table.id, table.venueId, table.proposalId, table.kind, table.amountMinor, table.currency),
+  foreignKey({
+    columns: [table.reversesId, table.venueId, table.proposalId, table.reversesKind, table.amountMinor, table.currency],
+    foreignColumns: [table.id, table.venueId, table.proposalId, table.kind, table.amountMinor, table.currency],
+    name: "payments_reverses_fk",
+  }),
+  unique("payments_reversed_once").on(table.reversesId),
+  unique("payments_one_press").on(table.venueId, table.idempotencyKey),
+  index("payments_proposal_idx").on(table.proposalId, table.recordedAt),
+  index("payments_deposit_request_idx").on(table.depositRequestId).where(sql`${table.depositRequestId} IS NOT NULL`),
+]);
+
 export const proposalContractVersions = pgTable("proposal_contract_versions", {
   id: uuid("id").primaryKey().defaultRandom(),
   venueId: uuid("venue_id").notNull().references(() => venues.id),
@@ -2984,23 +3040,109 @@ export const proposalContractVersions = pgTable("proposal_contract_versions", {
   unique("proposal_contract_versions_id_venue_unique").on(table.id, table.venueId),
 ]);
 
+/**
+ * A signature on one contract version: the client's own, given on their link,
+ * or one the venue wrote down (given: "recorded", migration 0128), which has
+ * the way, the day, who recorded it and the press that did, and neither an
+ * email address nor words agreed to. Never changed or removed.
+ *
+ * Only services/contract-signatures.ts reads this table: a recorded signature
+ * can be taken back, and whoever asked the table alone would call it signed.
+ *
+ * At most one stands on a version. The first of a version follows none; every
+ * other names, in `followsId`, the one taken back before it, by a key to the
+ * row that took it back (declared in the migration alone: the two tables name
+ * each other). The CHECKs live there too.
+ */
 export const proposalContractSignatures = pgTable("proposal_contract_signatures", {
   id: uuid("id").primaryKey().defaultRandom(),
   venueId: uuid("venue_id").notNull(),
   contractVersionId: uuid("contract_version_id").notNull(),
   documentHash: varchar("document_hash", { length: 64 }).notNull(),
   signerName: varchar("signer_name", { length: 200 }).notNull(),
-  signerEmail: varchar("signer_email", { length: 255 }).notNull(),
-  consentStatement: text("consent_statement").notNull(),
+  signerEmail: varchar("signer_email", { length: 255 }),
+  consentStatement: text("consent_statement"),
   userAgent: varchar("user_agent", { length: 512 }),
   shareTokenId: uuid("share_token_id"),
   shareTokenPrefix: varchar("share_token_prefix", { length: 16 }),
+  /** When the client pressed Sign, or when the venue wrote the signature down. */
   signedAt: timestamp("signed_at", { withTimezone: true }).defaultNow().notNull(),
+  given: varchar("given", { length: 10 }).$type<"link" | "recorded">().default("link").notNull(),
+  how: varchar("how", { length: 10 }).$type<SignedByHandWay>(),
+  signedOn: date("signed_on"),
+  /** An id without a key, as a contract's writer is. */
+  recordedBy: uuid("recorded_by"),
+  idempotencyKey: uuid("idempotency_key"),
+  followsId: uuid("follows_id"),
 }, (table) => [
   foreignKey({ columns: [table.contractVersionId, table.documentHash], foreignColumns: [proposalContractVersions.id, proposalContractVersions.documentHash], name: "proposal_contract_signatures_version_hash_fk" }),
   foreignKey({ columns: [table.contractVersionId, table.venueId], foreignColumns: [proposalContractVersions.id, proposalContractVersions.venueId], name: "proposal_contract_signatures_version_venue_fk" }),
-  unique("proposal_contract_signatures_one_per_version").on(table.contractVersionId),
+  unique("proposal_contract_signatures_one_press").on(table.venueId, table.idempotencyKey),
+  unique("proposal_contract_signatures_withdrawal_target").on(table.id, table.contractVersionId, table.venueId, table.given),
+  uniqueIndex("proposal_contract_signatures_first_of_version").on(table.contractVersionId).where(sql`${table.followsId} IS NULL`),
+  uniqueIndex("proposal_contract_signatures_one_after").on(table.followsId).where(sql`${table.followsId} IS NOT NULL`),
 ]);
+
+/**
+ * A recorded signature taken back, once, with the reason (migration 0128). A
+ * client's own signature never can be: `given` is always "recorded", and one
+ * key holds it to the signature's. Never changed but for its note, which can
+ * be taken out, and never removed; the triggers live in the migration.
+ */
+export const proposalContractSignatureWithdrawals = pgTable("proposal_contract_signature_withdrawals", {
+  signatureId: uuid("signature_id").primaryKey(),
+  contractVersionId: uuid("contract_version_id").notNull(),
+  venueId: uuid("venue_id").notNull(),
+  given: varchar("given", { length: 10 }).$type<"recorded">().default("recorded").notNull(),
+  reason: varchar("reason", { length: 20 }).$type<SignatureWithdrawalReason>().notNull(),
+  note: varchar("note", { length: 500 }),
+  wordsRemovedAt: timestamp("words_removed_at", { withTimezone: true }),
+  recordedBy: uuid("recorded_by").notNull(),
+  recordedAt: timestamp("recorded_at", { withTimezone: true }).default(sql`clock_timestamp()`).notNull(),
+  idempotencyKey: uuid("idempotency_key").notNull(),
+}, (table) => [
+  foreignKey({
+    columns: [table.signatureId, table.contractVersionId, table.venueId, table.given],
+    foreignColumns: [proposalContractSignatures.id, proposalContractSignatures.contractVersionId, proposalContractSignatures.venueId, proposalContractSignatures.given],
+    name: "proposal_contract_signature_withdrawals_signature_fk",
+  }),
+  unique("proposal_contract_signature_withdrawals_followed").on(table.signatureId, table.contractVersionId),
+  unique("proposal_contract_signature_withdrawals_one_press").on(table.venueId, table.idempotencyKey),
+]);
+
+/**
+ * The free words written beside a recorded signature (migration 0128), in a
+ * row of their own: the signature is never changed, and words that name
+ * somebody have to be able to go. No row where nothing was written.
+ */
+export const proposalContractSignatureNotes = pgTable("proposal_contract_signature_notes", {
+  signatureId: uuid("signature_id").primaryKey(),
+  contractVersionId: uuid("contract_version_id").notNull(),
+  venueId: uuid("venue_id").notNull(),
+  given: varchar("given", { length: 10 }).$type<"recorded">().default("recorded").notNull(),
+  note: varchar("note", { length: 500 }),
+  wordsRemovedAt: timestamp("words_removed_at", { withTimezone: true }),
+}, (table) => [
+  foreignKey({
+    columns: [table.signatureId, table.contractVersionId, table.venueId, table.given],
+    foreignColumns: [proposalContractSignatures.id, proposalContractSignatures.contractVersionId, proposalContractSignatures.venueId, proposalContractSignatures.given],
+    name: "proposal_contract_signature_notes_signature_fk",
+  }),
+]);
+
+/**
+ * The venue's own terms, kept once: every agreement that prepares itself when
+ * a client accepts takes them (migration 0128). Null terms: the venue keeps
+ * none, and none prepares itself. `revision` goes up with each save.
+ */
+export const venueContractTerms = pgTable("venue_contract_terms", {
+  venueId: uuid("venue_id").primaryKey().references(() => venues.id),
+  terms: text("terms"),
+  revision: integer("revision").notNull().default(1),
+  /** An id without a key, as a contract's writer is. */
+  updatedBy: uuid("updated_by").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
 
 // ---------------------------------------------------------------------------
 // 23d. event-plan lifecycle — cross-role change feed and notifications.

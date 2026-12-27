@@ -133,6 +133,13 @@ function bearer(user: { readonly id: string; readonly role: string; readonly ven
   return { authorization: `Bearer ${JSON.stringify({ id: user.id, email: `${user.role}-${user.id}@example.test`, role: user.role, venueId: user.venueId, platformRole: user.platformRole ?? "none" })}` };
 }
 
+/** One more colleague at a venue, signed in. */
+export async function addColleague(pool: Pool, venueId: string, role: "admin" | "manager" | "sales" | "staff", name: string): Promise<{ readonly id: string; readonly headers: Record<string, string> }> {
+  const id = randomUUID();
+  await pool.query("INSERT INTO users (id, email, name, role, venue_id, platform_role) VALUES ($1, $2, $3, $4, $5, 'none')", [id, `${role}-${id}@example.test`, name, role, venueId]);
+  return { id, headers: bearer({ id, role, venueId }) };
+}
+
 /**
  * A venue (with the slug deposits are configured for, unless told otherwise),
  * a room, a layout that belongs to an event, an enquiry with the client's
@@ -146,6 +153,8 @@ export async function seedAcceptedProposal(pool: Pool, options: {
   /** Makes the venue a test venue, whose email goes to this address. */
   readonly testMailTo?: string;
   readonly totalMinor?: number;
+  /** The accepted version has no quote: a room plan the client said yes to. */
+  readonly withoutQuote?: boolean;
   readonly status?: "accepted" | "sent";
   readonly ownEvent?: boolean;
 } = {}): Promise<AcceptedProposalFixture> {
@@ -188,7 +197,7 @@ export async function seedAcceptedProposal(pool: Pool, options: {
     configurationId,
     layoutRevision: null,
     capacityNote: null,
-    quote: {
+    quote: options.withoutQuote === true ? null : {
       quoteId: null, currency: "GBP",
       lineItems: [{ description: "Grand Hall hire", quantity: 1, unitAmountMinor: totalMinor, lineTotalMinor: totalMinor }],
       subtotalMinor: totalMinor, totalMinor,

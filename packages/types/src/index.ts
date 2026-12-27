@@ -1028,6 +1028,7 @@ export {
   USER_ROLES,
   UserRoleSchema,
   VENUE_ADMINISTRATION_ROLES,
+  CONTRACT_TERMS_EDIT_ROLES,
   PLATFORM_ROLES,
   PlatformRoleSchema,
   EmailSchema,
@@ -2811,6 +2812,10 @@ export * from "./crowded-day.js";
 // the contract's simple electronic signature with its audit record.
 export * from "./deposits.js";
 export * from "./contracts.js";
+// Payments the venue took itself, by bank, card, cash or cheque, and how one is put right (T-943).
+export * from "./payments.js";
+// Agreements prepared from the venue's own terms, and signatures and acceptances the office writes down (T-1115).
+export * from "./agreements.js";
 export * from "./reference-loadouts.js";
 export * from "./decision.js";
 // The job list (T-702): Stuck work for platform administrators.

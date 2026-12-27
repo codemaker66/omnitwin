@@ -1,9 +1,11 @@
-import { archivedUnsignedNote, archivedUnsignedVersionIn, occasionLabel, type AcceptedDue, type DepositDue, type PricingType, type ProposalFacts, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
+import { archivedUnsignedNote, archivedUnsignedVersionIn, occasionLabel, type AcceptedDue, type DepositDue, type DeskAgreement, type DeskDeposit, type PricingType, type ProposalFacts, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
 import type { DeskProposal, ProposalDeskGroup, ProposalHistoryEntry } from "../../../api/proposals.js";
+import { signedByHandWords } from "../../../lib/agreement-words.js";
 import { formatMinorAsCurrency } from "../../../lib/money-input.js";
 import { documentFacts } from "../../proposal/proposal-document-format.js";
 import { proposalStatusWords } from "../clients/clients-desk-format.js";
 import { relativeAge, venueMoment, type SummaryPart } from "../enquiries/enquiry-desk-format.js";
+import { acceptedByVenueWords } from "./acceptance-format.js";
 import { quoteTotal, readQuoteLines, type QuoteLineRead } from "./quote-lines.js";
 
 // ---------------------------------------------------------------------------
@@ -13,7 +15,36 @@ import { quoteTotal, readQuoteLines, type QuoteLineRead } from "./quote-lines.js
 // as what happened rather than as status codes.
 // ---------------------------------------------------------------------------
 
-export type ProposalFilter = ProposalDeskGroup | "all";
+/** What the list shows: a group, every proposal, the accepted ones with no
+ *  whole deposit on record (one asked for and still to come, or none asked for
+ *  here and no payment written down), or the accepted ones whose agreement
+ *  nobody has signed. */
+export type ProposalFilter = ProposalDeskGroup | "all" | MissingFilter;
+/** The two that list what an accepted proposal still lacks, beside its group. */
+export type MissingFilter = "agreement_unsigned" | "deposit_to_come";
+
+export function isMissingFilter(filter: ProposalFilter): filter is MissingFilter {
+  return filter === "agreement_unsigned" || filter === "deposit_to_come";
+}
+
+/** What a filter asks the API for. */
+export function filterQuery(filter: ProposalFilter): { readonly group?: ProposalDeskGroup; readonly deposit?: "to_come"; readonly agreement?: "unsigned" } {
+  if (filter === "all") return {};
+  if (filter === "agreement_unsigned") return { agreement: "unsigned" };
+  return filter === "deposit_to_come" ? { deposit: "to_come" } : { group: filter };
+}
+
+/** What the list says when a filter finds none. */
+export function emptyFilterWords(filter: ProposalFilter): { readonly title: string; readonly hint: string } {
+  if (filter === "all") return { title: "No proposals yet", hint: "A proposal is drafted from a deal in the pipeline, or with New proposal." };
+  if (filter === "agreement_unsigned") {
+    return { title: "No agreement is waiting to be signed", hint: "Each agreement prepared for an accepted proposal is signed. Choose All to see every proposal." };
+  }
+  if (filter === "deposit_to_come") {
+    return { title: "No deposit is missing", hint: "Each accepted proposal has had its deposit, or a payment, on record. Choose All to see every proposal." };
+  }
+  return { title: `Nothing under ${groupWords(filter)}`, hint: "Choose All to see every proposal." };
+}
 
 /** Each group's statuses, as the API groups them (GET /proposals/desk). */
 export const GROUP_STATUSES: Readonly<Record<ProposalDeskGroup, readonly string[]>> = {
@@ -91,7 +122,64 @@ export function rowDetails(row: DeskProposal): string[] {
     occasionLabel(row.eventType),
     row.guestCount === null ? null : `${row.guestCount.toLocaleString("en-GB")} ${row.guestCount === 1 ? "guest" : "guests"}`,
     row.latestTotalMinor === null ? null : money(row.latestTotalMinor, row.latestCurrency ?? "GBP"),
+    rowAgreement(row.agreement ?? null),
+    rowDeposit(row.deposit ?? null),
   ].filter((part): part is string => part !== null);
+}
+
+/** Where an accepted proposal's agreement stands, in a few words, and why
+ *  there is none; null where the list does not say, or says it in a way this
+ *  page does not know. */
+export function rowAgreement(agreement: DeskAgreement | null): string | null {
+  if (agreement === null) return null;
+  switch (agreement.state) {
+    case "not_prepared":
+      switch (agreement.why) {
+        // Nothing was priced, so there is no agreement to miss.
+        case "no_price": return null;
+        case "no_terms": return "no agreement prepared, the venue keeps no terms";
+        case "older_version": return "agreement prepared for an earlier version only";
+        default: return "no agreement prepared yet";
+      }
+    case "to_sign": return agreement.onLink ? "agreement waiting for the client" : "agreement not signed, no email for a link";
+    case "signed": return "agreement signed on their link";
+    case "recorded": {
+      const how = signedByHandWords(agreement.how);
+      return how === null ? "agreement signed, recorded here" : `agreement signed ${how}, recorded here`;
+    }
+    default: return null;
+  }
+}
+
+/** Whether a signature can be written down on it now: an agreement is there, and nobody has signed. */
+export function awaitsSignature(row: Pick<DeskProposal, "agreement">): boolean {
+  return row.agreement?.state === "to_sign";
+}
+
+/** Where an accepted proposal's deposit stands, in a few words; null where the
+ *  list does not say, or says it in a way this page does not know. */
+export function rowDeposit(deposit: DeskDeposit | null): string | null {
+  if (deposit === null) return null;
+  const held = money(deposit.heldMinor, deposit.currency);
+  if (deposit.state === "not_asked") return deposit.heldMinor > 0 ? `${held} received` : "no deposit held";
+  if (deposit.amountMinor === null) return null;
+  const amount = money(deposit.amountMinor, deposit.currency);
+  switch (deposit.state) {
+    case "requested": return deposit.heldMinor > 0 ? `${held} of ${amount} deposit received` : `${amount} deposit due`;
+    case "processing": return `${amount} deposit on its way`;
+    case "mismatch": return "deposit paid does not match";
+    case "paid": return `${amount} deposit paid`;
+    case "partially_refunded": return "deposit paid, part given back";
+    case "refunded": return "deposit given back";
+    default: return null;
+  }
+}
+
+/** Whether a payment can be written down against it now: asked for or never
+ *  asked for, and none on its way that the page would have to wait for. */
+export function awaitsRecord(row: Pick<DeskProposal, "deposit">): boolean {
+  const deposit = row.deposit ?? null;
+  return deposit !== null && deposit.toCome && (deposit.state === "requested" || deposit.state === "not_asked");
 }
 
 /** Whether the client's link has been opened since the proposal was last
@@ -410,6 +498,8 @@ export function elsewhereWords(title: string, where: "step" | "version" | "reply
 
 /** The client's answer as the desk can record it for them. */
 export type ClientAnswer = "accepted" | "declined" | "changes_requested";
+/** An answer that is not an acceptance: a yes is written down with who, how and when (acceptance-format.ts). */
+export type OtherAnswer = Exclude<ClientAnswer, "accepted">;
 
 export const CLIENT_ANSWERS: readonly { readonly to: ClientAnswer; readonly label: string }[] = [
   { to: "accepted", label: "They accept it" },
@@ -425,7 +515,7 @@ export function answerConsequence(answer: ClientAnswer, version: number, hasDeal
   const it = `Version ${String(version)}`;
   switch (answer) {
     case "accepted":
-      return `${it} is marked accepted, with no name against it, and their link shows it as accepted.${hasDeal ? " Its deal, if still open, is marked won." : ""} You can then prepare the contract and ask for the deposit here.`;
+      return `${it} is marked accepted, and their link says that the venue recorded it, with this name, way and day.${hasDeal ? " Its deal, if still open, is marked won." : ""} The contract is prepared from the venue's own terms, or here by you while it keeps none, and you can ask for the deposit. It cannot be taken back here.`;
     case "declined":
       return `${it} is marked declined, and their link says so.${hasDeal ? " Its deal, if still open, is marked lost." : ""} It cannot be sent again.`;
     case "changes_requested":
@@ -754,7 +844,8 @@ function historySentence(entry: ProposalHistoryEntry): string {
   switch (entry.toStatus) {
     case "sent": return "Sent to the client.";
     case "changes_requested": return byClient ? "The client asked for changes." : "Marked as changes asked for.";
-    case "accepted": return byClient ? "The client accepted it." : "Marked accepted.";
+    // One the venue wrote down never reads as the client's own press, whoever is still named beside it.
+    case "accepted": return byClient && (entry.acceptedHow ?? null) === null ? "The client accepted it." : acceptedByVenueWords(entry.acceptedHow, entry.acceptedOn, entry.changedByName);
     case "declined": return byClient ? "The client declined it." : "Marked declined.";
     case "withdrawn": return "Withdrawn.";
     case "expired": return "It ran out.";

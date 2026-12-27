@@ -3,6 +3,7 @@ import type { PromotionDraft } from "@omnitwin/types";
 import { letPageGo } from "../../../lib/page-leave.js";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 import { forgetProposalMemory, rememberReply } from "../proposals/proposal-memory.js";
+import { openTerms } from "../contract-terms/contract-terms-form.js";
 import { venueWords } from "../venue-settings-form.js";
 import {
   amendWords, forgetAllDeskWords, forgetDeskWords, hasUnsavedWords, keepWords, recallWords, unsavedRecords, unsavedWordsNamed, type DeskWords,
@@ -70,6 +71,20 @@ describe("words typed in a desk's form", () => {
     forgetDeskWords("u1");
     expect(unsavedRecords("u1", "leave")).toEqual([]);
     expect(unsavedRecords("u2", "staff")).toHaveLength(1);
+  });
+
+  it("in the venue's terms for agreements are named only while they differ from the saved ones", () => {
+    // The page asks before a reload only while somebody is signed in.
+    useAuthStore.getState().setUser(person);
+    const saved = { terms: "1. A deposit holds the date.", revision: 1, updatedAt: "2026-12-01T10:00:00.000Z", updatedBy: "Catherine Tait" };
+    keepWords("u1", "terms", "v1", openTerms(saved));
+    expect(unsavedWordsNamed("u1")).toEqual([]);
+    expect(reloadHeld()).toBe(false);
+    keepWords("u1", "terms", "v1", { ...openTerms(saved), words: "1. A deposit holds the date. 2. No smoke machines." });
+    expect(unsavedWordsNamed("u1")).toEqual(["the venue's terms for agreements"]);
+    expect(reloadHeld()).toBe(true);
+    forgetDeskWords("u1");
+    expect(recallWords("u1", "terms", "v1")).toBeNull();
   });
 
   it("in the venue's details are named only while a box says something not stored", () => {
