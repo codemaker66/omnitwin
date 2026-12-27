@@ -1,0 +1,7 @@
+{
+ "a-plan-taken-over-is-called-somebody-elses-submission": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "        if (!isRowPlanFormat(current.planFormat)) return null;\n",
+  "to": "        if (!isRowPlanFormat(current.planFormat)) throw new SnapshotConflictError(config.id);\n"
+ }
+}

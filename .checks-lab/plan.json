@@ -1,0 +1,63 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/routes/configuration-reviews.ts src/__tests__/plan-save-races-postgres.test.ts src/__tests__/plan-adoption-postgres.test.ts src/__tests__/plan-adoption-around-postgres.test.ts"
+    },
+    {
+     "name": "the-migrations-from-nothing",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "platform-gate-2-of-3",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 2/3"
+    },
+    {
+     "name": "a-plan-taken-over-is-called-somebody-elses-submission",
+     "run": "bash .checks-lab/fault.sh a-plan-taken-over-is-called-somebody-elses-submission fresh src/__tests__/plan-save-races-postgres.test.ts",
+     "expect": "fail"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "the-migrations-from-nothing",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "platform-gate-3-of-3",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 3/3"
+    },
+    {
+     "name": "every-place-of-every-race",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && VENVIEWER_PLAN_SAVE_RUN=whole bash ../../.checks-lab/platform-db.sh every-place-of-every-race 1 0 src/__tests__/plan-save-races-postgres.test.ts"
+    },
+    {
+     "name": "adoption-under-load",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh adoption-under-load 10 3 src/__tests__/plan-adoption-postgres.test.ts src/__tests__/plan-adoption-around-postgres.test.ts src/__tests__/plan-switches-postgres.test.ts"
+    }
+   ]
+  },
+  "3": {
+   "steps": []
+  },
+  "4": {
+   "steps": []
+  }
+ }
+}
