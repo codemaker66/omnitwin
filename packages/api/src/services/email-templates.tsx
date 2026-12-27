@@ -962,7 +962,10 @@ export async function configChangesRequested(
 // --- hallkeeperNotified ---
 
 export interface HallkeeperNotifiedData extends ConfigReviewCommon {
-  readonly eventDate: string | null;
+  /** The day the Diary holds the room for the event, in the venue's words
+   *  ("Monday 15 June 2026"); null when no booking holds it. Never a day
+   *  that was only asked for. */
+  readonly bookedDay: string | null;
   readonly hallkeeperUrl: string;
 }
 
@@ -976,7 +979,7 @@ export function HallkeeperNotifiedEmail(props: HallkeeperNotifiedData): ReactEle
       <Text style={paragraphStyle}>A new event layout has been approved and is ready for you.</Text>
       <EventMetaTable
         data={props}
-        extra={[{ label: "Date", value: props.eventDate }]}
+        extra={[{ label: "Date", value: props.bookedDay ?? "Not in the Diary" }]}
       />
       <Text style={{ ...paragraphStyle, marginTop: 16 }}>
         Your sheet includes the furniture manifest, technical requirements,

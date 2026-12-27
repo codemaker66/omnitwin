@@ -5,6 +5,7 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { asc, eq } from "drizzle-orm";
+import type { BookingKind, BookingLiveness } from "@omnitwin/types";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as schema from "../db/schema.js";
 import { configurationReviewRoutes } from "../routes/configuration-reviews.js";
@@ -100,6 +101,83 @@ describe.skipIf(target === undefined)("supported internal review routes on dispo
     expect(approved.statusCode).toBe(200);
     expect(approved.json< { data: { notificationPolicy: string } } >().data.notificationPolicy).toBe("team_requested");
     await expect.poll(() => email.mock.calls.length).toBe(3);
+  });
+
+  // The day in the email that tells the hallkeepers a layout was approved. A client asks for a day; the Diary books one. The
+  // email gives the day the room is booked for, as the reviews desk and the setup sheet do, and says so when there is none.
+  describe("the day the hallkeepers are emailed", () => {
+    const asksFor = (f: Fixture, preferredDate: string) => db.insert(schema.enquiries).values({
+      venueId: f.venueId, spaceId: f.roomId, configurationId: f.configId, state: "submitted", name: "Test guest", email: `${randomUUID()}@demo.invalid`, preferredDate });
+    const books = (f: Fixture, startsAt: string, endsAt: string, more: { kind?: BookingKind; status?: BookingLiveness } = {}) => db.insert(schema.bookings).values({
+      venueId: f.venueId, spaceId: f.roomId, eventId: f.eventId, title: "Test booking", kind: more.kind ?? "ink", status: more.status ?? "active",
+      startsAt: new Date(startsAt), endsAt: new Date(endsAt) });
+
+    /** Submits and approves it. What the hallkeeper's email gives as its date, and the day the desk's queue and the setup sheet go by. */
+    async function approvedAndTold(f: Fixture): Promise<{ readonly emailed: string | null; readonly html: string; readonly desk: string | null; readonly sheet: string | null }> {
+      expect((await post(f, "submit")).statusCode).toBe(200);
+      expect((await post(f, "start-review")).statusCode).toBe(200);
+      const queue = await server.inject({ method: "GET", url: "/configurations/reviews/pending", headers: f.headers });
+      const row = queue.json<{ data: { entries: { id: string; eventStartsAt: string | null }[] } }>().data.entries.find((entry) => entry.id === f.configId);
+      expect(row, queue.body).toBeDefined();
+      expect((await post(f, "approve")).statusCode).toBe(200);
+      const told = () => (email.mock.calls as [{ html: string }, { idempotencyKey: string }][])
+        .find(([, { idempotencyKey }]) => idempotencyKey.startsWith("hallkeeper-notified:"))?.[0].html;
+      await expect.poll(told, { timeout: 10_000 }).toBeDefined();
+      const html = told() ?? "";
+      const sheet = await assembleSheetDataV2(db, f.configId, "http://127.0.0.1");
+      return { emailed: />Date<\/td><td[^>]*>([^<]*)</u.exec(html)?.[1] ?? null, html,
+        desk: row?.eventStartsAt ?? null, sheet: sheet?.payload.timing?.eventStart ?? null };
+    }
+
+    it("is the booked one, not the one the client first asked for", async () => {
+      const f = await fixture({ name: "Real event plan", eventName: "Real event" });
+      await asksFor(f, "2030-05-14");
+      await books(f, "2030-05-21T17:00:00.000Z", "2030-05-21T21:00:00.000Z");
+      const { emailed, html, desk, sheet } = await approvedAndTold(f);
+      expect(emailed).toBe("Tuesday 21 May 2030");
+      expect(html).not.toContain("14 May");
+      expect([desk, sheet]).toEqual(["2030-05-21T17:00:00.000Z", "2030-05-21T17:00:00.000Z"]);
+    });
+
+    it("is the booked one when nobody asked for a day: the layout was started from the event", async () => {
+      const f = await fixture({ name: "Real event plan", eventName: "Real event" });
+      // Half past midnight in Glasgow, still the 20th in UTC: the day is the venue's.
+      await books(f, "2030-05-20T23:30:00.000Z", "2030-05-21T21:00:00.000Z");
+      const { emailed, desk, sheet } = await approvedAndTold(f);
+      expect(emailed).toBe("Tuesday 21 May 2030");
+      expect([desk, sheet]).toEqual(["2030-05-20T23:30:00.000Z", "2030-05-20T23:30:00.000Z"]);
+    });
+
+    it("is the next one not over yet when the event holds the room more than once", async () => {
+      const f = await fixture({ name: "Real event plan", eventName: "Real event" });
+      await books(f, "2020-05-19T17:00:00.000Z", "2020-05-19T21:00:00.000Z");
+      await books(f, "2030-05-23T17:00:00.000Z", "2030-05-23T21:00:00.000Z");
+      await books(f, "2030-05-21T17:00:00.000Z", "2030-05-21T21:00:00.000Z");
+      const { emailed, desk, sheet } = await approvedAndTold(f);
+      expect(emailed).toBe("Tuesday 21 May 2030");
+      expect([desk, sheet]).toEqual(["2030-05-21T17:00:00.000Z", "2030-05-21T17:00:00.000Z"]);
+    });
+
+    it("is the day guests come in when the hire starts the evening before, as on the sheet", async () => {
+      const f = await fixture({ name: "Real event plan", eventName: "Real event" });
+      await books(f, "2030-05-20T19:00:00.000Z", "2030-05-21T21:00:00.000Z");
+      await db.insert(schema.eventPhases).values({ eventId: f.eventId, spaceId: f.roomId, templateKey: "arrival", name: "Arrival", sortOrder: 0,
+        durationMinutes: 30, startsAt: new Date("2030-05-21T17:00:00.000Z") });
+      const { emailed, sheet } = await approvedAndTold(f);
+      expect(emailed).toBe("Tuesday 21 May 2030");
+      expect(sheet).toBe("2030-05-21T17:00:00.000Z");
+    });
+
+    it.each(["asked for and never booked", "asked for, its booking released", "asked for, only of interest so far", "neither asked for nor booked"])("is not in the Diary when it was %s", async (standing) => {
+      const f = await fixture({ name: "Real event plan", eventName: "Real event" });
+      if (standing.startsWith("asked for")) await asksFor(f, "2030-05-14");
+      if (standing.endsWith("released")) await books(f, "2030-05-21T17:00:00.000Z", "2030-05-21T21:00:00.000Z", { status: "released" });
+      if (standing.includes("interest")) await books(f, "2030-05-21T17:00:00.000Z", "2030-05-21T21:00:00.000Z", { kind: "prospect" });
+      const { emailed, html, desk, sheet } = await approvedAndTold(f);
+      expect(emailed).toBe("Not in the Diary");
+      expect(html).not.toContain("May 2030");
+      expect([desk, sheet]).toEqual([null, null]);
+    });
   });
 
   it("submits, approves and reopens a real frozen sheet without invoking email", async () => {
