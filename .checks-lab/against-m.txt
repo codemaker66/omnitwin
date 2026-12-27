@@ -1,0 +1,2 @@
+src/__tests__/requests-client-words-postgres.test.ts
+src/__tests__/requests-living-postgres.test.ts

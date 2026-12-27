@@ -1,22 +1,26 @@
+import { createHash } from "node:crypto";
 import {
-  addRotaDays, contractDocumentDigest, normaliseEmail, normalisePhone, polygonBoundingBox, proposalVersionPayloadDigest,
+  addRotaDays, contractDocumentDigest, depositFromPercent, normaliseEmail, normalisePhone, polygonBoundingBox, proposalVersionPayloadDigest,
   PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION, rotaInstant, rotaLocalDate, rotaWeekdayIndex,
   type ClientFileEntryKind, type FloorPlanPoint, type ProposalVersionPayload,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import {
-  activities, bookings, contactPoints, contacts, enquiries, followUpTasks, guestLeads, opportunities, pricingRules, proposalContractSignatures,
-  proposalContractVersions, proposals, proposalVersions, spaces, users, venues,
+  activities, bookings, configurations, contactPoints, contacts, enquiries, eventConfigurationLinks, followUpTasks, guestLeads, opportunities, pricingRules, proposalContractSignatures,
+  proposalContractVersions, proposalDepositRequests, proposals, proposalShareTokens, proposalStatusHistory, proposalVersions, spaces, users, venues,
 } from "../db/schema.js";
 import { contractDocument } from "../services/contracts.js";
 import { insertBoundBookings } from "../services/event-binding.js";
+import { JOURNEYS_VENUE_SLUG } from "./journeys-stack-target.js";
 
 // ---------------------------------------------------------------------------
 // The journeys' venue: the records each journey starts from, and nothing more.
 //
 // One venue, marked as a fixture, with three rooms, a rate list, one member of
 // staff for each role, a client, the Diary records the first four journeys
-// start from, and one client with a history, who is on record three times over.
+// start from, one client with a history, who is on record three times over, two
+// proposals whose clients accepted them and were asked for a deposit, and the
+// plan that makes today's dinner the client's own.
 // Every person is on a reserved example.test address. Every id is fixed but the
 // events' own, which the Diary's writer gives; the manifest returned here is
 // what the stack hands the journeys, so the web side holds no id of its own.
@@ -115,6 +119,27 @@ export interface JourneysManifest {
     /** Someone else of the same surname, who is nobody's second record. */
     readonly namesake: { readonly contactId: string; readonly name: string };
   };
+  /** Job 8: two deposits the venue has asked for, one the client will pay by card and one that comes to the bank. */
+  readonly recordADeposit: {
+    readonly byCard: AskedDeposit;
+    readonly byHand: AskedDeposit;
+    /** How many accepted proposals start with no deposit on record: these two, and job 10's wedding, whose deposit nobody asked for. */
+    readonly notOnRecord: number;
+  };
+  /** Job 18: the event that is `people.client`'s own, today's confirmed dinner. They have asked for nothing yet: the journey asks for them. */
+  readonly answerAClient: { readonly eventId: string };
+}
+
+/** One accepted proposal and the deposit its client was asked for. */
+export interface AskedDeposit {
+  readonly proposalId: string;
+  readonly title: string;
+  readonly clientName: string;
+  readonly requestId: string;
+  readonly acceptedTotalMinor: number;
+  readonly amountMinor: number;
+  /** What the client's link ends in. */
+  readonly linkToken: string;
 }
 
 /** One record of a client's history, by the kind their file gives it. */
@@ -142,6 +167,16 @@ const CLIENT = {
   standsAs: { userId: id(41), leadId: id(42), contactId: id(43) },
 } as const;
 const NAMESAKE = { contactId: id(44), name: "Ewan Drummond" } as const;
+
+const DEPOSIT_BASIS_POINTS = 2_500;
+const askedDeposit = (first: number, title: string, clientName: string, acceptedTotalMinor: number, linkToken: string): AskedDeposit => ({
+  proposalId: id(first), requestId: id(first + 1), title, clientName, acceptedTotalMinor,
+  amountMinor: depositFromPercent(acceptedTotalMinor, DEPOSIT_BASIS_POINTS), linkToken,
+});
+const DEPOSITS = {
+  byCard: askedDeposit(61, "Kinnear retirement dinner", "Isla Kinnear", 250_000, "journeys-link-to-the-kinnear-proposal"),
+  byHand: askedDeposit(63, "Muir ceilidh", "Rosetta Muir", 320_000, "journeys-link-to-the-muir-proposal"),
+} as const;
 
 function rectangle(widthM: number, lengthM: number): FloorPlanPoint[] {
   const halfWidth = widthM / 2;
@@ -264,6 +299,57 @@ async function seedTheClientsHistory(db: Database): Promise<void> {
   });
 }
 
+/**
+ * Job 8. Two clients each accepted a proposal sent to them by a link of their
+ * own, and the venue asked each for a quarter of it as the deposit. Neither has
+ * paid. Their proposals stand on their own, with no enquiry, deal or booking, so
+ * no other journey meets them.
+ */
+async function seedTheDeposits(db: Database): Promise<void> {
+  for (const { proposalId, requestId, title, clientName, acceptedTotalMinor, amountMinor, linkToken } of Object.values(DEPOSITS)) {
+    const payload: ProposalVersionPayload = {
+      schemaVersion: PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION, title, clientMessage: null, configurationId: null, layoutRevision: null, capacityNote: null,
+      quote: {
+        quoteId: null, currency: "GBP", subtotalMinor: acceptedTotalMinor, totalMinor: acceptedTotalMinor,
+        lineItems: [{ description: `${ROOMS.gardenRoom.name}, evening`, quantity: 1, unitAmountMinor: acceptedTotalMinor, lineTotalMinor: acceptedTotalMinor }],
+      },
+      facts: { eventDate: "2031-10-11", guestCount: 60, occasion: "dinner", roomName: ROOMS.gardenRoom.name, roomSlug: ROOMS.gardenRoom.slug },
+    };
+    const sourceHash = proposalVersionPayloadDigest(payload);
+    await db.insert(proposals).values({
+      id: proposalId, venueId: VENUE_ID, title, status: "accepted", currentVersion: 1, sentVersion: 1, sentAt: new Date("2026-11-09T10:00:00Z"),
+      acceptedName: clientName, createdBy: PEOPLE.sales.id, createdAt: new Date("2026-11-08T15:00:00Z"), updatedAt: new Date("2026-11-12T19:20:00Z"),
+    });
+    await db.insert(proposalVersions).values({
+      proposalId, version: 1, payload, sourceHash, createdBy: PEOPLE.sales.id, createdAt: new Date("2026-11-08T15:30:00Z"),
+    });
+    await db.insert(proposalShareTokens).values({
+      proposalId, tokenHash: createHash("sha256").update(linkToken, "utf8").digest("hex"), tokenPrefix: linkToken.slice(0, 8),
+      createdBy: PEOPLE.sales.id, createdAt: new Date("2026-11-09T10:00:00Z"),
+    });
+    await db.insert(proposalStatusHistory).values({ proposalId, fromStatus: "sent", toStatus: "accepted", createdAt: new Date("2026-11-12T19:20:00Z") });
+    await db.insert(proposalDepositRequests).values({
+      id: requestId, venueId: VENUE_ID, proposalId, proposalVersion: 1, proposalVersionHash: sourceHash, basis: "percent",
+      percentBasisPoints: DEPOSIT_BASIS_POINTS, quoteTotalMinor: acceptedTotalMinor, amountMinor, currency: "GBP",
+      requestedBy: PEOPLE.sales.id, createdAt: new Date("2026-11-13T09:40:00Z"),
+    });
+  }
+}
+
+/**
+ * Job 18. Today's dinner is the client's: a plan of the hall on their own
+ * account, linked to its event as claiming it would link it. Nothing is in the
+ * plan, and it puts nothing in the Diary, so jobs 16 and 17 read the same day.
+ */
+async function seedTheClientsOwnEvent(db: Database, eventId: string): Promise<void> {
+  const configurationId = id(71);
+  await db.insert(configurations).values({
+    id: configurationId, spaceId: ROOMS.assemblyHall.id, venueId: VENUE_ID, userId: PEOPLE.client.id, name: "Stewart anniversary dinner",
+    layoutStyle: "dinner-rounds", ...madeAt("2026-11-20T18:30:00Z"),
+  });
+  await db.insert(eventConfigurationLinks).values({ eventId, configurationId, linkType: "source_configuration" });
+}
+
 /** When a seeded hold is decided: the time asked for, or its start when that
  *  comes sooner. The API refuses a hold decided after it has begun. */
 export function decidedBy(startsAt: Date, wishedMs: number): Date {
@@ -278,7 +364,7 @@ export async function seedJourneys(db: Database, nowMs: number): Promise<Journey
   await db.insert(venues).values({
     id: VENUE_ID,
     name: "Journey House",
-    slug: "journey-house",
+    slug: JOURNEYS_VENUE_SLUG,
     address: "A fixture for the journeys suite; not a real venue",
     timezone: VENUE_TIME_ZONE,
   });
@@ -353,6 +439,8 @@ export async function seedJourneys(db: Database, nowMs: number): Promise<Journey
     startsAt: new Date("2031-08-30T14:00:00+01:00"), endsAt: new Date("2031-08-31T00:30:00+01:00"),
   } satisfies BookingInsert;
 
+  await seedTheDeposits(db);
+
   const rows = [dateConfirmed, dateHold, movedHold, todayConfirmed, todayHold, clientDinner, clientWedding];
   const written = await insertBoundBookings(db, rows);
   if (written.length !== rows.length) throw new Error("The journeys' seed did not write every Diary record");
@@ -361,9 +449,11 @@ export async function seedJourneys(db: Database, nowMs: number): Promise<Journey
     if (eventId === null) throw new Error("A confirmed booking of the journeys' client has no event");
     return { kind: "event", id: eventId };
   };
+  const dinnerToday = eventOf(todayConfirmed.id).id;
+  await seedTheClientsOwnEvent(db, dinnerToday);
 
   return {
-    venue: { id: VENUE_ID, name: "Journey House", slug: "journey-house", timeZone: VENUE_TIME_ZONE },
+    venue: { id: VENUE_ID, name: "Journey House", slug: JOURNEYS_VENUE_SLUG, timeZone: VENUE_TIME_ZONE },
     rooms: Object.values(ROOMS).map((room) => ({ id: room.id, name: room.name })),
     people: PEOPLE,
     checkADate: {
@@ -385,5 +475,7 @@ export async function seedJourneys(db: Database, nowMs: number): Promise<Journey
       history: { ...HISTORY, dinnerEvent: eventOf(clientDinner.id), weddingEvent: eventOf(clientWedding.id) },
       namesake: NAMESAKE,
     },
+    recordADeposit: { ...DEPOSITS, notOnRecord: Object.keys(DEPOSITS).length + 1 },
+    answerAClient: { eventId: dinnerToday },
   };
 }

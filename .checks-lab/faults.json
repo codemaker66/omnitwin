@@ -1,0 +1,937 @@
+{
+ "the-count-is-every-venues": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "      eq(requests.venueId, actor.venueId),\n      or(",
+  "to": "      or("
+ },
+ "the-count-has-a-colleagues-handover": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "and(eq(requests.state, \"handed-over\"), eq(requests.handoverToUserId, actor.id))",
+  "to": "eq(requests.state, \"handed-over\")"
+ },
+ "the-count-has-finished-ones": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "not in ('resolved', 'handed-over')",
+  "to": "not in ('handed-over')"
+ },
+ "the-count-passes-over-the-audience": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "      ),\n      theirAudience(actor),\n    ));\n  return row?.waiting",
+  "to": "      ),\n    ));\n  return row?.waiting"
+ },
+ "anybody-at-the-venue-counts": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "actor.venueId === null || !canHandleRequests(actor, actor.venueId)",
+  "to": "actor.venueId === null"
+ },
+ "a-booking-gone-still-has-a-day": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "eq(bookings.venueId, requests.venueId), isNull(bookings.deletedAt))",
+  "to": "eq(bookings.venueId, requests.venueId))"
+ },
+ "a-phoned-request-is-the-writers": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "const asker = seed.byPhoneFrom ?? actor;",
+  "to": "const asker = actor;"
+ },
+ "a-phoned-request-is-signed-as-the-client": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "      actorUserId: actor.id,\n      actorName,\n      actorRole: actor.role,\n      note: byPhone ? BY_PHONE : null,",
+  "to": "      actorUserId: asker.id,\n      actorName: clipName(asker.name),\n      actorRole: asker.role,\n      note: byPhone ? BY_PHONE : null,"
+ },
+ "a-phoned-request-opens-with-no-word-of-the-phone": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "body: byPhone ? `${BY_PHONE}\\n${requestOpeningBody(fresh)}` : requestOpeningBody(fresh)",
+  "to": "body: requestOpeningBody(fresh)"
+ },
+ "the-notice-says-no-phone": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "body: requestNotificationBody(fresh, byPhone),",
+  "to": "body: requestNotificationBody(fresh),"
+ },
+ "the-clients-phoned-request-goes-to-the-team-alone": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "      audience: \"client-facing\",\n      byPhoneFrom: client,",
+  "to": "      audience: \"internal\",\n      byPhoneFrom: client,"
+ },
+ "a-phoned-request-for-anybody-at-all": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": ".find((one) => one.id === forClientUserId)",
+  "to": "[0]"
+ },
+ "the-same-press-after-the-link-went-is-refused": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "return await standingRequest(db, venueId, input.idempotencyKey)\n        ?? deny(409, \"CLIENT_NOT_ON_EVENT\"",
+  "to": "return deny(409, \"CLIENT_NOT_ON_EVENT\""
+ },
+ "another-venues-clients-are-named": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": ".where(and(eq(bookings.id, bookingId), eq(bookings.venueId, venueId), isNull(bookings.deletedAt)))\n    .limit(1);\n  if (booking === undefined) return deny(404",
+  "to": ".where(and(eq(bookings.id, bookingId), isNull(bookings.deletedAt)))\n    .limit(1);\n  if (booking === undefined) return deny(404"
+ },
+ "anybody-reads-a-bookings-clients": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "  if (!canHandleRequests(actor, venueId)) {\n    return deny(403, \"FORBIDDEN\", \"Only the people who answer requests see whose event this is.\");\n  }\n",
+  "to": ""
+ },
+ "a-colleague-with-a-plan-is-a-client": {
+  "file": "packages/api/src/services/conversations.ts",
+  "from": "rows.filter((row) => isClientSideRole(row.role)).map(",
+  "to": "rows.map("
+ },
+ "a-plan-taken-away-is-still-a-link": {
+  "file": "packages/api/src/services/conversations.ts",
+  "from": "    isNull(configurations.deletedAt),\n    inArray(eventConfigurationLinks.linkType",
+  "to": "    inArray(eventConfigurationLinks.linkType"
+ },
+ "an-answer-over-a-step-meanwhile": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "if (movedOn || changedHands || openedAgain) {",
+  "to": "if (openedAgain) {"
+ },
+ "the-alert-tells-the-one-who-wrote-it": {
+  "file": "packages/api/src/services/push-triggers.ts",
+  "from": "return audience.map((person) => person.id).filter((id) => id !== userId);",
+  "to": "return audience.map((person) => person.id);"
+ },
+ "the-clients-words-tell-nobody": {
+  "file": "packages/api/src/services/push-triggers.ts",
+  "from": "if (await isClients(db, reply.authorUserId)) {",
+  "to": "if (reply.authorUserId === null) {"
+ },
+ "anybodys-words-tell-the-owner": {
+  "file": "packages/api/src/services/push-triggers.ts",
+  "from": "if (await isClients(db, reply.authorUserId)) {",
+  "to": "if (reply.authorUserId !== null) {"
+ },
+ "the-clients-words-miss-the-relief": {
+  "file": "packages/api/src/services/push-triggers.ts",
+  "from": "[request.ownerUserId, request.handoverToUserId]",
+  "to": "[request.ownerUserId]"
+ },
+ "the-clients-words-reach-who-has-left": {
+  "file": "packages/api/src/services/push-triggers.ts",
+  "from": "if (userId === reply.authorUserId || !(await threadAdmitsNow(db, userId, reply.thread))) continue;",
+  "to": "if (userId === reply.authorUserId) continue;"
+ },
+ "the-clients-words-on-the-wall": {
+  "file": "packages/api/src/services/push-triggers.ts",
+  "from": "never shows them (D11), whoever is signed in on it.\n      skipDeviceKinds: [\"wall\"],",
+  "to": "never shows them (D11), whoever is signed in on it.\n      skipDeviceKinds: [],"
+ },
+ "the-floors-reply-leads-to-the-clients-page": {
+  "file": "packages/api/src/services/push-triggers.ts",
+  "from": "request.eventId !== null && isClientSideRole(request.requestedByRole)",
+  "to": "request.eventId !== null"
+ },
+ "the-alert-opens-the-board-alone": {
+  "file": "packages/api/src/services/push-triggers.ts",
+  "from": "    url: dayBoardRequestPath(request.id),\n    tag: `request:${request.id}`,\n    idempotencyKeyBase: `push:request.landed:${request.id}`,",
+  "to": "    url: \"/hallkeeper/today\",\n    tag: `request:${request.id}`,\n    idempotencyKeyBase: `push:request.landed:${request.id}`,"
+ },
+ "the-bell-opens-the-board-alone": {
+  "file": "packages/api/src/services/request-notices.ts",
+  "from": "actionPath: dayBoardRequestPath(seed.requestId),",
+  "to": "actionPath: \"/hallkeeper/today\","
+ },
+ "the-list-does-not-say-who-reads": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "      ...(row.threadAudience === null ? {} : { threadAudience: row.threadAudience }),\n",
+  "to": ""
+ },
+ "the-client-who-asked-keeps-their-name": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    { table: \"requests\", columns: { requested_by_name: 160 }, nameOnly: [\"requested_by_name\"],",
+  "to": "    { table: \"requests\", columns: { detail: null },"
+ },
+ "a-step-the-client-took-keeps-their-name": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    { table: \"request_status_history\", columns: { actor_name: 160 }, nameOnly: [\"actor_name\"],",
+  "to": "    { table: \"request_status_history\", columns: { note: null },"
+ },
+ "a-colleague-who-asked-loses-the-name-they-share": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "      where: allOf(requestsAbout, inArray(requests.requestedByRole, [...CLIENT_SIDE_ROLES])) },",
+  "to": "      where: requestsAbout },"
+ },
+ "a-colleague-s-step-loses-the-name-they-share": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "      where: allOf(stepsAbout, inArray(requestStatusHistory.actorRole, [...CLIENT_SIDE_ROLES])) },",
+  "to": "      where: stepsAbout },"
+ },
+ "the-reply-says-only-the-team-reads-it": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "{!clientReads ? TEAM_READS",
+  "to": "{!clientReads || clientReads ? TEAM_READS"
+ },
+ "the-floors-note-names-the-reader-a-client": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "{!clientReads ? TEAM_READS",
+  "to": "{!clientReads && clientReads ? TEAM_READS"
+ },
+ "the-reply-is-called-a-note": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": ": clientReads ? \"Reply to the client\" : \"Note for the team\"}",
+  "to": ": \"Note for the team\"}"
+ },
+ "the-clients-form-says-the-team-alone-reads": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "        {forClient\n          ? `${asker?.name",
+  "to": "        {false\n          ? `${asker?.name"
+ },
+ "the-teams-ask-goes-out-as-the-clients": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "forClientUserId: asker?.id ?? null,",
+  "to": "forClientUserId: asker?.id ?? draft.client?.id ?? slot.eventId,"
+ },
+ "the-clients-ask-goes-out-as-the-teams": {
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "from": "...(input.forClientUserId === null ? {} : { forClientUserId: input.forClientUserId }),",
+  "to": ""
+ },
+ "the-teams-button-goes-on-with-the-clients": {
+  "file": "packages/web/src/components/requests/slot-asks.ts",
+  "from": "!ask.open && !ask.sending && ask.forClient === forClient",
+  "to": "!ask.open && !ask.sending"
+ },
+ "the-first-client-is-guessed": {
+  "file": "packages/web/src/components/requests/WhoAsked.tsx",
+  "from": "read.clients.length === 1 ? read.clients[0]",
+  "to": "read.clients.length > 0 ? read.clients[0]"
+ },
+ "sent-with-nobody-named": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "if (forClient && asker === null) {\n          setSentUnnamed(true);\n          return;\n        }",
+  "to": ""
+ },
+ "a-slot-with-no-event-offers-a-client": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "{(props.eventId !== null || waitingForClient !== null) && (",
+  "to": "{("
+ },
+ "the-clients-is-settled-as-the-teams": {
+  "file": "packages/web/src/components/requests/slot-asks.ts",
+  "from": "if (samePerson && now.kind",
+  "to": "if (now.kind"
+ },
+ "the-card-names-nobody-who-wrote-it-down": {
+  "file": "packages/web/src/components/requests/RequestWords.tsx",
+  "from": "const writer = fromClient ? writtenDownBy(messages ?? [], threadId) : null;",
+  "to": "const writer = null as Message | null;"
+ },
+ "the-teams-ask-was-by-phone-too": {
+  "file": "packages/web/src/components/requests/RequestWords.tsx",
+  "from": "const writer = fromClient ? writtenDownBy(messages ?? [], threadId) : null;",
+  "to": "const writer = writtenDownBy(messages ?? [], threadId);"
+ },
+ "everything-was-asked-by-phone": {
+  "file": "packages/web/src/components/requests/written-down-by.ts",
+  "from": "opening === undefined || isClientSideRole(opening.authorRole) ? null : opening",
+  "to": "opening ?? null"
+ },
+ "the-words-stay-behind": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "...(words === \"\" ? {} : { note: words })",
+  "to": ""
+ },
+ "done-another-way-without-a-word": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "if (outcome === \"substituted\" && words === \"\") {",
+  "to": "if (outcome === \"substituted\" && words === \"never\") {"
+ },
+ "pressed-again-while-it-is-sent": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "{busy ? (finishing ? <ActivityStatus>Sending…</ActivityStatus> : null) : RESOLUTIONS.map(",
+  "to": "{RESOLUTIONS.map("
+ },
+ "nothing-says-whose-it-becomes": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "{next.ownerUserId === null ? \" Finishing it makes it yours.\" : null}",
+  "to": ""
+ },
+ "nothing-says-what-could-not-tells": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": " read this. With no words, “Could not” says only that it could not be done.`}",
+  "to": " read this.`}"
+ },
+ "the-words-come-back-once-sent": {
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "from": "        if (answers) forgetReply(person, request.venueId, request.id);\n        merge(answer.value, pressedAt);",
+  "to": "        merge(answer.value, pressedAt);"
+ },
+ "refused-words-are-said-by-nobody": {
+  "file": "packages/web/src/components/requests/request-replies.ts",
+  "from": "const notice: ReplayNotice = { ...said, message: `${said.message} ${wroteWords(reply.words)}` };",
+  "to": "const notice: ReplayNotice = { ...said };"
+ },
+ "words-lost-with-a-card-a-colleague-took": {
+  "file": "packages/web/src/components/requests/request-replies.ts",
+  "from": "    if (words === \"\" && refusal === null) return { ...kept, replies };",
+  "to": "    if (refusal === null) return { ...kept, replies };"
+ },
+ "steps-are-shown-as-words": {
+  "file": "packages/web/src/components/requests/RequestWords.tsx",
+  "from": "(messages ?? []).filter((message) => message.kind === \"text\")",
+  "to": "(messages ?? [])"
+ },
+ "what-is-written-meanwhile-is-not-read": {
+  "file": "packages/web/src/components/requests/RequestWords.tsx",
+  "from": "(event.kind === \"message\" && event.event.threadId === threadId)",
+  "to": "(event.kind === \"message\" && event.event.threadId !== threadId)"
+ },
+ "words-not-read-are-no-words": {
+  "file": "packages/web/src/components/requests/RequestWords.tsx",
+  "from": "if (mine === latest.current) setNotRead(true);",
+  "to": "if (mine === latest.current) setMessages([]);"
+ },
+ "a-finished-request-is-said-on-the-wall": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "{!wall && askedFor.words !== null ? (",
+  "to": "{askedFor.words !== null ? ("
+ },
+ "one-answer-answers-every-press": {
+  "file": "packages/web/src/components/requests/requests-on-their-way.ts",
+  "from": "  const left = [...onTheirWay.get(person) ?? []].filter((id) => id !== requestId);\n",
+  "to": "  const left: string[] = requestId === \"\" ? [requestId] : [];\n"
+ },
+ "a-request-on-its-way-is-said-not-sent": {
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "from": "      if (busyIds.has(requestId)) {\n        open.set(requestId, about);\n        continue;\n      }\n",
+  "to": ""
+ },
+ "a-press-is-forgotten-with-the-board": {
+  "file": "packages/web/src/components/requests/requests-on-their-way.ts",
+  "from": "const [everyones, setEveryones] = useState(onTheirWay);\n  useEffect(() => {\n    const read = (): void => { setEveryones(onTheirWay); };\n    listeners.add(read);\n    read();",
+  "to": "const [everyones, setEveryones] = useState(NOBODYS);\n  useEffect(() => {\n    const read = (): void => { setEveryones(onTheirWay); };\n    listeners.add(read);"
+ },
+ "only-cards-seen-this-visit-are-said": {
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "from": "new Map<string, RequestAbout>([...openRef.current, ...(kept?.replies ?? [])]);",
+  "to": "new Map<string, RequestAbout>(openRef.current);"
+ },
+ "somebody-elses-list-is-believed": {
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "from": "if (userId === null || venueId === null || reader === null || listOf !== reader) {",
+  "to": "if (userId === null || venueId === null || reader === null) {"
+ },
+ "a-notice-with-the-only-copy-is-not-counted": {
+  "file": "packages/web/src/components/requests/request-replies.ts",
+  "from": "\n    + notices.filter((notice) => notice.onlyCopy === true).length,",
+  "to": ","
+ },
+ "refused-words-do-not-go-back-on-the-card": {
+  "file": "packages/web/src/components/requests/request-replies.ts",
+  "from": "replies: new Map(replies).set(said.requestId, onCard),",
+  "to": "replies,"
+ },
+ "a-closed-slot-keeps-what-was-not-sent-to-itself": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "notice.bookingId === null || notice.bookingId !== selected?.slot.bookingId",
+  "to": "notice.bookingId === null || !slotsHere.has(notice.bookingId)"
+ },
+ "an-open-slot-hides-what-was-not-sent": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "{beside && detail !== null && notSent.map((notice) => (",
+  "to": "{false && notSent.map((notice) => ("
+ },
+ "the-asker-decides-who-reads": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "request.threadAudience === undefined ? fromClient : request.threadAudience === \"client-facing\"",
+  "to": "fromClient"
+ },
+ "a-step-forgets-who-reads": {
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "from": "...(known?.threadAudience === undefined ? {} : { threadAudience: known.threadAudience }),",
+  "to": ""
+ },
+ "the-reply-leaves-the-events-others-out": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "const OTHER_READERS = \"anyone else linked to this event and the venue’s team\";",
+  "to": "const OTHER_READERS = \"and the venue’s team\";"
+ },
+ "a-refused-answer-is-said-on-its-card-alone": {
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "from": "      if (answers) sayStepNotSent(person, step, wordsWith(transition), message);\n      else setFailure(",
+  "to": "      setFailure("
+ },
+ "a-refused-answer-stays-said-once-it-has-gone": {
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "from": "    if (answers) answerAgain(person, request.venueId, request.id);\n",
+  "to": ""
+ },
+ "what-nobody-can-tell-is-called-not-sent": {
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "from": ".catch(() => { cannotKeep(true); });",
+  "to": ".catch(() => { cannotKeep(false); });"
+ },
+ "a-refused-step-is-not-named-without-its-card": {
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "from": "? failure.withoutCard : null;",
+  "to": "? failure.message : null;"
+ },
+ "a-press-has-no-end": {
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "from": "const STEP_ANSWER_TIMEOUT_MS = 25_000;",
+  "to": "const STEP_ANSWER_TIMEOUT_MS = 2_500_000;"
+ },
+ "a-board-opened-meanwhile-does-not-say-that-it-waits": {
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "from": "  useEffect(() => { void readWaiting(); }, [busyIds, readWaiting]);\n",
+  "to": ""
+ },
+ "sending-is-said-to-whoever-signs-in": {
+  "file": "packages/web/src/components/requests/requests-on-their-way.ts",
+  "from": "return everyones.get(person) ?? NONE_ON_THEIR_WAY;",
+  "to": "return [...everyones.values()].find((theirs) => theirs.size > 0) ?? NONE_ON_THEIR_WAY;"
+ },
+ "the-slot-says-twice-what-did-not-go": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "replayNotices(props.bookingId).filter((notice) => !requests.some((request) => request.id === notice.requestId));",
+  "to": "replayNotices(props.bookingId);"
+ },
+ "the-card-says-nothing-of-what-did-not-go": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "      {busy ? null : <NotSent notices={notSent} onDismiss={dismissNotice} role={finishing ? \"alert\" : \"status\"} />}\n",
+  "to": ""
+ },
+ "the-list-says-beside-its-card-what-did-not-go": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "    notice.requestId !== requestShown?.id && (",
+  "to": "    notice.requestId !== \"\" && ("
+ },
+ "it-is-not-said-who-else-reads": {
+  "file": "packages/web/src/components/events/ClientReply.tsx",
+  "from": "        {REPLY_READERS}\n",
+  "to": "        "
+ },
+ "a-finished-one-is-not-said": {
+  "file": "packages/web/src/components/events/ClientReply.tsx",
+  "from": "{finished ? ` ${REPLY_FINISHED}` : null}",
+  "to": ""
+ },
+ "a-second-try-is-a-second-message": {
+  "file": "packages/web/src/components/events/ClientReply.tsx",
+  "from": "const going = tried?.words === body ? tried : {",
+  "to": "const going = {"
+ },
+ "changed-words-go-under-the-old-key": {
+  "file": "packages/web/src/components/events/ClientReply.tsx",
+  "from": "tried?.words === body ? tried :",
+  "to": "tried !== null ? tried :"
+ },
+ "a-lost-answer-is-a-refusal": {
+  "file": "packages/web/src/components/events/ClientReply.tsx",
+  "from": "unsure: going.unsure || refusal === null",
+  "to": "unsure: going.unsure"
+ },
+ "the-words-go-with-a-lost-answer": {
+  "file": "packages/web/src/components/events/ClientReply.tsx",
+  "from": "words: current.words.trim() === \"\" ? body : current.words,",
+  "to": "words: \"\","
+ },
+ "what-came-after-goes-too": {
+  "file": "packages/web/src/components/events/ClientReply.tsx",
+  "from": "(current === null ? null : afterSending(current, body))",
+  "to": "null"
+ },
+ "sent-twice-while-on-its-way": {
+  "file": "packages/web/src/components/events/ClientReply.tsx",
+  "from": "if (sending || closed) return;",
+  "to": "if (closed) return;"
+ },
+ "sent-after-the-link-has-gone": {
+  "file": "packages/web/src/components/events/ClientReply.tsx",
+  "from": "          disabled={closed}\n",
+  "to": ""
+ },
+ "anybodys-request-can-be-written-on": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "request.threadId === null || request.requestedByUserId !== person",
+  "to": "request.threadId === null"
+ },
+ "their-own-words-are-news": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "!previous.has(message.id) && message.authorUserId !== person",
+  "to": "!previous.has(message.id)"
+ },
+ "the-clients-page-hides-who-wrote-it-down": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "{writer !== null && <p className=\"client-request-detail\">Asked by phone, written down by {writer.authorName}.</p>}",
+  "to": ""
+ },
+ "a-late-answer-lands-on-another-event": {
+  "file": "packages/web/src/hooks/use-event-conversation.ts",
+  "from": "if (eventRef.current === eventId) setMessages(",
+  "to": "setMessages("
+ },
+ "the-line-is-shown-to-sales": {
+  "file": "packages/web/src/pages/DashboardPage.tsx",
+  "from": "requestsHref={hasRole(VENUE_DAY_ROLES, userRole) ? REQUESTS_WAITING_HREF : null}",
+  "to": "requestsHref={REQUESTS_WAITING_HREF}"
+ },
+ "the-line-leads-to-the-board-alone": {
+  "file": "packages/web/src/pages/DashboardPage.tsx",
+  "from": "const REQUESTS_WAITING_HREF = dayBoardRequestPath(FIRST_WAITING_REQUEST);",
+  "to": "const REQUESTS_WAITING_HREF = \"/hallkeeper/today\";"
+ },
+ "none-waiting-is-a-line": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "requestsHref === null || requestsCount === 0 || (",
+  "to": "requestsHref === null || requestsToAnswer === null || ("
+ },
+ "the-number-is-read-for-everybody": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "useRequestsWaiting(requestsHref === null ? null : replyVenueId)",
+  "to": "useRequestsWaiting(replyVenueId)"
+ },
+ "it-opens-on-the-wall": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "asked: wall ? null : requestInAddress(",
+  "to": "asked: requestInAddress("
+ },
+ "another-venues-request-opens": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-request-in-address.ts",
+  "from": "if (request.venueId !== venueId) { say(REQUEST_NOT_YOURS); return; }",
+  "to": ""
+ },
+ "a-finished-one-opens-unsaid": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-request-in-address.ts",
+  "from": "if (!hasCard(request)) { say(finishedWords(request)); return; }",
+  "to": ""
+ },
+ "no-answer-is-no-record": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-request-in-address.ts",
+  "from": "say(REQUEST_NOT_READ, true);",
+  "to": "say(REQUEST_NOT_ON_RECORD);"
+ },
+ "nobody-waits-before-it-is-known": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-request-in-address.ts",
+  "from": "asked === FIRST_WAITING_REQUEST ? first : asked",
+  "to": "asked === FIRST_WAITING_REQUEST ? first ?? null : asked"
+ },
+ "the-address-keeps-the-request": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-request-in-address.ts",
+  "from": "      latest.current.forget();\n      setArriving({ at: \"card\"",
+  "to": "      setArriving({ at: \"card\""
+ },
+ "the-keyboard-is-taken-from-a-field": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-request-in-address.ts",
+  "from": "if (typing()) { setArriving(null); return; }",
+  "to": ""
+ },
+ "the-cursor-is-not-in-the-answer": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-request-in-address.ts",
+  "from": "card.querySelector<HTMLElement>(\"[data-request-reply]\") ?? card.querySelector",
+  "to": "card.querySelector"
+ },
+ "a-request-made-since-is-not-read": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-request-in-address.ts",
+  "from": "if (hasCard(request) && listed() === undefined) await latest.current.readAgain();",
+  "to": ""
+ },
+ "the-day-that-opens-asks-again": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-request-in-address.ts",
+  "from": "      over.current = thisAsk;\n      latest.current.forget();",
+  "to": "      latest.current.forget();"
+ },
+ "any-word-is-a-request": {
+  "file": "packages/types/src/request-address.ts",
+  "from": "return id.success ? id.data : null;",
+  "to": "return value;"
+ },
+ "the-words-of-a-reopening-are-no-message": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "if (words !== null) said = await postStepWords(tx, fresh.threadId, actor, words, key);",
+  "to": ""
+ },
+ "the-line-says-the-words-as-well": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "case \"reopened\": return `Reopened by ${actor.name}.`;",
+  "to": "case \"reopened\": return `Reopened by ${actor.name}: ${transition.note ?? \"\"}`;"
+ },
+ "the-words-lose-the-steps-key": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "postStepWords(tx, fresh.threadId, actor, words, key)",
+  "to": "postStepWords(tx, fresh.threadId, actor, words, null)"
+ },
+ "the-words-are-the-systems": {
+  "file": "packages/api/src/services/conversations.ts",
+  "from": "kind: \"text\", authorUserId: author.id, authorName: author.name",
+  "to": "kind: \"system\", authorUserId: author.id, authorName: author.name"
+ },
+ "the-phones-hear-no-words-of-a-reopening": {
+  "file": "packages/api/src/services/request-announcements.ts",
+  "from": "said?.message.body ?? null",
+  "to": "null"
+ },
+ "the-words-of-a-reopening-on-the-wall": {
+  "file": "packages/api/src/services/push-triggers.ts",
+  "from": "...await again(onAPhone(`${reopenedBy.name}: ${words}`), [\"wall\"])",
+  "to": "...await again(onAPhone(`${reopenedBy.name}: ${words}`), [])"
+ },
+ "under-a-finished-request-nobody-hears": {
+  "file": "packages/api/src/services/unheard-words.ts",
+  "from": "(${state} = 'resolved' or (${state} in",
+  "to": "(false or (${state} in"
+ },
+ "who-has-left-still-has-it": {
+  "file": "packages/api/src/services/unheard-words.ts",
+  "from": "where holder.venue_id = ${outerColumn(requests.venueId)} and holder.role in ${anyOf(REQUEST_HANDLER_ROLES)}\n      and (holder.id",
+  "to": "where (holder.id"
+ },
+ "the-relief-has-it-not": {
+  "file": "packages/api/src/services/unheard-words.ts",
+  "from": "\n        or (${state} = 'handed-over' and holder.id = ${outerColumn(requests.handoverToUserId)})",
+  "to": ""
+ },
+ "on-a-screen-is-opened": {
+  "file": "packages/api/src/services/unheard-words.ts",
+  "from": "seen.read_at is not null",
+  "to": "true"
+ },
+ "another-client-opens-it-for-the-venue": {
+  "file": "packages/api/src/services/unheard-words.ts",
+  "from": "\n            and not (reader.role in ${anyOf(CLIENT_SIDE_ROLES)} and exists (\n              select 1 from event_configuration_links as link inner join configurations as plan on plan.id = link.configuration_id\n              where link.event_id = ${outerColumn(requests.eventId)} and plan.user_id = reader.id))",
+  "to": ""
+ },
+ "somebody-from-outside-opens-it": {
+  "file": "packages/api/src/services/unheard-words.ts",
+  "from": "\n            and not (reader.platform_role = 'admin' and reader.venue_id is distinct from later.venue_id)",
+  "to": ""
+ },
+ "what-was-written-before-the-end-waits": {
+  "file": "packages/api/src/services/unheard-words.ts",
+  "from": "\n    and (${outerColumn(requests.state)} <> 'resolved' or ${word}.created_at > ${outerColumn(requests.resolvedAt)})",
+  "to": ""
+ },
+ "an-answer-is-no-opening": {
+  "file": "packages/api/src/services/unheard-words.ts",
+  "from": "(later.kind = 'text' and later.author_role not in ${anyOf(CLIENT_SIDE_ROLES)})\n        or exists",
+  "to": "exists"
+ },
+ "every-message-is-a-bell": {
+  "file": "packages/api/src/services/unheard-words.ts",
+  "from": "?.count ?? 0) > 1)",
+  "to": "?.count ?? 0) > 1000)"
+ },
+ "a-bell-rings-once-for-ever": {
+  "file": "packages/api/src/services/unheard-words.ts",
+  "from": "\n        gte(eventPlanNotifications.createdAt, sql`now() - ${RINGS_AGAIN_AFTER}`),",
+  "to": ""
+ },
+ "a-long-message-keeps-the-inbox-from-being-read": {
+  "file": "packages/api/src/services/request-notices.ts",
+  "from": "body: clipWords(seed.body, NOTIFICATION_BODY_MAX),",
+  "to": "body: seed.body,"
+ },
+ "only-the-newest-is-shown": {
+  "file": "packages/api/src/services/unheard-words.ts",
+  "from": "words: before === undefined ? row.body : `${before.words}\\n${row.body}`",
+  "to": "words: row.body"
+ },
+ "the-list-leaves-out-the-finished-one": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "sql`(${requests.state} <> 'resolved' or ${hasUnheardWords()})`",
+  "to": "sql`(${requests.state} <> 'resolved')`"
+ },
+ "the-count-leaves-out-the-words": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "eq(requests.handoverToUserId, actor.id)),\n        hasUnheardWords(),",
+  "to": "eq(requests.handoverToUserId, actor.id)),"
+ },
+ "the-first-screen-quotes-another-venue": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": ".where(and(eq(requests.venueId, actor.venueId), hasUnheardWords(), theirAudience(actor)))",
+  "to": ".where(and(hasUnheardWords(), theirAudience(actor)))"
+ },
+ "the-first-screen-quotes-past-the-audience": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "hasUnheardWords(), theirAudience(actor)))",
+  "to": "hasUnheardWords()))"
+ },
+ "no-phone-rings-for-the-words": {
+  "file": "packages/api/src/services/push-triggers.ts",
+  "from": "if (unheard === null || unheard.notificationIds.length === 0) return records;",
+  "to": "if (unheard === null || unheard.notificationIds.length >= 0) return records;"
+ },
+ "the-unheard-words-on-the-wall": {
+  "file": "packages/api/src/services/push-triggers.ts",
+  "from": "idempotencyKeyBase: `push:request.replied:${reply.messageId}`,\n    skipDeviceKinds: [\"wall\"],",
+  "to": "idempotencyKeyBase: `push:request.replied:${reply.messageId}`,\n    skipDeviceKinds: [],"
+ },
+ "the-boards-hear-nothing-of-the-words": {
+  "file": "packages/api/src/services/request-announcements.ts",
+  "from": "  if (unheard === null) return;\n  announceChange",
+  "to": "  if (unheard === null || thread.id !== \"\") return;\n  announceChange"
+ },
+ "the-boards-hear-nothing-of-the-opening": {
+  "file": "packages/api/src/routes/conversations.ts",
+  "from": "if (result.heard !== null) announceHeard(request.log, result.heard, request.user.id);",
+  "to": ""
+ },
+ "an-open-conversation-misses-the-words-of-a-reopening": {
+  "file": "packages/api/src/services/request-announcements.ts",
+  "from": "if (said !== null) announceMessage(log, said, actorUserId);",
+  "to": ""
+ },
+ "the-client-can-always-read-the-answer": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "{ clientCanRead: links.has(`${row.request.eventId}:${row.request.requestedByUserId ?? \"\"}`) }",
+  "to": "{ clientCanRead: true }"
+ },
+ "nobody-is-waited-for-by-the-words": {
+  "file": "packages/types/src/requests.ts",
+  "from": "return hasUnheardWords(request) || (isUnownedRequest(request)",
+  "to": "return (isUnownedRequest(request)"
+ },
+ "the-rooms-do-not-wait": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-rooms-in-place.ts",
+  "from": "const waits = dayHere && !answered && !waited;",
+  "to": "const waits = dayHere && !answered && !waited && REQUESTS_WAIT_MS === 0;"
+ },
+ "the-rooms-wait-for-ever": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-rooms-in-place.ts",
+  "from": "window.setTimeout(() => { setWaited(true); }, REQUESTS_WAIT_MS)",
+  "to": "window.setTimeout(() => undefined, REQUESTS_WAIT_MS)"
+ },
+ "a-refusal-is-no-answer": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "requestsAsked.status !== \"loading\";",
+  "to": "requestsAsked.status === \"ready\";"
+ },
+ "they-wait-where-there-is-nothing-to-read": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "const requestsAnswered = requestsApi === SLOT_REQUESTS_UNAVAILABLE || requestsAsked",
+  "to": "const requestsAnswered = requestsAsked"
+ },
+ "the-wall-waits": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "useRoomsWait(!wall && data !== null, requestsAnswered)",
+  "to": "useRoomsWait(data !== null, requestsAnswered)"
+ },
+ "no-place-is-kept": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "awaited={!beside && awaitsRequests}",
+  "to": "awaited={false}"
+ },
+ "no-place-is-kept-beside-the-panel": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "{beside && (awaitsRequests || keptPx !== null) && (",
+  "to": "{beside && keptPx !== null && ("
+ },
+ "what-is-left-of-the-place-is-lost": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-rooms-in-place.ts",
+  "from": "if (unused > 0) setLeft({ view, height: unused });",
+  "to": "if (unused > 0) setLeft(null);"
+ },
+ "an-answer-that-needs-more-moves-the-page": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-rooms-in-place.ts",
+  "from": "else if (unused < 0 && !keepsItsPlace()) window.scrollBy({ top: -unused, behavior: \"instant\" });",
+  "to": ""
+ },
+ "the-place-stays-when-nobody-looks": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-rooms-in-place.ts",
+  "from": "if (document.visibilityState === \"hidden\") setLeft(null);",
+  "to": ""
+ },
+ "another-day-has-the-place-too": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-rooms-in-place.ts",
+  "from": "return left !== null && left.view === view ? left.height : null;",
+  "to": "return left !== null ? left.height : null;"
+ },
+ "news-comes-under-a-press": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-rooms-in-place.ts",
+  "from": "if (!pressed.current) drawn.current = news;",
+  "to": "drawn.current = news;"
+ },
+ "news-waits-after-the-press": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-rooms-in-place.ts",
+  "from": "if (drawn.current !== latest.current) drawAgain();",
+  "to": ""
+ },
+ "a-press-is-over-before-its-click": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-rooms-in-place.ts",
+  "from": "export const PRESS_OVER_MS = 150;",
+  "to": "export const PRESS_OVER_MS = 0;"
+ },
+ "a-finger-that-scrolls-holds-the-news": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-rooms-in-place.ts",
+  "from": "[\"pointerup\", \"pointercancel\", \"contextmenu\", \"blur\"]",
+  "to": "[\"pointerup\", \"contextmenu\", \"blur\"]"
+ },
+ "reading-again-has-a-line-of-its-own": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "      {venueId !== null && (roomsWait ||",
+  "to": "      {isRefreshing && <ActivityStatus>Refreshing the day’s bookings…</ActivityStatus>}\n      {venueId !== null && (roomsWait ||"
+ },
+ "the-card-does-not-say-nobody-opened-it": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "{unheard === null ? null : <p className=\"vv-request-handover-note\">{unheardWords(request, unheard.by)}</p>}",
+  "to": ""
+ },
+ "the-card-does-not-say-how-it-was-finished": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "{outcome === null ? null : <p className=\"vv-request-detail\">{outcome}</p>}",
+  "to": ""
+ },
+ "the-older-of-them-stay-behind-a-press": {
+  "file": "packages/web/src/components/requests/RequestWords.tsx",
+  "from": "written.slice(-Math.max(NEWEST_SHOWN, unheard))",
+  "to": "written.slice(-NEWEST_SHOWN)"
+ },
+ "seen-is-only-delivered": {
+  "file": "packages/web/src/components/requests/use-words-opened.ts",
+  "from": "{ mark: \"read\" }",
+  "to": "{ mark: \"delivered\" }"
+ },
+ "seen-leaves-the-card-standing": {
+  "file": "packages/web/src/components/requests/use-words-opened.ts",
+  "from": "return readAgain();",
+  "to": "return undefined;"
+ },
+ "a-seen-that-was-lost-is-not-said": {
+  "file": "packages/web/src/components/requests/use-words-opened.ts",
+  "from": ".catch(() => { setFailed(true); })",
+  "to": ".catch(() => undefined)"
+ },
+ "it-cannot-be-opened-again": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "{canReopen && (",
+  "to": "{canReopen && unheard === null && ("
+ },
+ "an-answer-is-promised-to-who-cannot-read-it": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "const outOfReach = fromClient && clientReads && request.clientCanRead === false;",
+  "to": "const outOfReach = fromClient && clientReads && request.clientCanRead === null;"
+ },
+ "a-step-forgets-that-they-cannot": {
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "from": "...(known?.clientCanRead === undefined ? {} : { clientCanRead: known.clientCanRead }),",
+  "to": ""
+ },
+ "a-press-is-taken-where-nothing-is-kept": {
+  "file": "packages/web/src/lib/event-day-offline-queue.ts",
+  "from": "      refuseUnlessKept();\n      const write = requestStepWrites",
+  "to": "      const write = requestStepWrites"
+ },
+ "the-small-print-is-always-there": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "id={readersId} hidden={!answering}>",
+  "to": "id={readersId}>"
+ },
+ "the-small-print-does-not-come": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "onFocus={() => { setTurnedTo(true); }}",
+  "to": ""
+ },
+ "the-small-print-goes-again": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "onFocus={() => { setTurnedTo(true); }}",
+  "to": "onFocus={() => { setTurnedTo(true); }}\n              onBlur={() => { setTurnedTo(false); }}"
+ },
+ "done-does-not-lead": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "written && resolution.outcome === \"done\" ?",
+  "to": "written && resolution.outcome === \"done\" && busy ?"
+ },
+ "two-buttons-lead": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "className={written ? \"vv-request-action\" : \"vv-request-action vv-request-action--take\"}",
+  "to": "className=\"vv-request-action vv-request-action--take\""
+ },
+ "the-wall-quotes-the-client": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "const words = wall ? action.onWall ?? action.words : action.words;",
+  "to": "const words = action.words;"
+ },
+ "what-was-urgent-and-is-finished-presses-on": {
+  "file": "packages/web/src/pages/hallkeeper/lib/day-board-state.ts",
+  "from": "urgency: isOpenRequest(request) ? request.urgency : \"routine\",",
+  "to": "urgency: request.urgency,"
+ },
+ "the-board-passes-over-the-words": {
+  "file": "packages/web/src/pages/hallkeeper/lib/day-board-state.ts",
+  "from": "(request.clientWrote ?? null) !== null || (isOpenRequest(request) && unowned(request))",
+  "to": "isOpenRequest(request) && unowned(request)"
+ },
+ "the-line-does-not-say-that-a-client-wrote": {
+  "file": "packages/web/src/pages/hallkeeper/lib/day-board-state.ts",
+  "from": "wrote !== null ? \"A client wrote\" : ",
+  "to": ""
+ },
+ "the-line-waits-since-the-request-was-made": {
+  "file": "packages/web/src/pages/hallkeeper/lib/day-board-state.ts",
+  "from": "waitingSinceMs: Date.parse(wrote.at),",
+  "to": "waitingSinceMs: waitingSinceMs(request),"
+ },
+ "the-sentence-counts-them-as-nobodys": {
+  "file": "packages/web/src/pages/hallkeeper/lib/day-board-rooms.ts",
+  "from": "if (messages.length > 0) return sentences(",
+  "to": "if (messages.length > 99) return sentences("
+ },
+ "the-link-finds-no-card": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-request-in-address.ts",
+  "from": "return isOpenRequest(request) || hasUnheardWords(request);",
+  "to": "return isOpenRequest(request);"
+ },
+ "the-line-opens-nothing-in-the-list": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "setOpenRequestId(isOpenRequest(request) || hasUnheardWords(request) ? request.id : null);",
+  "to": "setOpenRequestId(isOpenRequest(request) ? request.id : null);"
+ },
+ "the-strip-lies-over-its-own-card": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "data-opened={opened ? \"true\" : undefined}",
+  "to": ""
+ },
+ "on-a-phone-the-card-comes-to-the-middle": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-request-in-address.ts",
+  "from": "board?.dataset.layout === \"phone\" ? \"start\" : \"center\"",
+  "to": "\"center\""
+ },
+ "the-strip-lies-over-its-card-on-a-slot": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "|| (selected !== null && selected.slot.bookingId === nextRequest.bookingId));",
+  "to": ");"
+ },
+ "the-first-screen-does-not-say-who-wrote": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "requestsHref === null || clientSaid === null ? null",
+  "to": "requestsHref === null || clientSaid === null || clientSaid.requestId !== \"\" ? null"
+ },
+ "one-is-said-twice": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "|| (requestsCount === 1 && clientSaid !== null) ? null",
+  "to": "? null"
+ },
+ "the-first-screen-opens-the-board-alone": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "href: dayBoardRequestPath(clientSaid.requestId), quotes: true",
+  "to": "href: requestsHref, quotes: true"
+ },
+ "the-words-go-in-silence": {
+  "file": "packages/web/src/lib/sound-registry.ts",
+  "from": "if (hasUnheardWords(request) && !previous.has(unheardKey(request))) {",
+  "to": "if (hasUnheardWords(request) && previous.has(unheardKey(request)) && request.id === \"\") {"
+ },
+ "the-words-chime-at-every-read": {
+  "file": "packages/web/src/lib/sound-registry.ts",
+  "from": "if (hasUnheardWords(request) && !previous.has(unheardKey(request))) {",
+  "to": "if (hasUnheardWords(request)) {"
+ },
+ "the-clients-page-misses-their-own-reason": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "\n    || here.some((message) => message.kind === \"text\" && message.authorUserId === person && message.cursor > reopened.cursor && message.body === words)",
+  "to": ""
+ },
+ "an-older-message-passes-for-the-reason": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "message.cursor > reopened.cursor && ",
+  "to": ""
+ },
+ "somebody-elses-words-pass-for-the-reason": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "message.authorUserId === person && message.cursor > reopened.cursor",
+  "to": "message.cursor > reopened.cursor"
+ }
+}

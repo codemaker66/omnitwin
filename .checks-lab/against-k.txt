@@ -1,0 +1,3 @@
+src/pages/hallkeeper/__tests__/DayBoardRequestAddress.test.tsx
+src/components/dashboard/__tests__/EnquiriesRequestsLine.test.tsx
+src/pages/__tests__/DashboardPage.deposits-link.test.tsx

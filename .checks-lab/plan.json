@@ -1,0 +1,490 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "pnpm exec playwright install chromium"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/day-board-rooms-in-place.spec.ts e2e/journeys/job-18-answer-a-clients-request.journey.ts e2e/journeys/support/stack.ts e2e/living-timetable-slot.spec.ts src/api/requests.ts src/components/conversations/SlotConversation.tsx src/components/dashboard/EnquiriesView.tsx src/components/dashboard/__tests__/EnquiriesRequestsLine.test.tsx src/components/dashboard/enquiries/WhatWaits.tsx src/components/dashboard/enquiries/enquiry-desk-format.ts src/components/dashboard/enquiries/use-requests-waiting.ts src/components/dashboard/enquiries/use-waiting-count.ts src/components/events/ClientReply.tsx src/components/events/ClientRequests.tsx src/components/events/__tests__/ClientRequests.test.tsx src/components/events/client-request-refusals.ts src/components/requests/RequestWords.tsx src/components/requests/RequestsProvider.tsx src/components/requests/SlotRequests.tsx src/components/requests/WhoAsked.tsx src/components/requests/__tests__/RequestsProvider.retry.test.tsx src/components/requests/__tests__/SlotRequests.test.tsx src/components/requests/__tests__/arrival-chime.test.ts src/components/requests/__tests__/slot-asks.test.ts src/components/requests/__tests__/slot-requests-contrast.test.ts src/components/requests/request-replies.ts src/components/requests/requests-context.ts src/components/requests/requests-on-their-way.ts src/components/requests/slot-asks.ts src/components/requests/use-kept-focus.ts src/components/requests/use-words-opened.ts src/components/requests/written-down-by.ts src/hooks/__tests__/use-event-conversation.test.tsx src/hooks/use-event-conversation.ts src/lib/__tests__/queues-keep-or-say-so.test.ts src/lib/event-day-offline-queue.ts src/lib/sound-registry.ts src/lib/unheard-words.ts src/main.tsx src/pages/DashboardPage.tsx src/pages/__tests__/DashboardPage.deposits-link.test.tsx src/pages/hallkeeper/DayBoardBuilding.tsx src/pages/hallkeeper/DayBoardPage.tsx src/pages/hallkeeper/__tests__/DayBoardBuilding.test.tsx src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/pages/hallkeeper/__tests__/DayBoardRequestAddress.test.tsx src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx src/pages/hallkeeper/__tests__/DayBoardRoomsInPlace.test.tsx src/pages/hallkeeper/lib/__tests__/day-board-rooms.test.ts src/pages/hallkeeper/lib/__tests__/day-board-state.test.ts src/pages/hallkeeper/lib/day-board-rooms.ts src/pages/hallkeeper/lib/day-board-state.ts src/pages/hallkeeper/lib/use-request-in-address.ts src/pages/hallkeeper/lib/use-rooms-in-place.ts"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/clip-name.test.ts src/__tests__/people-erasure-postgres.test.ts src/__tests__/push-postgres.test.ts src/__tests__/requests-client-words-postgres.test.ts src/__tests__/requests-living-postgres.test.ts src/__tests__/requests-postgres.test.ts src/__tests__/requests-reach-postgres.test.ts src/__tests__/requests-routes.test.ts src/routes/conversations.ts src/routes/requests.ts src/scripts/check-required-postgres-suites.ts src/scripts/journeys-seed.ts src/scripts/journeys-stack.ts src/services/conversation-commands.ts src/services/conversations.ts src/services/people-erasure.ts src/services/push-triggers.ts src/services/request-announcements.ts src/services/request-notices.ts src/services/requests.ts src/services/unheard-words.ts src/utils/clip-name.ts src/utils/query.ts src/ws/diary-live.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/request-address.test.ts src/__tests__/requests.test.ts src/index.ts src/request-address.ts src/requests.ts"
+        },
+        {
+          "name": "every-journey-against-the-real-api",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs h"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-m",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs m"
+        },
+        {
+          "name": "planted-faults-n",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs n"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-request.spec.ts .checks-lab/look-slot-top.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-request.spec.ts e2e/look-slot-top.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-request.spec.ts packages/web/e2e/look-slot-top.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/day-board-rooms-in-place.spec.ts e2e/living-timetable-slot.spec.ts e2e/day-board.spec.ts e2e/living-timetable-offline-steps.spec.ts e2e/living-timetable-three-identities.spec.ts e2e/floor-work-its-author.spec.ts e2e/enquiries-desk-truth.spec.ts e2e/enquiries-list-paging.spec.ts e2e/enquiries-hand-offs.spec.ts e2e/staff-shell.spec.ts e2e/button-action-audit.spec.ts --reporter=list --retries=0"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-i",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs i"
+        },
+        {
+          "name": "planted-faults-j",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs j"
+        },
+        {
+          "name": "planted-faults-k",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs k"
+        },
+        {
+          "name": "planted-faults-l",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs l"
+        },
+        {
+          "name": "planted-faults-o",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs o"
+        },
+        {
+          "name": "planted-faults-p",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs p"
+        },
+        {
+          "name": "planted-faults-q",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs q"
+        },
+        {
+          "name": "planted-faults-r",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs r"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "the-count-is-every-venues",
+          "the-count-has-a-colleagues-handover",
+          "the-count-has-finished-ones",
+          "the-count-passes-over-the-audience",
+          "anybody-at-the-venue-counts",
+          "a-booking-gone-still-has-a-day",
+          "a-phoned-request-is-the-writers",
+          "a-phoned-request-is-signed-as-the-client",
+          "a-phoned-request-opens-with-no-word-of-the-phone",
+          "the-notice-says-no-phone",
+          "the-clients-phoned-request-goes-to-the-team-alone",
+          "a-phoned-request-for-anybody-at-all",
+          "the-same-press-after-the-link-went-is-refused",
+          "another-venues-clients-are-named",
+          "anybody-reads-a-bookings-clients",
+          "a-colleague-with-a-plan-is-a-client",
+          "a-plan-taken-away-is-still-a-link",
+          "an-answer-over-a-step-meanwhile",
+          "the-alert-tells-the-one-who-wrote-it",
+          "the-clients-words-tell-nobody",
+          "anybodys-words-tell-the-owner",
+          "the-clients-words-miss-the-relief",
+          "the-clients-words-reach-who-has-left",
+          "the-clients-words-on-the-wall",
+          "the-floors-reply-leads-to-the-clients-page",
+          "the-alert-opens-the-board-alone",
+          "the-bell-opens-the-board-alone",
+          "the-list-does-not-say-who-reads"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "api",
+        "only": "asked the house for",
+        "names": [
+          "the-client-who-asked-keeps-their-name",
+          "a-step-the-client-took-keeps-their-name",
+          "a-colleague-who-asked-loses-the-name-they-share",
+          "a-colleague-s-step-loses-the-name-they-share"
+        ]
+      }
+    },
+    "i": {
+      "steps": [],
+      "faults": {
+        "against": "against-i.txt",
+        "pkg": "web",
+        "names": [
+          "the-reply-says-only-the-team-reads-it",
+          "the-floors-note-names-the-reader-a-client",
+          "the-reply-is-called-a-note",
+          "the-clients-form-says-the-team-alone-reads",
+          "the-teams-ask-goes-out-as-the-clients",
+          "the-clients-ask-goes-out-as-the-teams",
+          "the-teams-button-goes-on-with-the-clients",
+          "the-first-client-is-guessed",
+          "sent-with-nobody-named",
+          "a-slot-with-no-event-offers-a-client",
+          "the-clients-is-settled-as-the-teams",
+          "the-card-names-nobody-who-wrote-it-down",
+          "the-teams-ask-was-by-phone-too",
+          "everything-was-asked-by-phone",
+          "the-words-stay-behind",
+          "done-another-way-without-a-word",
+          "pressed-again-while-it-is-sent",
+          "nothing-says-whose-it-becomes",
+          "nothing-says-what-could-not-tells",
+          "the-words-come-back-once-sent",
+          "refused-words-are-said-by-nobody",
+          "words-lost-with-a-card-a-colleague-took",
+          "steps-are-shown-as-words",
+          "what-is-written-meanwhile-is-not-read",
+          "words-not-read-are-no-words",
+          "a-finished-request-is-said-on-the-wall",
+          "one-answer-answers-every-press",
+          "a-request-on-its-way-is-said-not-sent",
+          "a-press-is-forgotten-with-the-board",
+          "only-cards-seen-this-visit-are-said",
+          "somebody-elses-list-is-believed",
+          "a-notice-with-the-only-copy-is-not-counted",
+          "refused-words-do-not-go-back-on-the-card",
+          "a-closed-slot-keeps-what-was-not-sent-to-itself",
+          "an-open-slot-hides-what-was-not-sent",
+          "the-asker-decides-who-reads",
+          "a-step-forgets-who-reads",
+          "the-reply-leaves-the-events-others-out",
+          "a-refused-answer-is-said-on-its-card-alone",
+          "a-refused-answer-stays-said-once-it-has-gone",
+          "what-nobody-can-tell-is-called-not-sent",
+          "a-refused-step-is-not-named-without-its-card",
+          "a-press-has-no-end",
+          "a-board-opened-meanwhile-does-not-say-that-it-waits",
+          "sending-is-said-to-whoever-signs-in",
+          "the-slot-says-twice-what-did-not-go",
+          "the-card-says-nothing-of-what-did-not-go",
+          "the-list-says-beside-its-card-what-did-not-go"
+        ]
+      }
+    },
+    "j": {
+      "steps": [],
+      "faults": {
+        "against": "against-j.txt",
+        "pkg": "web",
+        "names": [
+          "it-is-not-said-who-else-reads",
+          "a-finished-one-is-not-said",
+          "a-second-try-is-a-second-message",
+          "changed-words-go-under-the-old-key",
+          "a-lost-answer-is-a-refusal",
+          "the-words-go-with-a-lost-answer",
+          "what-came-after-goes-too",
+          "sent-twice-while-on-its-way",
+          "sent-after-the-link-has-gone",
+          "anybodys-request-can-be-written-on",
+          "their-own-words-are-news",
+          "the-clients-page-hides-who-wrote-it-down",
+          "a-late-answer-lands-on-another-event"
+        ]
+      }
+    },
+    "k": {
+      "steps": [],
+      "faults": {
+        "against": "against-k.txt",
+        "pkg": "web",
+        "names": [
+          "the-line-is-shown-to-sales",
+          "the-line-leads-to-the-board-alone",
+          "none-waiting-is-a-line",
+          "the-number-is-read-for-everybody",
+          "it-opens-on-the-wall",
+          "another-venues-request-opens",
+          "a-finished-one-opens-unsaid",
+          "no-answer-is-no-record",
+          "nobody-waits-before-it-is-known",
+          "the-address-keeps-the-request",
+          "the-keyboard-is-taken-from-a-field",
+          "the-cursor-is-not-in-the-answer",
+          "a-request-made-since-is-not-read",
+          "the-day-that-opens-asks-again"
+        ]
+      }
+    },
+    "l": {
+      "steps": [],
+      "faults": {
+        "against": "against-l.txt",
+        "pkg": "types",
+        "names": [
+          "any-word-is-a-request"
+        ]
+      }
+    },
+    "m": {
+      "steps": [],
+      "faults": {
+        "against": "against-m.txt",
+        "pkg": "api",
+        "names": [
+          "the-words-of-a-reopening-are-no-message",
+          "the-line-says-the-words-as-well",
+          "the-words-lose-the-steps-key",
+          "the-words-are-the-systems",
+          "the-phones-hear-no-words-of-a-reopening",
+          "the-words-of-a-reopening-on-the-wall",
+          "under-a-finished-request-nobody-hears",
+          "who-has-left-still-has-it",
+          "the-relief-has-it-not",
+          "on-a-screen-is-opened",
+          "another-client-opens-it-for-the-venue",
+          "somebody-from-outside-opens-it",
+          "what-was-written-before-the-end-waits",
+          "an-answer-is-no-opening",
+          "every-message-is-a-bell",
+          "a-bell-rings-once-for-ever",
+          "a-long-message-keeps-the-inbox-from-being-read",
+          "only-the-newest-is-shown",
+          "the-list-leaves-out-the-finished-one",
+          "the-count-leaves-out-the-words",
+          "the-first-screen-quotes-another-venue",
+          "the-first-screen-quotes-past-the-audience",
+          "no-phone-rings-for-the-words",
+          "the-unheard-words-on-the-wall",
+          "the-boards-hear-nothing-of-the-words",
+          "the-boards-hear-nothing-of-the-opening",
+          "an-open-conversation-misses-the-words-of-a-reopening",
+          "the-client-can-always-read-the-answer"
+        ]
+      }
+    },
+    "n": {
+      "steps": [],
+      "faults": {
+        "against": "against-n.txt",
+        "pkg": "types",
+        "names": [
+          "nobody-is-waited-for-by-the-words"
+        ]
+      }
+    },
+    "o": {
+      "steps": [],
+      "faults": {
+        "against": "against-o.txt",
+        "pkg": "web",
+        "names": [
+          "the-rooms-do-not-wait",
+          "the-rooms-wait-for-ever",
+          "a-refusal-is-no-answer",
+          "they-wait-where-there-is-nothing-to-read",
+          "the-wall-waits",
+          "no-place-is-kept",
+          "no-place-is-kept-beside-the-panel",
+          "what-is-left-of-the-place-is-lost",
+          "an-answer-that-needs-more-moves-the-page",
+          "the-place-stays-when-nobody-looks",
+          "another-day-has-the-place-too",
+          "news-comes-under-a-press",
+          "news-waits-after-the-press",
+          "a-press-is-over-before-its-click",
+          "a-finger-that-scrolls-holds-the-news",
+          "reading-again-has-a-line-of-its-own"
+        ]
+      }
+    },
+    "p": {
+      "steps": [],
+      "faults": {
+        "against": "against-p.txt",
+        "pkg": "web",
+        "names": [
+          "the-card-does-not-say-nobody-opened-it",
+          "the-card-does-not-say-how-it-was-finished",
+          "the-older-of-them-stay-behind-a-press",
+          "seen-is-only-delivered",
+          "seen-leaves-the-card-standing",
+          "a-seen-that-was-lost-is-not-said",
+          "it-cannot-be-opened-again",
+          "an-answer-is-promised-to-who-cannot-read-it",
+          "a-step-forgets-that-they-cannot",
+          "a-press-is-taken-where-nothing-is-kept",
+          "the-small-print-is-always-there",
+          "the-small-print-does-not-come",
+          "the-small-print-goes-again",
+          "done-does-not-lead",
+          "two-buttons-lead"
+        ]
+      }
+    },
+    "q": {
+      "steps": [],
+      "faults": {
+        "against": "against-q.txt",
+        "pkg": "web",
+        "names": [
+          "the-wall-quotes-the-client",
+          "what-was-urgent-and-is-finished-presses-on",
+          "the-board-passes-over-the-words",
+          "the-line-does-not-say-that-a-client-wrote",
+          "the-line-waits-since-the-request-was-made",
+          "the-sentence-counts-them-as-nobodys",
+          "the-link-finds-no-card",
+          "the-line-opens-nothing-in-the-list",
+          "the-strip-lies-over-its-own-card",
+          "on-a-phone-the-card-comes-to-the-middle",
+          "the-strip-lies-over-its-card-on-a-slot"
+        ]
+      }
+    },
+    "r": {
+      "steps": [],
+      "faults": {
+        "against": "against-r.txt",
+        "pkg": "web",
+        "names": [
+          "the-first-screen-does-not-say-who-wrote",
+          "one-is-said-twice",
+          "the-first-screen-opens-the-board-alone",
+          "the-words-go-in-silence",
+          "the-words-chime-at-every-read",
+          "the-clients-page-misses-their-own-reason",
+          "an-older-message-passes-for-the-reason",
+          "somebody-elses-words-pass-for-the-reason"
+        ]
+      }
+    }
+  }
+}
