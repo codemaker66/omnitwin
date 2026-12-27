@@ -418,6 +418,20 @@ describe("enquiries from their account or address that are not in the file", () 
   });
 });
 
+describe("calls and notes shown beside the history", () => {
+  it("are left out of it, with what Venviewer recorded of itself still told", () => {
+    const entries = [
+      entry("deal-note", "2026-10-02T09:00:00.000Z", { type: "call", text: "Rang about the menu" }, "rang"),
+      entry("deal-note", "2026-10-01T09:00:00.000Z", { type: "system", text: "The client opened the proposal." }, "opened"),
+    ];
+    const lines = (reader: FileReader): readonly string[] => view(entries, reader).history.flatMap((year) => year.lines.map((line) => line.key));
+    expect(lines(EVERYTHING)).toHaveLength(2);
+    const [left, ...others] = lines({ ...EVERYTHING, notesApart: true });
+    expect(others).toEqual([]);
+    expect(left).toContain("opened");
+  });
+});
+
 describe("the records that stand for them", () => {
   const record = (kind: string, id: string): { kind: string; id: string } => ({ kind, id });
 

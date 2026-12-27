@@ -1,0 +1,226 @@
+/* ---------------------------------------------------------------------------
+   "Write down": the pad by the phone, on the forest surface that "Log a call"
+   stands on (enquiries/CallIntake.css), opened over whatever page is showing
+   as Find is (find/FindPalette.css). One field, what it is about, one button.
+   Every text colour holds WCAG AA (4.5:1) on the forest.
+   --------------------------------------------------------------------------- */
+
+.note-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: min(10vh, 96px) 16px 16px;
+  background: #14302a47;
+}
+/* No entrance: like Find, it is opened many times a day and answers at once. */
+.note-box {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: min(600px, 100%);
+  max-height: calc(100dvh - min(10vh, 96px) - 16px);
+  border-radius: 6px;
+  background: var(--reg-surface);
+  box-shadow: 0 22px 60px #14302a55;
+  color: var(--reg-text-1);
+  font-family: var(--house-sans);
+  line-height: 1.45;
+  overflow: hidden;
+}
+.note-box:focus { outline: none; }
+.note-box__bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 16px 0 26px; }
+.note-box__bar h2 { margin: 0; font: 400 30px/1.15 var(--house-serif); letter-spacing: -0.018em; }
+.note-box__close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--reg-rule);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--reg-text-2);
+  cursor: pointer;
+}
+.note-box__form { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+.note-box__scroll { flex: 1 1 auto; min-height: 0; padding: 14px 26px 18px; overflow-y: auto; overscroll-behavior: contain; }
+.note-box__all { min-width: 0; margin: 0; padding: 0; border: 0; }
+.note-box p { margin: 0; overflow-wrap: anywhere; text-wrap: pretty; }
+.note-box h3, .note-eyebrow {
+  color: var(--reg-text-3);
+  font: 600 12px/1.4 var(--house-sans);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+.note-box h3 { margin: 0 0 8px; }
+.note-hint { color: var(--reg-text-2); font-size: 13.5px; }
+.note-hint:empty { display: none; }
+
+.note-words { display: grid; gap: 6px; }
+.note-words label, .note-find label { font-size: 15px; font-weight: 600; }
+.note-words textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 92px;
+  padding: 12px 14px;
+  border: 1px solid var(--reg-text-3);
+  border-radius: 3px;
+  background: var(--reg-surface-selected);
+  color: var(--reg-text-1);
+  font: 400 18px/1.45 var(--house-serif);
+  resize: vertical;
+}
+.note-words textarea[aria-invalid="true"] { border-color: var(--reg-alert); }
+@supports (field-sizing: content) {
+  .note-words textarea { max-height: 240px; field-sizing: content; }
+}
+
+/* What it is on, two lines high from the start, so that the button and the choices under it stay where they are while the names are looked up. */
+.note-about { display: grid; align-content: start; gap: 10px; min-height: 52px; margin-top: 14px; font-size: 15px; }
+.note-about__on { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.note-about__on p { min-width: 0; padding-top: 2px; }
+.note-about__on strong { font-size: 17px; font-weight: 600; }
+.note-about__detail { display: block; color: var(--reg-text-2); font-size: 14px; }
+.note-about__on .note-quiet { flex: none; }
+.note-about__instead, .note-about__since { padding-left: 12px; border-left: 2px solid var(--reg-attention); }
+div.note-about__instead { display: grid; gap: 8px; }
+.note-about__instead .note-link + .note-link { margin-left: 16px; }
+.note-about__looking { display: flex; align-items: center; gap: 8px; color: var(--reg-text-2); }
+.note-about__new { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+
+.note-choices { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.note-choice {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 14px;
+  border: 1px solid var(--reg-edge);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--reg-text-1);
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: background-color var(--house-motion-hover) ease, transform var(--house-motion-press) var(--house-ease-out);
+}
+.note-choice strong { font-weight: 600; }
+.note-choice small { display: block; color: var(--reg-text-2); font-size: 13.5px; }
+
+.note-find { display: grid; gap: 6px; }
+.note-find input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--reg-edge);
+  border-radius: 3px;
+  background: var(--reg-surface-selected);
+  color: var(--reg-text-1);
+  font: inherit;
+  font-size: 16px;
+}
+.note-find__said { display: flex; align-items: center; gap: 8px; color: var(--reg-text-2); font-size: 13.5px; }
+/* A line that is read aloud is in the page before it says anything, or its first words go unheard. Empty, it takes no room and no gap. */
+.note-find__said:empty { position: absolute; }
+
+.note-sort { min-width: 0; margin: 18px 0 0; padding: 14px 0 0; border: 0; border-top: 1px solid var(--reg-rule); }
+.note-sort legend { float: left; margin: 0 0 8px; padding: 0; color: var(--reg-text-2); font-size: 13.5px; }
+.note-sort > div { display: flex; clear: both; flex-wrap: wrap; gap: 8px; }
+.note-sort label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--reg-rule);
+  border-radius: 3px;
+  font-size: 14.5px;
+  cursor: pointer;
+  transition: background-color var(--house-motion-hover) ease, border-color var(--house-motion-hover) ease;
+}
+.note-sort label:has(input:checked) { border-color: var(--reg-attention); background: #f0b68f1f; }
+.note-sort input { flex: none; margin: 0; accent-color: var(--reg-attention); }
+
+.note-kept { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--reg-rule); }
+.note-kept ul { display: grid; gap: 14px; margin: 0 0 10px; padding: 0; list-style: none; }
+.note-kept li { display: grid; justify-items: start; gap: 4px; }
+.note-kept__on { font-size: 14.5px; font-weight: 600; }
+.note-kept q { display: -webkit-box; overflow: hidden; color: var(--reg-text-1); font: italic 400 15px/1.45 var(--house-serif); overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.note-kept .note-quiet { margin-top: 4px; }
+
+.note-box__foot { display: grid; flex: none; gap: 10px; padding: 14px 26px 18px; border-top: 1px solid var(--reg-rule); background: var(--reg-surface); }
+.note-box__foot > div[role="alert"]:empty { display: none; }
+.note-look { font-size: 14px; }
+.note-look:empty { position: absolute; }
+.note-problem { color: var(--reg-alert); font-size: 14px; line-height: 1.5; }
+.note-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.note-cta, .note-quiet {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid var(--reg-edge);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--reg-text-1);
+  font: 500 14.5px/1.3 var(--house-sans);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: background-color var(--house-motion-hover) ease, border-color var(--house-motion-hover) ease, transform var(--house-motion-press) var(--house-ease-out);
+}
+.note-quiet { padding: 8px 16px; }
+.note-cta { min-height: 48px; padding: 10px 20px; border-color: var(--reg-primary); background: var(--reg-primary); color: var(--reg-primary-ink); font-size: 16px; font-weight: 600; }
+.note-cta[aria-disabled="true"], .note-quiet[aria-disabled="true"] { cursor: default; opacity: 0.75; }
+.note-choice:active, .note-cta:active:not([aria-disabled="true"]), .note-quiet:active:not([aria-disabled="true"]) { transform: scale(0.97); }
+.note-link {
+  min-height: 24px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--reg-text-1);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .note-choice:hover, .note-sort label:hover, .note-quiet:hover:not([aria-disabled="true"]) { background: #ffffff0d; }
+  .note-sort label:has(input:checked):hover { background: #f0b68f1f; }
+  .note-cta:hover:not([aria-disabled="true"]) { background: var(--reg-primary-hover); }
+  .note-box__close:hover { border-color: var(--reg-text-3); color: var(--reg-text-1); }
+}
+@media (pointer: coarse) { .note-link { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) {
+  .note-choice, .note-cta, .note-quiet, .note-sort label { transition: none; }
+  .note-choice:active, .note-cta:active:not([aria-disabled="true"]), .note-quiet:active:not([aria-disabled="true"]) { transform: none; }
+}
+@media (forced-colors: active) {
+  .note-box { border: 1px solid CanvasText; }
+  .note-sort label:has(input:checked) { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+/* Little height, as over a phone's keyboard: the whole box scrolls, the button with it. */
+@media (max-height: 520px) {
+  .note-backdrop { padding-top: 8px; }
+  .note-box { max-height: calc(100dvh - 16px); overflow-y: auto; }
+  .note-box__form { flex: none; }
+  .note-box__scroll { flex: none; overflow: visible; }
+}
+@media (max-width: 600px) {
+  .note-backdrop { padding: 8px; }
+  .note-box { max-height: calc(100dvh - 16px); }
+  .note-box__bar { padding: 12px 10px 0 18px; }
+  .note-box__scroll { padding: 10px 18px 16px; }
+  .note-box__foot { padding: 12px 18px 14px; }
+  .note-cta { flex: 1 1 100%; }
+}

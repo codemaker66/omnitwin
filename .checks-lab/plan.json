@@ -1,0 +1,85 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "looked-at",
+     "dir": ".",
+     "run": "cp .checks-lab/look-note.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-note.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-note.spec.ts; exit $c"
+    },
+    {
+     "name": "the-box",
+     "tests": "box.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "planted-faults-i",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs i"
+    }
+   ]
+  },
+  "i": {
+   "steps": [],
+   "faults": {
+    "against": "against-i.txt",
+    "pkg": "web",
+    "names": [
+     "the-first-of-two-who-fit-alike-is-taken-on-the-screen",
+     "the-names-in-the-words-win-over-the-record-that-is-open",
+     "a-note-is-said-to-count-as-being-in-touch",
+     "a-call-we-made-is-one-they-made",
+     "the-words-looked-up-stand-in-the-address",
+     "the-words-of-a-new-enquiry-are-handed-on-as-its-name",
+     "a-press-sent-again-has-a-key-of-its-own",
+     "two-presses-send-two-notes",
+     "a-press-goes-to-whoever-is-found-after-it",
+     "a-lost-answer-is-said-to-have-kept-nothing",
+     "a-key-used-before-is-said-to-have-kept-nothing",
+     "more-than-one-note-holds-is-sent",
+     "somebody-joined-to-another-record-is-not-followed",
+     "what-one-person-kept-is-offered-to-the-next",
+     "words-taken-back-are-lost",
+     "words-taken-back-overwrite-what-is-being-written",
+     "a-note-that-had-gone-already-takes-its-words-along",
+     "a-note-whose-taking-back-had-no-answer-is-offered-no-more",
+     "whoever-left-the-box-is-not-told-how-a-taking-back-ended",
+     "whoever-left-the-page-is-not-told-how-a-taking-back-ended",
+     "a-taking-back-waits-for-as-long-as-the-browser",
+     "a-lookup-that-failed-leaves-the-earlier-match-unsaid",
+     "enter-in-the-search-sends-the-note",
+     "the-page-is-left-unasked-with-a-note-on-its-way-back",
+     "two-notes-on-their-way-back-are-kept-in-one-place",
+     "a-note-nobody-can-tell-the-end-of-is-let-go",
+     "a-note-known-to-stand-is-still-asked-about",
+     "words-left-on-purpose-come-back-with-a-late-answer",
+     "a-note-taken-back-is-asked-about-in-two-places",
+     "a-deal-that-is-over-is-not-said-to-be",
+     "a-press-waits-for-the-sign-in-without-end",
+     "keep-waits-for-as-long-as-the-browser",
+     "how-many-were-found-is-put-in-a-line-that-was-not-there",
+     "that-it-was-taken-back-is-put-in-a-line-that-was-not-there",
+     "the-focus-in-the-box-goes-with-the-ten-minutes",
+     "the-note-goes-on-the-open-record-though-somebody-else-is-named",
+     "somebody-who-could-only-be-meant-holds-the-note-up",
+     "the-new-enquiry-is-not-offered-beside-an-open-record",
+     "a-deal-that-is-somebody-elses-now-is-not-looked-up-again",
+     "a-note-that-waited-moves-to-the-record-that-is-open-now",
+     "nothing-says-that-another-record-is-open-now",
+     "the-open-record-itself-is-called-somebody-else",
+     "an-emptied-note-stays-on-the-record-it-was-begun-on"
+    ]
+   }
+  }
+ }
+}

@@ -392,6 +392,14 @@ function diaryNoticesNaming(names: readonly string[]): SQL {
   return allOf(sql`${actionPath} like '/diary?goto=%'`, or(...named) ?? sql`false`);
 }
 
+/** The venue's calls and notes whose words may hold one of the names, whoever
+ *  and whatever they are on: a note kept on one client, or on an organisation,
+ *  can name another. Which really do, the rewording decides (withoutNames). */
+function notesNaming(venueId: string, names: readonly string[]): SQL {
+  const named = mentionPatterns(names).map((pattern) => sql`lower(${activities.body}) like lower(${pattern})`);
+  return allOf(eq(activities.venueId, venueId), or(...named) ?? sql`false`);
+}
+
 function distinct(values: readonly string[]): readonly string[] {
   return [...new Set(values)];
 }
@@ -1663,7 +1671,8 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
   const kept: Reword[] = [
     { table: "opportunities", columns: { title: 200, next_action: 500 }, where: among(opportunities.id, dealIds) },
     { table: "opportunity_status_history", columns: { note: null }, where: among(opportunityStatusHistory.opportunityId, dealIds) },
-    { table: "activities", columns: { body: null }, where: theirNotes(records) },
+    // Every note of the venue that holds their name, as well as those on anything of theirs.
+    { table: "activities", columns: { body: null }, where: or(theirNotes(records), notesNaming(venueId, names)) ?? sql`false` },
     { table: "proposals", columns: { title: 200, accepted_name: 200 }, where: among(proposals.id, proposalIds) },
     { table: "proposal_comments", columns: { body: null },
       where: allOf(among(proposalComments.proposalId, workProposalIds), eq(proposalComments.authorType, "staff")) },

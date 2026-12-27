@@ -16,7 +16,8 @@ import { insertBoundBookings } from "../services/event-binding.js";
 //
 // One venue, marked as a fixture, with three rooms, a rate list, one member of
 // staff for each role, a client, the Diary records the first four journeys
-// start from, and one client with a history, who is on record three times over.
+// start from, one client with a history, who is on record three times over, and
+// one with a deal open, whom a note is written about.
 // Every person is on a reserved example.test address. Every id is fixed but the
 // events' own, which the Diary's writer gives; the manifest returned here is
 // what the stack hands the journeys, so the web side holds no id of its own.
@@ -115,6 +116,14 @@ export interface JourneysManifest {
     /** Someone else of the same surname, who is nobody's second record. */
     readonly namesake: { readonly contactId: string; readonly name: string };
   };
+  /** Job 11: somebody with one deal open, whom a colleague writes a call down about. */
+  readonly writeANote: {
+    readonly name: string;
+    readonly contactId: string;
+    readonly deal: { readonly id: string; readonly title: string; readonly occasion: string; readonly date: string };
+    /** Someone else of the same surname. */
+    readonly namesake: { readonly contactId: string; readonly name: string };
+  };
 }
 
 /** One record of a client's history, by the kind their file gives it. */
@@ -142,6 +151,11 @@ const CLIENT = {
   standsAs: { userId: id(41), leadId: id(42), contactId: id(43) },
 } as const;
 const NAMESAKE = { contactId: id(44), name: "Ewan Drummond" } as const;
+const WRITTEN_ABOUT = {
+  name: "Elaine Murray", contactId: id(45),
+  deal: { id: id(46), title: "Murray wedding", occasion: "wedding", date: "2032-06-12" },
+  namesake: { contactId: id(47), name: "Ross Murray" },
+} as const;
 
 function rectangle(widthM: number, lengthM: number): FloorPlanPoint[] {
   const halfWidth = widthM / 2;
@@ -264,6 +278,19 @@ async function seedTheClientsHistory(db: Database): Promise<void> {
   });
 }
 
+/** Job 11. Elaine Murray is to be married at the venue in June 2032, and her deal is still open. Nothing is written down about her yet. */
+async function seedWhoIsWrittenAbout(db: Database): Promise<void> {
+  const { name, contactId, deal, namesake } = WRITTEN_ABOUT;
+  await db.insert(contacts).values([
+    { id: contactId, venueId: VENUE_ID, name, email: "elaine.murray@example.test", ...madeAt("2026-11-02T10:00:00Z") },
+    { id: namesake.contactId, venueId: VENUE_ID, name: namesake.name, email: "ross.murray@example.test", ...madeAt("2025-06-04T11:00:00+01:00") },
+  ]);
+  await db.insert(opportunities).values({
+    id: deal.id, venueId: VENUE_ID, title: deal.title, primaryContactId: contactId, ownerUserId: PEOPLE.sales.id, stage: "qualified",
+    eventType: deal.occasion, preferredDate: deal.date, guestCount: 100, estimatedValueMinor: 390_000, ...madeAt("2026-11-02T10:05:00Z"),
+  });
+}
+
 /** When a seeded hold is decided: the time asked for, or its start when that
  *  comes sooner. The API refuses a hold decided after it has begun. */
 export function decidedBy(startsAt: Date, wishedMs: number): Date {
@@ -342,6 +369,7 @@ export async function seedJourneys(db: Database, nowMs: number): Promise<Journey
 
   // Job 10. The client's two functions, each booked from the enquiry that asked for it: one past, one to come.
   await seedTheClientsHistory(db);
+  await seedWhoIsWrittenAbout(db);
   const clientDinner = {
     ...base, id: HISTORY.dinnerBooking.id, spaceId: ROOMS.library.id, enquiryId: HISTORY.dinnerEnquiry.id, kind: "ink",
     title: "Drummond anniversary dinner", eventType: "dinner", ...madeAt("2025-03-10T12:00:00Z"),
@@ -385,5 +413,6 @@ export async function seedJourneys(db: Database, nowMs: number): Promise<Journey
       history: { ...HISTORY, dinnerEvent: eventOf(clientDinner.id), weddingEvent: eventOf(clientWedding.id) },
       namesake: NAMESAKE,
     },
+    writeANote: WRITTEN_ABOUT,
   };
 }

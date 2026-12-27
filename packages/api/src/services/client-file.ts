@@ -6,6 +6,7 @@ import {
 import { z } from "zod";
 import type { Database } from "../db/client.js";
 import {
+  accountMemberships,
   activities,
   bookings,
   clientAccounts,
@@ -42,7 +43,7 @@ import { storedDocument } from "./contracts.js";
 import { paymentView, requestView } from "./deposits.js";
 import { NOTE_ON, notesOnAny, type NoteThings } from "./note-links.js";
 import { eventsTheyPointAt } from "./people-erasure.js";
-import { liveContact, readPersonProfile, type PeopleConn } from "./people-records.js";
+import { liveAccount, liveContact, readPersonProfile, type PeopleConn } from "./people-records.js";
 import { canSeeRequest } from "./requests.js";
 
 // ---------------------------------------------------------------------------
@@ -949,7 +950,25 @@ async function historyOf(db: PeopleConn, venueId: string, links: PersonLinks) {
     .where(and(eq(bookings.venueId, venueId), isNull(bookings.deletedAt), or(...bookingReach))))
     .filter((row) => row.eventId === null || eventIds.includes(row.eventId));
 
-  return { enquiryRows, deals, proposalRows, ownedLayouts, eventRows, bookingRows };
+  return { enquiryRows, deals, proposalRows, ownedLayouts, eventRows, bookingRows, organisationIds: await organisationsOf(db, venueId, links) };
+}
+
+/** The organisations and households they belong to or lead: what the team
+ *  wrote down on one is read on the record of each of its people, as an
+ *  organisation has no page of its own. */
+async function organisationsOf(db: PeopleConn, venueId: string, links: PersonLinks): Promise<string[]> {
+  const people = [...links.contacts];
+  if (people.length === 0) return [];
+  const found = await db.select({ id: clientAccounts.id }).from(clientAccounts).where(and(
+    eq(clientAccounts.venueId, venueId),
+    liveAccount(),
+    or(
+      inArray(clientAccounts.primaryContactId, people),
+      inArray(clientAccounts.id, db.select({ id: accountMemberships.clientAccountId }).from(accountMemberships)
+        .where(and(eq(accountMemberships.venueId, venueId), inArray(accountMemberships.contactId, people)))),
+    ),
+  )).orderBy(clientAccounts.id);
+  return idsOf(found);
 }
 
 type PersonHistory = Awaited<ReturnType<typeof historyOf>>;
@@ -962,6 +981,7 @@ function noteThingsOf(links: PersonLinks, history: PersonHistory) {
     deal: idsOf(history.deals),
     event: idsOf(history.eventRows),
     booking: idsOf(history.bookingRows),
+    organisation: history.organisationIds,
   } satisfies NoteThings;
 }
 
@@ -974,8 +994,9 @@ export async function recordsOfPerson(db: PeopleConn, venueId: string, personId:
 }
 
 /** Where the desk opens a note, the deal first: the first thing of theirs it
- *  is on that this reader may read. */
-const NOTE_DESKS = [["deal", "opportunities"], ["enquiry", "enquiries"], ["event", "events"], ["booking", "bookings"], ["contact", "people"]] as const;
+ *  is on that this reader may read. One on an organisation alone has no place
+ *  but the record it is read on. */
+const NOTE_DESKS = [["deal", "opportunities"], ["enquiry", "enquiries"], ["event", "events"], ["booking", "bookings"], ["contact", "people"], ["organisation", "people"]] as const;
 
 async function gatherFile(
   db: PeopleConn,
@@ -1182,7 +1203,8 @@ async function gatherFile(
   }
 
   // What the team wrote down (services/note-links.ts): on their deals, and on
-  // them, their enquiries, their events and their bookings, each shown to
+  // them, their enquiries, their events, their bookings and the organisations
+  // they belong to, each shown to
   // whoever may read a thing of theirs that it is on, once, and opened there.
   // The kind keeps the name it had when a note could only be on a deal, so
   // the page of an earlier release still reads it.
@@ -1190,10 +1212,11 @@ async function gatherFile(
   const written = notesOnAny(actor, venueId, things);
   const notes = written === null ? [] : await db.select().from(activities).where(written);
   for (const note of notes) {
-    const on = { deal: note.opportunityId, enquiry: note.enquiryId, event: note.eventId, booking: note.bookingId, contact: note.contactId };
+    const on = { deal: note.opportunityId, enquiry: note.enquiryId, event: note.eventId, booking: note.bookingId, contact: note.contactId, organisation: note.clientAccountId };
     const [route] = NOTE_DESKS.flatMap(([kind, desk]) => {
       const id = on[kind];
-      return id !== null && things[kind].includes(id) && NOTE_ON[kind].allows(actor, venueId) ? [`/${desk}/${id}`] : [];
+      if (id === null || !things[kind].includes(id) || !NOTE_ON[kind].allows(actor, venueId)) return [];
+      return kind === "organisation" ? contactIds.slice(0, 1).map((person) => `/${desk}/${person}`) : [`/${desk}/${id}`];
     });
     if (route === undefined) continue;
     entries.push({

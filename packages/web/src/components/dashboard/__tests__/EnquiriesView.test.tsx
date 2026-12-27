@@ -56,6 +56,12 @@ vi.mock("../../../api/crm.js", () => ({
   createOpportunityFromEnquiry: mocks.createOpportunityFromEnquiry,
 }));
 
+// The calls and notes on what is open are proven by themselves (dashboard/notes): here, only what they are asked for.
+vi.mock("../notes/NotesOn.js", () => ({
+  NotesOn: ({ venueId, thing }: { readonly venueId: string; readonly thing: { readonly kind: string; readonly id: string } }) => (
+    <div data-testid="notes-on" data-on={`${venueId} ${thing.kind} ${thing.id}`} />
+  ),
+}));
 vi.mock("../../../stores/toast-store.js", () => ({
   useToastStore: (
     selector: (state: { readonly addToast: typeof mocks.addToast }) => unknown,
@@ -552,6 +558,23 @@ describe("EnquiriesView newest-first paging", () => {
     expect(countNote()).toBe("Showing all 6 enquiries, newest first");
   });
 
+  it("reads the calls and notes of the enquiry that is open, and of no other", async () => {
+    const calls = controlPages();
+    render(<EnquiriesView />);
+    await waitFor(() => { expect(calls).toHaveLength(1); });
+    const listed = serverList(7);
+    await settle(calls[0], page(listed, { offset: 0, limit: 20 }));
+    for (const name of ["Client 5", "Client 2"]) {
+      fireEvent.click(row(name));
+      const open = listed.find((one) => one.name === name);
+      await waitFor(() => {
+        expect(screen.getAllByTestId("notes-on").map((notes) => notes.dataset["on"])).toEqual([`${open?.venueId ?? ""} enquiry ${open?.id ?? ""}`]);
+      });
+      // On a narrow screen the enquiry stands in the list's place.
+      fireEvent.click(screen.getByRole("button", { name: "Back to enquiries" }));
+    }
+  });
+
   it("follows on with the next page when working through a stage empties it", async () => {
     const calls = controlPages();
     render(<EnquiriesView />);
@@ -947,6 +970,18 @@ describe("EnquiriesView decisions", () => {
     drafts.open = true;
     fireEvent(drafts, new Event("toggle"));
     expect(screen.getAllByText("AI draft").map((panel) => panel.getAttribute("data-use-case"))).toEqual(["enquiry_summary"]);
+  });
+
+  it.each([["a logged call", "phone", 1], ["an enquiry from the website", "public_form", 0]])("says whether a note of a call is left out of the AI's reading: %s", async (_what, source, told) => {
+    mocks.listEnquiryPage.mockResolvedValue(page([{ ...enquiry(4), source, message: "Rang about June" }], {}));
+    render(<EnquiriesView canDraftWithAI />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 4,/u }));
+    const drafts = screen.getByText("Draft with AI").closest("details");
+    if (drafts === null) throw new Error("Expected the drafting disclosure");
+    drafts.open = true;
+    fireEvent(drafts, new Event("toggle"));
+    expect(await screen.findByRole("button", { name: "Ask for the draft" })).not.toBeNull();
+    expect(screen.queryAllByText(/note of the call is not sent to AI/u)).toHaveLength(told);
   });
 
   // Release audit ai-1: the summary's context was built here and sent as it
