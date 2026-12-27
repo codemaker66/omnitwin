@@ -1,0 +1,8 @@
+src/components/dashboard/__tests__/AdminPanel.test.tsx
+src/components/dashboard/__tests__/ClientsDesk.test.tsx
+src/components/dashboard/pricing/__tests__/PricingKeptWords.test.tsx
+src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts
+src/pages/hallkeeper/__tests__/DayBoardSuppliers.test.tsx
+src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx
+src/pages/hallkeeper/lib/__tests__/supplier-draft.test.ts
+src/pages/hallkeeper/lib/__tests__/use-supplier-arrivals.test.tsx

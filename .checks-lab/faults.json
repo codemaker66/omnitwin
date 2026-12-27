@@ -1,0 +1,22 @@
+{
+ "the-keyboard-goes-to-save": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSuppliers.tsx",
+  "from": "    finishToSay.current = false;\n    saidRef.current?.focus();",
+  "to": "    finishToSay.current = false;\n    saveRef.current?.focus();"
+ },
+ "to-finish-it-hides-why-it-is-not-saved": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSuppliers.tsx",
+  "from": "const said = !stands ? unsaved : problem === finishWords && unsaved !== \"\" ? ",
+  "to": "const said = !stands ? unsaved : problem === \"\" && unsaved !== \"\" ? "
+ },
+ "an-add-is-told-to-save": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSuppliers.tsx",
+  "from": "`${submitLabel} or cancel this first, then open another.`",
+  "to": "`${submitLabel === \"\" ? \"\" : \"Save\"} or cancel this first, then open another.`"
+ },
+ "the-keyboard-goes-to-the-first-box": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSuppliers.tsx",
+  "from": "    finishToSay.current = false;\n    saidRef.current?.focus();",
+  "to": "    finishToSay.current = false;\n    firstRef.current?.focus();"
+ }
+}

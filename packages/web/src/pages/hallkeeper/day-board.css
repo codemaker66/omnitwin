@@ -2063,7 +2063,10 @@ button.dayboard-rail-item { cursor: pointer; }
   margin: 0;
   color: #ffcdb7;
   font-size: 14px;
+  /* Given the keyboard, it comes clear of the header that stays on a phone. */
+  scroll-margin-block: 190px 24px;
 }
+.dayboard-supplier-problem:focus-visible { outline: 2px solid var(--house-forest-ink-1); outline-offset: 4px; }
 
 /* Nothing went wrong: a form closed as nothing was left to save. */
 .dayboard-supplier-problem.is-settled { color: var(--house-forest-ink-2); }
