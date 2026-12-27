@@ -8,11 +8,12 @@ import { documentSaving } from "../services/plan-document-write.js";
 import { setPlanSwitches } from "../services/plan-switches.js";
 import { createSnapshot } from "../services/sheet-snapshot.js";
 import { watchedDatabase, type WatchedDatabase } from "./helpers/plan-race.js";
+import { askedAbout, forgetWhoAsked } from "./helpers/plan-people.js";
 import {
   PLAN_ASKERS, PLAN_ASKER_NAMES, PLAN_KINDS, PLAN_KIND_NAMES, PLAN_SENT_AT, disposablePlatformDatabase, type PlanAsker, type PlanAskerName, type PlantedPlan,
 } from "./helpers/plan-readers.js";
 import { composeSave, copyOf, nudged, savingBench, type Answered, type SavingBench } from "./helpers/plan-saving.js";
-import { askedAbout, composeSend, forgetWhoAsked, sendPlan, sentAnswer, versionsOf, whileSending } from "./helpers/plan-sending.js";
+import { composeSend, sendPlan, sentAnswer, versionsOf, whileSending } from "./helpers/plan-sending.js";
 import { storedPlan, type StoredPlan } from "./helpers/stored-plans.js";
 
 // ---------------------------------------------------------------------------

@@ -22,10 +22,11 @@ import { documentSaving } from "../services/plan-document-write.js";
 import { setPlanSwitches } from "../services/plan-switches.js";
 import { sqlStateOf } from "../utils/sql-state.js";
 import { race, watchedDatabase, type AtStatement, type StatementRef, type WatchedDatabase } from "./helpers/plan-race.js";
+import { askedAbout, forgetWhoAsked } from "./helpers/plan-people.js";
 import { PLAN_ASKERS, disposablePlatformDatabase, type PlanAsker, type PlantedPlan } from "./helpers/plan-readers.js";
 import { WHOLE_RUN, composeSave, copyOf, nudged, savingBench, type Answered, type PlantOptions, type SavingBench } from "./helpers/plan-saving.js";
 import {
-  askedAbout, composeSend, everythingHeldOf, forgetWhoAsked, movesOf, sendPlan, sendsOf, sentAnswer, setSending, submitTo, versionsOf, whileSending, type ComposedSend,
+  composeSend, everythingHeldOf, movesOf, sendPlan, sendsOf, sentAnswer, setSending, submitTo, versionsOf, whileSending, type ComposedSend,
 } from "./helpers/plan-sending.js";
 import { STORED_NOTE, storedPlan, type StoredPlan } from "./helpers/stored-plans.js";
 

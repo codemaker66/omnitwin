@@ -126,6 +126,12 @@ keeps the erased person past the privacy page's promise that backups lose them w
   `configurations.removals`. The database refuses a change to such a layout's
   pieces (`VP001`) unless the transaction has first said which writer it is:
   `select set_config('venviewer.plan_rows_writer', 'erasure', true)`.
+- **A layout the new planner took over from the older one** (none before that is opened): the version in its history
+  that took it over (`configuration_layout_revisions`, the one whose `payload` has an `earlier.guestCount`) holds every
+  piece once more as it stood then, one since removed too, under `payload.objects`, and the review of its gangways, if
+  it had one, under `payload.earlier.gangwayReview`. The layout is put back from that version
+  ([the runbook](../RUNBOOK.md)), so reword it as well, each text within its field's length: a note of more than 500
+  characters keeps the layout from being taken over again. The route does all of this.
 - **An account, if they have one:** run the route first. It finds the account by its sign-in address, which the second
   step below blanks. For a person the route refuses, reword the layouts under the account by hand first, as above
   (`configurations.user_id`). Closing an account leaves a customer's own layouts under it, so somebody who closed theirs before

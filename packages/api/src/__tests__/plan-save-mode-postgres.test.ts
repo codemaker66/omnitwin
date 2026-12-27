@@ -7,13 +7,15 @@ import {
   PLAN_ASKERS, PLAN_ASKER_NAMES, PLAN_KINDS, PLAN_KIND_NAMES, PLAN_MEETINGS_OPEN, disposablePlatformDatabase,
   type PlanAsker, type PlanKindName, type PlantedPlan,
 } from "./helpers/plan-readers.js";
-import { WHOLE_RUN, asSent, composeSave, copyOf, everythingStoredOf, nudged, savingBench, type DeviceCopy, type SavingBench } from "./helpers/plan-saving.js";
+import { WHOLE_RUN, asSent, composeSave, copyOf, everythingStoredOf, nudged, savingBench, type DeviceCopy, type PlantOptions, type SavingBench } from "./helpers/plan-saving.js";
 import { storedPlan } from "./helpers/stored-plans.js";
 
 // ---------------------------------------------------------------------------
 // Whether a plan may be changed, as the load and the state read say it, and
 // whether a save of it is taken: the same answer for every kind of plan and
-// every kind of reader, with the save route closed and open (T-926).
+// every kind of reader, with the save route closed and open, for a plan kept
+// as one document, one kept as rows, and one kept as rows that its first save
+// takes over, because adoption is open or because it is named to it (T-926).
 //
 // A screen that says a plan can be changed, and a save that is then refused,
 // cost a person their work. So each cell is proven by sending the save: it is
@@ -57,14 +59,15 @@ describe.skipIf(target === undefined)("a plan opens to be changed exactly when a
     return id;
   };
 
-  /** A plan of that kind, kept as one document. */
-  async function planted(name: PlanKindName): Promise<PlantedPlan> {
+  /** A plan of that kind, kept as one document or as rows. */
+  async function planted(name: PlanKindName, asRows = false): Promise<PlantedPlan> {
     const kind: { readonly owner: "owner" | "departed" | null; readonly preview?: true; readonly review: string; readonly deleted?: true; readonly room?: "saloon" } = PLAN_KINDS[name];
-    const plan = await bench.plant(storedPlan("rigid-groups"), {
+    const options: PlantOptions = {
       // A departed account's plans were left to the venue.
       ownerId: kind.owner === "owner" ? bench.them.readers.owner.id : null, preview: kind.preview ?? false, review: kind.review,
       ...(kind.room === undefined ? {} : { spaceId: await spaceNamed(kind.room) }),
-    });
+    };
+    const plan = asRows ? await bench.plantRows(options) : await bench.plant(storedPlan("rigid-groups"), options);
     if (kind.deleted === true) await bench.pool.query("UPDATE configurations SET deleted_at = now() WHERE id = $1", [plan.id]);
     return plan;
   }
@@ -101,40 +104,55 @@ describe.skipIf(target === undefined)("a plan opens to be changed exactly when a
   }
 
   for (const saveRoute of ["open", "closed"] as const) {
-    it.each(["one document", "rows"] as const)(`with the save route ${saveRoute}, every reader at every plan kept as %s`, async (keptAs) => bench.whileOpen(async () => {
+    it.each(["one document", "rows", "rows, with adoption open", "rows, each named to adoption"] as const)(`with the save route ${saveRoute}, every reader at every plan kept as %s`, async (keptAs) => bench.whileOpen(async () => {
       await setPlanSwitches(bench.db as never, { saveRoute }, "TEST ONLY mode");
+      const adopting = keptAs === "rows, with adoption open" || keptAs === "rows, each named to adoption";
+      if (adopting) await bench.adoption("open");
+      /** Another plan of its kind: for these, the one plan that is named. */
+      const another = async (name: PlanKindName): Promise<PlantedPlan> => {
+        const plan = await planted(name, keptAs !== "one document");
+        if (keptAs === "rows, each named to adoption") await bench.adoption("named", [plan.id]);
+        return plan;
+      };
       const { answered } = storedPlan("rigid-groups");
       let opened = 0;
       const stored: string[] = [];
       const seen = new Set<string>();
       // The gate has time for every meeting where a save can be stored, and for a third of the others: each asker at
       // some kinds, each kind with some askers.
-      const whole = WHOLE_RUN || (saveRoute === "open" && keptAs === "one document");
+      const whole = WHOLE_RUN || (saveRoute === "open" && keptAs !== "rows" && keptAs !== "rows, each named to adoption");
       for (const [nth, name] of PLAN_KIND_NAMES.entries()) {
         bench.nextMinute();
-        const plan = keptAs === "rows" ? bench.them.plan(name) : await planted(name);
-        const held: DeviceCopy = { planId: plan.id, revision: 1, removals: 1, withheld: [], digest: planDocumentDigest(answered), document: asSent(answered) };
+        let plan = keptAs === "rows" ? bench.them.plan(name) : await another(name);
         for (const asker of PLAN_ASKER_NAMES.filter((_, n) => whole || n % 3 === nth % 3)) {
+          const held: DeviceCopy = { planId: plan.id, revision: 1, removals: 1, withheld: [], digest: planDocumentDigest(answered), document: asSent(answered) };
           const met = await meet(plan, PLAN_ASKERS[asker], held, `${asker} at ${name}, kept as ${keptAs}, the route ${saveRoute}`);
           if (met.opened) opened += 1;
           if (met.stored) stored.push(`${asker} at ${name}`);
+          // Saved once it is no longer kept as rows, so the next reader meets another of its kind.
+          if (met.stored && adopting) plan = await another(name);
           if (met.code !== null) seen.add(met.code);
         }
       }
       if (whole) expect(opened).toBe(PLAN_MEETINGS_OPEN);
       else expect(opened).toBeGreaterThan(PLAN_MEETINGS_OPEN / 6);
       if (saveRoute === "closed" || keptAs === "rows") expect(stored).toEqual([]);
-      // Fifteen at an open preview; six at each of the owner's four plans that are not with the venue, five at the
-      // departed account's; and only the venue's own admin and the platform's at a plan that is with it.
-      else expect(stored).toHaveLength(15 + 4 * 6 + 5 + 2 * 2 + 4 * 2);
+      // Six at each of the owner's four plans that are not with the venue, five at the departed account's; and only the
+      // venue's own admin and the platform's at a plan that is with it. Fifteen at an open preview, and those two at one
+      // that is with the venue: unless it is kept as rows, for a visitor's plan is not taken over.
+      else if (whole) expect(stored).toHaveLength(4 * 6 + 5 + 4 * 2 + (adopting ? 0 : 15 + 2 * 2));
+      else expect(stored.length).toBeGreaterThan(8);
+      if (adopting) expect(stored.filter((one) => one.includes("a public preview"))).toEqual([]);
 
       const reasons = Object.keys(CODES) as LookOnly[];
       const expected = reasons.flatMap((reason) => {
         // With the route closed nothing else is named, and a room not furnished is named before a row plan's format.
         if (saveRoute === "closed") return [`${reason} SAVING_NOT_OPEN`];
         if (keptAs === "rows") return reason === "room-not-furnished" ? [`${reason} ROOM_NOT_FURNISHED`] : reason === "sent" ? [`${reason} SAVING_NOT_OPEN`, `${reason} ROOM_NOT_FURNISHED`] : [`${reason} SAVING_NOT_OPEN`];
-        if (reason === "saving-not-open") return [];
-        return reason === "sent" ? [`${reason} CONFIG_LOCKED`, `${reason} ROOM_NOT_FURNISHED`] : [`${reason} ${CODES[reason]}`];
+        // A visitor's plan is refused before its review is asked, whichever of the three it is.
+        const visitors = adopting && (reason === "saving-not-open" || reason === "sent" || reason === "approved") ? [`${reason} SAVING_NOT_OPEN`] : [];
+        if (reason === "saving-not-open") return visitors;
+        return [...visitors, `${reason} ${CODES[reason]}`, ...(reason === "sent" ? [`${reason} ROOM_NOT_FURNISHED`] : [])];
       });
       if (whole) expect([...seen].sort()).toEqual(expected.sort());
       else expect([...seen].filter((one) => !expected.includes(one))).toEqual([]);
