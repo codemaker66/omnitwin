@@ -319,13 +319,57 @@ describe("the requests that could not be read", () => {
     expect(within(rail()).getByText("Could not be read.")).toBeTruthy();
     const notice = screen.getByText(UNREAD).closest(".dayboard-notice");
     expect(notice?.getAttribute("role")).toBe("status");
-    expect(notice?.querySelector("button")).toBeNull();
     cleanup();
 
     // The wall has no list of them, so it is the notice alone that says it.
     renderWithRequests(requestsLane([], { status: "error", asReadAtMs: null }), WALL);
     await screen.findByText("Chamber dinner");
     expect(screen.getByText(UNREAD)).toBeTruthy();
+  });
+
+  it("asks for them again on a press, shows it while it runs, and asks once however often it is pressed", async () => {
+    let answered = (): void => undefined;
+    const retry = vi.fn<SlotRequestsApi["retry"]>(() => new Promise<void>((resolve) => { answered = resolve; }));
+    const { draw } = renderWithRequests(requestsLane([], { status: "error", asReadAtMs: null, retry }));
+    await screen.findByText("Chamber dinner");
+    const again = screen.getByRole("button", { name: "Try again to read the requests" });
+    expect(again.closest(".dayboard-notice")?.textContent).toContain(UNREAD);
+    expect(again.getAttribute("aria-busy")).toBe("false");
+    expect(retry).not.toHaveBeenCalled();
+    again.focus();
+    fireEvent.click(again);
+    fireEvent.click(again);
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(again.getAttribute("aria-busy")).toBe("true");
+    expect(again.querySelector("[data-activity-indicator]")).not.toBeNull();
+
+    // They could not be read this time either: it is said still, and can be asked again.
+    act(() => { answered(); });
+    await waitFor(() => { expect(again.getAttribute("aria-busy")).toBe("false"); });
+    expect(screen.getByText(UNREAD)).toBeTruthy();
+    fireEvent.click(again);
+    expect(retry).toHaveBeenCalledTimes(2);
+
+    // They have been read: nobody waits, and the keyboard keeps a place on the day.
+    draw(requestsLane([], { retry }));
+    expect(screen.queryByText(UNREAD)).toBeNull();
+    expect(within(rail()).getByText("Nobody is waiting.")).toBeTruthy();
+    await waitFor(() => { expect(document.activeElement?.className).toMatch(/dayboard-(summary|title)/u); });
+  });
+
+  it("can be asked again when a press has had no answer for 25 seconds", async () => {
+    const retry = vi.fn<SlotRequestsApi["retry"]>(() => new Promise<void>(() => undefined));
+    renderWithRequests(requestsLane([], { status: "error", asReadAtMs: null, retry }));
+    await screen.findByText("Chamber dinner");
+    const again = screen.getByRole("button", { name: "Try again to read the requests" });
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: Date.now() });
+    fireEvent.click(again);
+    await act(async () => { await vi.advanceTimersByTimeAsync(24_000); });
+    expect(again.getAttribute("aria-busy")).toBe("true");
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
+    expect(again.getAttribute("aria-busy")).toBe("false");
+    fireEvent.click(again);
+    expect(retry).toHaveBeenCalledTimes(2);
   });
 
   it("says from when an old list is", async () => {

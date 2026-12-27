@@ -1,0 +1,366 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "typecheck-the-browser-specs",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/floor-work-its-author.spec.ts src/components/auth/ClerkExitButton.tsx src/components/auth/__tests__/kept-work-at-sign-in.test.tsx src/components/auth/__tests__/sign-out-kept-work.test.tsx src/components/auth/kept-work-at-sign-in.ts src/components/auth/sign-out-kept-work.tsx src/components/dashboard/DashboardLayout.tsx src/components/hallkeeper/HallkeeperWorkspace.tsx src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx src/components/shared/ConfirmModal.tsx src/lib/__tests__/kept-ticks.test.ts src/lib/__tests__/progress-sync-queue.test.ts src/lib/__tests__/send-kept-work.test.ts src/lib/__tests__/sheet-scope-memory.test.ts src/lib/__tests__/sheet-tick-sender.test.ts src/lib/kept-ticks.ts src/lib/kept-work.ts src/lib/progress-sync-queue.ts src/lib/send-kept-work.ts src/lib/sheet-progress.ts src/lib/sheet-scope-memory.ts src/lib/sheet-tick-sender.ts src/pages/HallkeeperPage.tsx src/pages/__tests__/HallkeeperPage.author.test.tsx src/pages/__tests__/HallkeeperPage.away-tablet.test.tsx src/pages/__tests__/HallkeeperPage.cancelled-event.test.tsx src/pages/__tests__/HallkeeperPage.offline-queue.test.tsx src/pages/__tests__/HallkeeperPage.scope-moved.test.tsx src/pages/__tests__/HallkeeperPage.sheet-ticks.test.tsx src/pages/__tests__/HallkeeperPage.test.tsx src/pages/__tests__/HallkeeperPage.two-addresses.test.tsx src/pages/__tests__/HallkeeperPage.work-kept.test.tsx src/pages/hallkeeper/DayBoardPage.tsx src/pages/hallkeeper/DayBoardSlotDetail.tsx src/pages/hallkeeper/SheetKeptTicks.tsx src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx src/pages/hallkeeper/__tests__/DayBoardSheetTicks.test.tsx src/pages/hallkeeper/lib/use-sheet-tick-sending.ts src/test/sheet-hall.ts"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "pnpm run lint"
+    },
+    {
+     "name": "lint-types",
+     "dir": "packages/types",
+     "run": "node ./node_modules/eslint/bin/eslint.js src/__tests__/hallkeeper-v2.test.ts src/hallkeeper-v2.ts src/index.ts"
+    },
+    {
+     "name": "types-suite",
+     "dir": "packages/types",
+     "run": "pnpm run test"
+    },
+    {
+     "name": "planted-faults-a",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs a"
+    },
+    {
+     "name": "planted-faults-e",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs e"
+    },
+    {
+     "name": "planted-faults-i",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs i"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "api",
+     "tests": "api.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "api-beside",
+     "tests": "api-beside.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "planted-faults-b",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs b"
+    },
+    {
+     "name": "on-the-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "looked-at",
+     "dir": ".",
+     "run": "cp .checks-lab/look-sheet.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-sheet.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-sheet.spec.ts; exit $c"
+    },
+    {
+     "name": "browser-specs",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/day-board.spec.ts e2e/floor-work-its-author.spec.ts e2e/living-timetable-slot.spec.ts e2e/living-timetable-offline-steps.spec.ts e2e/accessibility-route-audit.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "web",
+     "tests": "web.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "web-under-load",
+     "tests": "web.txt",
+     "pkg": "web",
+     "times": 3,
+     "busy": 3
+    },
+    {
+     "name": "web-beside",
+     "tests": "web-beside.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "planted-faults-g",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs g"
+    },
+    {
+     "name": "planted-faults-h",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs h"
+    }
+   ]
+  },
+  "a": {
+   "faults": {
+    "against": "types.txt",
+    "pkg": "types",
+    "names": [
+     "fewer-pieces-still-stand",
+     "more-pieces-still-stand",
+     "a-tick-with-no-number-opens"
+    ]
+   }
+  },
+  "e": {
+   "faults": {
+    "against": "board.txt",
+    "pkg": "web",
+    "names": [
+     "press-asks-nothing",
+     "press-shows-nothing",
+     "every-press-asks",
+     "a-press-with-no-answer-stays-busy"
+    ]
+   }
+  },
+  "b": {
+   "faults": {
+    "against": "api.txt",
+    "pkg": "api",
+    "names": [
+     "board-counts-whatever-the-number",
+     "a-clearing-a-day-later-is-passed-by",
+     "a-later-press-is-refused-too",
+     "a-moment-still-to-come-is-believed",
+     "no-clock-may-be-a-minute-ahead"
+    ]
+   }
+  },
+  "f": {
+   "steps": [
+    {
+     "name": "database",
+     "tests": "database.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "database-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^database exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-f.txt\""
+    },
+    {
+     "name": "database-under-load",
+     "tests": "database.txt",
+     "pkg": "api",
+     "times": 3,
+     "busy": 3
+    },
+    {
+     "name": "database-beside",
+     "tests": "database-beside.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "database-beside-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^database-beside exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-f.txt\""
+    },
+    {
+     "name": "planted-faults-c",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs c"
+    },
+    {
+     "name": "planted-faults-d",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs d"
+    }
+   ]
+  },
+  "c": {
+   "faults": {
+    "against": "database-ticks.txt",
+    "pkg": "api",
+    "names": [
+     "number-not-kept",
+     "number-not-told",
+     "second-press-does-not-set-the-new-number",
+     "same-number-changes-hands",
+     "waiting-tick-takes-over-a-later-number",
+     "waiting-tick-counts-from-when-it-arrived",
+     "tick-that-takes-over-counts-from-when-it-arrived",
+     "a-tick-is-kept-at-a-moment-to-come",
+     "any-number-is-taken",
+     "waiting-tick-goes-over-the-clearing",
+     "clearing-leaves-no-trace",
+     "clearing-counts-from-when-it-arrived",
+     "older-clearing-replaces-the-newer",
+     "any-events-clearing-counts",
+     "next-event-is-given-the-tick",
+     "a-tick-that-names-no-event-is-refused",
+     "any-word-is-a-moment",
+     "writes-of-a-row-take-no-turns",
+     "a-clearing-takes-off-a-later-check",
+     "a-clearing-that-was-refused-reads-as-done",
+     "the-answer-does-not-say-what-stands",
+     "a-tick-is-kept-when-it-arrived",
+     "an-earlier-press-at-another-number-wins"
+    ]
+   }
+  },
+  "d": {
+   "faults": {
+    "against": "database-migration.txt",
+    "pkg": "api",
+    "names": [
+     "old-ticks-are-given-a-number",
+     "a-second-run-fails",
+     "eventless-rows-are-kept-twice",
+     "a-clearing-outlives-its-event",
+     "an-account-takes-its-clearings-with-it",
+     "ticks-are-locked-first",
+     "the-time-limit-stays-on"
+    ]
+   }
+  },
+  "i": {
+   "faults": {
+    "against": "author.txt",
+    "pkg": "web",
+    "names": [
+     "other-events-check-said-to-go",
+     "colleagues-clearing-judged-by-nothing",
+     "shell-sends-what-the-board-sends",
+     "page-that-sends-checks-is-passed-by",
+     "what-waits-for-a-word-is-said-to-go",
+     "a-sheet-is-offered-once-for-each-row",
+     "a-try-is-offered-where-nothing-can-go",
+     "what-a-try-left-behind-is-forgotten"
+    ]
+   }
+  },
+  "g": {
+   "faults": {
+    "against": "sheet.txt",
+    "pkg": "web",
+    "names": [
+     "row-stays-checked-at-another-number",
+     "opened-row-says-nothing",
+     "press-sends-no-number",
+     "waiting-check-drawn-at-another-number",
+     "older-check-of-another-number-replaces-the-later",
+     "check-at-the-new-number-taken-as-said",
+     "overtaken-number-goes-without-a-word",
+     "overtaken-number-unsaid-to-a-colleague",
+     "old-sheet-says-the-reverse",
+     "press-goes-from-an-old-sheet",
+     "every-other-number-is-called-newer",
+     "waiting-check-goes-from-an-old-sheet",
+     "how-old-the-number-is-goes-unkept",
+     "named-without-the-other-number",
+     "line-says-nothing-from-an-old-sheet",
+     "paper-counts-what-waits",
+     "paper-row-says-nothing",
+     "paper-count-says-nothing-of-this-device",
+     "paper-forgets-what-is-cleared-here",
+     "landed-check-called-unshared",
+     "saved-check-counts-only-after-a-read",
+     "sheet-waits-for-its-checks",
+     "unread-row-says-not-checked",
+     "unread-is-called-unavailable",
+     "paper-says-none-while-they-are-read",
+     "first-read-never-given-up",
+     "reload-never-given-up",
+     "late-answer-thrown-away",
+     "late-answer-over-the-reload",
+     "kept-line-pressed-in-silence",
+     "cleared-since-is-dropped",
+     "waiting-tick-hides-that-it-waited",
+     "cleared-check-still-drawn",
+     "nobody-is-named",
+     "clearing-told-after-he-checked-it-again",
+     "tick-goes-to-the-next-event",
+     "tick-from-before-is-nobodys",
+     "live-press-names-no-event",
+     "live-press-taken-back-without-saying-why",
+     "event-refusal-is-for-good",
+     "what-was-taken-back-is-a-clearing",
+     "a-slow-clock-goes-before-what-was-read",
+     "what-is-asked-about-is-drawn",
+     "the-browsers-copy-of-the-checks-is-shown",
+     "a-number-reads-as-an-hour",
+     "a-failed-second-opening-takes-the-sheet"
+    ]
+   }
+  },
+  "h": {
+   "faults": {
+    "against": "send.txt",
+    "pkg": "web",
+    "names": [
+     "two-tabs-send-side-by-side",
+     "a-sleeping-tab-holds-them-for-ever",
+     "board-drops-what-is-refused",
+     "nobody-hears-that-checks-landed",
+     "told-of-though-none-landed",
+     "older-word-goes-too",
+     "older-word-stays-behind",
+     "two-places-taken-as-one",
+     "goes-while-the-place-is-not-known",
+     "colleagues-later-word-written-over",
+     "clearing-of-a-clear-row-unsaid",
+     "a-turn-for-each-address",
+     "tap-forgets-the-other-address",
+     "landed-elsewhere-shown-here",
+     "landed-here-not-said",
+     "addresses-shown-not-asked",
+     "board-never-hears-the-line-come-back",
+     "board-does-not-send-as-it-opens",
+     "board-tries-what-is-asked-about-for-ever",
+     "count-waits-for-the-next-minute",
+     "what-was-taken-back-here-is-told-to-the-server",
+     "a-check-that-lost-leaves-the-device",
+     "checked-since-is-any-refusal"
+    ]
+   }
+  }
+ }
+}

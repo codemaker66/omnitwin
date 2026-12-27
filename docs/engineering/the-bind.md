@@ -114,6 +114,21 @@ with what took the same number and what a copy said when it was another. The sam
 press again writes nothing. Where only a copy was apart, it is put right and
 recorded, and nobody is asked again.
 
+The numbers are changed where they are read: on the deal, the enquiry, the
+booking's drawer in the Diary and the event's own day, all with the one form in
+`packages/web/src/components/shared/guest-numbers/`. It is offered to the people
+the API lets change an event, and says before a Save what will follow and what
+keeps its own. Where the deal or an enquiry says another number than the event,
+the form says both, and a Save sends the event's own number with the rest, which
+puts the copy right. A page that places it hands over the number it shows and is told
+the event's, and a reading that fails does not bring the old number back. The
+deals' and the enquiries desk put a number just given on every copy they draw.
+The booking's drawer keeps it over the board's last copy until the board has
+read that booking again, also while the board shows other dates
+(`useGuestsShown`). The event's own day reads its board every ten seconds, so
+there only a reading that set out after the number was given takes its place
+(`showGuests` in `EventDayOpsPage.tsx`).
+
 The enquiries (lower id first) and the deal are held before the event, all `FOR
 NO KEY UPDATE`: the [order](the-spine.md#the-lock-rules-later-stages-keep) every
 writer keeps.

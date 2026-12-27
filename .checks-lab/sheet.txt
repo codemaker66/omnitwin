@@ -1,0 +1,3 @@
+src/pages/__tests__/HallkeeperPage.sheet-ticks.test.tsx
+src/lib/__tests__/kept-ticks.test.ts
+src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx

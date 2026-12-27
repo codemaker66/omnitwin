@@ -702,6 +702,14 @@
 .hkf-check-task[aria-readonly="true"] {
   cursor: default;
 }
+/* Its checks are not read yet: the row reads at full contrast, and its box is
+   only the place where a check will show. */
+.hkf-app .hkf-check-unread:disabled {
+  opacity: 1;
+}
+.hkf-check-unread .hkf-checkbox {
+  opacity: 0.35;
+}
 .hkf-check-task[aria-checked="true"] .hkf-checkbox {
   background: #68825e;
   color: white;

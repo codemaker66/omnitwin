@@ -1,0 +1,13 @@
+src/__tests__/booking-event-bind-postgres.test.ts
+src/__tests__/changeover-postgres.test.ts
+src/__tests__/configuration-review-loop-postgres.test.ts
+src/__tests__/diary-move-reaches-event-postgres.test.ts
+src/__tests__/hallkeeper-day-postgres.test.ts
+src/__tests__/hallkeeper-phase-plan-postgres.test.ts
+src/__tests__/hallkeeper-timing-postgres.test.ts
+src/__tests__/ops-phase-postgres.test.ts
+src/__tests__/people-erasure-postgres.test.ts
+src/__tests__/placement-floor-postgres.test.ts
+src/__tests__/protected-premises-postgres.test.ts
+src/__tests__/sheet-paper-check-postgres.test.ts
+src/__tests__/sheet-release-identity-postgres.test.ts

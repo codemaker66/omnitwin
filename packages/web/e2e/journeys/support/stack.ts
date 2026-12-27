@@ -167,6 +167,37 @@ export async function readClientFile(api: APIRequestContext, contactId: string):
   return read(api, `/clients/file/contact/${contactId}`, LiveClientFileSchema);
 }
 
+const StoredEnquiry = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  email: z.string().nullable(),
+  guestPhone: z.string().nullable(),
+  spaceId: z.uuid(),
+  roomChosen: z.boolean(),
+  preferredDate: z.string().nullable(),
+  eventType: z.string().nullable(),
+  estimatedGuests: z.number().nullable(),
+  message: z.string().nullable(),
+  source: z.string().nullable(),
+  state: z.string(),
+  loggedByUserId: z.uuid().nullable(),
+  firstResponseChannel: z.string().nullable(),
+  firstResponseBy: z.string().nullable(),
+});
+export type StoredEnquiry = z.infer<typeof StoredEnquiry>;
+
+/** The venue's enquiries, newest first, as stored. */
+export async function readEnquiries(api: APIRequestContext, venueId: string): Promise<readonly StoredEnquiry[]> {
+  return read(api, `/enquiries?${new URLSearchParams({ venueId, order: "created_desc", limit: "50" }).toString()}`, z.array(StoredEnquiry));
+}
+
+/** The People Book people a name finds: each human once. */
+export async function findPeople(api: APIRequestContext, name: string): Promise<readonly { readonly id: string; readonly name: string | null }[]> {
+  const Found = z.object({ people: z.array(z.object({ ref: z.object({ kind: z.string(), id: z.uuid() }), name: z.string().nullable() })) });
+  const { people } = await read(api, `/clients/search?${new URLSearchParams({ q: name }).toString()}`, Found);
+  return people.filter((person) => person.ref.kind === "contact").map((person) => ({ id: person.ref.id, name: person.name }));
+}
+
 /** What the venue's rooms were seen doing between two instants, as stored. */
 export async function readObservations(api: APIRequestContext, venueId: string, from: string, to: string): Promise<readonly SlotObservation[]> {
   return read(api, `/venues/${venueId}/observations?${new URLSearchParams({ from, to }).toString()}`, z.array(SlotObservationSchema));
