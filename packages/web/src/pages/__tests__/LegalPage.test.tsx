@@ -9,6 +9,7 @@ import {
   DIETARY_MEMORY_CONSENT,
   DIETARY_MEMORY_MONTHS_UNUSED,
   DIETARY_NOTE_RETENTION,
+  NIGHT_PHOTO_MONTHS,
   SUPPLIER_ARRIVAL_RETENTION,
   findUnsupportedProposalClaim,
 } from "@omnitwin/types";
@@ -136,12 +137,14 @@ describe("every document", () => {
     // problems; and the privacy policy on the day it went live, when it
     // described the page-speed measurements, their lawful basis and their
     // switch (T-685), again on 22 November, when it said what the Day Board
-    // keeps of suppliers and for how long (T-692), and on 23 December, when it
-    // gave the enquiry form's limits as they are now (T-963).
+    // keeps of suppliers and for how long (T-692), on 23 December, when it
+    // gave the enquiry form's limits as they are now (T-963), and on
+    // 27 December, when it said what the team writes down of a call (T-1024)
+    // and at the end of a night (T-1087).
     const expected = {
       terms: { iso: "2026-11-11", text: "11 November 2026" },
       accessibility: { iso: "2026-11-18", text: "18 November 2026" },
-      privacy: { iso: "2026-12-23", text: "23 December 2026" },
+      privacy: { iso: "2026-12-27", text: "27 December 2026" },
     }[type];
     expect(time?.getAttribute("datetime")).toBe(expected.iso);
     expect(time?.textContent).toBe(expected.text);
@@ -535,6 +538,29 @@ describe("the privacy policy", () => {
     const text = textOf("privacy");
     expect(text).toContain("to a client who made the enquiry from their own account, and to the people at Venviewer who run the service");
     expect(text).not.toContain("visible only to signed-in venue staff who hold the events role");
+  });
+
+  it("says what the team writes down of a call, who wrote it, and how long it is kept", () => {
+    const text = textOf("privacy");
+    expect(text).toContain("What we write down when you ring us or speak to us");
+    expect(text).toContain("may write down your name, your phone number or email address, the date, how many guests you expect");
+    expect(text).toContain("We keep the name of the member of staff who wrote each note, and when.");
+    expect(text).toContain("Notes about you or your enquiry are deleted on the same 24-month rule as the enquiry itself.");
+    expect(text).toContain("Notes about an event stay with the venue's record of it, with your full name and email address taken out.");
+  });
+
+  it("says what is written down at the end of a night, what leaves a photograph's file, and how long each is kept", () => {
+    render(<LegalPage type="privacy" />);
+    const section = document.getElementById("the-end-of-a-night");
+    expect(section?.querySelector("h2")?.textContent).toContain("The end of a night");
+    expect(section?.textContent).toContain("when the last guest left, what was used, anything that was damaged, with photographs of it, and notes about the building");
+    expect(section?.textContent).toContain("Photographs are of the damage and not of people, but somebody may be seen in one.");
+    expect(section?.textContent).toContain("the place and the camera's details that a phone writes into the file are taken out; the rare file that the browser cannot open is sent as it was taken");
+    expect(section?.textContent).toContain("the name of the member of staff who wrote each thing, and who closed and who looked through the night");
+    // The page's period is the one that the nightly clean-up keeps.
+    const inWords: Readonly<Record<number, string>> = { 12: "twelve" };
+    const kept = screen.getByText("The end of a night", { selector: "dt" }).closest("div")?.querySelector("dd")?.textContent;
+    expect(kept).toBe(`Photographs are deleted ${inWords[NIGHT_PHOTO_MONTHS] ?? "another number of"} months after the night. What was written stays with the venue's records, with the names of the staff who wrote it.`);
   });
 
   // T-963: the route came to take sixty an hour from one address while the page

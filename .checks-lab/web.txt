@@ -1,0 +1,3 @@
+src/pages/hallkeeper/__tests__/DayBoardNight.test.tsx
+src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx
+src/pages/hallkeeper/night/__tests__/NightPanel.test.tsx

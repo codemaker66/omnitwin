@@ -1,0 +1,48 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "typecheck-web",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "lint",
+     "dir": "packages/web",
+     "run": "node node_modules/eslint/bin/eslint.js src/main.tsx src/pages/hallkeeper/DayBoardPage.tsx src/pages/hallkeeper/night src/pages/hallkeeper/__tests__/DayBoardNight.test.tsx"
+    },
+    {
+     "name": "board",
+     "tests": "web.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "the-night-in-a-browser",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/close-the-night.spec.ts --reporter=list --retries=0 --update-snapshots=none"
+    },
+    {
+     "name": "looked-at",
+     "dir": ".",
+     "run": "cp .checks-lab/look-night.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-night.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-night.spec.ts; exit $c"
+    },
+    {
+     "name": "every-journey-against-the-real-api",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+    }
+   ]
+  }
+ }
+}

@@ -7,6 +7,7 @@ import { venueWords } from "../venue-settings-form.js";
 import {
   amendWords, forgetAllDeskWords, forgetDeskWords, hasUnsavedWords, keepWords, recallWords, unsavedRecords, unsavedWordsNamed, type DeskWords,
 } from "../desk-words.js";
+import { nightReviewRecord, type NightReviewWords, type ThingDraft } from "../nights/night-review-draft.js";
 
 // ---------------------------------------------------------------------------
 // Words typed in a desk's form: kept per person and record, named at Sign
@@ -70,6 +71,17 @@ describe("words typed in a desk's form", () => {
     forgetDeskWords("u1");
     expect(unsavedRecords("u1", "leave")).toEqual([]);
     expect(unsavedRecords("u2", "staff")).toHaveLength(1);
+  });
+
+  it("on a night are named at Sign Out by how many nights have them, and kept apart by the night", () => {
+    const wine: ThingDraft = { amount: "132", nothing: false, note: "", was: { charge: "", note: "" }, revision: 1, words: "3 × bottles of house red" };
+    const words = (day: string): NightReviewWords => ({ venueId: "v1", day, things: { t1: wine } });
+    keepWords("u1", "night", nightReviewRecord("v1", "2027-06-05"), words("2027-06-05"));
+    expect(unsavedWordsNamed("u1")).toEqual(["what to charge for a night"]);
+    keepWords("u1", "night", nightReviewRecord("v1", "2027-06-04"), words("2027-06-04"));
+    expect(unsavedWordsNamed("u1")).toEqual(["2 nights with what to charge for them"]);
+    expect(recallWords("u1", "night", nightReviewRecord("v1", "2027-06-04"))?.day).toBe("2027-06-04");
+    expect(recallWords("u1", "night", nightReviewRecord("v2", "2027-06-04"))).toBeNull();
   });
 
   it("in the venue's details are named only while a box says something not stored", () => {
