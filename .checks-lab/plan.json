@@ -1,0 +1,24 @@
+{
+ "parts": {
+  "3": {
+   "steps": [
+    {
+     "name": "build",
+     "run": "bash .checks-lab/build-frames.sh HEAD \"$RUNNER_TEMP/builds/after\""
+    },
+    {
+     "name": "look",
+     "run": "node .checks-lab/look.mjs \"$RUNNER_TEMP/builds/after\" \"$LAB_OUT/frames\""
+    },
+    {
+     "name": "build-present",
+     "run": "bash .checks-lab/build-frames.sh f58ab8165a23955c6d62a144b6e5f8cf4e5f187b \"$RUNNER_TEMP/builds/before\""
+    },
+    {
+     "name": "the-addresses-on-the-present-site",
+     "run": "node .checks-lab/look.mjs \"$RUNNER_TEMP/builds/before\" \"$LAB_OUT/frames-before\" addresses"
+    }
+   ]
+  }
+ }
+}
