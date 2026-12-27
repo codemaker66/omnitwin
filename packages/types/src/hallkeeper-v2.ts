@@ -222,6 +222,10 @@ export const HallkeeperFloorPlanSchema = z.object({
 }, "Floor plan outline must have positive width and depth");
 export type HallkeeperFloorPlan = z.infer<typeof HallkeeperFloorPlanSchema>;
 
+/**
+ * A stored version of a sheet may hold a key this schema does not name: `plan`, the plan as it was frozen
+ * (plan-snapshot.ts). It is left out here on purpose, so that every reader of a sheet drops it. Do not add it.
+ */
 export const HallkeeperSheetV2Schema = z.object({
   config: z.object({
     id: ConfigurationIdSchema,

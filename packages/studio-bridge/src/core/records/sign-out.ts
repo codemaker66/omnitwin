@@ -1,0 +1,116 @@
+import type { DevicePort } from "../../ports/index.js";
+import { composeDocument } from "./compose.js";
+import { recordNamed } from "./names.js";
+import { ownRecordText, readOwnRecord } from "./own-record.js";
+import { BRIDGE_KEYS } from "./scope.js";
+import { Together, type Changes } from "./together.js";
+import type { BridgeRecordV1 } from "./types.js";
+import { BASE, JOURNAL, PLACED, STUDIO } from "./working-copy.js";
+
+// ---------------------------------------------------------------------------
+// The two calls for the web application's own sign-out (the interface, 5.3;
+// row 62): what this device holds that is nowhere else, for its warning before
+// the act, and what goes with the person. They are for a page with no plan
+// open. A copy with nothing unsent in it is on the platform, so it goes. The
+// rest is somebody's work, or only they can say what it is, and stays under
+// their own name until they sign in here again.
+// ---------------------------------------------------------------------------
+
+export interface HeldOnDevice {
+  readonly planId: string;
+  /** "not-removed": the device would not take a copy away that has nothing unsent in it. */
+  readonly why: "unsent-work" | "device-only-records" | "set-aside" | "unreadable" | "not-removed";
+}
+
+type Texts = ReadonlyMap<string, string>;
+interface Copy { readonly planId: string; readonly texts: Together; readonly has: Texts; readonly changeCannotBeRead: boolean }
+
+/** What this device holds for the person that is not on the platform, or that nobody here can read: a row for each plan and reason. Throws the device's error where it gives nothing back, because nobody can say then. */
+export function heldForPerson(device: DevicePort, personId: string): readonly HeldOnDevice[] {
+  return copiesOf(device, personId).flatMap(heldIn);
+}
+
+/**
+ * The person has signed out here: every copy of theirs with nothing unsent in it goes, with the bridge's record of it,
+ * and they are not taken to be here any more. `kept` is what `heldForPerson` said, and any copy the device kept against
+ * that. Throws as `heldForPerson` does, with nothing removed.
+ */
+export function removeCleanCopiesOf(device: DevicePort, personId: string): { readonly removed: number; readonly kept: readonly HeldOnDevice[] } {
+  let removed = 0;
+  const kept: HeldOnDevice[] = [];
+  for (const copy of copiesOf(device, personId)) {
+    const { planId, texts, has } = copy;
+    kept.push(...heldIn(copy));
+    if (!isClean(copy)) continue;
+    if (texts.change(withoutPlan(has))) removed += 1;
+    else kept.push({ planId, why: "not-removed" });
+  }
+  isHereNoMore(device, personId);
+  return { removed, kept };
+}
+
+/** A library that says nothing would otherwise have the next person at this computer taken for them (3.5). */
+function isHereNoMore(device: DevicePort, personId: string): void {
+  try {
+    const beyond = new Together(device, BRIDGE_KEYS, "journal");
+    if (beyond.read("person") === personId) beyond.change(new Map([["person", null]]));
+  } catch {
+    // The device gives nothing back now, and so names nobody.
+  }
+}
+
+function copiesOf(device: DevicePort, personId: string): readonly Copy[] {
+  const theirs = `${BRIDGE_KEYS}${encodeURIComponent(personId)}/`;
+  const scopes = new Set(device.keys("local", theirs).flatMap((key) => /^(.+?)\/(?:studio|bridge)\//u.exec(key.slice(theirs.length))?.[1] ?? []));
+  return [...scopes].sort().map((scope) => {
+    const texts = new Together(device, `${theirs}${scope}/`, JOURNAL);
+    const has = new Map(texts.names().flatMap((name) => {
+      // What is only theirs is counted by its name: nothing of it is read.
+      const text = name === BASE || isOfThePlan(name) ? texts.read(name) : "";
+      return text === null ? [] : [[name, text] as const];
+    }));
+    return { planId: decodeURIComponent(scope.split("/").at(-1) ?? ""), texts, has, changeCannotBeRead: texts.unreadable() !== null };
+  });
+}
+
+const useOf = (name: string): string | null => (name.startsWith(STUDIO) ? recordNamed(name.slice(STUDIO.length))?.use ?? "unknown" : null);
+const isOfThePlan = (name: string): boolean => useOf(name) === "plan" || useOf(name) === "marker";
+
+/** The bridge's record, where the copy beside it can be told from the version it was made from. */
+function readable({ has, changeCannotBeRead }: Copy): { readonly record: BridgeRecordV1 | null } | null {
+  const bridge = readOwnRecord(has.get(BASE) ?? null);
+  return changeCannotBeRead || bridge.kind === "unreadable" ? null : { record: bridge.kind === "record" ? bridge.record : null };
+}
+
+function stateOf(copy: Copy): "nothing" | "clean" | "unsent-work" | "unreadable" {
+  const read = readable(copy);
+  if (read === null) return "unreadable";
+  const { record } = read;
+  const { has } = copy;
+  const room = has.get(`${STUDIO}room`) ?? null;
+  // A save nobody has answered, and a choice that was not made, are the person's still to settle.
+  const owed = record !== null && (record.unanswered.length > 0 || record.dropped.any || record.choice !== null || record.personDecides);
+  if (room === null) return owed ? "unsent-work" : (record?.base ?? null) === null && ![...has.keys()].some(isOfThePlan) ? "nothing" : "clean";
+  const made = composeDocument({ room, groups: has.get(`${STUDIO}groups`) ?? null, count: has.get(`${STUDIO}count`) ?? null }, record?.base?.heldIds ?? []);
+  if (made.kind === "fault") return "unreadable";
+  return !owed && made.kind === "document" && made.digest === record?.base?.digest ? "clean" : "unsent-work";
+}
+
+const isClean = (copy: Copy): boolean => stateOf(copy) === "clean";
+
+function heldIn(copy: Copy): readonly HeldOnDevice[] {
+  const { planId, has } = copy;
+  const state = stateOf(copy);
+  const why: HeldOnDevice["why"][] = [];
+  if (state === "unsent-work" || state === "unreadable") why.push(state);
+  if ([...has.keys()].some((name) => name.startsWith(STUDIO) && !isOfThePlan(name))) why.push("device-only-records");
+  if ((readable(copy)?.record?.setAside.length ?? 0) > 0) why.push("set-aside");
+  return why.map((one) => ({ planId, why: one }));
+}
+
+/** Everything of the plan's; and of the bridge's own only what names the versions set aside, which are found by it. */
+function withoutPlan(has: Texts): Changes {
+  const bridge = readOwnRecord(has.get(BASE) ?? null);
+  const left = bridge.kind === "record" && bridge.record.setAside.length > 0 ? ownRecordText({ ...bridge.record, base: null }) : null;
+  return new Map([...[...has.keys()].filter(isOfThePlan).map((name) => [name, null] as const), [BASE, left], [PLACED, null], ["bridge/told", null], ["bridge/asked", null]]);
+}

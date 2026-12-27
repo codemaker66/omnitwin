@@ -512,6 +512,18 @@ Before you send the first paying customer a link, every box on this list must be
 These aren't one-off. Build a weekly / monthly cadence.
 
 
+### The two switches of the new planner
+Saving a plan in the new planner, and sending one to its venue, are each closed until somebody opens them. A release never does. Each is a value in one row of the database, turned by an operator's command, and each time only on the owner's word for that time.
+
+1. Read the two standing rules on these switches in [the deploy flow](operations/deploy-flow-current.md) first. From the first time one is opened, the API is never rolled back past the release that brought it.
+2. The command runs in the API's container, with the service's own `DATABASE_URL`, and never from a laptop. This shows how the switches stand, and changes nothing:
+   `node --conditions=omnitwin-dist dist/scripts/set-plan-switches.js --host <database host>`
+3. Name the change and who makes it, in words and with no address: `--save open --by "the release owner"`, or `--send open --by "the release owner"`. It is printed and not made.
+4. The same with `--apply` makes it. Then show the switches again.
+5. Open sending only once `/plan/<id>` opens such a plan in the new planner: the venue's emails lead its organiser there. The first send reaches the venue's real reviewers by email, so tell them the hour first.
+6. To take it back: `--send closed` or `--save closed`, the same way. No plan is lost, what the venue has stays with it, and closing one leaves the other as it is.
+
+
 ### Weekly
 - Triage any P2/P3 Sentry issues (P0/P1 should be real-time).
 - Review `/metrics` for traffic growth + latency regressions.

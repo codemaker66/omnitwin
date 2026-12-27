@@ -1,0 +1,65 @@
+import type { Sending, SendingForm } from "../../ports/studio-surface.js";
+import type { BridgeRecordV1 } from "../records/types.js";
+import { maySend, offered } from "./offered.js";
+import { hasUnsent, isUnderWay } from "./phase.js";
+import type { BridgeState, SendState } from "./state.js";
+import { actionsFor, venueOf } from "./status.js";
+import { TIMING } from "./timing.js";
+import { SEND_STOPPED_WORDS, SEND_UNKNOWN_WORDS, SEND_WORDS, whenOf } from "./words.js";
+
+// ---------------------------------------------------------------------------
+// The button and the form of a send, from what is known (contract 6.1, 8.6).
+// Like the status it decides nothing.
+// ---------------------------------------------------------------------------
+
+export function sendingOf(state: BridgeState, wallNow: number): Sending {
+  const { send, record } = state;
+  if (record === null) return { button: null, form: null };
+  const isAway = isUnderWay(send) && send.shut;
+  return {
+    // Beside an open form that says it goes there is nothing to press.
+    button: isAway || (maySend(state) && !isUnderWay(send)) ? SEND_WORDS.button(venueOf(record)) : null,
+    form: send === null || isAway ? null : formOf(state, record, send, wallNow),
+  };
+}
+
+function formOf(state: BridgeState, record: BridgeRecordV1, send: SendState, wallNow: number): SendingForm {
+  const venue = venueOf(record);
+  const { step, why, press } = send;
+  const canPress = step === "asking" || (step === "stopped" && maySend(state));
+  const problem = why === "no-name" ? SEND_WORDS.noName : why === "long-name" ? SEND_WORDS.longName(TIMING.sendNameMax) : null;
+  const sentAt = send.sent?.at ?? null;
+  return {
+    title: step === "sent" ? SEND_WORDS.went(venue, sentAt === null ? null : whenOf(sentAt, wallNow)) : canPress ? SEND_WORDS.asks(venue) : isUnderWay(send) ? SEND_WORDS.goes(venue) : SEND_WORDS.button(venue),
+    lines: [...(step === "stopped" ? [stoppedWords(record, send, wallNow)] : []), ...(step === "sent" ? sentWords(record, send) : []), ...(canPress ? asksWords(state, record, wallNow) : [])],
+    name: canPress ? { label: SEND_WORDS.name, value: press?.name ?? record.about.name, maxLength: TIMING.sendNameMax, problem } : null,
+    working: isUnderWay(send) ? workingWords(state, venue, send) : null,
+    sendWords: canPress ? SEND_WORDS.send : null,
+    closeWords: canPress ? SEND_WORDS.notNow : SEND_WORDS.close,
+    actions: actionsFor(step === "stopped" ? offered(state).filter((id) => id === "sign-in" || id === "reload") : [], state),
+  };
+}
+
+/** What goes, and what that means for them. The venue's own people go on changing a plan that it has. */
+function asksWords(state: BridgeState, { about, base }: BridgeRecordV1, wallNow: number): readonly string[] {
+  const what = hasUnsent(state) || base === null ? SEND_WORDS.savedFirst : SEND_WORDS.asSaved(whenOf(base.savedAt, wallNow));
+  return [what, SEND_WORDS.details, ...(about.reader === "venue" ? [] : [SEND_WORDS.locks])];
+}
+
+function sentWords({ about }: BridgeRecordV1, { sent }: SendState): readonly string[] {
+  return [...(sent === null || sent.name === null ? [] : [SEND_WORDS.wentAs(sent.name)]), ...(about.reader === "venue" ? [] : [SEND_WORDS.toChange])];
+}
+
+function workingWords(state: BridgeState, venue: string, { step, unsaid }: SendState): string {
+  if (step === "saving-first" && (hasUnsent(state) || state.flight?.what === "save")) return SEND_WORDS.saving;
+  return unsaid || (step === "sending" && state.flight?.what === "load") ? SEND_WORDS.noAnswer : SEND_WORDS.sending(venue);
+}
+
+function stoppedWords(record: BridgeRecordV1, { why, unsaid, press, sent }: SendState, wallNow: number): string {
+  if (unsaid) return why === "signed-out" ? SEND_UNKNOWN_WORDS.signedOut : why === "no-access" ? SEND_UNKNOWN_WORDS.noAccess : why === "gone" ? SEND_UNKNOWN_WORDS.gone : SEND_UNKNOWN_WORDS.failed;
+  if (why === null || why === "no-name" || why === "long-name") return SEND_STOPPED_WORDS.failed(venueOf(record), null);
+  if (why === "already-there" && record.about.reviewStatus === "approved") return SEND_WORDS.approved(venueOf(record));
+  if (why === "already-there" && record.about.reviewStatus === "archived") return SEND_WORDS.archived;
+  const at = why === "already-there" ? sent?.at ?? null : press?.at ?? null;
+  return SEND_STOPPED_WORDS[why](venueOf(record), at === null ? null : whenOf(at, wallNow));
+}
