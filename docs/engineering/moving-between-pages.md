@@ -169,9 +169,10 @@ writes them there ([`lib/front-door-block-plugin.ts`](../../packages/web/src/lib
 - **Both photographs say `decoding="sync"`,** the one in the document and the page's own: they are drawn
   in the same frame as the words around them, not whenever the browser likes.
 - **The files are asked for in this order:** the site's style sheets, then the app and the page's
-  own code, then the photograph. They are sent in the order they are asked for, and the photograph
-  is larger than the rest together: in front of the page's code it kept an old phone on a weak line
-  from using the page for two and a half seconds more. The document itself has that order, because
+  own code, then the photograph, which is larger than the rest together. In front of the page's code,
+  on a server that sends each file whole, it kept an old phone on a weak line from using the page for
+  two and a half seconds more. The live site's server sends the files in pieces by turns, so the order
+  counts for less there: measure a change to it on that server too. The document itself has it, because
   not every browser reads ahead: a server's own list of five visits each shows Chrome and Firefox
   asking for the sheets and the app before the scripts in `<head>` have run, and Safari's engine as
   it comes to them. So the build names the sheets first and moves the app's scripts to the page's

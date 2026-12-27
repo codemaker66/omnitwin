@@ -5,7 +5,8 @@ need to do a deploy / migration / env change and don't want to re-learn the
 plumbing from scratch. Complement to `docs/PRODUCTION.md` (first-time
 provisioning).
 
-Last updated: 2026-04-20; the lines for Claude on 22 December 2026.
+Last updated: 2026-04-20; the lines for Claude on 22 December 2026; the addresses, the settings
+and the sign-in keys checked against the code and the live site on 24 December 2026.
 
 ---
 
@@ -13,16 +14,16 @@ Last updated: 2026-04-20; the lines for Claude on 22 December 2026.
 
 | Surface       | URL / ID                                                                    |
 | ------------- | --------------------------------------------------------------------------- |
-| Web (landing) | `https://omnitwin-web.vercel.app/`                                          |
-| Web (editor)  | `https://omnitwin-web.vercel.app/editor`                                    |
-| API           | `https://omnitwinapi-production.up.railway.app`                             |
+| Web           | `https://venviewer.com/` (`www.` redirects to it; so do the pages of the old `omnitwin-web.vercel.app`) |
+| Web (planner) | `https://venviewer.com/plan`                                                |
+| API           | `https://api.venviewer.com`; Railway's own name for it is `https://omnitwinapi-production.up.railway.app` |
 | API health    | `/health/live`, `/health/ready`, `/health/version`                          |
 | GitHub        | `https://github.com/codemaker66/omnitwin`                                   |
 | Vercel        | Project: `omnitwin-web` · builds on push to `master`                        |
 | Railway       | Project `bubbly-solace` (`e82eb03e-10b4-403c-876c-fa4093f3b5ea`)            |
 | Railway svc   | `@omnitwin/api` (`38c3240d-3540-4d69-936c-0b3041e48aad`), region `europe-west4` |
 | Neon          | Project `OMNITWIN` (`misty-pine-24061977`), region `aws-eu-west-2`, pg 17   |
-| Clerk         | Test instance — sterling-goldfish-6.clerk.accounts.dev                     |
+| Clerk         | Production instance: the live site carries a `pk_live_` key. The test instance is for development |
 
 ---
 
@@ -68,15 +69,31 @@ Do not mark T-060, T-061, or T-062 complete from documentation alone. They close
 
 ## Rollback
 
+**Read the rules under [Current Gaps](operations/deploy-flow-current.md#current-gaps)
+first.** They name the releases that the API or the web may not go back past.
+Going past one can lose what people have saved, or stop them saving.
+
 ### Web
 
-Vercel → Deployments → find the last green build → "Promote to production".
-~10 seconds.
+Only when no rule there forbids it: Vercel → Deployments → find the last green
+build → "Promote to production". ~10 seconds.
 
 ### API
 
-Railway → Deployments → find the last green deployment → "..." menu →
-"Redeploy". Re-pulls the old image; no new build. ~90 seconds.
+- **Back to the newest database change, and no further:** Railway → Deployments
+  → find the last green deployment → "..." menu → "Redeploy". Re-pulls the old
+  image; no new build. ~90 seconds. The deployment that brought the newest
+  database change is the one of this commit on `master`:
+
+  ```bash
+  git log -1 --format='%h %cI %s' origin/master -- packages/api/drizzle/meta/_journal.json
+  ```
+
+- **Further back than that:** a revert through a pull request that keeps every
+  migration's file and its journal entry. An image from before the newest
+  database change lacks that entry, and the gate that runs before each
+  deployment refuses it ([deploy ordering](engineering/deploy-ordering.md#reversing-a-data-migration-and-rolling-back-past-one)):
+  the API that is live stays as it is, and the time is lost.
 
 ---
 
@@ -106,20 +123,36 @@ build output; "Functions" / "Runtime Logs" tab for request-time logs.
 Railway-only; the API refuses to boot if required vars are missing (Zod
 validates `env.ts` on startup, exits with a clear error).
 
+`packages/api/.env.production.example` lists the settings with their comments, and
+`packages/api/src/env.ts` decides.
+
 ### Required in production
+
+Without any one of these the API does not start:
 
 | Variable                | Where it comes from                                        |
 | ----------------------- | ---------------------------------------------------------- |
 | `NODE_ENV`              | Set to `production`                                        |
 | `DATABASE_URL`          | Neon console → branch `production` → Pooled connection     |
-| `JWT_SECRET`            | `openssl rand -hex 32`                                     |
 | `CLERK_SECRET_KEY`      | Clerk dashboard → API Keys (`sk_live_...`)                 |
 | `CLERK_WEBHOOK_SECRET`  | Clerk dashboard → Webhooks → endpoint → Signing Secret (`whsec_...`) |
-| `CORS_ORIGINS`          | Comma-separated, no trailing slash. Production value: `https://omnitwin-web.vercel.app` |
-| `FRONTEND_URL`          | Production value: `https://omnitwin-web.vercel.app`        |
-| `RESEND_API_KEY`        | Resend dashboard → API Keys                                |
-| `EMAIL_FROM`            | Verified sender address (use `onboarding@resend.dev` for testing, a verified domain for production) |
-| `R2_*`                  | Cloudflare R2 dashboard → bucket `omnitwin-uploads`        |
+| `FRONTEND_URL`          | `https://venviewer.com`: the links in emails start with it |
+| `PUBLIC_API_ORIGIN`     | `https://api.venviewer.com`: https, nothing after the name |
+| `RUNTIME_PROFILE_R2_ACCOUNT_ID`, `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY`, `_PRIVATE_BUCKET` | Cloudflare R2: a private bucket of its own, with its own token |
+| `PRIVATE_UPLOADS_R2_ACCOUNT_ID`, `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY`, `_BUCKET` | Cloudflare R2: another private bucket, with a token that opens nothing else |
+
+It starts without these, but not as it should be:
+
+| Variable                | Without it                                                 |
+| ----------------------- | ---------------------------------------------------------- |
+| `CORS_ORIGINS`          | Browsers cannot call the API. Comma-separated, no trailing slash: `https://venviewer.com,https://www.venviewer.com` |
+| `RESEND_API_KEY`        | No email goes out; each is only written to the log         |
+| `EMAIL_FROM`            | Emails come from the address in `env.ts`. Its domain must be verified at Resend |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, `R2_PUBLIC_URL` | No public uploads. All five or none: with only some of them the API does not start |
+| `SENTRY_DSN`, `METRICS_TOKEN` | No error reports; no `/metrics`                      |
+
+`VITEST` must not be set, and the three `STRIPE_*` settings for deposits take a test key
+only ([deposits](engineering/deposits-and-signatures.md)): with a live key the API does not start.
 
 ### Who hears about an enquiry, and where a reply goes
 
@@ -226,14 +259,14 @@ that note describes April, not now. This section was corrected on 11 November
 
 ## "API is returning 500s"
 
-1. Check `/health/ready` — if that's 503, the issue is startup/env/DB.
+1. Check `/health/ready` — if that answers 503 or nothing, the issue is startup/env/DB.
 2. Check `mcp__railway__get_logs log_type=deploy lines=50` for the actual
    error.
 3. Common culprits:
    - **Missing env var** — crashed with `Environment validation failed: XYZ`. Fix: Blake sets it on Railway's site.
    - **Missing table/column** — `relation "..." does not exist` or `column "..." does not exist`. The deploy applies migrations (see above): read the Railway deployment log for the pre-deploy line and why it failed. Do not apply the SQL by hand.
    - **DB connection** — `ECONNREFUSED`, `password authentication failed`. Fix: check Neon dashboard → project suspended? Password rotated? `DATABASE_URL` still valid?
-   - **Clerk auth** — `Invalid publishable key`. Fix: confirm that the API's `CLERK_SECRET_KEY` and the web app's `VITE_CLERK_PUBLISHABLE_KEY` belong to the same, active Clerk instance.
+   - **Clerk auth** — everyone is refused with a 401. Fix: confirm that the API's `CLERK_SECRET_KEY` and the web's `VITE_CLERK_PUBLISHABLE_KEY` belong to the same Clerk instance.
 
 ---
 
@@ -243,11 +276,12 @@ that note describes April, not now. This section was corrected on 11 November
 2. Open browser devtools → Network. Is `index.html` 200? Is the JS bundle
    loading?
 3. `CORS_ORIGINS` mismatch: API rejects the web origin. Fix: update
-   `CORS_ORIGINS` on Railway to include the exact Vercel URL (no trailing
-   slash).
-4. Clerk publishable key mismatch: web was built with `pk_test_...` but API
-   has `pk_live_...` (or vice versa). Both must be from the same Clerk
-   instance. Rebuild web with the matching key.
+   `CORS_ORIGINS` on Railway to include the exact address in the browser's
+   address bar (no trailing slash).
+4. Clerk publishable key mismatch: the web was built with one Clerk instance's
+   key and the API holds another's. Both must be from the same instance (a
+   production build of the web refuses a `pk_test_...` key outright). Rebuild
+   the web with the matching key.
 
 ---
 
@@ -255,7 +289,8 @@ that note describes April, not now. This section was corrected on 11 November
 
 - **Configure:** Clerk dashboard → Webhooks → Add Endpoint → URL
   `https://omnitwinapi-production.up.railway.app/webhooks/clerk` → select
-  events (`user.created`, `user.updated` at minimum) → copy Signing Secret
+  events `user.created`, `user.updated` and `user.deleted` (without the last,
+  someone removed at Clerk keeps their role and venue here) → copy Signing Secret
   → set `CLERK_WEBHOOK_SECRET` on Railway.
 - **Verify firing:** Clerk dashboard → Webhooks → endpoint → "Attempts" tab
   shows delivery history. Failed deliveries show the HTTP response code
@@ -273,9 +308,8 @@ that note describes April, not now. This section was corrected on 11 November
   update Railway + Vercel var immediately. Redeploy. The database's address
   and the private uploads bucket's key also stand in GitHub's environments
   ([which goes where](operations/disaster-recovery.md#github-account-compromise)).
-- **Production Clerk keys start with `pk_live_` / `sk_live_`.** The
-  current `pk_test_...` / `sk_test_...` in Railway are dev keys — fine for
-  testing, but swap to `_live_` before onboarding real customers.
+- **Production Clerk keys start with `pk_live_` / `sk_live_`.** The web build
+  refuses a `pk_test_...` key; the API does not check its own.
 
 ---
 
@@ -303,8 +337,10 @@ rules.
    Look for panics, stack traces, "relation does not exist", env errors.
 4. **Rollback decision.**
    - Last green deploy < 24h old and can't identify the bug in 2 minutes
-     → rollback, investigate in a branch.
-   - Obvious bug (missing env var, missing migration) → fix forward.
+     → go back as [Rollback](#rollback) says, its rules first; investigate in
+     a branch.
+   - Obvious bug (missing env var, missing migration), or a rule there forbids
+     going back → fix forward.
 5. **Tell your team.** Don't fix silently. Even a one-line Slack post
    prevents duplicated diagnostic effort.
 

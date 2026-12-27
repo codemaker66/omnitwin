@@ -1,5 +1,4 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { and, desc, eq, inArray, type SQL } from "drizzle-orm";
 import { z } from "zod";
@@ -509,22 +508,6 @@ export async function readBoundedRuntimeProfileMemberBytes(
   }
 
   return receivedBytes === expectedSizeBytes ? output : null;
-}
-
-export async function readVerifiedRuntimeProfileMemberBytes(
-  body: Readable,
-  expectedSizeBytes: number,
-  expectedSha256: string,
-): Promise<Buffer | null> {
-  if (!/^[a-f0-9]{64}$/u.test(expectedSha256)) {
-    body.destroy();
-    return null;
-  }
-  const bytes = await readBoundedRuntimeProfileMemberBytes(body, expectedSizeBytes);
-  if (bytes === null || createHash("sha256").update(bytes).digest("hex") !== expectedSha256) {
-    return null;
-  }
-  return bytes;
 }
 
 export function resolveVerifiedRuntimeProfileResponseRange(

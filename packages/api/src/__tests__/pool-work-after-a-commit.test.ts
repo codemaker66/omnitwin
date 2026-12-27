@@ -48,7 +48,6 @@ const STANDING: readonly Standing[] = [
   { file: "services/event-mission-control.ts", where: "startEventMission", then: ["getEventMissionBoard"], why: "The mission has started; starting it again is answered as the same start." },
   { file: "services/requests.ts", where: "handoverShiftCore", then: ["transitionRequestCore"], why: "Each request is handed over on its own; those handed over stand, and pressing again hands over the rest." },
   { file: "services/conversations.ts", where: "sendClientMessageCore", then: ["sendMessageCore"], why: "The conversation is opened and the message is not sent; sending it again finds the conversation and sends it once." },
-  { file: "services/conversations.ts", where: "presentMessages", then: ["receiptsFor"], why: "A page of messages is marked delivered and not shown; asking again shows it." },
   { file: "routes/competitor-watch.ts", where: "POST /page-checks", then: ["loadCompetitorWatch"], why: "The checks fetch pages, so no transaction may hold them; they stand, and the desk shows them when it is opened again." },
   { file: "services/competitor-watch-data.ts", where: "runPageChecks", then: ["transaction"], why: "A page is claimed, fetched, then its result written; a result that cannot be written is read again once the claim lapses." },
   { file: "routes/venue-team.ts", where: "POST /invitations", then: ["deliverInvitation"], why: "The answer says whether the e-mail went, so it waits for it: 201, \"the email did not go out\", and the page sends it again." },

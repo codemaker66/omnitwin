@@ -863,15 +863,16 @@ index 1d0a9110b3f..00000000000
 -  else then();
 -}
 diff --git a/packages/web/src/lib/home-route-preload-plugin.ts b/packages/web/src/lib/home-route-preload-plugin.ts
-index 7e8865e2722..43c719e6481 100644
+index d4f79e38c5c..43c719e6481 100644
 --- a/packages/web/src/lib/home-route-preload-plugin.ts
 +++ b/packages/web/src/lib/home-route-preload-plugin.ts
-@@ -18,19 +18,6 @@ import type { Plugin, Rollup } from "vite";
+@@ -18,20 +18,6 @@ import type { Plugin, Rollup } from "vite";
  // stylesheet link: a parser-inserted script waits for the stylesheets above it,
  // so one injected at the end of <head> would start a CSS round trip late.
  //
 -// Files are sent in the order they are asked for, so that order is the build's
--// to keep (measured 26 December 2026 on a weak phone's line, seven visits each):
+-// to keep (measured 26 December 2026 on a weak phone's line, seven visits each,
+-// on a small server of our own that sends each file whole):
 -// - the site's style sheets first. Nothing is painted before they are there, and
 -//   behind 140 KB of scripts that was a second later;
 -// - then the entry script, its shared code and the home route's files;
@@ -886,7 +887,7 @@ index 7e8865e2722..43c719e6481 100644
  // Fonts are deliberately NOT preloaded: Chrome holds rendering for font
  // preloads in <head>, and on the front door they delayed first paint and the
  // app's own download more than they saved (measured 2026-09-24).
-@@ -270,28 +257,6 @@ export function injectHomeRoutePreload(
+@@ -271,28 +257,6 @@ export function injectHomeRoutePreload(
      `<script>\n${homeRoutePreloadScript(preload, base)}\n</script>${plannerScript}`);
  }
  
@@ -915,7 +916,7 @@ index 7e8865e2722..43c719e6481 100644
  export function homeRoutePreloadPlugin(): Plugin {
    let base = "/";
    return {
-@@ -305,7 +270,7 @@ export function homeRoutePreloadPlugin(): Plugin {
+@@ -306,7 +270,7 @@ export function homeRoutePreloadPlugin(): Plugin {
        handler(html, context) {
          if (context.bundle === undefined || context.chunk === undefined) return html;
          return injectHomeRoutePreload(
@@ -2077,32 +2078,35 @@ index f47abb295f2..00000000000
 -  color: var(--stone);
 -}
 diff --git a/packages/web/vite.config.ts b/packages/web/vite.config.ts
-index e3fe5b6de37..6ee106cef1e 100644
+index e2a15846793..fc2bc120aca 100644
 --- a/packages/web/vite.config.ts
 +++ b/packages/web/vite.config.ts
-@@ -12,7 +12,6 @@ import { splatStagingPlugin } from "./src/lib/splat-staging-plugin";
+@@ -11,7 +11,6 @@ import { splatStagingPlugin } from "./src/lib/splat-staging-plugin";
  import { venueStructuredDataPlugin } from "./src/lib/venue-structured-data-plugin";
  import { routeDocumentsPlugin } from "./src/lib/route-documents-plugin";
  import { homeRoutePreloadPlugin } from "./src/lib/home-route-preload-plugin";
 -import { frontDoorBlockPlugin } from "./src/lib/front-door-block-plugin";
- 
- // ---------------------------------------------------------------------------
- // Vite config — punch list #16 bundle splitting
-@@ -40,15 +39,8 @@ export default defineConfig(({ mode }) => {
+ import { releaseMetaPlugin, settingsThatNameARelease } from "./src/lib/release-meta-plugin";
+ import { sentryPlugins, sentryUploadOptions } from "./src/lib/sentry-upload";
+ import { modulesSharedWithTheEntry, type ModuleGraph } from "./src/lib/shared-chunk";
+@@ -50,18 +49,10 @@ export default defineConfig(({ mode }) => {
    // shared venue truth (T-649), so it can never drift from the page's figures.
    // Each public page also gets a titled copy of index.html, so crawlers that
    // do not run JavaScript read its own title (src/lib/route-documents.ts).
 -  // The home route's chunks are preloaded from index.html (home-route-preload-plugin.ts),
 -  // and its first screen stands there until they have come (front-door-block-plugin.ts).
++  // The home route's chunks are preloaded from index.html (home-route-preload-plugin.ts).
+   // The release browser errors carry (resolveSentryRelease) is written there too, and into no
+   // script: an explicit VITE_SENTRY_RELEASE or SENTRY_RELEASE, else the commit Vercel built.
 -  const plugins: PluginOption[] = [
 -    react(),
 -    venueStructuredDataPlugin(),
+-    releaseMetaPlugin(resolveSentryRelease(env)),
 -    homeRoutePreloadPlugin(),
 -    frontDoorBlockPlugin(),
 -    routeDocumentsPlugin(),
 -  ];
-+  // The home route's chunks are preloaded from index.html (home-route-preload-plugin.ts).
-+  const plugins: PluginOption[] = [react(), venueStructuredDataPlugin(), homeRoutePreloadPlugin(), routeDocumentsPlugin()];
++  const plugins: PluginOption[] = [react(), venueStructuredDataPlugin(), releaseMetaPlugin(resolveSentryRelease(env)), homeRoutePreloadPlugin(), routeDocumentsPlugin()];
  
    // Captured splat tiles are staged outside the repository (roughly a gigabyte
    // across the eight Trades Hall rooms), so `public/` cannot hold them. In

@@ -4,7 +4,6 @@ import {
   PipelineSummarySchema,
   RoomUtilisationRowSchema,
   addRotaDays,
-  compareRevenueScenarios,
   rotaLocalDate,
   type ComfortConstraint,
   type PipelineSummary,
@@ -240,11 +239,4 @@ export function buildVenueDashboardAnalytics(input: {
     reviewBottlenecks,
     disclosure: "Commercial planning insight - review constraints preserved",
   });
-}
-
-export function comparisonSignals(input: {
-  readonly left: RevenueScenario;
-  readonly right: RevenueScenario;
-}): ReturnType<typeof compareRevenueScenarios> {
-  return compareRevenueScenarios(input);
 }

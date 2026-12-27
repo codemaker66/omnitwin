@@ -9,7 +9,6 @@ import {
 import {
   bookingRolePolicyKeys,
   canTransitionBooking,
-  getAvailableBookingTransitions,
 } from "../../state-machines/booking.js";
 import { canWriteBookings, DIARY_WRITE_ROLES } from "../../services/booking-mutations.js";
 import { DIARY_COMMAND_WRITE_ROLES } from "../../services/diary-commands.js";
@@ -130,31 +129,5 @@ describe("canTransitionBooking", () => {
   it("unknown roles are refused", () => {
     expect(canTransitionBooking("prospect", "hold", "supplier")).toBe(false);
     expect(canTransitionBooking("prospect", "hold", "")).toBe(false);
-  });
-});
-
-describe("getAvailableBookingTransitions", () => {
-  it("staff from hold sees the full hold lifecycle", () => {
-    expect([...getAvailableBookingTransitions("hold", "staff")].sort()).toEqual(
-      ["expired", "ink", "lost", "released"].sort(),
-    );
-  });
-
-  it("hallkeeper sees no transitions from any state", () => {
-    for (const state of BOOKING_STATES) {
-      expect(getAvailableBookingTransitions(state, "hallkeeper")).toEqual([]);
-    }
-  });
-
-  it("exits offer nothing to staff (terminal states)", () => {
-    for (const state of ["released", "expired", "cancelled", "lost"] as const) {
-      expect(getAvailableBookingTransitions(state, "staff")).toEqual([]);
-    }
-  });
-
-  it("admin from any state can reach every other state (override)", () => {
-    const fromInk = getAvailableBookingTransitions("ink", "admin");
-    expect(fromInk).toHaveLength(BOOKING_STATES.length - 1);
-    expect(fromInk).not.toContain("ink");
   });
 });

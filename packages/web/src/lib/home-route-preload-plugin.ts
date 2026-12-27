@@ -19,7 +19,8 @@ import type { Plugin, Rollup } from "vite";
 // so one injected at the end of <head> would start a CSS round trip late.
 //
 // Files are sent in the order they are asked for, so that order is the build's
-// to keep (measured 26 December 2026 on a weak phone's line, seven visits each):
+// to keep (measured 26 December 2026 on a weak phone's line, seven visits each,
+// on a small server of our own that sends each file whole):
 // - the site's style sheets first. Nothing is painted before they are there, and
 //   behind 140 KB of scripts that was a second later;
 // - then the entry script, its shared code and the home route's files;

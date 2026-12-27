@@ -26,8 +26,8 @@ import { RecordObservationSchema, SlotObservationSchema } from "./observations.j
 // Every message carries a `cursor`, one monotonic sequence per venue, so a
 // screen that reconnects asks "everything after N" and replays exactly what
 // it missed before refetching the snapshot. Receipts are facts, never
-// fabricated: delivered when the recipient's screen fetched it, read when
-// their screen said so, acknowledged when they pressed.
+// fabricated: delivered when the recipient's screen asks for what comes after
+// it, read when their screen said so, acknowledged when they pressed.
 // ---------------------------------------------------------------------------
 
 const UUID = z.uuid();
