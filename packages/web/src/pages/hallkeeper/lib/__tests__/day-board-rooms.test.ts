@@ -441,7 +441,7 @@ describe("the sentence under the title", () => {
       .toBe("One option is down for this time. One booking is still to come.");
     // Just past its end, when a booking's room would be clearing down.
     expect(today([booking("a", -120, -5)])).toBe("One room is clearing down.");
-    expect(today([hold("a", -120, -5, 1, "Supper club")])).toBe("Every room is done for the day.");
+    expect(today([hold("a", -120, -5, 1, "Supper club")])).toBe("Nothing more is booked today.");
   });
 
   it("names a room running over, from what was seen in it", () => {
@@ -451,7 +451,7 @@ describe("the sentence under the title", () => {
 
   it("says what is still to come before anything starts, and when the day is done", () => {
     expect(today([booking("a", 4 * 60, 5 * 60), booking("b", 6 * 60, 7 * 60, { spaceId: SALOON })])).toBe("Two bookings are still to come.");
-    expect(today([booking("a", -6 * 60, -5 * 60)])).toBe("Every room is done for the day.");
+    expect(today([booking("a", -6 * 60, -5 * 60)])).toBe("Nothing more is booked today.");
   });
 
   it("on another day says how much is booked, and what is at risk without calling it now", () => {

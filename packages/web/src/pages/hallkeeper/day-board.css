@@ -2321,13 +2321,17 @@ button.dayboard-rail-item { cursor: pointer; }
 }
 
 .dayboard-checks-problem { margin: 0; color: var(--house-copper-text); font-size: 14px; }
+/* What the section says at its foot, whether it stands open or shut. */
+.dayboard-building-said { margin: 0; padding: 0 0 14px; color: var(--house-ink-2); font-size: 14.5px; }
 /* Empty, a live region stays in the accessibility tree, so what it says next
    is read out; it only takes no room. */
+.dayboard-building-said:empty,
 .dayboard-checks-problem:empty {
   position: absolute;
   width: 1px;
   height: 1px;
   margin: -1px;
+  padding: 0;
   overflow: hidden;
   clip-path: inset(50%);
 }
