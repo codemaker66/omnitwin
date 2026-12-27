@@ -48,12 +48,12 @@ are set together or not at all (`enquiries_first_response_whole`). A reply given
 the millisecond the enquiry arrived is recorded as the arrival itself.
 
 **Two kinds of reply.** Venviewer records its own, at the server's time: `decision`
-(the enquiry approved or declined, which emails the guest) and `proposal` (a
-proposal marked sent, for the enquiry it carries or its deal's enquiry at the same
-venue). Either names the person only when they are on the venue's team; a
-Venviewer operator acting for the venue is recorded as nobody. A person reports
-the rest with `POST /enquiries/:id/first-response` (`email`, `phone`, `in_person`,
-`video_call`, `text_message`), optionally saying when and who replied:
+(the email of the enquiry's approval or decline), `proposal` (a proposal marked
+sent, for the enquiry it carries or its deal's enquiry at the same venue) and, as
+`email`, a letter sent from the desk. Each names the person only when they are on the
+venue's team; a Venviewer operator acting for the venue is recorded as nobody. A
+person reports the rest with `POST /enquiries/:id/first-response` (`email`, `phone`,
+`in_person`, `video_call`, `text_message`), optionally saying when and who replied:
 
 - only the venue's own commercial team (admin, manager, staff, sales;
   `isVenueCommercialMember`) may report one, and only for someone on that team; the
@@ -68,9 +68,14 @@ the rest with `POST /enquiries/:id/first-response` (`email`, `phone`, `in_person
   a report can never erase one without trace. `first_response_recorded_at` minus
   `first_response_at` shows how late a reply was reported.
 
-The automatic acknowledgement a guest receives on sending is never a reply. A
-decision is stamped as it is made; its email is sent after, and a failed send is
-logged by the email service, not unstamped.
+The automatic acknowledgement a guest receives on sending is never a reply. Neither
+is an email that did not go: a decision's email, or a letter from the desk, is
+stamped in the transaction that records that the email service took it, so the
+stamp and the email's `sent_at` are the same instant. A decision stands whatever
+becomes of its email, and the desk says which, with "Send it again"
+(`services/enquiry-decision-email.ts`). Decisions made before T-1025 were stamped as
+they were made; one whose email failed keeps its stamp, and the desk reads what
+became of the email from the email's own record.
 
 **A first reply makes the enquiry's event.** So do an approval, a viewing booked for
 it and a price quoted for it, each in its own transaction (`ensureEnquiryEvent`); a
@@ -83,9 +88,34 @@ sent from the venue's own mailbox counts only once someone reports it, so until
 replying from the desk is the habit, the stamp is an upper bound on the true reply
 time. The baseline plan's reconciliation step measures that gap.
 
-**Recording a reply from the desk.** The Enquiries desk's panel has a *First reply*
-section for the venue's commercial team (`replyVenueOf` in
-`lib/role-capabilities.ts`, mirroring `isVenueCommercialMember`): it says when and
+**Replying from the desk.** For the venue's commercial team (`replyVenueOf` in
+`lib/role-capabilities.ts`, mirroring `isVenueCommercialMember`), an enquiry that waits
+for its first reply opens with what they wrote and, under it, the letter that answers it
+(`enquiries/EnquiryReplyComposer.tsx`), over the next step; any other enquiry has its
+next step first. The letter is written by the rules in `packages/types/src/enquiry-letter.ts`
+from the enquiry and the Diary's answer, and written again when either changes; from the
+first word a person changes it is theirs, and kept as the desk keeps any typed words
+(`reply-words.ts`). One press sends it (`send-letter.ts`): what it says
+of the day is read once more when it is over two minutes old, and a change stops the
+letter and is said. The panel says only what is known of the email (`letters-said.ts`):
+sent, not sent and why, on its way, or that nobody can tell; whoever has gone on to
+another enquiry is told by a notice. Letters stand in the timeline with their words. The
+same is said of a decision's email under *Next step* (`EnquiryDecisionEmail.tsx`).
+
+A letter has one key for as long as its words are the same, so a press after a lost
+answer is the same letter: the API finds the one it made (`enquiry_replies.client_key`),
+and the email provider is given a key of its own (`sendEmail`'s `once`). The provider
+remembers a key for a day, so after 23 hours an email that nobody can tell of is not sent
+again. With the letter goes what the page knew of the enquiry when it was written
+(`seen`): a colleague's letter, a recorded reply, a decision or a withdrawal since stops
+it once, and is named. Where an earlier press may have sent the letter, neither that
+refusal nor a changed Diary says that it has not gone (`mayHaveGone`). A test venue's
+letters go to the venue's own address, and the page says so before and after.
+Its cases: `EnquiriesReplyFromHere.test.tsx`, `enquiry-replies-postgres.test.ts`, in a
+browser `e2e/enquiries-reply-from-here.spec.ts`, and job 2's journey.
+
+**Recording a reply made elsewhere.** The Enquiries desk's panel has a *First reply*
+section for the same team: it says when and
 how the venue first replied, and *Record a reply* posts to the route above with the
 channel chosen (never assumed) and either no time ("Just now") or a venue-local
 wall time ("Earlier"); once a reply is recorded the time is asked for, never assumed,
@@ -98,7 +128,8 @@ person recording it; naming a colleague is the API's (`respondedBy`), not yet th
 desk's. Nothing is sent to the client.
 
 **The reply-time alarm.** `GET /enquiries/reply-alarm` answers the caller's venue's
-booking enquiries still in `submitted` or `under_review` with no first reply
+booking enquiries still in `submitted` or `under_review`, or decided with an email
+that did not go or of which nothing is recorded (`decidedButUntold`), with no first reply
 `ENQUIRY_REPLY_ALARM_DEFAULT_HOURS` (24) elapsed hours after they arrived (their
 first move to `submitted`, else creation): how many, the one waiting longest
 (`longest`), the most recently flagged first (at most `ENQUIRY_REPLY_ALARM_LIST_LIMIT`,
@@ -280,6 +311,9 @@ venue and computes both. Days to a decision on a hold read `booking_status_histo
   schema's behaviour.
 - `packages/api/src/__tests__/services/calendar-conflicts.test.ts`: viewing overlap,
   including an event's phase alone.
+- `packages/web/src/components/dashboard/__tests__/EnquiriesReplyFromHere.test.tsx`: a
+  reply sent from the panel, from the press on a name to what is known of its email,
+  with every answer the API gives and none; beside it `send-letter.test.ts`.
 
 ## Not here yet
 

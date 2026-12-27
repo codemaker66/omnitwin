@@ -1,0 +1,17 @@
+{
+ "two-presses-are-not-one-after-the-other": {
+  "file": "packages/api/src/services/enquiry-replies.ts",
+  "from": ".where(ofVenue(enquiryId, venueId)).limit(1).for(\"no key update\");",
+  "to": ".where(ofVenue(enquiryId, venueId)).limit(1);"
+ },
+ "a-leaver-takes-their-letters-along": {
+  "file": "packages/api/drizzle/0125_enquiry_replies.sql",
+  "from": "sent_by_user_id uuid REFERENCES users(id) ON DELETE SET NULL,",
+  "to": "sent_by_user_id uuid REFERENCES users(id) ON DELETE CASCADE,"
+ },
+ "the-stand-in-forgets-its-keys": {
+  "file": "packages/api/src/scripts/journeys-stack.ts",
+  "from": "        if (key !== null) takenUnder.set(key, { text, answered });\n",
+  "to": ""
+ }
+}

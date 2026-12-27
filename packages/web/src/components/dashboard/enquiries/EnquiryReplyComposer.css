@@ -1,0 +1,119 @@
+/* ---------------------------------------------------------------------------
+   The reply in the enquiry's panel: a letter on the ivory sheet, on the
+   Enquiries desk's forest surface (EnquiriesDesk.css holds its colours).
+   --------------------------------------------------------------------------- */
+
+.enq-letter { --letter-under: 40px; }
+.enq-desk--single .enq-letter { --letter-under: 0px; }
+.enq-letter h3:focus { outline: none; }
+.enq-letter__gone { margin: 0; color: var(--enq-forest-ink); font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; text-wrap: pretty; }
+.enq-letter__gone:not(:empty) { margin-bottom: 12px; }
+.enq-letter__going { color: var(--enq-forest-ink); font-size: 15px; }
+.enq-letter__undone { margin: 0 0 12px; color: var(--enq-forest-ink); font-size: 14.5px; line-height: 1.5; text-wrap: pretty; }
+.enq-letter__closed { display: grid; justify-items: start; gap: 12px; }
+.enq-letter__closed p { margin: 0; color: var(--enq-forest-ink); font-size: 14.5px; line-height: 1.5; text-wrap: pretty; }
+.enq-letter__closed a { color: var(--enq-forest-ink); font-size: 15px; text-underline-offset: 3px; overflow-wrap: anywhere; }
+
+/* The sheet is as tall from the first as the letter it waits for, so that nothing under it moves when the letter comes. */
+.enq-letter__sheet {
+  display: flex;
+  flex-direction: column;
+  padding: 16px 20px 18px;
+  border-radius: 3px;
+  background: var(--enq-sheet);
+  color: var(--enq-ink);
+  color-scheme: light;
+}
+.enq-letter__sheet[data-held="true"] { min-height: 45rem; }
+.enq-letter__head { display: grid; gap: 4px; margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--enq-rule-strong); font-size: 14px; line-height: 1.45; }
+.enq-letter__head > div { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 10px; min-height: 1.45em; }
+.enq-letter__head dt { color: var(--enq-ink-2); }
+.enq-letter__head dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+.enq-letter__wait { display: grid; flex: 1 1 auto; align-content: start; justify-items: start; gap: 14px; padding-top: 18px; color: var(--enq-ink-2); font-size: 14.5px; line-height: 1.5; }
+.enq-letter__wait p { margin: 0; color: var(--enq-ink); text-wrap: pretty; }
+
+.enq-letter__label { display: block; margin: 14px 0 4px; color: var(--enq-ink-2); font-size: 13px; }
+.enq-letter__sheet :is(input, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--enq-rule-strong);
+  border-radius: 3px;
+  background: var(--house-paper);
+  color: var(--enq-ink);
+}
+.enq-letter__sheet input { min-height: 44px; padding: 8px 12px; font: 500 16px/1.4 var(--enq-sans); }
+.enq-letter__sheet :is(input, textarea):is(:hover, :focus) { border-color: var(--house-edge); }
+.enq-letter__sheet :is(input, textarea)[aria-invalid="true"] { border-color: var(--house-brick-text); }
+.enq-letter__sheet :is(input, textarea):read-only { background: transparent; }
+
+/* The letter stands whole at any length: its words, unseen, hold the box open behind the field they are written in. */
+.enq-letter__words { display: grid; flex: 1 0 auto; min-height: 10em; }
+.enq-letter__words > textarea, .enq-letter__words::after {
+  grid-area: 1 / 1;
+  padding: 14px 14px 18px;
+  font: 400 17px/1.55 var(--enq-serif);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.enq-letter__words > textarea { height: 100%; resize: none; overflow: hidden; }
+.enq-letter__words::after { visibility: hidden; border: 1px solid transparent; content: attr(data-words) " "; }
+.enq-letter__note { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 10px 0 0; color: var(--enq-ink-2); font-size: 14px; line-height: 1.5; }
+
+/* The one button stays in reach, with the facts the letter was written from over it. A sticky box stops at its
+   scroller's padding, so it goes down by it: nothing of the letter shows under the button. */
+.enq-letter__foot {
+  z-index: 1;
+  margin-bottom: calc(-1 * var(--letter-under));
+  padding: 14px 0 calc(14px + var(--letter-under) / 2);
+  background: var(--enq-forest);
+}
+.enq-letter__foot::before {
+  position: absolute;
+  inset: auto 0 100%;
+  height: 24px;
+  background: linear-gradient(to top, var(--enq-forest), transparent);
+  content: "";
+  pointer-events: none;
+}
+/* On a screen too short for both, or with letters twice the size, it stands at the letter's end like any other line. */
+.enq-letter__foot { position: relative; }
+@media (min-height: 40em) {
+  .enq-letter__foot { position: sticky; bottom: calc(-1 * var(--letter-under)); }
+  /* What the keyboard reaches, and the line being written, stand clear of it. */
+  .enq-panel__body:has(.enq-letter__foot) { scroll-padding-bottom: 220px; }
+  .enq-desk--single .enq-letter__sheet :is(input, button) { scroll-margin-block: 24px 220px; }
+  /* Under a phone's keyboard there is no room for both: while the letter is written in, the button waits at its end. */
+  .enq-desk--single .enq-letter:has(textarea:focus) .enq-letter__foot { position: relative; bottom: auto; }
+}
+.enq-letter__look { margin: 0 0 12px; color: var(--enq-forest-ink); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; text-wrap: pretty; }
+.enq-letter__look[data-tone="failed"] { color: var(--house-brick-lit); }
+.enq-letter__facts { margin: 0 0 12px; color: var(--enq-forest-ink); font-size: 14px; line-height: 1.5; }
+.enq-letter__facts p { min-height: 1.5em; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.enq-letter__facts p + p { color: var(--enq-forest-ink-2); }
+.enq-letter__send { width: 100%; }
+
+.enq-timeline__who { margin: 0; color: var(--enq-forest-ink-2); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.enq-timeline__letter { margin: 6px 0 0; padding: 0; color: var(--enq-forest-ink); font: 400 15px/1.5 var(--enq-serif); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* What became of the email that told them of a decision, under the decision. */
+.enq-told { display: grid; justify-items: start; gap: 10px; margin-top: 14px; }
+.enq-told p { margin: 0; color: var(--enq-forest-ink-2); font-size: 14.5px; line-height: 1.5; overflow-wrap: anywhere; text-wrap: pretty; }
+.enq-told[data-tone="alarm"] p { color: var(--house-brick-lit); }
+.enq-told:focus, .enq-told p:focus { outline: none; }
+.enq-told .enq-confirm__error { color: #ffcdb7; }
+.enq-reply__line + .enq-reply__correction { margin: -6px 0 12px; color: var(--house-brick-lit); font-size: 14px; line-height: 1.5; }
+
+@media (max-width: 760px) {
+  .enq-letter__sheet { padding: 14px 14px 16px; }
+  .enq-letter__sheet[data-held="true"] { min-height: 49rem; }
+}
+@media (max-width: 380px) {
+  .enq-letter__head > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+@media (forced-colors: active) {
+  .enq-letter__sheet { border: 1px solid CanvasText; }
+  .enq-letter__foot { border-top: 1px solid CanvasText; }
+  .enq-letter__foot::before { display: none; }
+}

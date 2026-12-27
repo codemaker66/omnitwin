@@ -1,0 +1,83 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "pnpm exec playwright install chromium"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node ./node_modules/eslint/bin/eslint.js src/__tests__/enquiry-replies-postgres.test.ts src/services/enquiry-replies.ts src/routes/enquiry-replies.ts src/services/email.ts src/services/email-standing.ts src/services/enquiry-decision-email.ts"
+        },
+        {
+          "name": "desk",
+          "tests": "desk.txt",
+          "pkg": "web",
+          "times": 5,
+          "busy": 3
+        },
+        {
+          "name": "stack",
+          "tests": "stack.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "on-the-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "every-journey-against-the-real-api",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs h"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "letters",
+          "tests": "letters.txt",
+          "pkg": "api",
+          "times": 3
+        }
+      ],
+      "faults": {
+        "against": "letters.txt",
+        "pkg": "api",
+        "names": [
+          "two-presses-are-not-one-after-the-other"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "stack.txt",
+        "pkg": "api",
+        "names": [
+          "a-leaver-takes-their-letters-along",
+          "the-stand-in-forgets-its-keys"
+        ]
+      }
+    }
+  }
+}

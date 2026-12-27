@@ -19,18 +19,15 @@ import {
   type RecordFirstResponseResult,
   type ReplyAlarm,
 } from "@omnitwin/types";
-import { enquiries, enquiryStatusHistory, configurations, generalAuditLog, pricingRules, spaces, users, venues } from "../db/schema.js";
+import { enquiries, enquiryStatusHistory, configurations, generalAuditLog, pricingRules, users } from "../db/schema.js";
 import type { Database } from "../db/client.js";
-import { besideTheRequest } from "../db/connection-wait.js";
 import { authenticate, isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
 import { paginate } from "../utils/pagination.js";
-import { reportFailureAfterWrite } from "../observability/report-failure.js";
 import { canAccessResource, canManageCommercial, canManageVenue, isVenueCommercialMember } from "../utils/query.js";
 import { canTransition, enquiryKind, ENQUIRY_STATES, isCustomerMove } from "../state-machines/enquiry.js";
 import { calculatePrice, type PricingRuleInput } from "../services/price-calculator.js";
-import { sendEmailAsync } from "../services/email.js";
-import { enquiryApproved, enquiryRejected } from "../services/email-templates.js";
 import { enquiryAddress } from "../services/enquiry-contact.js";
+import { decidedButUntold, tellDecisionBeside } from "../services/enquiry-decision-email.js";
 import { lockFirstResponse, stampFirstResponse } from "../services/enquiry-funnel.js";
 import { ensureEnquiryEvent, type EnquiryEventRefusal } from "../services/enquiry-event.js";
 import { followEnquiryName } from "../services/people-erasure.js";
@@ -77,6 +74,9 @@ const TransitionBody = z.object({
    *  never decides the enquiry again. */
   from: z.enum(ENQUIRY_STATES).optional(),
 });
+
+/** How long a decision's answer waits to say whether its email went. */
+const DECISION_ANSWER_MS = 6_000;
 
 /** Refused because the enquiry moved on after the screen deciding it read it. */
 const ENQUIRY_STATUS_CHANGED = {
@@ -496,93 +496,41 @@ export async function enquiryRoutes(
         changedBy: request.user.id,
         note: parsed.data.note ?? null,
       });
-      // A decision is emailed to the guest below, so it is a reply Venviewer
-      // sends itself: the enquiry's first unless an earlier one is recorded.
-      // One about a caller with no address reaches nobody until somebody
-      // rings them, so it is no reply.
-      if (parsed.data.status === "approved" || parsed.data.status === "rejected") {
-        if (recipientEmail !== null) {
-          await stampFirstResponse(tx, {
-            enquiryId: row.id,
-            venueId: row.venueId,
-            at: "now",
-            // The venue's team replied; a Venviewer operator who decided for
-            // the venue is not one of them, so the reply names nobody.
-            byUserId: isVenueCommercialMember(request.user, row.venueId) ? request.user.id : null,
-            channel: "decision",
-          });
-        }
-        // An approval works the enquiry, whether or not its person has an
-        // address the decision can go to: it gets its event now
-        // (services/enquiry-event.ts; the row is already locked by the update
-        // above). A turn-down makes none. A refusal is no error: the decision
-        // stands.
-        if (parsed.data.status === "approved") await ensureEnquiryEvent(tx, row.id, request.user.id);
-        const [stamped] = await tx.select().from(enquiries).where(eq(enquiries.id, row.id)).limit(1);
-        return stamped ?? row;
-      }
-      return row;
+      // The decision is not yet a reply: its client is told by the email below,
+      // and that is the enquiry's first reply once it has gone
+      // (services/enquiry-decision-email.ts).
+      if (parsed.data.status !== "approved") return row;
+      // An approval works the enquiry, whether or not its person has an
+      // address the decision can go to: it gets its event now
+      // (services/enquiry-event.ts; the row is already locked by the update
+      // above). A turn-down makes none. A refusal is no error: the decision
+      // stands.
+      await ensureEnquiryEvent(tx, row.id, request.user.id);
+      const [filed] = await tx.select().from(enquiries).where(eq(enquiries.id, row.id)).limit(1);
+      return filed ?? row;
     });
     if (updated === null) return reply.status(409).send(ENQUIRY_STATUS_CHANGED);
 
-    // Send notification emails on approval/rejection. The decision is
-    // recorded above and is what the request is for: an email that cannot be
-    // prepared is logged, never answered as a decision that failed (a retry
-    // would be refused, the decision having been made). A caller who gave no
-    // address is sent nothing: the desk says so before the press.
+    // The client is emailed a decision, and the answer says what became of that
+    // email: sent, not sent, on its way, or that nobody can tell. The decision
+    // is recorded above and is what the request is for, so nothing about its
+    // email is ever answered as a decision that failed (a retry would be
+    // refused, the decision having been made). A caller who gave no address is
+    // sent nothing: the desk says so before the press.
     if (recipientEmail !== null && (parsed.data.status === "approved" || parsed.data.status === "rejected")) {
-      // Beside the request (db/connection-wait.ts): a busy minute delays the
-      // email rather than dropping it, and the decision is answered by the
-      // request's own deadline.
-      await besideTheRequest(async () => {
-        try {
-          // A guest who named no room is never told they asked for the room the
-          // enquiry is filed under; nor for a room that can no longer be read.
-          const [space] = enquiry.roomChosen
-            ? await db.select({ name: spaces.name }).from(spaces).where(eq(spaces.id, enquiry.spaceId)).limit(1)
-            : [];
-          const [venue] = await db.select({ name: venues.name }).from(venues).where(eq(venues.id, enquiry.venueId)).limit(1);
-          const roomName = space?.name ?? null;
-          const venueName = venue?.name ?? "Unknown venue";
-
-          if (parsed.data.status === "approved") {
-            const configUrl = enquiry.configurationId !== null
-              ? `${process.env["FRONTEND_URL"] ?? "http://localhost:5173"}/plan/${enquiry.configurationId}`
-              : null;
-            const emailData = await enquiryApproved({ venueName, roomName, eventDate: enquiry.preferredDate, configUrl });
-            // Idempotency: one approved notification per enquiry, regardless
-            // of how many times the transition handler re-fires. An accidental
-            // double-click, a client retry, or a replayed webhook all converge
-            // to a single email.
-            sendEmailAsync({ to: recipientEmail, ...emailData }, {
-              db,
-              idempotencyKey: `enquiry-approved:${enquiry.id}`,
-              logger: request.log,
-            });
-          } else {
-            const emailData = await enquiryRejected({ venueName, roomName, eventDate: enquiry.preferredDate, note: parsed.data.note ?? null });
-            sendEmailAsync({ to: recipientEmail, ...emailData }, {
-              db,
-              idempotencyKey: `enquiry-rejected:${enquiry.id}`,
-              logger: request.log,
-            });
-          }
-        } catch (err) {
-          // Answered 200, so the error normaliser never sees it: reported and logged here.
-          reportFailureAfterWrite(request.log, err, {
-            event: "enquiry.decision_email_failed",
-            message: "enquiry decision recorded but its email to the guest could not be prepared",
-            fields: { enquiryId: enquiry.id, venueId: enquiry.venueId, status: parsed.data.status },
-            tags: {
-              "enquiry.event": "enquiry.decision_email_failed", "enquiry.id": enquiry.id, "enquiry.venue": enquiry.venueId,
-              "enquiry.status": parsed.data.status,
-            },
-          });
-        }
-      });
+      const told = await tellDecisionBeside(db, request.log, {
+        enquiry,
+        decision: parsed.data.status,
+        to: recipientEmail,
+        note: parsed.data.note ?? null,
+        // The venue's team replied; a Venviewer operator who decided for the
+        // venue is not one of them, so the reply names nobody.
+        byUserId: isVenueCommercialMember(request.user, enquiry.venueId) ? request.user.id : null,
+      }, DECISION_ANSWER_MS);
+      return { data: asSeenBy(request.user, told.enquiry ?? updated), email: told.email };
     }
 
-    return { data: asSeenBy(request.user, updated) };
+    return { data: asSeenBy(request.user, updated), email: null };
   });
 
   // POST /enquiries/:id/first-response — someone on the venue's team reports
@@ -758,7 +706,8 @@ export async function enquiryRoutes(
   // waiting longest, the most recently flagged (as the desk lists them), and
   // when the next one will join them, so the desk asks again then rather than
   // polling. Read by the team that records replies (the venue's commercial
-  // members). Seed fixtures, requests (marked done rather than answered) and
+  // members). One that was decided waits too while its decision's email did not
+  // go. Seed fixtures, requests (marked done rather than answered) and
   // enquiries that arrived before ENQUIRY_REPLY_ALARM_FROM are left out.
   server.get("/reply-alarm", { preHandler: [authenticate] }, async (request, reply) => {
     const venueId = request.user.venueId;
@@ -776,7 +725,7 @@ export async function enquiryRoutes(
     const cutoff = sql`now() - make_interval(hours => ${thresholdHours})`;
     const waiting = and(
       eq(enquiries.venueId, venueId),
-      inArray(enquiries.state, [...ENQUIRY_REPLY_AWAITING_STATES]),
+      or(inArray(enquiries.state, [...ENQUIRY_REPLY_AWAITING_STATES]), decidedButUntold()),
       isNull(enquiries.firstResponseAt),
       isNull(enquiries.fixtureSource),
       or(isNull(enquiries.eventType), notInArray(sql`btrim(${enquiries.eventType})`, [...NON_BOOKING_ENQUIRY_TYPES])),
