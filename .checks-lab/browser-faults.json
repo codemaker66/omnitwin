@@ -1,0 +1,14 @@
+[
+ {
+  "name": "the-list-runs-under-the-form",
+  "file": "packages/web/src/pages/diary/diary-board.css",
+  "from": ".diary-confirm-facts { flex: none; min-height: 96px;",
+  "to": ".diary-confirm-facts { min-height: 96px;"
+ },
+ {
+  "name": "the-late-line-takes-two-lines",
+  "file": "packages/web/src/components/dashboard/enquiries/ReadyToConfirm.tsx",
+  "from": "`Show ${String(next.others + 1)} bookings ready to confirm`",
+  "to": "`${String(next.others + 1)} bookings are ready to confirm: show the soonest`"
+ }
+]

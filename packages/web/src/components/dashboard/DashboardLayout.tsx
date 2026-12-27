@@ -25,7 +25,7 @@ import { usePlannerIntent } from "../../lib/planner-intent.js";
 import {
   ANALYTICS_ROLES, awaitsVenue, CLIENT_SEARCH_ROLES, COMMERCIAL_ROLES, CRM_PIPELINE_ROLES,
   diaryVenueOf, EVENT_SCOPED_ROLES, hasRole, INVENTORY_WRITE_ROLES, LOADOUT_ROLES, opensDiary, PLANNER_ROLES,
-  PRICING_READ_ROLES, REVIEW_QUEUE_ROLES, ROTA_TAB_ROLES, TEAM_TAB_ROLES, VENUE_DAY_ROLES, WORKSPACE_ROLES,
+  PRICING_READ_ROLES, replyVenueOf, REVIEW_QUEUE_ROLES, ROTA_TAB_ROLES, TEAM_TAB_ROLES, VENUE_DAY_ROLES, WORKSPACE_ROLES,
 } from "../../lib/role-capabilities.js";
 import "./DashboardLayout.css";
 
@@ -544,6 +544,8 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
   // Venue stock is written by venue administration only, and the platform
   // admin's own tools never grant it (pinned by DashboardLayout.test.tsx).
   const canManageStock = hasRole(INVENTORY_WRITE_ROLES, user?.role);
+  // The venue's own commercial team, as the call's own route has it.
+  const canLogCalls = replyVenueOf(user) !== null;
   const rotaItem = NAV_ITEMS.find((item) => item.view === "rota");
   const canOpenRota = rotaItem !== undefined && canShowNavItem(rotaItem, user?.role, platformRole);
   // Inventory and the Rota sit on the visible row; the rest wait behind More.
@@ -561,10 +563,13 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
     if (canOpenHallkeeperDay) places.push({ id: "hallkeeper", label: "Hallkeeper", href: "/hallkeeper" });
     if (canOpenRota) places.push({ id: "rota", label: "Rota", href: addressOf("rota") });
     if (canManageStock) places.push({ id: "inventory", label: "Inventory", href: addressOf("inventory") });
-    for (const item of moreItems) places.push({ id: item.view, label: item.label, href: addressOf(item.view) });
+    for (const item of moreItems) {
+      places.push({ id: item.view, label: item.label, href: addressOf(item.view) });
+      if (item.view === "enquiries" && canLogCalls) places.push({ id: "log-call", label: "Log a call", href: "/dashboard?view=enquiries&call=new" });
+    }
     if (platformRole === "admin") places.push({ id: "capture", label: "Capture Factory", href: "/dev/capture-intake" });
     return places;
-  }, [canManageStock, canOpenDiary, canOpenHallkeeperDay, canOpenRota, canPlan, moreItems, platformRole]);
+  }, [canLogCalls, canManageStock, canOpenDiary, canOpenHallkeeperDay, canOpenRota, canPlan, moreItems, platformRole]);
   // The client search answers the floor of the venue an account belongs to;
   // one not connected to its venue yet would only ever be refused.
   const canSearchClients = findPlaces.some((place) => place.id === "search") && !awaitsVenue(user);

@@ -26,7 +26,8 @@ import { canReadDiary } from "../utils/query.js";
 import { canTransitionBooking } from "../state-machines/booking.js";
 import { refuseLateDecision } from "./decision-date.js";
 import type { ResequenceResult } from "./hold-hygiene.js";
-import { closeLadder, endMarksSharedWith, ladderAfterLeaving, lockLadders, planHoldMove, tellFreedHolds, type LockedLadders } from "./hold-ladder.js";
+import { judgeConfirmation, judgeNewConfirmed, keepConfirmation, type RuleJudgement } from "./confirm-by-rule.js";
+import { closeLadder, endMarksSharedWith, ladderAfterLeaving, lockLadders, planHoldMove, tellFreedHolds, tellHoldsBeside, type LockedLadders } from "./hold-ladder.js";
 import { lockRoomOptions, optionTaken, placePutBack } from "./hold-option.js";
 import type { HoldExit, PromotionNotice, PromotionNoticeRoles } from "./hold-promotion.js";
 import { giveBack, rememberMove, takenBack } from "./hold-undo.js";
@@ -454,6 +455,10 @@ export async function createBookingCore(
         });
         if (taken !== null) return taken;
       }
+      // Written as confirmed at once, it is held to the venue's rule as a
+      // provisional one is (T-1116): judged before it has an event of its own.
+      const judgement: RuleJudgement | null = input.kind === "ink" ? await judgeNewConfirmed(tx, input.venueId, input.eventId ?? null) : null;
+      if (judgement?.kind === "refused") return judgement.deny;
       let eventId: string | null = null;
       if (target !== null) {
         const bound = await bindBookingToEvent(tx, {
@@ -494,8 +499,16 @@ export async function createBookingCore(
       // Thrown, not returned: returning would commit a new event with no
       // booking. The rollback takes the event with it.
       if (created === undefined) throw new BookingWriteMissing();
+      let promotionNotices: readonly PromotionNotice[] = [];
+      if (judgement?.kind === "may") {
+        promotionNotices = await tellHoldsBeside(tx, { confirmed: created, actorUserId: actor.id, roles: HOLD_NOTICE_ROLES });
+        await keepConfirmation(tx, created, actor.id, judgement.under, promotionNotices.length);
+      }
       if (eventId !== null) await syncEventStatus(tx, eventId);
-      return { ok: true, status: 201, booking: created, changeKind: "booking.created" };
+      return {
+        ok: true, status: 201, booking: created, changeKind: "booking.created",
+        ...(promotionNotices.length === 0 ? {} : { promotionNotices }),
+      };
     });
   } catch (error) {
     if (error instanceof BookingWriteMissing) {
@@ -957,6 +970,8 @@ export async function transitionBookingCore(
       : null;
   // The mark of a hold it shared its option with ends, so it takes the ladder too.
   const holdConfirmed = row.kind === "hold" && row.status === "active" && toState === "ink";
+  // However it comes to be confirmed, the venue's rule is asked (T-1116).
+  const becomesConfirmed = toState === "ink" && currentState !== "ink";
   // A confirmed booking that goes frees the holds under it.
   const inkExit: HoldExit | null =
     row.kind === "ink" && row.status === "active" && toState !== "ink" && toState !== "viewing" ? toState : null;
@@ -1035,6 +1050,11 @@ export async function transitionBookingCore(
           exceptId: current.id,
         })
         : hygiene;
+
+      // The venue's rule for confirming, where it has one: judged now that the
+      // booking is held, and before any enquiry or event is (the lock order).
+      const judgement = becomesConfirmed ? await judgeConfirmation(tx, current, body.exceptionReason, HOLD_OWNER_ROLES) : null;
+      if (judgement?.kind === "refused") return judgement.deny;
 
       // The bind: interest only made provisional or confirmed takes its event
       // now, in this transaction (its enquiry's event when it has one).
@@ -1119,6 +1139,12 @@ export async function transitionBookingCore(
         await endMarksSharedWith(tx, row.id, ladderRows);
       } else if (inkExit !== null) {
         promotionNotices = await tellFreedHolds(tx, { ...left, exit: inkExit, gone: current });
+      }
+      // Confirmed under a rule: whoever holds that time as well is told, and
+      // what it rested on is kept, in this transaction.
+      if (judgement?.kind === "may") {
+        promotionNotices = await tellHoldsBeside(tx, { confirmed: updated, actorUserId: actor.id, roles: HOLD_NOTICE_ROLES });
+        await keepConfirmation(tx, updated, actor.id, judgement.under, promotionNotices.length);
       }
 
       // The event follows its bookings: confirmed once inked, lost when its
