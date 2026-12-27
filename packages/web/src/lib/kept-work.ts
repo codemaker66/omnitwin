@@ -89,11 +89,11 @@ export function keptBy(row: KeptWork): string {
   return name === "" ? "A colleague" : name;
 }
 
-/** When it goes: only its author can send it. Not said of a check on a setup
- *  sheet, which may have to be asked about first (SheetKeptTicks). */
-export function sentWhen(row: KeptWork): string {
+/** When it goes, or they go: only its author can send it. Not said of a check
+ *  on a setup sheet, which may have to be asked about first (SheetKeptTicks). */
+export function sentWhen(row: KeptWork, count = 1): string {
   const name = row.authorName?.trim() ?? "";
-  return `It is sent when ${name === "" ? "they sign" : `${name} signs`} in here.`;
+  return `${count === 1 ? "It is" : "They are"} sent when ${name === "" ? "they sign" : `${name} signs`} in here.`;
 }
 
 function dayOf(ms: number, timeZone: string): string {

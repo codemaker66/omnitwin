@@ -1,0 +1,27 @@
+{
+ "an-unanswered-hour-is-waited-for": {
+  "file": "packages/web/src/pages/hallkeeper/lib/board-day.ts",
+  "from": "setTimeout(() => { asking.abort(); }, BOUNDARY_ANSWER_MS)",
+  "to": "setTimeout(() => undefined, BOUNDARY_ANSWER_MS)"
+ },
+ "a-look-that-is-not-there-is-called-saved": {
+  "file": "packages/web/src/components/dashboard/nights/night-review-draft.ts",
+  "from": "if (night.standing !== \"reviewed\" || night.items.length !== sent.items.length) return false;",
+  "to": "if (night.standing === \"open\") return false;"
+ },
+ "a-number-not-read-is-none": {
+  "file": "packages/web/src/components/dashboard/nights/nights-waiting.ts",
+  "from": "noteNightsWaiting(person, venueId, null); }",
+  "to": "noteNightsWaiting(person, venueId, 0); }"
+ },
+ "the-way-back-takes-the-second-tap": {
+  "file": "packages/web/src/pages/hallkeeper/night/NightClose.tsx",
+  "from": "}, (before) => before === \"close\");",
+  "to": "});"
+ },
+ "both-versions-are-shown-from-an-old-read": {
+  "file": "packages/web/src/pages/hallkeeper/night/NightDeviceWork.tsx",
+  "from": "asOfMs >= Date.parse(row.refused.at) ? night : null",
+  "to": "asOfMs > 0 ? night : null"
+ }
+}

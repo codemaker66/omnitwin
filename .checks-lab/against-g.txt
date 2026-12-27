@@ -1,0 +1,4 @@
+src/pages/hallkeeper/lib/__tests__/board-day.test.ts
+src/components/dashboard/nights/__tests__/use-nights-list.test.tsx
+src/components/dashboard/nights/__tests__/night-review-draft.test.ts
+src/pages/hallkeeper/night/__tests__/NightClose.test.tsx

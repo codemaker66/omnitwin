@@ -20,6 +20,7 @@ import {
   EVENT_WRITE_ROLES,
   INVENTORY_WRITE_ROLES,
   LOADOUT_ROLES,
+  NIGHTS_ROLES,
   OPS_REVIEW_ROLES,
   PLANNER_ROLES,
   PRICING_READ_ROLES,
@@ -242,6 +243,27 @@ describe("nav offers are reachable", () => {
           .toBe(canOpenDashboardView("team", role, platformRole));
       }
     }
+  });
+
+  it("offers Nights to exactly the roles canAdministerVenue admits, and to a platform admin", () => {
+    // routes/night-close.ts answers the list of nights and takes a look
+    // through on canAdministerVenue. The hallkeeper closes the night on the
+    // Day Board and is refused the office's list; sales is refused both.
+    expect(NIGHTS_ROLES).toBe(VENUE_ADMINISTRATION_ROLES);
+    expect(dashboardViewFromSearchValue("nights")).toBe("nights");
+    const nights = NAV_ITEMS.find((item) => item.view === "nights");
+    expect(nights?.label).toBe("Nights");
+    if (nights === undefined) throw new Error("Nights entry missing");
+    for (const role of ALL_ROLES) {
+      expect(canShowNavItem(nights, role, "none"), `${String(role)} is offered Nights`).toBe(hasRole(VENUE_ADMINISTRATION_ROLES, role));
+      for (const platformRole of ["none", "operator", "admin"] as const) {
+        expect(canShowNavItem(nights, role, platformRole), `${String(role)} (platformRole ${platformRole})`)
+          .toBe(canOpenDashboardView("nights", role, platformRole));
+      }
+    }
+    expect(canShowNavItem(nights, "hallkeeper", "none")).toBe(false);
+    expect(canShowNavItem(nights, "sales", "none")).toBe(false);
+    expect(canShowNavItem(nights, "sales", "admin")).toBe(true);
   });
 
   it("offers Stuck work to platform admins alone", () => {
