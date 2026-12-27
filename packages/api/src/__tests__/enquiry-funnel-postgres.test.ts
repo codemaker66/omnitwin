@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { Pool, type PoolClient, type QueryConfig, type QueryResult, type QueryResultRow } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   ENQUIRY_REPLY_ALARM_DEFAULT_HOURS,
   ENQUIRY_REPLY_ALARM_FROM,
@@ -23,7 +23,20 @@ import { enquiryRoutes } from "../routes/enquiries.js";
 import { publicEnquiryRoutes } from "../routes/public-enquiries.js";
 import { proposalRoutes, proposalShareRoutes } from "../routes/proposals.js";
 import { bookingRoutes } from "../routes/bookings.js";
+import { __resetResendClientForTests } from "../services/email.js";
 import { removeExpiredEngagementEvents, stampFirstResponse } from "../services/enquiry-funnel.js";
+
+/** The email service's client is a stand-in that takes every email but one, so nothing leaves the process. */
+const provider = vi.hoisted(() => ({ refuses: false }));
+vi.mock("resend", () => ({
+  Resend: class {
+    readonly emails = {
+      send: () => Promise.resolve(provider.refuses
+        ? { data: null, error: { name: "validation_error", statusCode: 422, message: "TEST ONLY: refused" } }
+        : { data: { id: "test-only-email" }, error: null }),
+    };
+  },
+}));
 
 // ---------------------------------------------------------------------------
 // The enquiry funnel (migration 0100) at the boundary that owns each
@@ -113,6 +126,7 @@ describe.skipIf(testUrl === undefined)("the enquiry funnel on migrated PostgreSQ
   } as const;
   const savedTwinSlugs = process.env["TWIN_PUBLIC_VENUE_SLUGS"];
   const savedSignals = process.env["ENQUIRY_FUNNEL_BROWSER_SIGNALS"];
+  const savedResendKey = process.env["RESEND_API_KEY"];
 
   let pool: Pool;
   let db: Database;
@@ -224,6 +238,9 @@ describe.skipIf(testUrl === undefined)("the enquiry funnel on migrated PostgreSQ
     process.env["TWIN_PUBLIC_VENUE_SLUGS"] = TRADES_HALL_ENQUIRY_VENUE_SLUG;
     // The suite reads what a browser sends; one case turns it off again.
     process.env["ENQUIRY_FUNNEL_BROWSER_SIGNALS"] = "on";
+    // A test value: the client above is a stand-in.
+    process.env["RESEND_API_KEY"] = "re_test_only_not_a_key";
+    __resetResendClientForTests();
     pool = new Pool({ connectionString: testUrl, application_name: `enquiry_funnel_${run}`, max: 24 });
     const target = await pool.query<{ database: string }>("SELECT current_database() AS database");
     expect(target.rows[0]?.database).toBe("venviewer_enquiry_funnel_test");
@@ -278,6 +295,9 @@ describe.skipIf(testUrl === undefined)("the enquiry funnel on migrated PostgreSQ
     else process.env["TWIN_PUBLIC_VENUE_SLUGS"] = savedTwinSlugs;
     if (savedSignals === undefined) delete process.env["ENQUIRY_FUNNEL_BROWSER_SIGNALS"];
     else process.env["ENQUIRY_FUNNEL_BROWSER_SIGNALS"] = savedSignals;
+    if (savedResendKey === undefined) delete process.env["RESEND_API_KEY"];
+    else process.env["RESEND_API_KEY"] = savedResendKey;
+    __resetResendClientForTests();
     await server?.close();
     await pool?.end();
   }, 60_000);
@@ -615,6 +635,7 @@ describe.skipIf(testUrl === undefined)("the enquiry funnel on migrated PostgreSQ
         thresholdHours: ENQUIRY_REPLY_ALARM_DEFAULT_HOURS,
         asOf: data.asOf,
         overdue: 3,
+        untold: 0,
         longest: { id: longest, arrivedAt: await arrived(longest) },
         // As the desk lists them: the most recently flagged first.
         enquiries: [
@@ -845,6 +866,208 @@ describe.skipIf(testUrl === undefined)("the enquiry funnel on migrated PostgreSQ
     const res = await report(asSales(), enquiryId, { channel: "phone", respondedAt: earlier.toISOString() });
     expect(res.body["data"]).toMatchObject({ changed: true });
     expect((await stampOf(enquiryId)).first_response_channel).toBe("phone");
+  });
+
+  it("does not call a decision a reply when its email did not go, and still counts it as waiting", async () => {
+    const enquiryId = await newEnquiry({ state: "under_review", createdAt: new Date(Date.now() - 30 * 3_600_000) });
+    const alarmed = async (): Promise<string[]> => {
+      const { body } = await call("GET", "/enquiries/reply-alarm", asStaff());
+      return (body["data"] as { enquiries: { id: string }[] }).enquiries.map((each) => each.id);
+    };
+    provider.refuses = true;
+    try {
+      const decline = await call("POST", `/enquiries/${enquiryId}/transition`, asStaff(), { status: "rejected" });
+      expect(decline.status).toBe(200);
+      expect(decline.body["data"]).toMatchObject({ state: "rejected", firstResponseAt: null, firstResponseChannel: null });
+      expect(decline.body["email"]).toMatchObject({ state: "not_sent", canSendAgain: true });
+    } finally {
+      provider.refuses = false;
+    }
+    expect((await stampOf(enquiryId)).first_response_at).toBeNull();
+    expect(await alarmed()).toContain(enquiryId);
+    // Told another way, and recorded: it waits no longer.
+    expect((await call("POST", `/enquiries/${enquiryId}/first-response`, asStaff(), { channel: "phone" })).status).toBe(200);
+    expect(await alarmed()).not.toContain(enquiryId);
+  });
+
+  it("still counts a decision as waiting when nothing at all is recorded of its email", async () => {
+    // The API stopped after the decision was made and before a word of its email was written down.
+    const decidedWithNoRecord = async (email: string | null): Promise<string> => {
+      const enquiryId = await newEnquiry({ state: "under_review", createdAt: new Date(Date.now() - 30 * 3_600_000) });
+      provider.refuses = true;
+      try {
+        expect((await call("POST", `/enquiries/${enquiryId}/transition`, asStaff(), { status: "rejected" })).status).toBe(200);
+      } finally {
+        provider.refuses = false;
+      }
+      const { rowCount } = await pool.query("DELETE FROM email_sends WHERE idempotency_key = $1", [`enquiry-rejected:${enquiryId}`]);
+      expect(rowCount).toBe(1);
+      await pool.query("UPDATE enquiries SET email = $2, guest_phone = '0141 496 0000' WHERE id = $1", [enquiryId, email]);
+      return enquiryId;
+    };
+    const alarmed = async (): Promise<string[]> => {
+      const { body } = await call("GET", "/enquiries/reply-alarm", asStaff());
+      return (body["data"] as { enquiries: { id: string }[] }).enquiries.map((each) => each.id);
+    };
+    const untold = await decidedWithNoRecord("guest@example.test");
+    const nobodyToWriteTo = await decidedWithNoRecord(null);
+    const onlySpaces = await decidedWithNoRecord("  ");
+    // Decided this moment, its email may be about to go.
+    expect(await alarmed()).not.toContain(untold);
+
+    await pool.query(
+      "UPDATE enquiry_status_history SET created_at = now() - interval '2 minutes' WHERE enquiry_id = ANY($1::uuid[]) AND to_status = 'rejected'",
+      [[untold, nobodyToWriteTo, onlySpaces]],
+    );
+    const flagged = await alarmed();
+    expect(flagged).toContain(untold);
+    for (const id of [nobodyToWriteTo, onlySpaces]) expect(flagged).not.toContain(id);
+    // Told another way, and recorded: it waits no longer.
+    expect((await call("POST", `/enquiries/${untold}/first-response`, asStaff(), { channel: "phone" })).status).toBe(200);
+    expect(await alarmed()).not.toContain(untold);
+  });
+
+  describe("a client who was answered before the decision, and never told of it", () => {
+    const HOUR = 3_600_000;
+    interface Alarmed { readonly id: string; readonly arrivedAt: string; readonly untold?: boolean }
+    const alarm = async (): Promise<ReplyAlarm> => (await call("GET", "/enquiries/reply-alarm", asStaff())).body["data"] as ReplyAlarm;
+    const alarmed = async (id: string): Promise<Alarmed | undefined> => (await alarm()).enquiries.find((each) => each.id === id);
+
+    /** Rung an hour after they wrote, and declined just now by an email that the service refused. */
+    async function declinedUnheard(): Promise<{ readonly id: string; readonly arrived: number }> {
+      const arrived = Date.now() - 50 * HOUR;
+      const id = await newEnquiry({ state: "under_review", createdAt: new Date(arrived) });
+      expect((await report(asSales(), id, { channel: "phone", respondedAt: new Date(arrived + HOUR).toISOString() })).status).toBe(200);
+      expect(await alarmed(id)).toBeUndefined();
+      provider.refuses = true;
+      try {
+        const decline = await call("POST", `/enquiries/${id}/transition`, asStaff(), { status: "rejected" });
+        expect(decline.body["email"]).toMatchObject({ state: "not_sent" });
+      } finally {
+        provider.refuses = false;
+      }
+      return { id, arrived };
+    }
+
+    it("is named by the alarm, apart from those who wait for a first reply", async () => {
+      const before = await alarm();
+      const waits = await newEnquiry({ createdAt: new Date(Date.now() - 49 * HOUR) });
+      const { id, arrived } = await declinedUnheard();
+      expect(await alarmed(id)).toEqual({ id, arrivedAt: new Date(arrived).toISOString(), untold: true });
+      // One that waits for its first reply is not said to be untold; and both are counted, each as what it is.
+      expect(await alarmed(waits)).not.toHaveProperty("untold");
+      const after = await alarm();
+      expect([after.overdue - before.overdue, (after.untold ?? 0) - (before.untold ?? 0)]).toEqual([2, 1]);
+      // The longest wait is one of a first reply, though somebody untold wrote before them.
+      expect(after.longest).not.toHaveProperty("untold");
+    });
+
+    it("is named no longer once somebody has told them since, however that was", async () => {
+      const ways: readonly (readonly [string, (id: string) => Promise<unknown>])[] = [
+        ["rung", (id) => report(asStaff(), id, { channel: "phone" })],
+        ["sent a proposal", (id) => newProposal({ enquiryId: id })],
+        ["told by the decision's own email", (id) => pool.query("UPDATE email_sends SET status = 'sent', sent_at = now() WHERE idempotency_key = $1", [`enquiry-rejected:${id}`])],
+      ];
+      for (const [way, tell] of ways) {
+        const { id } = await declinedUnheard();
+        expect(await alarmed(id), way).toMatchObject({ untold: true });
+        await tell(id);
+        expect(await alarmed(id), way).toBeUndefined();
+      }
+    });
+
+    it("is still named when what is recorded after it happened before the decision, or never reached them", async () => {
+      const { id, arrived } = await declinedUnheard();
+      // Reported late: a reply they had the day before.
+      expect((await report(asSales(), id, { channel: "email", respondedAt: new Date(arrived + 20 * HOUR).toISOString() })).status).toBe(200);
+      // A proposal still being written, and another venue's own.
+      await newProposal({ enquiryId: id, sent: false });
+      await newProposal({ enquiryId: id, venueId: otherVenue });
+      expect(await alarmed(id)).toMatchObject({ untold: true });
+      // The first reply stays what it was: the call.
+      expect((await stampOf(id)).first_response_channel).toBe("phone");
+    });
+
+    it("is still named when a call recorded as made just now is put right to before the decision", async () => {
+      const id = await newEnquiry({ state: "under_review", createdAt: new Date(Date.now() - 50 * HOUR) });
+      provider.refuses = true;
+      try {
+        expect((await call("POST", `/enquiries/${id}/transition`, asStaff(), { status: "rejected" })).status).toBe(200);
+      } finally {
+        provider.refuses = false;
+      }
+      expect((await report(asSales(), id, { channel: "phone" })).status).toBe(200);
+      expect(await alarmed(id)).toBeUndefined();
+      expect((await report(asSales(), id, { channel: "phone", respondedAt: new Date(Date.now() - 24 * HOUR).toISOString() })).status).toBe(200);
+      expect(await alarmed(id)).toMatchObject({ untold: true });
+      // Rung now, and told: that call stands beside the earlier one.
+      expect((await report(asStaff(), id, { channel: "phone" })).status).toBe(200);
+      expect(await alarmed(id)).toBeUndefined();
+    });
+
+    it("is named also where the decision itself had been put down as their first reply", async () => {
+      // As it was recorded before the email's own fate was: at the press.
+      const arrived = new Date(Date.now() - 60 * HOUR);
+      const id = await newEnquiry({ state: "approved", createdAt: arrived });
+      await pool.query(
+        `UPDATE enquiries SET first_response_at = created_at + interval '2 hours', first_response_recorded_at = created_at + interval '2 hours',
+           first_response_channel = 'decision' WHERE id = $1`, [id],
+      );
+      await pool.query(
+        "INSERT INTO email_sends (idempotency_key, recipient, subject, status, last_error) VALUES ($1, 'guest@example.test', 'TEST ONLY', 'failed', 'TEST ONLY: refused')",
+        [`enquiry-approved:${id}`],
+      );
+      expect(await alarmed(id)).toMatchObject({ untold: true });
+    });
+
+    it("is named for a decision made anew, though the email of the first had gone", async () => {
+      const id = await newEnquiry({ state: "under_review", createdAt: new Date(Date.now() - 50 * HOUR) });
+      expect((await call("POST", `/enquiries/${id}/transition`, asStaff(), { status: "rejected" })).body["email"]).toMatchObject({ state: "sent" });
+      expect(await alarmed(id)).toBeUndefined();
+      const asAdmin = as("admin", venue, people.admin);
+      expect((await call("POST", `/enquiries/${id}/transition`, asAdmin, { status: "under_review" })).status).toBe(200);
+      provider.refuses = true;
+      try {
+        expect((await call("POST", `/enquiries/${id}/transition`, asAdmin, { status: "rejected" })).status).toBe(200);
+      } finally {
+        provider.refuses = false;
+      }
+      expect(await alarmed(id)).toMatchObject({ untold: true });
+    });
+
+    it("stays told when the same decision is pressed again, or put away and brought back", async () => {
+      const { id } = await declinedUnheard();
+      expect((await report(asStaff(), id, { channel: "phone" })).status).toBe(200);
+      const asAdmin = as("admin", venue, people.admin);
+      provider.refuses = true;
+      try {
+        for (const status of ["rejected", "archived", "rejected"]) {
+          expect((await call("POST", `/enquiries/${id}/transition`, asAdmin, { status })).status).toBe(200);
+          expect(await alarmed(id), status).toBeUndefined();
+        }
+      } finally {
+        provider.refuses = false;
+      }
+      const { rows } = await pool.query<{ key: string }>("SELECT idempotency_key AS key FROM email_sends WHERE idempotency_key LIKE $1", [`enquiry-rejected:${id}%`]);
+      expect(rows.map((row) => row.key)).toEqual([`enquiry-rejected:${id}`]);
+    });
+
+    it("is judged by the last time it was so decided, whose email has a name of its own", async () => {
+      const { id } = await declinedUnheard();
+      expect((await report(asStaff(), id, { channel: "phone" })).status).toBe(200);
+      expect(await alarmed(id)).toBeUndefined();
+      // Taken back, and declined again: what they were told was of the first time.
+      await pool.query("UPDATE enquiries SET state = 'under_review' WHERE id = $1", [id]);
+      provider.refuses = true;
+      try {
+        expect((await call("POST", `/enquiries/${id}/transition`, asStaff(), { status: "rejected" })).status).toBe(200);
+      } finally {
+        provider.refuses = false;
+      }
+      const { rows } = await pool.query<{ key: string }>("SELECT idempotency_key AS key FROM email_sends WHERE idempotency_key LIKE $1 ORDER BY key", [`enquiry-rejected:${id}%`]);
+      expect(rows.map((row) => row.key)).toEqual([`enquiry-rejected:${id}`, `enquiry-rejected:${id}:2`]);
+      expect(await alarmed(id)).toMatchObject({ untold: true });
+    });
   });
 
   it("names nobody when a Venviewer operator, not the venue's team, makes the decision", async () => {

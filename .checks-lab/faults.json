@@ -1,0 +1,177 @@
+{
+ "a-note-for-the-team-is-not-said-to-be": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "(note !== undefined && to === \"rejected\" && enquiryAddress(enquiry) === null",
+  "to": "(note !== undefined && to === \"archived\" && enquiryAddress(enquiry) === null"
+ },
+ "a-lost-answer-does-not-ask-for-the-email": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "        // What it said of the email was lost with it: that is asked for.\n        waitForDecision(current);\n",
+  "to": ""
+ },
+ "a-changed-enquiry-is-said-to-have-moved-on": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": ": current.state === from ? `This enquiry was changed",
+  "to": ": current.state === to ? `This enquiry was changed"
+ },
+ "rang-them-outlives-what-is-read": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryDecisionEmail.tsx",
+  "from": "useEffect(() => { if (saysHow) setRang(false); }, [saysHow]);",
+  "to": ""
+ },
+ "a-recorded-call-is-not-read-again": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "answers.onRecorded(result); readToldAgain(); }}",
+  "to": "answers.onRecorded(result); }}"
+ },
+ "an-options-phase-takes-the-room": {
+  "file": "packages/web/src/components/dashboard/enquiries/enquiry-standing.ts",
+  "from": "line.kind === \"hold\" || eventBooking === \"hold\" || eventBooking === null ? \"provisional\"",
+  "to": "line.kind === \"hold\" ? \"provisional\""
+ },
+ "a-phase-of-an-older-answer-gives-way": {
+  "file": "packages/web/src/components/dashboard/enquiries/enquiry-standing.ts",
+  "from": "|| eventBooking === null ? \"provisional\" : \"firm\";",
+  "to": "|| eventBooking === null || eventBooking === undefined ? \"provisional\" : \"firm\";"
+ },
+ "their-own-phase-counts-against-them": {
+  "file": "packages/web/src/components/dashboard/enquiries/reply-letter.ts",
+  "from": "room.lines.filter((line) => !line.own && line.beside !== \"theirs\")",
+  "to": "room.lines.filter((line) => !line.own)"
+ },
+ "a-room-with-another-option-reads-booked": {
+  "file": "packages/web/src/components/dashboard/enquiries/reply-letter.ts",
+  "from": "others.length > 0 && others.every((line) => line.beside === \"provisional\") ? \"held\" : \"booked\"",
+  "to": "others.length > 0 && others.every((line) => line.beside === \"firm\") ? \"held\" : \"booked\""
+ },
+ "a-leaver-takes-their-letters-along": {
+  "file": "packages/api/drizzle/0125_enquiry_replies.sql",
+  "from": "sent_by_user_id uuid REFERENCES users(id) ON DELETE SET NULL,",
+  "to": "sent_by_user_id uuid REFERENCES users(id) ON DELETE CASCADE,"
+ },
+ "the-stand-in-forgets-its-keys": {
+  "file": "packages/api/src/scripts/journeys-stack.ts",
+  "from": "        if (key !== null) takenUnder.set(key, { text, answered });\n",
+  "to": ""
+ },
+ "one-who-was-told-since-still-stands": {
+  "file": "packages/api/src/services/enquiry-decision-email.ts",
+  "from": "    sql`NOT EXISTS (${toldSinceDecided(id, venueId, decision)})`,\n",
+  "to": ""
+ },
+ "an-answer-before-the-decision-tells-it": {
+  "file": "packages/api/src/services/enquiry-decision-email.ts",
+  "from": "WHERE since.at >= coalesce(",
+  "to": "WHERE since.at IS NOT NULL OR since.at >= coalesce("
+ },
+ "the-stamp-of-the-press-tells-it": {
+  "file": "packages/api/src/services/enquiry-decision-email.ts",
+  "from": "answered.first_response_channel <> 'decision'",
+  "to": "answered.first_response_channel IS NOT NULL"
+ },
+ "a-letter-that-failed-tells-it": {
+  "file": "packages/api/src/services/enquiry-decision-email.ts",
+  "from": "gone.status IN ('sent', 'complained')",
+  "to": "gone.status IS NOT NULL"
+ },
+ "a-reported-call-does-not-tell-it": {
+  "file": "packages/api/src/services/enquiry-decision-email.ts",
+  "from": "report.action = 'enquiry.first_response_reported'",
+  "to": "report.action = 'enquiry.never'"
+ },
+ "a-proposal-does-not-tell-it": {
+  "file": "packages/api/src/services/enquiry-decision-email.ts",
+  "from": "SELECT offer.at, 'proposal', offer.by_user_id FROM (${proposalsSentFor(enquiryId, venueId)}) offer",
+  "to": "SELECT offer.at, 'proposal', offer.by_user_id FROM (${proposalsSentFor(enquiryId, venueId)}) offer WHERE false"
+ },
+ "the-second-decision-goes-under-the-first-key": {
+  "file": "packages/api/src/services/enquiry-decision-email.ts",
+  "from": "CASE WHEN count(*) > 1 THEN",
+  "to": "CASE WHEN count(*) > 99 THEN"
+ },
+ "told-since-is-said-of-an-email-that-went": {
+  "file": "packages/api/src/services/enquiry-decision-email.ts",
+  "from": "toldSince: email.state === \"sent\" || email.state === \"going\" ? null : await firstToldSince(db, enquiry, decision),",
+  "to": "toldSince: await firstToldSince(db, enquiry, decision),"
+ },
+ "the-untold-are-not-marked": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "...(row.untold ? { untold: true } : {})",
+  "to": "...(row.untold ? {} : {})"
+ },
+ "the-untold-are-not-counted": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "untold: flagged[0]?.untoldInAll ?? 0,",
+  "to": "untold: 0,"
+ },
+ "an-untold-one-is-called-the-longest-unanswered": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": ".orderBy(untold, arrivedAt, enquiries.id)",
+  "to": ".orderBy(sql`${untold} DESC`, arrivedAt, enquiries.id)"
+ },
+ "a-second-try-reads-the-first-ones-end": {
+  "file": "packages/api/src/services/enquiry-replies.ts",
+  "from": "let answer = onItsWay(sent);",
+  "to": "let answer = sent;"
+ },
+ "a-letter-on-its-way-is-news-to-its-own-page": {
+  "file": "packages/api/src/services/enquiry-replies.ts",
+  "from": "seen: seen.replyIds.includes(reply.id) ? seen :",
+  "to": "seen: seen.replyIds.length >= 0 ? seen :"
+ },
+ "a-proposal-since-is-not-news": {
+  "file": "packages/api/src/services/enquiry-replies.ts",
+  "from": "if (proposalSent !== null && (seen.proposalSentAt === null ||",
+  "to": "if (proposalSent !== null && seen.proposalSentAt === \"never\" && (seen.proposalSentAt === null ||"
+ },
+ "another-venues-proposal-counts": {
+  "file": "packages/api/src/services/enquiry-funnel.ts",
+  "from": "WHERE sent.venue_id = ${venueId} AND sent.sent_at IS NOT NULL",
+  "to": "WHERE sent.venue_id IS NOT NULL AND ${venueId}::uuid IS NOT NULL AND sent.sent_at IS NOT NULL"
+ },
+ "a-team-note-is-emailed-to-an-address-that-came-since": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "parsed.data.status === \"rejected\" && parsed.data.noteFor === \"team\"",
+  "to": "parsed.data.status === \"rejected\" && parsed.data.noteFor === \"team\" && enquiry.fixtureSource !== null"
+ },
+ "only-those-never-answered-wait-in-the-alarm": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "isNull(enquiries.firstResponseAt)),\n        sql`${enquiries.id} = ANY(${sql.param(untoldIds)}::uuid[])`),",
+  "to": "isNull(enquiries.firstResponseAt)),\n        sql`${enquiries.id} = ANY(${sql.param(untoldIds)}::uuid[]) AND false`),"
+ },
+ "the-same-decision-pressed-again-is-another": {
+  "file": "packages/api/src/services/enquiry-decision-email.ts",
+  "from": "AND made.to_status = ${decision} AND made.to_status IS DISTINCT FROM (",
+  "to": "AND made.to_status = ${decision} AND made.to_status || '.' IS DISTINCT FROM ("
+ },
+ "put-away-and-brought-back-is-another-decision": {
+  "file": "packages/api/src/services/enquiry-decision-email.ts",
+  "from": "CASE made.from_status WHEN 'archived' THEN",
+  "to": "CASE made.from_status WHEN 'archived.' THEN"
+ },
+ "a-report-put-right-still-tells": {
+  "file": "packages/api/src/services/enquiry-decision-email.ts",
+  "from": "AND NOT EXISTS (SELECT 1 FROM ${generalAuditLog} righted",
+  "to": "AND NOT EXISTS (SELECT 1 FROM (SELECT * FROM ${generalAuditLog} WHERE false) righted"
+ },
+ "the-note-goes-out-whenever-the-email-began": {
+  "file": "packages/api/src/services/enquiry-decision-email.ts",
+  "from": "      AND begun.created_at >= ${decidedAt} AND begun.created_at < ${decidedAt} + make_interval(secs => ${ONCE_QUIET_SECONDS}))`,",
+  "to": "      AND begun.created_at >= ${decidedAt})`,"
+ },
+ "a-note-goes-out-with-no-email-begun": {
+  "file": "packages/api/src/services/enquiry-decision-email.ts",
+  "from": "note: made?.noteIsTheirs === true ? made.note : null",
+  "to": "note: made?.note ?? null"
+ },
+ "a-second-decision-counts-as-told-by-the-firsts-email": {
+  "file": "packages/api/src/services/enquiry-decision-email.ts",
+  "from": ".having(sql`count(${enquiryStatusHistory.id}) > 1 OR count(${emailSends.id}) = 0`)",
+  "to": ".having(sql`count(${emailSends.id}) = 0`)"
+ },
+ "another-venues-untold-are-counted": {
+  "file": "packages/api/src/services/enquiry-decision-email.ts",
+  "from": ".where(and(eq(enquiries.venueId, venueId), inArray(enquiries.state, [...DECISIONS])))",
+  "to": ".where(inArray(enquiries.state, [...DECISIONS]))"
+ }
+}

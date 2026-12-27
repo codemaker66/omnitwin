@@ -1,7 +1,7 @@
 import { expect, request, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
 import {
-  BookingSchema, CalendarResponseSchema, CLIENT_FILE_ENTRY_KINDS, LiveClientFileSchema, SlotObservationSchema,
-  type Booking, type CalendarResponse, type LiveClientFile, type SlotObservation,
+  BookingSchema, CalendarResponseSchema, CLIENT_FILE_ENTRY_KINDS, EnquiryRepliesSchema, LiveClientFileSchema, SlotObservationSchema,
+  type Booking, type CalendarResponse, type EnquiryReplies, type LiveClientFile, type SlotObservation,
 } from "@omnitwin/types";
 import { z } from "zod";
 import { API_ORIGIN, CONTROL_ORIGIN } from "./addresses.js";
@@ -53,6 +53,7 @@ const Manifest = z.object({
   venue: z.object({ id: z.uuid(), name: z.string().min(1), slug: z.string().min(1), timeZone: z.string().min(1) }),
   rooms: z.array(Room).min(1),
   people: z.object({ admin: Person, manager: Person, staff: Person, sales: Person, hallkeeper: Person, client: Person }),
+  replyToAnEnquiry: z.object({ enquiryId: z.uuid(), name: z.string().min(1), email: z.string().regex(/@example\.test$/u) }),
   checkADate: z.object({ clock: Instant, date: z.iso.date(), confirmed: SeededRecord, hold: SeededRecord, freeRoom: Room }),
   moveAHold: z.object({ hold: SeededRecord, moveMinutes: z.number().int().positive() }),
   today: z.object({ anchoredAt: Instant, confirmed: SeededRecord, hold: SeededRecord, emptyRoom: Room }),
@@ -97,10 +98,14 @@ export async function stackIsReady(): Promise<boolean> {
   }
 }
 
-/** The messages the stand-in mail provider was handed. It keeps them and sends nothing. */
-export async function messagesHandedToTheMailProvider(): Promise<readonly { readonly to: unknown; readonly from: unknown; readonly subject: unknown }[]> {
+/** One message as the mail provider was handed it. */
+const HandedMessage = z.object({ to: z.unknown(), from: z.unknown(), subject: z.unknown(), html: z.unknown(), key: z.string().nullable() });
+export type HandedMessage = z.infer<typeof HandedMessage>;
+
+/** The messages the stand-in mail provider was handed, the oldest first. It keeps them and sends nothing. */
+export async function messagesHandedToTheMailProvider(): Promise<readonly HandedMessage[]> {
   const answered = await fetch(`${CONTROL_ORIGIN}/journeys/messages`, { redirect: "error" });
-  return z.object({ messages: z.array(z.object({ to: z.unknown(), from: z.unknown(), subject: z.unknown() })) }).parse(await answered.json()).messages;
+  return z.object({ messages: z.array(HandedMessage) }).parse(await answered.json()).messages;
 }
 
 /** The person as the app holds them once signed in. */
@@ -165,6 +170,42 @@ export async function readBooking(api: APIRequestContext, bookingId: string): Pr
 /** One client's file, as stored, opened from their People Book person. */
 export async function readClientFile(api: APIRequestContext, contactId: string): Promise<LiveClientFile> {
   return read(api, `/clients/file/contact/${contactId}`, LiveClientFileSchema);
+}
+
+const StoredEnquiry = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  email: z.string().nullable(),
+  guestPhone: z.string().nullable(),
+  spaceId: z.uuid(),
+  roomChosen: z.boolean(),
+  preferredDate: z.string().nullable(),
+  eventType: z.string().nullable(),
+  estimatedGuests: z.number().nullable(),
+  message: z.string().nullable(),
+  source: z.string().nullable(),
+  state: z.string(),
+  loggedByUserId: z.uuid().nullable(),
+  firstResponseChannel: z.string().nullable(),
+  firstResponseBy: z.string().nullable(),
+});
+export type StoredEnquiry = z.infer<typeof StoredEnquiry>;
+
+/** The venue's enquiries, newest first, as stored. */
+export async function readEnquiries(api: APIRequestContext, venueId: string): Promise<readonly StoredEnquiry[]> {
+  return read(api, `/enquiries?${new URLSearchParams({ venueId, order: "created_desc", limit: "50" }).toString()}`, z.array(StoredEnquiry));
+}
+
+/** The letters an enquiry has been answered with, as stored. */
+export async function readReplies(api: APIRequestContext, enquiryId: string): Promise<EnquiryReplies> {
+  return read(api, `/enquiries/${enquiryId}/replies`, EnquiryRepliesSchema);
+}
+
+/** The People Book people a name finds: each human once. */
+export async function findPeople(api: APIRequestContext, name: string): Promise<readonly { readonly id: string; readonly name: string | null }[]> {
+  const Found = z.object({ people: z.array(z.object({ ref: z.object({ kind: z.string(), id: z.uuid() }), name: z.string().nullable() })) });
+  const { people } = await read(api, `/clients/search?${new URLSearchParams({ q: name }).toString()}`, Found);
+  return people.filter((person) => person.ref.kind === "contact").map((person) => ({ id: person.ref.id, name: person.name }));
 }
 
 /** What the venue's rooms were seen doing between two instants, as stored. */
