@@ -1369,6 +1369,38 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs on the public tour, signed out, in Chromium, at one phone size, 390 by 844, with stand-ins for every picture and an empty model, and the test itself breaks the line. It does not cover a computer, where the walk asks for the model by itself, a download that hangs, a model that cannot be read, or a real phone; the component tests hold the walk. The listing covers this one spec file, so a re-listing reproduces this identity, not this hash. Every current case still requires fresh observed results in the browser verification of the change."
+    },
+    {
+      "date": "2026-12-26",
+      "reason": "A call is written down while the caller is still on the line, and the words exist nowhere else until they are kept (T-1024). Whether a call whose answer was lost is kept once, and whether it can be written, put right and logged without a mouse, is only true if the real box, the real list and a real keyboard agree, so two browser cases hold it: a call logged on a phone whose answer never came, offered again from the list and kept once; and a call written, corrected and logged with the keyboard alone, where Escape keeps what was typed.",
+      "sourceCommit": "a4b34dc8ba6e4ceb4bedcb22b17fa800f71dd027",
+      "sourceFile": "packages/web/e2e/enquiries-log-call.spec.ts",
+      "sourceFileGitBlobSha256": "e05d00cc026a9a6f6c91efe1838600f46c0ca49848f93695893c4d72792aee4b",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/enquiries-log-call.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "225d4dbe777c0d5db7bdc9b8ed7911032ef794cb8dc4973c47395cd6dafd5a9d",
+      "caseIds": [
+        "7726687b6e640c626aa2-1cd9bb06a8feb9f08b01",
+        "7726687b6e640c626aa2-87ea07c53e4f0828652f"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. The server is a stand-in in the browser that keeps what it is sent and answers a second press of the same call with the first; the reading of the note is the stand-in's, the sign-in is the suite's own, not the provider's. The listing covers this one spec file, so a re-listing reproduces these identities, not this hash."
+    },
+    {
+      "date": "2026-12-27",
+      "reason": "The end of a night is written down on a phone in a stair without a signal, and what is lost there is lost for good: a broken chair, its photograph, the last guest's time (T-1087). Whether each of them is kept on the device before it is sent, survives a page that is opened again while the venue does not answer, and is kept once when the line comes back, and whether the office's look at the night is held up by what a colleague wrote meanwhile, is only true if the real pages, a real store in the browser and a real broken line agree. So two stories hold it, each on a phone and on a desk.",
+      "sourceCommit": "f27f1a84ac4634b7400ac8d6f4d7288e618490b5",
+      "sourceFile": "packages/web/e2e/close-the-night.spec.ts",
+      "sourceFileGitBlobSha256": "bdb567dbb075c74c8d99a8f91dbc661199d28c72557a7d03130807b0b3eafb6d",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/close-the-night.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "338805e2011536e87811f4ba3aa00bea87a0417aebc12db22f376358bb89409f",
+      "caseIds": [
+        "de669a336eb56b1c75c6-32ba825eb8f8bed45208",
+        "de669a336eb56b1c75c6-56da746c077a2e47770a",
+        "de669a336eb56b1c75c6-6a1314b208a744ea9699",
+        "de669a336eb56b1c75c6-cfcdb7a740555a41447b"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. The server is a stand-in in the browser that keeps a night as the real one does; the sign-in is the suite's own, not the provider's, the photograph is drawn for the case, and no picture is stored anywhere. The listing covers this one spec file, so a re-listing reproduces this identity, not this hash."
     }
   ],
   "cases": [
@@ -6643,6 +6675,72 @@
       "suitePath": [
         "twin-walk.spec.ts",
         "on a phone, where only the visitor asks for the building's model"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "7726687b6e640c626aa2-1cd9bb06a8feb9f08b01",
+      "file": "enquiries-log-call.spec.ts",
+      "title": "keeps a call whose answer was lost on a phone, offers it from the list, and logs it once",
+      "suitePath": [
+        "enquiries-log-call.spec.ts",
+        "Log a call on the Enquiries desk"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "7726687b6e640c626aa2-87ea07c53e4f0828652f",
+      "file": "enquiries-log-call.spec.ts",
+      "title": "is written, put right and logged with the keyboard alone, and Escape keeps what was typed",
+      "suitePath": [
+        "enquiries-log-call.spec.ts",
+        "Log a call on the Enquiries desk"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "de669a336eb56b1c75c6-cfcdb7a740555a41447b",
+      "file": "close-the-night.spec.ts",
+      "title": "a night is closed with a broken chair and its photograph, through a connection that goes and comes back",
+      "suitePath": [
+        "close-the-night.spec.ts",
+        "Closing the night, on a phone"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "de669a336eb56b1c75c6-56da746c077a2e47770a",
+      "file": "close-the-night.spec.ts",
+      "title": "the office looks the night through in the morning, and what a colleague wrote meanwhile is not passed over",
+      "suitePath": [
+        "close-the-night.spec.ts",
+        "Closing the night, on a phone"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "de669a336eb56b1c75c6-32ba825eb8f8bed45208",
+      "file": "close-the-night.spec.ts",
+      "title": "a night is closed with a broken chair and its photograph, through a connection that goes and comes back",
+      "suitePath": [
+        "close-the-night.spec.ts",
+        "Closing the night, on a desk"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "de669a336eb56b1c75c6-6a1314b208a744ea9699",
+      "file": "close-the-night.spec.ts",
+      "title": "the office looks the night through in the morning, and what a colleague wrote meanwhile is not passed over",
+      "suitePath": [
+        "close-the-night.spec.ts",
+        "Closing the night, on a desk"
       ],
       "project": "chromium",
       "expectedStatus": "passed"
