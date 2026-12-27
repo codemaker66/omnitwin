@@ -93,6 +93,8 @@
   font-size: 0.9rem; text-align: left; text-decoration: none; cursor: pointer;
 }
 .dashboard-layout-menu-link:hover, .dashboard-layout-signout:hover { background: #e7e9d9; }
+/* What waits behind a menu's entry, in words, at its far end. */
+.dashboard-layout-menu-waits { margin-left: auto; padding-left: 12px; color: var(--house-copper-text); font-size: 0.82rem; font-weight: 600; }
 .dashboard-layout-menu-link--active, .dashboard-layout-menu-link[aria-current="page"] { background: #dce3d1; font-weight: 600; }
 .dashboard-layout-account-panel { width: min(310px, calc(100vw - 32px)); }
 .dashboard-layout-account-email { margin: 0 0 14px; font-size: 0.92rem; overflow-wrap: anywhere; }

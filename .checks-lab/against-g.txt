@@ -1,0 +1,2 @@
+src/lib/__tests__/night-words.test.ts
+src/lib/__tests__/night-kept.test.ts

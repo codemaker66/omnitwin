@@ -11,8 +11,10 @@ import { useAuthStore } from "../../stores/auth-store.js";
 // its facts and the steps on requests, the setup sheet its checks. A
 // hallkeeper lands on the Day Board, and a task of theirs would wait there
 // unseen. So the staff shell and the setup sheet try the rest once, as the
-// person becomes known. What the server does not take stays for the page it
-// belongs to, which tells its author what became of it.
+// person becomes known, and what was pressed on a night with it, whichever page
+// that is: a manager who closed one lands on the dashboard. What the server
+// does not take stays for the page it belongs to, which tells its author what
+// became of it.
 // ---------------------------------------------------------------------------
 
 const BOARD: readonly KeptKind[] = ["task_status", "issue_create"];

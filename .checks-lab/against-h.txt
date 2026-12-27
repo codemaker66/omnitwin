@@ -1,0 +1,2 @@
+src/pages/hallkeeper/night/__tests__/NightClose.test.tsx
+src/pages/hallkeeper/night/__tests__/NightPanel.test.tsx

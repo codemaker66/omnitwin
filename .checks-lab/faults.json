@@ -1,0 +1,102 @@
+{
+ "a-changed-new-thing-is-taken-as-never-there": {
+  "file": "packages/web/src/lib/night-outbox.ts",
+  "from": "return row.revision ?? (anotherStands(row) ? 1 : null);",
+  "to": "return row.revision;"
+ },
+ "a-changed-night-is-no-other-version": {
+  "file": "packages/web/src/lib/night-outbox.ts",
+  "from": "return row.refused?.code === \"NIGHT_ITEM_CHANGED\" || row.refused?.code === \"NIGHT_CHANGED\";",
+  "to": "return row.refused?.code === \"NIGHT_ITEM_CHANGED\";"
+ },
+ "the-refusal-is-not-passed-on": {
+  "file": "packages/web/src/lib/night-outbox.ts",
+  "from": "if (await passOn({ ...row, refused }, null))",
+  "to": "if (await passOn(row, null))"
+ },
+ "a-time-as-shown-is-not-asked-about": {
+  "file": "packages/web/src/lib/night-outbox.ts",
+  "from": "if (leftAt === null && was === null) return refused",
+  "to": "if (sameMoment(was, leftAt)) return refused"
+ },
+ "a-time-put-back-is-not-asked-about": {
+  "file": "packages/web/src/lib/night-outbox.ts",
+  "from": "if (leftAt === null && waiting.was === null) {",
+  "to": "if (sameMoment(waiting.was, leftAt)) {"
+ },
+ "the-office-can-is-said-of-a-thing": {
+  "file": "packages/web/src/lib/night-words.ts",
+  "from": "return `${late}, and no page lets the office do it either.${tell}`;",
+  "to": "return `${late}. The office still can.${tell}`;"
+ },
+ "a-late-close-is-told-nobody-can": {
+  "file": "packages/web/src/lib/night-words.ts",
+  "from": "if (row.kind === \"close\") return `${late}. The office can still",
+  "to": "if (row.kind === \"reopen\") return `${late}. The office can still"
+ },
+ "a-form-that-goes-takes-more-words": {
+  "file": "packages/web/src/pages/hallkeeper/night/NightThingForm.tsx",
+  "from": "const change: typeof onChange = (next) => { if (!busy) onChange(next); };",
+  "to": "const change: typeof onChange = (next) => { onChange(next); };"
+ },
+ "a-form-stays-still-after-it-went-wrong": {
+  "file": "packages/web/src/pages/hallkeeper/night/NightThings.tsx",
+  "from": "return send().finally(() => { hold(false); });",
+  "to": "return send();"
+ },
+ "a-photograph-is-taken-off-while-its-thing-goes": {
+  "file": "packages/web/src/pages/hallkeeper/night/NightPhotographs.tsx",
+  "from": "onClick={() => { if (!still) onRemove(); }}",
+  "to": "onClick={() => { onRemove(); }}"
+ },
+ "the-waiting-line-is-not-said": {
+  "file": "packages/web/src/pages/hallkeeper/night/NightThingForm.tsx",
+  "from": "{waits && <ActivityStatus>{going}</ActivityStatus>}",
+  "to": ""
+ },
+ "a-refused-taking-away-can-be-removed": {
+  "file": "packages/web/src/pages/hallkeeper/night/NightDeviceWork.tsx",
+  "from": "row.kind === \"remove\" ? {\n          label: \"Leave it\",",
+  "to": "row.kind === \"reopen\" ? {\n          label: \"Leave it\","
+ },
+ "a-refused-taking-away-reads-as-done": {
+  "file": "packages/web/src/pages/hallkeeper/night/NightDeviceWork.tsx",
+  "from": "return row.kind === \"thing\" ? words : `You pressed: ${words}`;",
+  "to": "return row.kind === \"thing\" || row.kind === \"remove\" ? words : `You pressed: ${words}`;"
+ },
+ "another-night-is-not-told-what-holds-it": {
+  "file": "packages/web/src/pages/hallkeeper/night/NightDeviceWork.tsx",
+  "from": "const hold = mine && first !== undefined ? holds.get(nightKey(first)) : undefined;",
+  "to": "const hold = mine && first !== undefined ? holds.get(\"\") : undefined;"
+ },
+ "another-night-has-no-way-to-sign-in": {
+  "file": "packages/web/src/pages/hallkeeper/night/NightDeviceWork.tsx",
+  "from": "actions: hold !== \"signed-out\" ? [] : [{",
+  "to": "actions: hold === \"signed-out\" ? [] : [{"
+ },
+ "a-colleagues-work-is-told-this-persons-reason": {
+  "file": "packages/web/src/pages/hallkeeper/night/NightDeviceWork.tsx",
+  "from": "const hold = mine && first !== undefined ?",
+  "to": "const hold = first !== undefined ?"
+ },
+ "monday-calls-saturday-last-night": {
+  "file": "packages/web/src/pages/hallkeeper/night/NightPanel.tsx",
+  "from": "return last ? `Close ${passedNight(day, nowMs, clock)}` : \"Close the night\";",
+  "to": "return last ? \"Close last night\" : \"Close the night\";"
+ },
+ "the-board-calls-every-night-last-night": {
+  "file": "packages/web/src/pages/hallkeeper/night/use-board-nights.ts",
+  "from": "called: passedNight(day, nowMs, clock), ",
+  "to": ""
+ },
+ "sunday-does-not-call-saturday-last-night": {
+  "file": "packages/web/src/pages/hallkeeper/night/night-facts.ts",
+  "from": "return day < shiftWallDate(",
+  "to": "return day <= shiftWallDate("
+ },
+ "the-offices-link-says-last-night": {
+  "file": "packages/web/src/pages/hallkeeper/night/NightLine.tsx",
+  "from": "`${toLookThrough}: ${title.charAt(0).toLowerCase()}${title.slice(1)}`",
+  "to": "`${toLookThrough}: last night`"
+ }
+}

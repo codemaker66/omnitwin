@@ -1,0 +1,106 @@
+/* The night's line on the board's ivory sheet (NightLine.tsx), in the rule
+   and type of the building's line above it, and the little that its panel
+   needs before its own styles are here. */
+
+.night-lines {
+  margin: 18px 0 0;
+  border-top: 1px solid var(--house-rule);
+}
+
+.dayboard-building + .night-lines { margin-top: 0; border-top: 0; }
+
+.night-line-item { border-bottom: 1px solid var(--house-rule); }
+
+.night-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 0;
+  border: 0;
+  background: none;
+  color: var(--house-ink-1);
+  text-align: left;
+  cursor: pointer;
+}
+
+.night-line::after { content: "+"; margin-left: auto; color: var(--house-ink-3); font: 300 20px/1 var(--house-sans); }
+.night-line[aria-expanded="true"]::after { content: "–"; }
+.night-line:focus-visible { outline: 2px solid var(--house-ink-1); outline-offset: 2px; }
+
+.night-line-title {
+  color: var(--house-ink-2);
+  font: 600 12px/1.4 var(--house-sans);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.night-line-words {
+  min-width: 0;
+  color: var(--house-ink-1);
+  font: 400 17px/1.4 var(--house-serif);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.night-line-words:empty { display: none; }
+
+/* Where the line would stand, while nobody can say which night it is. */
+.night-line-unplaced {
+  margin: 0;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--house-rule);
+  color: var(--house-ink-2);
+  font: 400 15px/1.5 var(--house-sans);
+}
+
+/* What waits on this board: the copper mark, and the word that says so. */
+.night-line-call {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--house-copper-text);
+  font: 600 13.5px/1.4 var(--house-sans);
+}
+
+.night-line-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--house-copper-dot);
+}
+
+/* The office's way from last night's line to looking it through. */
+.night-line-office {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: -4px 0 4px;
+  color: var(--house-copper-text);
+  font: 600 13.5px/1.4 var(--house-sans);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+
+.night-line-office:focus-visible { outline: 2px solid var(--house-ink-1); outline-offset: 2px; }
+
+@media (hover: hover) and (pointer: fine) {
+  .night-line-office:hover { text-decoration-thickness: 2px; }
+  .night-line:hover .night-line-words { text-decoration: underline; text-decoration-color: var(--house-edge); text-underline-offset: 4px; }
+}
+
+.night-panel-wait { padding: 18px 0 8px; color: var(--house-forest-ink-2); font-size: 15px; line-height: 1.5; }
+.night-panel-wait p { margin: 0 0 14px; }
+
+/* On paper the day carries how the night closed, and nothing to press. */
+@media print {
+  .night-panel, .night-line-office { display: none; }
+  .night-lines:not(:has(> .night-line-item > .night-line[data-closed])) { display: none; }
+  .night-line:not([data-closed]) { display: none; }
+  .night-line::after { content: none; }
+}

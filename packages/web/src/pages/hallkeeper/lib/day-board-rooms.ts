@@ -195,7 +195,7 @@ const NO_LOOSE_ROOMS: LooseRooms = { rooms: 0, open: 0 };
  *  room either: one set up for another day's event is said to be in use. */
 export function nothingBooked(today: boolean, loose: LooseRooms): string {
   if (loose.rooms === 0) return today ? "Nothing scheduled today." : "Nothing scheduled on this day.";
-  if (today && loose.open === 0) return "Nothing is booked today. Every room is done for the day.";
+  if (today && loose.open === 0) return "Nothing is booked today, and no room is needed any more.";
   return `Nothing is booked ${today ? "today" : "on this day"}. ${roomsInUse(loose.rooms)}.`;
 }
 
@@ -319,8 +319,8 @@ function activityParts(lanes: readonly DayBoardLane[], loose: LooseRooms): reado
   if (busy) return others;
   // The bookings are done, and a room may still be wanted by a phase of an event booked elsewhere.
   return [loose.open === 0
-    ? "Every room is done for the day."
-    : `Every booking is done for the day; ${countWord(loose.open).toLowerCase()} ${plural(loose.open, "room is", "rooms are")} not.`];
+    ? "Nothing more is booked today."
+    : `Every booking is over for today; ${countWord(loose.open).toLowerCase()} ${plural(loose.open, "room is", "rooms are")} still needed.`];
 }
 
 /** Clauses one after another, a space between each. */
