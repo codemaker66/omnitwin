@@ -1,0 +1,9 @@
+src/components/dashboard/notes/__tests__/NotesOn.test.tsx
+src/components/dashboard/clients/__tests__/ClientPanel.test.tsx
+src/components/dashboard/clients/__tests__/client-file-format.test.ts
+src/components/dashboard/pipeline/__tests__/pipeline-desk-format.test.ts
+src/components/dashboard/__tests__/PipelineDesk.test.tsx
+src/components/dashboard/__tests__/EnquiriesView.test.tsx
+src/pages/diary/components/__tests__/BookingDrawer.test.tsx
+src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx
+src/components/dashboard/notes/__tests__/notes-css.test.ts

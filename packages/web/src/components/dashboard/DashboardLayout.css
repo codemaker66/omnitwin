@@ -60,6 +60,18 @@
   padding: 1px 6px; border: 1px solid var(--workspace-rule); border-radius: 3px; background: var(--workspace-paper);
   color: #415b50; font: inherit; font-size: 0.75rem; line-height: 1.5; white-space: nowrap;
 }
+/* Write down (T-1103): the pencil beside Find, with its words where the row has room for them. */
+.dashboard-layout-write {
+  position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 8px; min-width: 44px; min-height: 44px;
+  padding: 0 12px; border: 1px solid var(--workspace-rule); border-radius: 4px; background: #faf8f1; color: inherit;
+  font: inherit; font-size: 0.95rem; white-space: nowrap; cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease;
+}
+.dashboard-layout-write:hover { background: #eeeadb; border-color: #a9b19c; }
+/* Something is written there and not kept: its name says so too. */
+.dashboard-layout-write[data-waits]::after {
+  position: absolute; top: -4px; right: -4px; width: 10px; height: 10px; border: 2px solid var(--workspace-paper);
+  border-radius: 50%; background: #8c5a22; content: "";
+}
 .dashboard-layout-account-button {
   display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 4px 0 4px 4px;
   border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
@@ -128,7 +140,15 @@
 /* Widths below were measured on an admin's full row (Plan, Diary, Hallkeeper,
    Rota, Inventory, the unread bell, More), the longest any role has, so no
    width overflows the nav. Find reads as a search field only from 1536 px;
-   below that it is its magnifier, as on a phone. */
+   below that it is its magnifier, as on a phone. The three that Write down
+   brought (1759, 1150 and 360 px) were worked out from the sizes here, and
+   not measured. */
+@media (max-width: 1759px) {
+  .dashboard-layout-header { gap: 24px; }
+  .dashboard-layout-navigation { gap: 12px; }
+  .dashboard-layout-write { width: 44px; padding: 0; }
+  .dashboard-layout-write-label { display: none; }
+}
 @media (max-width: 1535px) {
   .dashboard-layout-find { justify-content: center; width: 44px; padding: 0; }
   .dashboard-layout-find-label, .dashboard-layout-find-key { display: none; }
@@ -145,6 +165,10 @@
 }
 /* A 1024 px tablet keeps the one row: the items draw in a little rather than
    overflow (the full row was 16-46 px short between 961 and 1024 px). */
+@media (max-width: 1150px) {
+  .dashboard-layout-title { max-width: 10ch; }
+  .dashboard-layout-account-button > svg { display: none; }
+}
 @media (max-width: 1100px) {
   .dashboard-layout-header { gap: 12px; }
   .dashboard-layout-navigation { gap: 4px; }
@@ -186,7 +210,12 @@
   }
   .dashboard-layout-content { padding: 16px; }
 }
-@media (prefers-reduced-motion: reduce) { .dashboard-layout-nav-item, .dashboard-layout-find { transition: none; } }
+/* The narrowest phones: the name, Find, Write down and the account on one row. */
+@media (max-width: 360px) {
+  .dashboard-layout-header { gap: 0 8px; padding-right: 12px; padding-left: 12px; }
+  .dashboard-layout-tools { gap: 4px; }
+}
+@media (prefers-reduced-motion: reduce) { .dashboard-layout-nav-item, .dashboard-layout-find, .dashboard-layout-write { transition: none; } }
 /* Paper carries the page's own work, never the app around it. */
 @media print {
   .dashboard-layout-skip,

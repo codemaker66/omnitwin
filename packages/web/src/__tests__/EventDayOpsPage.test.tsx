@@ -26,6 +26,7 @@ import type {
 import { ApiError } from "../api/client.js";
 import { EventDayOpsPage } from "../pages/EventDayOpsPage.js";
 import { getVenue } from "../api/spaces.js";
+import { openRecord } from "../components/dashboard/notes/note-records.js";
 import { useAuthStore, type AuthUser } from "../stores/auth-store.js";
 import { memoryBackend, withBackend, type CacheHandle } from "../lib/idb-cache.js";
 import { z, ZodError } from "zod";
@@ -434,6 +435,15 @@ afterEach(() => {
 const UNREAD = "It reached us, but the answer could not be read.";
 
 describe("EventDayOpsPage", () => {
+  it("is what Write down in the header is about, for as long as it is open", async () => {
+    mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+    renderPage();
+    await screen.findByText("Set 12 x Round Table");
+    expect(openRecord()).toEqual({ kind: "event", id: EVENT_ID });
+    cleanup();
+    expect(openRecord()).toBeNull();
+  });
+
   it("keeps task activity visible until an offline write is persisted, then settles", async () => {
     let resolveQueue: (() => void) | undefined;
     mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());

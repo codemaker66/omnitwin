@@ -736,22 +736,26 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
       herAndTheDeal: await noted({ contactId: person, enquiryId: asked, opportunityId: dealId }, said),
       colleague: await noted({ contactId: other, enquiryId: asked }, said),
     };
-    // On nothing of hers: what the venue wrote about somebody else, or at another venue.
-    const elsewhere = {
-      colleague: await noted({ contactId: other }, said),
+    // On nothing of hers, and her full name is in the words.
+    const named = {
+      onlyAColleague: await noted({ contactId: other }, said),
       club: await noted({ clientAccountId: club }, said),
+    };
+    // What the venue wrote of somebody else, and what another venue wrote.
+    const elsewhere = {
+      somebodyElse: await noted({ contactId: other }, "Morag Notedale rang about the menus"),
       otherVenue: await noted({ contactId: await f.addPerson({ name: "Morag Noted", venueId: f.otherVenueId }) }, said, { venueId: f.otherVenueId }),
     };
 
     const erased = await post(`/people/${person}/erase`, "admin");
     expect(erased.statusCode, erased.body).toBe(200);
-    expect(erased.json<{ data: { counts: unknown } }>().data.counts).toMatchObject({ people: 2, enquiries: 1, notes: gone.length, reworded: Object.keys(kept).length });
+    expect(erased.json<{ data: { counts: unknown } }>().data.counts).toMatchObject({ people: 2, enquiries: 1, notes: gone.length, reworded: Object.keys({ ...kept, ...named }).length });
     expect(await count("activities WHERE id = ANY($1::uuid[])", [gone])).toBe(0);
-    for (const [on, id] of Object.entries(kept)) {
+    for (const [on, id] of Object.entries({ ...kept, ...named })) {
       expect(await value("SELECT body AS value FROM activities WHERE id = $1", [id]), on).toBe("Erased rang about the menus");
     }
     for (const [on, id] of Object.entries(elsewhere)) {
-      expect(await value("SELECT body AS value FROM activities WHERE id = $1", [id]), on).toBe(said);
+      expect(await value("SELECT body AS value FROM activities WHERE id = $1", [id]), on).toBe(on === "otherVenue" ? said : "Morag Notedale rang about the menus");
     }
     // The enquiry went, and the notes that were also on something else are still on that.
     expect(await count("enquiries WHERE id = $1", [asked])).toBe(0);

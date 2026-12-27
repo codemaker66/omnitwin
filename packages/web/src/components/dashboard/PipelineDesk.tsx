@@ -29,6 +29,7 @@ import { deskGreeting, venueCalendarDate, venueYear, type SummaryPart } from "./
 import {
   DealPanel, closingStands, type Closing, type DealDetail, type DealPanelProps, type DealSaving, type NextStepChange, type SeenSave, type SeenStep,
 } from "./pipeline/DealPanel.js";
+import { useNoteChanges } from "./notes/note-records.js";
 import { PipelineLedger } from "./pipeline/PipelineLedger.js";
 import { PipelineOverview } from "./pipeline/PipelineOverview.js";
 import { PipelineStages } from "./pipeline/PipelineStages.js";
@@ -302,6 +303,15 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
   const readAgain = useCallback((id: string, quietly: boolean): void => {
     setTarget((current) => current?.id === id ? { id, read: current.read + 1, quietly } : current);
   }, []);
+
+  // A note kept from the header, or taken back there, may be on the deal that is open.
+  const noteChanges = useNoteChanges();
+  const readAtChangeRef = useRef(noteChanges);
+  useEffect(() => {
+    if (readAtChangeRef.current === noteChanges) return;
+    readAtChangeRef.current = noteChanges;
+    if (openIdRef.current !== null) readAgain(openIdRef.current, true);
+  }, [noteChanges, readAgain]);
 
   const closeDeal = useCallback((): void => {
     setTarget((current) => {
