@@ -20,6 +20,7 @@ import {
   eraseLapsedPeople,
   PEOPLE_RETENTION_START_VARIABLE,
   peopleFailureSentence,
+  peopleNotBegunSentence,
   peopleRetentionSwitch,
 } from "../services/people-retention.js";
 import { pieceNoteFailureSentence } from "../services/piece-note-retention.js";
@@ -157,7 +158,7 @@ export async function adminRoutes(
         ? `the 24-month people pass is off (${describePeopleRetentionStart(process.env[PEOPLE_RETENTION_START_VARIABLE])})`
         : `erased ${String(lapsed.people)} person(s) and ${String(lapsed.enquiries)} enquiry(ies) 24 months after the last contact`
           + `, leaving ${String(lapsed.deferred.people + lapsed.deferred.enquiries)} for another run`
-          + sentence(peopleFailureSentence(lapsed))));
+          + sentence(peopleFailureSentence(lapsed)) + sentence(peopleNotBegunSentence(lapsed))));
     const supplierContacts = await pass("supplier contacts", () => clearLapsedSupplierContacts(db),
       (contacts) => `cleared the contact and note from ${String(contacts.arrivals)} supplier arrival(s) past their retention`);
 

@@ -1,0 +1,12 @@
+{
+ "the-phones-hear-no-words-of-a-reopening": {
+  "file": "packages/api/src/services/request-announcements.ts",
+  "from": "said?.message.body ?? null",
+  "to": "null"
+ },
+ "nobody-waits-before-it-is-known": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-request-in-address.ts",
+  "from": "asked === FIRST_WAITING_REQUEST ? first : asked",
+  "to": "asked === FIRST_WAITING_REQUEST ? first ?? null : asked"
+ }
+}

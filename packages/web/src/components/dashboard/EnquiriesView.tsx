@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
-import type { RecordFirstResponseResult } from "@omnitwin/types";
+import { Phone } from "lucide-react";
+import { dayBoardRequestPath, type LoggedCall, type RecordFirstResponseResult } from "@omnitwin/types";
 import * as enquiriesApi from "../../api/enquiries.js";
 import type {
   Enquiry, EnquiryListOrder, EnquiryListQuery, EnquiryStageCounts, StatusHistoryEntry,
@@ -17,6 +18,8 @@ import {
   nextPageWindow, withoutListedEnquiry, type ListedEnquiries,
 } from "./enquiry-list-paging.js";
 import { NotSavedYet } from "./NotSavedYet.js";
+import { asAnotherCall, callTitle, keptCallsSaid, loggedSaid } from "./enquiries/call-draft.js";
+import { CallIntake } from "./enquiries/CallIntake.js";
 import { EnquiryStages } from "./enquiries/EnquiryStages.js";
 import { EnquiryLedger, enquiryName, type LedgerStamp } from "./enquiries/EnquiryLedger.js";
 import { EnquiryPanel, type ConfirmTarget, type PanelDiary, type PanelReply, type TransitionTarget } from "./enquiries/EnquiryPanel.js";
@@ -27,12 +30,15 @@ import { useVenueRooms } from "./enquiries/use-venue-rooms.js";
 import { formatWallTime } from "../../pages/diary/lib/board-time.js";
 import { dayAnswer } from "../../pages/diary/lib/day-answer.js";
 import { canHoldDateFor, diaryHoldHref, holdRefusal } from "../../pages/diary/lib/enquiry-link.js";
-import { deskGreeting, deskSummary, requestKind, stageLabel, type DeskFilter } from "./enquiries/enquiry-desk-format.js";
+import { clientWrote, depositsNotOnRecord, deskGreeting, deskSummary, requestKind, requestsWaiting, stageLabel, type DeskFilter } from "./enquiries/enquiry-desk-format.js";
 import { noteRecord } from "./enquiries/decision-note.js";
 import { pendingFocusReady, type PendingFocus } from "./enquiries/desk-focus.js";
 import { fresher, landPage, REREAD_LIMIT, rereadLimit, rereadList } from "./enquiries/enquiry-landing.js";
 import { keyboardInUse } from "./enquiries/keyboard-in-use.js";
 import { replyAlarmSummary } from "./enquiries/reply-format.js";
+import { useDepositsToCome } from "./enquiries/use-deposits-to-come.js";
+import { useRequestsWaiting } from "./enquiries/use-requests-waiting.js";
+import { WhatWaits, type WaitingItem } from "./enquiries/WhatWaits.js";
 import { useReplyAlarm } from "./enquiries/use-reply-alarm.js";
 import "./enquiries/EnquiriesDesk.css";
 
@@ -205,9 +211,22 @@ interface EnquiriesViewProps {
   readonly diaryVenueId?: string | null;
   /** The venue whose enquiries this actor records replies to and reads the
    *  reply-time alarm for (replyVenueOf): the venue's commercial team only.
-   *  Null, the default, offers neither, for the reason canCreateOpportunity
+   *  The same people write down a call there ("Log a call", T-1024). Null,
+   *  the default, offers none of it, for the reason canCreateOpportunity
    *  defaults to false. */
   readonly replyVenueId?: string | null;
+  /** Where the accepted proposals with no whole deposit on record are listed.
+   *  The same commercial team reads them, so it goes with `replyVenueId`; null,
+   *  the default, asks for no number and shows no line. */
+  readonly depositsHref?: string | null;
+  /** The Day Board, open on the request to answer first: for whoever may answer
+   *  one, a part of the same commercial team. Null, the default, asks for no
+   *  number and shows no line. */
+  readonly requestsHref?: string | null;
+  /** The address asks for a new call (Find's "Log a call"); opened once, then
+   *  `onLogCallShown` lets the address forget it. */
+  readonly logCallAsked?: boolean;
+  readonly onLogCallShown?: () => void;
 }
 
 export function EnquiriesView({
@@ -219,6 +238,10 @@ export function EnquiriesView({
   canHoldDate = false,
   diaryVenueId = null,
   replyVenueId = null,
+  depositsHref = null,
+  requestsHref = null,
+  logCallAsked = false,
+  onLogCallShown,
 }: EnquiriesViewProps = {}): ReactElement {
   const wide = useMediaQuery(WIDE_DESK);
   const titleId = useId();
@@ -259,6 +282,7 @@ export function EnquiriesView({
   const deskRef = useRef<HTMLDivElement>(null);
   const sheetHeadingRef = useRef<HTMLHeadingElement>(null);
   const panelHeadingRef = useRef<HTMLHeadingElement>(null);
+  const logCallRef = useRef<HTMLButtonElement>(null);
   const selectedIdRef = useRef(selectedId);
   // Where the open enquiry sat in the list, so "next" still means the row
   // after it once a status change has taken it out of the filter.
@@ -270,6 +294,21 @@ export function EnquiriesView({
   // The reply-time alarm, read again after every change made here.
   const [alarmVersion, setAlarmVersion] = useState(0);
   const replyAlarm = useReplyAlarm(replyVenueId, alarmVersion);
+  const depositsToCome = useDepositsToCome(depositsHref === null ? null : replyVenueId);
+  const requestsToAnswer = useRequestsWaiting(requestsHref === null ? null : replyVenueId);
+  const requestsCount = requestsToAnswer?.count ?? 0;
+  const clientSaid = requestsToAnswer?.wrote ?? null;
+  // What waits on other desks, in the order the first screen says it.
+  const waiting: readonly (WaitingItem | null)[] = [
+    // What a client wrote with nobody to hear it is one of those counted: alone,
+    // it says so itself.
+    requestsHref === null || clientSaid === null ? null
+      : { key: "client-wrote", words: clientWrote(clientSaid), leads: "open it on the Day Board", href: dayBoardRequestPath(clientSaid.requestId), quotes: true },
+    requestsHref === null || requestsCount === 0 || (requestsCount === 1 && clientSaid !== null) ? null
+      : { key: "requests-waiting", words: requestsWaiting(requestsCount), leads: requestsCount === 1 ? "open it on the Day Board" : "open the first on the Day Board", href: requestsHref },
+    depositsHref === null || depositsToCome === null || depositsToCome === 0 ? null
+      : { key: "deposits-not-on-record", words: depositsNotOnRecord(depositsToCome), leads: "show them on the Proposals desk", href: depositsHref },
+  ];
   const [openingId, setOpeningId] = useState<string | null>(null);
   // The read an enquiry named outside the list waits on ("Open the longest
   // unanswered", a note not saved); opening anything else, or leaving the
@@ -301,6 +340,22 @@ export function EnquiriesView({
   const listReadMsRef = useRef(Date.now());
   const notes = useUnsavedRecords("decision").filter(({ words }) => !words.sending && words.enquiryId !== selectedId);
   const notSaved = [...new Map(notes.map(({ words }) => [words.enquiryId, words.title]))];
+  // The call being written down in the panel's place, by its key (T-1024), and
+  // the others written and not logged yet.
+  const [callId, setCallId] = useState<string | null>(null);
+  const callsKept = useUnsavedRecords("call");
+  const callsNotLogged = callsKept.filter(({ record, words }) => !words.sending && record !== callId && words.venueId === replyVenueId);
+  // Calls that were on their way when the desk was come back to. Each is
+  // answered at the desk it was sent from, which has gone, so what is listed
+  // here is read again once it has been.
+  const [sentBefore, setSentBefore] = useState(() => callsKept.filter(({ words }) => words.sending).map(({ record }) => record));
+  useEffect(() => {
+    const onTheirWay = sentBefore.filter((sent) => callsKept.some(({ record, words }) => record === sent && words.sending));
+    if (onTheirWay.length === sentBefore.length) return;
+    setSentBefore(onTheirWay);
+    setReloadCount((count) => count + 1);
+    setAlarmVersion((version) => version + 1);
+  }, [callsKept, sentBefore]);
 
   // A page of the list holds the open enquiry too: when a colleague has moved
   // it on, the panel and what it offers follow, and a question no longer worth
@@ -529,7 +584,7 @@ export function EnquiriesView({
   // its target (desk-focus.ts explains why).
   useEffect(() => {
     const pending = pendingFocusRef.current;
-    if (pending === null || !pendingFocusReady(pending, { shownId: selected?.id ?? null, confirming })) return;
+    if (pending === null || !pendingFocusReady(pending, { shownId: selected?.id ?? null, confirming, calling: callId !== null })) return;
     if (pending.kind === "panel") {
       if (panelHeadingRef.current === null) return;
       pendingFocusRef.current = null;
@@ -539,6 +594,10 @@ export function EnquiriesView({
       return;
     }
     pendingFocusRef.current = null;
+    if (pending.kind === "log") {
+      (logCallRef.current ?? sheetHeadingRef.current)?.focus();
+      return;
+    }
     if (pending.kind === "action") {
       const action = deskRef.current?.querySelector<HTMLButtonElement>(`button[data-transition="${pending.to}"]`);
       (action ?? panelHeadingRef.current)?.focus();
@@ -552,6 +611,7 @@ export function EnquiriesView({
   const { roomOf, venueOf } = useVenueRooms([
     ...list.rows.map((row) => row.venueId),
     ...(selected === undefined ? [] : [selected.venueId]),
+    ...(callId === null || replyVenueId === null ? [] : [replyVenueId]),
     ...(counts.value?.longestWaiting === undefined || counts.value.longestWaiting === null ? [] : [counts.value.longestWaiting.venueId]),
   ]);
 
@@ -659,6 +719,7 @@ export function EnquiriesView({
 
   const open = (enquiry: Enquiry): void => {
     flaggedReadRef.current?.abort();
+    setCallId(null);
     setOpenedIndex(list.rows.findIndex((row) => row.id === enquiry.id));
     setSelectedId(enquiry.id);
     setOpenedEnquiry(enquiry);
@@ -688,6 +749,77 @@ export function EnquiriesView({
       return;
     }
     if (closing !== null) pendingFocusRef.current = { kind: "row", id: closing };
+  };
+
+  /** Puts a call in the panel's place: the one named, or a new one. */
+  const openCall = useCallback((record: string): void => {
+    flaggedReadRef.current?.abort();
+    setSelectedId(null);
+    setOpenedEnquiry(null);
+    setConfirming(null);
+    setFailure(null);
+    setAnnouncement(null);
+    setCallId(record);
+  }, []);
+  const callIdRef = useRef(callId);
+  useEffect(() => { callIdRef.current = callId; });
+  const startCall = useCallback((): void => {
+    const open = callIdRef.current;
+    // Nothing is written in the one that is open: it is the new one.
+    if (open !== null && recallWords(viewerId ?? "", "call", open) === null) {
+      deskRef.current?.querySelector<HTMLTextAreaElement>(".call-note textarea")?.focus();
+      return;
+    }
+    openCall(crypto.randomUUID());
+  }, [openCall, viewerId]);
+  const closeCall = (): void => {
+    setCallId(null);
+    pendingFocusRef.current = { kind: "log" };
+  };
+  // Asked for from Find: opened once, and the address forgets it.
+  useEffect(() => {
+    if (!logCallAsked || replyVenueId === null) return;
+    startCall();
+    onLogCallShown?.();
+  }, [logCallAsked, onLogCallShown, replyVenueId, startCall]);
+
+  /** A call was kept: the list and the counts take it, and it opens for
+   *  whoever is still looking at it. */
+  const callLogged = (logged: LoggedCall, whom: string, here: boolean): void => {
+    const said = `The call from ${whom} is logged. ${loggedSaid(logged)}`;
+    addToast(here ? `Logged. ${loggedSaid(logged)}` : said, "success", { person: viewerId });
+    if (!shownRef.current) return;
+    setCountsVersion((version) => version + 1);
+    setAlarmVersion((version) => version + 1);
+    if (here) {
+      setCallId(null);
+      setSelectedId(logged.enquiryId);
+      setPreselectionLoading(true);
+    }
+    void enquiriesApi.getEnquiry(logged.enquiryId)
+      .then((enquiry) => {
+        knownRef.current.set(enquiry.id, enquiry);
+        // Newest first, and newer than everything listed.
+        setList((previous) => previous.status !== "ready" || previous.rows.some((row) => row.id === enquiry.id)
+          || (previous.filter !== "all" && previous.filter !== enquiry.state) ? previous
+          : { ...previous, rows: [enquiry, ...previous.rows], nextOffset: previous.nextOffset + 1, total: previous.total + 1 });
+        if (here && selectedIdRef.current === enquiry.id) open(enquiry);
+      })
+      .catch(() => {
+        // It is kept all the same: the list, read again, shows it.
+        if (here && selectedIdRef.current === logged.enquiryId) setSelectedId(null);
+        setReloadCount((count) => count + 1);
+      })
+      .finally(() => { if (here) setPreselectionLoading(false); });
+  };
+
+  /** What was written, as a call of its own beside the one already logged. */
+  const keepAsAnother = (record: string): void => {
+    const words = recallWords(viewerId ?? "", "call", record);
+    const next = crypto.randomUUID();
+    keepWords(viewerId ?? "", "call", next, words === null ? null : asAnotherCall(words));
+    keepWords(viewerId ?? "", "call", record, null);
+    setCallId(next);
   };
 
   const listedIndex = selectedId === null ? -1 : list.rows.findIndex((row) => row.id === selectedId);
@@ -947,6 +1079,11 @@ export function EnquiriesView({
       cancelTransition();
       return;
     }
+    if (callId !== null) {
+      event.preventDefault();
+      closeCall();
+      return;
+    }
     if (selectedId !== null) {
       event.preventDefault();
       close();
@@ -961,8 +1098,9 @@ export function EnquiriesView({
 
   const opening = selectedId !== null && selected === undefined && preselectionLoading;
   const panelOpen = selectedId !== null && (selected !== undefined || preselectionLoading);
-  const showSheet = wide || !panelOpen;
-  const showPanel = wide || panelOpen;
+  const calling = callId !== null && replyVenueId !== null;
+  const showSheet = wide || !(panelOpen || calling);
+  const showPanel = wide || panelOpen || calling;
   const backLabel = onDetailClose !== undefined ? "Back to profile" : wide ? "Close enquiry" : "Back to enquiries";
 
   const countNote = list.status === "ready"
@@ -1010,6 +1148,10 @@ export function EnquiriesView({
           key: id, title, opening: openingId === id, onOpen: () => { void openById(id); },
         }))} />
       )}
+      {showSheet && (
+        <NotSavedYet intro={keptCallsSaid(callsNotLogged.map(({ words }) => words))}
+          items={callsNotLogged.map(({ record, words }) => ({ key: record, title: callTitle(words), onOpen: () => { openCall(record); } }))} />
+      )}
     </div>
   );
 
@@ -1023,7 +1165,16 @@ export function EnquiriesView({
               <span aria-hidden="true">·</span>
               <span>{greeting.greeting}</span>
             </p>
-            <h1 id={titleId} ref={sheetHeadingRef} tabIndex={-1}>Enquiries</h1>
+            <div className="enq-head__title">
+              <h1 id={titleId} ref={sheetHeadingRef} tabIndex={-1}>Enquiries</h1>
+              {replyVenueId !== null && (
+                <button ref={logCallRef} type="button" className="enq-button enq-head__log" onClick={startCall}>
+                  <Phone size={16} aria-hidden="true" /> Log a call
+                </button>
+              )}
+            </div>
+            {/* For whoever does the work it names; nobody else has a place kept for it. */}
+            {depositsHref !== null && replyVenueId !== null && <WhatWaits items={waiting} />}
           </header>
           <div className="enq-summary">
             {summary !== null && (
@@ -1074,7 +1225,7 @@ export function EnquiriesView({
           {list.status === "ready" && list.rows.length === 0 && !moreAvailable && (
             <div className="enq-empty">
               <h2>{emptyHeading}</h2>
-              <p>{emptyDetail}</p>
+              <p>{emptyDetail}{list.filter === "all" && replyVenueId !== null ? " So does each call you log." : ""}</p>
             </div>
           )}
 
@@ -1109,7 +1260,25 @@ export function EnquiriesView({
         </section>
       )}
 
-      {showPanel && (selected !== undefined ? (
+      {showPanel && (calling ? (
+        <CallIntake
+          key={callId}
+          record={callId}
+          venueId={replyVenueId}
+          diaryVenueId={diaryVenueId}
+          rooms={((): ReadonlyMap<string, { readonly name: string }> | null | undefined => {
+            const directory = venueOf(replyVenueId);
+            return directory === null || directory === undefined ? directory : directory.rooms;
+          })()}
+          nowMs={nowMs}
+          layout={wide ? "wide" : "single"}
+          headingRef={panelHeadingRef}
+          onClose={closeCall}
+          onLogged={callLogged}
+          onOpenEnquiry={(id) => { void openById(id); }}
+          onAnother={() => { keepAsAnother(callId); }}
+        />
+      ) : selected !== undefined ? (
         <EnquiryPanel
           key={selected.id}
           enquiry={selected}
