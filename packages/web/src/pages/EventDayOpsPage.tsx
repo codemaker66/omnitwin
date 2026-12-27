@@ -46,6 +46,7 @@ import "../styles/hallkeeper-register.css";
 import "./EventDayOpsPage.css";
 import { answerUnknown } from "../components/dashboard/answer-unknown.js";
 import { DashboardLayout } from "../components/dashboard/DashboardLayout.js";
+import { useOpenRecord } from "../components/dashboard/notes/note-records.js";
 import { HallkeeperEventLinks } from "../components/hallkeeper/HallkeeperEventLinks.js";
 import { SupplierPassesSection } from "../components/supplier-passes/SupplierPassesSection.js";
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
@@ -937,6 +938,8 @@ function Section(props: {
 
 export function EventDayOpsPage(): ReactElement {
   const { eventId } = useParams<{ eventId: string }>();
+  // "Write down" in the header is about this event while its page is open.
+  useOpenRecord(eventId === undefined ? null : { kind: "event", id: eventId });
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const currentUserId = useAuthStore((store) => store.user?.id ?? null);
   // What waits on this device, for any event, as last read: null until it has

@@ -1,0 +1,292 @@
+{
+ "the-first-of-two-who-fit-alike-is-taken": {
+  "file": "packages/api/src/services/names-in-words.ts",
+  "from": "const clear = another === undefined && (people ?",
+  "to": "const clear = (people ?"
+ },
+ "somebody-is-found-by-half-their-name-and-taken": {
+  "file": "packages/api/src/services/names-in-words.ts",
+  "from": "map((fit) => fit.key), clear: false, known: false",
+  "to": "map((fit) => fit.key), clear: true, known: false"
+ },
+ "another-venues-person-is-named-by-their-id": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "    const person = await readPersonState(db, venueId, on.id);\n    if (person.state === \"merged\") return mergedAway(person.mergedIntoId);\n  }\n  const found = await describe(reader, [on]);\n",
+  "to": "    const [there] = await db.select({ venueId: contacts.venueId }).from(contacts).where(eq(contacts.id, on.id)).limit(1);\n    if (there !== undefined && there.venueId !== venueId) return refuse(404, \"NOT_FOUND\", `Not at this venue, but at ${there.venueId}`);\n    const person = await readPersonState(db, venueId, on.id);\n    if (person.state === \"merged\") return mergedAway(person.mergedIntoId);\n  }\n  const found = await describe(reader, [on]);\n"
+ },
+ "people-of-every-venue-are-looked-through": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": ".where(and(eq(contacts.venueId, venueId), liveContact(), people.where))",
+  "to": ".where(and(liveContact(), people.where))"
+ },
+ "somebody-merged-away-still-counts-as-one-of-the-name": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": ".where(and(eq(contacts.venueId, venueId), liveContact(), people.where))",
+  "to": ".where(and(eq(contacts.venueId, venueId), people.where))"
+ },
+ "the-hallkeeper-is-told-of-people": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "const office = may(reader, \"contact\") ? await commercialFits",
+  "to": "const office = may(reader, \"event\") ? await commercialFits"
+ },
+ "sales-are-told-of-events-in-the-words": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "if (!chosen.known && may(reader, \"event\")) {",
+  "to": "if (!chosen.known) {"
+ },
+ "sales-find-events-by-searching": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "may(reader, \"event\") ? db.select({ id: events.id }).from(events)",
+  "to": "may(reader, \"deal\") ? db.select({ id: events.id }).from(events)"
+ },
+ "a-record-that-is-open-is-described-to-whoever-asks": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "if (kind !== null && !may({ actor, venueId }, kind)) return notAllowed(kind);",
+  "to": "if (kind !== null && !may({ actor, venueId }, kind) && !may({ actor, venueId }, \"event\")) return notAllowed(kind);"
+ },
+ "with-several-open-the-note-goes-on-the-nearest": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "if (matters.length === 1) return matters[0] ?? null;",
+  "to": "if (matters.length > 0) return matters[0] ?? null;"
+ },
+ "the-day-in-the-words-chooses-nothing": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "return thatDay.length === 1 ? thatDay[0] ?? null : null;",
+  "to": "return null;"
+ },
+ "a-bookings-note-is-not-its-events": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "links: { booking: row.id, ...(row.eventId === null ? {} : { event: row.eventId }) }",
+  "to": "links: { booking: row.id }"
+ },
+ "a-new-enquiry-is-offered-to-whoever-logs-no-calls": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "newEnquiry: !chosen.settled && isVenueCommercialMember(actor, venueId) && ",
+  "to": "newEnquiry: !chosen.settled && "
+ },
+ "the-list-does-not-say-that-there-are-more": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "more: lists.flat().length > listed.length",
+  "to": "more: false"
+ },
+ "the-answer-may-be-kept-by-whatever-stands-between": {
+  "file": "packages/api/src/routes/notes.ts",
+  "from": "  server.post(\"/:venueId/notes/about\", { preHandler: [authenticate] }, async (request, reply) => {\n    reply.header(\"Cache-Control\", \"private, no-store\");\n",
+  "to": "  server.post(\"/:venueId/notes/about\", { preHandler: [authenticate] }, async (request, reply) => {\n"
+ },
+ "two-of-one-name-who-read-alike-are-listed-alike": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "told.filter((other) => other.reads === reads).length === 1 ? shown",
+  "to": "told.length > 0 ? shown"
+ },
+ "somebody-with-neither-occasion-nor-day-is-a-name-alone": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "const shown = bare ? { ...subject, detail: ways[0] ?? null } : subject;",
+  "to": "const shown = subject;"
+ },
+ "the-clients-of-two-deals-that-read-alike-are-not-told-apart": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "person: contacts.name, email: contacts.email, phone: contacts.phone, account: clientAccounts.name,",
+  "to": "person: contacts.name, email: sql<string | null>`NULL`, phone: sql<string | null>`NULL`, account: clientAccounts.name,"
+ },
+ "a-lost-deal-is-listed-as-if-it-were-open": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "closed: CLOSED_OPPORTUNITY_STAGES.find((stage) => stage === row.stage), links",
+  "to": "links"
+ },
+ "a-name-beside-a-number-is-passed-over": {
+  "file": "packages/api/src/services/names-in-words.ts",
+  "from": "if (first.said === null) return others.length > 0 || names.some(({ words }) => !fits.some((fit) => fit.kind === \"organisation\" && fit.said !== null && within(words, fit)));",
+  "to": "if (first.said === null) return others.length > 0;"
+ },
+ "what-anybodys-event-is-called-names-one": {
+  "file": "packages/api/src/services/names-in-words.ts",
+  "from": "if (sure === \"yes\" && (kind !== \"title\" || hasItsOwn(words))) return",
+  "to": "if (sure === \"yes\") return"
+ },
+ "two-words-of-any-occasion-name-an-event": {
+  "file": "packages/api/src/services/names-in-words.ts",
+  "from": "if (!hasItsOwn(run) || run.some(",
+  "to": "if (run.some("
+ },
+ "one-of-a-couple-is-not-known-by-their-surname": {
+  "file": "packages/api/src/services/names-in-words.ts",
+  "from": "withSurname === undefined ? [] : [[first, ...withSurname.slice(1)]];",
+  "to": "withSurname === undefined ? [] : [];"
+ },
+ "somebody-whose-name-goes-on-is-taken": {
+  "file": "packages/api/src/services/names-in-words.ts",
+  "from": "if (goesOn(before, kind) || goesOn(after, kind)) return \"no\";",
+  "to": ""
+ },
+ "a-note-without-capitals-is-taken-to-name-nobody-else": {
+  "file": "packages/api/src/services/names-in-words.ts",
+  "from": "if (written.allSmall) return true;",
+  "to": ""
+ },
+ "whoever-stands-beside-an-organisation-is-passed-over": {
+  "file": "packages/api/src/services/names-in-words.ts",
+  "from": "if (first.kind === \"organisation\") return others.length > 0 || names.some(({ surely, opening }) => surely || opening === \"alone\");",
+  "to": "if (first.kind === \"organisation\") return false;"
+ },
+ "a-caller-nobody-knows-is-offered-no-new-enquiry": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "newEnquiry: !chosen.settled &&",
+  "to": "newEnquiry: !chosen.known &&"
+ },
+ "that-somebody-is-named-whole-is-not-said": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "named: chosen.known,",
+  "to": "named: false,"
+ },
+ "a-small-word-beside-a-name-is-taken-for-more-of-it": {
+  "file": "packages/api/src/services/names-in-words.ts",
+  "from": "DONE_TO_THEM.has(beside.text) || BESIDE.has(beside.text);",
+  "to": "DONE_TO_THEM.has(beside.text);"
+ },
+ "a-name-that-opens-a-note-is-passed-over": {
+  "file": "packages/api/src/services/names-in-words.ts",
+  "from": "if (opening !== null && EVERYDAY.has(first.text)) continue;",
+  "to": "if (opening !== null) continue;"
+ },
+ "any-word-that-opens-a-note-is-a-name": {
+  "file": "packages/api/src/services/names-in-words.ts",
+  "from": "if (opening !== null && EVERYDAY.has(first.text)) continue;",
+  "to": ""
+ },
+ "an-opening-name-beside-an-organisation-is-passed-over": {
+  "file": "packages/api/src/services/names-in-words.ts",
+  "from": "surely || opening === \"alone\");",
+  "to": "surely);"
+ },
+ "any-opening-word-beside-an-organisation-is-somebody": {
+  "file": "packages/api/src/services/names-in-words.ts",
+  "from": "surely || opening === \"alone\");",
+  "to": "surely || opening !== null);"
+ },
+ "somebody-a-stranger-speaks-of-is-taken": {
+  "file": "packages/api/src/services/names-in-words.ts",
+  "from": "(people ? !stranger : !namesAnother(",
+  "to": "(people || !namesAnother("
+ },
+ "a-strangers-call-is-no-new-enquiry": {
+  "file": "packages/api/src/services/names-in-words.ts",
+  "from": "settled: (people && !stranger) ||",
+  "to": "settled: people ||"
+ },
+ "where-somebody-is-from-is-a-stranger": {
+  "file": "packages/api/src/services/names-in-words.ts",
+  "from": "({ words, surely, did, opening, at }) => !whereFrom(at)\n    && !fits",
+  "to": "({ words, surely, did, opening, at }) => !fits"
+ },
+ "where-a-stranger-is-from-is-passed-over-beside-anybody": {
+  "file": "packages/api/src/services/names-in-words.ts",
+  "from": " && places.some((place) => place.until === link);",
+  "to": ";"
+ },
+ "the-word-before-the-article-is-not-looked-at": {
+  "file": "packages/api/src/services/names-in-words.ts",
+  "from": "const link = ARTICLES.has(tokens[at - 1]?.text ?? \"\") ? at - 2 : at - 1;",
+  "to": "const link = at - 1;"
+ },
+ "an-organisation-they-belong-to-is-a-stranger": {
+  "file": "packages/api/src/services/names-in-words.ts",
+  "from": " || words.every((word) => fit.beside?.has(word) === true))",
+  "to": ")"
+ },
+ "whoever-is-named-first-is-passed-over": {
+  "file": "packages/api/src/services/names-in-words.ts",
+  "from": "did || at < known || unknownContact",
+  "to": "did || unknownContact"
+ },
+ "a-number-nobody-knows-says-nothing-of-a-whole-name": {
+  "file": "packages/api/src/services/names-in-words.ts",
+  "from": "did || at < known || unknownContact",
+  "to": "did || at < known"
+ },
+ "a-number-nobody-knows-says-nothing-of-a-first-name": {
+  "file": "packages/api/src/services/names-in-words.ts",
+  "from": "unknownContact && (surely || opening === \"alone\")",
+  "to": "false"
+ },
+ "a-number-of-theirs-counts-as-nobodys": {
+  "file": "packages/api/src/services/names-in-words.ts",
+  "from": "contactWritten && !fits.some((fit) => fit.reached)",
+  "to": "contactWritten"
+ },
+ "an-address-nobody-knows-is-passed-over": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "const contactWritten = read.phone !== null || read.email !== null;",
+  "to": "const contactWritten = read.phone !== null;"
+ },
+ "a-number-in-the-words-is-passed-over": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "const contactWritten = read.phone !== null || read.email !== null;",
+  "to": "const contactWritten = read.email !== null;"
+ },
+ "whom-they-belong-to-is-not-looked-up": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "    beside: wordsOfNames(members.filter((row) => row.personId === id).map((row) => organisationNames.get(row.organisationId) ?? \"\")),\n",
+  "to": ""
+ },
+ "a-press-sent-again-is-kept-twice": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "    idempotencyKey: key,\n",
+  "to": "    idempotencyKey: null,\n"
+ },
+ "anybody-of-the-team-takes-a-note-back": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "eq(activities.venueId, venueId), eq(activities.createdBy, actor.id), inArray",
+  "to": "eq(activities.venueId, venueId), inArray"
+ },
+ "a-note-can-be-taken-back-for-ever": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "if (!row.inTime) return refuse(409",
+  "to": "if (!row.inTime && row.note.venueId !== venueId) return refuse(409"
+ },
+ "a-note-is-only-said-to-be-taken-back": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "    await tx.delete(activities).where(eq(activities.id, noteId));\n",
+  "to": ""
+ },
+ "everybody-is-offered-to-take-it-back": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "takeBackUntil: row.writerId === reader.id && isWrittenHere(row.type) ?",
+  "to": "takeBackUntil: isWrittenHere(row.type) ?"
+ },
+ "a-booking-does-not-read-its-events-notes": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "      if (event !== undefined) things = { booking: [id], event: [event.id] };\n",
+  "to": ""
+ },
+ "a-deal-given-away-takes-the-note-along": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "if (await isSomebodyElses(tx, venueId, links)) {",
+  "to": "if (links.contact === \"\" && await isSomebodyElses(tx, venueId, links)) {"
+ },
+ "an-organisations-notes-are-read-with-nobody": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "organisation: history.organisationIds,",
+  "to": "organisation: [],"
+ },
+ "only-whoever-leads-it-reads-an-organisations-notes": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "inArray(accountMemberships.contactId, people)",
+  "to": "inArray(accountMemberships.contactId, [])"
+ },
+ "an-organisations-note-leads-nowhere-from-the-file": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "return kind === \"organisation\" ? contactIds.slice(0, 1).map((person) => `/${desk}/${person}`) : [`/${desk}/${id}`];",
+  "to": "return kind === \"organisation\" ? [] : [`/${desk}/${id}`];"
+ },
+ "a-note-is-not-looked-for-by-the-full-name": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "where: or(theirNotes(records), notesNaming(venueId, names)) ?? sql`false` },",
+  "to": "where: theirNotes(records) },"
+ },
+ "another-venues-notes-are-reworded-too": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "return allOf(eq(activities.venueId, venueId), or(...named) ?? sql`false`);",
+  "to": "return or(...named) ?? sql`false`;"
+ }
+}

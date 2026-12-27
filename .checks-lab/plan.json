@@ -1,0 +1,133 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/names-in-words.test.ts src/__tests__/notes-about-postgres.test.ts src/services/names-in-words.ts src/services/note-about.ts"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs h"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "the-first-of-two-who-fit-alike-is-taken",
+          "somebody-is-found-by-half-their-name-and-taken",
+          "another-venues-person-is-named-by-their-id",
+          "people-of-every-venue-are-looked-through",
+          "somebody-merged-away-still-counts-as-one-of-the-name",
+          "the-hallkeeper-is-told-of-people",
+          "sales-are-told-of-events-in-the-words",
+          "sales-find-events-by-searching",
+          "a-record-that-is-open-is-described-to-whoever-asks",
+          "with-several-open-the-note-goes-on-the-nearest",
+          "the-day-in-the-words-chooses-nothing",
+          "a-bookings-note-is-not-its-events",
+          "a-new-enquiry-is-offered-to-whoever-logs-no-calls",
+          "the-list-does-not-say-that-there-are-more",
+          "the-answer-may-be-kept-by-whatever-stands-between",
+          "two-of-one-name-who-read-alike-are-listed-alike",
+          "somebody-with-neither-occasion-nor-day-is-a-name-alone",
+          "the-clients-of-two-deals-that-read-alike-are-not-told-apart",
+          "a-lost-deal-is-listed-as-if-it-were-open",
+          "a-name-beside-a-number-is-passed-over",
+          "what-anybodys-event-is-called-names-one",
+          "two-words-of-any-occasion-name-an-event",
+          "one-of-a-couple-is-not-known-by-their-surname",
+          "somebody-whose-name-goes-on-is-taken",
+          "a-note-without-capitals-is-taken-to-name-nobody-else",
+          "whoever-stands-beside-an-organisation-is-passed-over",
+          "a-caller-nobody-knows-is-offered-no-new-enquiry",
+          "that-somebody-is-named-whole-is-not-said",
+          "a-small-word-beside-a-name-is-taken-for-more-of-it",
+          "a-name-that-opens-a-note-is-passed-over",
+          "any-word-that-opens-a-note-is-a-name",
+          "an-opening-name-beside-an-organisation-is-passed-over",
+          "any-opening-word-beside-an-organisation-is-somebody",
+          "somebody-a-stranger-speaks-of-is-taken",
+          "a-strangers-call-is-no-new-enquiry",
+          "where-somebody-is-from-is-a-stranger",
+          "where-a-stranger-is-from-is-passed-over-beside-anybody",
+          "the-word-before-the-article-is-not-looked-at",
+          "an-organisation-they-belong-to-is-a-stranger",
+          "whoever-is-named-first-is-passed-over",
+          "a-number-nobody-knows-says-nothing-of-a-whole-name",
+          "a-number-nobody-knows-says-nothing-of-a-first-name",
+          "a-number-of-theirs-counts-as-nobodys",
+          "an-address-nobody-knows-is-passed-over",
+          "a-number-in-the-words-is-passed-over",
+          "whom-they-belong-to-is-not-looked-up"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "api",
+        "names": [
+          "a-press-sent-again-is-kept-twice",
+          "anybody-of-the-team-takes-a-note-back",
+          "a-note-can-be-taken-back-for-ever",
+          "a-note-is-only-said-to-be-taken-back",
+          "everybody-is-offered-to-take-it-back",
+          "a-booking-does-not-read-its-events-notes",
+          "a-deal-given-away-takes-the-note-along",
+          "an-organisations-notes-are-read-with-nobody",
+          "only-whoever-leads-it-reads-an-organisations-notes",
+          "an-organisations-note-leads-nowhere-from-the-file",
+          "a-note-is-not-looked-for-by-the-full-name",
+          "another-venues-notes-are-reworded-too"
+        ]
+      }
+    }
+  }
+}

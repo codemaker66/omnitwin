@@ -39,6 +39,8 @@ vi.mock("../../../api/enquiries.js", () => ({
 }));
 vi.mock("../../../api/spaces.js", () => ({ getVenue: mocks.getVenue }));
 vi.mock("../../../api/crm.js", () => ({ createOpportunityFromEnquiry: mocks.createOpportunityFromEnquiry }));
+// The calls and notes on what is open are proven by themselves (dashboard/notes).
+vi.mock("../notes/NotesOn.js", () => ({ NotesOn: () => null }));
 vi.mock("../../../stores/toast-store.js", () => ({
   useToastStore: (selector: (state: { readonly addToast: typeof mocks.addToast }) => unknown): unknown => selector({ addToast: mocks.addToast }),
 }));

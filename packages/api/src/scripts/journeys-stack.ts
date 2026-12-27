@@ -313,6 +313,27 @@ async function checkStack(manifest: JourneysManifest, control: Control): Promise
   const asked = await ask(people.client, "GET", search);
   hold("job 10: a client may not search the venue's clients", asked.status === 403, asked.status);
 
+  // Job 11: whom the words are about, then the note kept, the same press again, and the read-back.
+  const { writeANote } = manifest;
+  const notes = `/venues/${venue.id}/notes`;
+  const words = `${writeANote.name} rang, wants 120 chairs not 100`;
+  const about = await ask(people.sales, "POST", `${notes}/about`, { words });
+  const [whom, ...others] = rowsOf(fieldOf(dataOf(about), "found"));
+  hold("job 11: the words name one person, with the deal they have open", about.status === 200 && fieldOf(dataOf(about), "clear") === true && others.length === 0
+    && fieldOf(whom?.["links"], "contact") === writeANote.contactId && fieldOf(whom?.["links"], "deal") === writeANote.deal.id
+    && whom?.["occasion"] === writeANote.deal.occasion && whom["day"] === writeANote.deal.date, about);
+  const byKeeper = await ask(people.hallkeeper, "POST", `${notes}/about`, { words });
+  hold("job 11: the hallkeeper is told of nobody", byKeeper.status === 200 && rowsOf(fieldOf(dataOf(byKeeper), "found")).length === 0, byKeeper);
+  const press = randomUUID();
+  const call = { kind: "call", direction: "in", words, links: { contact: writeANote.contactId, deal: writeANote.deal.id } };
+  const kept = await ask(people.sales, "POST", notes, call, press);
+  const again = await ask(people.sales, "POST", notes, call, press);
+  hold("job 11: the call is kept, and the same press again is the same note", kept.status === 201 && again.status === 200
+    && fieldOf(dataOf(kept), "id") === fieldOf(dataOf(again), "id"), { kept, again });
+  const onThem = rowsOf(fieldOf(dataOf(await ask(people.admin, "GET", `${notes}?${new URLSearchParams({ contact: writeANote.contactId }).toString()}`)), "notes"));
+  hold("job 11: read back by the admin, one call on the person, by whoever wrote it", onThem.length === 1 && onThem[0]?.["words"] === words
+    && onThem[0]["direction"] === "in" && onThem[0]["author"] === people.sales.name, onThem);
+
   // Jobs 16 and 17: today, then the server's half of the observation, and the read-back.
   const now = around(today.confirmed.startsAt, today.confirmed.endsAt);
   const todayRead = await ask(people.manager, "GET", calendar(now.from, now.to));
