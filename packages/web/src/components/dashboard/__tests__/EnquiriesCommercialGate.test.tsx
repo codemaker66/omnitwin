@@ -60,6 +60,8 @@ vi.mock("../../ai/AIDraftPanel.js", () => ({
   AIDraftPanel: () => <div>AI draft</div>,
 }));
 
+// The calls and notes on what is open are proven by themselves (dashboard/notes).
+vi.mock("../notes/NotesOn.js", () => ({ NotesOn: () => null }));
 vi.mock("../../../stores/toast-store.js", () => ({
   useToastStore: (
     selector: (state: { readonly addToast: typeof mocks.addToast }) => unknown,

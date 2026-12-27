@@ -25,6 +25,7 @@ import {
 } from "../../../api/diary.js";
 import { BOARD_COPY } from "../board-copy.js";
 import { ActivityStatus } from "../../../components/shared/Activity.js";
+import { NotesOn } from "../../../components/dashboard/notes/NotesOn.js";
 import { DIARY_WRITE_ROLES, PLANNER_ROLES, hasRole } from "../../../lib/role-capabilities.js";
 import { correctedNowMs } from "../../../lib/clock-offset.js";
 import { leavesUnknown, settlesNothing } from "../../../lib/may-have-landed.js";
@@ -1814,6 +1815,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
         </div>
       ) : null}
 
+      {mode.kind === "edit" ? <NotesOn venueId={venueId} thing={{ kind: "booking", id: mode.booking.id }} headingClass="diary-checks-title" /> : null}
     </aside>
   );
 }

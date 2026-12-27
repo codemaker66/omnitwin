@@ -18,6 +18,16 @@ export function enquiryAddress(enquiry: { readonly guestEmail: string | null; re
   return null;
 }
 
+/**
+ * Whether a colleague wrote the enquiry down from a phone call. Its message is
+ * then their note of the call, never words the client wrote: a note can hold
+ * what the venue says among itself, so no AI draft is given it and nothing
+ * that goes to the client is written from it.
+ */
+export function isNoteOfACall(enquiry: { readonly source: string | null }): boolean {
+  return enquiry.source === "phone";
+}
+
 /** Only what a phone number is written with, from its first character to its last. */
 const WRITTEN_AS_A_NUMBER = /^[+\d\s().-]+$/u;
 

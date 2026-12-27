@@ -1,7 +1,7 @@
 import { expect, request, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
 import {
-  BookingSchema, CalendarResponseSchema, CLIENT_FILE_ENTRY_KINDS, LiveClientFileSchema, SlotObservationSchema,
-  type Booking, type CalendarResponse, type LiveClientFile, type SlotObservation,
+  BookingSchema, CalendarResponseSchema, CLIENT_FILE_ENTRY_KINDS, LiveClientFileSchema, NotesPageSchema, SlotObservationSchema,
+  type Booking, type CalendarResponse, type LiveClientFile, type NotesPage, type SlotObservation,
 } from "@omnitwin/types";
 import { z } from "zod";
 import { API_ORIGIN, CONTROL_ORIGIN } from "./addresses.js";
@@ -65,6 +65,12 @@ const Manifest = z.object({
       dinnerEnquiry: Filed, weddingEnquiry: Filed, deal: Filed, call: Filed, followUp: Filed, proposal: Filed, proposalVersion: Filed,
       agreement: Filed, signature: Filed, dinnerBooking: Filed, weddingBooking: Filed, dinnerEvent: Filed, weddingEvent: Filed,
     }),
+    namesake: z.object({ contactId: z.uuid(), name: z.string().min(1) }),
+  }),
+  writeANote: z.object({
+    name: z.string().min(1),
+    contactId: z.uuid(),
+    deal: z.object({ id: z.uuid(), title: z.string().min(1), occasion: z.string().min(1), date: z.iso.date() }),
     namesake: z.object({ contactId: z.uuid(), name: z.string().min(1) }),
   }),
 });
@@ -165,6 +171,42 @@ export async function readBooking(api: APIRequestContext, bookingId: string): Pr
 /** One client's file, as stored, opened from their People Book person. */
 export async function readClientFile(api: APIRequestContext, contactId: string): Promise<LiveClientFile> {
   return read(api, `/clients/file/contact/${contactId}`, LiveClientFileSchema);
+}
+
+const StoredEnquiry = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  email: z.string().nullable(),
+  guestPhone: z.string().nullable(),
+  spaceId: z.uuid(),
+  roomChosen: z.boolean(),
+  preferredDate: z.string().nullable(),
+  eventType: z.string().nullable(),
+  estimatedGuests: z.number().nullable(),
+  message: z.string().nullable(),
+  source: z.string().nullable(),
+  state: z.string(),
+  loggedByUserId: z.uuid().nullable(),
+  firstResponseChannel: z.string().nullable(),
+  firstResponseBy: z.string().nullable(),
+});
+export type StoredEnquiry = z.infer<typeof StoredEnquiry>;
+
+/** The venue's enquiries, newest first, as stored. */
+export async function readEnquiries(api: APIRequestContext, venueId: string): Promise<readonly StoredEnquiry[]> {
+  return read(api, `/enquiries?${new URLSearchParams({ venueId, order: "created_desc", limit: "50" }).toString()}`, z.array(StoredEnquiry));
+}
+
+/** The People Book people a name finds: each human once. */
+export async function findPeople(api: APIRequestContext, name: string): Promise<readonly { readonly id: string; readonly name: string | null }[]> {
+  const Found = z.object({ people: z.array(z.object({ ref: z.object({ kind: z.string(), id: z.uuid() }), name: z.string().nullable() })) });
+  const { people } = await read(api, `/clients/search?${new URLSearchParams({ q: name }).toString()}`, Found);
+  return people.filter((person) => person.ref.kind === "contact").map((person) => ({ id: person.ref.id, name: person.name }));
+}
+
+/** The notes on somebody, newest first, as stored. */
+export async function readNotesOn(api: APIRequestContext, venueId: string, contactId: string): Promise<NotesPage> {
+  return read(api, `/venues/${venueId}/notes?${new URLSearchParams({ contact: contactId }).toString()}`, NotesPageSchema);
 }
 
 /** What the venue's rooms were seen doing between two instants, as stored. */

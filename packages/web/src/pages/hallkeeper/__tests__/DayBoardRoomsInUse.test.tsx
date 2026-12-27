@@ -28,6 +28,8 @@ vi.mock("../../../api/operating-settings.js", () => ({
 vi.mock("../../../lib/event-linked-layouts.js", () => ({ resolveEventLinkedLayouts: () => new Promise(() => undefined) }));
 vi.mock("@clerk/react", () => ({ useClerk: () => ({ signOut: vi.fn() }) }));
 vi.mock("../../../api/spaces.js", () => ({ getVenue: () => Promise.resolve({ id: "venue-1", name: "Trades Hall Glasgow", slug: "trades-hall-glasgow" }) }));
+// The calls and notes on what is open are proven by themselves (dashboard/notes).
+vi.mock("../../../components/dashboard/notes/NotesOn.js", () => ({ NotesOn: () => null }));
 vi.mock("../../../components/dashboard/NotificationCenter.js", () => ({ NotificationCenter: () => null }));
 vi.mock("../../../api/notifications.js", () => ({
   listNotifications: () => Promise.resolve([]),

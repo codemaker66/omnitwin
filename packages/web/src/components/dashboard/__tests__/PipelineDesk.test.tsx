@@ -5,6 +5,7 @@ import { ApiError } from "../../../api/client.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { PipelineDesk } from "../PipelineDesk.js";
 import { proposalStatusWords } from "../clients/clients-desk-format.js";
+import { forgetNoteRecords, noteKept, openRecord } from "../notes/note-records.js";
 import { useToastStore } from "../../../stores/toast-store.js";
 import { ToastContainer } from "../../shared/ToastContainer.js";
 
@@ -177,6 +178,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  forgetNoteRecords();
   useAuthStore.getState().logout();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -380,6 +382,24 @@ describe("the open deal", () => {
     const panel = within(await openDeal());
     expect(panel.getByRole("link", { name: "0141 555 0100" }).getAttribute("href")).toBe("tel:01415550100");
     expect(panel.queryByRole("button", { name: "Open in Clients" })).toBeNull();
+  });
+
+  it("is what Write down is about while it is open, and is read again, quietly, once a note is kept", async () => {
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    expect(openRecord()).toEqual({ kind: "deal", id: "opp1" });
+    mocks.getOpportunity.mockResolvedValue(detail({
+      activities: [{ id: "act2", opportunityId: "opp1", type: "call", direction: "in", body: "Wants 120 chairs.", createdBy: "u1", createdByName: "Catherine Tait", createdAt: "2026-09-30T09:00:00.000Z" }],
+    }));
+    act(() => {
+      noteKept("u1", STAFF.venueId ?? "", {
+        id: "act2", kind: "call", direction: "in", words: "Wants 120 chairs.", author: "Catherine Tait", at: "2026-09-30T09:00:00.000Z", links: [],
+      }, { kind: "deal", id: "opp1", name: "Henderson wedding", detail: null, occasion: null, day: null, others: 0, links: { deal: "opp1" }, inTouch: null }, "in");
+    });
+    expect(screen.queryByText("Opening the deal…")).toBeNull();
+    expect(await panel.findByText("They rang us, written down by Catherine Tait")).toBeDefined();
+    fireEvent.click(panel.getByRole("button", { name: "Close deal" }));
+    await waitFor(() => { expect(openRecord()).toBeNull(); });
   });
 
   it("offers only the moves the deal can make from where it stands", async () => {

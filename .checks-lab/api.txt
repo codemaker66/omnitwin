@@ -1,0 +1,2 @@
+src/__tests__/notes-routes.test.ts
+src/__tests__/names-in-words.test.ts

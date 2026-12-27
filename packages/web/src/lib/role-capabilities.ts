@@ -15,6 +15,7 @@
 // checks it alongside these sets rather than finding it inside them.
 // ---------------------------------------------------------------------------
 
+import type { NoteLinkKind } from "@omnitwin/types";
 import { VENUE_ADMINISTRATION_ROLES } from "@omnitwin/types/user";
 import { VENUE_TEAM_INVITER_ROLES } from "@omnitwin/types/venue-team";
 
@@ -248,6 +249,31 @@ export function canDraftWithAI(user: { readonly role: string; readonly venueId: 
 export function replyVenueOf(user: { readonly role: string; readonly venueId: string | null } | null): string | null {
   if (user === null || user.venueId === null) return null;
   return hasRole(COMMERCIAL_ROLES, user.role) ? user.venueId : null;
+}
+
+type NotingUser = { readonly role: string; readonly venueId: string | null; readonly platformRole: string } | null;
+
+/**
+ * Whether this person writes and reads the notes on a thing of this kind at
+ * this venue. Mirrors `NOTE_ON` (`services/note-links.ts`): an event's and a
+ * booking's are the floor's (`canManageVenue`), a person's, an organisation's,
+ * an enquiry's and a deal's the commercial team's (`canManageCommercial`), and
+ * a platform admin's at any venue.
+ */
+export function mayNoteOn(kind: NoteLinkKind, user: NotingUser, venueId: string): boolean {
+  if (user === null) return false;
+  if (user.platformRole === "admin") return true;
+  return user.venueId === venueId && hasRole(kind === "event" || kind === "booking" ? VENUE_FLOOR_ROLES : COMMERCIAL_ROLES, user.role);
+}
+
+/**
+ * The venue the staff header's "Write down" keeps a note at: the person's own,
+ * for whoever may write on anything there; null for anyone else, a customer
+ * and an event-scoped caterer among them.
+ */
+export function noteVenueOf(user: NotingUser): string | null {
+  if (user === null || user.venueId === null || hasRole(EVENT_SCOPED_ROLES, user.role)) return null;
+  return user.platformRole === "admin" || hasRole(VENUE_MEMBER_ROLES, user.role) ? user.venueId : null;
 }
 
 /**

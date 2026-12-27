@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   EVENT_ARCHITECT_OPS_REVIEW_ROLES,
   INVENTORY_ADJUSTER_ROLES,
+  NOTE_LINK_KINDS,
   USER_ROLES,
   VENUE_ADMINISTRATION_ROLES,
   VENUE_TEAM_INVITER_ROLES,
@@ -38,6 +39,8 @@ import {
   diaryVenueOf,
   hasRole,
   invitesToVenue,
+  mayNoteOn,
+  noteVenueOf,
   opensDashboard,
   opensDiary,
   replyVenueOf,
@@ -532,6 +535,37 @@ describe("who records replies and reads the reply-time alarm", () => {
     expect(replyVenueOf({ role: "admin", venueId: null })).toBeNull();
     expect(replyVenueOf({ role: "hallkeeper", venueId: "venue-1" })).toBeNull();
     expect(replyVenueOf(null)).toBeNull();
+  });
+});
+
+// NOTE_ON (services/note-links.ts): an event's and a booking's notes are the
+// floor's (canManageVenue), a person's, an organisation's, an enquiry's and a
+// deal's the commercial team's (canManageCommercial), and a platform admin's
+// at any venue. "Write down" is offered to whoever may write on anything at
+// their own venue.
+describe("who writes and reads calls and notes", () => {
+  it("is each kind's own team, at its own venue", () => {
+    for (const role of USER_ROLES) {
+      const commercial = ["admin", "manager", "staff", "sales"].includes(role);
+      const floor = ["admin", "manager", "staff", "hallkeeper"].includes(role);
+      for (const kind of NOTE_LINK_KINDS) {
+        const may = kind === "event" || kind === "booking" ? floor : commercial;
+        const user = { role, venueId: "venue-1", platformRole: "none" };
+        expect(mayNoteOn(kind, user, "venue-1"), `${role} on a ${kind}`).toBe(may);
+        expect(mayNoteOn(kind, user, "venue-2"), `${role} on another venue's ${kind}`).toBe(false);
+        expect(mayNoteOn(kind, { ...user, platformRole: "admin" }, "venue-2"), `a platform admin, ${role}, on a ${kind}`).toBe(true);
+      }
+      expect(noteVenueOf({ role, venueId: "venue-1", platformRole: "none" }), role).toBe(commercial || floor ? "venue-1" : null);
+    }
+    for (const kind of NOTE_LINK_KINDS) expect(mayNoteOn(kind, null, "venue-1"), kind).toBe(false);
+  });
+
+  it("is offered nobody without a venue to write at", () => {
+    expect(noteVenueOf(null)).toBeNull();
+    expect(noteVenueOf({ role: "staff", venueId: null, platformRole: "none" })).toBeNull();
+    expect(noteVenueOf({ role: "admin", venueId: null, platformRole: "admin" })).toBeNull();
+    expect(noteVenueOf({ role: "planner", venueId: "venue-1", platformRole: "admin" })).toBe("venue-1");
+    expect(noteVenueOf({ role: "caterer", venueId: "venue-1", platformRole: "admin" })).toBeNull();
   });
 });
 

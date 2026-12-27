@@ -14,6 +14,7 @@ import { getSheetSummary } from "../../api/hallkeeper-summary.js";
 import { correctedNowMs } from "../../lib/clock-offset.js";
 import { formatWallTime } from "../diary/lib/board-time.js";
 import { ActivityIndicator, ActivityStatus } from "../../components/shared/Activity.js";
+import { NotesOn } from "../../components/dashboard/notes/NotesOn.js";
 import { dayBoardRoomPhoto } from "./lib/day-board-photo.js";
 import { isQueuedObservation, mintTapKey, whereTapStands, type RecordOutcome, type SlotObservationsApi } from "./lib/use-slot-observations.js";
 import { sheetProgressLine } from "./lib/day-board-sheet.js";
@@ -319,7 +320,7 @@ function WhatChanged({ changes, timeZone, nowMs, onAcknowledge, sending, note, u
 }
 
 /** The open slot: its sheet, its event, its phases and its requests. */
-export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: SlotRequests, observations, onClose, closeLabel, changes = null, nowMs = Date.now(), onAcknowledge = null, acknowledging = false, acknowledgeNote = null, changesUnread = false, previous = null, crew = null, crewNote = null, suppliers = null }: {
+export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: SlotRequests, observations, onClose, closeLabel, changes = null, nowMs = Date.now(), onAcknowledge = null, acknowledging = false, acknowledgeNote = null, changesUnread = false, previous = null, crew = null, crewNote = null, suppliers = null, notesVenueId = null }: {
   readonly slot: DayBoardSlot;
   readonly room: { readonly id: string; readonly name: string; readonly slug: string };
   readonly venueSlug: string | null;
@@ -327,6 +328,8 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
   readonly slotRequests: SlotRequestsComponent | null;
   /** Null where nothing may be recorded (the wall, a visitor). */
   readonly observations: SlotObservationsApi | null;
+  /** The venue whose calls and notes on this booking are shown here; null on the wall, which everybody reads. */
+  readonly notesVenueId?: string | null;
   readonly onClose: () => void;
   /** What closing does, in words: back to the requests, or back to the room. */
   readonly closeLabel: string;
@@ -549,6 +552,9 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
           </li>)}
         </ol>}
       </div>
+      {notesVenueId !== null && (
+        <NotesOn venueId={notesVenueId} thing={{ kind: "booking", id: slot.bookingId }} className="dayboard-detail-section" headingClass="dayboard-detail-heading" />
+      )}
       {/* Lane 9's mount point. Reserved region, props only; the board never
           reads or writes request state. Its cards were drawn for paper, so
           they sit on an ivory slip. */}

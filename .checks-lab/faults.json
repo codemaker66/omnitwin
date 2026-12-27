@@ -1,0 +1,32 @@
+{
+ "an-address-nobody-knows-is-passed-over": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "const contactWritten = read.phone !== null || read.email !== null;",
+  "to": "const contactWritten = read.phone !== null;"
+ },
+ "whom-they-belong-to-is-not-looked-up": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "    beside: wordsOfNames(members.filter((row) => row.personId === id).map((row) => organisationNames.get(row.organisationId) ?? \"\")),\n",
+  "to": ""
+ },
+ "a-writer-whose-role-changed-is-told-it-has-gone": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "NOTE_ON[kind].allows(actor, venueId))) return NOT_THEIRS_TO_TAKE_NOW;",
+  "to": "NOTE_ON[kind].allows(actor, venueId))) return NO_NOTE;"
+ },
+ "a-note-that-stands-is-said-to-have-gone": {
+  "file": "packages/web/src/components/dashboard/notes/note-records.ts",
+  "from": "    if (!(error instanceof ApiError) || error.code !== \"NO_SUCH_NOTE\") {",
+  "to": "    if (!(error instanceof ApiError) || (error.status !== 404 && error.status !== 403)) {"
+ },
+ "what-cannot-be-taken-back-is-offered-again": {
+  "file": "packages/web/src/components/dashboard/notes/note-records.ts",
+  "from": "const STANDS_FOR_GOOD: readonly string[] = [\"TOO_LATE\", \"NOT_YOURS_NOW\"];",
+  "to": "const STANDS_FOR_GOOD: readonly string[] = [\"TOO_LATE\"];"
+ },
+ "an-unknown-route-reads-as-a-note-that-has-gone": {
+  "file": "packages/web/src/components/dashboard/notes/note-records.ts",
+  "from": "    if (!(error instanceof ApiError) || error.code !== \"NO_SUCH_NOTE\") {",
+  "to": "    if (!(error instanceof ApiError) || error.status !== 404) {"
+ }
+}
