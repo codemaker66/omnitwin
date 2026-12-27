@@ -75,7 +75,9 @@ set.
 ## The states
 
 Trigger times are venue-local on the corrected clock (D9). "Setup" is the booking's
-earliest phase in that room, falling back to the booking's start; "doors" is the booking's
+earliest phase in that room, falling back to the booking's start; where one event visits a
+room twice, the clear-down of the visit before is not the next one's setup, and is known by
+its kind (`templateKey`), never by its name. "Doors" is the booking's
 start. Every state has an icon (lucide), a verb the slot reads aloud, a colour token and a
 motion; reduced motion keeps the words and loses only the motion.
 

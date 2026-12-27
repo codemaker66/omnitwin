@@ -26,7 +26,7 @@ import { bookingStateLabel } from "../../diary/lib/board-overview.js";
 import { statedGuestCount } from "../../../lib/stated-guest-count.js";
 import { resolveTurnaroundRule } from "../../../lib/turnaround-guidelines.js";
 import { besideCertain } from "./pictured-room.js";
-import { setupFrom } from "./setup-from.js";
+import { clearsVisitBefore, setupFrom } from "./setup-from.js";
 
 // ---------------------------------------------------------------------------
 // The Day Board state machine (Day Board S1; goal 19 S3 under D1, D3, D9).
@@ -875,10 +875,14 @@ export function deriveDayBoard(
     const ownPhases = phasesByBooking(entries, phases.filter((phase) => phase.spaceId === room.id));
 
     // Setup starts, per slot, so a clear-down can be cut short by the next.
-    const setupStarts = entries.map((entry) => (ownPhases.get(entry.id) ?? []).reduce(
-      (earliest, candidate) => Math.min(earliest, Date.parse(candidate.startsAt)),
-      Date.parse(entry.startsAt),
-    ));
+    // The clear-down of the event's visit before is not this one's setup.
+    const setupStarts = entries.map((entry) => {
+      const startsAtMs = Date.parse(entry.startsAt);
+      return (ownPhases.get(entry.id) ?? []).reduce(
+        (earliest, candidate) => (clearsVisitBefore(candidate, startsAtMs) ? earliest : Math.min(earliest, Date.parse(candidate.startsAt))),
+        startsAtMs,
+      );
+    });
 
     const slots = entries.map((entry, index) => {
       const startsAtMs = Date.parse(entry.startsAt);

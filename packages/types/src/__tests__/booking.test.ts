@@ -554,6 +554,20 @@ describe("Calendar entries and conflicts", () => {
     expect(older.entryType === "phase" ? older.eventBooking : "not a phase").toBeUndefined();
   });
 
+  it("carries on a phase which kind it is, reads an older server's phase without it, and never fails the range for a kind it does not know", () => {
+    const phase = {
+      entryType: "phase", id: "00000000-0000-4000-8000-000000000004", spaceId: SPACE_ID,
+      eventId: "00000000-0000-4000-8000-000000000005", eventName: "Macleod Wedding", name: "Strike and sweep",
+      startsAt: "2026-09-18T22:00:00.000Z", endsAt: "2026-09-18T23:00:00.000Z", sortOrder: 9,
+    };
+    for (const templateKey of ["breakdown", "arrival", null, "a_kind_of_next_year"]) {
+      expect(CalendarEntrySchema.parse({ ...phase, templateKey })).toMatchObject({ templateKey });
+    }
+    const older = CalendarEntrySchema.parse(phase);
+    expect(older.entryType === "phase" ? older.templateKey : "not a phase").toBeUndefined();
+    expect(CalendarEntrySchema.safeParse({ ...phase, templateKey: 7 }).success).toBe(false);
+  });
+
   it("reads a phase of an event stored with no name, so one never fails the venue's whole range (the event-name ruling)", () => {
     const phase = {
       entryType: "phase",
