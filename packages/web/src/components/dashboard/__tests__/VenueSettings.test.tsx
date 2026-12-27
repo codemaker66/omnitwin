@@ -42,6 +42,15 @@ vi.mock("../../../api/turnaround-rules.js", async (importOriginal) => ({
   ruleFromRefusal: vi.fn().mockReturnValue(null),
 }));
 
+// The rule for confirming a booking has its own tests
+// (confirm-rule/__tests__); here it only needs a venue that has set none.
+const confirmRuleMocks = vi.hoisted(() => ({ get: vi.fn() }));
+vi.mock("../../../api/confirm-rule.js", () => ({
+  getConfirmRule: confirmRuleMocks.get,
+  saveConfirmRule: vi.fn(),
+  ruleFromRefusal: vi.fn().mockReturnValue(null),
+}));
+
 // The section on dates for assistants and the website has its own tests
 // (forward-book/__tests__); here it only needs one room nobody has checked.
 const forwardBookMocks = vi.hoisted(() => ({
@@ -129,6 +138,8 @@ beforeEach(() => {
   };
   mocks.getVenue.mockResolvedValue(venueFixture());
   mocks.updateVenue.mockResolvedValue(updatedVenueFixture());
+  confirmRuleMocks.get.mockReset();
+  confirmRuleMocks.get.mockResolvedValue({ rule: null, revision: 0, changedBy: null, changedAt: null });
   forwardBookMocks.list.mockReset();
   forwardBookMocks.list.mockResolvedValue({
     rooms: [{ spaceId: "00000000-0000-4000-8000-000000005003", name: "Reception Room", current: null, previous: null }],
@@ -245,12 +256,22 @@ describe("VenueSettings", () => {
     expect(screen.queryByRole("button", { name: /Record the check/u })).toBeNull();
   });
 
+  it.each([["admin", true], ["manager", true], ["staff", false], ["sales", false], ["hallkeeper", false]])(
+    "lets the venue's administrators and managers set the rule for confirming a booking, and everybody else read it: %s", async (role, sets) => {
+      mocks.authState.user = { ...mocks.authState.user, role };
+      render(<VenueSettings />);
+      expect(await screen.findByText("No rule is set. A booking can be confirmed whatever is on record for it.")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Set a rule" }) !== null).toBe(sets);
+    });
+
   it("does not show the section to someone who does not read the Diary", async () => {
     mocks.authState.user = { ...mocks.authState.user, role: "planner" };
     render(<VenueSettings />);
     expect(await screen.findByRole("heading", { name: "Venue settings" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Dates for assistants and the website" })).toBeNull();
     expect(forwardBookMocks.list).not.toHaveBeenCalled();
+    expect(screen.queryByRole("heading", { name: "Confirming a booking" })).toBeNull();
+    expect(confirmRuleMocks.get).not.toHaveBeenCalled();
   });
 
   // Plan 19, L6 "metering live": what the venue's AI use has cost, for the

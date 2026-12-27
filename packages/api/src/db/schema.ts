@@ -46,6 +46,9 @@ import type {
   CaptureSourceKind,
   CompetitorTier,
   PageCheckOutcome,
+  PaymentDirection,
+  PaymentMethod,
+  PaymentReversalReason,
   PriceBasis,
   VatStatement,
   AnalyticsSnapshotPayload,
@@ -54,6 +57,7 @@ import type {
   BookingState,
   CanonicalLayoutSnapshotV0,
   ComfortConstraintInput,
+  ConfirmBasis,
   CaptureControlSourceRecord,
   DensityHeatmapCell,
   GuestFlowAssumption,
@@ -2933,6 +2937,7 @@ export const proposalDepositRequests = pgTable("proposal_deposit_requests", {
   unique("proposal_deposit_requests_id_venue_unique").on(table.id, table.venueId),
   uniqueIndex("proposal_deposit_requests_one_in_force").on(table.proposalId).where(sql`${table.cancelledAt} IS NULL`),
   index("proposal_deposit_requests_proposal_idx").on(table.proposalId, table.createdAt),
+  uniqueIndex("proposal_deposit_requests_id_proposal_venue_idx").on(table.id, table.proposalId, table.venueId),
 ]);
 
 export const depositPayments = pgTable("deposit_payments", {
@@ -2963,6 +2968,50 @@ export const depositPayments = pgTable("deposit_payments", {
   unique("deposit_payments_session_unique").on(table.stripeCheckoutSessionId),
   unique("deposit_payments_payment_intent_unique").on(table.stripePaymentIntentId),
   index("deposit_payments_request_idx").on(table.depositRequestId, table.createdAt),
+]);
+
+/**
+ * What the venue's own people wrote down of money taken by bank, card, cash
+ * or cheque, and of money given back (T-943). Append-only: triggers refuse
+ * every delete and truncate, and every update but the one that takes the free
+ * words out. A mistake is taken back by a `reversal` row, which one key holds
+ * to the same venue, proposal, kind, amount and currency as the row it names,
+ * once per row. The CHECKs and the triggers live in the migration.
+ */
+export const payments = pgTable("payments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  venueId: uuid("venue_id").notNull().references(() => venues.id),
+  proposalId: uuid("proposal_id").notNull(),
+  kind: varchar("kind", { length: 20 }).$type<PaymentDirection | "reversal">().notNull(),
+  amountMinor: integer("amount_minor").notNull(),
+  currency: varchar("currency", { length: 3 }).notNull(),
+  method: varchar("method", { length: 20 }).$type<PaymentMethod>(),
+  paidOn: date("paid_on"),
+  depositRequestId: uuid("deposit_request_id"),
+  reference: varchar("reference", { length: 140 }),
+  note: varchar("note", { length: 500 }),
+  wordsRemovedAt: timestamp("words_removed_at", { withTimezone: true }),
+  reversesId: uuid("reverses_id"),
+  reversesKind: varchar("reverses_kind", { length: 20 }).$type<PaymentDirection>(),
+  reason: varchar("reason", { length: 20 }).$type<PaymentReversalReason>(),
+  idempotencyKey: uuid("idempotency_key").notNull(),
+  /** An id without a key, as a contract's writer is. */
+  recordedBy: uuid("recorded_by").notNull(),
+  /** The clock at the write, not at the transaction's start: the rows' order is the order they were let through. */
+  recordedAt: timestamp("recorded_at", { withTimezone: true }).default(sql`clock_timestamp()`).notNull(),
+}, (table) => [
+  foreignKey({ columns: [table.proposalId, table.venueId], foreignColumns: [proposals.id, proposals.venueId], name: "payments_proposal_venue_fk" }),
+  foreignKey({ columns: [table.depositRequestId, table.proposalId, table.venueId], foreignColumns: [proposalDepositRequests.id, proposalDepositRequests.proposalId, proposalDepositRequests.venueId], name: "payments_deposit_request_fk" }),
+  unique("payments_reversal_target_unique").on(table.id, table.venueId, table.proposalId, table.kind, table.amountMinor, table.currency),
+  foreignKey({
+    columns: [table.reversesId, table.venueId, table.proposalId, table.reversesKind, table.amountMinor, table.currency],
+    foreignColumns: [table.id, table.venueId, table.proposalId, table.kind, table.amountMinor, table.currency],
+    name: "payments_reverses_fk",
+  }),
+  unique("payments_reversed_once").on(table.reversesId),
+  unique("payments_one_press").on(table.venueId, table.idempotencyKey),
+  index("payments_proposal_idx").on(table.proposalId, table.recordedAt),
+  index("payments_deposit_request_idx").on(table.depositRequestId).where(sql`${table.depositRequestId} IS NOT NULL`),
 ]);
 
 export const proposalContractVersions = pgTable("proposal_contract_versions", {
@@ -4196,6 +4245,55 @@ export const bookingStatusHistory = pgTable("booking_status_history", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index("booking_status_history_booking_idx").on(table.bookingId),
+]);
+
+/**
+ * What a venue asks for before a provisional booking is confirmed (T-1116), one
+ * row a venue, written by its own administrators and managers. No row, or a
+ * row that needs nothing, is a venue without a rule: it confirms as before.
+ */
+export const venueConfirmRules = pgTable("venue_confirm_rules", {
+  venueId: uuid("venue_id").primaryKey().references(() => venues.id, { onDelete: "cascade" }),
+  needsAccepted: boolean("needs_accepted").notNull(),
+  needsSigned: boolean("needs_signed").notNull(),
+  needsDeposit: boolean("needs_deposit").notNull(),
+  allowsException: boolean("allows_exception").notNull(),
+  revision: integer("revision").notNull(),
+  /** An id without a key, as a payment's writer is. */
+  changedBy: uuid("changed_by").notNull(),
+  changedAt: timestamp("changed_at", { withTimezone: true }).default(sql`clock_timestamp()`).notNull(),
+}, (table) => [
+  check("venue_confirm_rules_revision_check", sql`${table.revision} >= 1`),
+]);
+
+/**
+ * What each confirmation rested on (T-1116), written in the transaction that
+ * confirms the booking, and never edited: triggers refuse every delete and
+ * truncate, and every update but the one that takes the exception's reason out.
+ * The CHECKs and the triggers live in the migration.
+ */
+export const bookingConfirmations = pgTable("booking_confirmations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  venueId: uuid("venue_id").notNull().references(() => venues.id),
+  bookingId: uuid("booking_id").notNull(),
+  needsAccepted: boolean("needs_accepted").notNull(),
+  needsSigned: boolean("needs_signed").notNull(),
+  needsDeposit: boolean("needs_deposit").notNull(),
+  allowsException: boolean("allows_exception").notNull(),
+  ruleRevision: integer("rule_revision").notNull(),
+  basis: jsonb("basis").$type<ConfirmBasis>().notNull(),
+  isException: boolean("is_exception").notNull(),
+  exceptionReason: varchar("exception_reason", { length: 500 }),
+  reasonRemovedAt: timestamp("reason_removed_at", { withTimezone: true }),
+  /** How many other holds stood at that time, whose owners were told. */
+  told: integer("told").notNull().default(0),
+  /** An id without a key, as a payment's writer is. */
+  confirmedBy: uuid("confirmed_by").notNull(),
+  confirmedAt: timestamp("confirmed_at", { withTimezone: true }).default(sql`clock_timestamp()`).notNull(),
+}, (table) => [
+  foreignKey({ columns: [table.bookingId, table.venueId], foreignColumns: [bookings.id, bookings.venueId], name: "booking_confirmations_booking_venue_fk" }),
+  index("booking_confirmations_booking_idx").on(table.bookingId, table.confirmedAt),
+  index("booking_confirmations_reason_idx").on(table.venueId).where(sql`${table.exceptionReason} IS NOT NULL`),
 ]);
 
 // Minimal turnaround rules v0 (Canon §2.3 tail) — shaped like pricing_rules.

@@ -1,0 +1,319 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "pnpm exec playwright install chromium"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/button-action-audit.spec.ts e2e/journeys/job-09-confirm-a-booking.journey.ts e2e/journeys/support/stack.ts e2e/ready-to-confirm.spec.ts src/api/confirm-rule.ts src/api/diary.ts src/components/dashboard/EnquiriesView.tsx src/components/dashboard/VenueSettings.tsx src/components/dashboard/__tests__/EnquiriesView.test.tsx src/components/dashboard/__tests__/VenueSettings.test.tsx src/components/dashboard/confirm-rule/ConfirmRuleSettings.tsx src/components/dashboard/confirm-rule/__tests__/ConfirmRuleSettings.test.tsx src/components/dashboard/confirm-rule/confirm-rule-format.ts src/components/dashboard/enquiries/ReadyToConfirm.tsx src/components/dashboard/enquiries/__tests__/ReadyToConfirm.test.tsx src/components/dashboard/enquiries/confirm-press.ts src/components/dashboard/enquiries/use-ready-to-confirm.ts src/lib/__tests__/confirm-words.test.ts src/lib/__tests__/staff-questions-ahead.test.tsx src/lib/confirm-words.ts src/lib/staff-questions-ahead.ts src/pages/diary/DiaryBoardPage.tsx src/pages/diary/__tests__/DiaryBoardPage.test.tsx src/pages/diary/board-copy.ts src/pages/diary/components/BoardAgenda.tsx src/pages/diary/components/BoardGrid.tsx src/pages/diary/components/BoardOverview.tsx src/pages/diary/components/BoardPanels.tsx src/pages/diary/components/BookingDrawer.tsx src/pages/diary/components/ConfirmFacts.tsx src/pages/diary/components/__tests__/BoardAgenda.test.tsx src/pages/diary/components/__tests__/BoardGrid.test.tsx src/pages/diary/components/__tests__/BookingDrawer.confirm-rule.test.tsx src/pages/diary/components/__tests__/BookingDrawer.test.tsx src/pages/diary/components/__tests__/BookingDrawer.unheard.test.tsx src/pages/diary/hooks/useBookingReadiness.ts src/pages/diary/lib/board-overview.ts"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/confirm-by-rule-postgres.test.ts src/__tests__/confirm-rule-migration.test.ts src/__tests__/confirm-rule-postgres.test.ts src/__tests__/confirm-rule-table-postgres.test.ts src/__tests__/helpers/confirm-rule-db.ts src/__tests__/helpers/event-writer-tables.ts src/__tests__/hold-promotion.test.ts src/__tests__/notices-beside-the-request.test.ts src/__tests__/people-erasure-postgres.test.ts src/db/schema.ts src/index.ts src/routes/bookings.ts src/routes/calendar.ts src/routes/confirm-rule.ts src/routes/contracts.ts src/routes/payments.ts src/routes/proposals.ts src/routes/stripe-webhook.ts src/scripts/check-required-postgres-suites.ts src/scripts/journeys-seed.ts src/scripts/journeys-stack.ts src/services/booking-mutations.ts src/services/booking-readiness.ts src/services/confirm-by-rule.ts src/services/confirm-rule.ts src/services/desk-deposits.ts src/services/hold-ladder.ts src/services/hold-promotion.ts src/services/people-erasure.ts src/services/ready-notice.ts src/services/ready-to-confirm.ts src/utils/query.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/confirm-rule.test.ts src/booking.ts src/confirm-rule.ts src/index.ts src/ready-to-confirm.ts"
+        },
+        {
+          "name": "every-journey-against-the-real-api",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs h"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-i",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs i"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-confirm.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-confirm.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-confirm.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/ready-to-confirm.spec.ts e2e/button-action-audit.spec.ts e2e/diary-timetable.spec.ts e2e/enquiries-desk-truth.spec.ts e2e/enquiries-diary-answer.spec.ts e2e/enquiries-hand-offs.spec.ts e2e/enquiries-list-paging.spec.ts e2e/enquiries-log-call.spec.ts e2e/staff-shell.spec.ts --reporter=list --retries=0"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-j",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs j"
+        },
+        {
+          "name": "planted-faults-k",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs k"
+        },
+        {
+          "name": "planted-faults-l",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs l"
+        },
+        {
+          "name": "planted-faults-m",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs m"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "types",
+        "names": [
+          "what-nobody-can-know-is-called-missing",
+          "the-refusal-does-not-say-the-rule"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "api",
+        "names": [
+          "a-confirmation-can-be-deleted",
+          "taking-the-reason-out-can-change-the-rest",
+          "the-migration-gives-every-venue-a-rule"
+        ]
+      }
+    },
+    "i": {
+      "steps": [],
+      "faults": {
+        "against": "against-i.txt",
+        "pkg": "api",
+        "names": [
+          "the-diary-confirms-without-asking-the-rule",
+          "a-booking-written-as-confirmed-is-not-judged",
+          "nothing-is-kept-of-what-a-confirmation-rested-on",
+          "a-reason-is-taken-where-the-venue-allows-none",
+          "a-reason-is-kept-though-the-rule-was-met",
+          "a-deposit-taken-back-meanwhile-is-not-waited-for",
+          "a-card-payment-given-back-meanwhile-is-not-waited-for",
+          "a-rule-tightened-meanwhile-is-not-waited-for",
+          "an-older-signature-counts-for-a-newer-agreement",
+          "an-agreement-for-an-earlier-offer-counts",
+          "a-part-of-the-deposit-counts-as-the-deposit",
+          "of-two-accepted-proposals-the-newest-is-taken",
+          "a-proposal-for-another-event-counts",
+          "everyone-who-reads-the-booking-reads-its-sums",
+          "a-time-already-confirmed-is-offered",
+          "a-booking-that-is-over-is-offered",
+          "the-first-screen-offers-it-to-whoever-reads-the-diary",
+          "a-venue-without-a-rule-has-a-list-of-what-is-ready",
+          "staff-set-the-venues-rule",
+          "a-save-writes-over-a-colleagues-newer-rule",
+          "a-rule-turned-off-is-still-a-rule",
+          "the-live-channel-loses-what-stands"
+        ]
+      }
+    },
+    "j": {
+      "steps": [],
+      "faults": {
+        "against": "against-j.txt",
+        "pkg": "api",
+        "names": [
+          "somebody-who-has-left-is-named-as-told",
+          "an-owner-in-a-role-that-owns-no-hold-is-named-as-told",
+          "a-booking-confirmed-already-is-called-ready",
+          "whoever-holds-that-time-is-not-told",
+          "others-are-told-at-a-venue-without-a-rule",
+          "a-hold-on-another-day-is-told-too",
+          "the-notice-does-not-lead-to-the-hold",
+          "whoever-confirmed-it-cannot-see-who-was-told",
+          "the-office-is-told-again-with-every-payment",
+          "the-notice-that-it-is-ready-says-the-sum",
+          "only-administrators-are-told-that-it-is-ready",
+          "a-signature-tells-nobody-that-it-is-ready",
+          "a-payment-written-down-tells-nobody-that-it-is-ready",
+          "a-card-payment-tells-nobody-that-it-is-ready",
+          "an-acceptance-tells-nobody-that-it-is-ready",
+          "the-notices-keep-an-erased-persons-booking"
+        ]
+      }
+    },
+    "k": {
+      "steps": [],
+      "faults": {
+        "against": "against-k.txt",
+        "pkg": "web",
+        "names": [
+          "the-second-press-of-two-is-sent-as-well",
+          "a-press-sent-again-is-another-press",
+          "a-press-whose-answer-was-lost-is-called-refused",
+          "turned-away-the-second-time-is-taken-for-a-no",
+          "a-colleagues-confirmation-is-called-a-refusal",
+          "what-could-not-be-read-is-said-all-the-same",
+          "a-late-answer-opens-under-a-finger",
+          "the-page-in-use-is-taken-for-one-being-drawn",
+          "an-old-offer-can-still-be-pressed",
+          "a-new-answer-swaps-the-booking-under-the-press",
+          "how-many-more-changes-what-is-offered",
+          "the-next-one-is-shown-before-this-one-is-let-go-of",
+          "one-name-stands-for-everyone-who-was-told",
+          "a-hold-that-nobody-owns-is-left-out",
+          "the-settings-say-saved-when-no-answer-came",
+          "the-settings-write-over-a-colleagues-rule-unseen",
+          "the-settings-do-not-say-what-the-rule-will-do",
+          "the-settings-offer-it-to-whoever-may-not-set-it",
+          "one-venues-rule-stands-under-anothers-name",
+          "what-a-colleague-confirmed-names-who-holds-the-room-now",
+          "a-press-answered-the-second-time-names-who-holds-the-room-now"
+        ]
+      }
+    },
+    "l": {
+      "steps": [],
+      "faults": {
+        "against": "against-l.txt",
+        "pkg": "web",
+        "names": [
+          "a-press-is-sent-though-the-rule-is-known-to-forbid-it",
+          "a-press-that-says-no-does-not-read-again",
+          "what-the-refusal-found-is-not-shown",
+          "the-reason-is-not-sent",
+          "a-reason-of-nothing-is-sent",
+          "stepping-back-loses-the-place",
+          "the-drawer-asks-at-a-venue-without-a-rule",
+          "a-manager-is-told-to-confirm-it",
+          "what-nobody-can-know-is-listed-as-missing",
+          "a-read-that-failed-says-nothing",
+          "a-confirmed-booking-does-not-say-on-what",
+          "a-removed-reason-is-not-mentioned",
+          "no-sum-is-said-as-nothing-paid",
+          "the-link-answers-for-the-day-and-not-the-booking",
+          "a-booking-that-has-moved-is-not-followed",
+          "another-venues-booking-is-followed",
+          "the-link-to-the-list-does-not-land-on-it",
+          "the-list-stands-empty-unasked",
+          "a-confirmed-booking-is-still-called-ready",
+          "a-block-on-the-timeline-does-not-say-it-is-ready",
+          "the-days-list-does-not-say-it-is-ready"
+        ]
+      }
+    },
+    "m": {
+      "steps": [],
+      "faults": {
+        "against": "against-m.txt",
+        "pkg": "api",
+        "names": [
+          "an-exceptions-reason-outlives-an-erasure",
+          "a-reason-on-their-own-booking-stays-unless-it-names-them"
+        ]
+      }
+    }
+  }
+}

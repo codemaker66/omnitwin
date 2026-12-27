@@ -1,0 +1,437 @@
+{
+ "what-nobody-can-know-is-called-missing": {
+  "file": "packages/types/src/confirm-rule.ts",
+  "from": "  if (readiness.unknown === \"no_proposal\") return \"no proposal is joined to this booking, so nobody can say what is on record for it\";\n",
+  "to": ""
+ },
+ "the-refusal-does-not-say-the-rule": {
+  "file": "packages/types/src/confirm-rule.ts",
+  "from": "return `Not confirmed: ${whatIsMissing(rule, readiness)}. This venue confirms a booking once ${ruleAsks(rule)}. Open the booking",
+  "to": "return `Not confirmed: ${whatIsMissing(rule, readiness)}. Open the booking"
+ },
+ "a-confirmation-can-be-deleted": {
+  "file": "packages/api/drizzle/0129_confirm_rule.sql",
+  "from": "  BEFORE DELETE ON \"booking_confirmations\"\n  FOR EACH ROW EXECUTE",
+  "to": "  BEFORE DELETE ON \"booking_confirmations\"\n  FOR EACH ROW WHEN (false) EXECUTE"
+ },
+ "taking-the-reason-out-can-change-the-rest": {
+  "file": "packages/api/drizzle/0129_confirm_rule.sql",
+  "from": "IF OLD.\"exception_reason\" IS NOT NULL AND NEW.\"reason_removed_at\" IS NOT NULL\n    AND (to_jsonb(NEW) - words) = (to_jsonb(OLD) - words) THEN",
+  "to": "IF OLD.\"exception_reason\" IS NOT NULL AND NEW.\"reason_removed_at\" IS NOT NULL THEN"
+ },
+ "the-migration-gives-every-venue-a-rule": {
+  "file": "packages/api/drizzle/0129_confirm_rule.sql",
+  "from": "-- A booking's confirmations in the order they were made.\n",
+  "to": "INSERT INTO \"venue_confirm_rules\" (\"venue_id\", \"needs_accepted\", \"needs_signed\", \"needs_deposit\", \"allows_exception\", \"revision\", \"changed_by\") SELECT \"id\", true, false, false, true, 1, \"id\" FROM \"venues\";\n--> statement-breakpoint\n-- A booking's confirmations in the order they were made.\n"
+ },
+ "the-diary-confirms-without-asking-the-rule": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "const judgement = becomesConfirmed ? await judgeConfirmation(tx, current, body.exceptionReason, HOLD_OWNER_ROLES) : null;",
+  "to": "const judgement = becomesConfirmed && body.exceptionReason !== undefined ? await judgeConfirmation(tx, current, body.exceptionReason, HOLD_OWNER_ROLES) : null;"
+ },
+ "a-booking-written-as-confirmed-is-not-judged": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "const judgement: RuleJudgement | null = input.kind === \"ink\" ? await judgeNewConfirmed(tx, input.venueId, input.eventId ?? null) : null;",
+  "to": "const judgement = null as RuleJudgement | null;"
+ },
+ "nothing-is-kept-of-what-a-confirmation-rested-on": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "        await keepConfirmation(tx, updated, actor.id, judgement.under, promotionNotices.length);\n",
+  "to": ""
+ },
+ "a-reason-is-taken-where-the-venue-allows-none": {
+  "file": "packages/api/src/services/confirm-by-rule.ts",
+  "from": "if (rule.allowsException && exceptionReason !== undefined)",
+  "to": "if (exceptionReason !== undefined)"
+ },
+ "a-reason-is-kept-though-the-rule-was-met": {
+  "file": "packages/api/src/services/confirm-by-rule.ts",
+  "from": "exceptionReason: null } };\n  if (rule.allowsException",
+  "to": "exceptionReason: exceptionReason ?? null } };\n  if (rule.allowsException"
+ },
+ "a-deposit-taken-back-meanwhile-is-not-waited-for": {
+  "file": "packages/api/src/services/confirm-by-rule.ts",
+  "from": ".orderBy(asc(proposals.id)).for(\"share\");",
+  "to": ".orderBy(asc(proposals.id));"
+ },
+ "a-card-payment-given-back-meanwhile-is-not-waited-for": {
+  "file": "packages/api/src/services/confirm-by-rule.ts",
+  "from": "      .orderBy(asc(depositPayments.id))\n      .for(\"share\");",
+  "to": "      .orderBy(asc(depositPayments.id));"
+ },
+ "a-rule-tightened-meanwhile-is-not-waited-for": {
+  "file": "packages/api/src/services/confirm-by-rule.ts",
+  "from": ".limit(1).for(\"share\");",
+  "to": ".limit(1);"
+ },
+ "an-older-signature-counts-for-a-newer-agreement": {
+  "file": "packages/api/src/services/booking-readiness.ts",
+  "from": ".orderBy(asc(proposalContractVersions.version));",
+  "to": ".orderBy(desc(proposalContractVersions.version));"
+ },
+ "an-agreement-for-an-earlier-offer-counts": {
+  "file": "packages/api/src/services/booking-readiness.ts",
+  "from": "agreement.proposalVersion !== proposal.sentVersion || ",
+  "to": ""
+ },
+ "a-part-of-the-deposit-counts-as-the-deposit": {
+  "file": "packages/api/src/services/booking-readiness.ts",
+  "from": "const received = deposit !== undefined && !deposit.desk.toCome && (deposit.desk.state === \"paid\" || deposit.desk.state === \"not_asked\");",
+  "to": "const received = deposit !== undefined && deposit.desk.heldMinor > 0;"
+ },
+ "of-two-accepted-proposals-the-newest-is-taken": {
+  "file": "packages/api/src/services/booking-readiness.ts",
+  "from": "if (accepted.length > 1 || basis === undefined)",
+  "to": "if (basis === undefined)"
+ },
+ "a-proposal-for-another-event-counts": {
+  "file": "packages/api/src/services/booking-readiness.ts",
+  "from": "  if (booking.eventId !== null && proposal.eventId !== null) return proposal.eventId === booking.eventId;\n",
+  "to": ""
+ },
+ "everyone-who-reads-the-booking-reads-its-sums": {
+  "file": "packages/api/src/routes/bookings.ts",
+  "from": "    const seesSums = canManageCommercial(request.user, row.venueId);\n",
+  "to": "    const seesSums = true;\n"
+ },
+ "a-time-already-confirmed-is-offered": {
+  "file": "packages/api/src/services/booking-readiness.ts",
+  "from": "return met.filter((booking) => !confirmed.some((ink) => ink.spaceId === booking.spaceId",
+  "to": "return met.filter((booking) => !confirmed.some((ink) => ink.spaceId === booking.id"
+ },
+ "a-booking-that-is-over-is-offered": {
+  "file": "packages/api/src/services/booking-readiness.ts",
+  "from": "      gt(bookings.endsAt, now),\n      only === undefined",
+  "to": "      only === undefined"
+ },
+ "the-first-screen-offers-it-to-whoever-reads-the-diary": {
+  "file": "packages/api/src/routes/bookings.ts",
+  "from": "    if (!canWriteBookings(request.user, query.data.venueId)) {\n      return reply.status(403).send({ error: \"Forbidden\", code: \"FORBIDDEN\" });\n    }\n    return { data: await readyToConfirm(",
+  "to": "    return { data: await readyToConfirm("
+ },
+ "a-venue-without-a-rule-has-a-list-of-what-is-ready": {
+  "file": "packages/api/src/routes/calendar.ts",
+  "from": "const ready = confirmRule === null ? null : await readyBookings(",
+  "to": "const ready = await readyBookings("
+ },
+ "staff-set-the-venues-rule": {
+  "file": "packages/api/src/routes/confirm-rule.ts",
+  "from": "if (!canSetConfirmRule(request.user, venueId))",
+  "to": "if (!canReadDiary(request.user, venueId))"
+ },
+ "a-save-writes-over-a-colleagues-newer-rule": {
+  "file": "packages/api/src/services/confirm-rule.ts",
+  "from": ".where(and(eq(venueConfirmRules.venueId, venueId), eq(venueConfirmRules.revision, sent.seen)))",
+  "to": ".where(eq(venueConfirmRules.venueId, venueId))"
+ },
+ "a-rule-turned-off-is-still-a-rule": {
+  "file": "packages/api/src/services/confirm-rule.ts",
+  "from": "return CONFIRM_FACTS.some((fact) => ruleNeeds(rule, fact)) ? rule : null;",
+  "to": "return rule;"
+ },
+ "the-live-channel-loses-what-stands": {
+  "file": "packages/api/src/services/diary-commands.ts",
+  "from": "        ...(fresh.details === undefined ? {} : { details: fresh.details }),\n",
+  "to": ""
+ },
+ "somebody-who-has-left-is-named-as-told": {
+  "file": "packages/api/src/services/booking-readiness.ts",
+  "from": "row.name === null || !ownerIsTold(row, venueId, holdOwnerRoles) ? []",
+  "to": "row.name === null || row.id === \"\" ? []"
+ },
+ "an-owner-in-a-role-that-owns-no-hold-is-named-as-told": {
+  "file": "packages/api/src/services/hold-promotion.ts",
+  "from": "return owner.venueId === venueId && holdOwnerRoles.has(owner.role);",
+  "to": "return owner.venueId === venueId;"
+ },
+ "a-booking-confirmed-already-is-called-ready": {
+  "file": "packages/api/src/services/ready-notice.ts",
+  "from": "const ready = await readyBookings(tx, venueId, rule, new Date(), held.map(({ id }) => id));",
+  "to": "const ready = held.length < 0 || proposal.eventId === null ? [] : await tx.select().from(bookings).where(eq(bookings.eventId, proposal.eventId));"
+ },
+ "whoever-holds-that-time-is-not-told": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "        promotionNotices = await tellHoldsBeside(tx, { confirmed: updated, actorUserId: actor.id, roles: HOLD_NOTICE_ROLES });\n",
+  "to": ""
+ },
+ "others-are-told-at-a-venue-without-a-rule": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "      // what it rested on is kept, in this transaction.\n      if (judgement?.kind === \"may\") {\n",
+  "to": "      // what it rested on is kept, in this transaction.\n      if (becomesConfirmed && judgement?.kind !== \"may\") promotionNotices = await tellHoldsBeside(tx, { confirmed: updated, actorUserId: actor.id, roles: HOLD_NOTICE_ROLES });\n      if (judgement?.kind === \"may\") {\n"
+ },
+ "a-hold-on-another-day-is-told-too": {
+  "file": "packages/api/src/services/booking-readiness.ts",
+  "from": "      lt(bookings.startsAt, booking.endsAt),\n      gt(bookings.endsAt, booking.startsAt),\n    ))\n    .orderBy(asc(bookings.startsAt), asc(bookings.id));",
+  "to": "      gt(bookings.endsAt, booking.startsAt),\n    ))\n    .orderBy(asc(bookings.startsAt), asc(bookings.id));"
+ },
+ "the-notice-does-not-lead-to-the-hold": {
+  "file": "packages/api/src/services/hold-promotion.ts",
+  "from": "const actionPath = text.opensHold === true ? diaryBookingPath(day, hold.id)\n      : text.drafts",
+  "to": "const actionPath = text.drafts"
+ },
+ "whoever-confirmed-it-cannot-see-who-was-told": {
+  "file": "packages/api/src/services/booking-readiness.ts",
+  "from": "const confirmed = booking.status === \"active\" && booking.kind === \"ink\";",
+  "to": "const confirmed = false as boolean;"
+ },
+ "the-office-is-told-again-with-every-payment": {
+  "file": "packages/api/src/services/ready-notice.ts",
+  "from": "        if (told !== undefined) continue;\n",
+  "to": ""
+ },
+ "the-notice-that-it-is-ready-says-the-sum": {
+  "file": "packages/api/src/services/ready-notice.ts",
+  "from": "basisWords(rule, withoutSums(found.basis))",
+  "to": "basisWords(rule, found.basis)"
+ },
+ "only-administrators-are-told-that-it-is-ready": {
+  "file": "packages/api/src/services/ready-notice.ts",
+  "from": "[\"staff\", \"admin\"]",
+  "to": "[\"admin\"]"
+ },
+ "a-signature-tells-nobody-that-it-is-ready": {
+  "file": "packages/api/src/routes/contracts.ts",
+  "from": "    await besideTheRequest(() => tellReadyBookings(db, proposal.id, request.log));\n",
+  "to": ""
+ },
+ "a-payment-written-down-tells-nobody-that-it-is-ready": {
+  "file": "packages/api/src/routes/payments.ts",
+  "from": "    if (!replay) await besideTheRequest(() => tellReadyBookings(db, proposalId, request.log));\n",
+  "to": "    void [proposalId, replay];\n"
+ },
+ "a-card-payment-tells-nobody-that-it-is-ready": {
+  "file": "packages/api/src/routes/stripe-webhook.ts",
+  "from": "    await besideTheRequest(() => tellIfReady(db, outcome, request.log));\n",
+  "to": "    void tellIfReady;\n"
+ },
+ "an-acceptance-tells-nobody-that-it-is-ready": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "    await besideTheRequest(() => tellReadyBookings(db, resolved.proposal.id, request.log));\n",
+  "to": ""
+ },
+ "the-notices-keep-an-erased-persons-booking": {
+  "file": "packages/api/src/services/ready-notice.ts",
+  "from": "actionPath: diaryBookingPath(rotaLocalDate(booking.startsAt.getTime(), timeZone), booking.id),",
+  "to": "actionPath: `/diary?goto=${rotaLocalDate(booking.startsAt.getTime(), timeZone)}`,"
+ },
+ "the-second-press-of-two-is-sent-as-well": {
+  "file": "packages/web/src/components/dashboard/enquiries/confirm-press.ts",
+  "from": "  if (before !== null && before.outcome !== \"unheard\") return;\n",
+  "to": ""
+ },
+ "a-press-sent-again-is-another-press": {
+  "file": "packages/web/src/components/dashboard/enquiries/confirm-press.ts",
+  "from": "{ offer: before.offer, commandId: before.commandId }",
+  "to": "{ offer: before.offer, commandId: crypto.randomUUID() }"
+ },
+ "a-press-whose-answer-was-lost-is-called-refused": {
+  "file": "packages/web/src/components/dashboard/enquiries/confirm-press.ts",
+  "from": "if (leavesUnknown(failure, before !== null)) {",
+  "to": "if (before !== null && leavesUnknown(failure, false)) {"
+ },
+ "turned-away-the-second-time-is-taken-for-a-no": {
+  "file": "packages/web/src/components/dashboard/enquiries/confirm-press.ts",
+  "from": "leavesUnknown(failure, before !== null)",
+  "to": "leavesUnknown(failure, false)"
+ },
+ "a-colleagues-confirmation-is-called-a-refusal": {
+  "file": "packages/web/src/components/dashboard/enquiries/confirm-press.ts",
+  "from": "    elsewhere = await confirmedElsewhere(failure, booking.id, seen);\n",
+  "to": ""
+ },
+ "what-could-not-be-read-is-said-all-the-same": {
+  "file": "packages/web/src/components/dashboard/enquiries/ReadyToConfirm.tsx",
+  "from": "if (kept === null || confirmation === undefined) {\n        return [...already, `${title} is confirmed. Who was told could not be read here: open it in the Diary to see what is kept with it.`];",
+  "to": "if (kept === null || confirmation === undefined) {\n        return [...already, `${title} is confirmed, and whoever holds the room then too has been told.`];"
+ },
+ "a-late-answer-opens-under-a-finger": {
+  "file": "packages/web/src/components/dashboard/enquiries/ReadyToConfirm.tsx",
+  "from": "return window.matchMedia(MOUSE).matches && here.getBoundingClientRect().top >= 0;",
+  "to": "return here.getBoundingClientRect().top >= 0;"
+ },
+ "the-page-in-use-is-taken-for-one-being-drawn": {
+  "file": "packages/web/src/components/dashboard/enquiries/ReadyToConfirm.tsx",
+  "from": "    window.addEventListener(\"pointerdown\", begun, true);\n",
+  "to": ""
+ },
+ "an-old-offer-can-still-be-pressed": {
+  "file": "packages/web/src/components/dashboard/enquiries/ReadyToConfirm.tsx",
+  "from": "changed={press === null && latest !== null && !saysTheSame(shown, next)}",
+  "to": "changed={false}"
+ },
+ "a-new-answer-swaps-the-booking-under-the-press": {
+  "file": "packages/web/src/components/dashboard/enquiries/ReadyToConfirm.tsx",
+  "from": "if (open !== null) setHeight(place.current?.offsetHeight);",
+  "to": "if (open !== null) setOpen(offer);"
+ },
+ "how-many-more-changes-what-is-offered": {
+  "file": "packages/web/src/components/dashboard/enquiries/ReadyToConfirm.tsx",
+  "from": "JSON.stringify(one.first) === JSON.stringify(other.first)",
+  "to": "JSON.stringify(one) === JSON.stringify(other)"
+ },
+ "the-next-one-is-shown-before-this-one-is-let-go-of": {
+  "file": "packages/web/src/components/dashboard/enquiries/ReadyToConfirm.tsx",
+  "from": "const shown = press?.offer ?? open;",
+  "to": "const shown = press?.outcome === \"confirmed\" ? next : press?.offer ?? open;"
+ },
+ "one-name-stands-for-everyone-who-was-told": {
+  "file": "packages/web/src/lib/confirm-words.ts",
+  "from": "if (alsoHeldBy.length === told && !alsoHeldBy.includes(null)) {",
+  "to": "if (alsoHeldBy.length > 0) {"
+ },
+ "a-hold-that-nobody-owns-is-left-out": {
+  "file": "packages/web/src/lib/confirm-words.ts",
+  "from": "  return ownerless === 0 ? `${people}.` : `${people}, and the ${office}.`;",
+  "to": "  return `${people}.`;"
+ },
+ "the-settings-say-saved-when-no-answer-came": {
+  "file": "packages/web/src/components/dashboard/confirm-rule/ConfirmRuleSettings.tsx",
+  "from": "        const now = await getConfirmRule(venueId).catch(() => null);\n",
+  "to": "        const now = { ...standing, rule, revision: standing.revision + 1 };\n"
+ },
+ "the-settings-write-over-a-colleagues-rule-unseen": {
+  "file": "packages/web/src/components/dashboard/confirm-rule/ConfirmRuleSettings.tsx",
+  "from": "if (stands !== null) meet(stands);",
+  "to": "if (stands !== null) meet(await saveConfirmRule(venueId, { rule, seen: stands.revision }));"
+ },
+ "the-settings-do-not-say-what-the-rule-will-do": {
+  "file": "packages/web/src/components/dashboard/confirm-rule/ConfirmRuleSettings.tsx",
+  "from": "? ruleConsequence(open.draft) : NOTHING_CHOSEN}",
+  "to": "? \"\" : NOTHING_CHOSEN}"
+ },
+ "the-settings-offer-it-to-whoever-may-not-set-it": {
+  "file": "packages/web/src/components/dashboard/confirm-rule/ConfirmRuleSettings.tsx",
+  "from": "{canSet && open === null && (",
+  "to": "{open === null && ("
+ },
+ "one-venues-rule-stands-under-anothers-name": {
+  "file": "packages/web/src/components/dashboard/confirm-rule/ConfirmRuleSettings.tsx",
+  "from": "    presses.invalidate();\n    setLoad({ status: \"loading\" });\n",
+  "to": "    presses.invalidate();\n"
+ },
+ "what-a-colleague-confirmed-names-who-holds-the-room-now": {
+  "file": "packages/web/src/components/dashboard/enquiries/confirm-press.ts",
+  "from": "atOnce: !elsewhere && before === null",
+  "to": "atOnce: before === null"
+ },
+ "a-press-answered-the-second-time-names-who-holds-the-room-now": {
+  "file": "packages/web/src/components/dashboard/enquiries/confirm-press.ts",
+  "from": "atOnce: !elsewhere && before === null",
+  "to": "atOnce: !elsewhere"
+ },
+ "a-press-is-sent-though-the-rule-is-known-to-forbid-it": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "if (toState === \"ink\" && lacking !== null) {",
+  "to": "if (toState === \"ink\" && lacking?.rule.allowsException === true) {"
+ },
+ "a-press-that-says-no-does-not-read-again": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "      setRefusedPress((count) => count + 1);\n      recorded.readAgain();\n",
+  "to": "      setRefusedPress((count) => count + 1);\n"
+ },
+ "what-the-refusal-found-is-not-shown": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "    recorded.take(told);\n",
+  "to": ""
+ },
+ "the-reason-is-not-sent": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "transitionBooking(confirmed.id, \"ink\", undefined, undefined, undefined, seen, commandId, reason.data)",
+  "to": "transitionBooking(confirmed.id, \"ink\", undefined, undefined, undefined, seen, commandId)"
+ },
+ "a-reason-of-nothing-is-sent": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "    if (!reason.success) {\n      setExceptionError(exceptionReason.trim() === \"\"",
+  "to": "    if (!reason.success && exceptionReason.trim() !== \"\") {\n      setExceptionError(exceptionReason.trim() === \"\""
+ },
+ "stepping-back-loses-the-place": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "    exceptionReturnRef.current = true;\n",
+  "to": ""
+ },
+ "the-drawer-asks-at-a-venue-without-a-rule": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "|| (confirmRuleSet && mode.booking.status === \"active\"",
+  "to": "|| (mode.booking.status === \"active\""
+ },
+ "a-manager-is-told-to-confirm-it": {
+  "file": "packages/web/src/pages/diary/components/ConfirmFacts.tsx",
+  "from": "? confirms ? `${copy.ready} ${whoIsTold(readiness.alsoHeldBy)}` : copy.readyForStaff",
+  "to": "? `${copy.ready} ${whoIsTold(readiness.alsoHeldBy)}`"
+ },
+ "what-nobody-can-know-is-listed-as-missing": {
+  "file": "packages/web/src/pages/diary/components/ConfirmFacts.tsx",
+  "from": "{readiness.unknown === null ? (",
+  "to": "{readiness.unknown !== \"two_accepted\" ? ("
+ },
+ "a-read-that-failed-says-nothing": {
+  "file": "packages/web/src/pages/diary/components/ConfirmFacts.tsx",
+  "from": "{failed ? <>",
+  "to": "{failed && ruleSet === false ? <>"
+ },
+ "a-confirmed-booking-does-not-say-on-what": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "    : mode.booking.kind === \"ink\"\n      || (confirmRuleSet",
+  "to": "    : (confirmRuleSet"
+ },
+ "a-removed-reason-is-not-mentioned": {
+  "file": "packages/web/src/lib/confirm-words.ts",
+  "from": "  return reasonRemoved ? `${said} A reason was given; it has been removed.` : said;",
+  "to": "  return said;"
+ },
+ "no-sum-is-said-as-nothing-paid": {
+  "file": "packages/web/src/lib/confirm-words.ts",
+  "from": "  if (onRecordMinor === null || currency === null) return null;\n  return amountMinor === null ? money(onRecordMinor, currency)",
+  "to": "  if (onRecordMinor === null || currency === null) return money(0, \"GBP\");\n  return amountMinor === null ? money(onRecordMinor, currency)"
+ },
+ "the-link-answers-for-the-day-and-not-the-booking": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "    if (linkedBookingId !== null) {\n      setRange(view, Date.parse(`${sought}T12:00:00.000Z`));\n      return;\n    }\n",
+  "to": ""
+ },
+ "a-booking-that-has-moved-is-not-followed": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "        setBookingLink({ id: readingBookingId, status: \"moved\", startMs });\n        setRange(view, startMs);\n",
+  "to": "        setBookingLink({ id: readingBookingId, status: \"refused\", message: BOARD_COPY.bookingLink.notFound, retry: false });\n        void startMs;\n"
+ },
+ "another-venues-booking-is-followed": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "        if (booking.venueId !== venueId) {",
+  "to": "        if (booking.venueId === \"\") {"
+ },
+ "the-link-to-the-list-does-not-land-on-it": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "    if (readyPanelAsked > 0) readyPanelRef.current?.focus();\n",
+  "to": ""
+ },
+ "the-list-stands-empty-unasked": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "readyToConfirm === undefined || (readyToConfirm.total === 0 && readyPanelAsked === 0) ? null",
+  "to": "readyToConfirm === undefined ? null"
+ },
+ "a-confirmed-booking-is-still-called-ready": {
+  "file": "packages/web/src/pages/diary/lib/board-overview.ts",
+  "from": "return entry.status === \"active\" && (entry.kind === \"hold\" || entry.kind === \"prospect\") && readyIds.has(entry.id);",
+  "to": "return readyIds.has(entry.id);"
+ },
+ "a-block-on-the-timeline-does-not-say-it-is-ready": {
+  "file": "packages/web/src/pages/diary/components/BoardGrid.tsx",
+  "from": "<span className=\"diary-block-ready\">{BOARD_COPY.ready.mark}</span>",
+  "to": "<span className=\"diary-block-ready\" />"
+ },
+ "the-days-list-does-not-say-it-is-ready": {
+  "file": "packages/web/src/pages/diary/components/BoardAgenda.tsx",
+  "from": "const ready = isReady(entry, readyIds);",
+  "to": "const ready = false as boolean;"
+ },
+ "an-exceptions-reason-outlives-an-erasure": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "  for (const id of await eraseConfirmationReasons(tx, records, names)) changed.add(`booking_confirmations:${id}`);\n",
+  "to": ""
+ },
+ "a-reason-on-their-own-booking-stays-unless-it-names-them": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "(row.enquiryId !== null && leaving.has(row.enquiryId)) || namesThem(row.reason, names)",
+  "to": "namesThem(row.reason, names)"
+ }
+}

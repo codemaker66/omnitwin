@@ -1,0 +1,10 @@
+src/__tests__/confirm-rule-migration.test.ts
+src/__tests__/hold-promotion.test.ts
+src/__tests__/notices-beside-the-request.test.ts
+src/__tests__/pool-work-after-a-commit.test.ts
+src/__tests__/outer-column-guard.test.ts
+src/__tests__/platform-postgres-shards.test.ts
+src/__tests__/required-postgres-suites-check.test.ts
+src/__tests__/test-venue-messages.test.ts
+src/__tests__/bookings-idempotency.test.ts
+src/__tests__/services/diary-commands.test.ts

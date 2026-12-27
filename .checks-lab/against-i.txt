@@ -1,0 +1,2 @@
+src/__tests__/confirm-by-rule-postgres.test.ts
+src/__tests__/confirm-rule-postgres.test.ts
