@@ -1,0 +1,272 @@
+{
+ "the-form-chooses-for-somebody-never-shown-the-deposit": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "  if (!form.chosen && places.some(({ requestId }) => !form.offered.includes(requestId))) return null;\n",
+  "to": ""
+ },
+ "a-choice-that-was-made-is-asked-for-again": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "if (!form.chosen && places.some(",
+  "to": "if (places.some("
+ },
+ "the-place-is-ticked-though-nobody-chose-it": {
+  "file": "packages/web/src/components/dashboard/proposals/RecordedPayments.tsx",
+  "from": "checked={named === place}",
+  "to": "checked={form.requestId === place.requestId}"
+ },
+ "the-question-names-one-record-of-several": {
+  "file": "packages/web/src/components/dashboard/proposals/RecordedPayments.tsx",
+  "from": "{alike.map((check) =>",
+  "to": "{alike.slice(0, 1).map((check) =>"
+ },
+ "the-question-does-not-say-that-there-are-more": {
+  "file": "packages/web/src/components/dashboard/proposals/RecordedPayments.tsx",
+  "from": "{moreAlike > 0 && ",
+  "to": "{moreAlike > 99 && "
+ },
+ "a-yes-to-the-deposits-own-amount-is-asked-again-by-the-form": {
+  "file": "packages/web/src/components/dashboard/proposals/RecordedPayments.tsx",
+  "from": "{ ...form, chosen: true } : form",
+  "to": "form : form"
+ },
+ "another-reference-is-not-said": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "sameReference ? \"the same\" : \"another\"",
+  "to": "\"the same\""
+ },
+ "a-long-reference-is-given-whole": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "const REFERENCE_SHOWN = 40;",
+  "to": "const REFERENCE_SHOWN = 4_000;"
+ },
+ "money-may-have-to-go-back-when-it-has": {
+  "file": "packages/web/src/components/dashboard/proposals/deposit-format.ts",
+  "from": "depositHeldTwice(request.amountMinor, request.payments, recordsOn(request.id, records).map(movementOf))",
+  "to": "heldOn(request.id, records) > 0 && byCardToo"
+ },
+ "the-client-is-not-told-that-the-card-payment-was-refunded": {
+  "file": "packages/web/src/components/proposal/ClientDeposit.tsx",
+  "from": "request.payments.some((payment) => payment.state === \"refunded\")",
+  "to": "request.payments.length > 99"
+ },
+ "the-form-goes-by-the-older-read-alone": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "standsWith(request, payments) === \"requested\"",
+  "to": "request.state === \"requested\""
+ },
+ "the-question-does-not-say-that-the-reference-is-the-same": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "sameReference ? \"the same\" : \"another\"",
+  "to": "\"another\""
+ },
+ "the-question-names-no-day": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "[`${dayWords(paidOn)} ${paymentMethodWords(method) ?? \"\"}`.trimEnd()",
+  "to": "[(paymentMethodWords(method) ?? \"\").trimEnd()"
+ },
+ "money-is-still-due-though-the-card-paid-it": {
+  "file": "packages/web/src/components/dashboard/proposals/deposit-format.ts",
+  "from": "&& !readOnly && !byCardToo, pageOpen)",
+  "to": "&& !readOnly, pageOpen)"
+ },
+ "the-deposit-is-not-read-again-as-the-form-opens": {
+  "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+  "from": "(): void => { void read(); void readPayments(); }",
+  "to": "(): void => { void readPayments(); }"
+ },
+ "a-second-press-that-met-another-settles-the-first": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-press.ts",
+  "from": "leavesUnknown(error, askedAgain) || (askedAgain && error instanceof ApiError && error.code === MET_ANOTHER_CODE);",
+  "to": "leavesUnknown(error, askedAgain);"
+ },
+ "a-first-press-that-met-another-is-unknown": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-press.ts",
+  "from": "(askedAgain && error instanceof ApiError && error.code",
+  "to": "(error instanceof ApiError && error.code"
+ },
+ "a-withdrawn-deposit-is-offered": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "standsWith(request, payments) === \"requested\");",
+  "to": "request.id !== \"\");"
+ },
+ "only-one-record-alike-is-named": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "alike.slice(0, SAME_AGAIN_NAMED)",
+  "to": "alike.slice(0, 1)"
+ },
+ "more-than-five-are-named-at-once": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "alike.slice(0, SAME_AGAIN_NAMED)",
+  "to": "alike.slice(0, 99)"
+ },
+ "nothing-says-that-there-are-more": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "{ moreAlike: alike.length - named.length }",
+  "to": "{}"
+ },
+ "a-yes-to-one-record-counts-for-every-other": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "const unanswered = (key: string): boolean => sent.confirmed?.includes(key) !== true;",
+  "to": "const unanswered = (key: string): boolean => sent.confirmed?.some((said) => said.split(\":\")[0] === key.split(\":\")[0]) !== true;"
+ },
+ "the-same-day-does-not-come-first": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "ofTheDay(a, b) || ofTheReference(a, b) || ofTheWeek(a, b) || b.paidOn.localeCompare(a.paidOn)",
+  "to": "ofTheReference(a, b) || ofTheWeek(a, b) || b.paidOn.localeCompare(a.paidOn)"
+ },
+ "the-same-reference-does-not-come-next": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "ofTheDay(a, b) || ofTheReference(a, b) || ofTheWeek(a, b) || b.paidOn.localeCompare(a.paidOn)",
+  "to": "ofTheDay(a, b) || ofTheWeek(a, b) || b.paidOn.localeCompare(a.paidOn)"
+ },
+ "the-same-week-does-not-come-next": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "ofTheDay(a, b) || ofTheReference(a, b) || ofTheWeek(a, b) || b.paidOn.localeCompare(a.paidOn)",
+  "to": "ofTheDay(a, b) || ofTheReference(a, b) || b.paidOn.localeCompare(a.paidOn)"
+ },
+ "the-oldest-comes-before-the-newest": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "b.paidOn.localeCompare(a.paidOn)",
+  "to": "a.paidOn.localeCompare(b.paidOn)"
+ },
+ "money-for-something-else-may-be-what-the-deposit-wants": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "if (due !== null) checks.push(due);",
+  "to": ""
+ },
+ "any-amount-is-asked-about-beside-a-deposit": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "state !== \"requested\" || dueMinor !== sent.amountMinor",
+  "to": "state !== \"requested\""
+ },
+ "a-deposit-paid-by-card-is-asked-about": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "if (state !== \"requested\" || dueMinor",
+  "to": "if (dueMinor"
+ },
+ "what-the-deposit-has-already-is-not-taken-off": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "request.amountMinor - paymentTotals(movements).heldMinor;",
+  "to": "request.amountMinor;"
+ },
+ "money-for-the-deposit-itself-is-asked-about-too": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "sent.direction !== \"received\" || sent.depositRequestId !== null",
+  "to": "sent.direction !== \"received\""
+ },
+ "a-room-plan-alone-has-a-deposit-to-come": {
+  "file": "packages/api/src/services/desk-deposits.ts",
+  "from": "  for (const id of await acceptedWithoutQuote(db, nothingYet)) standing.delete(id);\n",
+  "to": ""
+ },
+ "a-quote-of-nought-is-a-quote": {
+  "file": "packages/api/src/services/deposits.ts",
+  "from": "(read.data.quote === null || read.data.quote.totalMinor <= 0)",
+  "to": "read.data.quote === null"
+ },
+ "a-quote-of-nought-alone-is-no-quote": {
+  "file": "packages/api/src/services/deposits.ts",
+  "from": "(read.data.quote === null || read.data.quote.totalMinor <= 0)",
+  "to": "read.data.quote?.totalMinor === 0"
+ },
+ "the-latest-draft-is-read-for-what-was-accepted": {
+  "file": "packages/api/src/services/deposits.ts",
+  "from": "eq(proposalVersions.version, proposals.sentVersion)",
+  "to": "eq(proposalVersions.version, proposals.currentVersion)"
+ },
+ "words-nobody-can-read-are-no-quote": {
+  "file": "packages/api/src/services/deposits.ts",
+  "from": "return read.success && (read.data.quote === null",
+  "to": "return !read.success || (read.data.quote === null"
+ },
+ "money-on-record-is-not-said-without-a-quote": {
+  "file": "packages/api/src/services/desk-deposits.ts",
+  "from": "state === \"not_asked\" && heldMinor <= 0 ? [id] : []",
+  "to": "state === \"not_asked\" ? [id] : []"
+ },
+ "a-deposit-asked-for-is-not-said-without-a-quote": {
+  "file": "packages/api/src/services/desk-deposits.ts",
+  "from": "state === \"not_asked\" && heldMinor <= 0 ? [id] : []",
+  "to": "heldMinor <= 0 ? [id] : []"
+ },
+ "the-same-money-again-is-not-asked-about": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "const alike = recordsAlike(sent, records).filter((one) => unanswered(keyOf(one)));",
+  "to": "const alike = recordsAlike(sent, records).filter((one) => records.length > 99 && unanswered(keyOf(one)));"
+ },
+ "the-same-money-is-asked-about-after-it-was-taken-back": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "if (takenBackBy !== null || direction !== sent.direction",
+  "to": "if (direction !== sent.direction"
+ },
+ "money-given-back-is-the-money-that-came-in": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "takenBackBy !== null || direction !== sent.direction || row.amountMinor",
+  "to": "takenBackBy !== null || row.amountMinor"
+ },
+ "another-day-is-the-same-money": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "(one.method === sent.method && sameWeek(one.paidOn)) ? [one]",
+  "to": "(one.method === sent.method) ? [one]"
+ },
+ "a-day-later-is-another-payment": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "const SAME_AGAIN_DAYS = 7;",
+  "to": "const SAME_AGAIN_DAYS = 0;"
+ },
+ "one-reference-on-another-day-is-another-payment": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "return one.sameReference === true || (one.method === sent.method && sameWeek(one.paidOn)) ? [one] : [];",
+  "to": "return one.method === sent.method && sameWeek(one.paidOn) ? [one] : [];"
+ },
+ "a-reference-is-compared-as-it-was-typed": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": ".normalize(\"NFKC\").toUpperCase().replace(/[^\\p{L}\\p{N}]/gu, \"\")",
+  "to": ""
+ },
+ "no-reference-is-one-reference": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "sameReference: reference === null || its === null ? null : its === reference",
+  "to": "sameReference: its === reference"
+ },
+ "two-references-tell-two-payments-apart": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "(one.method === sent.method && sameWeek(one.paidOn)) ? [one]",
+  "to": "(one.method === sent.method && one.sameReference !== false && sameWeek(one.paidOn)) ? [one]"
+ },
+ "the-team-is-not-told-of-money-that-came-twice": {
+  "file": "packages/api/src/routes/stripe-webhook.ts",
+  "from": "const twice = heldMinor > 0",
+  "to": "const twice = heldMinor < 0"
+ },
+ "the-notice-counts-only-money-for-the-whole-deposit": {
+  "file": "packages/api/src/routes/stripe-webhook.ts",
+  "from": "const twice = heldMinor > 0",
+  "to": "const twice = heldMinor >= row.amountMinor"
+ },
+ "a-card-payment-given-back-ends-the-asking": {
+  "file": "packages/types/src/payments.ts",
+  "from": "  if (byRecords === null && byStripe === \"refunded\" && !request.cancelled && paymentTotals(movements).heldMinor > 0) return \"requested\";\n",
+  "to": ""
+ },
+ "a-deposit-given-back-whole-is-asked-for-again": {
+  "file": "packages/types/src/payments.ts",
+  "from": "!request.cancelled && paymentTotals(movements).heldMinor > 0) return",
+  "to": "!request.cancelled) return"
+ },
+ "a-withdrawn-deposit-is-asked-for-again": {
+  "file": "packages/types/src/payments.ts",
+  "from": "byStripe === \"refunded\" && !request.cancelled && paymentTotals",
+  "to": "byStripe === \"refunded\" && paymentTotals"
+ },
+ "what-the-card-gave-back-still-counts": {
+  "file": "packages/types/src/payments.ts",
+  "from": "attempt.amountMinor - attempt.amountRefundedMinor",
+  "to": "attempt.amountMinor"
+ },
+ "two-parts-of-one-deposit-are-held-twice": {
+  "file": "packages/types/src/payments.ts",
+  "from": "byCard + heldMinor > amountMinor",
+  "to": "byCard + heldMinor > 0"
+ }
+}
