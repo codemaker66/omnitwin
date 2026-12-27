@@ -5,6 +5,7 @@ import {
   careTables,
   EVENT_NOT_GOING_AHEAD,
   formatTableLabels,
+  HOURS_WITH_THE_VENUE,
   NO_BOOKING,
   NO_LONGER_GOING_AHEAD,
   NO_TIME_TO_SET,
@@ -108,7 +109,7 @@ function drawQr(doc: Doc, rows: readonly string[], x: number, y: number, size: n
 
 /** "Saturday 24 October · Grand Hall · Dinner rounds", with the guest count when asked for. */
 function ledeWords(sheet: HallkeeperSheetV2, withGuests: boolean): string {
-  const when = sheet.timing === null ? "Date not set" : longDay(sheet.timing.eventStart, sheet.venue.timezone);
+  const when = sheet.timing === null ? (sheet.hoursWithVenue === true ? null : "Date not set") : longDay(sheet.timing.eventStart, sheet.venue.timezone);
   const count = sheet.config.guestCount;
   const guests = withGuests && count > 0 ? `${String(count)} ${count === 1 ? "guest" : "guests"}` : null;
   return [when, sheet.space.name, guests, layoutWords(sheet.config.layoutStyle)].filter((part): part is string => part !== null).join(" · ");
@@ -170,6 +171,8 @@ export function factsOf(sheet: HallkeeperSheetV2, eventNotGoingAhead = false): F
   const timing = sheet.timing;
   const times = sheetTimes(sheet);
   const nothingToConfirm = eventNotGoingAhead && timing === null;
+  // The venue has hours that this reader is not given: never "no booking".
+  const askTheVenue = timing === null && sheet.hoursWithVenue === true;
   const setup: Fact = times.setupFrom === null
     ? { label: "Setup from", value: "—", caption: timing === null ? "" : "No changeover time for this room", tone: timing === null ? "plain" : "alert" }
     : {
@@ -179,9 +182,9 @@ export function factsOf(sheet: HallkeeperSheetV2, eventNotGoingAhead = false): F
       tone: times.noTimeToSet ? "alert" : "plain",
     };
   const ready: Fact = times.readyBy === null
-    ? { label: "Ready by", value: "—", caption: nothingToConfirm ? NO_LONGER_GOING_AHEAD : NO_BOOKING, tone: "alert" }
+    ? { label: "Ready by", value: "—", caption: askTheVenue ? HOURS_WITH_THE_VENUE : nothingToConfirm ? NO_LONGER_GOING_AHEAD : NO_BOOKING, tone: askTheVenue ? "plain" : "alert" }
     : timing === null
-      ? { label: "Ready by", value: clock(times.readyBy, timeZone), caption: PLANNER_TIME_NO_BOOKING, tone: "alert" }
+      ? { label: "Ready by", value: clock(times.readyBy, timeZone), caption: askTheVenue ? HOURS_WITH_THE_VENUE : PLANNER_TIME_NO_BOOKING, tone: askTheVenue ? "plain" : "alert" }
       : {
         label: "Ready by",
         value: clock(times.readyBy, timeZone),
@@ -192,7 +195,7 @@ export function factsOf(sheet: HallkeeperSheetV2, eventNotGoingAhead = false): F
     setup,
     ready,
     timing === null
-      ? { label: "Guests in", value: "—", caption: nothingToConfirm ? "" : "Confirm the time first", tone: "plain" }
+      ? { label: "Guests in", value: "—", caption: nothingToConfirm || askTheVenue ? "" : "Confirm the time first", tone: "plain" }
       : { label: "Guests in", value: clock(timing.eventStart, timeZone), caption: `${shortDay(timing.eventStart, timeZone)} · ${venueZoneLabel(timeZone)}`, tone: "plain" },
     { label: "Guests", value: String(sheet.config.guestCount), caption: layoutWords(sheet.config.layoutStyle), tone: "plain" },
     { label: "Room", value: sheet.space.name, caption: `${metres(sheet.space.widthM)} × ${metres(sheet.space.lengthM)} m · ${metres(sheet.space.heightM)} m high`, tone: "plain", name: true },

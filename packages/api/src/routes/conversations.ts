@@ -288,7 +288,7 @@ export async function clientConversationRoutes(server: FastifyInstance, opts: { 
       announceRequestMade(request.log, result.request, result.notificationIds, request.user.id);
       // The floor's phones are told the same way as for a request raised on
       // the venue route; the client who asked is never pushed, only told in product.
-      pushRequestMade(db, request.log, result.request);
+      pushRequestMade(db, request.log, result.request, request.user.id);
     }
     return reply
       .status(result.replay ? 200 : 201)

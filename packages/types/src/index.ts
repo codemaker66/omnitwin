@@ -2754,6 +2754,7 @@ export * from "./client-home.js";
 
 // Ship Friday slice 10: the one-tap request from the floor and its ladder.
 export * from "./requests.js";
+export * from "./request-address.js";
 export * from "./conversations.js";
 export * from "./observations.js";
 // Goal 19 S7: the venue's windows, quiet hours, duty admin and wall settings.
@@ -2811,6 +2812,8 @@ export * from "./crowded-day.js";
 // the contract's simple electronic signature with its audit record.
 export * from "./deposits.js";
 export * from "./contracts.js";
+// Payments the venue took itself, by bank, card, cash or cheque, and how one is put right (T-943).
+export * from "./payments.js";
 export * from "./reference-loadouts.js";
 export * from "./decision.js";
 // The job list (T-702): Stuck work for platform administrators.
@@ -2828,3 +2831,5 @@ export * from "./plan-envelope.js";
 export * from "./client-file.js";
 // A call or a note, kept where it belongs: on a person, an enquiry, a deal, an event or a booking (T-1023).
 export * from "./notes.js";
+// Who on the client's side may see an event: let in by the venue, taken up by the person.
+export * from "./event-participation.js";

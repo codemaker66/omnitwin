@@ -36,7 +36,7 @@ import {
   type ReplayNotice,
   type SlotRequestsApi,
 } from "../../components/requests/requests-context.js";
-import { RequestCard } from "../../components/requests/SlotRequests.js";
+import { NotSent, RequestCard } from "../../components/requests/SlotRequests.js";
 import { listensForFloorRequests } from "../../lib/requests-live.js";
 import { useSlotObservations } from "./lib/use-slot-observations.js";
 import { changesForDay, floorChangesBySlot, movedOffDay, seenWith, useFloorChanges, type SeenOnDay } from "./lib/use-floor-changes.js";
@@ -48,10 +48,12 @@ import { boardSignals } from "./lib/day-board-signals.js";
 import { useCuePulses } from "./lib/use-cue-pulses.js";
 import { useSupplierArrivals } from "./lib/use-supplier-arrivals.js";
 import {
+  DAY_BOARD_REQUEST_PARAM,
   SUPPLIER_ARRIVAL_STAY_MS,
   buildingTickDays,
   isOpenRequest,
   isUnownedRequest,
+  requestInAddress,
   summariseRequest,
   type CalendarPhaseEntry,
   type CalendarRoom,
@@ -89,6 +91,7 @@ import { useVenueClock } from "./lib/use-venue-timezone.js";
 import { deviceZone, zoneNote } from "../../components/hallkeeper/sheet-facts.js";
 import { boardDayAnchorMs, boardDayRange, useDayBoundary } from "./lib/board-day.js";
 import { useOpenedPlace } from "./lib/use-opened-place.js";
+import { useRequestInAddress } from "./lib/use-request-in-address.js";
 import { useWakeLock } from "./lib/use-wake-lock.js";
 import { driftOffset } from "./lib/burn-in-drift.js";
 import { RoomCard, StateIcon, roomAnchor } from "./DayBoardRooms.js";
@@ -329,9 +332,10 @@ function OpenRequest({ request, nowMs, sectionRef, onClose }: {
  *  first, then the longest wait, as the note under the heading says. The one
  *  the next action already names is not listed again. The first few show,
  *  then the rest on a press. What has no slot on today's board is said here
- *  in full: the request that is open, what became of a step kept offline, and
- *  what the reader has taken, which would else be nowhere. The wall shows
- *  none of it: its band names the first. */
+ *  in full: the request that is open, and what the reader has taken, which
+ *  would else be nowhere. So is what could not be sent, for as long as neither
+ *  the slot it was about nor its request is open: a closed one says nothing.
+ *  The wall shows none of it: its band names the first. */
 function Rail({ unowned, reading, excludeId, today, all, onAll, opened, openedRef, yours, notices, nowMs, noSlotToday, onOpen, onClose, onDismiss }: {
   readonly unowned: readonly UnownedRequest[];
   readonly reading: RequestsReading;
@@ -347,7 +351,7 @@ function Rail({ unowned, reading, excludeId, today, all, onAll, opened, openedRe
   readonly openedRef: RefObject<HTMLElement>;
   /** What the reader has taken and no slot of today shows. */
   readonly yours: readonly VenueRequest[];
-  /** What the offline queue's replay could not do and no slot here says. */
+  /** What could not be sent and nothing that is open says. */
   readonly notices: readonly ReplayNotice[];
   /** The clock the request's card reads. */
   readonly nowMs: number;
@@ -390,14 +394,7 @@ function Rail({ unowned, reading, excludeId, today, all, onAll, opened, openedRe
         )}
       {notices.length > 0 && (
         <div className="dayboard-slot-requests" data-register="ivory">
-          <ul className="vv-request-notices">
-            {notices.map((notice) => (
-              <li key={notice.id} className="vv-request-notice" role="status">
-                <p>{notice.message}</p>
-                <button type="button" className="vv-request-action" onClick={() => { onDismiss(notice.id); }}>OK</button>
-              </li>
-            ))}
-          </ul>
+          <NotSent notices={notices} onDismiss={onDismiss} />
         </div>
       )}
       {opened !== null && <OpenRequest request={opened} nowMs={nowMs} sectionRef={openedRef} onClose={onClose} />}
@@ -1076,6 +1073,39 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     setSelectedDate(date);
   }, [stopFollowing]);
 
+  // The address may name one request (T-1117): its day opens, and its slot.
+  // The booking may have begun on an earlier day and be on the one shown.
+  const openAsked = useCallback((request: VenueRequest): void => {
+    stopFollowing();
+    const startsAt = request.bookingStartsAt ?? null;
+    if (request.bookingId === null || !slotsHere.has(request.bookingId)) {
+      const date = startsAt === null ? today : msToWallInput(boardDayAnchorMs(Date.parse(startsAt), dayBoundaryHour, timeZone), timeZone).slice(0, 10);
+      setSelectedDate(date === today ? null : date);
+    }
+    setSelectedId(request.bookingId);
+    setOpenRequestId(isOpenRequest(request) ? request.id : null);
+  }, [stopFollowing, slotsHere, today, dayBoundaryHour, timeZone]);
+  const forgetAsked = useCallback((): void => {
+    setSearchParams((current) => {
+      const kept = new URLSearchParams(current);
+      kept.delete(DAY_BOARD_REQUEST_PARAM);
+      return kept;
+    }, { replace: true });
+  }, [setSearchParams]);
+  const requestsRead = requestsApi.status === "ready" || (requestsApi.asReadAtMs ?? null) !== null;
+  const askedFor = useRequestInAddress({
+    // Nothing opens on the wall (D11).
+    asked: wall ? null : requestInAddress(searchParams.get(DAY_BOARD_REQUEST_PARAM)),
+    forget: forgetAsked,
+    venueId,
+    first: board === null || !requestsRead ? undefined : board.unowned.find((request) => request.forReader)?.id ?? null,
+    boardRead: board !== null && boundary.state !== "reading",
+    requests: requestsApi.requests,
+    readAgain: requestsApi.retry,
+    open: openAsked,
+    boardRef,
+  });
+
   // ← Today → (roadmap N4): tomorrow's rooms are a key away, not a picker.
   // The keys are the board's while focus rests on it or on nothing.
   const moveDay = useCallback((days: number): void => {
@@ -1239,7 +1269,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     const failure = requestsApi.failure;
     offer = {
       can: mayTakeRequest(nextRequest, projected.state, meId, user?.platformRole === "admin"),
-      busy: requestsApi.busyId === nextRequest.id,
+      busy: requestsApi.busyIds.has(nextRequest.id),
       waiting: steps.some((step) => step.authorUserId === meId),
       failed: failure?.requestId === nextRequest.id ? failure.message : null,
       take: () => { requestsApi.move(nextRequest, { to: "accepted" }); },
@@ -1373,9 +1403,13 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   const yours = browsingToday && meId !== null
     ? requestsApi.requests.filter((request) => request.ownerUserId === meId && isOpenRequest(request) && !isUnownedRequest(request) && noSlotToday(request.bookingId))
     : [];
-  // What became of a step pressed offline is said on its booking's slot; with
-  // no slot on the day shown, it is said on the panel.
-  const noticesWithNoSlot = (requestsApi.notices ?? []).filter((notice) => notice.bookingId === null || !slotsHere.has(notice.bookingId));
+  // What could not be sent, an answer or a step pressed offline, is said on its
+  // booking's slot, or its request's card in the list, while that is open. A
+  // closed one gives no sign of it, so until then the list says it, or the page
+  // while a slot stands in its place.
+  const notSent = (requestsApi.notices ?? []).filter((notice) => (
+    notice.requestId !== requestShown?.id && (notice.bookingId === null || notice.bookingId !== selected?.slot.bookingId)
+  ));
   const rail = board === null ? null : (
     <Rail
       unowned={board.unowned}
@@ -1387,7 +1421,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
       opened={requestShown}
       openedRef={requestRef}
       yours={yours}
-      notices={noticesWithNoSlot}
+      notices={notSent}
       nowMs={requestsApi.nowMs}
       noSlotToday={noSlotToday}
       onOpen={pressRequest}
@@ -1455,6 +1489,25 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
           </button>
         </div>
       ) : null}
+      {/* What became of the request this page was opened on, when it did not
+          simply open. It is for the office: the wall leaves it out, whether
+          or not the switch draws the board afresh. */}
+      {askedFor.reading && <ActivityStatus>Opening the request…</ActivityStatus>}
+      {!wall && askedFor.words !== null ? (
+        <div className="dayboard-notice" role="status" ref={askedFor.noticeRef} tabIndex={-1}>
+          <p>{askedFor.words}</p>
+          {askedFor.again !== null && <button type="button" className="dayboard-button" onClick={() => { focusTheDay(); askedFor.again?.(); }}>Try again</button>}
+          <button type="button" className="dayboard-button" onClick={() => { focusTheDay(); askedFor.dismiss(); }}>OK</button>
+        </div>
+      ) : null}
+      {/* What could not be sent, while a slot open beside the rooms stands in
+          the place of the list that says it. */}
+      {beside && detail !== null && notSent.map((notice) => (
+        <div key={notice.id} className="dayboard-notice" role="status">
+          <p>{notice.message}</p>
+          <button type="button" className="dayboard-button" onClick={() => { focusTheDay(); requestsApi.dismissNotice(notice.id); }}>OK</button>
+        </div>
+      ))}
       {crewNotice}
       {/* What changed could not be read: the marks stand as last read, and say so. */}
       {floor.failedSinceMs !== null ? (

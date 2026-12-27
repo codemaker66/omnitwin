@@ -1,10 +1,11 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClientHome, ClientHomeEvent, ClientHomePlan } from "@omnitwin/types";
 import { ApiError } from "../../api/client.js";
 import { SIGN_OUT_UNFINISHED } from "../../components/auth/leave-device.js";
 import { forgetUnsentWords, unsentWords } from "../../lib/unsent-words.js";
+import { TAKE_UP_LIMIT_MS, WORKS_FOR_A_VENUE } from "../../lib/take-up-first.js";
 import { useAuthStore, type AuthUser } from "../../stores/auth-store.js";
 import { ClientHomePage, eventIsPast, eventWhen, homeSummary, planHref } from "../ClientHomePage.js";
 
@@ -16,8 +17,9 @@ import { ClientHomePage, eventIsPast, eventWhen, homeSummary, planHref } from ".
 // answer for one account never shows on another's screen.
 // ---------------------------------------------------------------------------
 
-const mocks = vi.hoisted(() => ({ getClientHome: vi.fn() }));
+const mocks = vi.hoisted(() => ({ getClientHome: vi.fn(), takeUp: vi.fn() }));
 vi.mock("../../api/client-home.js", () => ({ getClientHome: mocks.getClientHome }));
+vi.mock("../../api/event-invitations.js", () => ({ takeUpEventInvitations: mocks.takeUp }));
 vi.mock("@clerk/react", () => ({ useClerk: () => ({ signOut: vi.fn() }) }));
 
 const VENUE = { id: "00000000-0000-4000-8000-0000000000f1", name: "Trades Hall Glasgow", timezone: "Europe/London" };
@@ -76,6 +78,8 @@ function show(): void {
 
 beforeEach(() => {
   mocks.getClientHome.mockReset();
+  mocks.takeUp.mockReset();
+  mocks.takeUp.mockResolvedValue({ takenUp: 0, worksForAVenue: false });
   signIn(morag);
 });
 
@@ -221,7 +225,9 @@ describe("the client's home", () => {
     const forStruan = deferred<ClientHome>();
     mocks.getClientHome.mockReturnValueOnce(forMorag.promise).mockReturnValueOnce(forStruan.promise);
     show();
+    await waitFor(() => { expect(mocks.getClientHome).toHaveBeenCalledTimes(1); });
     act(() => { signIn(struan); });
+    await waitFor(() => { expect(mocks.getClientHome).toHaveBeenCalledTimes(2); });
     // Morag's answer arrives after the switch: it was asked for her, so it is dropped.
     await act(async () => { forMorag.resolve(FULL); await forMorag.promise; });
     expect(screen.queryByText("Winter dinner")).toBeNull();
@@ -229,6 +235,100 @@ describe("the client's home", () => {
     await act(async () => { forStruan.resolve({ events: [], plans: [], planTotal: 0 }); await forStruan.promise; });
     expect(screen.getByText("Nothing is linked to your account yet.")).toBeTruthy();
     expect(screen.queryByText("Winter dinner")).toBeNull();
+  });
+});
+
+// The venue lets a person in by their address, and the event is theirs once
+// they take that up: the page asks for it before it reads (lib/take-up-first.ts).
+describe("an event the venue has invited somebody to", () => {
+  const NONE: ClientHome = { events: [], plans: [], planTotal: 0 };
+  const NOT_CHECKED = "Whether the venue has invited you to an event could not be checked just now.";
+
+  it("is taken up before the page reads, so that the first look shows it", async () => {
+    const answer = deferred<{ takenUp: number; worksForAVenue: boolean }>();
+    mocks.takeUp.mockReturnValueOnce(answer.promise);
+    mocks.getClientHome.mockResolvedValue({ ...NONE, events: [{ ...event(NEXT_ID, "Winter dinner", soon, soonEnd), layoutCount: 0 }] });
+    show();
+    expect(screen.getByRole("status").textContent).toContain("Opening your events…");
+    expect(mocks.getClientHome).not.toHaveBeenCalled();
+    await act(async () => { answer.resolve({ takenUp: 1, worksForAVenue: false }); await answer.promise; });
+    const next = await screen.findByRole("region", { name: "Winter dinner" });
+    // They saved no layout for it, and nothing is said of one.
+    expect(next.textContent).not.toMatch(/layout/iu);
+    expect(screen.getByText("You have not saved a room plan yet.")).toBeTruthy();
+    expect(mocks.getClientHome).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not keep the page waiting: without an answer it reads what it can and says what it does not know", async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.takeUp.mockReturnValue(new Promise(() => undefined));
+      mocks.getClientHome.mockResolvedValue({ ...NONE, plans: [plan(LONE_PLAN_ID, "Long tables idea", null)], planTotal: 1 });
+      show();
+      await act(async () => { await vi.advanceTimersByTimeAsync(TAKE_UP_LIMIT_MS - 1); });
+      expect(mocks.getClientHome).not.toHaveBeenCalled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(screen.getByRole("alert").textContent).toContain(NOT_CHECKED);
+      expect(screen.getByRole("link", { name: /Long tables idea/ })).toBeTruthy();
+      // Not that nothing is linked: that is what it could not find out.
+      expect(document.body.textContent).not.toMatch(/linked to your account|links your event/u);
+      // The request it gave up is stopped.
+      expect((mocks.takeUp.mock.calls[0]?.[0] as AbortSignal).aborted).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it.each([
+    ["no connection", new ApiError(0, "Network error — check your connection", "NETWORK_ERROR")],
+    ["a failure at the server", new ApiError(500, "Internal server error.", "INTERNAL_ERROR")],
+    ["too many at once", new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED")],
+  ])("reads on after %s, and Check again takes up again", async (_what, failure) => {
+    mocks.takeUp.mockRejectedValueOnce(failure);
+    mocks.getClientHome.mockResolvedValueOnce(NONE);
+    show();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(NOT_CHECKED);
+    expect(screen.queryByText("Nothing is linked to your account yet.")).toBeNull();
+    mocks.getClientHome.mockResolvedValueOnce({ ...NONE, events: [event(NEXT_ID, "Winter dinner", soon, soonEnd)] });
+    fireEvent.click(within(alert).getByRole("button", { name: "Check again" }));
+    expect(await screen.findByRole("region", { name: "Winter dinner" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(mocks.takeUp).toHaveBeenCalledTimes(2);
+  });
+
+  it("still shows the events it has when the invitations could not be checked", async () => {
+    mocks.takeUp.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    mocks.getClientHome.mockResolvedValueOnce(FULL);
+    show();
+    expect(await screen.findByRole("region", { name: "Winter dinner" })).toBeTruthy();
+    expect(screen.getByText("2 events coming up and 2 saved plans.")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain("Whether the venue has invited you to another event could not be checked just now.");
+  });
+
+  it("asks to sign in when the sign-in is refused, and says nothing of invitations", async () => {
+    mocks.takeUp.mockRejectedValueOnce(new ApiError(401, "Session expired", "UNAUTHORIZED"));
+    mocks.getClientHome.mockRejectedValueOnce(new ApiError(401, "Session expired", "UNAUTHORIZED"));
+    show();
+    expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
+    expect(screen.queryByText(NOT_CHECKED)).toBeNull();
+  });
+
+  it("tells a work account in one sentence that it takes up none, and never that an event will open here", async () => {
+    mocks.takeUp.mockResolvedValueOnce({ takenUp: 0, worksForAVenue: true });
+    mocks.getClientHome.mockResolvedValueOnce(NONE);
+    show();
+    expect(await screen.findByText(WORKS_FOR_A_VENUE)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/linked to your account|links your event/u);
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+  });
+
+  it("stops with the page: gone back from, it reads nothing", async () => {
+    const answer = deferred<{ takenUp: number; worksForAVenue: boolean }>();
+    mocks.takeUp.mockReturnValueOnce(answer.promise);
+    show();
+    cleanup();
+    expect((mocks.takeUp.mock.calls[0]?.[0] as AbortSignal).aborted).toBe(true);
+    await act(async () => { answer.resolve({ takenUp: 1, worksForAVenue: false }); await answer.promise; });
+    expect(mocks.getClientHome).not.toHaveBeenCalled();
   });
 });
 
@@ -254,6 +354,8 @@ describe("the home's facts", () => {
     expect(homeSummary(0, 0, 3)).toBe("No event is linked to your account yet. You have 3 saved plans.");
     expect(homeSummary(1, 2, 1)).toBe("1 event coming up and 1 saved plan.");
     expect(homeSummary(0, 2, 4)).toBe("2 past events and 4 saved plans.");
+    expect(homeSummary(1, 0, 0)).toBe("1 event coming up.");
+    expect(homeSummary(0, 1, 0)).toBe("1 past event.");
   });
 
   it("opens a linked plan inside its event", () => {

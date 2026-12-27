@@ -6,9 +6,10 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { USER_ROLES } from "@omnitwin/types";
+import { HallkeeperSheetV2Schema, USER_ROLES } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { hallkeeperSheetRoutes } from "../routes/hallkeeper-sheet.js";
+import { letInTo } from "./helpers/let-in.js";
 import { pdfText } from "./helpers/pdf-text.js";
 
 // ---------------------------------------------------------------------------
@@ -237,6 +238,11 @@ describe.skipIf(target === undefined)("a setup sheet's ticks belong to the event
     return { authorization: `Bearer ${JSON.stringify({ id: ownerId, name: "Layout owner", email: `${ownerId}@demo.invalid`, role, venueId })}` };
   }
 
+  /** The account in a request's own headers. */
+  function ownerOf(headers: { readonly authorization: string }): string {
+    return (JSON.parse(headers.authorization.slice("Bearer ".length)) as { id: string }).id;
+  }
+
   function patchAs(f: Layout, headers: { authorization: string }, eventId: string | null, checked?: boolean) {
     return server.inject({ method: "PATCH", url: `/hallkeeper/${f.configId}/progress${query(eventId)}`,
       headers, payload: checked === undefined ? { rowKey: f.rowKey } : { rowKey: f.rowKey, checked } });
@@ -266,6 +272,8 @@ describe.skipIf(target === undefined)("a setup sheet's ticks belong to the event
     const f = await layout(1);
     const [only] = f.eventIds as [string];
     const owner = await ownedBy(f, "client", null);
+    // Let in to the event, they read its ticks as the floor does.
+    await letInTo(db, only, ownerOf(owner));
     await tick(f, only, true);
 
     expect((await patchAs(f, owner, only, false)).statusCode).toBe(403);
@@ -453,6 +461,118 @@ describe.skipIf(target === undefined)("a setup sheet's ticks belong to the event
     await db.update(schema.events).set({ status: "cancelled" }).where(eq(schema.events.id, only));
 
     expect(await paper(f, only, owner)).not.toMatch(/going ahead/iu);
+  });
+
+  // A floor plan of one's own opens no event (services/event-participation.ts).
+  // Its owner reads their sheet, and the hours and ticks of the events they are
+  // let in to; of another it says to ask the venue, never that there are none.
+  describe("a client's own plan, for an event they are not let in to", () => {
+    const HOURS = [{ startsAt: "2027-06-12T09:00:00.000Z", clock: "10:00" }, { startsAt: "2027-06-12T16:00:00.000Z", clock: "17:00" }] as const;
+
+    /** Each event of the plan holds the room, the first at 10:00 on the venue's clock and the second at 17:00, and has a tick. */
+    async function booked(eventCount: 1 | 2) {
+      const f = await layout(eventCount);
+      const [config] = await db.select({ venueId: schema.configurations.venueId, spaceId: schema.configurations.spaceId })
+        .from(schema.configurations).where(eq(schema.configurations.id, f.configId));
+      if (config === undefined) throw new Error("fixture");
+      for (const [index, eventId] of f.eventIds.entries()) {
+        const startsAt = new Date(HOURS[index]?.startsAt ?? "");
+        await db.insert(schema.bookings).values({ venueId: config.venueId, spaceId: config.spaceId, eventId, kind: "ink", title: "DEMO ONLY booking",
+          startsAt, endsAt: new Date(startsAt.getTime() + 4 * 60 * 60_000) });
+        await tick(f, eventId, true);
+      }
+      return f;
+    }
+
+    /** Everything the four reads of the sheet say to one person, opened for one event or for none. */
+    async function reads(f: Layout, eventId: string | null, headers: { authorization: string }) {
+      const get = async (path: string): Promise<{ readonly text: string; readonly data: unknown }> => {
+        const response = await server.inject({ method: "GET", url: `/hallkeeper/${f.configId}/${path}${query(eventId)}`, headers });
+        expect(response.statusCode, response.body).toBe(200);
+        return { text: response.body, data: response.json<{ data: unknown }>().data };
+      };
+      const [v2, short, ticks] = [await get("v2"), await get("summary"), await get("progress")];
+      const sheet = HallkeeperSheetV2Schema.parse(v2.data);
+      return {
+        start: sheet.timing?.eventStart ?? null,
+        askTheVenue: sheet.hoursWithVenue === true,
+        summary: short.data as { readonly eventStart: string | null; readonly checked: number },
+        progress: ticks.data as ProgressBody["data"],
+        texts: `${v2.text}${short.text}${ticks.text}`,
+        paper: await paper(f, eventId, headers),
+      };
+    }
+
+    it.each(["client", "planner"])("a %s reads nothing of the event, and is sent to the venue for its hours", async (role) => {
+      const f = await booked(1);
+      const [only] = f.eventIds as [string];
+      const owner = await ownedBy(f, role, null);
+      for (const opened of [only, null]) {
+        const read = await reads(f, opened, owner);
+        expect(read).toMatchObject({ start: null, askTheVenue: true, summary: { eventStart: null, checked: 0 } });
+        expect(read.progress.checked).toEqual({});
+        expect(read.progress).toMatchObject({ eventId: null, linkedEvents: 0 });
+        expect(read.texts).not.toContain(only);
+        // The short form is read strictly by the Day Board, and has no such word.
+        expect(read.summary).not.toHaveProperty("hoursWithVenue");
+        expect(read.paper).toContain("Ask the venue for the hours");
+        expect(read.paper).not.toMatch(/GUESTS IN 10|12 June|12 Jun|No booking holds|Date not set|Confirm the time first/u);
+      }
+      // The venue's own people read what they always read, and no such word.
+      const floor = await reads(f, only, f.headers);
+      expect(floor).toMatchObject({ start: HOURS[0].startsAt, askTheVenue: false, summary: { eventStart: HOURS[0].startsAt, checked: 1 } });
+      expect(floor.paper).toContain(`GUESTS IN ${HOURS[0].clock}`);
+    });
+
+    it("a colleague from another venue, whose own plan it is, reads nothing of the event either", async () => {
+      const f = await booked(1);
+      const [only] = f.eventIds as [string];
+      const elsewhere = randomUUID();
+      await db.insert(schema.venues).values({ id: elsewhere, name: "DEMO ONLY other venue", slug: elsewhere, address: "Test only" });
+      const read = await reads(f, only, await ownedBy(f, "staff", elsewhere));
+      expect(read).toMatchObject({ start: null, askTheVenue: true, summary: { eventStart: null, checked: 0 }, progress: { eventId: null, checked: {} } });
+      expect(read.texts).not.toContain(only);
+    });
+
+    it("let in to it, they read its hours and its ticks", async () => {
+      const f = await booked(1);
+      const [only] = f.eventIds as [string];
+      const owner = await ownedBy(f, "client", null);
+      await letInTo(db, only, ownerOf(owner));
+      for (const opened of [only, null]) {
+        const read = await reads(f, opened, owner);
+        expect(read).toMatchObject({ start: HOURS[0].startsAt, askTheVenue: false, summary: { eventStart: HOURS[0].startsAt, checked: 1 }, progress: { eventId: only, linkedEvents: 1 } });
+        expect(read.paper).toContain(`GUESTS IN ${HOURS[0].clock}`);
+        expect(read.paper).not.toContain("Ask the venue for the hours");
+      }
+    });
+
+    it("of two events of the plan they read the one they are let in to, and the other's hours and ticks are never given for it", async () => {
+      const f = await booked(2);
+      const [theirs, another] = f.eventIds as [string, string];
+      const owner = await ownedBy(f, "client", null);
+      await letInTo(db, theirs, ownerOf(owner));
+      for (const opened of [theirs, null]) {
+        expect(await reads(f, opened, owner)).toMatchObject({ start: HOURS[0].startsAt, askTheVenue: false, progress: { eventId: theirs, linkedEvents: 1 } });
+      }
+      const other = await reads(f, another, owner);
+      expect(other).toMatchObject({ start: null, askTheVenue: true, summary: { eventStart: null, checked: 0 }, progress: { eventId: null } });
+      expect(other.progress.checked).toEqual({});
+      expect(other.paper).toContain("Ask the venue for the hours");
+      expect(other.paper).not.toMatch(/GUESTS IN 1|12 June|12 Jun/u);
+    });
+
+    it("a plan whose event no booking holds yet, or that serves none, says what it said before", async () => {
+      const none = await layout(0);
+      const owner = await ownedBy(none, "client", null);
+      expect(await reads(none, null, owner)).toMatchObject({ start: null, askTheVenue: false });
+      expect(await paper(none, null, owner)).toContain("No booking holds this room yet");
+      const unbooked = await layout(1);
+      const [only] = unbooked.eventIds as [string];
+      const other = await ownedBy(unbooked, "client", null);
+      await letInTo(db, only, ownerOf(other));
+      expect(await reads(unbooked, only, other)).toMatchObject({ start: null, askTheVenue: false });
+    });
   });
 
   // Only events going ahead count for the ticks. The sheet opened for a

@@ -1,0 +1,8 @@
+src/__tests__/client-doors-postgres.test.ts
+src/__tests__/client-event-schedule-postgres.test.ts
+src/__tests__/client-home-postgres.test.ts
+src/__tests__/conversations-postgres.test.ts
+src/__tests__/conversation-reply-push-postgres.test.ts
+src/__tests__/requests-living-postgres.test.ts
+src/__tests__/room-day-postgres.test.ts
+src/__tests__/window-proposals-postgres.test.ts

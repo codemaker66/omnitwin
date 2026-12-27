@@ -458,7 +458,7 @@ describe("every request on the board opens", () => {
     expect(openedRequest(LOOSE_NAME)).toBeNull();
 
     // While it is being taken the line says so, and its words open nothing.
-    draw(requestsLane([loose, TABLES()], { busyId: loose.id }));
+    draw(requestsLane([loose, TABLES()], { busyIds: new Set([loose.id]) }));
     expect(screen.getByText("Taking it…")).toBeTruthy();
     expect(nextWords().tagName).toBe("SPAN");
     // One with a slot on the board stays as it was: Take it is the one action.
@@ -510,7 +510,7 @@ describe("every request on the board opens", () => {
     fireEvent.click(within(rail()).getByRole("button", { name: "Close, back to the requests" }));
     expect(openedRequest(LOOSE_NAME)).toBeNull();
     fireEvent.click(line(mine));
-    expect(within(openedRequest(LOOSE_NAME) ?? document.body).getByRole("button", { name: "Finish" })).toBeTruthy();
+    expect(within(openedRequest(LOOSE_NAME) ?? document.body).getByRole("button", { name: "Done" })).toBeTruthy();
 
     draw(requestsLane([TABLES()]));
     expect(openedRequest(LOOSE_NAME)).toBeNull();
@@ -557,21 +557,76 @@ describe("every request on the board opens", () => {
     expect(listed()).toEqual([id(4)]);
   });
 
-  it("tells what became of a step on a request with no room on the board", async () => {
-    const dismissNotice = vi.fn<SlotRequestsApi["dismissNotice"]>();
+  describe("what could not be sent", () => {
     const refused = { id: "step-1", bookingId: null, requestId: LOOSE().id, message: "Your “I’ll do it” on Chairs × 10 was not sent. Graham has this." };
-    // The dinner's own is said on the dinner, where its slot shows it.
-    const dinners = { id: "step-2", bookingId: DINNER, requestId: TABLES().id, message: "Your “Seen” on Tables × 2 was not sent." };
-    // Another day's booking has no slot here to say it either.
+    // The dinner's own, whose request has left the board with its card.
+    const dinners = {
+      id: "step-2", bookingId: DINNER, requestId: venueRequest().id, onlyCopy: true as const,
+      message: "Chairs × 10 is no longer on the board, so what you had written was not sent. What you wrote: “They are on”",
+    };
+    // Another day's booking has no slot here to say it.
     const tomorrows = { id: "step-3", bookingId: TOMORROWS, requestId: LOOSE().id, message: "Your “Seen” on Glasses × 40 was not sent." };
-    renderWithRequests(requestsLane([TABLES()], { notices: [refused, dinners, tomorrows], dismissNotice }));
-    await screen.findByText("Chamber dinner");
-    const notice = within(rail()).getByText(refused.message).closest<HTMLElement>("[role=status]");
-    expect(within(rail()).queryByText(dinners.message)).toBeNull();
-    expect(within(rail()).getByText(tomorrows.message)).toBeTruthy();
-    fireEvent.click(within(notice ?? document.body).getByRole("button", { name: "OK" }));
-    expect(dismissNotice).toHaveBeenCalledTimes(1);
-    expect(dismissNotice).toHaveBeenCalledWith("step-1");
+    const openTheDinner = (): void => {
+      fireEvent.click(screen.getByRole("button", { name: /^Chamber dinner,/u }));
+      expect(dinnerSlot()).toBeTruthy();
+    };
+
+    it("is told in the list, a booking's own for as long as its slot is not open", async () => {
+      const dismissNotice = vi.fn<SlotRequestsApi["dismissNotice"]>();
+      renderWithRequests(requestsLane([TABLES()], { notices: [refused, dinners, tomorrows], dismissNotice }));
+      await screen.findByText("Chamber dinner");
+      for (const { message } of [refused, dinners, tomorrows]) expect(within(rail()).getByText(message)).toBeTruthy();
+      // The open slot says its own.
+      openTheDinner();
+      expect(within(rail()).queryByText(dinners.message)).toBeNull();
+      expect(within(rail()).getByText(tomorrows.message)).toBeTruthy();
+      fireEvent.click(within(dinnerSlot()).getByRole("button", { name: "Close, back to the rooms" }));
+      expect(within(rail()).getByText(dinners.message)).toBeTruthy();
+
+      const notice = within(rail()).getByText(refused.message).closest<HTMLElement>("[role=status]");
+      fireEvent.click(within(notice ?? document.body).getByRole("button", { name: "OK" }));
+      expect(dismissNotice).toHaveBeenCalledTimes(1);
+      expect(dismissNotice).toHaveBeenCalledWith("step-1");
+    });
+
+    it("is told above the rooms on a wide desk while an open slot stands in the list's place", async () => {
+      const wide = wideDesk();
+      try {
+        const dismissNotice = vi.fn<SlotRequestsApi["dismissNotice"]>();
+        renderWithRequests(requestsLane([TABLES()], { notices: [dinners, tomorrows], dismissNotice }));
+        await screen.findByText("Chamber dinner");
+        expect(within(rail()).getByText(tomorrows.message)).toBeTruthy();
+        openTheDinner();
+        expect(screen.queryByRole("complementary", { name: "Unclaimed requests" })).toBeNull();
+        expect(screen.queryByText(dinners.message)).toBeNull();
+        const notice = screen.getByText(tomorrows.message).closest<HTMLElement>(".dayboard-notice");
+        expect(notice?.getAttribute("role")).toBe("status");
+        press(within(notice ?? document.body).getByRole("button", { name: "OK" }));
+        expect(dismissNotice).toHaveBeenCalledWith("step-3");
+        // The keyboard is somewhere that stays once the notice has gone.
+        expect(document.activeElement).not.toBe(document.body);
+        expect(notice?.contains(document.activeElement)).toBe(false);
+      } finally {
+        wide.mockRestore();
+      }
+    });
+
+    it("is told once on the card of a request that is open in the list, and in the list again when it closes", async () => {
+      renderWithRequests(requestsLane([TABLES(), LOOSE()], { notices: [refused] }));
+      await screen.findByText("Chamber dinner");
+      expect(within(rail()).getByText(refused.message)).toBeTruthy();
+      fireEvent.click(line(LOOSE()));
+      expect(screen.getAllByText(refused.message)).toHaveLength(1);
+      expect(within(openedRequest(LOOSE_NAME) ?? document.createElement("div")).getByText(refused.message)).toBeTruthy();
+      fireEvent.click(within(rail()).getByRole("button", { name: "Close, back to the requests" }));
+      expect(within(rail()).getByText(refused.message)).toBeTruthy();
+    });
+
+    it("is not told on the wall, where anybody may read it", async () => {
+      renderWithRequests(requestsLane([TABLES()], { notices: [refused, dinners, tomorrows] }), WALL);
+      await screen.findByText("Chamber dinner");
+      for (const { message } of [refused, dinners, tomorrows]) expect(screen.queryByText(message)).toBeNull();
+    });
   });
 
   it("opens nothing on the wall", async () => {
@@ -678,6 +733,22 @@ describe("the keyboard's place on a narrower screen", () => {
   });
 });
 
+describe("the keyboard's place when what became of an answer is put away", () => {
+  const said = { id: "step-1", bookingId: DINNER, requestId: LOOSE().id, message: "Your “Done” on Chairs × 10 was not sent. Graham has this now." };
+
+  it("is the list's heading on a narrow screen too, with another booking open or none", async () => {
+    for (const open of [false, true]) {
+      const { draw } = renderWithRequests(requestsLane([TABLES()], { notices: [{ ...said, bookingId: open ? TOMORROWS : DINNER }] }));
+      fireEvent.click(await screen.findByRole("button", { name: /^Chamber dinner,/u }));
+      if (!open) fireEvent.click(within(dinnerSlot()).getByRole("button", { name: "Close, back to the rooms" }));
+      press(within(rail()).getByRole("button", { name: "OK" }));
+      draw(requestsLane([TABLES()], { notices: [] }));
+      expect(document.activeElement).toBe(railHeading());
+      cleanup();
+    }
+  });
+});
+
 describe("the keyboard's place on a wide desk", () => {
   let wide: { readonly mockRestore: () => void };
   beforeEach(() => { wide = wideDesk(); });
@@ -747,7 +818,7 @@ describe("the keyboard's place on a wide desk", () => {
 
     // Settled while the keyboard is on its card, it has no line to go back to.
     press(line(mine));
-    goTo(within(rail()).getByRole("button", { name: "Finish" }));
+    goTo(within(rail()).getByRole("button", { name: "Done" }));
     draw(requestsLane([TABLES()]));
     expect(document.activeElement).toBe(railHeading());
   });

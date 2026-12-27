@@ -1,7 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { expect, request, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
 import {
-  BookingSchema, CalendarResponseSchema, CLIENT_FILE_ENTRY_KINDS, LiveClientFileSchema, SlotObservationSchema,
-  type Booking, type CalendarResponse, type LiveClientFile, type SlotObservation,
+  BookingSchema, CalendarResponseSchema, CLIENT_FILE_ENTRY_KINDS, ClientPaymentsSchema, ConversationSnapshotSchema, LiveClientFileSchema,
+  ProposalPaymentsSchema, RequestsWaitingSchema, SlotObservationSchema, StaffDepositViewSchema, VenueRequestSchema,
+  type Booking, type CalendarResponse, type ClientCreateRequest, type ClientPayments, type LiveClientFile, type Message, type ProposalPayments,
+  type SlotObservation, type StaffDepositView, type VenueRequest,
 } from "@omnitwin/types";
 import { z } from "zod";
 import { API_ORIGIN, CONTROL_ORIGIN } from "./addresses.js";
@@ -49,6 +52,17 @@ export type JourneyRecord = z.infer<typeof SeededRecord>;
 /** One record of the client's history, by the kind their file gives it. */
 const Filed = z.object({ kind: z.enum(CLIENT_FILE_ENTRY_KINDS), id: z.uuid() });
 
+/** One accepted proposal and the deposit its client was asked for. */
+const AskedDeposit = z.object({
+  proposalId: z.uuid(),
+  title: z.string().min(1),
+  clientName: z.string().min(1),
+  requestId: z.uuid(),
+  acceptedTotalMinor: z.number().int().positive(),
+  amountMinor: z.number().int().positive(),
+  linkToken: z.string().min(1),
+});
+
 const Manifest = z.object({
   venue: z.object({ id: z.uuid(), name: z.string().min(1), slug: z.string().min(1), timeZone: z.string().min(1) }),
   rooms: z.array(Room).min(1),
@@ -67,6 +81,8 @@ const Manifest = z.object({
     }),
     namesake: z.object({ contactId: z.uuid(), name: z.string().min(1) }),
   }),
+  recordADeposit: z.object({ byCard: AskedDeposit, byHand: AskedDeposit, notOnRecord: z.number().int().positive() }),
+  answerAClient: z.object({ eventId: z.uuid() }),
 });
 export type JourneyStack = z.infer<typeof Manifest>;
 
@@ -101,6 +117,22 @@ export async function stackIsReady(): Promise<boolean> {
 export async function messagesHandedToTheMailProvider(): Promise<readonly { readonly to: unknown; readonly from: unknown; readonly subject: unknown }[]> {
   const answered = await fetch(`${CONTROL_ORIGIN}/journeys/messages`, { redirect: "error" });
   return z.object({ messages: z.array(z.object({ to: z.unknown(), from: z.unknown(), subject: z.unknown() })) }).parse(await answered.json()).messages;
+}
+
+/**
+ * Answers this context's browser for the card provider's payment page, from
+ * the stand-in on this machine, which takes no card and moves no money. The
+ * page keeps the provider's own address, as the product asks for no other.
+ * Called after countHands, whose fence would refuse that address.
+ */
+export async function answerForTheCardProvider(context: BrowserContext): Promise<void> {
+  await context.route("https://checkout.stripe.com/**", async (route) => {
+    const asked = route.request();
+    const answered = await fetch(`${CONTROL_ORIGIN}${new URL(asked.url()).pathname}`, { method: asked.method(), redirect: "error" });
+    await route.fulfill({
+      status: answered.status, contentType: answered.headers.get("content-type") ?? "text/plain", body: Buffer.from(await answered.arrayBuffer()),
+    });
+  });
 }
 
 /** The person as the app holds them once signed in. */
@@ -145,6 +177,9 @@ export async function asMemberOfStaff(person: JourneyPerson): Promise<APIRequest
   return request.newContext({ baseURL: API_ORIGIN, extraHTTPHeaders: { authorization: `Bearer ${JSON.stringify(identityOf(person))}` } });
 }
 
+/** The API as the venue's client, on their own account: for what they did before the job began, and for what they are told of it. */
+export const asTheClient = asMemberOfStaff;
+
 async function read<T>(api: APIRequestContext, path: string, schema: z.ZodType<T>): Promise<T> {
   // A redirect is not followed: the read-back answers from the stack's own API or not at all.
   const answered = await api.get(path, { maxRedirects: 0 });
@@ -167,6 +202,82 @@ export async function readClientFile(api: APIRequestContext, contactId: string):
   return read(api, `/clients/file/contact/${contactId}`, LiveClientFileSchema);
 }
 
+/** Each deposit asked for on a proposal and how it stands, as stored. */
+export async function readDeposits(api: APIRequestContext, proposalId: string): Promise<StaffDepositView> {
+  return read(api, `/proposals/${proposalId}/deposit`, StaffDepositViewSchema);
+}
+
+/** The payments the venue wrote down on a proposal, as stored. */
+export async function readPayments(api: APIRequestContext, proposalId: string): Promise<ProposalPayments> {
+  return read(api, `/proposals/${proposalId}/payments`, ProposalPaymentsSchema);
+}
+
+/** The same payments as the client's own link is given them, asked as nobody in particular. */
+export async function readPaymentsOnTheLink(linkToken: string): Promise<ClientPayments> {
+  const anybody = await request.newContext({ baseURL: API_ORIGIN });
+  try {
+    return await read(anybody, `/proposal-share/${linkToken}/payments`, ClientPaymentsSchema);
+  } finally {
+    await anybody.dispose();
+  }
+}
+
+/** The client asks the house for something on their own event, as their page sends it. */
+export async function askTheHouse(client: APIRequestContext, eventId: string, wish: Omit<ClientCreateRequest, "idempotencyKey">): Promise<VenueRequest> {
+  const idempotencyKey = randomUUID();
+  const answered = await client.post(`/events/${eventId}/requests`, {
+    data: { ...wish, idempotencyKey }, headers: { "idempotency-key": idempotencyKey }, maxRedirects: 0,
+  });
+  expect(answered.status(), "the client's request was made").toBe(201);
+  return z.object({ data: VenueRequestSchema }).parse(await answered.json()).data;
+}
+
+/** The client's own requests on their event, as they are given them. */
+export async function readTheirRequests(client: APIRequestContext, eventId: string): Promise<readonly VenueRequest[]> {
+  return read(client, `/events/${eventId}/requests`, z.array(VenueRequestSchema));
+}
+
+/** What the client's event page is told in words, in the order it was said. */
+export async function readWhatTheyAreTold(client: APIRequestContext, eventId: string): Promise<readonly Message[]> {
+  return (await read(client, `/events/${eventId}/conversation?after=0`, ConversationSnapshotSchema)).messages;
+}
+
+/** How many requests at this person's venue wait for them to answer. */
+export async function readRequestsWaiting(api: APIRequestContext): Promise<number> {
+  return (await read(api, "/requests/waiting", RequestsWaitingSchema)).count;
+}
+
+const StoredEnquiry = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  email: z.string().nullable(),
+  guestPhone: z.string().nullable(),
+  spaceId: z.uuid(),
+  roomChosen: z.boolean(),
+  preferredDate: z.string().nullable(),
+  eventType: z.string().nullable(),
+  estimatedGuests: z.number().nullable(),
+  message: z.string().nullable(),
+  source: z.string().nullable(),
+  state: z.string(),
+  loggedByUserId: z.uuid().nullable(),
+  firstResponseChannel: z.string().nullable(),
+  firstResponseBy: z.string().nullable(),
+});
+export type StoredEnquiry = z.infer<typeof StoredEnquiry>;
+
+/** The venue's enquiries, newest first, as stored. */
+export async function readEnquiries(api: APIRequestContext, venueId: string): Promise<readonly StoredEnquiry[]> {
+  return read(api, `/enquiries?${new URLSearchParams({ venueId, order: "created_desc", limit: "50" }).toString()}`, z.array(StoredEnquiry));
+}
+
+/** The People Book people a name finds: each human once. */
+export async function findPeople(api: APIRequestContext, name: string): Promise<readonly { readonly id: string; readonly name: string | null }[]> {
+  const Found = z.object({ people: z.array(z.object({ ref: z.object({ kind: z.string(), id: z.uuid() }), name: z.string().nullable() })) });
+  const { people } = await read(api, `/clients/search?${new URLSearchParams({ q: name }).toString()}`, Found);
+  return people.filter((person) => person.ref.kind === "contact").map((person) => ({ id: person.ref.id, name: person.name }));
+}
+
 /** What the venue's rooms were seen doing between two instants, as stored. */
 export async function readObservations(api: APIRequestContext, venueId: string, from: string, to: string): Promise<readonly SlotObservation[]> {
   return read(api, `/venues/${venueId}/observations?${new URLSearchParams({ from, to }).toString()}`, z.array(SlotObservationSchema));
@@ -182,6 +293,11 @@ export function venueDay(instant: string, timeZone: string): string {
   const parts = new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", day: "numeric", month: "short" }).formatToParts(new Date(instant));
   const part = (type: Intl.DateTimeFormatPartTypes): string => parts.find((one) => one.type === type)?.value ?? "";
   return `${part("weekday")} ${part("day")} ${part("month")}`;
+}
+
+/** Pounds as every page writes them: "£1,250.00". */
+export function pounds(minor: number): string {
+  return new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" }).format(minor / 100);
 }
 
 /** The words as a pattern that matches them exactly. */

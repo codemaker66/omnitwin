@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNotNull, isNull, max, ne, notInArray, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
-import { eventNameFor, NOTE_LINK_KINDS, proposalVersionPayloadDigest, VENUE_TEAM_ROLES, type ActivityType, type NoteLinkKind, type RecordMergeSnapshot } from "@omnitwin/types";
+import { EVENT_ENDED_STATUSES, eventNameFor, NOTE_LINK_KINDS, proposalVersionPayloadDigest, VENUE_TEAM_ROLES, type ActivityType, type NoteLinkKind, type RecordMergeSnapshot } from "@omnitwin/types";
 import { z } from "zod";
 import {
   accountMemberships,
@@ -18,6 +18,7 @@ import {
   enquiries,
   eventConfigurationLinks,
   eventPlanChangeAcknowledgements,
+  eventParticipants,
   eventPlanChanges,
   eventPlanNotifications,
   eventPhases,
@@ -26,6 +27,7 @@ import {
   guestLeads,
   opportunities,
   opportunityStatusHistory,
+  payments,
   placedObjects,
   proposalComments,
   proposalContractVersions,
@@ -36,12 +38,14 @@ import {
   proposalVersions,
   recordMerges,
   requests,
+  requestStatusHistory,
   threads,
   users,
   venues,
 } from "../db/schema.js";
 import { planDocuments } from "../db/plan-schema.js";
 import { outerColumn } from "../utils/outer-column.js";
+import { CLIENT_SIDE_ROLES } from "../utils/query.js";
 import { isPhoneNumberAlone } from "./enquiry-contact.js";
 import { enquiryEventSeed, type EnquiryFiledUnder } from "./enquiry-event.js";
 import { eventNameOfSeed } from "./event-binding.js";
@@ -52,7 +56,7 @@ import { eraseFromNights } from "./night-erasure.js";
 import { NOTE_ON } from "./note-links.js";
 import { readableProposalVersion, readableSheet, withReadableEventDetails } from "./people-erasure-documents.js";
 import { pieceDetailsWithoutNames, planDocumentWithoutNames, planRevisionWithoutNames, sheetPayloadWithoutNames } from "./people-erasure-plan.js";
-import { deepWithoutNames, ERASED_TEXT, isAddress, isNumberForAName, isOnlyName, jsonTextPatterns, mentionPatterns, namesToErase, withoutNames } from "./people-erasure-text.js";
+import { deepWithoutNames, ERASED_TEXT, isAddress, isNumberForAName, isOnlyName, jsonTextPatterns, mentionPatterns, mentionPatternsInAnyCase, namesThem, namesToErase, withoutNames } from "./people-erasure-text.js";
 import { liveContact, type PeopleConn, type PeopleTx } from "./people-records.js";
 import { recordsGivenOnBy } from "./records-given-on.js";
 
@@ -105,7 +109,7 @@ import { recordsGivenOnBy } from "./records-given-on.js";
 // layouts' pieces and revisions that name them, sheets: see around()), so a hold pencilled or a contract prepared at the same moment
 // waits for the erasure or is seen by it. Residues the doc names: a decision
 // prepared on one of their bookings in the same moment keeps its reason; an
-// answer on someone else's proposal written after the reads counts as written
+// answer or a payment on someone else's proposal written after the reads counts as written
 // after the erasure; a booking written, a deal or proposal made for them, a
 // layout made or taken over under their account, one
 // of their records linked to an event, or one of their enquiries edited (its name, an address, its guest's
@@ -146,6 +150,11 @@ import { recordsGivenOnBy } from "./records-given-on.js";
 //     loses its name, address, notes and VAT number; a household they belong
 //     to with another live member stays that member's and loses only their
 //     name, and one they led passes to that member;
+//   - whatever let them in to an event's own page here is deleted: the rows
+//     with an address of theirs, and those an account with one has taken up,
+//     so that the page closes to them with the erasure. A row that has their
+//     name and an address nobody knew for theirs goes from their own events,
+//     and loses the name on anybody else's;
 //   - their enquiries are deleted, with each one's status history, the
 //     venue's email receipts for it and its in-app notices; the guest lead
 //     goes too unless an enquiry, anywhere, still uses the address;
@@ -207,6 +216,8 @@ export interface RemovedCounts {
   readonly notices: number;
   /** Proposals whose accepted name was cleared or whose title named them. */
   readonly proposals: number;
+  /** What let them in to an event's own page. */
+  readonly eventPages: number;
   /** Kept rows whose text named them: deals, calls and notes, Diary bookings,
    *  events, staff comments and notes, what was written down of a night,
    *  change feed entries, notices; and a thing of a night whose photographs
@@ -498,6 +509,25 @@ async function layoutsUnderTheirAccount(tx: PeopleTx, venueId: string, addressLi
       eq(users.platformRole, "none"),
       or(isNull(users.venueId), ne(users.venueId, venueId), notInArray(users.role, [...VENUE_TEAM_ROLES])) ?? sql`false`,
     )));
+}
+
+/** Whether a row that lets somebody in to an event's page is theirs: it has an
+ *  address of theirs, or the account that took it up has one now. `alias` is
+ *  the table as the statement names it, `list` an array of lowered addresses. */
+export function letInUnder(alias: string, list: SQL): SQL {
+  const column = (name: string): SQL => sql.raw(`"${alias}"."${name}"`);
+  return sql`(${column("email")} = any(${list}) or ${column("user_id")} in (
+    select lu."id" from "users" as lu where lower(lu."email") = any(${list})))`;
+}
+
+/** The events that still hold somebody who was let in: those that go ahead,
+ *  or went ahead, by the alias the statement gives them. */
+export function goesAhead(alias: string): SQL {
+  return sql`${sql.raw(`"${alias}"."deleted_at"`)} is null and ${sql.raw(`"${alias}"."status"`)} not in (${sql.join(EVENT_ENDED_STATUSES.map((status) => sql`${status}`), sql`, `)})`;
+}
+
+function textArray(values: readonly string[]): SQL {
+  return values.length === 0 ? sql`'{}'::text[]` : sql`array[${sql.join(values.map((value) => sql`${value}`), sql`, `)}]::text[]`;
 }
 
 /** Their phone numbers as written: on their records and among their points. */
@@ -1368,6 +1398,10 @@ export async function keptRecord(tx: PeopleTx, records: ErasureRecords): Promise
   const [contract] = await tx.select({ id: proposalContractVersions.id }).from(proposalContractVersions)
     .where(among(proposalContractVersions.proposalId, records.proposalIds)).limit(1);
   if (contract !== undefined) return "has_contract";
+  // Money the venue took, taken back or not: the record is kept for its books.
+  const [payment] = await tx.select({ id: payments.id }).from(payments)
+    .where(among(payments.proposalId, records.proposalIds)).limit(1);
+  if (payment !== undefined) return "has_contract";
   const [deposit] = await tx.select({ id: proposalDepositRequests.id }).from(proposalDepositRequests)
     .where(or(among(proposalDepositRequests.proposalId, records.proposalIds), among(proposalDepositRequests.eventId, records.guardEventIds)))
     .limit(1);
@@ -1456,7 +1490,10 @@ export function inTouchKind(kind: SQLWrapper): SQL {
  * deal made from their enquiry that another live person now leads. A staff
  * edit to the person's own record is not contact and does not count, nor does
  * a remark kept on them or on anything of theirs but a deal, nor anything
- * done with what was theirs once and was given on (givenOn).
+ * done with what was theirs once and was given on (givenOn). Being let in to
+ * an event's page is not contact by itself, but the event is, until its day:
+ * nobody loses the page of an event they are still planning, or have just
+ * been at, because the venue wrote to them somewhere else.
  */
 export async function lastInTouch(tx: PeopleTx, records: ErasureRecords): Promise<Date | null> {
   const enquiryIds = records.enquiries.map((row) => row.id);
@@ -1484,7 +1521,13 @@ export async function lastInTouch(tx: PeopleTx, records: ErasureRecords): Promis
     .from(proposalComments).where(inArray(proposalComments.proposalId, proposalIds));
   const [booking] = bookingIds.length === 0 ? [] : await tx.select({ made: max(bookings.createdAt), changed: max(bookings.updatedAt) })
     .from(bookings).where(inArray(bookings.id, bookingIds));
+  const [letIn] = records.addresses.length === 0 ? [] : (await tx.execute<{ until: string | null }>(sql`
+    select max(coalesce(le."ends_at", le."starts_at"))::text as "until"
+    from "event_participants" as li join "events" as le on le."id" = li."event_id"
+    where li."venue_id" = ${records.venueId} and li."removed_at" is null and ${goesAhead("le")}
+      and ${letInUnder("li", textArray(records.addresses))}`)).rows;
   return later(
+    letIn === undefined || letIn.until === null ? null : new Date(letIn.until),
     person?.contact, person?.made, asked?.made, asked?.changed, deal?.made, deal?.changed, note?.made,
     proposal?.made, proposal?.changed, proposal?.sent, answer?.made, booking?.made, booking?.changed,
   );
@@ -1499,9 +1542,9 @@ interface Reword {
   /** Column name → its length limit (null for text). */
   readonly columns: Readonly<Record<string, number | null>>;
   readonly where: SQL;
-  /** Columns staff fill with only a name (an event's client, a message's
-   *  author): one of their full names there, in any case and spacing,
-   *  becomes "Erased". Fields a client typed are found by the elsewhere
+  /** Columns that hold only a name (an event's client, a message's author,
+   *  whoever asked for something): one of their full names there, in any case
+   *  and spacing, becomes "Erased". Fields a client typed are found by the elsewhere
    *  search, whose casing joins the names. */
   readonly nameOnly?: readonly string[];
   /** A row a form edits from the revision it read (a supplier arrival): the
@@ -1660,6 +1703,11 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
     : sql`${sql.identifier(table)}.${sql.identifier(column)} in (
       select hp."id" from "handoff_packs" as hp
       where ${or(among(sql`hp."event_id"`, eventIds), among(sql`hp."config_id"`, records.layoutIds)) ?? sql`false`})`;
+  // The requests about those bookings and events, and their steps. The name of whoever asked, or took a step, is theirs
+  // only where that was a client: a colleague of the same name keeps their own.
+  const requestsAbout = or(among(requests.bookingId, bookingIds), among(requests.eventId, eventIds)) ?? sql`false`;
+  const stepsAbout = bookingIds.length + eventIds.length === 0 ? sql`false` : sql`"request_status_history"."request_id" in (
+    select rq."id" from "requests" as rq where ${or(among(sql`rq."booking_id"`, bookingIds), among(sql`rq."event_id"`, eventIds)) ?? sql`false`})`;
   const kept: Reword[] = [
     { table: "opportunities", columns: { title: 200, next_action: 500 }, where: among(opportunities.id, dealIds) },
     { table: "opportunity_status_history", columns: { note: null }, where: among(opportunityStatusHistory.opportunityId, dealIds) },
@@ -1685,11 +1733,12 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
     { table: "booking_supplier_arrivals", columns: { contact: 160, note: 500 }, where: among(bookingSupplierArrivals.bookingId, bookingIds),
       revision: { counter: "revision", changedAt: "updated_at" } },
     // Requests, conversations and acknowledgements about those bookings and events.
-    { table: "requests", columns: { detail: null, outcome_note: null },
-      where: or(among(requests.bookingId, bookingIds), among(requests.eventId, eventIds)) ?? sql`false` },
-    { table: "request_status_history", columns: { note: null },
-      where: bookingIds.length + eventIds.length === 0 ? sql`false` : sql`"request_status_history"."request_id" in (
-        select rq."id" from "requests" as rq where ${or(among(sql`rq."booking_id"`, bookingIds), among(sql`rq."event_id"`, eventIds)) ?? sql`false`})` },
+    { table: "requests", columns: { detail: null, outcome_note: null }, where: requestsAbout },
+    { table: "requests", columns: { requested_by_name: 160 }, nameOnly: ["requested_by_name"],
+      where: allOf(requestsAbout, inArray(requests.requestedByRole, [...CLIENT_SIDE_ROLES])) },
+    { table: "request_status_history", columns: { note: null }, where: stepsAbout },
+    { table: "request_status_history", columns: { actor_name: 160 }, nameOnly: ["actor_name"],
+      where: allOf(stepsAbout, inArray(requestStatusHistory.actorRole, [...CLIENT_SIDE_ROLES])) },
     // On the day: issues logged and tasks done, on those events.
     { table: "event_day_issues", columns: { title: 180, detail: null, escalation_note: null }, where: among(sql`"event_day_issues"."event_id"`, eventIds) },
     { table: "task_completion_events", columns: { note: null }, where: among(sql`"task_completion_events"."event_id"`, eventIds) },
@@ -1740,11 +1789,13 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
   // another person's proposal with one keeps its versions as they are.
   const reversioned = await rewordVersions(tx, [...records.proposalIds, ...await withoutAgreements(tx, nearby.proposalIds)], names);
   for (const id of await eraseDecisionReasons(tx, records, names)) changed.add(`decisions:${id}`);
+  for (const id of await erasePaymentWords(tx, venueId, names)) changed.add(`payments:${id}`);
   for (const key of await rewordLayouts(tx, records, names)) changed.add(key);
   // Every night the venue closed, whoever's booking it was: a colleague's words about a broken chair can name them.
   // Photographs go from their own bookings alone, and stay when only a kept person's old enquiry goes: that erases nobody.
   const pictured = ofAKeptPerson(records) ? [] : records.bookingIds;
   for (const key of await eraseFromNights(tx, { venueId, names, bookingIds: pictured })) changed.add(key);
+  const eventPages = await removeFromEventPages(tx, records);
   const retitled = [...changed].flatMap((key) => (key.startsWith("proposals:") ? [key.slice("proposals:".length)] : []));
   const staying = await notesToKeep(tx, records);
 
@@ -1799,7 +1850,8 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
     notes: notes.length + leftNotes.length,
     notices: proposalNotices.length + enquiryNotices,
     proposals: distinct([...accepted.map((row) => row.id), ...retitled, ...reversioned]).length,
-    reworded: changed.size + unnamed.length,
+    eventPages: eventPages.removed,
+    reworded: changed.size + unnamed.length + eventPages.unnamed,
   };
 }
 
@@ -2451,15 +2503,62 @@ async function rewordLayouts(tx: PeopleTx, records: ErasureRecords, names: reado
   return changed;
 }
 
-/** Of the proposals, those with no contract prepared and no deposit asked for. */
+/** Of the proposals, those with no contract prepared, no deposit asked for and no payment on record. */
 async function withoutAgreements(tx: PeopleTx, proposalIds: readonly string[]): Promise<readonly string[]> {
   if (proposalIds.length === 0) return [];
   const contracted = await tx.select({ id: proposalContractVersions.proposalId }).from(proposalContractVersions)
     .where(inArray(proposalContractVersions.proposalId, [...proposalIds]));
   const deposited = await tx.select({ id: proposalDepositRequests.proposalId }).from(proposalDepositRequests)
     .where(inArray(proposalDepositRequests.proposalId, [...proposalIds]));
-  const agreed = new Set([...contracted, ...deposited].map((row) => row.id));
+  const paid = await tx.select({ id: payments.proposalId }).from(payments)
+    .where(inArray(payments.proposalId, [...proposalIds]));
+  const agreed = new Set([...contracted, ...deposited, ...paid].map((row) => row.id));
   return proposalIds.filter((id) => !agreed.has(id));
+}
+
+/** The free words on another client's payment (a bank's reference, a note:
+ *  "from Jane Smith's mother") are taken out whole when they name the person
+ *  who goes, in capitals or not; the money stays on record. Every payment of
+ *  the venue is looked through: somebody can pay for a friend's event that
+ *  nothing else of theirs leads to. It is the one change the table lets
+ *  anybody make (migration 0125), and only once, so the payments are held as
+ *  they are read: of two erasures that meet at one, the second finds its
+ *  words gone. Their own proposals with a payment keep the person
+ *  (keptRecord). Returns the records changed. */
+async function erasePaymentWords(tx: PeopleTx, venueId: string, names: readonly string[]): Promise<readonly string[]> {
+  const mentions = mentionPatternsInAnyCase(names).flatMap((pattern) =>
+    [payments.reference, payments.note].map((words) => sql`lower(${words}) like lower(${pattern})`));
+  if (mentions.length === 0) return [];
+  const written = await tx.select({ id: payments.id, reference: payments.reference, note: payments.note }).from(payments)
+    .where(allOf(eq(payments.venueId, venueId), isNull(payments.wordsRemovedAt), or(...mentions) ?? sql`false`))
+    .orderBy(payments.id).for("no key update");
+  const naming = written.filter((row) => [row.reference, row.note].some((words) => namesThem(words, names))).map((row) => row.id);
+  if (naming.length > 0) {
+    await tx.update(payments).set({ reference: null, note: null, wordsRemovedAt: sql`now()` }).where(inArray(payments.id, naming));
+  }
+  return naming;
+}
+
+/** What lets them in to an event's own page, and what did, gone; and their name
+ *  off a row that is somebody else's. A person the venue keeps keeps theirs:
+ *  only an old enquiry of theirs leaves. The rows are held in the order every
+ *  writer of several takes them (event-participation.ts), after everything
+ *  else of theirs. */
+async function removeFromEventPages(tx: PeopleTx, records: ErasureRecords): Promise<{ readonly removed: number; readonly unnamed: number }> {
+  if (ofAKeptPerson(records)) return { removed: 0, unnamed: 0 };
+  const { names, venueId } = records;
+  const mentions = mentionPatternsInAnyCase(names).map((pattern) => sql`lower(${eventParticipants.name}) like lower(${pattern})`);
+  const theirs = letInUnder("event_participants", textArray(records.addresses));
+  const found = await tx.select({ id: eventParticipants.id, eventId: eventParticipants.eventId, name: eventParticipants.name, theirs: sql<boolean>`${theirs}` })
+    .from(eventParticipants)
+    .where(allOf(eq(eventParticipants.venueId, venueId), or(theirs, ...mentions) ?? sql`false`))
+    .orderBy(eventParticipants.id).for("update");
+  const named = (row: { readonly name: string | null }): boolean => namesThem(row.name, names);
+  const going = found.filter((row) => row.theirs || (named(row) && records.eventIds.includes(row.eventId))).map((row) => row.id);
+  const others = found.filter((row) => !going.includes(row.id) && named(row)).map((row) => row.id);
+  if (going.length > 0) await tx.delete(eventParticipants).where(inArray(eventParticipants.id, going));
+  if (others.length > 0) await tx.update(eventParticipants).set({ name: null }).where(inArray(eventParticipants.id, others));
+  return { removed: going.length, unnamed: others.length };
 }
 
 /** A decision's reason is free text the asker gave, and can only be erased

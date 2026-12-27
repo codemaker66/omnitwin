@@ -855,6 +855,20 @@
       "when": 1798632000000,
       "tag": "0124_plan_sends",
       "breakpoints": true
+    },
+    {
+      "idx": 122,
+      "version": "7",
+      "when": 1798718400000,
+      "tag": "0125_payments",
+      "breakpoints": true
+    },
+    {
+      "idx": 123,
+      "version": "7",
+      "when": 1799150400000,
+      "tag": "0130_event_participants",
+      "breakpoints": true
     }
   ]
 }

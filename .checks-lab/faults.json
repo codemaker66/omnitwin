@@ -1,0 +1,277 @@
+{
+ "a-colleague-of-another-venue-lets-somebody-in": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": "  if (canWriteEvents(now, event.venueId)) return event;",
+  "to": "  if (canWriteEvents(now, now.venueId ?? event.venueId)) return event;"
+ },
+ "a-hallkeeper-lets-somebody-in": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": "  if (canWriteEvents(now, event.venueId)) return event;",
+  "to": "  if (canAccessInternalEvent(now, event.venueId)) return event;"
+ },
+ "the-colleague-s-right-is-read-as-their-session-remembers-it": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": "  const now = await colleagueNow(tx, colleague);",
+  "to": "  const now = await Promise.resolve(colleague);"
+ },
+ "an-event-that-is-not-going-ahead-takes-somebody-new": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": "if (standing === undefined && EVENT_ENDED_STATUSES",
+  "to": "if (standing === null && EVENT_ENDED_STATUSES"
+ },
+ "the-event-is-not-held-while-its-list-changes": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": "isNull(events.deletedAt))).limit(1).for(\"no key update\");",
+  "to": "isNull(events.deletedAt))).limit(1);"
+ },
+ "taking-off-reaches-another-event-s-row": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": ".where(and(eq(eventParticipants.id, participantId), eq(eventParticipants.eventId, eventId), isNull(eventParticipants.removedAt)))",
+  "to": ".where(and(eq(eventParticipants.id, participantId), isNull(eventParticipants.removedAt)))"
+ },
+ "an-address-in-other-letters-is-not-found": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": "eq(eventParticipants.email, person.email.trim().toLowerCase())",
+  "to": "eq(eventParticipants.email, person.email)"
+ },
+ "somebody-taken-off-takes-the-old-row-up-again": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": "const theirs = await holdRows(tx, and(isNull(eventParticipants.removedAt), or(",
+  "to": "const theirs = await holdRows(tx, and(or("
+ },
+ "a-colleague-takes-up-an-invitation": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": "if (!isClientSideRole(person.role) || person.platformRole !== \"none\") return null;",
+  "to": "if (person.platformRole !== \"none\") return null;"
+ },
+ "venviewer-s-own-administrators-take-up-an-invitation": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": "if (!isClientSideRole(person.role) || person.platformRole !== \"none\") return null;",
+  "to": "if (!isClientSideRole(person.role)) return null;"
+ },
+ "any-waiting-row-is-taken-up-whoever-it-is-for": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": "and(isNull(eventParticipants.userId), eq(eventParticipants.email, person.email.trim().toLowerCase())),",
+  "to": "isNull(eventParticipants.userId),"
+ },
+ "the-first-row-is-not-ended-when-a-second-is-taken-up": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": "if (before.length > 0) await tx.update",
+  "to": "if (before.length > 99) await tx.update"
+ },
+ "several-rows-are-held-in-any-order": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": ".from(eventParticipants).where(where).orderBy(asc(eventParticipants.id)).for(\"update\");",
+  "to": ".from(eventParticipants).where(where).orderBy(sql`${eventParticipants.id} desc`).for(\"update\");"
+ },
+ "an-erasure-passes-over-the-account": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "return sql`(${column(\"email\")} = any(${list}) or ${column(\"user_id\")} in (\n    select lu.\"id\" from \"users\" as lu where lower(lu.\"email\") = any(${list})))`;",
+  "to": "return sql`(${column(\"email\")} = any(${list}))`;"
+ },
+ "an-erasure-passes-over-the-address": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "return sql`(${column(\"email\")} = any(${list}) or ${column(\"user_id\")} in (",
+  "to": "return sql`(${column(\"user_id\")} in ("
+ },
+ "a-name-on-their-own-event-stays-with-its-row": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "row.theirs || (named(row) && records.eventIds.includes(row.eventId))",
+  "to": "row.theirs"
+ },
+ "a-name-on-somebody-else-s-row-takes-the-row-away": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "row.theirs || (named(row) && records.eventIds.includes(row.eventId))",
+  "to": "row.theirs || named(row)"
+ },
+ "a-name-on-somebody-else-s-row-stays": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "if (others.length > 0) await tx.update(eventParticipants)",
+  "to": "if (others.length > 99) await tx.update(eventParticipants)"
+ },
+ "another-venue-s-row-goes-too": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": ".where(allOf(eq(eventParticipants.venueId, venueId), or(theirs, ...mentions) ?? sql`false`))",
+  "to": ".where(allOf(or(theirs, ...mentions) ?? sql`false`))"
+ },
+ "a-kept-person-loses-theirs-with-an-old-enquiry": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "  if (ofAKeptPerson(records)) return { removed: 0, unnamed: 0 };\n  const { names, venueId } = records;\n  const mentions = mentionPatternsInAnyCase(names).map",
+  "to": "  const { names, venueId } = records;\n  const mentions = mentionPatternsInAnyCase(names).map"
+ },
+ "an-event-ahead-holds-nobody-at-the-step": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    letIn === undefined || letIn.until === null ? null : new Date(letIn.until),\n",
+  "to": ""
+ },
+ "a-cancelled-event-holds-somebody": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "not in (${sql.join(EVENT_ENDED_STATUSES",
+  "to": "not in ('none', ${sql.join(EVENT_ENDED_STATUSES.slice(1)"
+ },
+ "the-pass-reads-nothing-of-an-event-ahead-for-a-person": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": ",\n          -- The day of an event whose page they were let in to (lastInTouch).\n          ${lastDayLetInTo(sql`c.\"venue_id\"`, sql`addr.\"list\"`)}",
+  "to": ""
+ },
+ "the-pass-counts-a-row-they-were-taken-off": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "and li.\"removed_at\" is null and ${goesAhead(\"le\")}",
+  "to": "and ${goesAhead(\"le\")}"
+ },
+ "somebody-taken-off-still-sees-the-event": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": "  return and(\n    isNull(eventParticipants.removedAt),\n",
+  "to": "  return and(\n"
+ },
+ "an-account-that-became-staff-still-sees-it-as-a-client": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": "    inArray(users.role, [...CLIENT_ROLES]),\n",
+  "to": ""
+ },
+ "a-deleted-event-stays-open": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": "    inArray(users.role, [...CLIENT_ROLES]),\n    isNull(events.deletedAt),\n",
+  "to": "    inArray(users.role, [...CLIENT_ROLES]),\n"
+ },
+ "an-event-of-a-venue-that-is-gone-stays-open": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": "    isNull(events.deletedAt),\n    isNull(venues.deletedAt),\n",
+  "to": "    isNull(events.deletedAt),\n"
+ },
+ "one-event-lets-in-to-all": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": ".where(and(eq(eventParticipants.userId, userId), eq(eventParticipants.eventId, eventId), letsIn()))",
+  "to": ".where(and(eq(eventParticipants.userId, userId), letsIn()))"
+ },
+ "anybody-s-row-lets-everybody-in": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": ".where(and(eq(eventParticipants.userId, userId), eq(eventParticipants.eventId, eventId), letsIn()))",
+  "to": ".where(and(eq(eventParticipants.eventId, eventId), letsIn()))"
+ },
+ "of-several-events-those-of-anybody-are-theirs": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": ".where(and(eq(eventParticipants.userId, userId), inArray(eventParticipants.eventId, [...eventIds]), letsIn()))",
+  "to": ".where(and(inArray(eventParticipants.eventId, [...eventIds]), letsIn()))"
+ },
+ "the-sheet-gives-the-hours-of-an-event-they-are-not-let-in-to": {
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "from": "if (outsider === null) return {",
+  "to": "if (outsider !== \"\") return {"
+ },
+ "opened-for-one-event-the-sheet-gives-another-s-hours": {
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "from": "if (requestedEventId !== null && served.includes(requestedEventId)",
+  "to": "if (requestedEventId === \"\" && served.includes(requestedEventId)"
+ },
+ "the-sheet-does-not-say-that-the-venue-has-the-hours": {
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "from": "return timing === null && theirs.length < served.length ? { timing, hoursWithVenue: true } : { timing };",
+  "to": "return { timing };"
+ },
+ "the-sheet-gives-an-owner-the-ticks-of-an-event-that-is-not-theirs": {
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "from": "const served = outsider === null ? goingAhead : await eventsLetInTo(db, outsider, goingAhead);",
+  "to": "const served = goingAhead;"
+ },
+ "opened-for-one-event-the-sheet-gives-another-s-ticks": {
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "from": "eventId: withheld ? null : progressEventFor(",
+  "to": "eventId: progressEventFor("
+ },
+ "a-colleague-of-another-venue-reads-the-event-on-a-plan-of-theirs": {
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "from": "return canManageVenue(user, venueId) ? null : user.id;",
+  "to": "return canManageVenue(user, user.venueId ?? venueId) ? null : user.id;"
+ },
+ "the-schedule-opens-to-anybody-signed-in": {
+  "file": "packages/api/src/services/client-event-schedule.ts",
+  "from": "if (!managesVenue && !(await maySeeEvent(tx, userId, eventId))) return null;",
+  "to": ""
+ },
+ "the-schedule-lists-other-people-s-plans": {
+  "file": "packages/api/src/services/client-event-schedule.ts",
+  "from": "managesVenue ? undefined : eq(configurations.userId, userId),",
+  "to": "undefined,"
+ },
+ "the-home-lists-events-they-were-taken-off": {
+  "file": "packages/api/src/services/client-home.ts",
+  "from": ".where(and(eq(eventParticipants.userId, userId), letsIn(), notInArray(",
+  "to": ".where(and(eq(eventParticipants.userId, userId), notInArray("
+ },
+ "the-home-lists-everybody-s-events": {
+  "file": "packages/api/src/services/client-home.ts",
+  "from": ".where(and(eq(eventParticipants.userId, userId), letsIn(), notInArray(",
+  "to": ".where(and(letsIn(), notInArray("
+ },
+ "the-home-counts-other-people-s-plans": {
+  "file": "packages/api/src/services/client-home.ts",
+  "from": "        inArray(eventConfigurationLinks.eventId, listed),\n        eq(configurations.userId, userId),\n",
+  "to": "        inArray(eventConfigurationLinks.eventId, listed),\n"
+ },
+ "a-conversation-opens-to-any-client": {
+  "file": "packages/api/src/services/conversations.ts",
+  "from": "? await maySeeEvent(conn, actor.id, thread.eventId)",
+  "to": "? await Promise.resolve(true)"
+ },
+ "an-event-s-messages-open-to-any-client": {
+  "file": "packages/api/src/services/conversations.ts",
+  "from": "if (isClientSideRole(actor.role) && await maySeeEvent(db, actor.id, eventId)) return { venueId",
+  "to": "if (isClientSideRole(actor.role)) return { venueId"
+ },
+ "a-client-is-told-by-the-messages-which-events-there-are": {
+  "file": "packages/api/src/services/conversations.ts",
+  "from": "isClientSideRole(actor.role) ? FORBIDDEN : deny(404, \"NOT_FOUND\", \"That event no longer exists.\")",
+  "to": "deny(404, \"NOT_FOUND\", \"That event no longer exists.\")"
+ },
+ "a-phone-is-told-of-an-event-its-owner-was-taken-off": {
+  "file": "packages/api/src/services/push-triggers.ts",
+  "from": "? await maySeeEvent(db, userId, thread.eventId)",
+  "to": "? await Promise.resolve(true)"
+ },
+ "any-client-asks-for-something-on-any-event": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "if (!isPlatformAdmin(actor) && !(await maySeeEvent(db, actor.id, eventId))) {",
+  "to": "if (!isPlatformAdmin(actor) && eventId === \"\") {"
+ },
+ "somebody-taken-off-reopens-their-request": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "if (row.eventId === null || !(await maySeeEvent(db, actor.id, row.eventId))) return FORBIDDEN;",
+  "to": "if (row.eventId === null) return FORBIDDEN;"
+ },
+ "any-client-lists-an-event-s-requests": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "    if (!(await maySeeEvent(db, actor.id, eventId))) return FORBIDDEN;\n",
+  "to": ""
+ },
+ "somebody-taken-off-reads-their-request": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "(row.request.eventId === null || !(await maySeeEvent(db, actor.id, row.request.eventId)))",
+  "to": "(row.request.eventId === null)"
+ },
+ "any-client-reads-a-room-s-day": {
+  "file": "packages/api/src/services/room-day.ts",
+  "from": "isClientSideRole(actor.role) ? await maySeeEvent(db, actor.id, eventId) : false",
+  "to": "isClientSideRole(actor.role)"
+ },
+ "a-client-is-told-by-a-room-s-day-which-events-there-are": {
+  "file": "packages/api/src/services/room-day.ts",
+  "from": "isClientSideRole(actor.role) ? notTheirs : deny(404, \"EVENT_NOT_FOUND\"",
+  "to": "eventId === \"\" ? notTheirs : deny(404, \"EVENT_NOT_FOUND\""
+ },
+ "any-client-proposes-a-time": {
+  "file": "packages/api/src/services/window-proposals.ts",
+  "from": "isClientSideRole(actor.role) ? await maySeeEvent(db, actor.id, eventId) : false",
+  "to": "isClientSideRole(actor.role)"
+ },
+ "a-client-is-told-by-a-proposed-time-which-events-there-are": {
+  "file": "packages/api/src/services/window-proposals.ts",
+  "from": "isClientSideRole(actor.role) ? notTheirs : deny(404, \"EVENT_NOT_FOUND\"",
+  "to": "eventId === \"\" ? notTheirs : deny(404, \"EVENT_NOT_FOUND\""
+ },
+ "the-passes-door-looks-the-event-up-first": {
+  "file": "packages/api/src/routes/supplier-coordination.ts",
+  "from": "    if (!canEverAccessInternalEvent(request.user)) {\n      return reply.status(403).send({ error: \"Insufficient permissions\", code: \"FORBIDDEN\" });\n    }\n",
+  "to": ""
+ }
+}

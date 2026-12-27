@@ -3,6 +3,7 @@ import type { FastifyBaseLogger } from "fastify";
 import {
   isClientSideRole,
   PlatformRoleSchema,
+  dayBoardRequestPath,
   summariseRequest,
   threadAudienceAdmits,
   type AudienceThread,
@@ -12,17 +13,18 @@ import {
 import { requests, users } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { keptUntilClosed, unattended } from "../db/connection-wait.js";
-import { clientHoldsEventLink } from "./conversations.js";
+import { maySeeEvent } from "./event-participation.js";
 import { sendPush, type PushDeps, type PushSendRecord } from "./push.js";
 
 // ---------------------------------------------------------------------------
 // The three things a device is ever told (goal 19 S7, D8):
 //   a request landed for you      everyone the request's audience names,
-//                                 less whoever raised it; and again when it
+//                                 less whoever sent it in; and again when it
 //                                 is reopened, less whoever reopened it
 //   a request escalated to you    the duty admins the escalation reached
 //   a reply to your request       the person who raised the request, when
-//                                 someone else wrote
+//                                 someone else wrote; and whoever has the
+//                                 request, when its client wrote
 // Each is fire-and-forget at its call site: `tell(...)`. Nothing here
 // changes a request, a message or a time; it only tells people. Nobody waits
 // for it, so its waits for a database connection take the pool's own limit,
@@ -30,18 +32,19 @@ import { sendPush, type PushDeps, type PushSendRecord } from "./push.js";
 // delays a push instead of dropping it, and a closing pool waits for it.
 // ---------------------------------------------------------------------------
 
-const DAY_BOARD_PATH = "/hallkeeper/today";
-
 function roomWords(request: VenueRequest): string {
   return request.roomName ?? "a room";
 }
 
+/** `madeByUserId`: whoever sent it in, who is not told of it. That is the one
+ *  who asked, unless somebody at the venue wrote it down for a client. */
 export function pushForRequestLanded(
   db: Database,
   request: VenueRequest,
   deps: PushDeps = {},
+  madeByUserId: string | null = request.requestedByUserId,
 ): Promise<readonly PushSendRecord[]> {
-  return keptUntilClosed(unattended(() => requestLanded(db, request, deps)));
+  return keptUntilClosed(unattended(() => requestLanded(db, request, madeByUserId, deps)));
 }
 
 /** Everyone the request was asked of as they stand now, less one person. */
@@ -54,15 +57,15 @@ async function audienceLess(db: Database, request: VenueRequest, userId: string 
   return audience.map((person) => person.id).filter((id) => id !== userId);
 }
 
-async function requestLanded(db: Database, request: VenueRequest, deps: PushDeps): Promise<readonly PushSendRecord[]> {
-  const userIds = await audienceLess(db, request, request.requestedByUserId);
+async function requestLanded(db: Database, request: VenueRequest, madeByUserId: string | null, deps: PushDeps): Promise<readonly PushSendRecord[]> {
+  const userIds = await audienceLess(db, request, madeByUserId);
   return sendPush(db, {
     venueId: request.venueId,
     userIds,
     event: "request.landed",
     title: summariseRequest({ kind: request.kind, quantity: request.quantity, roomName: request.roomName }),
     body: `${request.requestedByName} asked, ${roomWords(request)}.`,
-    url: DAY_BOARD_PATH,
+    url: dayBoardRequestPath(request.id),
     tag: `request:${request.id}`,
     idempotencyKeyBase: `push:request.landed:${request.id}`,
   }, deps);
@@ -92,7 +95,7 @@ async function requestReopened(
     event: "request.landed",
     title: `Asked for again: ${summariseRequest({ kind: request.kind, quantity: request.quantity, roomName: request.roomName })}`,
     body: `${reopenedBy.name} reopened this, ${roomWords(request)}.`,
-    url: DAY_BOARD_PATH,
+    url: dayBoardRequestPath(request.id),
     tag: `request:${request.id}`,
     idempotencyKeyBase: `push:request.reopened:${request.id}:${String(Date.parse(reopenedAt))}`,
   }, deps);
@@ -126,7 +129,7 @@ async function requestEscalated(
     event: "request.escalated",
     title: `Still waiting: ${summariseRequest({ kind: request.kind, quantity: request.quantity, roomName: request.roomName })}`,
     body,
-    url: DAY_BOARD_PATH,
+    url: dayBoardRequestPath(request.id),
     tag: `request:${request.id}`,
     idempotencyKeyBase: `push:request.escalated:${request.id}:${claimedAt}`,
   }, deps);
@@ -158,7 +161,7 @@ async function threadAdmitsNow(db: Database, userId: string, thread: ReplyContex
   if (person === undefined) return false;
   const platformRole = PlatformRoleSchema.safeParse(person.platformRole);
   const holdsEventLink = isClientSideRole(person.role) && thread.eventId !== null
-    ? await clientHoldsEventLink(db, userId, thread.eventId)
+    ? await maySeeEvent(db, userId, thread.eventId)
     : false;
   return threadAudienceAdmits(
     { role: person.role, venueId: person.venueId, platformRole: platformRole.success ? platformRole.data : "none" },
@@ -169,7 +172,9 @@ async function threadAdmitsNow(db: Database, userId: string, thread: ReplyContex
 
 /** A reply on a request's thread tells the person who raised it, when
  *  someone else wrote and the thread still admits them. The author is never
- *  told of their own words. */
+ *  told of their own words. Words of the client's tell whoever has the
+ *  request, finished or not, and the relief it is being handed to: a request
+ *  nobody has waits on the board and escalates as it is. */
 export function pushForReply(
   db: Database,
   reply: ReplyContext,
@@ -180,30 +185,57 @@ export function pushForReply(
 
 async function replied(db: Database, reply: ReplyContext, deps: PushDeps): Promise<readonly PushSendRecord[]> {
   const [request] = await db
-    .select({ venueId: requests.venueId, requestedByUserId: requests.requestedByUserId, eventId: requests.eventId })
+    .select({
+      venueId: requests.venueId,
+      requestedByUserId: requests.requestedByUserId,
+      requestedByRole: requests.requestedByRole,
+      ownerUserId: requests.ownerUserId,
+      handoverToUserId: requests.handoverToUserId,
+      eventId: requests.eventId,
+    })
     .from(requests)
     .where(eq(requests.id, reply.requestId))
     .limit(1);
-  if (request === undefined || request.requestedByUserId === null || request.requestedByUserId === reply.authorUserId) return [];
-  if (!(await threadAdmitsNow(db, request.requestedByUserId, reply.thread))) return [];
-  return sendPush(db, {
-    venueId: request.venueId,
-    userIds: [request.requestedByUserId],
-    event: "request.replied",
-    title: `${reply.authorName} replied`,
-    body: reply.body.length > 140 ? `${reply.body.slice(0, 139)}…` : reply.body,
-    url: request.eventId === null ? DAY_BOARD_PATH : `/events/${request.eventId}`,
-    tag: `request:${reply.requestId}:reply`,
-    idempotencyKeyBase: `push:request.replied:${reply.messageId}`,
-    // The words of a reply are the floor's own; a wall display in a corridor
-    // never shows them (D11), whoever is signed in on it.
-    skipDeviceKinds: ["wall"],
-  }, deps);
+  if (request === undefined) return [];
+  const board = dayBoardRequestPath(reply.requestId);
+  // A client reads replies on their event's own page, the floor on its board.
+  const raisedAt = request.eventId !== null && isClientSideRole(request.requestedByRole) ? `/events/${request.eventId}` : board;
+  const told = new Map<string, string>();
+  if (await isClients(db, reply.authorUserId)) {
+    for (const userId of [request.ownerUserId, request.handoverToUserId]) if (userId !== null) told.set(userId, board);
+  }
+  if (request.requestedByUserId !== null) told.set(request.requestedByUserId, raisedAt);
+  const records: PushSendRecord[] = [];
+  for (const [userId, url] of told) {
+    if (userId === reply.authorUserId || !(await threadAdmitsNow(db, userId, reply.thread))) continue;
+    records.push(...await sendPush(db, {
+      venueId: request.venueId,
+      userIds: [userId],
+      event: "request.replied",
+      title: `${reply.authorName} replied`,
+      body: reply.body.length > 140 ? `${reply.body.slice(0, 139)}…` : reply.body,
+      url,
+      tag: `request:${reply.requestId}:reply`,
+      idempotencyKeyBase: `push:request.replied:${reply.messageId}`,
+      // The words of a reply are the floor's own; a wall display in a corridor
+      // never shows them (D11), whoever is signed in on it.
+      skipDeviceKinds: ["wall"],
+    }, deps));
+  }
+  return records;
+}
+
+/** Whether this person writes from the client's side. */
+async function isClients(db: Database, userId: string | null): Promise<boolean> {
+  if (userId === null) return false;
+  const [person] = await db.select({ role: users.role }).from(users).where(eq(users.id, userId)).limit(1);
+  return person !== undefined && isClientSideRole(person.role);
 }
 
 /** A message that has just committed (never a replay) on a request's thread
- *  tells the person who raised the request. Every door a message comes in by
- *  calls this: the REST routes and the socket's command path. */
+ *  tells the person who raised the request, or who has it. Every door a
+ *  message comes in by calls this: the REST routes and the socket's command
+ *  path. */
 export function tellOfMessage(
   db: Database,
   thread: Pick<Thread, "requestId" | "venueId" | "audience" | "subject" | "eventId">,

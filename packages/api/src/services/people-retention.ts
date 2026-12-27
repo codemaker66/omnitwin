@@ -9,10 +9,12 @@ import {
   eraseFoundPerson,
   findEnquiryRecords,
   findPersonRecords,
+  goesAhead,
   holdsNoAddress,
   inTouchKind,
   keptRecord,
   lastInTouch,
+  letInUnder,
   phoneTailOf,
   removeEnquiryRecords,
   tiedToAnotherPerson,
@@ -31,7 +33,8 @@ import type { PeopleTx } from "./people-records.js";
 //     with the notes on them, the calls, emails and meetings kept on anything
 //     of theirs (the person, an enquiry, an event, a booking, or an
 //     organisation or household of theirs), proposals, client answers and
-//     Diary bookings (lastInTouch), so a person the team is still working
+//     Diary bookings, and the day of an event whose page they were let in to
+//     (lastInTouch), so a person the team is still working
 //     with is never taken, and a staff edit to their record, or a remark
 //     kept about them anywhere but on a deal, does not hold them alone;
 //   - keeps a person with a booking or a contract the venue must keep, never
@@ -168,6 +171,8 @@ export interface PeopleRetentionResult {
   readonly failed: number;
   /** Their SQLSTATEs, nothing else: this result reaches the public log. */
   readonly failedStates: readonly string[];
+  /** Steps begun: the people and lone enquiries looked at tonight. */
+  readonly looked: number;
   /** Due, and left for the next night by the limits or the time budget. */
   readonly deferred: { readonly people: number; readonly enquiries: number };
   /** The time budget ran out before every due step was looked at. */
@@ -181,6 +186,16 @@ export interface PeopleRetentionResult {
 export function peopleFailureSentence(result: Pick<PeopleRetentionResult, "failed" | "failedStates">): string | null {
   return result.failed > 0
     ? `${String(result.failed)} person or enquiry step(s) failed (SQLSTATE ${[...new Set(result.failedStates)].join(", ")}); the next night tries them again`
+    : null;
+}
+
+/** The scheduled job's sentence for a night whose time ran out before its
+ *  first step, or null. The search that spent it would spend it again
+ *  tomorrow, so nobody would ever be erased by a job that ends well. A night
+ *  that began its work and left some of it is no failure: the next goes on. */
+export function peopleNotBegunSentence(result: Pick<PeopleRetentionResult, "outOfTime" | "looked" | "deferred">): string | null {
+  return result.outOfTime && result.looked === 0
+    ? `The 24-month people pass ran out of time before its first step: ${String(result.deferred.people + result.deferred.enquiries)} due, and none looked at`
     : null;
 }
 
@@ -220,7 +235,7 @@ const NONE: Tally = { people: 0, keptForBooking: 0, inTouch: 0, enquiries: 0, ke
 /** A real run while the pass is off: nothing read, nothing changed. */
 const OFF: PeopleRetentionResult = {
   dryRun: false, off: true, people: 0, keptForBooking: 0, inTouch: 0, enquiries: 0, failed: 0, failedStates: [],
-  deferred: { people: 0, enquiries: 0 }, outOfTime: false, kept: [],
+  looked: 0, deferred: { people: 0, enquiries: 0 }, outOfTime: false, kept: [],
 };
 
 function before(column: SQL, cutoff: Date): SQL {
@@ -235,6 +250,13 @@ function liveBooking(alias: string): SQL {
 /** A live person (not deleted, merged away or erased), by alias. */
 function livePerson(alias: string): SQL {
   return sql.raw(`${alias}."deleted_at" is null and ${alias}."merged_into_id" is null and ${alias}."erased_at" is null`);
+}
+
+/** The day of the last event whose page these addresses are let in to, as
+ *  lastInTouch reads it. */
+function lastDayLetInTo(venueId: SQL, addresses: SQL): SQL {
+  return sql`(select max(coalesce(le."ends_at", le."starts_at")) from "event_participants" as li join "events" as le on le."id" = li."event_id"
+    where li."venue_id" = ${venueId} and li."removed_at" is null and ${goesAhead("le")} and ${letInUnder("li", addresses)})`;
 }
 
 /** One row of lapsedPeople. */
@@ -429,7 +451,9 @@ function lapsedPeople(cutoff: Date): SQL {
           (select max(greatest(p2."created_at", p2."updated_at", p2."sent_at")) from "proposals" as p2 where p2."id" = any(props."all")),
           (select max(pc."created_at") from "proposal_comments" as pc where pc."proposal_id" = any(props."all")),
           (select max(greatest(b2."created_at", b2."updated_at")) from "bookings" as b2
-            where b2."enquiry_id" = any(linked."ids") or b2."event_id" = any(own_events."ids" || near_events."ids"))
+            where b2."enquiry_id" = any(linked."ids") or b2."event_id" = any(own_events."ids" || near_events."ids")),
+          -- The day of an event whose page they were let in to (lastInTouch).
+          ${lastDayLetInTo(sql`c."venue_id"`, sql`addr."list"`)}
         ) as "last_contact",
         (
           exists (select 1 from "bookings" as kb
@@ -437,6 +461,7 @@ function lapsedPeople(cutoff: Date): SQL {
                 or (kb."enquiry_id" = any(linked."ids") and (kb."event_id" is null or not (kb."event_id" = any(deal_events."ids")))))
               and ${liveBooking("kb")})
           or exists (select 1 from "proposal_contract_versions" as cv where cv."proposal_id" = any(props."own"))
+          or exists (select 1 from "payments" as pay where pay."proposal_id" = any(props."own"))
           or exists (select 1 from "proposal_deposit_requests" as dr
             where dr."proposal_id" = any(props."own") or dr."event_id" = any(own_events."ids"))
         ) as "kept",
@@ -446,8 +471,8 @@ function lapsedPeople(cutoff: Date): SQL {
         -- layouts of its proposals and its own, of deals made out of it, and the
         -- events its own records point at: its link, its deals' and proposals'
         -- links, and the events made for any of them, by a live writer or by
-        -- the join of old records, as eventsMadeFor reads them), and a contract
-        -- or deposit on its proposals or events. Its deals and proposals, and the
+        -- the join of old records, as eventsMadeFor reads them), and a contract,
+        -- a deposit or a payment on its proposals or events. Its deals and proposals, and the
         -- events its deals and layouts reach, are the person's venue's only, as
         -- the step reads them (around()): a row of another venue tied to it, which
         -- the API never writes, keeps nothing here because it keeps nothing there.
@@ -521,6 +546,7 @@ function lapsedPeople(cutoff: Date): SQL {
               and (sb."event_id" is null or not (sb."event_id" = any(deal_events."ids"))))
             and not exists (select 1 from "bookings" as sb1 where sb1."event_id" = any(its_events."ids") and ${liveBooking("sb1")})
             and not exists (select 1 from "proposal_contract_versions" as scv where scv."proposal_id" = any(its_proposals."ids"))
+            and not exists (select 1 from "payments" as spay where spay."proposal_id" = any(its_proposals."ids"))
             and not exists (select 1 from "proposal_deposit_requests" as sdr
               where sdr."proposal_id" = any(its_proposals."ids") or sdr."event_id" = any(its_events."ids"))
         ) as "spare"
@@ -667,11 +693,13 @@ export function loneEnquiryDue(cutoff: Date): SQL {
           (select max(greatest(p2."created_at", p2."updated_at", p2."sent_at")) from "proposals" as p2 where p2."id" = any(props."all")),
           (select max(pc."created_at") from "proposal_comments" as pc where pc."proposal_id" = any(props."all")),
           (select max(greatest(b2."created_at", b2."updated_at")) from "bookings" as b2
-            where b2."enquiry_id" = ${id} or b2."event_id" = any(its_events."all"))
+            where b2."enquiry_id" = ${id} or b2."event_id" = any(its_events."all")),
+          ${lastDayLetInTo(venueId, sql`array[lower(${outerColumn(enquiries.email)}), lower(${outerColumn(enquiries.guestEmail)})]`)}
         )`, cutoff)}
         and not exists (select 1 from "bookings" as kb
           where ((kb."enquiry_id" = ${id} and kb."event_id" is null) or kb."event_id" = any(its_events."keeping")) and ${liveBooking("kb")})
         and not exists (select 1 from "proposal_contract_versions" as cv where cv."proposal_id" = any(props."own"))
+        and not exists (select 1 from "payments" as pay where pay."proposal_id" = any(props."own"))
         and not exists (select 1 from "proposal_deposit_requests" as dr
           where dr."proposal_id" = any(props."own") or dr."event_id" = any(its_events."keeping"))
     )`,
@@ -886,6 +914,7 @@ async function runSteps(input: {
     enquiries: enquiryCount,
     failed: failedStates.length,
     failedStates,
+    looked: peopleLooked + enquiriesLooked,
     deferred: {
       people: duePeople.length - peopleLooked,
       enquiries: dueEnquiries.length - enquiriesLooked,

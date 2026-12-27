@@ -149,6 +149,9 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/plan-switches-postgres.test.ts",
   // The record of a plan sent to its venue, on a database of its own: what its keys hold, and its migration beside work in progress (T-1052).
   "src/__tests__/plan-sends-migration-postgres.test.ts",
+  // Who on the client's side may see an event (migration `*_event_participants`), on a database of its own: a row for everybody the three older
+  // rules let in and for nobody else, and what the table holds by itself.
+  "src/__tests__/event-participants-migration-postgres.test.ts",
   // Sending such a plan, with its switch open: what its sender had on screen or nothing, once however often it is pressed, and who reads what was frozen (T-1052).
   "src/__tests__/plan-send-postgres.test.ts",
   // ...beside every other writer of the plan, one stopped at each of its statements, both ways round; and cut off at each (T-1052).

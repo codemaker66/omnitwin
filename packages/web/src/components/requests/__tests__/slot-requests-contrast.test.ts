@@ -142,7 +142,8 @@ describe("the request card on the paper arrangement", () => {
 
   it.each([
     ".vv-request-what", ".vv-request-who", ".vv-request-detail", ".vv-request-handover-note", ".vv-request-choices legend",
-    ".vv-request-field", ".vv-request-action--take",
+    ".vv-request-field", ".vv-request-action--take", ".vv-request-readers", ".vv-request-words-who", ".vv-request-words-body",
+    ".vv-request-unread", ".vv-request-more", ".vv-request-asked-by",
   ])("keeps the %s words at AA on the card", (selector) => {
     const ink = colourOf(colourRule(slab, selector), tokens);
     expect(contrast(ink, card), `${selector} on the card`).toBeGreaterThanOrEqual(4.5);

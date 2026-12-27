@@ -410,6 +410,19 @@ describe("HallkeeperWorkspace event time", () => {
     const note = screen.getByText("Ready by 08:45 · The planner's time · no booking holds this room yet");
     expect(note.classList.contains("hkf-time-late")).toBe(true);
   });
+
+  it("sends a client who is not given the hours to the venue for them, and never says that there are none", () => {
+    mount({ data: { ...sheet, hoursWithVenue: true } });
+    expect(screen.getByText("Ask the venue for the hours")).toBeTruthy();
+    expect(screen.queryByText("Not in the Diary yet")).toBeNull();
+    cleanup();
+
+    // Their own final time stays theirs, and says nothing of a booking.
+    const instructions = EventInstructionsSchema.parse({ phaseDeadlines: [{ phase: "final", deadline: "2026-09-19T07:45:00.000Z" }] });
+    mount({ data: { ...sheet, instructions, hoursWithVenue: true } });
+    expect(screen.getByText("Ready by 08:45").classList.contains("hkf-time-late")).toBe(false);
+    expect(document.body.textContent).not.toMatch(/no booking/iu);
+  });
 });
 
 

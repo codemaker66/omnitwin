@@ -41,6 +41,7 @@ import { dealWasWonSql } from "./commercial-pipeline.js";
 import { storedDocument } from "./contracts.js";
 import { paymentView, requestView } from "./deposits.js";
 import { NOTE_ON, notesOnAny, type NoteThings } from "./note-links.js";
+import { movementsOf, recordedPayments } from "./payments/recorded-payments.js";
 import { eventsTheyPointAt } from "./people-erasure.js";
 import { liveContact, readPersonProfile, type PeopleConn } from "./people-records.js";
 import { canSeeRequest } from "./requests.js";
@@ -603,10 +604,10 @@ export async function onePerHuman(
   };
 }
 
-/** The links that let a layout's person see its event, as the client's own
- *  events page reads them (client-home.ts): the layout as the event's
- *  source, an approved sheet's source, or a live variant of that event. */
-const GRANTING_LINK_TYPES = ["source_configuration", "variant_configuration", "approved_snapshot_source"] as const;
+/** The links that say an event was laid out from a layout: the layout as the
+ *  event's source, an approved sheet's source, or a live variant of that
+ *  event. They let nobody see the event (event-participation.ts). */
+const LAID_OUT_LINK_TYPES = ["source_configuration", "variant_configuration", "approved_snapshot_source"] as const;
 const DIRECT_LINK_TYPES = ["source_configuration", "approved_snapshot_source"] as const;
 const LIVE_VARIANT_STATUSES = ["draft", "candidate", "approved"] as const;
 
@@ -873,9 +874,9 @@ async function historyOf(db: PeopleConn, venueId: string, links: PersonLinks) {
 
   // Events: of their deals, holding a booking made from their enquiries, laid
   // out from a layout of theirs (one they own here, or the layout of one of
-  // their enquiries or proposals), linked as the client's own events page
-  // reads a link (client-home.ts), or pointed at by one of their enquiries,
-  // deals or proposals itself, or made for one. Whose such an event is, the
+  // their enquiries or proposals), by a link that says so
+  // (LAID_OUT_LINK_TYPES), or pointed at by one of their enquiries, deals or
+  // proposals itself, or made for one. Whose such an event is, the
   // erasure says (eventsTheyPointAt), so that what it counts as theirs is
   // what their file and their notes show.
   const bookingsFromEnquiries = enquiryIds.length === 0 ? [] : await db.select({ eventId: bookings.eventId }).from(bookings)
@@ -902,7 +903,7 @@ async function historyOf(db: PeopleConn, venueId: string, links: PersonLinks) {
       eq(configurations.venueId, venueId),
       isNull(configurations.deletedAt),
       eq(events.venueId, venueId),
-      inArray(eventConfigurationLinks.linkType, [...GRANTING_LINK_TYPES]),
+      inArray(eventConfigurationLinks.linkType, [...LAID_OUT_LINK_TYPES]),
       or(
         and(isNull(eventConfigurationLinks.layoutVariantId), inArray(eventConfigurationLinks.linkType, [...DIRECT_LINK_TYPES])),
         and(
@@ -1127,6 +1128,18 @@ async function gatherFile(
       const deposits = await db.select().from(proposalDepositRequests)
         .where(and(inArray(proposalDepositRequests.proposalId, proposalIds), eq(proposalDepositRequests.venueId, venueId)));
       const proposalOfDeposit = new Map(deposits.map((row) => [row.id, row.proposalId]));
+      const records = await recordedPayments(db, proposalIds);
+      for (const { row, direction, takenBackBy } of records) {
+        entries.push({
+          kind: "payment", id: row.id, at: row.recordedAt.toISOString(), route: `/proposals/${row.proposalId}/payments`,
+          summary: line(direction === "received" ? "Payment recorded" : "Money given back", money(row.amountMinor, row.currency), takenBackBy === null ? null : "taken back"),
+          facts: {
+            title: titleOf.get(row.proposalId), amountMinor: row.amountMinor, currency: row.currency,
+            type: direction, method: row.method ?? undefined, day: row.paidOn ?? undefined,
+            ...(takenBackBy === null ? {} : { state: "taken_back" }),
+          },
+        });
+      }
       const payments = deposits.length === 0 ? [] : await db.select().from(depositPayments)
         .where(and(inArray(depositPayments.depositRequestId, idsOf(deposits)), eq(depositPayments.venueId, venueId)));
       for (const deposit of deposits) {
@@ -1136,7 +1149,7 @@ async function gatherFile(
           facts: {
             title: titleOf.get(deposit.proposalId), amountMinor: deposit.amountMinor, currency: deposit.currency,
             // Where it stands, as the deposit read says it.
-            state: requestView(deposit, payments.filter((payment) => payment.depositRequestId === deposit.id)).state,
+            state: requestView(deposit, payments.filter((payment) => payment.depositRequestId === deposit.id), movementsOf(records, deposit.id)).state,
           },
         });
       }
