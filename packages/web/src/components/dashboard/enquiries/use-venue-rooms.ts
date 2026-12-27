@@ -20,6 +20,8 @@ export type RoomLookup = (enquiry: {
 
 /** A venue's rooms as the Enquiries desk's Diary fact reads them. */
 export interface VenueDirectory {
+  /** The venue's name, as its letters are signed with it. */
+  readonly name: string;
   /** Each room's name and slug, by id. */
   readonly rooms: ReadonlyMap<string, { readonly name: string; readonly slug: string }>;
   /** The rooms have published figures: Trades Hall's, under either of its
@@ -90,6 +92,7 @@ export function useVenueRooms(venueIds: readonly string[]): VenueRooms {
         if (!mounted.current) return;
         const rooms = new Map(venue.spaces.map((space) => [space.id, { name: space.name, photo: roomPhoto(venue.slug, space.slug) }]));
         const directory: VenueDirectory = {
+          name: venue.name,
           rooms: new Map(venue.spaces.map((space) => [space.id, { name: space.name, slug: space.slug }])),
           published: isTradesHallVenueSlug(venue.slug),
         };

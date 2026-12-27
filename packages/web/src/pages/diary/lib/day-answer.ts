@@ -29,6 +29,8 @@ export interface DayAnswerLine {
 export interface DayAnswerTaken {
   readonly startMs: number;
   readonly endMs: number;
+  /** The event it is of, by id; null for a booking without one. */
+  readonly eventId: string | null;
   readonly line: DayAnswerLine;
 }
 
@@ -76,7 +78,7 @@ export function dayAnswer(
   };
   return roomsOnDay(entries, rooms, day).map((answer) => {
     // By start time; on a tie a booking keeps its place before a phase.
-    const hours = (entry: CalendarEntry) => ({ startMs: Date.parse(entry.startsAt), endMs: Date.parse(entry.endsAt) });
+    const hours = (entry: CalendarEntry) => ({ startMs: Date.parse(entry.startsAt), endMs: Date.parse(entry.endsAt), eventId: entry.eventId });
     const taken: readonly DayAnswerTaken[] = [
       ...answer.bookings.map((entry) => ({ ...hours(entry), line: bookingLine(entry) })),
       ...answer.phases.map((phase) => ({ ...hours(phase), line: phaseLine(phase) })),

@@ -211,6 +211,20 @@ describe("the enquiry's own bookings", () => {
     expect(standing.approve).toBe("The Diary holds the Grand Hall for this enquiry: 2nd option, decides Tue 1 Dec.");
   });
 
+  it("are behind the house's own closure and another event's use of the room, which give way to no option", () => {
+    const hold = entry({ kind: "hold", state: "hold", rank: 1, title: "Smith wedding" });
+    const closure = entry({ kind: "internal_block", state: "internal_block", title: "Floor polishing", startsAt: "2027-05-14T08:00:00.000Z", endsAt: "2027-05-14T15:00:00.000Z" });
+    const behindIt = standingFor({ entries: [hold, closure], own: [own(hold)] });
+    expect(behindIt.fact).toBe("1st option for this enquiry, behind House block, Floor polishing, 09:00–16:00");
+    expect(behindIt.approve).toContain("This enquiry is held behind it (1st option).");
+    const drinks = phase({ spaceId: HALL });
+    expect(standingFor({ entries: [hold, drinks], own: [own(hold)] }).fact).toBe("1st option for this enquiry, behind In use for Fraser wedding (Drinks reception), 17:00–18:30");
+    // The event they are booked for has the room themselves; and another option gives way.
+    expect(standingFor({ entries: [hold, drinks], own: [{ ...own(hold), eventId: drinks.eventId }] }).fact).toBe("1st option for this enquiry");
+    const other = entry({ kind: "hold", state: "hold", rank: 2, title: "Guild supper", startsAt: "2027-05-14T10:00:00.000Z" });
+    expect(standingFor({ entries: [hold, other], own: [own(hold)] }).fact).toBe("1st option for this enquiry");
+  });
+
   it("are led by the one that nothing is ahead of, though a hold behind another starts earlier", () => {
     const hold = entry({ kind: "hold", state: "hold", rank: 2, title: "Smith wedding", decisionAt: "2026-12-01T12:00:00.000Z" });
     const dinner = entry({ title: "Smith wedding dinner", startsAt: "2027-05-14T16:00:00.000Z" });

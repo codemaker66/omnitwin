@@ -923,6 +923,32 @@ export const enquiryStatusHistory = pgTable("enquiry_status_history", {
 ]);
 
 // ---------------------------------------------------------------------------
+// 7b-2. enquiry_replies (migration 0125, T-1025): the letters the venue's team
+// sent an enquirer from the desk. A row is written before its letter is handed
+// to the email service; whether it went is its email_sends row's to say, under
+// the key 'enquiry-reply:<enquiry id>:<reply id>'. It goes with its enquiry.
+// ---------------------------------------------------------------------------
+
+export const enquiryReplies = pgTable("enquiry_replies", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  enquiryId: uuid("enquiry_id").notNull(),
+  venueId: uuid("venue_id").notNull().references(() => venues.id, { onDelete: "cascade" }),
+  sentByUserId: uuid("sent_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  toAddress: text("to_address").notNull(),
+  subject: varchar("subject", { length: 200 }).notNull(),
+  body: text("body").notNull(),
+  /** The press that sent it: the same key again finds this letter. */
+  clientKey: uuid("client_key").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  foreignKey({ columns: [table.enquiryId, table.venueId], foreignColumns: [enquiries.id, enquiries.venueId], name: "enquiry_replies_enquiry_venue_fk" }).onDelete("cascade"),
+  unique("enquiry_replies_press").on(table.venueId, table.clientKey),
+  index("enquiry_replies_enquiry_idx").on(table.enquiryId, table.createdAt),
+  index("enquiry_replies_venue_created_idx").on(table.venueId, table.createdAt),
+  check("enquiry_replies_whole", sql`btrim(${table.toAddress}) <> '' AND btrim(${table.subject}) <> '' AND btrim(${table.body}) <> ''`),
+]);
+
+// ---------------------------------------------------------------------------
 // 7c. commercial spine — client accounts, contacts, opportunities.
 //
 // These tables turn an enquiry into a managed commercial record without
@@ -1417,9 +1443,11 @@ export const emailSends = pgTable("email_sends", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   // T-702, migration 0111: what a queued send needs. Unused until the next
-  // piece. A send names the venue it belongs to, and an event or enquiry only
-  // under that same venue. Each link column has a partial index, so removing
-  // an event or enquiry checks its sends (the keys are RESTRICT) by index.
+  // piece, but for first_tried_at: when a send that goes once was begun
+  // (OnceOnlySend in services/email.ts). A send names the venue it belongs to,
+  // and an event or enquiry only under that same venue. Each link column has a
+  // partial index, so removing an event or enquiry checks its sends (the keys
+  // are RESTRICT) by index.
   venueId: uuid("venue_id").references(() => venues.id),
   eventId: uuid("event_id"),
   enquiryId: uuid("enquiry_id"),

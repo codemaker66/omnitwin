@@ -3,7 +3,7 @@ import type { Enquiry } from "../../../api/enquiries.js";
 import { BOARD_COPY } from "../../../pages/diary/board-copy.js";
 import { bookingTimeLabel } from "../../../pages/diary/lib/board-overview.js";
 import { formatInlineDay } from "../../../pages/diary/lib/board-time.js";
-import { freeRoomsSaid, type DayAnswerLine, type DayAnswerRoom } from "../../../pages/diary/lib/day-answer.js";
+import { freeRoomsSaid, type DayAnswerLine, type DayAnswerRoom, type DayAnswerTaken } from "../../../pages/diary/lib/day-answer.js";
 import { HOLDABLE_ENQUIRY_STATES } from "../../../pages/diary/lib/enquiry-link.js";
 import { ENQUIRY_EVENT_TYPES } from "../../../pages/fresh/enquiry-fit.js";
 import { theRoom } from "../proposals/template-format.js";
@@ -78,6 +78,8 @@ export interface StandingRoom {
   readonly figure: string | null;
   readonly free: boolean;
   readonly lines: readonly StandingLine[];
+  /** The enquiry's own bookings here, by id, that something else is ahead of. */
+  readonly behind: readonly string[];
 }
 
 export interface EnquiryStanding {
@@ -176,17 +178,22 @@ export function enquiryStanding(input: StandingInput): EnquiryStanding {
   const shownAnywhere = (bookingId: string): boolean => day?.rooms.some((room) => shownIn(room, bookingId)) ?? false;
   const startsOnDay = (booking: Booking): boolean => day !== null
     && Date.parse(booking.startsAt) >= day.startMs && Date.parse(booking.startsAt) < day.endMs;
-  // What is ahead of the enquiry's own booking in the room asked for: the
-  // first confirmed booking that has any of a hold's time, whether the day's
-  // list shows the hold beside it (it has part) or leaves the hold out (it has
-  // all); and for interest only, the first of anything that has. One that
-  // only meets it, or is over before it, is not ahead of it.
-  const aheadOf = (booking: Booking): string | null => {
+  // What is ahead of the enquiry's own booking in its room: the first thing
+  // that has any of a hold's time and does not give way to it (a confirmed
+  // booking, the house's own closure, another event's phase), whether the
+  // day's list shows the hold beside it (it has part) or leaves the hold out
+  // (it has all); and for interest only, the first of anything that has. One
+  // that only meets it, or is over before it, is not ahead of it; nor is a
+  // phase of the event the enquiry itself is booked for.
+  const ownEvents = new Set(input.own.map((booking) => booking.eventId).filter((id) => id !== null));
+  const givesWay = ({ line, eventId }: DayAnswerTaken): boolean => line.kind === "hold"
+    || (line.kind === "in_use" && eventId !== null && ownEvents.has(eventId));
+  const aheadOf = (booking: Booking, room = askedRoom): string | null => {
     if (booking.kind !== "hold" && booking.kind !== "prospect") return null;
     const startMs = Date.parse(booking.startsAt);
     const endMs = Date.parse(booking.endsAt);
-    return askedRoom?.taken.find((other) => other.line.bookingId !== booking.id
-      && (booking.kind === "prospect" || other.line.kind === "confirmed")
+    return room?.taken.find((other) => other.line.bookingId !== booking.id
+      && (booking.kind === "prospect" || !givesWay(other))
       && other.startMs < endMs && other.endMs > startMs)?.line.text ?? null;
   };
   // In the room asked for, that day: shown among its lines, or behind what
@@ -219,6 +226,7 @@ export function enquiryStanding(input: StandingInput): EnquiryStanding {
         lines: room.lines.map((line) => ({
           key: line.key, kind: line.kind, text: line.text, own: line.bookingId !== null && ownIds.has(line.bookingId),
         })),
+        behind: held.filter((booking) => booking.spaceId === room.id && aheadOf(booking, room) !== null).map((booking) => booking.id),
       };
     });
   const elsewhere = own.filter((booking) => !shownAnywhere(booking.id))
