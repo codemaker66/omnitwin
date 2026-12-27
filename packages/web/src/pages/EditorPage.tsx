@@ -39,6 +39,7 @@ import { PlannerCockpit } from "../components/editor/cockpit/PlannerCockpit.js";
 import { EventKindPicker } from "../components/editor/event-kind/EventKindPicker.js";
 import { ObjectNotePanel } from "../components/editor/ObjectNotePanel.js";
 import { EventDetailsPanel } from "../components/editor/EventDetailsPanel.js";
+import { useEventDetailsOpen } from "../components/editor/use-event-details-open.js";
 import { TruthModeIndicator } from "../components/truth/TruthModeIndicator.js";
 import { FloatingWidgetFrame } from "../components/shared/FloatingWidgetFrame.js";
 import { BlueprintPage } from "./BlueprintPage.js";
@@ -1101,12 +1102,12 @@ function PlannerCommsLayer(): React.ReactElement {
   usePlannerRoomDimensions();
   // What was just taken out of the room is said, with Undo beside it (use-removal-receipts).
   useRemovalReceipts();
-  const [eventDetailsOpen, setEventDetailsOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"3d" | "2d">("3d");
   const [searchParams] = useSearchParams();
   const isNarrow = useIsNarrowViewport();
   const isTouch = useIsCoarsePointer();
   const configId = useEditorStore((s) => s.configId);
+  const [eventDetailsOpen, setEventDetailsOpen] = useEventDetailsOpen(configId);
   const isPublicPreview = useEditorStore((s) => s.isPublicPreview);
   const saveError = useEditorStore((s) => s.saveError);
   const saveClashed = useEditorStore((s) => s.saveConflict !== null);

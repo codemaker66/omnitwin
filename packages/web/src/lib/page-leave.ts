@@ -25,7 +25,9 @@ export function pageLetGo(): boolean {
  * as it will be again. Not once they have signed out, nor while a sign-out
  * leaves the page: Sign Out asks about the words first, and the browser never
  * asks after the person has signed out. Each memory listens with a function
- * of its own, so that one with nothing left does not stop the other's.
+ * of its own, so that one with nothing left does not stop the other's. A
+ * sign-in that ended with Event details open asked nobody, so there the sheet
+ * asks for itself (EventDetailsPanel).
  */
 export function holdPage(event: BeforeUnloadEvent): void {
   if (leaving) return;
