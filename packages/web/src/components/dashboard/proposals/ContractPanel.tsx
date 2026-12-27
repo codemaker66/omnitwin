@@ -9,7 +9,7 @@ import { formatMinorAsCurrency } from "../../../lib/money-input.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { recallTerms, rememberTerms, type WrittenTerms } from "./proposal-memory.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
-import { documentFacts } from "../../proposal/proposal-document-format.js";
+import { contractLineWords, documentFacts } from "../../proposal/proposal-document-format.js";
 import { venueMoment } from "../enquiries/enquiry-desk-format.js";
 import { OutOfDate } from "./OutOfDate.js";
 
@@ -244,9 +244,7 @@ function VersionText({ version }: { readonly version: StaffContractVersion }): R
               {formatMinorAsCurrency(quote.totalMinor, quote.currency)}, as quoted in version {String(document.proposal.version)}
               {quote.lineItems.length > 0 && (
                 <ul className="pr-contract__lines">
-                  {quote.lineItems.map((line, index) => (
-                    <li key={index}>{line.description}{line.quantity === 1 ? "" : ` × ${line.quantity.toLocaleString("en-GB")}`}: {formatMinorAsCurrency(line.lineTotalMinor, quote.currency)}</li>
-                  ))}
+                  {quote.lineItems.map((line, index) => <li key={index}>{contractLineWords(line, quote.currency)}</li>)}
                 </ul>
               )}
             </dd>

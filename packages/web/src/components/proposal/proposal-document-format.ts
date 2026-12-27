@@ -20,15 +20,31 @@ export interface DocumentFact {
   readonly value: string;
 }
 
+/** How many are coming: "126"; and once the client guarantees a number, which
+ *  is what a price a head is charged for at least, "126 expected, 110
+ *  guaranteed", or "110 guaranteed" where they are one number or no other is
+ *  known. Null while neither is. */
+export function guestsWords(expected: number | null, guaranteed: number | null | undefined): string | null {
+  const said = (count: number): string => count.toLocaleString("en-GB");
+  const coming = expected !== null && expected > 0 ? expected : null;
+  const least = guaranteed ?? null;
+  if (least === null) return coming === null ? null : said(coming);
+  return coming === null || coming === least ? `${said(least)} guaranteed` : `${said(coming)} expected, ${said(least)} guaranteed`;
+}
+
+/** Whether the guests are said as two numbers, which takes a line of its own. */
+export function saysTwoNumbers(facts: Pick<PublicProposal["facts"], "guestCount" | "guestsGuaranteed">): boolean {
+  return facts.guestsGuaranteed !== undefined && facts.guestCount !== null && facts.guestCount > 0 && facts.guestCount !== facts.guestsGuaranteed;
+}
+
 /** The event, as the facts row reads it, leaving out what is not known.
  *  "Other occasion" says nothing, so it is left out too. */
 export function documentFacts(facts: PublicProposal["facts"]): readonly DocumentFact[] {
   const out: DocumentFact[] = [];
   const date = eventDateLong(facts.eventDate);
   if (date !== null) out.push({ label: "Date", value: date });
-  if (facts.guestCount !== null && facts.guestCount > 0) {
-    out.push({ label: "Guests", value: facts.guestCount.toLocaleString("en-GB") });
-  }
+  const guests = guestsWords(facts.guestCount, facts.guestsGuaranteed);
+  if (guests !== null) out.push({ label: "Guests", value: guests });
   const occasion = facts.occasion === null || facts.occasion.trim().toLowerCase() === "other" ? null : occasionLabel(facts.occasion);
   if (occasion !== null) out.push({ label: "Occasion", value: occasion });
   if (facts.roomName !== null && facts.roomName.trim() !== "") out.push({ label: "Room", value: facts.roomName });
@@ -87,6 +103,12 @@ export function printedDecision(proposal: Pick<PublicProposal, "status" | "accep
 /** Exact money, pence and all, as a quote states it. */
 export function documentMoney(minor: number, currency: string): string {
   return formatMinorAsCurrency(minor, currency);
+}
+
+/** A line of a contract's price, the same to the venue and the client, with the
+ *  number it is counted for: "Dinner × 110: £7,150.00". */
+export function contractLineWords(line: { readonly description: string; readonly quantity: number; readonly lineTotalMinor: number }, currency: string): string {
+  return `${line.description}${line.quantity === 1 ? "" : ` × ${line.quantity.toLocaleString("en-GB")}`}: ${documentMoney(line.lineTotalMinor, currency)}`;
 }
 
 /** "Crawford wedding proposal — Trades Hall Glasgow — version 2": the tab's

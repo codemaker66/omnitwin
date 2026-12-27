@@ -39,6 +39,15 @@ const SIGNED: StaffContractVersion = {
     consentStatement: CONTRACT_CONSENT_STATEMENT, userAgent: "Mozilla/5.0 Safari", shareTokenPrefix: "abcdEFGH",
   },
 };
+/** Prepared once the client guaranteed 150 of the 180 they expect. */
+const GUARANTEED: StaffContractVersion = {
+  ...VERSION,
+  document: {
+    ...VERSION.document, event: { ...VERSION.document.event, guestCount: 180, guestsGuaranteed: 150 },
+    quote: { quoteId: null, currency: "GBP", subtotalMinor: 975_000, totalMinor: 975_000,
+      lineItems: [{ description: "Dinner", quantity: 150, unitAmountMinor: 6_500, lineTotalMinor: 975_000 }] },
+  },
+};
 const view = (versions: StaffContractVersion[], extra: Partial<StaffContractView> = {}): StaffContractView => ({ acceptedVersion: 1, clientEmail: "ada@example.test", versions, ...extra });
 
 // Terms being written live for the page; each test is a fresh page.
@@ -512,6 +521,14 @@ describe("a version read whole", () => {
     const latest = screen.getByTestId("contract-text-2");
     expect(latest.querySelector("summary")?.textContent).toBe("Read version 2");
     expect(latest.textContent).toContain("1. Deposit 30%.");
+  });
+
+  it("says for how many guests each line of the price is, in the words the client's own copy has", async () => {
+    mockGet.mockResolvedValue(view([GUARANTEED]));
+    render(<ContractPanel proposal={PROPOSAL} />);
+    const text = (await screen.findByTestId("contract-text-1")).textContent;
+    expect(text).toContain("180 expected, 150 guaranteed");
+    expect(text).toContain("£9,750.00, as quoted in version 1Dinner × 150: £9,750.00Terms");
   });
 
   it("can be read on an archived proposal too, where nothing can be changed", async () => {

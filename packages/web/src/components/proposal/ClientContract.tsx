@@ -5,7 +5,7 @@ import { getShareContract, signShareContract, type ContractSigned } from "../../
 import { saveMayHaveLanded } from "../../lib/may-have-landed.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { useLatestRequest } from "../../hooks/use-latest-request.js";
-import { documentFacts, documentMoney, venueLongDate, venueLongMoment } from "./proposal-document-format.js";
+import { contractLineWords, documentFacts, documentMoney, venueLongDate, venueLongMoment } from "./proposal-document-format.js";
 
 // ---------------------------------------------------------------------------
 // The client's contract (Plan 19 L5): the version the venue prepared from the
@@ -61,14 +61,26 @@ export function contractPreparedWords(version: number, document: ContractDocumen
 
 function ContractDocumentView({ document, hash }: { readonly document: ContractDocument; readonly hash: string }): ReactElement {
   const facts = documentFacts(document.event);
+  const quote = document.quote;
+  // Beside two numbers of guests, each line of the price says which it is counted for. A contract from before
+  // a number could be guaranteed reads as it did when it was sent or signed.
+  const lines = quote === null || document.event.guestsGuaranteed === undefined ? [] : quote.lineItems;
   return (
     <div className="pd-contract" data-testid="contract-document">
       <dl className="pd-contract__parties">
         <div><dt>Between</dt><dd>{document.venue.name}{document.venue.address.trim() === "" ? "" : `, ${document.venue.address}`}</dd></div>
         <div><dt>And</dt><dd>{document.client.name} ({document.client.email})</dd></div>
         {facts.map((fact) => <div key={fact.label}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}
-        {document.quote !== null && (
-          <div><dt>Price</dt><dd>{documentMoney(document.quote.totalMinor, document.quote.currency)}, as quoted in version {String(document.proposal.version)}</dd></div>
+        {quote !== null && (
+          <div>
+            <dt>Price</dt>
+            <dd>
+              {documentMoney(quote.totalMinor, quote.currency)}, as quoted in version {String(document.proposal.version)}
+              {lines.length > 0 && (
+                <ul className="pd-contract__lines">{lines.map((line, index) => <li key={index}>{contractLineWords(line, quote.currency)}</li>)}</ul>
+              )}
+            </dd>
+          </div>
         )}
       </dl>
       <h3 className="pd-contract__terms-heading">Terms</h3>

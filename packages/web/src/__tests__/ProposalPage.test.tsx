@@ -162,6 +162,41 @@ describe("the document", () => {
     await waitFor(() => { expect(document.title).toBe("Summer wedding — Grand Hall — Trades Hall Glasgow — version 1"); });
   });
 
+  it("says how many are guaranteed beside those expected, and beside the price only how many each line is for", async () => {
+    const perHead = (quantity: number): NonNullable<PublicProposal["quote"]> => ({
+      ...QUOTE, subtotalMinor: quantity * 6_500 + 90_000, totalMinor: quantity * 6_500 + 90_000,
+      lineItems: [
+        { description: "Dinner", quantity, unitAmountMinor: 6_500, lineTotalMinor: quantity * 6_500 },
+        { description: "Evening rolls", quantity: 100, unitAmountMinor: 900, lineTotalMinor: 90_000 },
+      ],
+    });
+    // The quote's words, whole: its lines and its total, and no sentence of the two numbers.
+    const quoteOf = (total: string, ...lines: readonly string[]): string => `The quoteItemQtyEachAmount${lines.join("")}Total${total}`;
+    const rolls = "Evening rolls100£9.00£900.00";
+    mockGetPublicProposal.mockResolvedValue(fixtureProposal({
+      facts: { eventDate: "2027-06-05", guestCount: 160, guestsGuaranteed: 140, occasion: "wedding", roomName: "Grand Hall", roomSlug: "grand-hall" },
+      quote: perHead(140),
+    }));
+    renderPage();
+    expect(within(await screen.findByTestId("proposal-facts")).getByText("160 expected, 140 guaranteed")).toBeTruthy();
+    expect(screen.getByTestId("proposal-facts").dataset["twoNumbers"]).toBe("true");
+    expect(screen.getByRole("region", { name: "The quote" }).textContent).toBe(quoteOf("£10,000.00", "Dinner140£65.00£9,100.00", rolls));
+    cleanup();
+    // One number said takes no line of its own on a phone.
+    mockGetPublicProposal.mockResolvedValue(fixtureProposal({
+      facts: { eventDate: "2027-06-05", guestCount: 140, guestsGuaranteed: 140, occasion: "wedding", roomName: "Grand Hall", roomSlug: "grand-hall" },
+      quote: perHead(140),
+    }));
+    renderPage();
+    expect(within(await screen.findByTestId("proposal-facts")).getByText("140 guaranteed")).toBeTruthy();
+    expect(screen.getByTestId("proposal-facts").dataset["twoNumbers"]).toBe("false");
+    cleanup();
+    mockGetPublicProposal.mockResolvedValue(fixtureProposal({ quote: perHead(160) }));
+    renderPage();
+    expect(within(await screen.findByTestId("proposal-facts")).getByText("160")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "The quote" }).textContent).toBe(quoteOf("£11,300.00", "Dinner160£65.00£10,400.00", rolls));
+  });
+
   it("leaves out what is not known, and an occasion that only says 'other'", async () => {
     mockGetPublicProposal.mockResolvedValue(fixtureProposal({
       facts: { eventDate: null, guestCount: null, occasion: "other", roomName: "Saloon", roomSlug: "saloon" },

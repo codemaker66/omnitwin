@@ -40,6 +40,28 @@ describe("the client's contract", () => {
     expect(contractPreparedWords(1, DOCUMENT)).toBe("Version 1 of the contract, prepared 27 October 2026, for the proposal you accepted (version 1).");
   });
 
+  it("says for how many guests each line of the price it binds is, once the client guarantees a number", async () => {
+    const quote = { quoteId: null, currency: "GBP" as const, subtotalMinor: 785_000, totalMinor: 785_000, lineItems: [
+      { description: "Dinner", quantity: 100, unitAmountMinor: 6_500, lineTotalMinor: 650_000 },
+      { description: "Evening rolls", quantity: 150, unitAmountMinor: 900, lineTotalMinor: 135_000 },
+    ] };
+    mockGet.mockResolvedValue(view({ document: { ...DOCUMENT, event: { ...DOCUMENT.event, guestsGuaranteed: 150 }, quote } }));
+    render(<ClientContract token={TOKEN} />);
+    const document = await screen.findByTestId("contract-document");
+    expect(document.textContent).toContain("180 expected, 150 guaranteed");
+    // Dinner is for 100 and the rolls for 150: nothing is said of the whole price.
+    expect(document.textContent).toContain("Price£7,850.00, as quoted in version 1Dinner × 100: £6,500.00Evening rolls × 150: £1,350.00Terms");
+    expect(document.textContent).not.toContain("Priced for");
+  });
+
+  it("reads to the letter as it did where it was prepared before a number could be guaranteed", async () => {
+    mockGet.mockResolvedValue(view());
+    render(<ClientContract token={TOKEN} />);
+    expect((await screen.findByTestId("contract-document")).textContent).toBe("BetweenTrades Hall Glasgow, 85 Glassford Street, Glasgow G1 1UH"
+      + "AndAda Client (ada@example.test)DateSaturday 5 December 2026Guests180OccasiongalaRoomGrand Hall"
+      + `Price£2,500.00, as quoted in version 1Terms1. The deposit is 25% of the hire fee.Document fingerprint (SHA-256): ${HASH}`);
+  });
+
   it("shows the document, the record a signature keeps, and signs with the name and the statement", async () => {
     mockGet.mockResolvedValueOnce(view()).mockResolvedValue(view({ signature: { signerName: "Ada Client", signedAt: "2026-10-27T11:00:00.000Z" } }));
     mockSign.mockResolvedValue({ signerName: "Ada Client", signedAt: "2026-10-27T11:00:00.000Z", already: false });

@@ -46,6 +46,7 @@ interface DeskRow {
   readonly clientName: string | null;
   readonly eventDate: string | null;
   readonly guestCount: number | null;
+  readonly guestsGuaranteed: number | null;
   readonly eventType: string | null;
   readonly latestTotalMinor: number | null;
   readonly latestCurrency: string | null;
@@ -200,6 +201,54 @@ describe.skipIf(testUrl === undefined)("the Proposals desk's ledger on isolated 
     expect(byId.get(stranger)).toMatchObject({ dealTitle: "Gala with a stranger", clientName: null, eventDate: null });
     // Nor is another venue's deal.
     expect(byId.get(foreign)).toMatchObject({ dealTitle: null, clientName: null, eventDate: null, guestCount: null });
+  });
+
+  it("says how many the client guarantees, from the proposal's event, else its deal's or its enquiry's, never another venue's or a deleted one's", async () => {
+    async function event(guaranteed: number | null, options: { readonly venueId?: string; readonly deleted?: boolean } = {}): Promise<string> {
+      const id = randomUUID();
+      await pool.query("INSERT INTO events (id, venue_id, name, guest_count, headcount_guaranteed, deleted_at) VALUES ($1, $2, 'Henderson wedding', 160, $3, $4)",
+        [id, options.venueId ?? VENUE, guaranteed, options.deleted === true ? new Date() : null]);
+      return id;
+    }
+    async function deal(eventId: string | null): Promise<string> {
+      const id = randomUUID();
+      await pool.query(
+        `INSERT INTO opportunities (id, venue_id, title, stage, guest_count, estimated_value_minor, currency, next_action, event_id)
+         VALUES ($1, $2, 'Henderson wedding', 'qualified', 160, 0, 'GBP', 'Draft', $3)`, [id, VENUE, eventId]);
+      return id;
+    }
+    async function enquiry(eventId: string | null): Promise<string> {
+      const id = randomUUID();
+      await pool.query(
+        `INSERT INTO enquiries (id, venue_id, name, email, estimated_guests, state, event_id)
+         VALUES ($1, $2, 'Iain Robertson', 'iain@example.test', 90, 'approved', $3)`, [id, VENUE, eventId]);
+      return id;
+    }
+    async function made(links: { readonly deal?: string; readonly enquiry?: string }, own: string | null = null): Promise<string> {
+      const id = await proposal("Henderson proposal", "draft", "2026-09-05T10:00:00Z", links);
+      if (own !== null) await pool.query("UPDATE proposals SET event_id = $2 WHERE id = $1", [id, own]);
+      return id;
+    }
+    const wanted = new Map<string, number | null>([
+      [await made({ deal: await deal(await event(150)) }, await event(140)), 140],
+      [await made({ deal: await deal(await event(150)) }), 150],
+      [await made({ enquiry: await enquiry(await event(80)) }), 80],
+      [await made({ deal: await deal(await event(150)), enquiry: await enquiry(await event(80)) }), 150],
+      // Nobody has said; and a nought stored for that.
+      [await made({ deal: await deal(await event(null)) }), null],
+      [await made({ deal: await deal(await event(0)) }), null],
+      [await made({ deal: await deal(null) }), null],
+      [await made({ deal: await deal(await event(150, { venueId: OTHER_VENUE })) }), null],
+      [await made({ deal: await deal(await event(150, { deleted: true })) }), null],
+    ]);
+    const rows = (await desk()).data;
+    expect(new Map(rows.map((row) => [row.id, row.guestsGuaranteed]))).toEqual(wanted);
+    // The number expected stays the deal's or the enquiry's own.
+    expect(new Set(rows.map((row) => row.guestCount))).toEqual(new Set([160, 90]));
+    for (const [id, guaranteed] of wanted) {
+      const res = await server.inject({ method: "GET", url: `/proposals/${id}`, headers: headers() });
+      expect((JSON.parse(res.body) as { data: DeskRow }).data.guestsGuaranteed).toBe(guaranteed);
+    }
   });
 
   it("gives a proposal opened by its address the same facts as its row", async () => {

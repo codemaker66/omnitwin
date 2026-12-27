@@ -1261,6 +1261,7 @@ export {
   ProposalLayoutItemSchema,
   ProposalLayoutSnapshotSchema,
   ProposalFactsSchema,
+  guestsPricedFor,
   ProposalVersionPayloadSchema,
   ProposalVersionContentSchema,
   findClaimInQuoteOrIncluded,

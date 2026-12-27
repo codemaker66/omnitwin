@@ -84,12 +84,22 @@ function money(minor: number, currency: string): string {
   return formatMinorAsCurrency(minor, currency).replace(/\.00$/u, "");
 }
 
+/** "160 guests", and "160 guests, 140 guaranteed" once the client guarantees a number. */
+function rowGuests(row: DeskProposal): string | null {
+  const guaranteed = row.guestsGuaranteed ?? null;
+  const guests = (count: number): string => `${count.toLocaleString("en-GB")} ${count === 1 ? "guest" : "guests"}`;
+  if (guaranteed === null) return row.guestCount === null ? null : guests(row.guestCount);
+  return row.guestCount === null || row.guestCount === guaranteed
+    ? `${guests(guaranteed)} guaranteed`
+    : `${guests(row.guestCount)}, ${guaranteed.toLocaleString("en-GB")} guaranteed`;
+}
+
 /** "Ailsa Henderson · Wedding · 160 guests · £18,400" as its parts. */
 export function rowDetails(row: DeskProposal): string[] {
   return [
     row.clientName,
     occasionLabel(row.eventType),
-    row.guestCount === null ? null : `${row.guestCount.toLocaleString("en-GB")} ${row.guestCount === 1 ? "guest" : "guests"}`,
+    rowGuests(row),
     row.latestTotalMinor === null ? null : money(row.latestTotalMinor, row.latestCurrency ?? "GBP"),
   ].filter((part): part is string => part !== null);
 }
@@ -571,9 +581,11 @@ const FACT_NOUNS: readonly (readonly [string, string])[] = [
 /** What a version saved now would take that the latest does not show its
  *  client, in the words and the order of the client's page: the event's
  *  facts, then the drawing. What the page does not show (no guests against
- *  none, an occasion of "other") is not said. */
+ *  none, an occasion of "other") is not said. A version from before facts were
+ *  kept shows its client today's, but never a number guaranteed. */
 export function takenChanges(next: ProposalNextVersion): readonly string[] {
-  const changes = [...eventChanges(next.facts.saved ?? next.facts.now, next.facts.now)];
+  const { saved, now } = next.facts;
+  const changes = [...eventChanges(saved ?? { ...now, guestsGuaranteed: undefined }, now)];
   if (next.layout === "changed") changes.push("the layout drawing");
   else if (next.layout === "added") changes.push("the layout drawing (now included)");
   else if (next.layout === "removed") changes.push("the layout drawing (now left out)");
@@ -600,6 +612,21 @@ function eventChanges(from: ProposalFacts, to: ProposalFacts): readonly string[]
     }
   }
   return changes;
+}
+
+/** Said beside the price of a version the client holds, when the number they
+ *  guarantee is not the one it was saved with. The version keeps its lines and
+ *  its sum: a new price is a new version, which somebody writes and sends.
+ *  `now` is undefined from an API that does not say. */
+export function guaranteedSinceWords(saved: ProposalFacts | null, now: number | null | undefined): string | null {
+  const was = saved?.guestsGuaranteed ?? null;
+  if (now === undefined || now === was) return null;
+  const said = (count: number): string => count.toLocaleString("en-GB");
+  const guests = (count: number): string => `${said(count)} ${count === 1 ? "guest is" : "guests are"} guaranteed now`;
+  if (now === null) return `No number is guaranteed now. This version was saved with ${said(was ?? 0)} guaranteed, and stays as it was sent.`;
+  return was === null
+    ? `${guests(now)}. This version was saved before that, and stays as it was sent.`
+    : `${guests(now)}. This version was saved with ${said(was)}, and stays as it was sent.`;
 }
 
 /** Where a first version starts: from nothing, so what is said is how the

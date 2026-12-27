@@ -1,0 +1,172 @@
+{
+ "the-guarantee-is-not-named": {
+  "file": "packages/web/src/components/proposal/proposal-document-format.ts",
+  "from": "const least = guaranteed ?? null;\n  if (least === null) return coming === null ? null : said(coming);",
+  "to": "const least = guaranteed ?? null;\n  if (least === null || coming !== null) return coming === null ? null : said(coming);"
+ },
+ "one-number-is-said-twice": {
+  "file": "packages/web/src/components/proposal/proposal-document-format.ts",
+  "from": "return coming === null || coming === least ?",
+  "to": "return coming === null ?"
+ },
+ "the-list-is-named-though-they-agree": {
+  "file": "packages/web/src/components/dashboard/proposals/price-list-format.ts",
+  "from": "if (guaranteed === null || expected === guaranteed) return null;",
+  "to": "if (guaranteed === null) return null;"
+ },
+ "none-expected-is-read-out": {
+  "file": "packages/web/src/components/dashboard/proposals/price-list-format.ts",
+  "from": "return expected === null || expected === 0 ?",
+  "to": "return expected === null ?"
+ },
+ "a-row-names-one-number": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "    : `${guests(row.guestCount)}, ${guaranteed.toLocaleString(\"en-GB\")} guaranteed`;",
+  "to": "    : guests(row.guestCount);"
+ },
+ "the-same-number-has-changed": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "if (now === undefined || now === was) return null;",
+  "to": "if (now === undefined) return null;"
+ },
+ "an-older-api-takes-it-back": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "if (now === undefined || now === was) return null;",
+  "to": "if ((now ?? null) === was) return null;"
+ },
+ "taken-back-unsaid": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "if (now === null) return `No number is guaranteed now.",
+  "to": "if (now === null) return `Nothing is known."
+ },
+ "a-template-says-those-expected": {
+  "file": "packages/web/src/components/dashboard/proposals/template-format.ts",
+  "from": "event.guaranteed === true ?",
+  "to": "false ?"
+ },
+ "a-line-of-a-contract-counts-nobody": {
+  "file": "packages/web/src/components/proposal/proposal-document-format.ts",
+  "from": "line.quantity === 1",
+  "to": "line.quantity > 0"
+ },
+ "a-line-at-the-number-is-named-as-another": {
+  "file": "packages/web/src/components/dashboard/proposals/price-list-format.ts",
+  "from": "count < 1 || count === goesBy) return [];",
+  "to": "count < 1) return [];"
+ },
+ "a-minimum-is-not-said-to-be-one": {
+  "file": "packages/web/src/components/dashboard/proposals/price-list-format.ts",
+  "from": "count > goesBy && count === rule?.minGuests ? \"the minimum of \" : \"\"",
+  "to": "count < 0 ? \"the minimum of \" : \"\""
+ },
+ "two-entries-of-one-name-are-one": {
+  "file": "packages/web/src/components/dashboard/proposals/price-list-format.ts",
+  "from": "return tier?.length === 1 ? tier[0] : undefined;",
+  "to": "return tier?.[0];"
+ },
+ "the-rooms-own-entry-does-not-come-first": {
+  "file": "packages/web/src/components/dashboard/proposals/price-list-format.ts",
+  "from": "const tiers = [named.filter((rule) => rule.spaceId !== null && rule.spaceId === spaceId), named",
+  "to": "const tiers = [named"
+ },
+ "another-steps-price-is-unsaid": {
+  "file": "packages/web/src/components/dashboard/proposals/price-list-format.ts",
+  "from": "if (rule.type !== \"tiered\" || costs(event.guestCount)) return null;",
+  "to": "if (rule.type !== \"tiered\" || !costs(event.guestCount)) return null;"
+ },
+ "one-line-twice-is-named-twice": {
+  "file": "packages/web/src/components/dashboard/proposals/price-list-format.ts",
+  "from": "listWords([...new Set(others)])",
+  "to": "listWords(others)"
+ },
+ "a-version-from-before-shows-the-guarantee": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "saved ?? { ...now, guestsGuaranteed: undefined }",
+  "to": "saved ?? now"
+ },
+ "a-new-guarantee-names-no-sent-price": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "if (now === undefined) return { follow: [], keep: proposals, short };",
+  "to": "if (now === undefined) return { follow: [], keep: [], short };"
+ },
+ "the-guarantee-it-was-sent-with-is-unsaid": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "const least = other(sent.guestsGuaranteed, headcountGuaranteed) ? `${guests(sent.guestsGuaranteed)} guaranteed` : null;",
+  "to": "const least: string | null = null;"
+ },
+ "one-priced-by-those-expected-is-passed-over": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "const pricedByExpected = sent.guestsGuaranteed === undefined && headcountGuaranteed !== null;",
+  "to": "const pricedByExpected = false;"
+ },
+ "a-head-is-priced-for-those-expected": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "guestCount: guaranteed ?? expected,",
+  "to": "guestCount: expected,"
+ },
+ "the-room-is-asked-for-the-guarantee": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "event={{ spaceId: priceEvent.spaceId, guestCount: expected }}",
+  "to": "event={priceEvent}"
+ },
+ "a-change-since-is-unsaid": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "WITH_CLIENT.includes(proposal.status) ? guaranteedSinceWords(facts, proposal.guestsGuaranteed) : null",
+  "to": "null"
+ },
+ "a-change-is-said-twice-on-a-draft": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "WITH_CLIENT.includes(proposal.status) ? guaranteedSinceWords",
+  "to": "true ? guaranteedSinceWords"
+ },
+ "a-template-is-priced-for-those-expected": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "guestCount: guestsPricedFor(eventRead.event.facts) ?? proposal.guestCount,",
+  "to": "guestCount: eventRead.event.facts.guestCount ?? proposal.guestCount,"
+ },
+ "one-number-takes-a-line-of-its-own": {
+  "file": "packages/web/src/components/proposal/proposal-document-format.ts",
+  "from": "facts.guestCount > 0 && facts.guestCount !== facts.guestsGuaranteed;",
+  "to": "facts.guestCount > 0;"
+ },
+ "which-number-the-list-goes-by-is-unsaid": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "{goesBy !== null && <p className=\"enq-next__hint\" data-testid=\"priced-for\">{goesBy}</p>}",
+  "to": "{null}"
+ },
+ "the-lines-for-another-number-are-unsaid": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "{asksList && <OtherNumbers lines={draft.lines} read={list.read} event={priceEvent} />}",
+  "to": "{null}"
+ },
+ "the-list-is-never-asked": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "useEffect(() => { if (asksList && list.read.status === \"idle\") list.load(); }, [asksList, list]);",
+  "to": "useEffect(() => undefined, [asksList, list]);"
+ },
+ "the-list-is-asked-without-a-guarantee": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "const asksList = guaranteed !== null && draft",
+  "to": "const asksList = draft"
+ },
+ "a-list-that-could-not-be-read-is-passed-over": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "if (read.rules === null && read.status !== \"error\") return",
+  "to": "if (read.rules === null) return"
+ },
+ "the-client-sees-no-lines-beside-two-numbers": {
+  "file": "packages/web/src/components/proposal/ClientContract.tsx",
+  "from": "const lines = quote === null || document.event.guestsGuaranteed === undefined ? [] : quote.lineItems;",
+  "to": "const lines = quote === null || document.event.guestsGuaranteed !== undefined ? [] : quote.lineItems;"
+ },
+ "a-contract-from-before-is-shown-another-way": {
+  "file": "packages/web/src/components/proposal/ClientContract.tsx",
+  "from": "const lines = quote === null || document.event.guestsGuaranteed === undefined ? [] : quote.lineItems;",
+  "to": "const lines = quote === null ? [] : quote.lineItems;"
+ },
+ "the-guarantee-a-price-was-sent-with-is-not-told": {
+  "file": "packages/api/src/services/event-numbers.ts",
+  "from": "guestsGuaranteed: frozenCount(row.guestsGuaranteed) ?? undefined",
+  "to": "guestsGuaranteed: undefined"
+ }
+}
