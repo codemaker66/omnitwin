@@ -1,0 +1,8 @@
+src/__tests__/names-in-words.test.ts
+src/__tests__/notes-readers-guard.test.ts
+src/__tests__/notes-routes.test.ts
+src/__tests__/pool-work-after-a-commit.test.ts
+src/__tests__/outer-column-guard.test.ts
+src/__tests__/platform-postgres-shards.test.ts
+src/__tests__/required-postgres-suites-check.test.ts
+src/__tests__/enquiry-sentence.test.ts

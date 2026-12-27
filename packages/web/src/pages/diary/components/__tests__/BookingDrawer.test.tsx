@@ -53,6 +53,11 @@ vi.mock("../../../../api/diary.js", async (importOriginal) => ({
 vi.mock("../../../../api/events.js", () => ({
   createEvent: createEventMock,
 }));
+// The calls and notes on what is open are proven by themselves (dashboard/notes): here, only what they are of.
+vi.mock("../../../../components/dashboard/notes/NotesOn.js", () => ({
+  NotesOn: ({ venueId, thing }: { readonly venueId: string; readonly thing: { readonly kind: string; readonly id: string } }) =>
+    <p data-testid="notes-on">{`${venueId} ${thing.kind} ${thing.id}`}</p>,
+}));
 
 const VENUE = "00000000-0000-4000-8000-000000000001";
 const GRAND_HALL = "00000000-0000-4000-8000-0000000000a1";
@@ -125,6 +130,19 @@ function renderEdit(
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+});
+
+describe("the calls and notes on a booking", () => {
+  it("are those on the booking that is open, and a booking not made yet has none", () => {
+    renderEdit(booking());
+    expect(screen.getByTestId("notes-on").textContent).toBe(`${VENUE} booking ${BOOKING_ID}`);
+    cleanup();
+    render(
+      <BookingDrawer mode={{ kind: "create", spaceId: GRAND_HALL, dayStartMs: 0, ownerUserId: VENUE }} rooms={ROOMS} venueId={VENUE} role="staff"
+        onClose={vi.fn<() => void>()} onSaved={vi.fn<(message: string) => void>()} />,
+    );
+    expect(screen.queryByTestId("notes-on")).toBeNull();
+  });
 });
 
 describe("BookingDrawer — floor plan section (the bind)", () => {

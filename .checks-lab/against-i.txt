@@ -1,0 +1,4 @@
+src/components/dashboard/notes/__tests__/NoteBox.test.tsx
+src/components/dashboard/notes/__tests__/note-draft.test.ts
+src/api/__tests__/notes-api.test.ts
+src/components/dashboard/notes/__tests__/notes-css.test.ts

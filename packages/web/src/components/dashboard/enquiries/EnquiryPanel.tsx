@@ -18,6 +18,7 @@ import type { EnquiryStanding } from "./enquiry-standing.js";
 import type { VenueRoom } from "./use-venue-rooms.js";
 import { theRoom } from "../proposals/template-format.js";
 import { useDeskWords, useUnsavedRecords, type KeptRecord } from "../desk-words.js";
+import { NotesOn } from "../notes/NotesOn.js";
 import { NOTE_WORDS, noteRecord, offersDecision } from "./decision-note.js";
 import {
   enquiryAddress, eventDateLong, eventDateParts, eventLead, eventWeekday, isLoggedCall, relativeAge, requestKind, requestNext, requestWords,
@@ -266,6 +267,8 @@ export function EnquiryPanel(props: EnquiryPanelProps): ReactElement {
             {props.canDraftWithAI && <EnquiryDrafts enquiry={enquiry} />}
           </>
         )}
+
+        <NotesOn venueId={enquiry.venueId} thing={{ kind: "enquiry", id: enquiry.id }} className="enq-section" />
 
         <section className="enq-section">
           <h3>Timeline</h3>
@@ -866,7 +869,8 @@ function EnquiryDrafts({ enquiry }: { readonly enquiry: Enquiry }): ReactElement
   const workVenueId = useAuthStore((state) => state.user?.venueId ?? null);
   const [open, setOpen] = useState(false);
   // The server builds the summary from the enquiry it holds, so only the id
-  // goes: never the guest's name, email address or message (ai-1).
+  // goes: never the guest's name, email address or message (ai-1). A
+  // colleague's note of a call it leaves out, and that is said here.
   const enquiryId = enquiry.id;
   const summarise = useCallback(() => draftEnquirySummary(enquiryId), [enquiryId]);
   if (available !== true || workVenueId !== enquiry.venueId) return null;
@@ -876,6 +880,7 @@ function EnquiryDrafts({ enquiry }: { readonly enquiry: Enquiry }): ReactElement
         <summary>Draft with AI</summary>
         {open && (
           <div className="enq-drafts__body">
+            {isLoggedCall(enquiry) && <p className="enq-next__hint">The note of the call is not sent to AI. The summary is drawn from the event details alone.</p>}
             <AIDraftPanel
               title="Enquiry summary"
               useCase="enquiry_summary"
