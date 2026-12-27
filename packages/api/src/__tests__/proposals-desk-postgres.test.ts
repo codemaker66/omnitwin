@@ -4,6 +4,7 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { DeskDeposit } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { proposalRoutes } from "../routes/proposals.js";
 import { withEventWriterTables } from "./helpers/event-writer-tables.js";
@@ -50,6 +51,7 @@ interface DeskRow {
   readonly latestTotalMinor: number | null;
   readonly latestCurrency: string | null;
   readonly linkOpenedAt: string | null;
+  readonly deposit: DeskDeposit | null;
   readonly lastSentAt: string | null;
   readonly hasLink: boolean;
   readonly linkOpen: boolean;
@@ -63,6 +65,7 @@ interface DeskBody {
   readonly data: readonly DeskRow[];
   readonly meta: { readonly total: number; readonly limit: number; readonly offset: number };
   readonly statusCounts: Readonly<Record<string, number>>;
+  readonly depositsToCome: number;
 }
 
 describe.skipIf(testUrl === undefined)("the Proposals desk's ledger on isolated PostgreSQL", () => {
@@ -71,7 +74,7 @@ describe.skipIf(testUrl === undefined)("the Proposals desk's ledger on isolated 
   const fixtureSchema = `proposals_desk_${randomUUID().replaceAll("-", "")}`;
   const tables = withEventWriterTables([
     schema.proposals, schema.proposalVersions, schema.opportunities, schema.contacts, schema.enquiries, schema.proposalShareTokens,
-    schema.proposalStatusHistory, schema.configurations, schema.spaces,
+    schema.proposalStatusHistory, schema.configurations, schema.spaces, schema.depositPayments, schema.users,
   ]);
 
   beforeAll(async () => {
@@ -150,6 +153,24 @@ describe.skipIf(testUrl === undefined)("the Proposals desk's ledger on isolated 
     expect(closed.meta.total).toBe(3);
     expect(closed.statusCounts).toEqual({ sent: 2, declined: 1, expired: 1, archived: 1, draft: 1 });
     expect((await server.inject({ method: "GET", url: "/proposals/desk?group=everything", headers: headers() })).statusCode).toBe(400);
+  });
+
+  it("says of the accepted ones alone that no deposit is on record, and lists those by themselves", async () => {
+    const mine = [await proposal("Accepted A", "accepted", "2026-09-05T10:00:00Z"), await proposal("Accepted B", "accepted", "2026-09-04T10:00:00Z")];
+    await proposal("Sent", "sent", "2026-09-05T10:00:00Z");
+    await proposal("Elsewhere", "accepted", "2026-09-05T10:00:00Z", { venueId: OTHER_VENUE });
+    const none = { state: "not_asked", amountMinor: null, heldMinor: 0, currency: "GBP", toCome: true };
+
+    const all = await desk();
+    expect(all.depositsToCome).toBe(2);
+    expect(all.data.map((row) => [row.title, row.deposit])).toEqual([["Sent", null], ["Accepted A", none], ["Accepted B", none]]);
+    const toCome = await desk("?deposit=to_come&limit=1");
+    expect(toCome.data.map((row) => row.id)).toEqual([mine[0]]);
+    expect(toCome.meta.total).toBe(2);
+    // What the page shows changes no count over the whole list.
+    expect(toCome.statusCounts).toEqual({ accepted: 2, sent: 1 });
+    expect((await desk("?group=drafts&deposit=to_come")).data).toEqual([]);
+    expect((await server.inject({ method: "GET", url: "/proposals/desk?deposit=paid", headers: headers() })).statusCode).toBe(400);
   });
 
   it("pages in its order without repeating or dropping a row", async () => {

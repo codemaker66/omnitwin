@@ -85,6 +85,8 @@ export const REQUIRED_POSTGRES_TEST_FILES = [
   "src/__tests__/guest-flow-replay-postgres.test.ts",
   "src/__tests__/migrate-before-deploy-postgres.test.ts",
   "src/__tests__/observations-postgres.test.ts",
+  // What a client writes about a request nobody has in hand is heard (T-1117).
+  "src/__tests__/requests-client-words-postgres.test.ts",
   "src/__tests__/requests-living-postgres.test.ts",
   "src/__tests__/requests-offline-replay-postgres.test.ts",
   "src/__tests__/requests-postgres.test.ts",
@@ -115,6 +117,8 @@ export const REQUIRED_POSTGRES_TEST_FILES = [
   "src/__tests__/contract-signatures-postgres.test.ts",
   "src/__tests__/deposits-postgres.test.ts",
   "src/__tests__/one-event-pain-points-postgres.test.ts",
+  "src/__tests__/hand-payments-postgres.test.ts",
+  "src/__tests__/payments-table-postgres.test.ts",
   "src/__tests__/proposal-archive-due-postgres.test.ts",
   "src/__tests__/stripe-test-mode-lock.test.ts",
   "src/__tests__/stripe-webhook-postgres.test.ts",

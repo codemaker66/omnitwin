@@ -326,7 +326,7 @@ const WINDOW_PROPOSER_VENUE_ROLES: ReadonlySet<string> = new Set(["staff", "admi
 const REQUEST_RAISER_VENUE_ROLES: ReadonlySet<string> = VENUE_FLOOR_ROLES;
 
 /** Who may acknowledge, take, hand over and resolve a request. */
-const REQUEST_HANDLER_ROLES: ReadonlySet<string> = new Set(["hallkeeper", "staff", "admin", "manager"]);
+export const REQUEST_HANDLER_ROLES: ReadonlySet<string> = new Set(["hallkeeper", "staff", "admin", "manager"]);
 
 export function isClientSideRole(role: string): boolean {
   return CLIENT_SIDE_ROLES.has(role);

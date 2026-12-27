@@ -75,11 +75,11 @@ function rejected(title, mutate, pattern) {
   test(title, () => { const input = fixture(); mutate(input); assert.throws(() => reconcileBrowser(input), pattern); });
 }
 
-test('the full 494 union requires 488 CPU, the one built-site case and all 5 GPU, with the original 54 skips and 4 executed expected failures', () => {
+test('the full 500 union requires 494 CPU, the one built-site case and all 5 GPU, with the original 54 skips and 4 executed expected failures', () => {
   const result = reconcileBrowser(fixture());
   assert.equal(result.verdict, 'complete-browser-gate-passed');
   assert.deepEqual(result.gpuScope, { required: true, cases: 5, executed: 5 });
-  assert.deepEqual(result.totals, { inventory: 494, cpu: 488, builtSite: 1, gpu: 5, ordinaryPasses: 436,
+  assert.deepEqual(result.totals, { inventory: 500, cpu: 494, builtSite: 1, gpu: 5, ordinaryPasses: 442,
     expectedFailures: 4, originalSkips: 54, failed: 0, flaky: 0, retries: 0,
     missing: 0, duplicated: 0, interrupted: 0, unrun: 0 });
 });
@@ -89,10 +89,10 @@ test('outside the GPU scope the complete CPU partition passes and the five GPU c
   const result = reconcileBrowser({ ...input, gpuReport: null, gpuRequired: false });
   assert.equal(result.verdict, 'cpu-browser-gate-passed-gpu-not-in-scope');
   assert.deepEqual(result.gpuScope, { required: false, cases: 5, executed: 0 });
-  assert.equal(result.totals.cpu, 488);
+  assert.equal(result.totals.cpu, 494);
   assert.equal(result.totals.builtSite, 1);
   assert.equal(result.totals.gpu, 0);
-  assert.equal(result.totals.ordinaryPasses, 431);
+  assert.equal(result.totals.ordinaryPasses, 437);
   assert.match(result.limits.at(-1), /not in scope, not passed/);
 });
 rejected('outside the GPU scope a missing CPU case still fails', (input) => {
@@ -152,7 +152,7 @@ const approvedSheetAdditions = [
   'd04ac5b0eb52f15c1dda-3381bf636d92993e3b62',
 ];
 test('the approved-sheet inventory admission adds exactly three ordinary Hallkeeper cases', () => {
-  assert.equal(baseline.inventoryAdmissions.length, 86);
+  assert.equal(baseline.inventoryAdmissions.length, 88);
   assert.deepEqual(baseline.inventoryAdmissions[0].caseIds, [...approvedSheetAdditions].sort());
   for (const id of approvedSheetAdditions) {
     const row = baseline.cases.find((entry) => entry.id === id);
@@ -2417,4 +2417,63 @@ test('the lost-model admission adds one ordinary case to the tour walk spec', ()
   assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
     BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+
+const logCallCases = [
+  { id: '7726687b6e640c626aa2-1cd9bb06a8feb9f08b01', title: 'keeps a call whose answer was lost on a phone, offers it from the list, and logs it once',
+    suitePath: ['enquiries-log-call.spec.ts', 'Log a call on the Enquiries desk'] },
+  { id: '7726687b6e640c626aa2-87ea07c53e4f0828652f', title: 'is written, put right and logged with the keyboard alone, and Escape keeps what was typed',
+    suitePath: ['enquiries-log-call.spec.ts', 'Log a call on the Enquiries desk'] },
+];
+test('the log-a-call admission adds exactly two ordinary cases to its own spec', () => {
+  const admission = baseline.inventoryAdmissions[86];
+  assert.equal(admission.date, '2026-12-26');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/enquiries-log-call.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, logCallCases.map((entry) => entry.id).sort());
+  for (const entry of logCallCases) {
+    const row = baseline.cases.find((one) => one.id === entry.id);
+    assert.equal(row?.file, 'enquiries-log-call.spec.ts');
+    assert.equal(row?.title, entry.title);
+    assert.deepEqual(row?.suitePath, entry.suitePath);
+    assert.equal(row?.project, 'chromium');
+    assert.equal(row?.expectedStatus, 'passed');
+  }
+});
+
+const roomsInPlaceCases = [
+  { id: 'cd96d8ce8be0fe874278-52c3e14a1d6dc180125e',
+    title: 'on a phone: a slot pressed at once opens, and has not moved when the requests come',
+    suitePath: ['day-board-rooms-in-place.spec.ts', 'The rooms on the Day Board keep their place'] },
+  { id: 'cd96d8ce8be0fe874278-5cdb69981b3e8bf43326',
+    title: 'in one column: a slot pressed at once opens, and has not moved when the requests come',
+    suitePath: ['day-board-rooms-in-place.spec.ts', 'The rooms on the Day Board keep their place'] },
+  { id: 'cd96d8ce8be0fe874278-f48b4725be2fc9e6638a',
+    title: 'beside the panel: a slot pressed at once opens, and has not moved when the requests come',
+    suitePath: ['day-board-rooms-in-place.spec.ts', 'The rooms on the Day Board keep their place'] },
+  { id: 'cd96d8ce8be0fe874278-e3ef38a8346229aacbea',
+    title: 'shows who asked, what for, the field and the buttons together, and the next action again once it is closed',
+    suitePath: ['day-board-rooms-in-place.spec.ts', 'A request opened from the first screen, on a small phone'] },
+];
+test('the rooms-in-place admission adds exactly four ordinary Day Board cases to its own spec', () => {
+  const admission = baseline.inventoryAdmissions[87];
+  assert.equal(admission.date, '2026-12-27');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/day-board-rooms-in-place.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, roomsInPlaceCases.map((entry) => entry.id).sort());
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'day-board-rooms-in-place.spec.ts').length, 4);
+  for (const entry of roomsInPlaceCases) {
+    const row = baseline.cases.find((one) => one.id === entry.id);
+    assert.equal(row?.file, 'day-board-rooms-in-place.spec.ts');
+    assert.equal(row?.title, entry.title);
+    assert.deepEqual(row?.suitePath, entry.suitePath);
+    assert.equal(row?.project, 'chromium');
+    assert.equal(row?.expectedStatus, 'passed');
+  }
 });
