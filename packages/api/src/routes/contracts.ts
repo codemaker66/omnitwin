@@ -31,6 +31,7 @@ import {
 } from "../services/contracts.js";
 import { notifyCommercialTeam } from "../services/commercial-notifications.js";
 import { proposalDeskPath } from "../services/client-answer-notice.js";
+import { tellReadyBookings } from "../services/ready-notice.js";
 import { resolveProposalShareToken } from "./proposals.js";
 
 // ---------------------------------------------------------------------------
@@ -323,6 +324,7 @@ export async function proposalShareContractRoutes(server: FastifyInstance, opts:
         request.log.error({ event: "contract.notice_failed", contractVersionId: latest.id, err }, "contract signed but the team's notice could not be written");
       }
     });
+    await besideTheRequest(() => tellReadyBookings(db, proposal.id, request.log));
     return reply.status(201).send({ data: { signerName: body.data.signerName, signedAt: signedAt.toISOString(), already: false } });
   });
 }

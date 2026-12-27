@@ -148,6 +148,8 @@ export async function seedAcceptedProposal(pool: Pool, options: {
   readonly totalMinor?: number;
   readonly status?: "accepted" | "sent";
   readonly ownEvent?: boolean;
+  /** The day the version says it is for; null for one that names none. */
+  readonly eventDate?: string | null;
 } = {}): Promise<AcceptedProposalFixture> {
   const venueId = randomUUID();
   const otherVenueId = randomUUID();
@@ -193,7 +195,7 @@ export async function seedAcceptedProposal(pool: Pool, options: {
       lineItems: [{ description: "Grand Hall hire", quantity: 1, unitAmountMinor: totalMinor, lineTotalMinor: totalMinor }],
       subtotalMinor: totalMinor, totalMinor,
     },
-    facts: { eventDate: "2026-12-05", guestCount: 180, occasion: "gala", roomName: "Grand Hall", roomSlug: "grand-hall" },
+    facts: { eventDate: options.eventDate === undefined ? "2026-12-05" : options.eventDate, guestCount: 180, occasion: "gala", roomName: "Grand Hall", roomSlug: "grand-hall" },
   };
   const status = options.status ?? "accepted";
   await pool.query(

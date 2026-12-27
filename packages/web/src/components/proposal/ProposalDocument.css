@@ -242,6 +242,13 @@
   font-size: 13px;
   line-height: 1.5;
 }
+.pd-paid h2:focus { outline: none; }
+.pd-paid h2:focus-visible { outline: var(--vv-focus-ring); outline-offset: 4px; }
+.pd-paid__list { display: grid; margin: 0; padding: 0; list-style: none; }
+.pd-paid__list li { display: grid; gap: 2px; padding: 10px 0; border-top: 1px solid var(--reg-rule); }
+.pd-paid__line { color: var(--reg-text-1); font-size: 15px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.pd-paid__list [data-corrected="true"] .pd-paid__line { color: var(--reg-text-2); text-decoration: line-through; }
+.pd-paid__corrected { color: var(--reg-text-2); font-size: 14px; line-height: 1.5; }
 .pd-link {
   padding: 0;
   border: 0;

@@ -1158,6 +1158,10 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
   await page.route(`${API}/venues/${VENUE_ID}/turnaround-rules`, (route) => {
     void route.fulfill({ json: { data: { rules: [], rooms: [], eventTypes: [] } } });
   });
+  // ...what must be on record before a booking is confirmed (T-1116),
+  await page.route(`${API}/venues/${VENUE_ID}/confirm-rule`, (route) => {
+    void route.fulfill({ json: { data: { rule: null, revision: 0, changedBy: null, changedAt: null } } });
+  });
   // ...and which rooms' dates assistants and the website may show.
   await page.route(`${API}/venues/${VENUE_ID}/forward-book`, (route) => {
     void route.fulfill({ json: { data: { rooms: [] } } });

@@ -2811,6 +2811,12 @@ export * from "./crowded-day.js";
 // the contract's simple electronic signature with its audit record.
 export * from "./deposits.js";
 export * from "./contracts.js";
+// Payments the venue took itself, by bank, card, cash or cheque, and how one is put right (T-943).
+export * from "./payments.js";
+// The venue's rule for confirming a booking, what a booking has of it, and what a confirmation rested on (T-1116).
+export * from "./confirm-rule.js";
+export * from "./join-booking.js";
+export * from "./ready-to-confirm.js";
 export * from "./reference-loadouts.js";
 export * from "./decision.js";
 // The job list (T-702): Stuck work for platform administrators.

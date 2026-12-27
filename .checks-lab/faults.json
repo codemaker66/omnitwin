@@ -1,0 +1,27 @@
+{
+ "a-booking-that-is-over-is-offered": {
+  "file": "packages/api/src/services/booking-readiness.ts",
+  "from": "      gt(bookings.endsAt, now),\n      only === undefined",
+  "to": "      only === undefined"
+ },
+ "an-event-that-is-over-is-offered": {
+  "file": "packages/api/src/services/join-booking.ts",
+  "from": "      or(isNull(events.id), notInArray(events.status, [...OVER])),\n",
+  "to": ""
+ },
+ "a-proposal-of-an-event-that-is-over-is-offered": {
+  "file": "packages/api/src/services/join-booking.ts",
+  "from": ".innerJoin(events, and(eq(events.id, proposals.eventId), isNull(events.deletedAt), notInArray(events.status, [...OVER])))",
+  "to": ".innerJoin(events, and(eq(events.id, proposals.eventId), isNull(events.deletedAt)))"
+ },
+ "an-undo-takes-back-what-a-colleague-did": {
+  "file": "packages/web/src/pages/diary/components/JoinToEnquiry.tsx",
+  "from": "seen: standing(joined.now), commandId",
+  "to": "seen: standing(booking), commandId"
+ },
+ "another-day-asks-for-more-on-record": {
+  "file": "packages/web/src/pages/diary/components/ConfirmFacts.tsx",
+  "from": "const notReady = readiness.unknown === \"other_day\"",
+  "to": "const notReady = String(readiness.unknown) === \"never\""
+ }
+}
