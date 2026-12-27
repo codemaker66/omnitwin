@@ -1,0 +1,42 @@
+{
+ "board-counts-whatever-the-number": {
+  "file": "packages/api/src/lib/hallkeeper-summary.ts",
+  "from": "marked.has(row.key) && tickStandsFor(marked.get(row.key), row.qty)",
+  "to": "marked.has(row.key)"
+ },
+ "a-clearing-a-day-later-is-passed-by": {
+  "file": "packages/api/src/lib/hallkeeper-progress.ts",
+  "from": "return pressedAt.getTime() < untickedAt.getTime();",
+  "to": "return pressedAt.getTime() < untickedAt.getTime() - 86_400_000;"
+ },
+ "a-later-press-is-refused-too": {
+  "file": "packages/api/src/lib/hallkeeper-progress.ts",
+  "from": "return pressedAt.getTime() < untickedAt.getTime();",
+  "to": "return true;"
+ },
+ "a-moment-still-to-come-is-believed": {
+  "file": "packages/api/src/lib/hallkeeper-progress.ts",
+  "from": "if (pressedAt.getTime() - now.getTime() > PRESS_AHEAD_MS) return true;",
+  "to": ""
+ },
+ "no-clock-may-be-a-minute-ahead": {
+  "file": "packages/api/src/lib/hallkeeper-progress.ts",
+  "from": "export const PRESS_AHEAD_MS = 5 * 60_000;",
+  "to": "export const PRESS_AHEAD_MS = 0;"
+ },
+ "clearing-of-a-clear-row-unsaid": {
+  "file": "packages/web/src/lib/sheet-tick-sender.ts",
+  "from": "|| (op.desiredChecked && !isForAnotherEvent(op, place) && judge(op) === \"same\")",
+  "to": "|| (!isForAnotherEvent(op, place) && judge(op) === \"same\")"
+ },
+ "landed-elsewhere-shown-here": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "      && !isForAnotherEvent(op, place) && !landedElsewhere(op)",
+  "to": "      && !isForAnotherEvent(op, place)"
+ },
+ "what-was-taken-back-here-is-told-to-the-server": {
+  "file": "packages/web/src/lib/sheet-tick-sender.ts",
+  "from": "(judge(op) === \"nothing\" || (",
+  "to": "(("
+ }
+}

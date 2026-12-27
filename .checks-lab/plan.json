@@ -1,0 +1,94 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/lib/__tests__/sheet-tick-sender.test.ts src/pages/__tests__/HallkeeperPage.two-addresses.test.tsx"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/hallkeeper-progress.test.ts"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "planted-faults-m",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs m"
+        },
+        {
+          "name": "planted-faults-k",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs k"
+        },
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-sheet.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-sheet.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-sheet.spec.ts; exit $c"
+        }
+      ]
+    },
+    "m": {
+      "steps": [],
+      "faults": {
+        "against": "against-m.txt",
+        "pkg": "api",
+        "names": [
+          "board-counts-whatever-the-number",
+          "a-clearing-a-day-later-is-passed-by",
+          "a-later-press-is-refused-too",
+          "a-moment-still-to-come-is-believed",
+          "no-clock-may-be-a-minute-ahead"
+        ]
+      }
+    },
+    "k": {
+      "steps": [],
+      "faults": {
+        "against": "against-k.txt",
+        "pkg": "web",
+        "names": [
+          "clearing-of-a-clear-row-unsaid",
+          "landed-elsewhere-shown-here",
+          "what-was-taken-back-here-is-told-to-the-server"
+        ]
+      }
+    }
+  }
+}

@@ -511,6 +511,13 @@ export const assetAccessories = pgTable("asset_accessories", {
 // Unique on (config_id, event_id, row_key), nulls not distinct — one tick
 // per manifest row per layout per event, and one per row in the eventless
 // scope. The checked_by / checked_at fields are audit — who ticked what when.
+//
+// quantity is the number the row stood at when it was pressed (migration
+// 0127). The row's key does not carry its number, so a layout that goes from
+// 2 round tables to 12 keeps the tick; the number says it was for 2, and the
+// row is open again (@omnitwin/types tickStandsFor). Null for ticks from
+// before that, and from a page that does not send it: they stand whatever the
+// row says.
 // ---------------------------------------------------------------------------
 
 export const hallkeeperProgress = pgTable("hallkeeper_progress", {
@@ -520,10 +527,38 @@ export const hallkeeperProgress = pgTable("hallkeeper_progress", {
   rowKey: varchar("row_key", { length: 300 }).notNull(),
   checkedBy: uuid("checked_by").references(() => users.id),
   checkedAt: timestamp("checked_at", { withTimezone: true }).defaultNow().notNull(),
+  /** What the row read when it was pressed; null counts as set whatever it reads now. */
+  quantity: integer("quantity"),
 }, (table) => [
   unique("hallkeeper_progress_config_event_row_unique").on(table.configId, table.eventId, table.rowKey).nullsNotDistinct(),
   index("hallkeeper_progress_config_idx").on(table.configId),
   index("hallkeeper_progress_event_idx").on(table.eventId),
+]);
+
+// ---------------------------------------------------------------------------
+// hallkeeper_unticks — the last time a row's tick was taken off (migration 0127)
+//
+// Taking a tick off deletes it, so a tick that waited for hours on a tablet
+// found an open row and set it again over a colleague's correction. This is
+// what it is held against: when the row was last taken off, and by whom
+// (lib/hallkeeper-progress.ts tickedBeforeUntick). One row for each sheet row
+// in each place its ticks are kept, on the tick's own key, written in the
+// transaction that deletes the tick. Staff's own act on the room: it names no
+// guest, and keeps the account's id alone, as the tick does.
+// ---------------------------------------------------------------------------
+
+export const hallkeeperUnticks = pgTable("hallkeeper_unticks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  configId: uuid("config_id").notNull().references(() => configurations.id, { onDelete: "cascade" }),
+  eventId: uuid("event_id").references(() => events.id, { onDelete: "cascade" }),
+  rowKey: varchar("row_key", { length: 300 }).notNull(),
+  untickedBy: uuid("unticked_by").references(() => users.id, { onDelete: "set null" }),
+  /** The person's own moment, by the corrected clock; recordedAt is the server's. */
+  untickedAt: timestamp("unticked_at", { withTimezone: true }).notNull(),
+  recordedAt: timestamp("recorded_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  unique("hallkeeper_unticks_config_event_row_unique").on(table.configId, table.eventId, table.rowKey).nullsNotDistinct(),
+  index("hallkeeper_unticks_event_idx").on(table.eventId),
 ]);
 
 // ---------------------------------------------------------------------------
