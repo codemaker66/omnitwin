@@ -846,7 +846,9 @@ export async function configurationReviewRoutes(
       const result = await db.transaction(async tx => {
         const current = await loadConfig(tx, config.id, true);
         if (current === null) throw new ConfigurationNotFoundError(config.id);
-        if (current.reviewStatus !== config.reviewStatus || !isRowPlanFormat(current.planFormat)) throw new SnapshotConflictError(config.id);
+        if (current.reviewStatus !== config.reviewStatus) throw new SnapshotConflictError(config.id);
+        // A save of the new planner has taken the plan over since it was read above. Nobody else has sent it.
+        if (!isRowPlanFormat(current.planFormat)) return null;
         const scope = body.data.notifyTeam ? null : await internalDemoReviewScope(tx, current, request.user, true);
         if (!body.data.notifyTeam && scope === null) throw new InternalDemoReviewForbiddenError();
         const result = await createSnapshot(tx, { configId: config.id, createdBy: request.user.id, baseUrl });
@@ -868,6 +870,7 @@ export async function configurationReviewRoutes(
         });
         return { ...result, submittedAt: at };
       });
+      if (result === null) return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);
       snapshot = result.snapshot;
       created = result.created;
       submittedAt = result.submittedAt;

@@ -142,6 +142,10 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/plan-save-failures-postgres.test.ts",
   // ...and many devices at once, beside everything else that happens to a plan: one seeded history, read back from the database and judged (T-1105).
   "src/__tests__/plan-save-history-postgres.test.ts",
+  // ...and an older plan, kept as rows, taken over by its first save: what was left in it is there, and it can be put back by hand.
+  "src/__tests__/plan-adoption-postgres.test.ts",
+  // ...and what stands around that plan: the colleagues who have it open together, its sheets and frozen layouts, and people's words in it.
+  "src/__tests__/plan-adoption-around-postgres.test.ts",
   // A new plan kept as one document, with the switch open: whole or not at all, the same request again the same plan, another's id taken,
   // and what meets the plan next, from its first save to the sweep and the hallkeeper's sheet of an empty room (T-926).
   "src/__tests__/plan-new-postgres.test.ts",

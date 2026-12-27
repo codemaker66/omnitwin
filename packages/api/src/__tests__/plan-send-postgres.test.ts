@@ -12,10 +12,11 @@ import { eraseLapsedPeople } from "../services/people-retention.js";
 import { removeLapsedPieceNotes } from "../services/piece-note-retention.js";
 import { setPlanSwitches } from "../services/plan-switches.js";
 import { createSnapshot } from "../services/sheet-snapshot.js";
+import { askedAbout, forgetWhoAsked } from "./helpers/plan-people.js";
 import { PLAN_ASKERS, PLAN_ASKER_NAMES, PLAN_CHAIR, PLAN_TABLE, PLAN_WORDS, disposablePlatformDatabase, type PlanAsker, type PlanAskerName, type PlantedPlan } from "./helpers/plan-readers.js";
 import { asSent, composeSave, copyOf, nudged, savingBench, withPieces, type Answered, type DeviceCopy, type PlantOptions, type SavingBench } from "./helpers/plan-saving.js";
 import {
-  askedAbout, composeSend, emailsOnceThereAre, everythingHeldOf, forgetWhoAsked, movesOf, sendPlan, sendsOf, sentAnswer, setSending, submissionEmailsOf, submitTo,
+  composeSend, emailsOnceThereAre, everythingHeldOf, movesOf, sendPlan, sendsOf, sentAnswer, setSending, submissionEmailsOf, submitTo,
   versionsOf, whileSending, type ComposedSend, type StoredVersion,
 } from "./helpers/plan-sending.js";
 import { STORED_NOTE, STORED_PLAN_NAMES, storedPlan, type StoredPlan } from "./helpers/stored-plans.js";

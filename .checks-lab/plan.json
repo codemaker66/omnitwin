@@ -1,0 +1,32 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "the-migrations-from-nothing",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "platform-gate-3-of-3",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 3/3"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/__tests__/plan-send-races-postgres.test.ts"
+    }
+   ]
+  },
+  "2": {
+   "steps": []
+  },
+  "3": {
+   "steps": []
+  },
+  "4": {
+   "steps": []
+  }
+ }
+}
