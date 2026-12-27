@@ -115,6 +115,8 @@ export const REQUIRED_POSTGRES_TEST_FILES = [
   "src/__tests__/contract-signatures-postgres.test.ts",
   "src/__tests__/deposits-postgres.test.ts",
   "src/__tests__/one-event-pain-points-postgres.test.ts",
+  "src/__tests__/hand-payments-postgres.test.ts",
+  "src/__tests__/payments-table-postgres.test.ts",
   "src/__tests__/proposal-archive-due-postgres.test.ts",
   "src/__tests__/stripe-test-mode-lock.test.ts",
   "src/__tests__/stripe-webhook-postgres.test.ts",

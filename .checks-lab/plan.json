@@ -1,0 +1,108 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "typecheck-web",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "typecheck-api",
+     "dir": "packages/api",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/dashboard/proposals/DepositPanel.tsx src/components/dashboard/proposals/RecordedPayments.tsx src/components/dashboard/proposals/__tests__/RecordedPayments.test.tsx src/components/dashboard/proposals/__tests__/deposit-format.test.ts src/components/dashboard/proposals/__tests__/payment-format.test.ts src/components/dashboard/proposals/__tests__/payment-press.test.ts src/components/dashboard/proposals/deposit-format.ts src/components/dashboard/proposals/payment-format.ts src/components/dashboard/proposals/payment-press.ts"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/hand-payments-postgres.test.ts src/routes/stripe-webhook.ts src/services/payments/hand-payments.ts"
+    },
+    {
+     "name": "lint-types",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/payments.ts"
+    },
+    {
+     "name": "web",
+     "tests": "web.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "route",
+     "tests": "route.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "looked-at",
+     "dir": ".",
+     "run": "cp .checks-lab/readability.ts packages/web/e2e/support/readability.ts; cp .checks-lab/look-pay-desk.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-pay-desk.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-pay-desk.spec.ts packages/web/e2e/look-pay-client.spec.ts packages/web/e2e/look-first-screen.spec.ts; exit $c"
+    },
+    {
+     "name": "browser-specs",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/proposals-desk.spec.ts e2e/proposal-deposit.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "planted-faults-g",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs g"
+    },
+    {
+     "name": "planted-faults-h",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs h"
+    }
+   ]
+  },
+  "g": {
+   "steps": [],
+   "faults": {
+    "against": "against-g.txt",
+    "pkg": "web",
+    "names": [
+     "the-question-does-not-say-that-the-reference-is-the-same",
+     "the-question-names-no-day",
+     "money-is-still-due-though-the-card-paid-it",
+     "the-deposit-is-not-read-again-as-the-form-opens",
+     "a-second-press-that-met-another-settles-the-first",
+     "a-first-press-that-met-another-is-unknown"
+    ]
+   }
+  },
+  "h": {
+   "steps": [],
+   "faults": {
+    "against": "against-h.txt",
+    "pkg": "api",
+    "names": [
+     "the-same-money-again-is-not-asked-about",
+     "the-same-money-is-asked-about-after-it-was-taken-back",
+     "money-given-back-is-the-money-that-came-in",
+     "another-day-is-the-same-money",
+     "a-day-later-is-another-payment",
+     "one-reference-on-another-day-is-another-payment",
+     "a-reference-is-compared-as-it-was-typed",
+     "no-reference-is-one-reference",
+     "two-references-tell-nothing-apart",
+     "the-team-is-not-told-of-money-that-came-twice",
+     "the-notice-counts-only-money-for-the-whole-deposit"
+    ]
+   }
+  }
+ }
+}

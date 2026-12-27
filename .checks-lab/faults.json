@@ -1,0 +1,87 @@
+{
+ "the-question-does-not-say-that-the-reference-is-the-same": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "check.sameReference ? \" with the same reference\" : \"\"",
+  "to": "check.sameReference ? \"\" : \"\""
+ },
+ "the-question-names-no-day": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "\"on\", dayWords(check.paidOn)]",
+  "to": "null, null]"
+ },
+ "money-is-still-due-though-the-card-paid-it": {
+  "file": "packages/web/src/components/dashboard/proposals/deposit-format.ts",
+  "from": "&& !readOnly && !byCardToo, pageOpen)",
+  "to": "&& !readOnly, pageOpen)"
+ },
+ "the-deposit-is-not-read-again-as-the-form-opens": {
+  "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+  "from": "(): void => { void read(); void readPayments(); }",
+  "to": "(): void => { void readPayments(); }"
+ },
+ "a-second-press-that-met-another-settles-the-first": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-press.ts",
+  "from": "leavesUnknown(error, askedAgain) || (askedAgain && error instanceof ApiError && error.code === MET_ANOTHER_CODE);",
+  "to": "leavesUnknown(error, askedAgain);"
+ },
+ "a-first-press-that-met-another-is-unknown": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-press.ts",
+  "from": "(askedAgain && error instanceof ApiError && error.code",
+  "to": "(error instanceof ApiError && error.code"
+ },
+ "the-same-money-again-is-not-asked-about": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "  if (again !== null) {",
+  "to": "  if (again !== null && records.length > 99) {"
+ },
+ "the-same-money-is-asked-about-after-it-was-taken-back": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "    takenBackBy !== null || direction !== sent.direction",
+  "to": "    direction !== sent.direction"
+ },
+ "money-given-back-is-the-money-that-came-in": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "takenBackBy !== null || direction !== sent.direction || row.amountMinor",
+  "to": "takenBackBy !== null || row.amountMinor"
+ },
+ "another-day-is-the-same-money": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "(paidOn >= from && paidOn <= until && (reference",
+  "to": "((reference"
+ },
+ "a-day-later-is-another-payment": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "const SAME_AGAIN_DAYS = 7;",
+  "to": "const SAME_AGAIN_DAYS = 0;"
+ },
+ "one-reference-on-another-day-is-another-payment": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "if (named !== undefined) return { ...named, sameReference: true };",
+  "to": ""
+ },
+ "a-reference-is-compared-as-it-was-typed": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": ".normalize(\"NFKC\").toUpperCase().replace(/[^\\p{L}\\p{N}]/gu, \"\")",
+  "to": ""
+ },
+ "no-reference-is-one-reference": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "filter(({ row }) => reference !== null && referenceRead",
+  "to": "filter(({ row }) => referenceRead"
+ },
+ "two-references-tell-nothing-apart": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": " && (reference === null || referenceRead(row.reference) === null))",
+  "to": ")"
+ },
+ "the-team-is-not-told-of-money-that-came-twice": {
+  "file": "packages/api/src/routes/stripe-webhook.ts",
+  "from": "const twice = heldMinor > 0",
+  "to": "const twice = heldMinor < 0"
+ },
+ "the-notice-counts-only-money-for-the-whole-deposit": {
+  "file": "packages/api/src/routes/stripe-webhook.ts",
+  "from": "const twice = heldMinor > 0",
+  "to": "const twice = heldMinor >= row.amountMinor"
+ }
+}

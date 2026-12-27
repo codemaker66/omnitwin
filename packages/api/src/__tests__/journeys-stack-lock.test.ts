@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { claimStack, runJourneysStack } from "../scripts/journeys-stack.js";
-import { JOURNEYS_CONTROL_ORIGIN, JOURNEYS_DATABASE_TARGET, JOURNEYS_DATABASE_VARIABLE } from "../scripts/journeys-stack-target.js";
+import { CARD_STAND_IN_KEY, JOURNEYS_CONTROL_ORIGIN, JOURNEYS_DATABASE_TARGET, JOURNEYS_DATABASE_VARIABLE } from "../scripts/journeys-stack-target.js";
 
 // ---------------------------------------------------------------------------
 // One journeys' stack at a time (scripts/journeys-stack.ts). A stack empties
@@ -58,5 +58,13 @@ describe("the journeys' stack: ready only when it serves", () => {
     expect(await ready.json()).toEqual({ ready: false });
     const manifest = await fetch(`${JOURNEYS_CONTROL_ORIGIN}/journeys/manifest`);
     expect(manifest.status).toBe(503);
+  });
+
+  it("the same port answers for the card provider, to its own key and to no other", async () => {
+    held.push(await claimStack());
+    const ask = (key: string): Promise<Response> =>
+      fetch(`${JOURNEYS_CONTROL_ORIGIN}/v1/checkout/sessions/cs_test_none`, { headers: { authorization: `Bearer ${key}` } });
+    expect((await ask("another-key")).status).toBe(401);
+    expect((await ask(CARD_STAND_IN_KEY)).status).toBe(404);
   });
 });

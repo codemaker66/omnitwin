@@ -5,7 +5,7 @@ import {
   composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, dueSentences, firstVersionWords, dueStillStanding, groupOf, layoutChoice, layoutFact, groupRows, historyMoments,
   linkVersionWords, recordsShown, savedLayoutWords,
   listWords, droppedChanges, notCarriedWords, proposalTone, proposalsSummary, putAsideWords, rowDetails, rowWhen, sameWords, startedAgainWords,
-  takenChanges, aiWordsWatch, noteWithGuidance, answerConsequence, elsewhereWords, nameChange, replyReadWords, sendConsequence, versionSays,
+  awaitsRecord, emptyFilterWords, filterQuery, rowDeposit, takenChanges, aiWordsWatch, noteWithGuidance, answerConsequence, elsewhereWords, nameChange, replyReadWords, sendConsequence, versionSays,
 } from "../proposals-desk-format.js";
 
 // ---------------------------------------------------------------------------
@@ -76,6 +76,49 @@ describe("a row", () => {
     expect(rowDetails(row())).toEqual([]);
     expect(rowDetails(row({ clientName: "Elaine Crawford", eventType: "wedding", guestCount: 1, latestTotalMinor: 1_840_000, latestCurrency: "GBP" })))
       .toEqual(["Elaine Crawford", "Wedding", "1 guest", "£18,400"]);
+  });
+});
+
+describe("where an accepted proposal's deposit stands, on its row", () => {
+  const due = { state: "requested", amountMinor: 62_500, heldMinor: 0, currency: "GBP", toCome: true };
+  const none = { state: "not_asked", amountMinor: null, heldMinor: 0, currency: "GBP", toCome: true };
+
+  it("says what is due, what came of it, and what was never asked for as no more than that", () => {
+    expect(rowDeposit(due)).toBe("£625 deposit due");
+    expect(rowDeposit({ ...due, heldMinor: 20_000 })).toBe("£200 of £625 deposit received");
+    expect(rowDeposit({ ...due, state: "processing" })).toBe("£625 deposit on its way");
+    expect(rowDeposit({ ...due, state: "mismatch" })).toBe("deposit paid does not match");
+    expect(rowDeposit({ ...due, state: "paid", heldMinor: 62_500, toCome: false })).toBe("£625 deposit paid");
+    expect(rowDeposit({ ...due, state: "partially_refunded", toCome: false })).toBe("deposit paid, part given back");
+    expect(rowDeposit({ ...due, state: "refunded", toCome: false })).toBe("deposit given back");
+    // Nothing written down, or received and given back in full: the list is told only what is held.
+    expect(rowDeposit(none)).toBe("no deposit held");
+    expect(rowDeposit({ ...none, heldMinor: 50_050, toCome: false })).toBe("£500.50 received");
+  });
+
+  it("says nothing where the list does not, or in a word this page does not know", () => {
+    expect(rowDeposit(null)).toBeNull();
+    expect(rowDeposit({ ...due, state: "disputed" })).toBeNull();
+    expect(rowDetails(row({ status: "accepted", clientName: "Elaine Crawford" }))).toEqual(["Elaine Crawford"]);
+    expect(rowDetails(row({ status: "accepted", clientName: "Elaine Crawford", deposit: due }))).toEqual(["Elaine Crawford", "£625 deposit due"]);
+  });
+
+  it("opens the form only for a payment that can be written down now", () => {
+    expect(awaitsRecord({ deposit: due })).toBe(true);
+    expect(awaitsRecord({ deposit: none })).toBe(true);
+    // One on its way or not matching is the deposit panel's to settle first.
+    expect(awaitsRecord({ deposit: { ...due, state: "processing" } })).toBe(false);
+    expect(awaitsRecord({ deposit: { ...due, state: "mismatch" } })).toBe(false);
+    expect(awaitsRecord({ deposit: { ...due, state: "paid", toCome: false } })).toBe(false);
+    expect(awaitsRecord({})).toBe(false);
+  });
+
+  it("asks the list for those alone, and says so when there are none", () => {
+    expect(filterQuery("deposit_to_come")).toEqual({ deposit: "to_come" });
+    expect(filterQuery("accepted")).toEqual({ group: "accepted" });
+    expect(filterQuery("all")).toEqual({});
+    expect(emptyFilterWords("deposit_to_come").title).toBe("No deposit is missing");
+    expect(emptyFilterWords("closed").title).toBe("Nothing under Closed");
   });
 });
 
