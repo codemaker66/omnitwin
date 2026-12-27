@@ -48,9 +48,13 @@ your own.
 Database work:
 
 ```bash
-pnpm --filter @omnitwin/api db:generate
 pnpm --filter @omnitwin/api db:migrate
 ```
+
+A migration is written by hand: the next `drizzle/NNNN_short_name.sql`, its entry at the end of
+`drizzle/meta/_journal.json`, and `src/db/schema.ts` changed to match. Don't let
+`db:generate` write one: Drizzle compares the schema with its own record of it, which stops at
+the third migration, so it would make every table since then a second time.
 
 Only run migrations against a real environment after confirming the target
 `DATABASE_URL` and the intended branch. Production migration application is

@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import ShardWeightsReporter, { balancedShares, costOfShares, measuredTimes, sharesByTime, timesTable } from './e2e-shard-weights.mjs';
 
+/** The repository's own table of times. */
+const TIMES = new URL('./e2e-shard-times.json', import.meta.url);
 const singles = (costs) => costs.map((cost) => ({ tests: 1, cost }));
 const sum = (values) => values.reduce((total, value) => total + value, 0);
 
@@ -112,6 +114,9 @@ test('the shares follow the table: a case\'s own time, else its file\'s usual, a
   const together = [{ file: 'b.spec.ts', title: 'quick' }, { file: 'b.spec.ts', title: 'slow' }];
   assert.deepEqual(sharesByTime([one('a.spec.ts'), together, one('new.spec.ts'), one('c.spec.ts')], table, 3), { shares: [1, 2, 2], costs: [1, 32, 7] });
   for (const wrong of ['3', null, -1, NaN]) assert.throws(() => sharesByTime([one('a.spec.ts')], { 'a.spec.ts': wrong }, 1), /a\.spec\.ts needs a number of seconds/u);
+  // Without a time every cut costs the same, and the first one found gave the last shard nearly every case.
+  for (const none of [{}, { 'a.spec.ts': 0, 'c.spec.ts': 0 }])
+    assert.throws(() => sharesByTime([one('a.spec.ts'), together, one('c.spec.ts')], none, 2), /no case has a time above zero/u);
 });
 
 test('a case that is added does not hand one shard a whole file more, as shares written down did', () => {
@@ -141,10 +146,10 @@ test('the reporter leaves the shares to the steps that follow, by the times in t
   for (const name of ['@playwright/test', 'playwright']) writeFileSync(join(inside, name, 'package.json'), JSON.stringify({ name }));
   writeFileSync(join(inside, 'playwright', 'lib', 'runner', 'testGroups.js'), 'exports.createTestGroups = (project) => project.tests.map((test) => ({ tests: [test] }));');
   // The slowest case that the repository's own table names, and two of its file that it does not: nine cases for eight shards, so those two share one.
-  const table = JSON.parse(readFileSync(new URL('./e2e-shard-times.json', import.meta.url), 'utf8'));
+  const table = JSON.parse(readFileSync(TIMES, 'utf8'));
   const [[slowest]] = Object.entries(table).filter(([name]) => name.includes(' \u203a ')).sort(([, a], [, b]) => b - a);
   const [file, ...title] = slowest.split(' \u203a ');
-  const one = (...own) => ({ location: { file: join(folder, 'e2e', ...file.split('/')) }, titlePath: () => ['', 'chromium', file, ...own] });
+  const one = (...own) => ({ id: own.join(' '), location: { file: join(folder, 'e2e', ...file.split('/')) }, titlePath: () => ['', 'chromium', file, ...own] });
   const tests = Array.from({ length: 9 }, (_, index) => (index === 3 || index === 4 ? one(`new ${index}`) : one(...title)));
   const reporter = (configFile) => {
     const made = new ShardWeightsReporter();
@@ -165,6 +170,27 @@ test('the reporter leaves the shares to the steps that follow, by the times in t
   process.stderr.write = complain;
   assert.match(said, /Cannot find module/u);
   assert.throws(() => readFileSync(left), /ENOENT/u);
+  // New times are asked for, and the folder holds none, or only other cases', or none above zero: a failure too, and the
+  // repository keeps the times it has.
+  const kept = readFileSync(TIMES, 'utf8'), results = join(folder, 'results'), asked = process.env.E2E_SHARD_RESULTS;
+  t.after(() => {
+    if (asked === undefined) delete process.env.E2E_SHARD_RESULTS; else process.env.E2E_SHARD_RESULTS = asked;
+    if (readFileSync(TIMES, 'utf8') !== kept) writeFileSync(TIMES, kept);
+  });
+  mkdirSync(results);
+  process.env.E2E_SHARD_RESULTS = results;
+  const measured = (id, duration) => JSON.stringify({ suites: [{ specs: [{ id, tests: [{ results: [{ duration }] }] }] }] });
+  for (const [found, why] of [[null, /no case of this suite was measured/u], [measured('another case', 900), /no case of this suite was measured/u],
+    [measured('new 3', 0), /no case has a time above zero/u]]) {
+    if (found !== null) writeFileSync(join(results, 'results.json'), found);
+    said = '';
+    process.stderr.write = (words) => { said += words; return true; };
+    assert.deepEqual(reporter(join(folder, 'playwright.config.ts')).onEnd(), { status: 'failed' });
+    process.stderr.write = complain;
+    assert.match(said, why);
+    assert.throws(() => readFileSync(left), /ENOENT/u);
+    assert.equal(readFileSync(TIMES, 'utf8'), kept);
+  }
 });
 
 test('what cannot be cut is refused', () => {

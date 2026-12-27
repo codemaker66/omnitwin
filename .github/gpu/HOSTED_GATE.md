@@ -27,6 +27,10 @@ exclusive creation. The request binds repository/operator IDs, source commit/tre
 run/attempt, a random 32-character nonce, a 25-minute expiry, status context and
 trusted/profile/verifier digests. The trusted file follows `verify-receipt.mjs`'s
 unchanged contract. The original prepared directory stays in the hosted job.
+Neither file may be over 2 MiB, the most that the worker and the publisher take:
+preparation measures both and issues no request that could be run and then not
+be published. The trusted file names every committed file, and was about 1.2 MB
+in December 2026.
 A request is issued only for an attempt shown to be running. GitHub reads the
 whole run as queued for as long as any job of it waits for a runner, however
 many of its jobs are running, so that reading is not waited on: it is settled by

@@ -1,0 +1,13 @@
+# The Python packages that CI's tests use, each at one version, so that a new release of one of them is a change of its
+# own here and never a red check on somebody else's change. pip is handed this file as its constraints (-c): a step of
+# ci.yml still names the packages it needs, and .github/scripts/python-tests.test.mjs holds that each stands here.
+#
+# The first five are what master's green run of 25 December 2026 had installed. OpenCV and pycolmap are at the versions
+# that the scanner's tools are used with (tools/xgrids-xbag).
+numpy==2.5.5
+Pillow==13.0.0
+pye57==0.5.0
+pyquaternion==0.9.9
+scipy==1.18.1
+opencv-python-headless==5.0.0.93
+pycolmap==4.2.0

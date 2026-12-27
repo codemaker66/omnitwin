@@ -41,8 +41,9 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches ./patches
 COPY packages/types/package.json ./packages/types/
 COPY packages/api/package.json ./packages/api/
-# Every workspace member's manifest must be present for a frozen install —
-# pnpm-workspace.yaml globs packages/* AND tools/*.
+# The other members the lockfile knows. A frozen install takes the members that
+# are here and passes over the rest (tools/credit-runner and tools/xgrids-lcc2
+# are not copied). Of these the API needs the two reconstruction-foundry ones.
 COPY packages/web/package.json ./packages/web/
 COPY packages/reconstruction-foundry/package.json ./packages/reconstruction-foundry/
 COPY tools/capture-factory/package.json ./tools/capture-factory/

@@ -1,0 +1,128 @@
+# =============================================================================
+# OMNITWIN — Production migrations, the second and audited pass
+# =============================================================================
+# It deploys nothing. Railway's GitHub integration builds and deploys the API
+# on the push to master itself, when a file it is built from has changed, and
+# waits neither for CI nor for this workflow; Vercel does the same for the web.
+# Both are usually live long before this starts.
+#
+# This runs AFTER the CI workflow has passed for a push to master (gated via
+# workflow_run), and after the production Environment's reviewer has let it
+# through. It applies the DB migrations that are still pending against the
+# production DATABASE_URL.
+#
+# Since 10 October 2026 Railway migrates BEFORE it promotes a new
+# container: its pre-deploy command (declared in .railway/railway.ts and
+# applied to Railway's stored settings) runs the same tail gate and
+# the pending migrations inside the built image (src/scripts/
+# migrate-before-deploy.ts), so the API never runs ahead of its schema the
+# way it did for eleven minutes on 9 October (0087). This workflow stays
+# as the audited second pass with the explicit 0044 approval gate; when
+# Railway has already migrated, which is the rule, it finds nothing pending.
+# The order in full: docs/engineering/deploy-ordering.md.
+#
+# Railway deploy is deliberately NOT triggered from this workflow —
+# coupling deploy orchestration into our repo would mean a Railway-
+# token secret lives here indefinitely. Letting Railway's built-in
+# webhook handle deploys keeps the secret surface minimal.
+#
+# Required GitHub Secrets:
+#   DATABASE_URL — Neon production pooled connection string
+# One-time production Environment variable while migration 0044 is pending:
+#   APPROVED_MIGRATION_0044_SHA256 — exact SHA-256 of the reviewed 0044 SQL.
+# The read-only gate ignores this variable after 0044 is journaled.
+# =============================================================================
+
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    branches: [master]
+    types: [completed]
+
+# Only one deploy at a time; later ones cancel earlier queued runs to
+# avoid a stale commit racing ahead.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+# The job's token reads this repository and nothing more.
+permissions:
+  contents: read
+
+# A silent download of the code is given up and tried again (ci.yml says why).
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 180
+
+jobs:
+  migrate:
+    name: Apply DB migrations
+    # Only a CI run that succeeded on a push to this repository's master.
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+    steps:
+      # Before anything is fetched: the commit must already be on master.
+      - name: Refuse a commit master does not contain
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          status="$(gh api "repos/${REPO}/compare/${HEAD_SHA}...master" --jq .status)"
+          case "${status}" in
+            identical|ahead) echo "master contains ${HEAD_SHA}." ;;
+            *) echo "::error::master does not contain ${HEAD_SHA} (compare status: ${status}); not deploying."; exit 1 ;;
+          esac
+
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+          # A job that holds a secret takes its packages from the registry, not from a cache that other runs fill.
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify migration tail and explicit 0044 approval
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          APPROVED_MIGRATION_0044_SHA256: ${{ vars.APPROVED_MIGRATION_0044_SHA256 }}
+        run: pnpm --filter @omnitwin/api db:verify-tail --deploy-gate
+
+      - name: Apply pending Drizzle migrations
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          set -e
+          echo "Applying migrations via drizzle-kit..."
+          pnpm --filter @omnitwin/api db:migrate
+          echo "Migrations applied."
+
+  notify-railway:
+    name: Notify (Railway auto-deploys via git)
+    needs: migrate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Print deploy context
+        run: |
+          echo "The production database has every migration of commit ${{ github.event.workflow_run.head_sha }}."
+          echo "This workflow deployed nothing. Railway builds and deploys the API on the push itself, without waiting for CI or for this run,"
+          echo "and migrates before it puts the new build live. It builds only when a file the API is built from has changed."
+          echo "Which commit the API runs now: https://api.venviewer.com/health/version"
