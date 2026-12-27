@@ -258,6 +258,31 @@
 .pr-deposit .enq-actions { margin-top: 12px; }
 .pr-deposit__in-force .enq-actions { margin-top: 14px; }
 
+/* Payments the venue took itself, beneath the deposit. */
+.pr-pay [data-goes] { scroll-margin: 176px 0 24px; }
+.pr-pay h3:focus, .pr-pay h4:focus, .pr-pay p:focus, .pr-pay__question:focus { outline: none; }
+.pr-pay__said { margin: 0; color: var(--enq-forest-ink); font-size: 14.5px; line-height: 1.5; }
+.pr-pay__said:not(:empty) { margin-bottom: 12px; }
+.pr-pay__held { margin: 0; color: var(--enq-forest-ink-2); font-size: 14px; line-height: 1.5; font-variant-numeric: tabular-nums; text-wrap: pretty; }
+.pr-pay .enq-actions { margin-top: 14px; }
+.pr-pay__form { margin-top: 16px; padding: 16px; border: 1px solid var(--enq-forest-rule); border-radius: 3px; }
+.pr-pay__form h4 { margin: 0; color: var(--enq-forest-ink); font-size: 16px; font-weight: 500; }
+.pr-pay__form .enq-next__hint { margin: 8px 0 0; }
+.pr-pay__choices { display: grid; gap: 0; margin-top: 14px; }
+.pr-pay__choices legend { margin: 0 0 2px; padding: 0; color: var(--enq-forest-ink-2); font-size: 13px; }
+.pr-pay__form[data-held="true"] :is(.pr-field, .pr-pay__choices) { opacity: 0.72; }
+.pr-pay__day input { color-scheme: dark; }
+.pr-pay__question { margin-top: 16px; padding: 12px 14px; border-left: 2px solid var(--enq-copper); color: var(--enq-forest-ink); font-size: 14.5px; line-height: 1.5; }
+.pr-pay__question p { margin: 0 0 6px; }
+.pr-pay__list { display: grid; margin: 16px 0 0; padding: 0; list-style: none; }
+.pr-pay__one { padding: 14px 0; border-top: 1px solid var(--enq-forest-rule); overflow-wrap: anywhere; }
+.pr-pay__one > p { margin: 0; }
+.pr-pay__line { color: var(--enq-forest-ink); font-size: 15px; font-variant-numeric: tabular-nums; }
+.pr-pay__one[data-taken-back="true"] .pr-pay__line { color: var(--enq-forest-ink-2); text-decoration: line-through; }
+.pr-pay__note, .pr-pay__by, .pr-pay__taken { color: var(--enq-forest-ink-2); font-size: 13.5px; line-height: 1.5; }
+.pr-pay__note { white-space: pre-wrap; }
+.pr-pay__one .pr-pay__take-back { margin-top: 10px; }
+
 /* The contract on an accepted proposal (Plan 19 L5). */
 .pr-contract__version { margin: 0; color: var(--enq-forest-ink); font-size: 15px; }
 .pr-contract__signature { margin: 6px 0 0; color: var(--enq-forest-ink-2); font-size: 14px; line-height: 1.5; }
@@ -283,3 +308,9 @@
 /* A record that could not be read again after a change. */
 .pr-out-of-date { margin: 0 0 14px; }
 .pr-out-of-date .enq-actions { margin-top: 8px; }
+/* The accepted ones with no whole deposit on record, under the stages. */
+.pr-to-come { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 10px 0 2px; }
+.pr-to-come .enq-button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+.pr-to-come .enq-button[aria-pressed="true"] { border-color: var(--enq-ink); box-shadow: inset 0 0 0 1px var(--enq-ink); }
+.pr-to-come__count { font-variant-numeric: tabular-nums; }
+.pr-to-come__hint { margin: 0; color: var(--enq-ink-2); font-size: 14px; }

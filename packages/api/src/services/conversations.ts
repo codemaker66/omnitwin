@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import {
   isClientSideRole,
   isOfficeRole,
@@ -139,16 +139,37 @@ export async function clientHoldsEventLink(conn: Conn, userId: string, eventId: 
     .from(eventConfigurationLinks)
     .innerJoin(configurations, eq(configurations.id, eventConfigurationLinks.configurationId))
     .innerJoin(events, eq(events.id, eventConfigurationLinks.eventId))
-    .where(and(
-      eq(eventConfigurationLinks.eventId, eventId),
-      eq(configurations.userId, userId),
-      eq(configurations.isPublicPreview, false),
-      isNull(configurations.deletedAt),
-      inArray(eventConfigurationLinks.linkType, [...CLIENT_LINK_TYPES]),
-      isNull(events.deletedAt),
-    ))
+    .where(and(eq(configurations.userId, userId), liveClientLink(eventId)))
     .limit(1);
   return link !== undefined;
+}
+
+/** What makes a link to the event a live one, whoever's it is. */
+function liveClientLink(eventId: string): SQL | undefined {
+  return and(
+    eq(eventConfigurationLinks.eventId, eventId),
+    eq(configurations.isPublicPreview, false),
+    isNull(configurations.deletedAt),
+    inArray(eventConfigurationLinks.linkType, [...CLIENT_LINK_TYPES]),
+    isNull(events.deletedAt),
+  );
+}
+
+/** Everybody on the client's side who holds a live link to the event, by
+ *  name: the same rows clientHoldsEventLink asks about one person. */
+export async function clientsOfEvent(conn: Conn, eventId: string): Promise<readonly { readonly id: string; readonly name: string; readonly role: string }[]> {
+  const rows = await conn
+    .select({ id: users.id, name: users.name, role: users.role })
+    .from(eventConfigurationLinks)
+    .innerJoin(configurations, eq(configurations.id, eventConfigurationLinks.configurationId))
+    .innerJoin(events, eq(events.id, eventConfigurationLinks.eventId))
+    .innerJoin(users, eq(users.id, configurations.userId))
+    .where(liveClientLink(eventId))
+    .orderBy(asc(users.name), asc(users.id));
+  // One plan or several, each person once; and staff who own a plan on the
+  // event are no client of it.
+  const clients = new Map(rows.filter((row) => isClientSideRole(row.role)).map((row) => [row.id, row]));
+  return [...clients.values()];
 }
 
 /** The audience decision for one thread, with the link proved for the

@@ -471,7 +471,7 @@ export async function executeConversationCommand(
   // Committed and recorded: tell the devices that asked (S7). Never a
   // replay, never the author of their own words, never a failure here.
   if (outcome.changed?.kind === "request.created") {
-    pushRequestMade(db, logger, outcome.changed.request);
+    pushRequestMade(db, logger, outcome.changed.request, actor.id);
   } else if (outcome.changed?.kind === "message.sent") {
     tellOfMessage(db, outcome.changed.thread, outcome.changed.message, logger);
   }

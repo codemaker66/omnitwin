@@ -147,6 +147,67 @@
   margin: 2px 0 0;
 }
 
+/* What people wrote about the request, on its card: who and when, then the
+   words as they were typed. The client's stand on the copper rule. */
+.vv-request-words {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+
+.vv-request-words li {
+  border-left: 2px solid var(--hk-line, #e4dcd0);
+  padding-left: 8px;
+}
+
+.vv-request-words li[data-client="true"] {
+  border-left-color: var(--hk-copper, #986246);
+}
+
+.vv-request-words-who {
+  color: var(--hk-ink-dim, #575a4e);
+  font-size: 12px;
+  margin: 0;
+}
+
+.vv-request-words-body {
+  color: var(--hk-ink, #2e382e);
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.vv-request-unread {
+  color: var(--hk-ink-dim, #575a4e);
+  font-size: 12px;
+  margin: 4px 0 0;
+}
+
+.vv-request-more {
+  align-items: center;
+  background: none;
+  border: 0;
+  color: var(--hk-forest, #385542);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 2px;
+  text-decoration: underline;
+}
+
+.vv-request-more:focus-visible {
+  outline: 2px solid var(--hk-copper, #986246);
+  outline-offset: 1px;
+}
+
 .vv-request-error {
   color: var(--hk-alert, #c2503e);
   font-size: 12px;
@@ -170,6 +231,11 @@
   list-style: none;
   margin: 0 0 8px;
   padding: 0;
+}
+
+/* On the request's own card, under the field and the outcomes. */
+.vv-request .vv-request-notices {
+  margin: 8px 0 0;
 }
 
 .vv-request-notice {
@@ -201,8 +267,13 @@
   margin-top: 6px;
 }
 
-/* A step that needs a word or a name (hand over, done another way) opens
-   under the actions, on the same card. */
+/* No step to take but to finish it, or the one pressed is said below. */
+.vv-request-actions:empty {
+  display: none;
+}
+
+/* The words for whoever asked and how it finished, and the name to hand it
+   over to: under the steps, on the same card. */
 .vv-request-followup {
   display: grid;
   gap: 8px;
@@ -263,8 +334,25 @@
   color: var(--hk-ink-dim, #575a4e);
 }
 
-.vv-request-ask {
-  justify-self: start;
+/* Two ways in, for the team and for the client who asked by phone: side by
+   side where they fit, one above the other on a phone. */
+.vv-request-asks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vv-request-asker {
+  display: grid;
+  gap: 6px;
+}
+
+/* Who asked by phone, and who wrote it down. */
+.vv-request-asked-by {
+  color: var(--hk-ink, #2e382e);
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 0;
 }
 
 /* --- The composer: what, how soon, how many, anything to add. ----------- */
@@ -309,6 +397,7 @@
 }
 
 .vv-request-field input,
+.vv-request-field textarea,
 .vv-request-field select {
   background: var(--hk-ivory-raised, #fffdf8);
   border: 1px solid var(--hk-line, #e4dcd0);
@@ -321,7 +410,28 @@
   width: 100%;
 }
 
+/* The words for the client, or for the team: two lines at first, as tall as
+   they need where the browser can. */
+.vv-request-field textarea {
+  box-sizing: border-box;
+  field-sizing: content;
+  line-height: 1.45;
+  max-height: 220px;
+  min-height: 60px;
+  padding: 9px 10px;
+  resize: vertical;
+}
+
+/* Who reads the words, said beside their field before anything is pressed. */
+.vv-request-readers {
+  color: var(--hk-ink-dim, #575a4e);
+  font-size: 12px;
+  line-height: 1.45;
+  margin: 0;
+}
+
 .vv-request-field input:focus-visible,
+.vv-request-field textarea:focus-visible,
 .vv-request-field select:focus-visible {
   border-color: var(--hk-forest, #385542);
   outline: 2px solid var(--hk-copper, #986246);
