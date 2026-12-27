@@ -1,0 +1,69 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "typecheck-web",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node ./node_modules/eslint/bin/eslint.js src/components/dashboard/EnquiriesView.tsx src/components/dashboard/__tests__/EnquiriesDepositsLine.test.tsx src/components/dashboard/enquiries/WhatWaits.tsx src/components/dashboard/enquiries/use-waiting-count.ts src/components/dashboard/enquiries/use-deposits-to-come.ts src/components/dashboard/enquiries/__tests__/WhatWaits.test.tsx src/components/dashboard/enquiries/__tests__/use-deposits-to-come.test.ts"
+    },
+    {
+     "name": "web",
+     "tests": "web.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "looked-at",
+     "dir": ".",
+     "run": "cp .checks-lab/readability.ts packages/web/e2e/support/readability.ts; cp .checks-lab/look-first-screen.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-first-screen.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-first-screen.spec.ts; exit $c"
+    },
+    {
+     "name": "browser-specs",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/enquiries-list-paging.spec.ts e2e/enquiries-log-call.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "planted-faults-g",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs g"
+    }
+   ]
+  },
+  "g": {
+   "steps": [],
+   "faults": {
+    "against": "against-g.txt",
+    "pkg": "web",
+    "names": [
+     "the-line-says-nought",
+     "the-line-is-asked-for-by-everybody",
+     "the-lines-place-is-not-kept",
+     "a-number-is-kept-for-another-venue",
+     "the-number-is-never-read-again",
+     "the-number-is-every-proposals",
+     "the-page-does-not-speak-of-a-cheque",
+     "the-page-hides-who-writes-it",
+     "the-second-paragraph-is-not-drawn",
+     "the-number-is-read-at-every-look",
+     "a-list-of-nothing-is-named",
+     "where-the-line-leads-is-not-said"
+    ]
+   }
+  }
+ }
+}

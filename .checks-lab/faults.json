@@ -1,0 +1,62 @@
+{
+ "the-line-says-nought": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "depositsToCome === null || depositsToCome === 0 ? null",
+  "to": "depositsToCome === null ? null"
+ },
+ "the-line-is-asked-for-by-everybody": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "useDepositsToCome(depositsHref === null ? null : replyVenueId)",
+  "to": "useDepositsToCome(replyVenueId ?? \"nobody\")"
+ },
+ "the-lines-place-is-not-kept": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "{depositsHref !== null && replyVenueId !== null && <WhatWaits items={waiting} />}",
+  "to": "{depositsHref !== null && replyVenueId !== null && waiting.some((item) => item !== null) && <WhatWaits items={waiting} />}"
+ },
+ "a-number-is-kept-for-another-venue": {
+  "file": "packages/web/src/components/dashboard/enquiries/use-waiting-count.ts",
+  "from": "last !== null && last.venueId === venueId ? last.count : null",
+  "to": "last !== null ? last.count : null"
+ },
+ "the-number-is-never-read-again": {
+  "file": "packages/web/src/components/dashboard/enquiries/use-waiting-count.ts",
+  "from": "setLooks((count) => count + 1)",
+  "to": "setLooks((count) => count)"
+ },
+ "the-number-is-every-proposals": {
+  "file": "packages/web/src/api/proposals.ts",
+  "from": "{ limit: 1, offset: 0, deposit: \"to_come\" }, signal)).depositsToCome",
+  "to": "{ limit: 1, offset: 0, deposit: \"to_come\" }, signal)).total"
+ },
+ "the-page-does-not-speak-of-a-cheque": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": "in cash or by cheque, its office",
+  "to": "or in cash, its office"
+ },
+ "the-page-hides-who-writes-it": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": "a reference and a short note, with the name of the member of staff who wrote it. Money",
+  "to": "a reference and a short note. Money"
+ },
+ "the-second-paragraph-is-not-drawn": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": "{item.more !== undefined && <dd><LegalText text={item.more} /></dd>}",
+  "to": "{null}"
+ },
+ "the-number-is-read-at-every-look": {
+  "file": "packages/web/src/components/dashboard/enquiries/use-waiting-count.ts",
+  "from": "if (readAt === null || Date.now() - readAt >= WAITING_COUNT_FRESH_MS) setLooks",
+  "to": "setLooks"
+ },
+ "a-list-of-nothing-is-named": {
+  "file": "packages/web/src/components/dashboard/enquiries/WhatWaits.tsx",
+  "from": "{waiting.length > 0 && (",
+  "to": "{waiting.length >= 0 && ("
+ },
+ "where-the-line-leads-is-not-said": {
+  "file": "packages/web/src/components/dashboard/enquiries/WhatWaits.tsx",
+  "from": " aria-label={`${words}: ${leads}`}",
+  "to": ""
+ }
+}

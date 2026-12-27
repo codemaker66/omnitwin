@@ -1,0 +1,9 @@
+src/components/dashboard/enquiries/__tests__/WhatWaits.test.tsx
+src/components/dashboard/enquiries/__tests__/use-deposits-to-come.test.ts
+src/components/dashboard/__tests__/EnquiriesDepositsLine.test.tsx
+src/pages/__tests__/DashboardPage.deposits-link.test.tsx
+src/pages/__tests__/DashboardPage.venue.test.tsx
+src/pages/__tests__/DashboardPage.clients-link.test.tsx
+src/pages/__tests__/DashboardPage.enquiry-link.test.tsx
+src/components/dashboard/__tests__/EnquiriesReplyAlarm.test.tsx
+src/components/dashboard/__tests__/EnquiriesView.test.tsx

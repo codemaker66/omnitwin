@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ENQUIRY_SOURCES, NON_BOOKING_ENQUIRY_TYPES } from "@omnitwin/types";
 import {
   countPhrase,
+  depositsNotOnRecord,
   deskGreeting,
   deskSummary,
   enquiryAddress,
@@ -176,6 +177,14 @@ describe("desk greeting", () => {
     expect(deskGreeting(NOW, "Elaine MacGregor")).toEqual({ date: "Thursday 24 September", greeting: "Good afternoon, Elaine" });
     expect(deskGreeting(Date.parse("2026-09-24T07:30:00.000Z"), null).greeting).toBe("Good morning");
     expect(deskGreeting(Date.parse("2026-12-31T19:00:00.000Z"), "  ")).toEqual({ date: "Thursday 31 December", greeting: "Good evening" });
+  });
+});
+
+describe("the deposits not on record", () => {
+  it("are counted in the Proposals desk's words, one as one", () => {
+    expect(depositsNotOnRecord(1)).toBe("1 deposit not on record");
+    expect(depositsNotOnRecord(3)).toBe("3 deposits not on record");
+    expect(depositsNotOnRecord(1_250)).toBe("1,250 deposits not on record");
   });
 });
 
