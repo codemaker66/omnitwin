@@ -11,7 +11,7 @@ early() {
   one() { local n=$1 t; shift; t=$(date +%s); (cd "$web" && bare "$@") > "$LAB/logs/early-$n.log" 2>&1; local s=$?; echo "EARLY $n: exit $s after $(( $(date +%s) - t )) s"; return $s; }
   one counts node --test ../../.github/gpu/reconcile-browser.test.mjs || bad=1
   one suites pnpm exec vitest run --maxWorkers=2 src/pages/__tests__/front-door-first-screen.test.tsx src/__tests__/first-file-fails.test.tsx src/__tests__/planner-boot-prefetch.test.ts \
-    src/__tests__/public-copy-sweep.test.ts src/__tests__/client-surface-contrast.test.ts src/pages/__tests__/RoomsHomePage.test.tsx src/lib/__tests__/route-documents.test.tsx src/__tests__/bundle-splitting.test.ts src/lib/__tests__/home-route-preload-plugin.test.ts & pids[suites]=$!
+    src/__tests__/public-copy-sweep.test.ts src/__tests__/client-surface-contrast.test.ts src/pages/__tests__/RoomsHomePage.test.tsx src/lib/__tests__/route-documents.test.tsx src/__tests__/bundle-splitting.test.ts src/lib/__tests__/home-route-preload-plugin.test.ts src/lib/__tests__/shared-chunk.test.ts src/components/__tests__/PerfOverlayMount.test.tsx src/observability/__tests__/page-release.test.ts & pids[suites]=$!
   one types pnpm typecheck & pids[types]=$!
   one lint pnpm exec eslint "${changed[@]}" & pids[lint]=$!
   for name in suites types lint; do wait "${pids[$name]}" || bad=1; done

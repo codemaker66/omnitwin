@@ -149,6 +149,14 @@ describe.skipIf(target === undefined)("conversations on migrated PostgreSQL", ()
 
   const send = (body: string, idempotencyKey = randomUUID()) => ({ body, idempotencyKey });
 
+  /** Who a message is recorded as delivered to, and when, as the table holds
+   *  it: a page shows an author only what other people did, to the millisecond. */
+  async function receiptRows(messageId: string): Promise<readonly { readonly recipient: string; readonly delivered: string }[]> {
+    const { rows } = await pool.query<{ recipient: string; delivered: string }>(
+      "SELECT recipient_user_id AS recipient, delivered_at::text AS delivered FROM message_receipts WHERE message_id = $1", [messageId]);
+    return rows;
+  }
+
   it("opens the slot's conversation once, however many times it is asked for", async () => {
     const f = await fixture();
     const first = granted(await openThreadCore(db, f.admin, f.venueId, { audience: "staff-private", subject: "booking", bookingId: f.bookingId }));
@@ -345,8 +353,14 @@ describe.skipIf(target === undefined)("conversations on migrated PostgreSQL", ()
     const unseen = granted(await listMessagesCore(db, f.staff, pub.id, { after: 0, limit: 50 }));
     expect(unseen.messages[0]?.receipts).toEqual([]);
 
-    // The client's screen fetches it: delivered, not read.
-    granted(await listMessagesCore(db, f.client, pub.id, { after: 0, limit: 50 }));
+    // The client's screen is sent it. Whether the answer arrived nobody can
+    // tell yet, so the author still sees no tick.
+    const fetched = granted(await listMessagesCore(db, f.client, pub.id, { after: 0, limit: 50 }));
+    expect(fetched.messages.map((message) => message.id)).toEqual([sent.message.id]);
+    expect(granted(await listMessagesCore(db, f.staff, pub.id, { after: 0, limit: 50 })).messages[0]?.receipts).toEqual([]);
+
+    // It asks for what comes after it, so it has it: delivered, not read.
+    expect(granted(await listMessagesCore(db, f.client, pub.id, { after: fetched.cursor, limit: 50 })).messages).toEqual([]);
     const delivered = granted(await listMessagesCore(db, f.staff, pub.id, { after: 0, limit: 50 })).messages[0]?.receipts ?? [];
     expect(delivered).toHaveLength(1);
     expect(delivered[0]?.recipientName).toBe("Morag");
@@ -370,6 +384,70 @@ describe.skipIf(target === undefined)("conversations on migrated PostgreSQL", ()
     expect(refused(await markReceiptCore(db, f.staff, sent.message.id, { mark: "read" })).code).toBe("OWN_MESSAGE");
   });
 
+  it("says nothing of a message whose answer was lost, and keeps the first instant of one that arrived", async () => {
+    const f = await fixture();
+    const pub = granted(await openThreadCore(db, f.staff, f.venueId, { audience: "client-facing", subject: "booking", bookingId: f.bookingId })).thread;
+    const one = granted(await sendMessageCore(db, f.staff, pub.id, send("Doors open at seven"))).message;
+    granted(await listMessagesCore(db, f.client, pub.id, { after: 0, limit: 50 }));
+    granted(await listMessagesCore(db, f.client, pub.id, { after: one.cursor, limit: 50 }));
+    const first = await receiptRows(one.id);
+    expect(first.map((row) => row.recipient)).toEqual([f.client.id]);
+
+    // The answer is lost on the way, so the screen asks from the same place again.
+    const two = granted(await sendMessageCore(db, f.staff, pub.id, send("The lift is out"))).message;
+    for (let tries = 0; tries < 2; tries += 1) {
+      const lost = granted(await listMessagesCore(db, f.client, pub.id, { after: one.cursor, limit: 50 }));
+      expect(lost.messages.map((message) => message.id)).toEqual([two.id]);
+    }
+    expect(await receiptRows(two.id)).toEqual([]);
+    expect(await receiptRows(one.id)).toEqual(first);
+
+    granted(await listMessagesCore(db, f.client, pub.id, { after: two.cursor, limit: 50 }));
+    expect((await receiptRows(two.id)).map((row) => row.recipient)).toEqual([f.client.id]);
+    expect(await receiptRows(one.id)).toEqual(first);
+  });
+
+  it("records a conversation's messages only, and never the asker's own", async () => {
+    const f = await fixture();
+    const floor = granted(await openThreadCore(db, f.staff, f.venueId, { audience: "staff-private", subject: "booking", bookingId: f.bookingId })).thread;
+    const pub = granted(await openThreadCore(db, f.staff, f.venueId, { audience: "client-facing", subject: "booking", bookingId: f.bookingId })).thread;
+    const note = granted(await sendMessageCore(db, f.staff, floor.id, send("Private: the client is late paying"))).message;
+    const said = granted(await sendMessageCore(db, f.staff, pub.id, send("We have you from ten"))).message;
+    const step = await db.transaction((tx) => postSystemMessage(tx, pub.id, "Fiona has this"));
+    if (step === null) throw new Error("the system's message was not written");
+
+    // A cursor counts the whole venue's messages, so this one is past the
+    // floor's note as well, which the administrator has not been shown.
+    granted(await listMessagesCore(db, f.admin, pub.id, { after: step.cursor, limit: 50 }));
+    expect(await receiptRows(note.id)).toEqual([]);
+    expect((await receiptRows(said.id)).map((row) => row.recipient)).toEqual([f.admin.id]);
+    // What the system wrote is nobody's own, so it is received like the rest.
+    expect((await receiptRows(step.id)).map((row) => row.recipient)).toEqual([f.admin.id]);
+
+    granted(await listMessagesCore(db, f.staff, floor.id, { after: note.cursor, limit: 50 }));
+    expect(await receiptRows(note.id)).toEqual([]);
+  });
+
+  it("looks at the newest of a long conversation, so a new message is never left out behind the old", async () => {
+    const f = await fixture();
+    const floor = granted(await openThreadCore(db, f.staff, f.venueId, { audience: "staff-private", subject: "booking", bookingId: f.bookingId })).thread;
+    const written = await db.insert(schema.messages).values(Array.from({ length: 201 }, (_, index) => ({
+      threadId: floor.id, venueId: f.venueId, kind: "text" as const, authorUserId: f.staff.id, authorName: f.staff.name, authorRole: f.staff.role, body: `Note ${String(index)}`,
+    }))).returning({ id: schema.messages.id, cursor: schema.messages.cursor });
+    const [oldest, ...rest] = written.sort((left, right) => left.cursor - right.cursor);
+    const newest = rest.at(-1);
+    if (oldest === undefined || newest === undefined) throw new Error("the conversation was not written");
+
+    granted(await listMessagesCore(db, f.admin, floor.id, { after: newest.cursor, limit: 50 }));
+    expect((await receiptRows(newest.id)).map((row) => row.recipient)).toEqual([f.admin.id]);
+    // Two hundred is the most a page holds, so all of the newest page is
+    // recorded; a screen that read its way here asked past the oldest before.
+    const [first] = rest;
+    if (first === undefined) throw new Error("the conversation was not written");
+    expect((await receiptRows(first.id)).map((row) => row.recipient)).toEqual([f.admin.id]);
+    expect(await receiptRows(oldest.id)).toEqual([]);
+  });
+
   it("names who has read a message in the order they read it, whoever had it first", async () => {
     const f = await fixture();
     const floor = granted(await openThreadCore(db, f.staff, f.venueId, { audience: "staff-private", subject: "booking", bookingId: f.bookingId })).thread;
@@ -377,8 +455,8 @@ describe.skipIf(target === undefined)("conversations on migrated PostgreSQL", ()
     const names = async (): Promise<readonly string[]> =>
       (granted(await listMessagesCore(db, f.staff, floor.id, { after: 0, limit: 50 })).messages[0]?.receipts ?? []).map((receipt) => receipt.recipientName);
 
-    granted(await listMessagesCore(db, f.hallkeeper, floor.id, { after: 0, limit: 50 }));
-    granted(await listMessagesCore(db, f.admin, floor.id, { after: 0, limit: 50 }));
+    granted(await listMessagesCore(db, f.hallkeeper, floor.id, { after: sent.message.cursor, limit: 50 }));
+    granted(await listMessagesCore(db, f.admin, floor.id, { after: sent.message.cursor, limit: 50 }));
     expect(await names()).toEqual(["Elaine", "The administrator"]);
 
     granted(await markReceiptCore(db, f.admin, sent.message.id, { mark: "read" }));
@@ -409,6 +487,34 @@ describe.skipIf(target === undefined)("conversations on migrated PostgreSQL", ()
     const later = granted(await clientConversationSnapshot(db, f.client, f.eventId, snapshot.cursor));
     expect(later.messages).toEqual([]);
     expect(later.cursor).toBe(snapshot.cursor);
+  });
+
+  it("tells the office that the client has a message once the client's page asks for the next, and never of a floor's note", async () => {
+    const f = await fixture();
+    const floor = granted(await openThreadCore(db, f.staff, f.venueId, { audience: "staff-private", subject: "booking", bookingId: f.bookingId })).thread;
+    const pub = granted(await openThreadCore(db, f.staff, f.venueId, { audience: "client-facing", subject: "booking", bookingId: f.bookingId })).thread;
+    const note = granted(await sendMessageCore(db, f.staff, floor.id, send("Private: the client is late paying"))).message;
+    // Another client's event at the same venue, with a conversation of its own.
+    const otherEventId = randomUUID();
+    await db.insert(schema.events).values({ id: otherEventId, venueId: f.venueId, name: "Another client's event", createdBy: f.admin.id });
+    const others = granted(await openThreadCore(db, f.staff, f.venueId, { audience: "client-facing", subject: "event", eventId: otherEventId })).thread;
+    const toOthers = granted(await sendMessageCore(db, f.staff, others.id, send("Your piper is booked"))).message;
+    const said = granted(await sendMessageCore(db, f.staff, pub.id, send("We have you from ten"))).message;
+
+    // Sent, which is not yet arrived.
+    const snapshot = granted(await clientConversationSnapshot(db, f.client, f.eventId, 0));
+    expect(snapshot.messages.map((message) => message.id)).toEqual([said.id]);
+    expect(await receiptRows(said.id)).toEqual([]);
+
+    // The page asks on from the cursor it was given, which is past the floor's
+    // note and the other client's message too: those it was never shown.
+    expect(granted(await clientConversationSnapshot(db, f.client, f.eventId, snapshot.cursor)).messages).toEqual([]);
+    const seenByOffice = granted(await listMessagesCore(db, f.staff, pub.id, { after: 0, limit: 50 })).messages[0]?.receipts ?? [];
+    expect(seenByOffice.map((receipt) => [receipt.recipientName, receipt.readAt])).toEqual([["Morag", null]]);
+    expect(note.cursor).toBeLessThan(snapshot.cursor);
+    expect(await receiptRows(note.id)).toEqual([]);
+    expect(toOthers.cursor).toBeLessThan(snapshot.cursor);
+    expect(await receiptRows(toOthers.id)).toEqual([]);
   });
 
   /** Sessions of this test's own pool waiting on one of these lock kinds:

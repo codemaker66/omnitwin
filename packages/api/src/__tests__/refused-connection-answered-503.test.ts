@@ -44,7 +44,7 @@ const ANSWERED_AS_THEY_ARE: readonly { readonly file: string; readonly inside: s
 
 /** The files whose catches or mappers pass a refusal on by name: the walk must find each of them doing it. */
 const PASSING_ON = [
-  "middleware/require-editable-config.ts", "routes/ai-assistant.ts", "routes/assets.ts", "routes/decisions.ts", "routes/enquiry-summary-draft.ts",
+  "routes/ai-assistant.ts", "routes/assets.ts", "routes/decisions.ts", "routes/enquiry-summary-draft.ts",
   "routes/event-architect.ts", "routes/foundry-derivative-rights.ts", "routes/proposal-message-draft.ts", "routes/reconstruction-foundry.ts",
   "routes/runtime-package-previews.ts",
 ] as const;

@@ -178,3 +178,21 @@ describe("the event name's module", () => {
     expect(reachedFrom("event-name.ts")).toEqual(["event-name.ts", "occasion.ts", "staff-rota-checks.ts"]);
   });
 });
+
+// Every staff desk loads the event plan's schemas, and a plan only names how
+// far a room's runtime package has come. Taken from asset-version.ts, that one
+// status brought the whole asset registry to the dashboard (T-1058).
+describe("the event plan's module", () => {
+  const REGISTRY = ["asset-version.ts", "runtime-venue-manifest.ts"];
+
+  it("names a runtime package's status without the asset registry", () => {
+    const reached = reachedFrom("event-plan-lifecycle.ts");
+    expect(reached).toContain("runtime-package-status.ts");
+    expect(reached.filter((module) => REGISTRY.includes(module))).toEqual([]);
+  });
+
+  it("takes the status from a leaf, which the registry passes on", () => {
+    expect(importsOf("runtime-package-status.ts")).toEqual([{ specifier: "zod", typeOnly: false }]);
+    expect(reachedFrom("asset-version.ts")).toContain("runtime-package-status.ts");
+  });
+});

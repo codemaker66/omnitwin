@@ -33,6 +33,12 @@ timed go audits accessibility-route-audit button-action-audit -g "public rooms h
 # What CI's Build job asks of the built site.
 timed site_build built && cp -r "$LAB/build/built" dist && REQUIRE_WEB_DIST=1 pnpm exec vitest run twin-chunk-budget public-copy-sweep hud-chunk-isolation > "$LAB/logs/built.log" 2>&1 || failed=1
 grep -E "✗|×|FAIL|Test Files|Tests |AssertionError|skipped" "$LAB/logs/built.log" | cut -c1-220 | head -20; rm -rf dist
+# The same as the live site builds it: with the name of its release, which stands in the page now and in no script.
+released() { (cd "$TENX_TREE/packages/web" && node "$LAB/bench/build-site.mjs" --out="$LAB/build/released" --release=4b1c0de > "$LAB/logs/released.log" 2>&1) || { tail -20 "$LAB/logs/released.log"; return 1; }
+  cp -r "$LAB/build/released" dist && REQUIRE_WEB_DIST=1 pnpm exec vitest run twin-chunk-budget public-copy-sweep hud-chunk-isolation > "$LAB/logs/released-tests.log" 2>&1; local s=$?; rm -rf dist; grep -E "×|FAIL|Test Files|Tests |AssertionError" "$LAB/logs/released-tests.log" | cut -c1-220 | head; return $s; }
+timed released || failed=1
+cp "$LAB/build/released/index.html" "$LAB/results/released.html"; grep -nE '<script type="module"|rel="stylesheet"|as="style"|rel="modulepreload"|venviewer-release|vv-front-door-template|heroPreload = |var modules = ' "$LAB/build/released/index.html" | cut -c1-300
+(cd "$LAB/build" && diff <(cd built && find assets -type f | sort) <(cd released && find assets -type f | sort) > "$LAB/logs/names.log" && echo "RELEASED: not one of $(find built/assets -type f | wc -l) files has another name" || { echo "RELEASED: names differ"; head -8 "$LAB/logs/names.log"; failed=1; })
 # The build twice more, each time with one half of the files' order gone: the case over the built pages has to say so.
 unordered() { local f=$1 rule=$2 what=$3; cp $f "$LAB/keep-order"; sed -i -E "$rule" $f; cmp -s $f "$LAB/keep-order" && echo "SPOILT $what: NOTHING WAS TAKEN AWAY"
   timed site_build spoilt && cp -r "$LAB/build/spoilt" dist && { REQUIRE_WEB_DIST=1 pnpm exec vitest run public-copy-sweep > "$LAB/logs/spoilt-order.log" 2>&1; sed 's/\x1b\[[0-9;]*m//g' "$LAB/logs/spoilt-order.log" | grep -E "^ *(×|FAIL) " | cut -c1-200 | grep -m1 "photograph of the hall last"; } \

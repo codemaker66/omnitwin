@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lte, sql, type SQL } from "drizzle-orm";
 import {
   isClientSideRole,
   isOfficeRole,
@@ -50,8 +50,9 @@ import { canManageVenue } from "../utils/query.js";
 //   threads_one_per_subject: the slot's conversation exists once.
 //
 //   RECEIPTS ARE FACTS. "Delivered" is written when the recipient's screen
-//   fetched the message, "read" and "acknowledged" when that screen said so.
-//   Nobody's tick is ever assumed.
+//   asks for what comes after the message, which only a screen that has it can
+//   do; "read" and "acknowledged" when that screen said so. Nobody's tick is
+//   ever assumed: an answer that was sent may never have arrived.
 //
 // Nothing here writes a booking, a layout or stock.
 // ---------------------------------------------------------------------------
@@ -73,7 +74,8 @@ type Conn = Pick<Database, "select" | "insert" | "update" | "execute">;
 const CLIENT_LINK_TYPES = ["source_configuration", "variant_configuration", "approved_snapshot_source"] as const;
 const SYSTEM_AUTHOR_NAME = "Venviewer";
 const SYSTEM_AUTHOR_ROLE = "system";
-/** How many messages a client's poll may carry at once. */
+/** How many messages a client's poll may carry at once, and the most any page
+ *  holds (MessageListQuerySchema). */
 const SNAPSHOT_LIMIT = 200;
 
 function deny(status: number, code: string, error: string): ConversationDeny {
@@ -507,18 +509,34 @@ async function receiptsFor(conn: Conn, messageIds: readonly string[]): Promise<R
   return map;
 }
 
-/** The fact of delivery: this person's screen now has these messages. */
-async function recordDelivered(conn: Conn, actor: ConversationActor, rows: readonly MessageRow[]): Promise<void> {
-  const received = rows.filter((row) => row.authorUserId !== actor.id);
-  if (received.length === 0) return;
+/** The fact of delivery: a screen that asks for what comes after a cursor has
+ *  what these threads hold up to it. Sending an answer proves nothing, since it
+ *  may be lost on the way, so a page is recorded by the ask that follows it.
+ *
+ *  `inThreads` names the threads the screen was shown. A cursor counts the
+ *  whole venue's messages, so it is past many this person never saw. A screen
+ *  asks onward page by page, so the newest page's worth passes none over.
+ *
+ *  Callers do this last: nothing they still have to read can then be refused
+ *  after the write has committed. */
+async function recordDelivered(conn: Conn, actor: ConversationActor, inThreads: SQL, after: number): Promise<void> {
+  if (after === 0) return;
+  const held = await conn
+    .select({ id: messages.id, authorUserId: messages.authorUserId, receiptOf: messageReceipts.recipientUserId })
+    .from(messages)
+    .leftJoin(messageReceipts, and(eq(messageReceipts.messageId, messages.id), eq(messageReceipts.recipientUserId, actor.id)))
+    .where(and(inThreads, lte(messages.cursor, after)))
+    .orderBy(desc(messages.cursor))
+    .limit(SNAPSHOT_LIMIT);
+  const arrived = held.filter((row) => row.receiptOf === null && row.authorUserId !== actor.id);
+  if (arrived.length === 0) return;
   await conn
     .insert(messageReceipts)
-    .values(received.map((row) => ({ messageId: row.id, recipientUserId: actor.id })))
+    .values(arrived.map((row) => ({ messageId: row.id, recipientUserId: actor.id })))
     .onConflictDoNothing();
 }
 
 async function presentMessages(conn: Conn, actor: ConversationActor, rows: readonly MessageRow[]): Promise<readonly Message[]> {
-  await recordDelivered(conn, actor, rows);
   const own = rows.filter((row) => row.authorUserId === actor.id).map((row) => row.id);
   const receipts = await receiptsFor(conn, own);
   return rows.map((row) => serializeMessage(row, receipts.get(row.id) ?? []));
@@ -542,14 +560,16 @@ export async function listMessagesCore(
   if (thread === null) return THREAD_NOT_FOUND;
   if (!(await admits(db, actor, thread))) return FORBIDDEN;
 
+  const inThread = eq(messages.threadId, threadId);
   const rows = await db
     .select()
     .from(messages)
-    .where(and(eq(messages.threadId, threadId), gt(messages.cursor, query.after)))
+    .where(and(inThread, gt(messages.cursor, query.after)))
     .orderBy(asc(messages.cursor))
     .limit(query.limit);
   const page = await presentMessages(db, actor, rows);
   const last = rows[rows.length - 1];
+  await recordDelivered(db, actor, inThread, query.after);
   return { ok: true, thread: serializeThread(thread), messages: page, cursor: last?.cursor ?? query.after };
 }
 
@@ -639,10 +659,11 @@ export async function clientConversationSnapshot(
   // (supplier-requests-5): read apart, a thread opened between the two reads
   // could hold a message the cursor handed out had already passed.
   const eventThreads = and(eq(threads.venueId, event.venueId), eq(threads.eventId, eventId), eq(threads.audience, "client-facing"));
+  const inEventThreads = inArray(messages.threadId, db.select({ id: threads.id }).from(threads).where(eventThreads));
   const rows = await db
     .select()
     .from(messages)
-    .where(and(inArray(messages.threadId, db.select({ id: threads.id }).from(threads).where(eventThreads)), gt(messages.cursor, after)))
+    .where(and(inEventThreads, gt(messages.cursor, after)))
     .orderBy(asc(messages.cursor))
     .limit(SNAPSHOT_LIMIT);
   const listed = await db.select().from(threads).where(eventThreads).orderBy(asc(threads.createdAt)).limit(100);
@@ -652,6 +673,8 @@ export async function clientConversationSnapshot(
   const threadRows = unlisted.length === 0 ? listed : [...listed, ...await db.select().from(threads).where(inArray(threads.id, unlisted))];
   const page = await presentMessages(db, actor, rows);
   const last = rows[rows.length - 1];
+  // Only what this page is shown: the floor's own notes are behind its cursor too.
+  await recordDelivered(db, actor, inEventThreads, after);
   return {
     eventId,
     threads: threadRows.map(serializeThread),

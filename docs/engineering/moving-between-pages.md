@@ -155,7 +155,9 @@ writes them there ([`lib/front-door-block-plugin.ts`](../../packages/web/src/lib
   over. The page asks for every upright weight itself and waits for them; an italic, or a family of
   its own, would have to be added there. The browser case fails for a word set in a face whose file has
   not come; the unit cases hold that every weight is waited for, which Chrome cannot show: it takes a
-  weight that nobody asked for from the file it has, where Firefox asks anew.
+  weight that nobody asked for from the file it has, where Firefox asks anew. This holds only where the
+  screen stands in the browser's own type. Whoever has kept the style sheets but not the faces, or comes
+  to "/" from inside the app before they are there, sees what every other page of the site shows.
 - **The page takes its place before the browser paints** (`lib/front-door-block.ts`): the
   keyboard stays on its link, the link under a resting mouse stays lit, and a link that somebody
   is pressing just then is left alone until the press has done its work.
@@ -167,9 +169,10 @@ writes them there ([`lib/front-door-block-plugin.ts`](../../packages/web/src/lib
 - **Both photographs say `decoding="sync"`,** the one in the document and the page's own: they are drawn
   in the same frame as the words around them, not whenever the browser likes.
 - **The files are asked for in this order:** the site's style sheets, then the app and the page's
-  own code, then the photograph. They are sent in the order they are asked for, and the photograph
-  is larger than the rest together: in front of the page's code it kept an old phone on a weak line
-  from using the page for two and a half seconds more. The document itself has that order, because
+  own code, then the photograph, which is larger than the rest together. In front of the page's code,
+  on a server that sends each file whole, it kept an old phone on a weak line from using the page for
+  two and a half seconds more. The live site's server sends the files in pieces by turns, so the order
+  counts for less there: measure a change to it on that server too. The document itself has it, because
   not every browser reads ahead: a server's own list of five visits each shows Chrome and Firefox
   asking for the sheets and the app before the scripts in `<head>` have run, and Safari's engine as
   it comes to them. So the build names the sheets first and moves the app's scripts to the page's

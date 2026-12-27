@@ -58,7 +58,8 @@ How it works and the rules that keep it safe are in [Moving between pages](../..
   and Firefox. Safari's engine asks as it comes to them, so the document itself has that order. A build that cannot make it stops.
 - As the page takes over, nobody sees it: the hall's name and photograph are there in every frame, and the link under the keyboard or
   a resting mouse keeps its colours.
-- No word is set in one of the site's faces before that face has come. Where it never comes, the words stay in the browser's own type.
+- On a first visit that begins at "/", no word of the page that takes over is set in one of its three upright typefaces before that
+  typeface has come. Where it never comes, the words stay in the browser's own type.
 - A press on the screen before the page is there does what it says.
 - What went wrong is said below it as soon as it is known; only the wait holds its words back for a moment.
 
@@ -74,28 +75,54 @@ How it works and the rules that keep it safe are in [Moving between pages](../..
   are named before the app, and the photograph last.
 - `first-file-fails.test.tsx`: the watch acts as soon as the opening screen is there.
 - `e2e/front-door-first-screen.spec.ts`: the same screen in a browser, property by property, on a phone and a computer; never a
-  frame without the hall's name or its photograph, or in which a way in changes its colours; no word in a face that has not come;
-  "Ask about a date" pressed before the form is there; another address.
+  frame without the hall's name or its photograph, or in which a way in changes its colours; on a first visit no word of the page in
+  a face that has not come; "Ask about a date" pressed before the form is there; another address.
 
 ## Measurements
 
-On hosted Linux machines with a line slowed underneath the browser, the site as it was and as it is in turns; middle values.
-What is measured is the head's words, the hall's name and the links, not the whole page.
+From a hosted Linux machine with a line slowed underneath the browser; middle values. What is measured is the head's words, the
+hall's name and the links, not the whole page.
 
-| First visit | before | after |
+First visits on the live site's own server: when its answer for "/" was there, the test put today's document or this change's in its
+place, and all other files came from the live server. Five goes each in Chrome; three in Safari's engine, where only the difference counts.
+
+| First visit, the live site's server | today | with this change's document |
 | --- | --- | --- |
-| Chrome, old phone (1.6 Mbit/s, 150 ms, processor slowed): the words / the page can be used | 6.00 / 5.38 s | 1.18 / 2.89 s |
+| Chrome, old phone (1.6 Mbit/s, 150 ms, processor slowed): the words / the page can be used / the photograph | 3.34 / 3.34 / 4.47 s | 0.94 / 3.01 / 4.56 s |
+| Chrome, phone: the same | 1.03 / 1.03 / 1.07 s | 0.41 / 0.96 / 0.98 s |
+| Chrome, office: the same | 0.42 / 0.42 / 0.42 s | 0.22 / 0.35 / 0.32 s |
+| Safari's engine, the old phone's line, processor not slowed: the same | | 2.97 s sooner / 1.83 s sooner / 0.45 s later |
+| Safari's engine, the phone's line: the same | | 0.66 / 0.34 / 0.25 s sooner |
+
+- Go by go, on the old phone in Chrome the page can be used as soon as before: 0.01 s sooner in the middle, sooner in 3 of 5.
+- The words are counted from the frame in which they are in the page. Today's fade in for another 0.62 s from there; this change's
+  stand at full strength at once. So the win is at least what the table says.
+
+The gate before that ran on a small server that sends each file whole, in the order asked. It lets the photograph through before the
+page's own files, so today's page is slower there than on the live site:
+
+| First visit, the small server | before | after |
+| --- | --- | --- |
+| Chrome, old phone: the words / the page can be used | 6.00 / 5.38 s | 1.18 / 2.89 s |
 | Chrome, phone: the same | 1.75 / 1.20 s | 0.51 / 1.02 s |
 | Chrome, office: the same | 0.86 / 0.39 s | 0.20 / 0.38 s |
-| Safari's engine, the old phone's line, processor not slowed: the same | 4.47 / 4.47 s | 0.31 / 1.68 s |
-| Safari's engine, the phone's line: the same | 1.24 / 1.24 s | 0.15 / 0.54 s |
+| Safari's engine, the old phone's line, processor not slowed: the same | 5.46 / 5.46 s | 1.24 / 2.70 s |
+| Safari's engine, the phone's line: the same | 1.72 / 1.72 s | 0.61 / 1.05 s |
 
-- "Can be used" had a rule fixed before the first number, in six cells of seven pairs. Five pass. An office's second visit does
-  not: 6 ms later in the middle of 212 (11 allowed), but later in 6 of 7. Two earlier runs said 10 ms and 8 ms. It was accepted,
-  because nobody can feel it and the words of that same visit stand after 0.12 s, were 0.68.
-- These figures were taken before the page kept the screen's type, which changes nothing until the page takes over.
+- "Can be used" on the small server had a rule fixed before the first number, in six cells of seven pairs. Five pass. An office's
+  second visit does not: 6 ms later in the middle of 212 (11 allowed), but later in 6 of 7. Two earlier runs said 10 ms and 8 ms. It
+  was accepted, because nobody can feel it and the words of that same visit stand after 0.12 s, were 0.68.
+- Chrome's figures from the small server were taken before the page kept the screen's type. That changes nothing until the page takes
+  over, but there the browser works out the page's styles once more, so "can be used" is to be measured again with it. Safari's
+  engine was measured with it.
+- At a second visit the page can be used in Safari's engine after 0.75 s on the old phone's line, was 0.79, and after 0.61 s on
+  the phone's, was 0.66.
+- Behind a company's proxy that speaks HTTP/1.1 a first visit in Chrome can be used sooner as well: after 0.34 s on an office's line,
+  was 0.39, and after 0.86 s on a phone's, was 1.16. The photograph comes 0.06 and 0.35 s later there.
+- Safari's engine starts a page's own clock (`performance.now()`) only when the document's answer is there, because the site sends
+  `Cross-Origin-Opener-Policy`. Its times on the small server are counted from the start of the visit by the machine's clock.
 - "Log in" pressed at once on a second visit opens 0.07 s later on the phone, 1.4 s sooner on the old phone.
-- The document is 2.4 kB larger, compressed.
+- The document is about 2.6 kB larger, compressed: 13 ms of the old phone's line, 2 of the phone's, less than one of an office's.
 
 ## Left for later
 

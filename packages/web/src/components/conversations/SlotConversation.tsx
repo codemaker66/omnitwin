@@ -353,8 +353,13 @@ export function SlotConversation({ bookingId, roomName, requests, nowMs }: SlotC
         if (newcomer !== undefined && !history) setAnnouncement(`New message from ${newcomer.authorName}`);
         const replacing = whole;
         setPages((current) => new Map(current).set(threadId, mergePage(current.get(threadId), { messages: fresh.messages, cursor: fresh.cursor }, replacing)));
+        // Out of sight nothing is marked as read, so the screen lets it be known
+        // that a message has arrived by asking for what comes after it: that is
+        // what the API records as delivered.
+        const arrivedUnseen = document.visibilityState !== "visible"
+          && fresh.messages.some((message) => !known.has(message.id) && message.authorUserId !== meId);
         // A full page is not the end of the thread: its newest is further on.
-        more = fresh.messages.length >= PAGE_LIMIT && fresh.cursor > after;
+        more = (fresh.messages.length >= PAGE_LIMIT || arrivedUnseen) && fresh.cursor > after;
         after = fresh.cursor;
         whole = false;
       } while (more);
@@ -438,13 +443,20 @@ export function SlotConversation({ bookingId, roomName, requests, nowMs }: SlotC
   }, [venueId, selectedThreadId, selectedRequestId, fetchThread]);
 
   // Read, as a fact: this screen has the thread open and the page is visible.
+  // What came while it was out of sight is read once it is looked at again.
   useEffect(() => {
-    if (page === undefined || typeof document === "undefined" || document.visibilityState !== "visible") return;
-    for (const message of page.messages) {
-      if (message.authorUserId === null || message.authorUserId === meId || marked.has(message.id)) continue;
-      marked.add(message.id);
-      void markReceipt(message.id, { mark: "read" }).catch(() => { marked.delete(message.id); });
-    }
+    if (page === undefined || typeof document === "undefined") return;
+    const markWhatIsSeen = (): void => {
+      if (document.visibilityState !== "visible") return;
+      for (const message of page.messages) {
+        if (message.authorUserId === null || message.authorUserId === meId || marked.has(message.id)) continue;
+        marked.add(message.id);
+        void markReceipt(message.id, { mark: "read" }).catch(() => { marked.delete(message.id); });
+      }
+    };
+    markWhatIsSeen();
+    document.addEventListener("visibilitychange", markWhatIsSeen);
+    return () => { document.removeEventListener("visibilitychange", markWhatIsSeen); };
   }, [page, meId]);
 
   const note = useCallback((message: Message): void => {

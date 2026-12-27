@@ -1,7 +1,15 @@
 # OMNITWIN — Production Setup Playbook
 
 
-**The single source of truth for getting OMNITWIN in front of real paying customers.**
+**How the live site was to be set up, written in April 2026, before the first launch.**
+
+
+**Read this first (24 December 2026).** The site has been live since: the web app at `venviewer.com` on Vercel, the API at `api.venviewer.com` on Railway, the database at Neon. So this is a record of the plan, not a list of what to do now, and parts of it were never built (`docker-compose.test.yml`, the `seed-customer` script, the PostHog and Plain steps, billing by subscription). For the work of today read:
+
+- [the runbook](RUNBOOK.md) when something is broken or a setting has to change;
+- [the current deploy flow](operations/deploy-flow-current.md) for how a change goes live;
+- `packages/api/.env.production.example` and `packages/web/.env.production.example` for the settings, never the lists below;
+- [bringing in a venue](operations/client-onboarding.md) for a new customer.
 
 
 This file is written so a non-engineer can follow it. Every step says exactly what to click and what to send back. Tick the boxes as you go.
@@ -115,7 +123,7 @@ Tick each box when done. After each one, set the credential(s) on the site that 
    - Save. Then click the newly-created endpoint and copy its **Signing Secret** (starts `whsec_...`).
 7. ✅ Send Claude:
    ```
-   CLERK_PUBLISHABLE_KEY=pk_live_...
+   VITE_CLERK_PUBLISHABLE_KEY=pk_live_...   # for the web app; the API reads only the two below
    CLERK_SECRET_KEY=sk_live_...
    CLERK_WEBHOOK_SECRET=whsec_...   # once you've set the endpoint URL
    ```
@@ -210,14 +218,11 @@ Tick each box when done. After each one, set the credential(s) on the site that 
 1. Go to https://dashboard.stripe.com/register
 2. Fill out the business info. You **can** do this before incorporating — Stripe lets sole traders accept payment — but for billion-dollar customers you'll eventually want a Ltd company (see Phase 7.3).
 3. Enable **Stripe Tax** (Settings → Tax) so VAT/GST gets calculated automatically.
-4. Settings → Developers → API Keys. Copy:
-   - Publishable key (`pk_live_...` or `pk_test_...` — use test while building)
-   - Secret key (`sk_...`)
+4. Settings → Developers → API Keys. Copy the secret key (`sk_test_...` while building, `sk_live_...` later). Nothing uses the publishable key.
 5. Settings → Developers → Webhooks → **+ Add endpoint**. URL: `https://api.your-domain.com/webhooks/stripe` (you'll set this up after Phase 3). Events: `customer.subscription.*`, `invoice.*`. Copy the signing secret (`whsec_...`).
 6. ✅ Send Claude:
    ```
    STRIPE_SECRET_KEY=sk_live_...
-   STRIPE_PUBLISHABLE_KEY=pk_live_...
    STRIPE_WEBHOOK_SECRET=whsec_...
    ```
 7. **Decision I need from you:** your pricing model. Options:
@@ -472,7 +477,6 @@ Before you send the first paying customer a link, every box on this list must be
 
 ### Security
 - [ ] All default passwords rotated
-- [ ] `JWT_SECRET` regenerated (use `openssl rand -hex 32`)
 - [ ] No dev credentials in prod Railway env
 - [ ] Clerk production instance locked to production domain only
 - [ ] R2 bucket public-URL scope limited to `omnitwin-prod` only
