@@ -78,6 +78,11 @@ vi.mock("../../../api/deposits.js", () => ({
   requestProposalDeposit: vi.fn(),
   cancelProposalDeposit: mocks.cancelProposalDeposit,
 }));
+vi.mock("../../../api/payments.js", () => ({
+  getProposalPayments: vi.fn(() => Promise.resolve({
+    today: "2026-10-28", open: true, acceptedTotalMinor: 250_000, currency: "GBP", receivedMinor: 0, givenBackMinor: 0, heldMinor: 0, payments: [],
+  })), recordProposalPayment: vi.fn(), reverseProposalPayment: vi.fn(),
+}));
 vi.mock("../../../api/contracts.js", () => ({
   getProposalContract: mocks.getProposalContract,
   prepareProposalContract: vi.fn(),
@@ -5494,7 +5499,7 @@ describe("Draft the message with AI", () => {
     fireEvent.click(panel.getByTestId("ai-draft-ask"));
     const nothing = await panel.findByTestId("ai-draft-nothing");
     expect(nothing.textContent).toBe(
-      "There is nothing for AI to draft from yet: this proposal has no event details, enquiry or message from the client. The message is unchanged.");
+      "There is nothing for AI to draft from yet: this proposal has no event details, and nothing the client wrote. The message is unchanged.");
     expect(panel.queryByTestId("ai-draft-ask")).toBeNull();
     expect(messageOf(element)).toBe("My own words.");
     expect(mocks.markAIDraftsUnavailable).not.toHaveBeenCalled();
@@ -5668,7 +5673,7 @@ describe("Draft the message with AI", () => {
     for (const [error, words] of [
       [new ApiError(503, "Off", "AI_ASSISTANT_DISABLED"), "AI drafts are not available now. The message is unchanged."],
       [new ApiError(422, "Nothing", "NOTHING_TO_DRAFT_FROM"),
-        "There is nothing for AI to draft from yet: this proposal has no event details, enquiry or message from the client. The message is unchanged."],
+        "There is nothing for AI to draft from yet: this proposal has no event details, and nothing the client wrote. The message is unchanged."],
     ] as const) {
       let refuse: (reason: unknown) => void = () => undefined;
       mocks.draftProposalMessage.mockReturnValueOnce(new Promise((_, no) => { refuse = no; }));

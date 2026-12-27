@@ -1,0 +1,33 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "looked-at",
+     "dir": ".",
+     "run": "cp .checks-lab/look-slot-top.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-slot-top.spec.ts --grep \"on a phone\" --repeat-each=10 --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-slot-top.spec.ts; exit $c"
+    },
+    {
+     "name": "the-app-the-cases-open-built",
+     "dir": "packages/web",
+     "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+    },
+    {
+     "name": "looked-at-built",
+     "dir": ".",
+     "run": "cp .checks-lab/look-slot-top.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-slot-top.spec.ts --grep \"on a phone\" --repeat-each=10 --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-slot-top.spec.ts; exit $c"
+    }
+   ]
+  }
+ }
+}

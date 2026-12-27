@@ -60,6 +60,15 @@ shrinks by one click fails, even while it is still inside the target, so a chang
   `*.test.ts` files, so it never sees a `*.journey.ts` file, and the browser inventory under `.github/gpu` does not
   count them.
 
+## Card payments
+
+The card provider in a journey is a stand-in on the stack's control port: it opens a payment page with one button,
+takes no card, moves no money, and reports the payment to the API as the provider does, signed. The product's own
+code and the provider's own client run unchanged; only where that client's requests go is changed, inside the stack's
+process (`packages/api/src/scripts/journeys-card-stand-in.ts`). The page keeps the provider's address, so a client's
+browser context answers for that address from the stand-in (`answerForTheCardProvider` in
+[`support/stack.ts`](support/stack.ts)). It is what a client does, never the member of staff whose hands are counted.
+
 ## Running them
 
 The workflow `.github/workflows/journeys.yml` runs them on pull requests into master or a release branch that change
@@ -76,8 +85,9 @@ anything. `--check` never says it is ready, so no journey can start against the 
 ```sh
 pnpm --filter @omnitwin/types build
 
-# 1. The stack: migrates and seeds the journeys' venue, starts a stand-in mail provider and the API in test mode,
-#    all on 127.0.0.1, and stays up until stopped. --check instead reads every seeded record back, then stops.
+# 1. The stack: migrates and seeds the journeys' venue, starts a stand-in mail provider, a stand-in card provider and
+#    the API in test mode, all on 127.0.0.1, and stays up until stopped. --check instead reads every seeded record
+#    back, then stops.
 VENVIEWER_JOURNEYS_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_journeys_test \
   pnpm --filter @omnitwin/api journeys:stack
 
