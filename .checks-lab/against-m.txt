@@ -1,0 +1,6 @@
+src/components/dashboard/__tests__/ProposalsDesk.agreements.test.tsx
+src/components/dashboard/__tests__/ProposalsDesk.steps.test.tsx
+src/components/dashboard/__tests__/EnquiriesAgreementsLine.test.tsx
+src/pages/__tests__/DashboardPage.agreements-link.test.tsx
+src/components/dashboard/contract-terms/__tests__/ContractTermsSettings.test.tsx
+src/lib/__tests__/role-capabilities.test.ts

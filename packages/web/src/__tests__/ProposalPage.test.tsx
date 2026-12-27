@@ -6,6 +6,7 @@ import { ProposalPage } from "../pages/ProposalPage.js";
 import { PublicProposalSchema, type PublicProposal } from "../api/proposals.js";
 import { routeDocumentFor } from "../lib/route-documents.js";
 import { onEachDrawing } from "../test/each-drawing.js";
+import { CONTRACT_CONSENT_STATEMENT, type ContractDocument } from "@omnitwin/types";
 
 const {
   mockApproveProposalShare,
@@ -27,11 +28,15 @@ vi.mock("../api/deposits.js", () => ({
   getShareDeposit: mockGetShareDeposit,
   startShareDepositCheckout: vi.fn(),
 }));
-// And its contract; none prepared here.
+// What the venue has on record from the client; nothing here.
+vi.mock("../api/payments.js", () => ({ getSharePayments: () => Promise.resolve(null) }));
+// And its contract; none prepared, unless a case says that there is.
+const { mockGetShareContract } = vi.hoisted(() => ({ mockGetShareContract: vi.fn() }));
 vi.mock("../api/contracts.js", () => ({
-  getShareContract: () => Promise.resolve(null),
+  getShareContract: mockGetShareContract,
   signShareContract: vi.fn(),
 }));
+vi.mock("../api/agreements.js", () => ({ getShareAgreementRecord: () => Promise.resolve(null) }));
 
 vi.mock("../api/proposals.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api/proposals.js")>();
@@ -84,6 +89,15 @@ function fixtureProposal(overrides: Partial<PublicProposal> = {}): PublicProposa
   };
 }
 
+const CONTRACT: ContractDocument = {
+  schemaVersion: "venviewer.contract.v1", contractVersion: 1, preparedAt: "2026-10-02T10:00:00.000Z",
+  venue: { name: "Trades Hall Glasgow", address: "85 Glassford Street, Glasgow G1 1UH" },
+  client: { name: "Elaine Crawford", email: "elaine@example.test" },
+  proposal: { title: "Summer wedding", version: 1, versionHash: "b".repeat(64) },
+  event: { eventDate: "2027-06-05", guestCount: 160, occasion: "wedding", roomName: "Grand Hall", roomSlug: "grand-hall" },
+  quote: QUOTE, terms: "1. The deposit is 25% of the hire fee.",
+};
+
 /** The id a message is sent under. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const AN_ID = expect.stringMatching(UUID) as string;
@@ -116,6 +130,8 @@ beforeEach(() => {
   mockRespondToProposal.mockReset();
   mockGetShareDeposit.mockReset();
   mockGetShareDeposit.mockResolvedValue(null);
+  mockGetShareContract.mockReset();
+  mockGetShareContract.mockResolvedValue(null);
 });
 
 // RTL auto-cleanup is not wired globally in this suite's environment.
@@ -202,6 +218,29 @@ describe("the document", () => {
     expect((await screen.findByTestId("proposal-standing")).textContent).toBe("Accepted by Elaine Crawford on 1 October 2026.");
     expect(screen.queryByTestId("proposal-decision")).toBeNull();
     expect(document.activeElement).toBe(document.body);
+  });
+
+  it.each([
+    { whose: "the client's own acceptance", accepted: { by: "Elaine Crawford", at: "2026-10-01T09:30:00.000Z" },
+      stands: "Accepted by Elaine Crawford on 1 October 2026.",
+      contract: "for the proposal you accepted (version 1).", deposit: "25% of the £2,650.00 you accepted in version 1." },
+    { whose: "an acceptance the venue wrote down", accepted: { by: null, at: "2026-10-01T12:00:00.000Z", recorded: { by: "Elaine Crawford", how: "phone", on: "2026-10-01", at: "2026-10-02T09:30:00.000Z" } },
+      stands: "The venue recorded your acceptance on 2 October 2026, as Elaine Crawford gave it by phone on 1 October 2026. If that is not right, please tell the venue team.",
+      contract: "for the proposal the venue recorded as accepted (version 1).", deposit: "25% of the £2,650.00 the venue recorded as accepted in version 1." },
+  ])("says whose word $whose is, at the top, on paper, beside the contract and beside the deposit", async ({ accepted, stands, contract, deposit }) => {
+    mockGetProposalShare.mockResolvedValue(fixtureProposal({ status: "accepted", accepted }));
+    mockGetShareContract.mockResolvedValue({ consentStatement: CONTRACT_CONSENT_STATEMENT, contract: { version: 1, document: CONTRACT, documentHash: "c".repeat(64), signature: null, signable: true } });
+    mockGetShareDeposit.mockResolvedValue({ mode: "test", payable: true, request: {
+      id: "8c6d4f7e-1d0b-4e37-9a38-7b1f2f0c9d11", state: "requested", basis: "percent", percentBasisPoints: 2_500, amountMinor: 66_250, currency: "GBP",
+      quoteTotalMinor: 265_000, proposalVersion: 1, createdAt: "2026-10-02T10:00:00.000Z", cancelledAt: null, payments: [],
+    } });
+    renderTokenPage();
+    expect((await screen.findByTestId("client-contract")).textContent).toContain(contract);
+    expect((await screen.findByTestId("client-deposit")).textContent).toContain(deposit);
+    expect(screen.getByTestId("proposal-standing").textContent).toBe(stands);
+    expect(document.querySelector(".pd-printed-decision")?.textContent).toBe(stands);
+    // Nowhere on the page is what the venue wrote down called the client's own.
+    if ("recorded" in accepted) expect(document.body.textContent).not.toMatch(/you accepted|Accepted by|Accepted on/iu);
   });
 
   it("says a declined or expired proposal is so, with nothing to press", async () => {
@@ -369,7 +408,7 @@ describe("the decision", () => {
 
     fireEvent.change(await screen.findByLabelText("Your name"), { target: { value: "Alex Crawford" } });
     fireEvent.click(screen.getByRole("button", { name: "Accept version 1" }));
-    expect((await screen.findByRole("status")).textContent).toBe("This version had already been accepted. Nothing more is needed.");
+    expect((await screen.findByRole("status")).textContent).toBe("This version had already been accepted. There is no need to accept it again.");
     expect(screen.queryByText("You accepted this version. The venue team has been told.")).toBeNull();
   });
 
@@ -720,7 +759,7 @@ describe("an answer whose own answer was lost", () => {
     renderTokenPage();
     fireEvent.change(await screen.findByLabelText("Your name"), { target: { value: "Bea Crawford" } });
     fireEvent.click(screen.getByRole("button", { name: "Accept version 1" }));
-    const outcome = await screen.findByText("This version is accepted. Nothing more is needed.");
+    const outcome = await screen.findByText("This version is accepted. There is no need to accept it again.");
     expect(document.activeElement).toBe(outcome);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByTestId("accept-button")).toBeNull();
@@ -739,7 +778,7 @@ describe("an answer whose own answer was lost", () => {
     mockGetProposalShare.mockResolvedValue(fixtureProposal({ status: "accepted", accepted: { by: "Bea Crawford", at: "2026-06-12T09:00:00.000Z" } }));
     mockApproveProposalShare.mockResolvedValue({ status: "accepted", already: true });
     fireEvent.click(screen.getByRole("button", { name: "Accept version 1" }));
-    expect(await screen.findByText("This version had already been accepted. Nothing more is needed.")).toBeTruthy();
+    expect(await screen.findByText("This version had already been accepted. There is no need to accept it again.")).toBeTruthy();
   });
 
   it("shows the newer version instead when the read finds one", async () => {

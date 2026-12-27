@@ -168,6 +168,8 @@ export interface PeopleRetentionResult {
   readonly failed: number;
   /** Their SQLSTATEs, nothing else: this result reaches the public log. */
   readonly failedStates: readonly string[];
+  /** Steps begun: the people and lone enquiries looked at tonight. */
+  readonly looked: number;
   /** Due, and left for the next night by the limits or the time budget. */
   readonly deferred: { readonly people: number; readonly enquiries: number };
   /** The time budget ran out before every due step was looked at. */
@@ -181,6 +183,16 @@ export interface PeopleRetentionResult {
 export function peopleFailureSentence(result: Pick<PeopleRetentionResult, "failed" | "failedStates">): string | null {
   return result.failed > 0
     ? `${String(result.failed)} person or enquiry step(s) failed (SQLSTATE ${[...new Set(result.failedStates)].join(", ")}); the next night tries them again`
+    : null;
+}
+
+/** The scheduled job's sentence for a night whose time ran out before its
+ *  first step, or null. The search that spent it would spend it again
+ *  tomorrow, so nobody would ever be erased by a job that ends well. A night
+ *  that began its work and left some of it is no failure: the next goes on. */
+export function peopleNotBegunSentence(result: Pick<PeopleRetentionResult, "outOfTime" | "looked" | "deferred">): string | null {
+  return result.outOfTime && result.looked === 0
+    ? `The 24-month people pass ran out of time before its first step: ${String(result.deferred.people + result.deferred.enquiries)} due, and none looked at`
     : null;
 }
 
@@ -220,7 +232,7 @@ const NONE: Tally = { people: 0, keptForBooking: 0, inTouch: 0, enquiries: 0, ke
 /** A real run while the pass is off: nothing read, nothing changed. */
 const OFF: PeopleRetentionResult = {
   dryRun: false, off: true, people: 0, keptForBooking: 0, inTouch: 0, enquiries: 0, failed: 0, failedStates: [],
-  deferred: { people: 0, enquiries: 0 }, outOfTime: false, kept: [],
+  looked: 0, deferred: { people: 0, enquiries: 0 }, outOfTime: false, kept: [],
 };
 
 function before(column: SQL, cutoff: Date): SQL {
@@ -437,6 +449,7 @@ function lapsedPeople(cutoff: Date): SQL {
                 or (kb."enquiry_id" = any(linked."ids") and (kb."event_id" is null or not (kb."event_id" = any(deal_events."ids")))))
               and ${liveBooking("kb")})
           or exists (select 1 from "proposal_contract_versions" as cv where cv."proposal_id" = any(props."own"))
+          or exists (select 1 from "payments" as pay where pay."proposal_id" = any(props."own"))
           or exists (select 1 from "proposal_deposit_requests" as dr
             where dr."proposal_id" = any(props."own") or dr."event_id" = any(own_events."ids"))
         ) as "kept",
@@ -446,8 +459,8 @@ function lapsedPeople(cutoff: Date): SQL {
         -- layouts of its proposals and its own, of deals made out of it, and the
         -- events its own records point at: its link, its deals' and proposals'
         -- links, and the events made for any of them, by a live writer or by
-        -- the join of old records, as eventsMadeFor reads them), and a contract
-        -- or deposit on its proposals or events. Its deals and proposals, and the
+        -- the join of old records, as eventsMadeFor reads them), and a contract,
+        -- a deposit or a payment on its proposals or events. Its deals and proposals, and the
         -- events its deals and layouts reach, are the person's venue's only, as
         -- the step reads them (around()): a row of another venue tied to it, which
         -- the API never writes, keeps nothing here because it keeps nothing there.
@@ -521,6 +534,7 @@ function lapsedPeople(cutoff: Date): SQL {
               and (sb."event_id" is null or not (sb."event_id" = any(deal_events."ids"))))
             and not exists (select 1 from "bookings" as sb1 where sb1."event_id" = any(its_events."ids") and ${liveBooking("sb1")})
             and not exists (select 1 from "proposal_contract_versions" as scv where scv."proposal_id" = any(its_proposals."ids"))
+            and not exists (select 1 from "payments" as spay where spay."proposal_id" = any(its_proposals."ids"))
             and not exists (select 1 from "proposal_deposit_requests" as sdr
               where sdr."proposal_id" = any(its_proposals."ids") or sdr."event_id" = any(its_events."ids"))
         ) as "spare"
@@ -672,6 +686,7 @@ export function loneEnquiryDue(cutoff: Date): SQL {
         and not exists (select 1 from "bookings" as kb
           where ((kb."enquiry_id" = ${id} and kb."event_id" is null) or kb."event_id" = any(its_events."keeping")) and ${liveBooking("kb")})
         and not exists (select 1 from "proposal_contract_versions" as cv where cv."proposal_id" = any(props."own"))
+        and not exists (select 1 from "payments" as pay where pay."proposal_id" = any(props."own"))
         and not exists (select 1 from "proposal_deposit_requests" as dr
           where dr."proposal_id" = any(props."own") or dr."event_id" = any(its_events."keeping"))
     )`,
@@ -886,6 +901,7 @@ async function runSteps(input: {
     enquiries: enquiryCount,
     failed: failedStates.length,
     failedStates,
+    looked: peopleLooked + enquiriesLooked,
     deferred: {
       people: duePeople.length - peopleLooked,
       enquiries: dueEnquiries.length - enquiriesLooked,

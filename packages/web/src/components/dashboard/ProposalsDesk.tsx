@@ -4,19 +4,20 @@ import {
 } from "react";
 import {
   ACCEPTED_DUE_CODE, AcceptedDueDetailsSchema, AcceptedDueSchema, findUnsupportedProposalClaim, MAX_PROPOSAL_TITLE_LENGTH, PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION, ProposalVersionPayloadSchema,
-  type AcceptedDue, type ProposalNextVersion, type ProposalVersionPayload,
+  type AcceptedDue, type ProposalNextVersion, type ProposalVersionPayload, type RecordAcceptance,
 } from "@omnitwin/types";
 import { Plus, X } from "lucide-react";
 import { ApiError } from "../../api/client.js";
 import {
   archiveProposalUnsigned, changeProposalLayout, createProposal, createProposalShareToken, createProposalVersion, createQuote, deleteQuote, getDeskProposal,
   getLatestProposalVersion, getProposalComments, getProposalHistory, getProposalNextVersion, listProposalDesk, postProposalComment,
-  transitionProposal, updateProposalTitle, type DeskProposal, type ProposalCommentRow, type ProposalDeskGroup, type ProposalDeskPage, type ProposalHistoryEntry,
+  recordProposalAcceptance, transitionProposal, updateProposalTitle, type DeskProposal, type ProposalCommentRow, type ProposalDeskPage, type ProposalHistoryEntry,
   type StaffProposalVersion, type StaffQuoteWithItems,
 } from "../../api/proposals.js";
 import { listSpaces, type Space } from "../../api/spaces.js";
 import { useMediaQuery } from "../../hooks/use-media-query.js";
 import { useLatestRequest } from "../../hooks/use-latest-request.js";
+import { routeNotThere } from "../../lib/older-api.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useToastStore } from "../../stores/toast-store.js";
 import { useBoardClock } from "../../pages/hallkeeper/lib/use-board-clock.js";
@@ -26,7 +27,7 @@ import {
   COMPOSABLE, ProposalPanel, type DraftMemory, type GivenAnswer, type ReplyMemory, type PartRead, type ProposalFailure, type ProposalPanelProps, type ProposalPending, type Said,
 } from "./proposals/ProposalPanel.js";
 import {
-  markReplySending, markStep, openOnDesk, recallDraft, recallEndedAway, recallFailures, recallKept, recallLinks, recallReply, recallSteps, rememberDraft, rememberFailure,
+  acceptanceMemory, markReplySending, markStep, openOnDesk, recallDraft, recallEndedAway, recallFailures, recallKept, recallLinks, recallReply, recallSteps, rememberDraft, rememberFailure,
   rememberLink, rememberReply, replyPosted, replySending, showsOnDesk, stepEndedAway, subscribeKept, typedMemory, updateKept,
   type KeptCopies,
 } from "./proposals/proposal-memory.js";
@@ -34,8 +35,8 @@ import { quoteName, readQuoteLines, type QuoteLineRead } from "./proposals/quote
 import { ProposalsLedger } from "./proposals/ProposalsLedger.js";
 import { ProposalsStages } from "./proposals/ProposalsStages.js";
 import {
-  dueSentences, elsewhereWords, groupRows, groupWords, layoutChoice, proposalsSummary, sameWords, proposalStatusWords, startedAgainWords, versionSays, type ClientAnswer, type ComposerDraft, type KeptVersion,
-  type LayoutChoice, type ProposalFilter,
+  awaitsRecord, awaitsSignature, dueSentences, elsewhereWords, emptyFilterWords, filterQuery, groupRows, isMissingFilter, layoutChoice, proposalsSummary, sameWords, proposalStatusWords, startedAgainWords, versionSays, type ClientAnswer, type ComposerDraft, type KeptVersion,
+  type LayoutChoice, type MissingFilter, type OtherAnswer, type ProposalFilter,
 } from "./proposals/proposals-desk-format.js";
 import "./enquiries/EnquiriesDesk.css";
 import "./pipeline/PipelineDesk.css";
@@ -74,6 +75,15 @@ export interface ProposalsDeskProps {
   readonly onProposalShown?: (proposalId: string | null) => void;
   /** Opens the proposal's deal in the pipeline. */
   readonly onOpenDeal?: (opportunityId: string) => void;
+  /** The address asks for the accepted ones whose deposit is still to come (?deposit=to_come). */
+  readonly depositsAsked?: boolean;
+  /** Told whether that is the list shown, so the address follows it. */
+  readonly onDepositsShown?: (shown: boolean) => void;
+  /** The address asks for the accepted ones whose agreement nobody has signed (?agreement=unsigned). */
+  readonly agreementsAsked?: boolean;
+  /** Told whether that is the list shown. One list is shown at a time, so a
+   *  press that goes from one of the two to the other tells only the new one. */
+  readonly onAgreementsShown?: (shown: boolean) => void;
 }
 
 type ListState =
@@ -116,6 +126,9 @@ function mayHaveLanded(error: unknown): boolean {
 const STEP_ABSENT = "We could not confirm whether that went through. The proposal, read again just now, has not moved, so you can press it again.";
 const STEP_ELSEWHERE = "We could not confirm whether that went through. The proposal has moved since, and now shows where it stands.";
 const STEP_UNREAD = "We could not confirm whether that went through, and the proposal could not be read again. Look at where it stands before pressing it again.";
+/** The API from before a yes could be written down has no such step, and says so: nothing was done. */
+const ACCEPTANCE_NOT_YET = "It cannot be recorded just yet, because Venviewer is being updated. Nothing was recorded, and what you wrote is still here. Try again in a few minutes.";
+const ACCEPTANCE_GONE = "This proposal is not there any more, so nothing was recorded. What you wrote is still here to copy.";
 const LINK_ABSENT = "We could not confirm whether the link was made. The proposal, read again just now, has not moved, so you can press it again.";
 const LINK_NOT_SHOWN = "The proposal is marked Sent, but its link did not come back and cannot be shown. Issue a new link to send to the client.";
 const LINK_LOST = "The new link did not come back, so it cannot be shown. Issue another to send to the client: links they already have keep working.";
@@ -301,14 +314,30 @@ export function ProposalsDesk(props: ProposalsDeskProps = {}): ReactElement {
   return <PersonalDesk key={person} {...props} person={person} />;
 }
 
-function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }: ProposalsDeskProps & { readonly person: string }): ReactElement {
+function PersonalDesk({
+  proposalId = null, onProposalShown, onOpenDeal, depositsAsked = false, onDepositsShown, agreementsAsked = false, onAgreementsShown, person,
+}: ProposalsDeskProps & { readonly person: string }): ReactElement {
   const wide = useMediaQuery(WIDE_DESK);
   const titleId = useId();
   const user = useAuthStore((state) => state.user);
   // The product's one clock, redrawn each whole minute, so "sent 2 days ago"
   // and the date above stay true on a desk left open overnight.
   const nowMs = useBoardClock(null);
-  const [filter, setFilter] = useState<ProposalFilter>("all");
+  const asked: MissingFilter | null = agreementsAsked ? "agreement_unsigned" : depositsAsked ? "deposit_to_come" : null;
+  const [filter, setFilter] = useState<ProposalFilter>(asked ?? "all");
+  useEffect(() => {
+    setFilter((current) => asked ?? (isMissingFilter(current) ? "all" : current));
+  }, [asked]);
+  const showOnly = (next: ProposalFilter): void => {
+    setFilter(next);
+    const told = isMissingFilter(next) ? next : filter;
+    if (told === "agreement_unsigned") onAgreementsShown?.(next === "agreement_unsigned");
+    else onDepositsShown?.(next === "deposit_to_come");
+  };
+  // Opened from the agreements not signed, or the deposits still to come: the
+  // form to record the one missing is what the row was pressed for, so it
+  // opens with the proposal.
+  const [recordOn, setRecordOn] = useState<{ readonly id: string; readonly what: MissingFilter } | null>(null);
   const [list, setList] = useState<ListState>({ status: "loading" });
   const [listReading, setListReading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -411,6 +440,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   // How the client gave their answer, and a new name, while they are typed.
   const noteMemory = useMemo(() => typedMemory("answer-note", person, openId ?? ""), [person, openId]);
   const nameMemory = useMemo(() => typedMemory("name", person, openId ?? ""), [person, openId]);
+  const acceptanceKept = useMemo(() => acceptanceMemory(person, openId ?? ""), [person, openId]);
 
   /** Reads the list from its start; `keep` rows keeps as many as are shown.
    *  A read started later wins, and drops a next page still on its way. */
@@ -419,7 +449,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     setListReading(true);
     setLoadingMore(false);
     setMoreFailed(false);
-    readRows(filter === "all" ? undefined : filter, keep, owns)
+    readRows(filterQuery(filter), keep, owns)
       .then((read) => { if (owns()) setList({ status: "ready", ...read }); })
       .catch(() => {
         if (!owns()) return;
@@ -440,10 +470,9 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     if (list.status !== "ready" || loadingMore || listReading) return;
     const current = list;
     const owns = listRequest.begin();
-    const group = filter === "all" ? undefined : filter;
     setLoadingMore(true);
     setMoreFailed(false);
-    listProposalDesk({ limit: PAGE, offset: current.rows.length, ...(group === undefined ? {} : { group }) })
+    listProposalDesk({ limit: PAGE, offset: current.rows.length, ...filterQuery(filter) })
       .then((next) => {
         if (!owns()) return;
         setList({ status: "ready", page: next, rows: [...current.rows, ...next.rows.filter((row) => !current.rows.some((shown) => shown.id === row.id))] });
@@ -655,7 +684,8 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     if (detail.status === "idle" && returnFocusRef.current !== null) {
       const id = returnFocusRef.current;
       returnFocusRef.current = null;
-      document.querySelector<HTMLElement>(`button[data-proposal-id="${CSS.escape(id)}"]`)?.focus();
+      // Its row may have left the list shown (a deposit recorded, a step made).
+      (document.querySelector<HTMLElement>(`button[data-proposal-id="${CSS.escape(id)}"]`) ?? deskHeadingRef.current)?.focus();
     }
   }, [detail]);
 
@@ -771,16 +801,17 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
 
   /** A move of the proposal, looked for when its answer is lost: the
    *  proposal is read again and, where it stands at the move's end, the move
-   *  is made. Otherwise what is known is said. */
-  const settled = async (id: string, to: string, move: () => Promise<DeskProposal>): Promise<DeskProposal> => {
+   *  is made. Otherwise what is known is said. `whose` asks whether it was
+   *  this press that moved it, for a move that somebody else can make too. */
+  const settled = async (id: string, to: string, move: () => Promise<DeskProposal>, whose?: () => Promise<DeskProposal>): Promise<DeskProposal> => {
     const from = proposal?.status;
     try {
       return await move();
     } catch (error: unknown) {
-      if (!mayHaveLanded(error)) throw error;
+      if (error instanceof RefusedHere || !mayHaveLanded(error)) throw error;
       const now = await getDeskProposal(id).catch(() => null);
       if (now === null) throw new RefusedHere(STEP_UNREAD, "unread");
-      if (now.status === to) return now;
+      if (now.status === to) return whose === undefined ? now : await whose();
       if (now.status !== from) throw new RefusedHere(STEP_ELSEWHERE, "moved");
       throw new RefusedHere(STEP_ABSENT, "absent");
     }
@@ -838,7 +869,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
 
   // The client's answer, given by phone or in a message, recorded against the
   // version they were sent: refused if another has gone to them since.
-  const onAnswer = (answer: ClientAnswer, note: string): Promise<boolean> => attempt("step", "answer", async (id) => {
+  const onAnswer = (answer: OtherAnswer, note: string): Promise<boolean> => attempt("step", "answer", async (id) => {
     if (proposal === null) return null;
     const version = proposal.sentVersion ?? proposal.currentVersion;
     const words = note.trim();
@@ -846,6 +877,33 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     noteMemory.saved(note);
     return madeMove(id, moved, answer);
   }, proposal === null ? {} : { given: { answer, version: proposal.sentVersion ?? proposal.currentVersion } });
+
+  // A yes given away from their link, written down with who, how and when.
+  const onAcceptance = (acceptance: RecordAcceptance, note: string): Promise<boolean> => attempt("step", "answer", async (id) => {
+    const press = (): Promise<DeskProposal> => recordProposalAcceptance(id, acceptance).catch((error: unknown) => {
+      if (!(error instanceof ApiError)) throw error;
+      if (error.code === "ACCEPTED_ON_AHEAD") throw new RefusedHere(error.message);
+      throw error;
+    });
+    const gone = (error: unknown): boolean => error instanceof ApiError && error.code === "PROPOSAL_NOT_FOUND";
+    // Only of the first press do these say that nothing was recorded.
+    const first = (): Promise<DeskProposal> => press().catch((error: unknown) => {
+      throw routeNotThere(error) ? new RefusedHere(ACCEPTANCE_NOT_YET) : gone(error) ? new RefusedHere(ACCEPTANCE_GONE) : error;
+    });
+    // Its answer lost, and the proposal now accepted: by this press, or by
+    // the client on their link in the same moment. Pressed again it writes
+    // nothing more: the API answers its own press as it did the first time,
+    // and refuses when another acceptance stands. No answer again, an API that
+    // has no such step and a proposal gone since cannot say whose it is.
+    const mine = (): Promise<DeskProposal> => press().catch((error: unknown) => {
+      if (error instanceof RefusedHere || !(mayHaveLanded(error) || routeNotThere(error) || gone(error))) throw error;
+      throw new RefusedHere(STEP_ELSEWHERE, "moved");
+    });
+    const moved = await settled(id, "accepted", first, mine);
+    noteMemory.saved(note);
+    acceptanceKept.remember(null);
+    return madeMove(id, moved, "accepted");
+  }, { given: { answer: "accepted", version: acceptance.version } });
 
   // Its name, while it is in hand: the desk's, and the client's page from the
   // next version saved.
@@ -1146,6 +1204,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     replyMemory,
     noteMemory,
     nameMemory,
+    acceptanceMemory: acceptanceKept,
     keptNote,
     history,
     comments,
@@ -1159,6 +1218,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     onTransition,
     onArchiveUnsigned,
     onAnswer,
+    onAcceptance,
     onRename,
     onSaveVersion,
     onComposerGone,
@@ -1171,6 +1231,14 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     onRetryComments: () => { setReads((current) => ({ ...current, comments: current.comments + 1 })); },
     onOpenDeal: onOpenDeal ?? null,
     recordsRead: reads.records,
+    recordPayment: recordOn !== null && recordOn.id === openId && recordOn.what === "deposit_to_come",
+    onRecordPaymentOpened: () => { setRecordOn(null); },
+    // Its row says where the deposit stands, and the count above how many are still to come.
+    onPaymentsChanged: () => { readList(Math.max(PAGE, rows.length)); },
+    recordSignature: recordOn !== null && recordOn.id === openId && recordOn.what === "agreement_unsigned",
+    onRecordSignatureOpened: () => { setRecordOn(null); },
+    // Its row says where the agreement stands, and the count above how many nobody has signed.
+    onAgreementChanged: () => { readList(Math.max(PAGE, rows.length)); },
   };
 
   return (
@@ -1212,7 +1280,8 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
                 onCreated={(id) => { setCreating(false); readList(Math.max(PAGE, rows.length + 1)); openProposal(id, true); }} />
             )}
 
-            <ProposalsStages filter={filter} counts={page?.statusCounts ?? null} onFilter={(next) => { setFilter(next); }} />
+            <ProposalsStages filter={filter} counts={page?.statusCounts ?? null} depositsToCome={page?.depositsToCome ?? null}
+              agreementsUnsigned={page?.agreementsUnsigned ?? null} onFilter={showOnly} />
 
             {list.status === "loading" && <ActivityStatus className="enq-sheet__activity">Reading the proposals…</ActivityStatus>}
             {list.status === "ready" && listReading && <ActivityStatus className="enq-sheet__activity">Reading the proposals again…</ActivityStatus>}
@@ -1224,12 +1293,16 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
             )}
             {list.status === "ready" && rows.length === 0 && (
               <div className="enq-empty">
-                <h2>{filter === "all" ? "No proposals yet" : `Nothing under ${groupWords(filter)}`}</h2>
-                <p>{filter === "all" ? "A proposal is drafted from a deal in the pipeline, or with New proposal." : "Choose All to see every proposal."}</p>
+                <h2>{emptyFilterWords(filter).title}</h2>
+                <p>{emptyFilterWords(filter).hint}</p>
               </div>
             )}
 
-            <ProposalsLedger rows={rows} selectedId={openId} nowMs={nowMs} year={year} onOpen={(row) => { openProposal(row.id, true); }} />
+            <ProposalsLedger rows={rows} selectedId={openId} nowMs={nowMs} year={year} onOpen={(row) => {
+              const opens = filter === "agreement_unsigned" ? awaitsSignature(row) : filter === "deposit_to_come" && awaitsRecord(row);
+              setRecordOn(opens && isMissingFilter(filter) ? { id: row.id, what: filter } : null);
+              openProposal(row.id, true);
+            }} />
 
             {total !== null && total > rows.length && list.status === "ready" && (
               <div className="enq-more" data-testid="proposals-more">
@@ -1300,10 +1373,12 @@ function without<T>(record: Readonly<Record<string, T>>, id: string): Readonly<R
 
 /** The list from its start, with as many rows as were on screen: the API
  *  gives a hundred at a time, so a longer list is read a hundred at a time. */
-async function readRows(group: ProposalDeskGroup | undefined, keep: number, wanted: () => boolean):
+async function readRows(about: ReturnType<typeof filterQuery>, keep: number, wanted: () => boolean):
   Promise<{ readonly page: ProposalDeskPage; readonly rows: readonly DeskProposal[] }> {
-  const about = group === undefined ? {} : { group };
   const page = await listProposalDesk({ limit: Math.min(MOST_AT_ONCE, Math.max(PAGE, keep)), offset: 0, ...about });
+  // An API that does not count the agreements does not list them by themselves
+  // either: every proposal it answers with is not a list of those unsigned.
+  if (about.agreement !== undefined && page.agreementsUnsigned === null) throw new Error("the agreements not signed are not listed by this API");
   const rows = [...page.rows];
   let last = page;
   let read = page.rows.length;

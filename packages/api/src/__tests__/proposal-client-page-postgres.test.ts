@@ -9,6 +9,7 @@ import { PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { proposalRoutes, proposalShareRoutes, publicProposalRoutes } from "../routes/proposals.js";
 import { COMMERCIAL_AUDIENCE_ROLES } from "../services/commercial-notifications.js";
+import { agreementNoticeWords } from "../services/contracts.js";
 import { withEventWriterTables } from "./helpers/event-writer-tables.js";
 
 // ---------------------------------------------------------------------------
@@ -42,6 +43,9 @@ const PROPOSAL = "66666666-6666-4666-8666-666666666666";
 const TOKEN = "clientPageToken_0123456789abcdefghijklmnopqrstuv";
 // The older six-letter share code.
 const SHARE_CODE = "abcdef";
+
+/** What an acceptance says of its agreement at a venue that keeps no terms, as this one. */
+const NO_AGREEMENT = agreementNoticeWords({ state: "none", why: "no_terms" });
 
 const VERSION_PAYLOAD = {
   schemaVersion: PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION,
@@ -237,7 +241,7 @@ describe.skipIf(testUrl === undefined)("the client's proposal page on isolated P
     expect(Number.isNaN(Date.parse(page.accepted?.at ?? ""))).toBe(false);
     // Accepted without a message: the note kept in its place is not put in their mouth.
     expect(await notices()).toEqual([{
-      title: "Elaine Crawford accepted Crawford wedding proposal", body: "Version 1.", action_path: `/dashboard?view=proposals&proposal=${PROPOSAL}`,
+      title: "Elaine Crawford accepted Crawford wedding proposal", body: `Version 1. ${NO_AGREEMENT}`, action_path: `/dashboard?view=proposals&proposal=${PROPOSAL}`,
     }]);
   });
 
@@ -267,7 +271,7 @@ describe.skipIf(testUrl === undefined)("the client's proposal page on isolated P
     });
     expect(approved.statusCode, approved.body).toBe(200);
     expect(await notices()).toEqual([{
-      title: "Elaine Crawford accepted Crawford wedding proposal", body: "Version 1. “See you in June.”", action_path: proposalAt,
+      title: "Elaine Crawford accepted Crawford wedding proposal", body: `Version 1. ${NO_AGREEMENT} “See you in June.”`, action_path: proposalAt,
     }]);
   });
 
@@ -391,7 +395,7 @@ describe.skipIf(testUrl === undefined)("the client's proposal page on isolated P
     await pool.query("UPDATE proposals SET current_version = 2, sent_version = 1 WHERE id = $1", [PROPOSAL]);
     const approved = await server.inject({ method: "POST", url: `/proposal-share/${TOKEN}/approve`, payload: { version: 1 } });
     expect(approved.statusCode, approved.body).toBe(200);
-    expect((await notices()).map((notice) => notice.body)).toEqual(["Version 1."]);
+    expect((await notices()).map((notice) => notice.body)).toEqual([`Version 1. ${NO_AGREEMENT}`]);
   });
 
   it("names the version a question was asked on when the link has shown it, and the link's own otherwise", async () => {

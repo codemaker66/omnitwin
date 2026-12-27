@@ -1,0 +1,612 @@
+{
+ "a-taken-back-signature-still-counts": {
+  "file": "packages/api/src/services/contract-signatures.ts",
+  "from": "signature.row.contractVersionId === contractVersionId && signature.takenBackBy === null",
+  "to": "signature.row.contractVersionId === contractVersionId"
+ },
+ "a-second-one-names-none-before-it": {
+  "file": "packages/api/src/services/contract-signatures.ts",
+  "from": "return here.find(({ row }) => !here.some((later) => later.row.followsId === row.id))?.row.id ?? null;",
+  "to": "return here.length > 99 ? here[0]?.row.id ?? null : null;"
+ },
+ "recorded-on-another-document-than-the-page-showed": {
+  "file": "packages/api/src/services/recorded-signatures.ts",
+  "from": "latest.version !== sent.contractVersion || latest.documentHash !== sent.documentHash ||",
+  "to": "latest.version !== sent.contractVersion ||"
+ },
+ "recorded-on-an-agreement-prepared-since": {
+  "file": "packages/api/src/services/recorded-signatures.ts",
+  "from": "if (latest.version !== sent.contractVersion || latest.documentHash !== sent.documentHash || latest.proposalVersion !== proposal.sentVersion) {",
+  "to": "if (latest.proposalVersion !== proposal.sentVersion) {"
+ },
+ "recorded-before-the-client-has-accepted": {
+  "file": "packages/api/src/services/recorded-signatures.ts",
+  "from": "if (!(await readsAsAccepted(tx, proposal))) {",
+  "to": "if (proposal.deletedAt !== null) {"
+ },
+ "a-day-still-to-come-reaches-the-database": {
+  "file": "packages/api/src/services/recorded-signatures.ts",
+  "from": "if (sent.signedOn > today) return refuse(",
+  "to": "if (sent.signedOn > \"9999-12-31\") return refuse("
+ },
+ "the-second-colleague-is-not-told-what-stands": {
+  "file": "packages/api/src/services/recorded-signatures.ts",
+  "from": "if (standing !== null) return refuse(409, SIGNATURE_ON_RECORD,",
+  "to": "if (standing !== null && standing.byHand === null) return refuse(409, SIGNATURE_ON_RECORD,"
+ },
+ "one-key-answers-for-another-signature": {
+  "file": "packages/api/src/services/recorded-signatures.ts",
+  "from": "return same ? made(tx, proposal, earlier.signatureId, true) : KEY_REUSED;",
+  "to": "return same || !same ? made(tx, proposal, earlier.signatureId, true) : KEY_REUSED;"
+ },
+ "the-note-is-not-part-of-the-press": {
+  "file": "packages/api/src/services/recorded-signatures.ts",
+  "from": "return kept === null ? sent === null : kept.wordsRemovedAt !== null || kept.note === sent;",
+  "to": "return kept === null || kept.wordsRemovedAt !== null || kept.note !== null || sent === null;"
+ },
+ "a-clients-signature-is-asked-to-be-taken-back": {
+  "file": "packages/api/src/services/recorded-signatures.ts",
+  "from": "    if (target.byHand === null) {",
+  "to": "    if (target.byHand === null && target.takenBackBy !== null) {"
+ },
+ "another-venue-hears-that-the-proposal-exists": {
+  "file": "packages/api/src/services/recorded-signatures.ts",
+  "from": "return actor.venueId === proposal.venueId ? refuse(403, \"FORBIDDEN\", \"Insufficient permissions\") : PROPOSAL_NOT_FOUND;",
+  "to": "return refuse(403, \"FORBIDDEN\", \"Insufficient permissions\");"
+ },
+ "a-signature-that-is-not-there-is-answered-as-a-missing-route": {
+  "file": "packages/api/src/services/recorded-signatures.ts",
+  "from": "refuse(404, \"SIGNATURE_NOT_FOUND\", \"Signature not found\")",
+  "to": "refuse(404, \"NOT_FOUND\", \"Signature not found\")"
+ },
+ "the-agreements-of-a-proposal-that-is-gone-are-answered-as-a-missing-route": {
+  "file": "packages/api/src/services/recorded-signatures.ts",
+  "from": "export const PROPOSAL_NOT_FOUND = refuse(404, \"PROPOSAL_NOT_FOUND\", \"Proposal not found\");",
+  "to": "export const PROPOSAL_NOT_FOUND = refuse(404, \"NOT_FOUND\", \"Proposal not found\");"
+ },
+ "a-recorded-signature-does-not-open-the-archive": {
+  "file": "packages/api/src/services/accepted-due.ts",
+  "from": "if (latest !== undefined && await standingSignature(db, latest.id) === null) {",
+  "to": "if (latest !== undefined && (await standingSignature(db, latest.id))?.byHand !== null) {"
+ },
+ "sign-is-offered-over-a-recorded-signature": {
+  "file": "packages/api/src/routes/contracts.ts",
+  "from": "document.client.email !== null && (standing === null || standing.byHand === null);",
+  "to": "document.client.email !== null && (standing === null || standing.row.id !== \"\");"
+ },
+ "sign-is-offered-without-an-address": {
+  "file": "packages/api/src/routes/contracts.ts",
+  "from": "&& document !== null && document.client.email !== null &&",
+  "to": "&& document !== null &&"
+ },
+ "the-clients-own-answer-carries-the-venues-record": {
+  "file": "packages/api/src/routes/contracts.ts",
+  "from": "signature: standing === null || standing.byHand !== null ? null :",
+  "to": "signature: standing === null ? null :"
+ },
+ "a-second-sign-is-refused-instead-of-answered": {
+  "file": "packages/api/src/routes/contracts.ts",
+  "from": "        if (standing !== null) return { standing };",
+  "to": "        if (standing !== null) return \"not signable\" as const;"
+ },
+ "a-signature-after-one-taken-back-names-none-before-it": {
+  "file": "packages/api/src/routes/contracts.ts",
+  "from": "          followsId: followedOn(onIt, latest.id),\n",
+  "to": ""
+ },
+ "the-team-is-shown-a-signature-it-cannot-read": {
+  "file": "packages/api/src/services/contract-signatures.ts",
+  "from": "  if (row.signerEmail === null || row.consentStatement === null) return null;\n",
+  "to": "  if (row.given === \"recorded\") return { signerName: row.signerName, signerEmail: \"\", signedAt: row.signedAt.toISOString(), documentHash: row.documentHash, consentStatement: \"\", userAgent: null, shareTokenPrefix: null };\n  if (row.signerEmail === null || row.consentStatement === null) return null;\n"
+ },
+ "a-failed-agreement-costs-the-client-their-yes": {
+  "file": "packages/api/src/services/contracts.ts",
+  "from": "    onFailure(error);\n    return { state: \"none\", why: \"failed\" };",
+  "to": "    onFailure(error);\n    throw error;"
+ },
+ "an-agreement-on-record-is-replaced-by-itself": {
+  "file": "packages/api/src/services/contracts.ts",
+  "from": "      if (latest !== undefined) {",
+  "to": "      if (latest !== undefined && latest.proposalVersion === accepted.sentVersion) {"
+ },
+ "the-name-given-with-the-yes-is-not-used": {
+  "file": "packages/api/src/services/contracts.ts",
+  "from": "[client.name, email, acceptedName].map(",
+  "to": "[client.name, email, acceptedName === null ? null : null].map("
+ },
+ "terms-saved-over-a-colleagues-unseen": {
+  "file": "packages/api/src/services/contract-terms.ts",
+  "from": " AND ${venueContractTerms.revision} = ${input.revision} AND ",
+  "to": " AND "
+ },
+ "a-lost-save-of-the-terms-is-refused": {
+  "file": "packages/api/src/services/contract-terms.ts",
+  "from": "if (saved.length > 0 || now.terms === input.terms) return",
+  "to": "if (saved.length > 0) return"
+ },
+ "the-whole-team-can-change-the-terms": {
+  "file": "packages/api/src/utils/query.ts",
+  "from": "return holdsVenueRole(user, venueId, CONTRACT_TERMS_EDIT_ROLE_SET);",
+  "to": "return canManageCommercial(user, venueId);"
+ },
+ "accepted-on-a-version-they-were-not-sent": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "      if (version !== sentVersionOf(held)) return \"version\" as const;",
+  "to": "      if (version < 1) return \"version\" as const;"
+ },
+ "an-acceptance-dated-ahead": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "      if (acceptedOn > today) return \"ahead\" as const;",
+  "to": "      if (acceptedOn > \"9999-12-31\" && today !== \"\") return \"ahead\" as const;"
+ },
+ "a-second-press-answers-for-somebody-elses-yes": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "&& last.note === note && held.acceptedName === acceptedBy && held.sentVersion === version;",
+  "to": "&& last.note === note && held.sentVersion === version;"
+ },
+ "the-history-does-not-say-how-they-accepted": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "    acceptedHow: byHand?.how ?? null,\n    acceptedOn: byHand?.on ?? null,",
+  "to": "    acceptedHow: null,\n    acceptedOn: null,"
+ },
+ "their-page-shows-the-day-it-was-typed": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "by: null, at: new Date(`${acceptance.on}T12:00:00Z`),",
+  "to": "by: null, at: acceptance.at,"
+ },
+ "the-list-of-the-unsigned-is-every-proposal": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "query.data.agreement === undefined ? undefined : inArray(proposals.id, unsigned),",
+  "to": "undefined,"
+ },
+ "a-second-press-with-another-note-is-answered-as-recorded": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "&& last.note === note && held.acceptedName",
+  "to": "&& held.acceptedName"
+ },
+ "a-proposal-that-is-gone-is-answered-as-a-missing-route": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "if (outcome === \"not_found\") return reply.status(404).send({ error: \"Proposal not found\", code: \"PROPOSAL_NOT_FOUND\" });",
+  "to": "if (outcome === \"not_found\") return reply.status(404).send({ error: \"Proposal not found\", code: \"NOT_FOUND\" });"
+ },
+ "a-signed-agreement-is-said-to-be-ready-to-sign": {
+  "file": "packages/api/src/services/contracts.ts",
+  "from": "        if (await standingSignature(step, latest.id) !== null) return { state: \"signed\" };\n",
+  "to": ""
+ },
+ "a-venue-that-is-not-theirs-is-answered-as-a-missing-route": {
+  "file": "packages/api/src/routes/recorded-agreements.ts",
+  "from": "code: \"VENUE_NOT_FOUND\"",
+  "to": "code: \"NOT_FOUND\""
+ },
+ "the-clients-link-calls-the-venues-record-a-press": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "by: null, at: new Date(`${acceptance.on}T12:00:00Z`),",
+  "to": "by: proposal.acceptedName, at: new Date(`${acceptance.on}T12:00:00Z`),"
+ },
+ "the-clients-link-does-not-say-that-the-venue-wrote-it": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "acceptance.how === null || acceptance.on === null ? { by",
+  "to": "acceptance.at instanceof Date ? { by"
+ },
+ "the-day-it-was-written-down-is-the-day-it-was-given": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "how: acceptance.how, on: acceptance.on, at: acceptance.at },",
+  "to": "how: acceptance.how, on: acceptance.on, at: new Date(`${acceptance.on}T12:00:00Z`) },"
+ },
+ "the-history-keeps-the-colleague-to-itself": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "changedByName: sql<string | null>`COALESCE(NULLIF(btrim(${users.displayName}), ''), NULLIF(btrim(${users.name}), ''))`,",
+  "to": "changedByName: sql<string | null>`NULL::text`,"
+ },
+ "the-words-beside-a-signature-stay": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "  for (const id of await eraseSignatureWords(tx, venueId, names)) changed.add(`signature_notes:${id}`);\n",
+  "to": ""
+ },
+ "another-venues-words-go-too": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "allOf(eq(recorded.venueId, venueId), beside(recorded.note))",
+  "to": "allOf(beside(recorded.note))"
+ },
+ "the-words-of-a-taking-back-stay": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "if (onWithdrawals.length > 0) {",
+  "to": "if (onWithdrawals.length > 99) {"
+ },
+ "a-name-in-capitals-stays": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "const beside = (note: AnyColumn): SQL => or(...patterns.map((pattern) => sql`lower(${note}) like lower(${pattern})`))",
+  "to": "const beside = (note: AnyColumn): SQL => or(...patterns.map((pattern) => sql`${note} like ${pattern}`))"
+ },
+ "the-clients-file-calls-it-the-clients-own": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "entries.push(byHand === null ? {",
+  "to": "entries.push(byHand === null || at !== \"\" ? {"
+ },
+ "the-clients-file-hides-that-it-was-taken-back": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "line(\"Agreement recorded as signed\", signature.signerName, `version ${String(agreement.version)}`, takenBackBy === null ? null : \"taken back\"),",
+  "to": "line(\"Agreement recorded as signed\", signature.signerName, `version ${String(agreement.version)}`, null),"
+ },
+ "two-first-signatures-on-one-agreement": {
+  "file": "packages/api/drizzle/0128_agreements_recorded.sql",
+  "from": "CREATE UNIQUE INDEX \"proposal_contract_signatures_first_of_version\"",
+  "to": "CREATE INDEX \"proposal_contract_signatures_first_of_version\""
+ },
+ "two-signatures-after-one-taken-back": {
+  "file": "packages/api/drizzle/0128_agreements_recorded.sql",
+  "from": "CREATE UNIQUE INDEX \"proposal_contract_signatures_one_after\"",
+  "to": "CREATE INDEX \"proposal_contract_signatures_one_after\""
+ },
+ "one-may-follow-a-signature-that-still-stands": {
+  "file": "packages/api/drizzle/0128_agreements_recorded.sql",
+  "from": "  FOREIGN KEY (\"follows_id\", \"contract_version_id\")\n  REFERENCES \"proposal_contract_signature_withdrawals\"(\"signature_id\", \"contract_version_id\");",
+  "to": "  FOREIGN KEY (\"follows_id\")\n  REFERENCES \"proposal_contract_signatures\"(\"id\");"
+ },
+ "the-clients-own-can-be-taken-back": {
+  "file": "packages/api/drizzle/0128_agreements_recorded.sql",
+  "from": "CONSTRAINT \"proposal_contract_signature_withdrawals_given_check\" CHECK (\"given\" = 'recorded')",
+  "to": "CONSTRAINT \"proposal_contract_signature_withdrawals_given_check\" CHECK (\"given\" IN ('link', 'recorded'))"
+ },
+ "a-recorded-one-may-carry-words-nobody-ticked": {
+  "file": "packages/api/drizzle/0128_agreements_recorded.sql",
+  "from": "AND num_nonnulls(\"signer_email\", \"consent_statement\", \"user_agent\", \"share_token_id\", \"share_token_prefix\") = 0",
+  "to": "AND num_nonnulls(\"signer_email\", \"consent_statement\", \"user_agent\", \"share_token_id\", \"share_token_prefix\") >= 0"
+ },
+ "a-signature-dated-days-ahead": {
+  "file": "packages/api/drizzle/0128_agreements_recorded.sql",
+  "from": "\"signed_on\" <= (\"signed_at\" AT TIME ZONE 'UTC')::date + 1)",
+  "to": "\"signed_on\" <= (\"signed_at\" AT TIME ZONE 'UTC')::date + 9)"
+ },
+ "the-words-guard-lets-other-facts-change": {
+  "file": "packages/api/drizzle/0128_agreements_recorded.sql",
+  "from": "AND NEW.\"words_removed_at\" IS NOT NULL\n    AND (to_jsonb(NEW) - words) = (to_jsonb(OLD) - words) THEN",
+  "to": "AND NEW.\"words_removed_at\" IS NOT NULL THEN"
+ },
+ "a-taking-back-can-be-deleted": {
+  "file": "packages/api/drizzle/0128_agreements_recorded.sql",
+  "from": "CREATE TRIGGER \"proposal_contract_signature_withdrawals_no_delete\"\n  BEFORE DELETE ON \"proposal_contract_signature_withdrawals\"\n  FOR EACH ROW EXECUTE FUNCTION \"proposal_contract_signature_words_kept\"();",
+  "to": "SELECT 1;"
+ },
+ "how-an-acceptance-came-on-any-line": {
+  "file": "packages/api/drizzle/0128_agreements_recorded.sql",
+  "from": "OR (\"to_status\" = 'accepted' AND num_nonnulls(\"accepted_how\", \"accepted_on\") = 2",
+  "to": "OR (num_nonnulls(\"accepted_how\", \"accepted_on\") = 2"
+ },
+ "empty-terms-are-kept-as-terms": {
+  "file": "packages/api/drizzle/0128_agreements_recorded.sql",
+  "from": "CHECK (\"terms\" IS NULL OR (btrim(\"terms\") <> '' AND char_length(\"terms\") <= 20000))",
+  "to": "CHECK (\"terms\" IS NULL OR char_length(\"terms\") <= 20000)"
+ },
+ "somebody-else-reads-the-table-of-signatures": {
+  "file": "packages/api/src/services/desk-agreements.ts",
+  "from": "import { proposalContractVersions, proposals, venueContractTerms, venues } from \"../db/schema.js\";",
+  "to": "import { proposalContractSignatures, proposalContractVersions, proposals, venueContractTerms, venues } from \"../db/schema.js\";"
+ },
+ "the-notice-outgrows-its-limit": {
+  "file": "packages/api/src/services/client-answer-notice.ts",
+  "from": "const room = 700 - (agreement === null ? 0 : agreement.length);",
+  "to": "const room = 700;"
+ },
+ "a-venue-without-terms-is-told-it-is-unsigned": {
+  "file": "packages/types/src/agreements.ts",
+  "from": "toSign: why !== \"no_terms\" };",
+  "to": "toSign: true };"
+ },
+ "an-older-versions-agreement-answers-for-this-one": {
+  "file": "packages/types/src/agreements.ts",
+  "from": "if (latest === null || !latest.forAcceptedVersion) {",
+  "to": "if (latest === null) {"
+ },
+ "a-note-can-pass-for-the-record-of-an-archive": {
+  "file": "packages/types/src/agreements.ts",
+  "from": ".refine((text) => archivedUnsignedVersionIn(text) === null,",
+  "to": ".refine((text) => text.length < 5000,"
+ },
+ "another-press-that-met-somebody-is-called-unrecorded": {
+  "file": "packages/web/src/components/dashboard/proposals/signature-press.ts",
+  "from": "goneSince(error) !== null || (error instanceof ApiError && error.code === MET_ANOTHER_CODE);",
+  "to": "goneSince(error) !== null;"
+ },
+ "sent-again-under-a-new-key": {
+  "file": "packages/web/src/components/dashboard/proposals/signature-press.ts",
+  "from": "  const { key } = opened;",
+  "to": "  const key = opened.state.kind === \"unheard\" ? newOperationId() : opened.key;"
+ },
+ "a-spent-key-is-used-again": {
+  "file": "packages/web/src/components/dashboard/proposals/signature-press.ts",
+  "from": "reused ? newOperationId() : key);",
+  "to": "key);"
+ },
+ "a-booker-who-has-moved-on-is-not-told": {
+  "file": "packages/web/src/components/dashboard/proposals/signature-press.ts",
+  "from": "    if (watching.has(watchKey(person, proposal.id))) return;",
+  "to": "    if (watching.size >= 0) return;"
+ },
+ "the-button-does-not-say-the-day": {
+  "file": "packages/web/src/components/dashboard/proposals/agreement-format.ts",
+  "from": "return [signedByHandWords(signature.how), day === null ? null : `on ${day}`,",
+  "to": "return [signedByHandWords(signature.how), day === null ? null : null,"
+ },
+ "a-taken-back-one-still-reads-as-signed": {
+  "file": "packages/web/src/components/dashboard/proposals/agreement-format.ts",
+  "from": "signature.contractVersion === version && signature.takenBack === null",
+  "to": "signature.contractVersion === version"
+ },
+ "a-touched-form-moves-to-the-newer-version-unseen": {
+  "file": "packages/web/src/components/dashboard/proposals/RecordedSignatures.tsx",
+  "from": "version !== form.onVersion && work.unsaved && (",
+  "to": "version !== form.onVersion && !work.unsaved && ("
+ },
+ "a-press-on-a-version-the-page-does-not-show": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "return place !== null && latest?.version === place.contractVersion && latest.documentHash === place.documentHash ? place : null;",
+  "to": "return place;"
+ },
+ "unread-is-called-unsigned": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "  if (agreement === null) return \"The client has not signed it on their link.\";\n",
+  "to": ""
+ },
+ "nothing-read-still-says-it-is-due": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "if (load.agreement.kind !== \"ready\" || load.agreement.stale) return;",
+  "to": "if (load.agreement.kind !== \"ready\") { onDue(\"unsigned\", load.read, latest.version); return; }"
+ },
+ "the-venues-terms-are-not-filled-in": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "venueTerms={agreement?.venueTerms ?? \"\"}",
+  "to": "venueTerms=\"\""
+ },
+ "a-yes-with-no-way-chosen": {
+  "file": "packages/web/src/components/dashboard/proposals/acceptance-format.ts",
+  "from": "if (words.how === null) return { fault: { field: \"how\", words: \"Choose how they told you.\" } };",
+  "to": "if (words.how === null) return acceptanceBody({ ...words, how: \"phone\" }, note, today);"
+ },
+ "an-earlier-versions-day-is-kept-for-the-next": {
+  "file": "packages/web/src/components/dashboard/proposals/acceptance-format.ts",
+  "from": "return typed.version === version ? typed : { ...start, acceptedBy: typed.acceptedBy };",
+  "to": "return { ...typed, version };"
+ },
+ "the-row-says-nothing-of-its-agreement": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "    rowAgreement(row.agreement ?? null),\n",
+  "to": ""
+ },
+ "a-signature-form-is-left-at-sign-out": {
+  "file": "packages/web/src/components/dashboard/proposals/proposal-memory.ts",
+  "from": "  for (const written of [...signatureWork.keys()]) if (written.startsWith(prefix)) signatureWork.delete(written);\n",
+  "to": ""
+ },
+ "a-signature-meets-a-missing-route-and-shows-its-raw-words": {
+  "file": "packages/web/src/components/dashboard/proposals/signature-press.ts",
+  "from": "routeNotThere(error) ? `Nothing has changed, and what you wrote is still here. ${UPDATING_WORDS}`\n      : error instanceof",
+  "to": "error instanceof"
+ },
+ "a-lost-signature-is-called-unrecorded-by-an-api-without-the-route": {
+  "file": "packages/web/src/components/dashboard/proposals/signature-press.ts",
+  "from": "    routeNotThere(error) || goneSince(error) !== null ||",
+  "to": "    goneSince(error) !== null ||"
+ },
+ "a-lost-signature-shows-the-missing-routes-raw-words": {
+  "file": "packages/web/src/components/dashboard/proposals/signature-press.ts",
+  "from": "    if (routeNotThere(error)) return UPDATING_WORDS;\n",
+  "to": ""
+ },
+ "every-404-is-called-an-update": {
+  "file": "packages/web/src/lib/older-api.ts",
+  "from": " && failure.code === \"NOT_FOUND\"",
+  "to": ""
+ },
+ "an-archived-proposals-link-is-said-to-ask-for-a-signature": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "linkSigns={!readOnly}",
+  "to": "linkSigns"
+ },
+ "a-colleague-who-has-gone-is-called-the-venue": {
+  "file": "packages/web/src/components/dashboard/proposals/acceptance-format.ts",
+  "from": "name === \"\" ? FORMER_COLLEAGUE : name",
+  "to": "name === \"\" ? \"the venue\" : name"
+ },
+ "an-api-that-names-nobody-is-read-as-a-colleague-gone": {
+  "file": "packages/web/src/components/dashboard/proposals/acceptance-format.ts",
+  "from": "colleague === undefined ? \"the venue\" : ",
+  "to": ""
+ },
+ "the-history-does-not-say-who-wrote-it": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "entry.acceptedOn, entry.changedByName)",
+  "to": "entry.acceptedOn, undefined)"
+ },
+ "the-form-says-their-link-calls-it-theirs": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "and their link says that the venue recorded it, with this name, way and day.",
+  "to": "and their link shows it so, with this name and day."
+ },
+ "a-proposal-gone-shows-the-raw-words": {
+  "file": "packages/web/src/components/dashboard/proposals/signature-press.ts",
+  "from": "GONE[error.code] ?? null : null",
+  "to": "error.code === \"PROPOSAL_NOT_FOUND\" ? null : GONE[error.code] ?? null : null"
+ },
+ "a-signature-gone-shows-the-raw-words": {
+  "file": "packages/web/src/components/dashboard/proposals/signature-press.ts",
+  "from": "GONE[error.code] ?? null : null",
+  "to": "error.code === \"SIGNATURE_NOT_FOUND\" ? null : GONE[error.code] ?? null : null"
+ },
+ "a-lost-signature-is-called-unrecorded-once-the-proposal-has-gone": {
+  "file": "packages/web/src/components/dashboard/proposals/signature-press.ts",
+  "from": "routeNotThere(error) || goneSince(error) !== null || ",
+  "to": "routeNotThere(error) || "
+ },
+ "a-taking-back-says-nothing-was-recorded": {
+  "file": "packages/web/src/components/dashboard/proposals/signature-press.ts",
+  "from": "nothing: \"nothing was taken back\"",
+  "to": "nothing: \"nothing was recorded\""
+ },
+ "the-row-opens-no-form": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "const opens = filter === \"agreement_unsigned\" ? awaitsSignature(row) :",
+  "to": "const opens = filter === \"agreement_unsigned\" ? awaitsRecord(row) :"
+ },
+ "every-proposal-shown-as-not-signed": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "if (about.agreement !== undefined && page.agreementsUnsigned === null) throw new Error(\"the agreements not signed are not listed by this API\");",
+  "to": ""
+ },
+ "one-press-changes-the-address-twice": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "    const told = isMissingFilter(next) ? next : filter;\n",
+  "to": "    const told = isMissingFilter(filter) ? filter : next;\n"
+ },
+ "a-lost-yes-is-taken-for-the-persons-own": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "const moved = await settled(id, \"accepted\", first, mine);",
+  "to": "const moved = await settled(id, \"accepted\", first);"
+ },
+ "the-first-screen-keeps-it-to-itself": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "agreementsHref === null || agreementsUnsigned === null || agreementsUnsigned === 0 ? null",
+  "to": "agreementsHref === null || agreementsUnsigned === null || agreementsUnsigned >= 0 ? null"
+ },
+ "the-first-screen-speaks-of-none": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "agreementsUnsigned === null || agreementsUnsigned === 0 ? null",
+  "to": "agreementsUnsigned === null ? null"
+ },
+ "both-lists-stay-in-the-address": {
+  "file": "packages/web/src/pages/DashboardPage.tsx",
+  "from": "if (shown) { nextParams.set(\"agreement\", \"unsigned\"); nextParams.delete(\"deposit\"); }",
+  "to": "if (shown) { nextParams.set(\"agreement\", \"unsigned\"); }"
+ },
+ "a-colleagues-terms-are-put-aside-unseen": {
+  "file": "packages/web/src/components/dashboard/contract-terms/contract-terms-form.ts",
+  "from": "return now.revision === kept.from.revision ? kept : { ...kept, theirs: now, said: null };",
+  "to": "return now.revision === kept.from.revision ? kept : { ...kept, from: now, said: null };"
+ },
+ "an-older-answer-takes-saved-terms-away": {
+  "file": "packages/web/src/components/dashboard/contract-terms/contract-terms-form.ts",
+  "from": "if (kept.sending || now.revision < kept.from.revision) return kept;",
+  "to": "if (kept.sending) return kept;"
+ },
+ "a-lost-save-of-terms-is-called-a-failure": {
+  "file": "packages/web/src/components/dashboard/contract-terms/ContractTermsSettings.tsx",
+  "from": "        else if (found.terms === sent) saved(found);\n",
+  "to": ""
+ },
+ "terms-typed-are-forgotten-by-sign-out-unasked": {
+  "file": "packages/web/src/components/dashboard/desk-words.ts",
+  "from": "  terms: kept(isTermsUnsaved, counted(",
+  "to": "  terms: kept(() => false, counted("
+ },
+ "the-whole-team-is-shown-the-form": {
+  "file": "packages/web/src/lib/role-capabilities.ts",
+  "from": "return user.venueId === venueId && hasRole(CONTRACT_TERMS_EDIT_ROLES, user.role);",
+  "to": "return user.venueId === venueId;"
+ },
+ "an-api-without-the-acceptance-is-not-told-apart": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "throw routeNotThere(error) ? new RefusedHere(ACCEPTANCE_NOT_YET) : gone(error)",
+  "to": "throw gone(error)"
+ },
+ "a-proposal-that-is-gone-is-said-to-be-as-it-was": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": ": gone(error) ? new RefusedHere(ACCEPTANCE_GONE) : error;",
+  "to": ": error;"
+ },
+ "asked-again-of-an-api-without-it-is-called-not-done": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "!(mayHaveLanded(error) || routeNotThere(error) || gone(error))",
+  "to": "!(mayHaveLanded(error) || gone(error))"
+ },
+ "asked-again-of-a-proposal-gone-is-called-not-done": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "!(mayHaveLanded(error) || routeNotThere(error) || gone(error))",
+  "to": "!(mayHaveLanded(error) || routeNotThere(error))"
+ },
+ "the-terms-meet-a-missing-route-and-show-its-raw-words": {
+  "file": "packages/web/src/components/dashboard/contract-terms/ContractTermsSettings.tsx",
+  "from": "          : routeNotThere(error) ? `This save did not go through, and your words are still here. ${UPDATING_WORDS}`\n",
+  "to": ""
+ },
+ "the-page-of-a-client-hides-that-it-was-taken-back": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": "\"recorded-signature\": { taken_back: \"Record taken back\" },",
+  "to": "\"recorded-signature\": {},"
+ },
+ "another-versions-record-is-shown": {
+  "file": "packages/web/src/components/proposal/ClientContract.tsx",
+  "from": "onRecord: recorded?.contractVersion === contract.version ? recorded : null",
+  "to": "onRecord: recorded"
+ },
+ "the-record-is-asked-for-on-every-contract": {
+  "file": "packages/web/src/components/proposal/ClientContract.tsx",
+  "from": "if (contract === null || contract.signature !== null || contract.signable) return { view, onRecord: null };",
+  "to": "if (contract === null) return { view, onRecord: null };"
+ },
+ "the-page-does-not-say-nothing-was-signed-here": {
+  "file": "packages/web/src/components/proposal/ClientContract.tsx",
+  "from": "justSigned.current = true; setOvertaken(true); setFailure(null);",
+  "to": "justSigned.current = true; setFailure(null);"
+ },
+ "the-paper-says-it-was-not-signed": {
+  "file": "packages/web/src/components/proposal/ClientContract.tsx",
+  "from": "{signed === null && onRecord === null && <p",
+  "to": "{signed === null && <p"
+ },
+ "a-record-that-could-not-be-read-is-called-none": {
+  "file": "packages/web/src/api/agreements.ts",
+  "from": "    if (error instanceof ApiError && error.status === 404) return null;",
+  "to": "    if (error instanceof ApiError) return null;"
+ },
+ "a-client-without-an-address-is-not-told-why": {
+  "file": "packages/web/src/components/proposal/ClientContract.tsx",
+  "from": "\"This contract names no email address for you, so it cannot be signed here. Please contact the venue team.\"",
+  "to": "\"This contract can no longer be signed here. Please contact the venue team.\""
+ },
+ "the-venues-word-is-shown-as-an-acceptance": {
+  "file": "packages/web/src/components/proposal/proposal-document-format.ts",
+  "from": "      if (recorded !== null) return recordedAcceptanceSentence(recorded);\n",
+  "to": ""
+ },
+ "the-page-drops-the-venues-record": {
+  "file": "packages/web/src/api/proposals.ts",
+  "from": "    recorded: z.object({ by: z.string().nullable(), how: z.string(), on: z.string(), at: z.string() }).nullable().optional(),\n",
+  "to": ""
+ },
+ "the-page-needs-the-venues-record": {
+  "file": "packages/web/src/api/proposals.ts",
+  "from": "on: z.string(), at: z.string() }).nullable().optional()",
+  "to": "on: z.string(), at: z.string() }).nullable()"
+ },
+ "the-day-it-was-given-is-called-the-day-it-was-recorded": {
+  "file": "packages/web/src/components/proposal/proposal-document-format.ts",
+  "from": "const written = venueLongDate(at);",
+  "to": "const written = venueLongDate(on);"
+ },
+ "a-name-taken-off-leaves-a-gap": {
+  "file": "packages/web/src/components/proposal/proposal-document-format.ts",
+  "from": "name === \"\" ? \"given\" : `as ${name} gave it`",
+  "to": "`as ${name} gave it`"
+ },
+ "a-client-is-told-they-accepted-what-the-venue-wrote": {
+  "file": "packages/web/src/components/proposal/proposal-document-format.ts",
+  "from": "acceptance.byVenue ? \"the venue recorded as accepted\" : \"you accepted\"",
+  "to": "\"you accepted\""
+ },
+ "an-earlier-versions-acceptance-is-given-to-somebody": {
+  "file": "packages/web/src/components/proposal/proposal-document-format.ts",
+  "from": "if (acceptance === null || acceptance.version !== version) return null;",
+  "to": "if (acceptance === null) return null;"
+ },
+ "the-contract-is-not-told-whose-word-it-was": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "<ClientContract token={token} acceptance={standingAcceptance(state.proposal)} />",
+  "to": "<ClientContract token={token} />"
+ },
+ "the-deposit-is-not-told-whose-word-it-was": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": " acceptance={acceptance} records",
+  "to": " records"
+ }
+}

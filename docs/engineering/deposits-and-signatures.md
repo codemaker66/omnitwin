@@ -1,8 +1,10 @@
 # Deposits and contract signatures (Plan 19 L5)
 
 What happens after a client accepts a proposal: the venue asks for a deposit, which is paid on Stripe Checkout in
-**test mode only**, and prepares a contract, which the client signs with a simple electronic signature
-(Electronic Communications Act 2000 s.7). Built 27 October 2026 in PRs #269 (schema, gateway, webhook), #273
+**test mode only**, and a contract is prepared, which the client signs with a simple electronic signature
+(Electronic Communications Act 2000 s.7). Where the venue keeps terms of its own, the contract prepares itself as the
+client accepts, and a signature given on paper, by email or by phone is written down by the office
+([T-1115](../state/tasks/T-1115-agreements-without-retyping.md)). Built 27 October 2026 in PRs #269 (schema, gateway, webhook), #273
 (deposit flow), #283 (contract signature) and #284 (acceptance tests), then corrected after an independent
 adversarial review the same day. Merged on 29 October through #284 (`6dc3c002`), the migration renumbered 0104
 at the merge slot, and in production since. Deposits stay off there until the Stripe variables are set (below).
@@ -16,8 +18,11 @@ at the merge slot, and in production since. Deposits stay off there until the St
 | Stripe boundary | `services/payments/deposit-gateway.ts` (the only code holding the key; stripe-node pinned), `stripe-mode.ts` |
 | Webhook | `routes/stripe-webhook.ts` → `services/payments/deposit-events.ts` (parse, fold) → `deposit-ledger.ts` (once, under lock) |
 | Deposit routes | `routes/deposits.ts`, `services/deposits.ts` |
+| Payments the venue took itself | `packages/types/src/payments.ts`; `drizzle/*_payments.sql`, `db/schema.ts` (`payments`); `routes/payments.ts`; `services/payments/hand-payments.ts` (writes), `recorded-payments.ts` (reads) |
 | Contract routes | `routes/contracts.ts`, `services/contracts.ts`, `services/proposal-client.ts` |
-| Web | `components/proposal/ClientDeposit.tsx`, `ClientContract.tsx` (share page); `components/dashboard/proposals/DepositPanel.tsx`, `ContractPanel.tsx` (desk); `pages/LegalPage.tsx` (privacy) |
+| The venue's own terms, and signatures the office writes down | `packages/types/src/agreements.ts`; `drizzle/*_agreements_recorded.sql`; `routes/recorded-agreements.ts`; `services/contract-terms.ts`, `recorded-signatures.ts` (writes), `contract-signatures.ts` (is it signed?), `desk-agreements.ts` (the row, the panel and the count) |
+| Acceptance | `acceptHeld` in `routes/proposals.ts` (the one writer of "accepted"), `prepareOnAcceptance` in `services/contracts.ts` |
+| Web | `components/proposal/ClientDeposit.tsx`, `ClientContract.tsx` (share page); `components/dashboard/proposals/DepositPanel.tsx`, `ContractPanel.tsx`, `RecordedSignatures.tsx` (desk); `components/dashboard/contract-terms/` (Venue settings); `pages/LegalPage.tsx` (privacy) |
 
 ## Invariants
 
@@ -59,6 +64,36 @@ at the merge slot, and in production since. Deposits stay off there until the St
   (`currencyReceived`, sent only then), is said as that.
 - **Money held blocks the next request.** A request with a payment that is processing, paid or partly refunded
   cannot be withdrawn, and no new request is made on the proposal (`DEPOSIT_HELD`) until it is refunded in full.
+- **What the venue took itself is a record, never a number somebody edits.** A bank transfer, a card taken over the
+  phone, cash or a cheque is written down on the accepted proposal it is for (or one archived from accepted) by a named
+  colleague of the commercial team: received or given back, the amount, the way, the day on the venue's own calendar
+  (never tomorrow). It needs no Stripe account, sends nothing and confirms nothing in the Diary. A row of `payments` is
+  never changed or deleted, by any role: a trigger refuses it. A mistake is taken back by a second row, once, with a
+  reason; money returned to the client is a row of its own, never more than is recorded as held. The one change let
+  through takes the free words out when an erased person is named in them.
+  - *One press, one row.* `Idempotency-Key` (a uuid) is required. The same press again answers with the record it made, as
+    it stands now; the key with other words is refused (`IDEMPOTENCY_KEY_REUSED`).
+  - *A likely slip is asked about once.* The same amount as a record that stands, with the same reference on any day
+    or paid the same way within a week of it (two references that differ tell two payments apart, unless both are of one
+    day), more than the client accepted, or a day over 180 days ago answers 409 `PAYMENT_CHECK` with what was found; the
+    same press naming each check's `key` in `confirmed` records it. The key carries the figures, so a yes is never a yes to something that came
+    up since.
+  - *Against a deposit.* A record names the request the page showed (`depositRequestId`), or none. `depositStandsAt` reads
+    Stripe's attempts and the venue's records together: once the records have come to the whole amount the request is
+    paid, and nothing is due on it; a part leaves it due. A request Stripe has money on takes no record
+    (`DEPOSIT_SETTLING`). While the venue holds money against a request it cannot be withdrawn, no other is asked for
+    (`DEPOSIT_RECORDED`), and the client's card page stays shut: an open one is closed at Stripe after the record is
+    made, and the answer says what became of it (`cardPage`: none, closed, paid, or open, when Stripe could not be
+    reached). The same press again tries the closing again.
+  - *Kept in step.* A record against a request holds the proposal's row and then the request's, the order every deposit
+    route uses. So of a record and a withdrawal, or a record and the client's Pay, in one moment, one waits for the other.
+  - *What it holds in place.* A proposal with a payment stays with its event (`PROPOSAL_EVENT_FIXED`), is not deleted
+    while one stands (`PROPOSAL_HAS_PAYMENTS`), and keeps its client from the erase route and the 24-month pass.
+  - *A card's number is refused.* Words that hold one are refused before anything is written (`holdsCardNumber`): 13 to 19
+    digits that begin with 2 to 6 and pass the card check, written together or in groups of which the first is four digits; in
+    longer groups, 15 digits and more. A sort code with its account number is let through, also with a day behind it. One
+    broken up in another way is not seen.
+  - *Stripe's test payments are never added to it.* The two are shown apart.
 - **The client always sees what they paid.** Their link shows the request in force, or else the latest withdrawn
   request that a payment settled on, read only (`payable: false`). An accepted proposal the team archived shows
   its deposit and contract read only.
@@ -71,11 +106,74 @@ at the merge slot, and in production since. Deposits stay off there until the St
   typed name, the email of record (named in the signed document), the time, the hash, the user agent, the statement
   word for word (the client sends back the statement it showed, and a changed one is refused), and the link's id
   and prefix. It keeps **no IP address**: the privacy page says so, and changing that needs the page changed first.
-  A trigger refuses UPDATE, DELETE and TRUNCATE of versions and signatures. A change makes a new version. A save may
+  A trigger refuses UPDATE, DELETE and TRUNCATE of versions and signatures. The client's email is needed for a signature
+  on the link and for nothing else: a contract for a client the venue has no email for is prepared all the same, says so
+  on their page and on the desk, and is signed another way. A change makes a new version. A save may
   say which version its terms were begun from (`basedOn`, 0 for none): when staff are shown a newer one it is refused
   with 409 `NEWER_CONTRACT_VERSION`, asked under the proposal's hold, and nothing is stored. The page
   and the sign route ask the same question (`signable`), so the page never offers a signature the route refuses.
   Preparing the same terms again answers with the version on record and the signature the client may have put on it since.
+- **A contract prepares itself as the client accepts.** `venue_contract_terms` holds the venue's own terms, one row a
+  venue; an administrator or a manager changes them in Venue settings, and the rest of the commercial team reads them. A
+  save names the revision the page showed; one begun from an earlier revision is refused (409
+  `CONTRACT_TERMS_CHANGED_SINCE_SEEN`) with the terms as they stand. Whoever accepts and by whichever way (the client's
+  page, the link from before it, a colleague), the first contract is prepared by the function the hand press uses
+  (`prepareContract`), in the acceptance's own transaction and under a savepoint of its own. So the client's page shows
+  both at once, a server that stops halfway leaves neither, and a contract that cannot be prepared never costs the
+  acceptance: it stands, and the desk and the team's notice say why there is none (no terms kept, nobody to name, or it
+  failed) and one press on the desk prepares it. A contract on record is never replaced: a proposal accepted a second time keeps
+  the earlier one, and the desk says that it is for an earlier version; if it is for that very version and signed, the
+  team's notice says that it is signed already. Saving terms changes no contract on record.
+- **A signature the office writes down is a record of its own kind.** One given on paper, by email or by phone is
+  written down on the accepted proposal (or one archived from accepted) by a named colleague of the commercial team: the
+  way, the day on the venue's own calendar (never tomorrow), who signed, and a note if one helps. The row says
+  `given = 'recorded'`; it has no email address, no words of consent, no browser and no link, because nobody ticked
+  anything, and a check in the database holds the two kinds apart. It is bound to the version and the hash on the
+  colleague's screen, as the client's is, and both must still be the latest (409 `CONTRACT_VERSION_CHANGED`).
+  - *One press, one row.* `Idempotency-Key` (a uuid) is required, as for a payment the venue took itself: the same press
+    again answers with the record it made, and the key with other words is refused (`IDEMPOTENCY_KEY_REUSED`).
+  - *One signature stands on a version.* `follows_id` names the signature before it: the first has none, and every other
+    names one that was taken back, by a key to that row. Two partial unique indexes hold it whichever code writes. A
+    client who signs while the office records comes wholly before or wholly after (both hold the proposal's row); one is
+    kept and the other is told what stands (409 `SIGNATURE_ON_RECORD` for the office, `CONTRACT_NOT_SIGNABLE` for the
+    client, whose page then says what is on record).
+  - *Taken back once, with a reason,* by a row of its own in `proposal_contract_signature_withdrawals`; it stays readable
+    and counts for nothing, and the version can be signed or recorded again. A signature the client gave on their link
+    is never taken back: the service refuses it (`SIGNED_BY_CLIENT`), and so does a key in the database.
+  - *Its free words* (`proposal_contract_signature_notes`, and a withdrawal's note) are the one thing that can change: an
+    erasure takes them out whole when they name the person.
+  - *The client's link* says that the venue has the version on record as signed, the way, the day and by whom, asks them to
+    say if that is not right, and offers no second signature. Never who wrote it down, nor the note.
+- **Is it signed? One file answers.** `services/contract-signatures.ts` is the only reader of
+  `proposal_contract_signatures`: a row there may have been taken back. The archive's refusal, the client's file and page,
+  Sign, the desk's rows, its count and its panel ask it, and `contract-signatures-reader.test.ts` fails when another file
+  names the table. The erasure and the 24-month pass ask for a version, signed or not, and so keep both kinds.
+- **What counts as not signed** is one rule (`agreementStands` in `packages/types/src/agreements.ts`) for the first screen,
+  the desk's chip, its rows and the panel: an accepted proposal whose contract has no signature that stands, whose
+  contract is for an earlier version, or that has none although the venue keeps terms. A venue that keeps no terms is
+  told so on the row, and is not told on every screen that something is unsigned.
+- **An acceptance the office writes down says so.** `POST /proposals/:id/acceptance` keeps who accepted, how (by phone,
+  by email, on paper, in person) and the day, on the version that was sent, named by number. Its history line has the way and
+  the day (`accepted_how`, `accepted_on`), the colleague's account and the moment, and reads "Accepted by phone on 26
+  December 2026, recorded by Catherine Tait." ("a former colleague" once the account is gone); it never reads as the
+  client's own press. It is a route of its own, so an API from before it answers that it has none and
+  drops no name in silence.
+  An acceptance cannot be taken back, so the form has no way chosen beforehand.
+- **The client reads whose word an acceptance is.** `buildClientSafeProposal` adds `accepted.recorded` (in whose name, how,
+  which day, when it was written; never which colleague) for one the office wrote down, and leaves `accepted.by` empty.
+  Their page and its print then say "The venue recorded your acceptance on 27 December 2026, as Ada Client gave it by phone
+  on 26 December 2026.", and the contract and the deposit speak of the proposal "the venue recorded as accepted"
+  (`standingSentence`, `acceptedWords` in `proposal-document-format.ts`). An acceptance on their own page keeps its words, and
+  so does one marked before the way was kept, which says only the day. A page open since before this shows the day and no
+  name. For any version but the one accepted now the contract and the deposit name nobody.
+- **New facts travel beside the old answers.** A page left open since before these reads `StaffContractViewSchema`,
+  `StaffContractVersionSchema` and `ClientContractViewSchema` strictly and would fail on a new key, so where a contract
+  stands is an answer of its own (`GET /proposals/:id/agreement`, `GET /proposal-share/:token/contract/record`). Such a
+  page shows a version the office recorded as not signed, and a Sign begun on it is refused. One thing it cannot read: a
+  contract prepared for a client without an email, whose `client.email` is null. Behind a newer page, an older API answers
+  404 to these routes; the page says that it could not read them, calls nothing unsigned and offers no recording. A press that meets one
+  (`routeNotThere` in `packages/web/src/lib/older-api.ts`) is told that Venviewer is being updated. That 404 is the plain
+  `NOT_FOUND`, so these routes' own have codes of their own (`PROPOSAL_NOT_FOUND`, `SIGNATURE_NOT_FOUND`, `VENUE_NOT_FOUND`).
 - **Every version can be read, and the client's copy prints.** The desk opens any version whole (parties, event, price with
   its lines, terms), signed or not, on an archived proposal too. The client's page prints the contract on pages of its own
   after the proposal: whole, with who signed it and when, or that it is not signed, or that the page could not tell. The
@@ -105,7 +203,8 @@ at the merge slot, and in production since. Deposits stay off there until the St
   | refunded | no | this request can never be paid again |
   | withdrawn, whatever its attempts came to (paid as withdrawn, a bank payment on its way, another amount) | no | not in force; what it holds is the venue's to settle in Stripe |
 
-  A signature is due while the latest contract version has none: an earlier signed version does not sign it, and an
+  A signature is due while the latest contract version has none that stands, the client's own or one the office wrote
+  down (one taken back counts for nothing): an earlier signed version does not sign it, and an
   earlier version left unsigned when its terms were replaced is never owed (it can no longer be signed). The desk
   says why beside Archive, one sentence per reason, and leads to the deposit's own section; once a section below has
   read again, its own reading stands (money still due in other words, or newly due, is said; only nothing due takes
@@ -141,7 +240,8 @@ pnpm --filter @omnitwin/api exec vitest run src/__tests__/stripe-test-mode-lock.
 VENVIEWER_PAYMENTS_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55476/venviewer_payments_test \
   pnpm --filter @omnitwin/api exec vitest run src/__tests__/stripe-webhook-postgres.test.ts src/__tests__/deposits-postgres.test.ts \
   src/__tests__/contract-signatures-postgres.test.ts src/__tests__/one-event-pain-points-postgres.test.ts \
-  src/__tests__/proposal-archive-due-postgres.test.ts
+  src/__tests__/proposal-archive-due-postgres.test.ts src/__tests__/agreements-table-postgres.test.ts \
+  src/__tests__/recorded-signatures-postgres.test.ts src/__tests__/agreements-on-acceptance-postgres.test.ts
 pnpm --filter @omnitwin/web exec playwright test e2e/proposal-deposit.spec.ts e2e/proposal-contract.spec.ts --workers 1
 ```
 
@@ -155,7 +255,7 @@ set. CI creates it in each Test (API) job.
   the events listed in #269) and `STRIPE_DEPOSIT_VENUE_SLUG=trades-hall-glasgow`. Until then the webhook answers its
   own 404 (checked 27 November) and the desk says deposits are off. The first real test-mode payment and signature on
   a Trades Hall proposal follow.
-- Retention. The privacy page keeps signed contracts and deposit records for six years after the end of the financial
+- Retention. The privacy page keeps signed contracts, deposits and payments for six years after the end of the financial
   year of the event. Nothing deletes them yet, and the immutability trigger means a deletion is a deliberate,
   logged administrative step (disable the trigger inside a transaction). Follow-up with the retention passes.
 - Disputes (`charge.dispute.*`) are recorded as events but not shown.
@@ -163,6 +263,8 @@ set. CI creates it in each Test (API) job.
   refund is kept, so a failed refund still reads as refunded. Check it in Stripe.
 - A client who presses Pay on a request that no longer matches its accepted version notifies the team each time
   (rate-limited to 20 an hour per link).
+- Contracts now prepare themselves, so more accepted proposals have one, and more archives meet the refusal for a
+  signature that is due, with "Archive without the signature" as the way past.
 - A contract the client never signs is left on record unsigned once the venue archives without the signature; no
   route takes a prepared version back (versions are immutable). Its deal stays won, and revenue's accepted count
   includes it.

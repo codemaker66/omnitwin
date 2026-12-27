@@ -1,28 +1,43 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactElement } from "react";
-import { MAX_CONTRACT_TERMS_LENGTH, NEWER_CONTRACT_VERSION, type StaffContractVersion, type StaffContractView } from "@omnitwin/types";
+import {
+  MAX_CONTRACT_TERMS_LENGTH, NEWER_CONTRACT_VERSION,
+  type ProposalAgreement, type RecordedSignature, type SignatureWritten, type StaffContractVersion, type StaffContractView,
+} from "@omnitwin/types";
+import { getProposalAgreement } from "../../../api/agreements.js";
 import { ApiError } from "../../../api/client.js";
 import { getProposalContract, prepareProposalContract } from "../../../api/contracts.js";
 import type { DeskProposal } from "../../../api/proposals.js";
 import { useLatestRequest } from "../../../hooks/use-latest-request.js";
 import { saveMayHaveLanded } from "../../../lib/may-have-landed.js";
 import { formatMinorAsCurrency } from "../../../lib/money-input.js";
+import { setsContractTerms } from "../../../lib/role-capabilities.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { recallTerms, rememberTerms, type WrittenTerms } from "./proposal-memory.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
 import { documentFacts } from "../../proposal/proposal-document-format.js";
 import { venueMoment } from "../enquiries/enquiry-desk-format.js";
+import { noAgreementWords, recordedOn, recordedWords, type SignaturePlace } from "./agreement-format.js";
 import { OutOfDate } from "./OutOfDate.js";
+import { RecordedSignatures } from "./RecordedSignatures.js";
 
 // ---------------------------------------------------------------------------
 // The contract on an accepted proposal (Plan 19 L5): the venue sets its terms
 // and the server prepares a version from the accepted proposal (the event,
 // the quote as accepted, the client and their email), so nothing is retyped.
+// A venue that keeps its own terms in Venue settings has the first one already
+// prepared as the client accepts (T-1115); where there is none, the page says
+// why, and the venue's terms are filled in for one press.
 // The booker sees who signed which version and when, with the record a
 // signature keeps. Changing the terms makes a new version for the client to
 // sign; a signature already given stays with the version it signed. Every
 // version can be read whole here, as it was sent and signed, long after a
 // newer one has taken its place. Once the proposal is archived from
 // acceptance, what is on record shows read only.
+//
+// What the venue wrote down itself, a signature on paper, by email or by phone
+// (RecordedSignatures.tsx), comes in an answer of its own, read with the
+// contract. Until it has been read, nothing here says that a contract is
+// unsigned: only that the client has not signed it on their link.
 //
 // A save whose answer was lost is never called unsaved: the contract is read
 // again, and the version it made, if it made one, takes the form's place, or is
@@ -31,10 +46,25 @@ import { OutOfDate } from "./OutOfDate.js";
 // pressing Save again never forgets it.
 // ---------------------------------------------------------------------------
 
+/** What the venue recorded beside the contract, and its own terms. `stale`: the read after this one failed. */
+type AgreementRead = { readonly kind: "error" } | { readonly kind: "ready"; readonly view: ProposalAgreement; readonly stale: boolean };
+
 type Load =
   | { readonly kind: "loading" }
   | { readonly kind: "error" }
-  | { readonly kind: "ready"; readonly view: StaffContractView; readonly read: number; readonly stale: boolean };
+  | { readonly kind: "ready"; readonly view: StaffContractView; readonly read: number; readonly stale: boolean; readonly agreement: AgreementRead };
+
+/** Both answers, null for one that could not be read. A version prepared
+ *  between the two is read for, so what is recorded is always on the version shown. */
+async function readBoth(proposalId: string): Promise<readonly [StaffContractView | null, ProposalAgreement | null]> {
+  const [contract, agreement] = await Promise.all([
+    getProposalContract(proposalId).catch(() => null),
+    getProposalAgreement(proposalId).catch(() => null),
+  ]);
+  const bound = agreement?.toRecord ?? null;
+  if (contract === null || bound === null || contract.versions.some((version) => version.documentHash === bound.documentHash)) return [contract, agreement];
+  return [await getProposalContract(proposalId).catch(() => contract), agreement];
+}
 
 /** Terms sent whose answer was lost, and the version shown at that press. */
 interface Unheard {
@@ -51,41 +81,66 @@ function landedAmong(unheard: readonly Unheard[], versions: readonly StaffContra
 }
 
 /**
- * "Signed as Ada Client through the link sent to ada@example.com, Tue 27 Oct, 14:05."
+ * "Signed as Ada Client through the link sent to ada@example.com, Tue 27 Oct, 14:05.",
+ * "Signed on paper on 26 December by Ada Client, recorded by the venue."
  * or "Not signed yet." The name is what the signer typed; the email is where the
  * link went, not a checked identity, so the words keep the two apart.
  * `readOnly`: the proposal was archived, so its link can no longer sign.
+ * `agreement`: null while what the venue recorded has not been read, when
+ * nobody can say more than that the link has no signature.
  */
-export function contractSignatureWords(version: StaffContractVersion, readOnly = false): string {
+export function contractSignatureWords(version: StaffContractVersion, readOnly: boolean, agreement: ProposalAgreement | null): string {
   const signature = version.signature;
-  if (signature === null) return readOnly ? "Not signed." : "Not signed yet. The client signs it on their link.";
-  return `Signed as ${signature.signerName} through the link sent to ${signature.signerEmail}, ${venueMoment(signature.signedAt) ?? signature.signedAt}.`;
+  if (signature !== null) {
+    return `Signed as ${signature.signerName} through the link sent to ${signature.signerEmail}, ${venueMoment(signature.signedAt) ?? signature.signedAt}.`;
+  }
+  if (agreement === null) return "The client has not signed it on their link.";
+  const byHand = recordedOn(version.version, agreement);
+  if (byHand !== null) return recordedWords(byHand, agreement.today);
+  if (readOnly) return "Not signed.";
+  return version.document.client.email === null
+    ? "Not signed yet. The venue has no email for the client, so they cannot sign it on their link."
+    : "Not signed yet. The client signs it on their link.";
 }
 
 /**
  * `readKey`: a change reads the contract again, keeping what is on screen
  * meanwhile. `onDue`: told after each read whether the latest version is still
  * to be signed, with the `readKey` that read was asked under and the number
- * of the latest version it shows.
+ * of the latest version it shows. `recordSignature`: opened to write a
+ * signature down, so its form opens as soon as the contract is read, and
+ * `onRecordSignatureOpened` is told. `onAgreementChanged`: a contract was
+ * prepared, or a signature recorded or taken back, or may have been.
  */
-export function ContractPanel({ proposal, readOnly = false, readKey = 0, onDue }: {
+export function ContractPanel({ proposal, readOnly = false, readKey = 0, onDue, recordSignature = false, onRecordSignatureOpened, onAgreementChanged }: {
   readonly proposal: DeskProposal;
   readonly readOnly?: boolean;
   readonly readKey?: number;
   readonly onDue?: (due: "unsigned" | null, read: number, latest: number | null) => void;
+  readonly recordSignature?: boolean;
+  readonly onRecordSignatureOpened?: () => void;
+  readonly onAgreementChanged?: () => void;
 }): ReactElement {
   const headingId = useId();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const reads = useLatestRequest();
   const keyRef = useRef(readKey);
   useEffect(() => { keyRef.current = readKey; }, [readKey]);
-  const read = useCallback((): Promise<void> => {
+  const changedRef = useRef(onAgreementChanged);
+  useEffect(() => { changedRef.current = onAgreementChanged; }, [onAgreementChanged]);
+  const read = useCallback(async (): Promise<void> => {
     const owns = reads.begin();
     const key = keyRef.current;
-    return getProposalContract(proposal.id).then(
-      (view) => { if (owns()) setLoad({ kind: "ready", view, read: key, stale: false }); },
-      () => { if (owns()) setLoad((current) => current.kind === "ready" ? { ...current, stale: true } : { kind: "error" }); },
-    );
+    const [contract, recorded] = await readBoth(proposal.id);
+    if (!owns()) return;
+    setLoad((current) => {
+      const before = current.kind === "ready" ? current : null;
+      const held = before !== null && before.agreement.kind === "ready" ? before.agreement : null;
+      const agreement: AgreementRead = recorded !== null ? { kind: "ready", view: recorded, stale: false }
+        : held !== null ? { ...held, stale: true } : { kind: "error" };
+      if (contract !== null) return { kind: "ready", view: contract, read: key, stale: false, agreement };
+      return before === null ? { kind: "error" } : { ...before, stale: true, agreement };
+    });
   }, [proposal.id, reads]);
   useEffect(() => { void read(); }, [read, readKey]);
   // A version just prepared shows at once, from the answer that made it, so
@@ -95,17 +150,36 @@ export function ContractPanel({ proposal, readOnly = false, readKey = 0, onDue }
       ? { ...current, view: { ...current.view, versions: [made, ...current.view.versions.filter((version) => version.id !== made.id)] } }
       : current);
     void read();
+    changedRef.current?.();
+  }, [read]);
+  // A press on a signature has ended: what it made shows at once, from its own
+  // answer, and both are read again for what stands now.
+  const signed = useCallback((written: SignatureWritten | null): void => {
+    if (written !== null) {
+      setLoad((current) => current.kind === "ready" ? { ...current, agreement: { kind: "ready", view: written.view, stale: false } } : current);
+    }
+    void read();
+    changedRef.current?.();
   }, [read]);
   useEffect(() => {
     if (load.kind !== "ready" || onDue === undefined) return;
     // Only the latest version can be signed; an earlier one left unsigned is never owed.
     const latest = load.view.versions[0] ?? null;
-    onDue(latest !== null && latest.signature === null ? "unsigned" : null, load.read, latest?.version ?? null);
+    if (latest === null || latest.signature !== null) {
+      onDue(null, load.read, latest?.version ?? null);
+      return;
+    }
+    // Not signed on the link: whether the venue has it on record as signed is for that answer to say.
+    if (load.agreement.kind !== "ready" || load.agreement.stale) return;
+    onDue(recordedOn(latest.version, load.agreement.view) === null ? "unsigned" : null, load.read, latest.version);
   }, [load, onDue]);
+  // The form is there to open only once the contract has been read.
+  const unread = load.kind === "error" || (load.kind === "ready" && load.agreement.kind === "error");
+  useEffect(() => { if (recordSignature && unread) onRecordSignatureOpened?.(); }, [recordSignature, unread, onRecordSignatureOpened]);
 
   return (
     <section className="enq-section pr-contract" aria-labelledby={headingId} data-testid="contract-panel">
-      <h3 id={headingId}>Contract</h3>
+      <h3 id={headingId} tabIndex={-1}>Contract</h3>
       {load.kind === "loading" && <ActivityStatus>Reading the contract…</ActivityStatus>}
       {load.kind === "error" && (
         <>
@@ -114,24 +188,62 @@ export function ContractPanel({ proposal, readOnly = false, readKey = 0, onDue }
         </>
       )}
       {load.kind === "ready" && load.stale && <OutOfDate what="The contract" onRead={read} />}
-      {load.kind === "ready" && <ContractBody proposal={proposal} view={load.view} stale={load.stale} readOnly={readOnly} onChanged={changed} onOutOfDate={read} />}
+      {load.kind === "ready" && !load.stale && load.agreement.kind === "ready" && load.agreement.stale
+        && <OutOfDate what="Whether it was signed on paper, by email or by phone" onRead={read} />}
+      {load.kind === "ready" && (
+        <ContractBody proposal={proposal} view={load.view} agreement={load.agreement.kind === "ready" ? load.agreement.view : null} stale={load.stale} readOnly={readOnly}
+          onChanged={changed} onOutOfDate={read} onSigned={signed} openForm={recordSignature} onFormOpened={onRecordSignatureOpened} />
+      )}
     </section>
   );
 }
 
-function ContractBody({ proposal, view, stale, readOnly, onChanged, onOutOfDate }: {
+/** What the venue recorded, or its own terms, could not be read: said where it is missed, with the way to read it. */
+function NotRead({ children, onRead }: { readonly children: string; readonly onRead: () => Promise<void> }): ReactElement {
+  const [reading, setReading] = useState(false);
+  const again = (): void => {
+    if (reading) return;
+    setReading(true);
+    void onRead().finally(() => { setReading(false); });
+  };
+  return (
+    <div className="pr-contract__unread" data-testid="agreement-unread">
+      <p className="enq-confirm__error" role="alert">{children}</p>
+      <div className="enq-actions">
+        <button type="button" className="enq-quiet" onClick={again} aria-disabled={reading} aria-busy={reading}>
+          {reading && <ActivityIndicator size={18} />}
+          {reading ? "Reading…" : "Try again"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** The version a signature can be written down on: the one shown, while it is the one the server would take it on. */
+function placeOn(latest: StaffContractVersion | null, agreement: ProposalAgreement | null): SignaturePlace | null {
+  const place = agreement?.toRecord ?? null;
+  return place !== null && latest?.version === place.contractVersion && latest.documentHash === place.documentHash ? place : null;
+}
+
+function ContractBody({ proposal, view, agreement, stale, readOnly, onChanged, onOutOfDate, onSigned, openForm, onFormOpened }: {
   readonly proposal: DeskProposal;
   readonly view: StaffContractView;
+  /** What the venue recorded beside it, and its own terms; null while that could not be read. */
+  readonly agreement: ProposalAgreement | null;
   /** The read after this one failed: a newer version may be on record. */
   readonly stale: boolean;
   readonly readOnly: boolean;
   readonly onChanged: (made: StaffContractVersion) => void;
   /** A newer version than the one shown is, or may be, on record: reads the contract again, and settles when that read has ended. */
   readonly onOutOfDate: () => Promise<void>;
+  readonly onSigned: (written: SignatureWritten | null) => void;
+  readonly openForm: boolean;
+  readonly onFormOpened: (() => void) | undefined;
 }): ReactElement {
   // Terms being written are kept for the person and the proposal while the
   // page is open (proposal-memory.ts): coming back to the proposal opens them again.
   const person = useAuthStore((state) => state.user?.id ?? "");
+  const setsTerms = useAuthStore((state) => setsContractTerms(state.user, proposal.venueId));
   const [editing, setEditing] = useState(() => recallTerms(person, proposal.id) !== null);
   const latest = view.versions[0] ?? null;
   const earlier = view.versions.slice(1);
@@ -159,50 +271,71 @@ function ContractBody({ proposal, view, stale, readOnly, onChanged, onOutOfDate 
     setLanded(standsForThem && version === latestVersion ? null : version);
   }, [unheard, view.versions, latestVersion, person, proposal.id]);
   // What is on record always shows; only preparing a version waits for an
-  // accepted proposal and the client's email.
+  // accepted proposal and a client to name in it. A client without an email
+  // can be named too, once this page can say how such a contract is signed.
   const acceptedVersion = view.acceptedVersion;
+  const why = agreement?.agreement?.why ?? null;
   const blocked = acceptedVersion === null
     ? "A contract is prepared once the client has accepted the proposal."
-    : view.clientEmail === null
-      ? "Add the client's email to the deal or the enquiry first: the contract names it, and the signature records it."
-      : null;
+    : why === "no_client" ? noAgreementWords(why, setsTerms)
+      : view.clientEmail === null && agreement === null
+        ? "Add the client's email to the deal or the enquiry first: the contract names it, and the signature records it."
+        : null;
+  // The client has since accepted another version than the one it was prepared for.
+  const superseded = latest !== null && acceptedVersion !== null && latest.proposalVersion !== acceptedVersion;
+  const byHand = latest === null ? null : recordedOn(latest.version, agreement);
+  const isSigned = latest !== null && (latest.signature !== null || byHand !== null);
   return (
     <>
       {latest !== null && (
-        <div className="pr-contract__latest" data-signed={latest.signature !== null}>
+        <div className="pr-contract__latest" data-signed={isSigned}>
           <p className="pr-contract__version" data-testid="contract-version">
             Version {String(latest.version)}, prepared {venueMoment(latest.createdAt) ?? ""}{latest.createdByLabel === null ? "" : ` by ${latest.createdByLabel}`}, from proposal version {String(latest.proposalVersion)}.
           </p>
-          <p className="pr-contract__signature" data-testid="contract-signature">{contractSignatureWords(latest, readOnly)}</p>
+          <p className="pr-contract__signature" data-testid="contract-signature">{contractSignatureWords(latest, readOnly, agreement)}</p>
           {latest.signature !== null && <SignatureRecord version={latest} />}
-          <VersionText version={latest} />
+          <VersionText version={latest} byHand={byHand} />
         </div>
       )}
+      {agreement === null && latest !== null && latest.signature === null
+        && <NotRead onRead={onOutOfDate}>Whether it was signed on paper, by email or by phone could not be read.</NotRead>}
       {landed !== null && latest !== null && (
         <p className="enq-next__hint" role="alert" data-testid="contract-landed">
           No answer came back, but the terms you sent are on record as version {String(landed)}.{landed === latest.version ? "" : ` Version ${String(latest.version)} was prepared after it.`}
         </p>
+      )}
+      {agreement !== null && (
+        <RecordedSignatures proposal={proposal} view={agreement} place={placeOn(latest, agreement)} linkSigns={!readOnly}
+          onRead={onOutOfDate} onWritten={onSigned} openForm={openForm} onFormOpened={onFormOpened} />
       )}
       {readOnly ? (
         // What is on record, and nothing to prepare or change.
         latest === null && <p className="enq-next__hint" data-testid="contract-none">No contract was prepared.</p>
       ) : blocked !== null || acceptedVersion === null ? (
         <p className="enq-next__hint" data-testid="contract-blocked">{blocked}</p>
-      ) : latest === null || editing ? (
-        <PrepareContract proposal={proposal} person={person} acceptedVersion={acceptedVersion} latest={latest} stale={stale}
-          unheard={asked !== null && unheard.some((sent) => sent.terms === asked) && !landedAmong(unheard, view.versions).some((made) => made.terms === asked)}
-          // The form stays open over what the read finds, until that is the version this save made.
-          onUnheard={async (sent) => {
-            setEditing(true);
-            await onOutOfDate();
-            setUnheard((current) => [...current.filter((earlier) => earlier.terms !== sent.terms), sent]);
-            setAsked(sent.terms);
-          }}
-          onPressed={() => { setAsked(null); setLanded(null); }}
-          onDone={(made) => { setUnheard([]); setEditing(false); onChanged(made); }}
-          // The form stays open over the version found, a colleague's first one included.
-          onNewer={() => { setEditing(true); void onOutOfDate(); }}
-          onCancel={latest === null ? null : () => { rememberTerms(person, proposal.id, null); setAsked(null); setEditing(false); }} />
+      ) : latest === null || superseded || editing ? (
+        <>
+          {agreement === null && latest === null
+            && <NotRead onRead={onOutOfDate}>The venue&rsquo;s own terms could not be read, so they are not filled in here.</NotRead>}
+          {(latest === null || superseded) && noAgreementWords(superseded ? "older_version" : why, setsTerms) !== null && (
+            <p className="enq-next__hint" data-testid="contract-why">{noAgreementWords(superseded ? "older_version" : why, setsTerms)}</p>
+          )}
+          <PrepareContract proposal={proposal} person={person} acceptedVersion={acceptedVersion} latest={latest} isSigned={isSigned} stale={stale}
+            venueTerms={agreement?.venueTerms ?? ""} signsOnLink={view.clientEmail !== null}
+            unheard={asked !== null && unheard.some((sent) => sent.terms === asked) && !landedAmong(unheard, view.versions).some((made) => made.terms === asked)}
+            // The form stays open over what the read finds, until that is the version this save made.
+            onUnheard={async (sent) => {
+              setEditing(true);
+              await onOutOfDate();
+              setUnheard((current) => [...current.filter((earlier) => earlier.terms !== sent.terms), sent]);
+              setAsked(sent.terms);
+            }}
+            onPressed={() => { setAsked(null); setLanded(null); }}
+            onDone={(made) => { setUnheard([]); setEditing(false); onChanged(made); }}
+            // The form stays open over the version found, a colleague's first one included.
+            onNewer={() => { setEditing(true); void onOutOfDate(); }}
+            onCancel={latest === null || superseded ? null : () => { rememberTerms(person, proposal.id, null); setAsked(null); setEditing(false); }} />
+        </>
       ) : (
         <div className="enq-actions">
           <button type="button" className="enq-quiet" onClick={() => { setEditing(true); }} data-testid="contract-change">Change the terms…</button>
@@ -214,9 +347,9 @@ function ContractBody({ proposal, view, stale, readOnly, onChanged, onOutOfDate 
           <ul>
             {earlier.map((version) => (
               <li key={version.id}>
-                Version {String(version.version)}: {contractSignatureWords(version, readOnly)}
+                Version {String(version.version)}: {contractSignatureWords(version, readOnly, agreement)}
                 {version.signature !== null && <SignatureRecord version={version} />}
-                <VersionText version={version} />
+                <VersionText version={version} byHand={recordedOn(version.version, agreement)} />
               </li>
             ))}
           </ul>
@@ -227,15 +360,15 @@ function ContractBody({ proposal, view, stale, readOnly, onChanged, onOutOfDate 
 }
 
 /** One version whole, as it was sent to the client: who it is between, the event, the price with its lines, and the terms. */
-function VersionText({ version }: { readonly version: StaffContractVersion }): ReactElement {
+function VersionText({ version, byHand }: { readonly version: StaffContractVersion; readonly byHand: RecordedSignature | null }): ReactElement {
   const { document } = version;
   const quote = document.quote;
   return (
     <details className="pr-contract__text" data-testid={`contract-text-${String(version.version)}`}>
-      <summary>Read version {String(version.version)}{version.signature === null ? "" : ", as signed"}</summary>
+      <summary>Read version {String(version.version)}{version.signature === null && byHand === null ? "" : ", as signed"}</summary>
       <dl className="pr-contract__record">
         <div><dt>Between</dt><dd>{document.venue.name}{document.venue.address.trim() === "" ? "" : `, ${document.venue.address}`}</dd></div>
-        <div><dt>And</dt><dd>{document.client.name} ({document.client.email})</dd></div>
+        <div><dt>And</dt><dd>{document.client.name}{document.client.email === null ? "" : ` (${document.client.email})`}</dd></div>
         {documentFacts(document.event).map((fact) => <div key={fact.label}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}
         {quote !== null && (
           <div>
@@ -272,12 +405,18 @@ function SignatureRecord({ version }: { readonly version: StaffContractVersion }
   );
 }
 
-function PrepareContract({ proposal, person, acceptedVersion, latest, stale, unheard, onUnheard, onPressed, onDone, onNewer, onCancel }: {
+function PrepareContract({ proposal, person, acceptedVersion, latest, isSigned, stale, venueTerms, signsOnLink, unheard, onUnheard, onPressed, onDone, onNewer, onCancel }: {
   readonly proposal: DeskProposal;
   readonly person: string;
   readonly acceptedVersion: number;
   readonly latest: StaffContractVersion | null;
+  /** Whether the latest version is signed: on the client's link, or on record as signed. */
+  readonly isSigned: boolean;
   readonly stale: boolean;
+  /** The venue's own terms, which a first version starts from; empty where it keeps none. */
+  readonly venueTerms: string;
+  /** Whether the client could sign it on their link: not without an email of theirs. */
+  readonly signsOnLink: boolean;
   /** The last save had no answer, and no version has been read that carries its terms. */
   readonly unheard: boolean;
   /** Reads the contract again for a save nobody answered; settles when that read has ended. */
@@ -288,10 +427,16 @@ function PrepareContract({ proposal, person, acceptedVersion, latest, stale, unh
   readonly onCancel: (() => void) | null;
 }): ReactElement {
   const termsId = useId();
-  const onRecord = latest?.document.terms ?? "";
+  // What the form starts from: the terms on record, or for a first version the venue's own.
+  const onRecord = latest === null ? venueTerms : latest.document.terms;
   // The words in the box, and the contract version they were started from
   // (0: none yet). Kept terms carry theirs, as a composer's words do.
   const [written, setWritten] = useState<WrittenTerms>(() => recallTerms(person, proposal.id) ?? { start: latest?.version ?? 0, words: onRecord });
+  // A first version nobody has written on yet follows the venue's terms as they are read again.
+  const first = latest === null;
+  useEffect(() => {
+    if (first && recallTerms(person, proposal.id) === null) setWritten({ start: 0, words: venueTerms });
+  }, [first, venueTerms, person, proposal.id]);
   const terms = written.words;
   // What a save would carry is the latest version's terms already.
   const asOnRecord = terms.trim() === onRecord.trim();
@@ -357,7 +502,12 @@ function PrepareContract({ proposal, person, acceptedVersion, latest, stale, unh
       <p className="enq-next__hint">
         The contract takes the event, the quote the client accepted in version {String(acceptedVersion)}, and the client's name and email from the proposal; only the terms are written here.
       </p>
-      {latest !== null && latest.signature !== null && (
+      {!signsOnLink && (
+        <p className="enq-next__hint" data-testid="contract-no-email">
+          The venue has no email for this client, so they cannot sign it on their link. Once they have signed on paper or said yes by phone, record it here; or add their email to the deal or the enquiry before you prepare it.
+        </p>
+      )}
+      {latest !== null && isSigned && (
         <p className="enq-next__hint" role="note">
           Version {String(latest.version)} is signed. Saving makes version {String(next)}, which the client signs afresh; the signature on version {String(latest.version)} stays on record.
         </p>

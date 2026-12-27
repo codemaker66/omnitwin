@@ -133,6 +133,13 @@ function bearer(user: { readonly id: string; readonly role: string; readonly ven
   return { authorization: `Bearer ${JSON.stringify({ id: user.id, email: `${user.role}-${user.id}@example.test`, role: user.role, venueId: user.venueId, platformRole: user.platformRole ?? "none" })}` };
 }
 
+/** One more colleague at a venue, signed in. */
+export async function addColleague(pool: Pool, venueId: string, role: "admin" | "manager" | "sales" | "staff", name: string): Promise<{ readonly id: string; readonly headers: Record<string, string> }> {
+  const id = randomUUID();
+  await pool.query("INSERT INTO users (id, email, name, role, venue_id, platform_role) VALUES ($1, $2, $3, $4, $5, 'none')", [id, `${role}-${id}@example.test`, name, role, venueId]);
+  return { id, headers: bearer({ id, role, venueId }) };
+}
+
 /**
  * A venue (with the slug deposits are configured for, unless told otherwise),
  * a room, a layout that belongs to an event, an enquiry with the client's

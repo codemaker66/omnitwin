@@ -1,0 +1,368 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "pnpm exec playwright install chromium"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/button-action-audit.spec.ts e2e/journeys/job-07-record-a-signed-agreement.journey.ts e2e/journeys/job-08-record-a-deposit.journey.ts e2e/journeys/support/stack.ts e2e/proposal-contract.spec.ts e2e/proposals-desk.spec.ts src/__tests__/ProposalPage.test.tsx src/api/__tests__/agreements.test.ts src/api/__tests__/proposals-agreements-count.test.ts src/api/__tests__/response-validation.test.ts src/api/agreements.ts src/api/proposals.ts src/components/dashboard/EnquiriesView.tsx src/components/dashboard/ProposalsDesk.tsx src/components/dashboard/VenueSettings.tsx src/components/dashboard/__tests__/EnquiriesAgreementsLine.test.tsx src/components/dashboard/__tests__/ProposalsDesk.agreements.test.tsx src/components/dashboard/__tests__/ProposalsDesk.deposits.test.tsx src/components/dashboard/__tests__/ProposalsDesk.steps.test.tsx src/components/dashboard/__tests__/ProposalsDesk.test.tsx src/components/dashboard/__tests__/VenueSettings.test.tsx src/components/dashboard/__tests__/desk-words.test.ts src/components/dashboard/clients/__tests__/client-file-format.test.ts src/components/dashboard/clients/client-file-format.ts src/components/dashboard/contract-terms/ContractTermsSettings.tsx src/components/dashboard/contract-terms/__tests__/ContractTermsSettings.test.tsx src/components/dashboard/contract-terms/contract-terms-form.ts src/components/dashboard/desk-words.ts src/components/dashboard/enquiries/__tests__/enquiry-desk-format.test.ts src/components/dashboard/enquiries/__tests__/use-agreements-unsigned.test.ts src/components/dashboard/enquiries/enquiry-desk-format.ts src/components/dashboard/enquiries/use-agreements-unsigned.ts src/components/dashboard/proposals/ContractPanel.tsx src/components/dashboard/proposals/ProposalPanel.tsx src/components/dashboard/proposals/ProposalsStages.tsx src/components/dashboard/proposals/RecordedSignatures.tsx src/components/dashboard/proposals/__tests__/ContractPanel.test.tsx src/components/dashboard/proposals/__tests__/RecordedSignatures.test.tsx src/components/dashboard/proposals/__tests__/acceptance-format.test.ts src/components/dashboard/proposals/__tests__/agreement-format.test.ts src/components/dashboard/proposals/__tests__/proposal-memory.test.ts src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts src/components/dashboard/proposals/__tests__/signature-press.test.ts src/components/dashboard/proposals/acceptance-format.ts src/components/dashboard/proposals/agreement-format.ts src/components/dashboard/proposals/proposal-memory.ts src/components/dashboard/proposals/proposals-desk-format.ts src/components/dashboard/proposals/signature-press.ts src/components/proposal/ClientContract.tsx src/components/proposal/ClientDeposit.tsx src/components/proposal/ClientPayments.tsx src/components/proposal/__tests__/ClientContract.test.tsx src/components/proposal/__tests__/ClientDeposit.test.tsx src/components/proposal/__tests__/proposal-document-format.test.ts src/components/proposal/proposal-document-format.ts src/lib/__tests__/agreement-words.test.ts src/lib/__tests__/role-capabilities.test.ts src/lib/agreement-words.ts src/lib/older-api.ts src/lib/role-capabilities.ts src/pages/DashboardPage.tsx src/pages/ProposalPage.tsx src/pages/__tests__/DashboardPage.agreements-link.test.tsx"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/agreements-on-acceptance-postgres.test.ts src/__tests__/agreements-recorded-migration.test.ts src/__tests__/agreements-table-postgres.test.ts src/__tests__/client-answer-notice.test.ts src/__tests__/client-file-postgres.test.ts src/__tests__/contract-signatures-postgres.test.ts src/__tests__/contract-signatures-reader.test.ts src/__tests__/helpers/event-writer-tables.ts src/__tests__/helpers/payments-db.ts src/__tests__/log-a-call-postgres.test.ts src/__tests__/people-erasure-postgres.test.ts src/__tests__/proposal-client-page-postgres.test.ts src/__tests__/proposals-client-response-postgres.test.ts src/__tests__/proposals-desk-postgres.test.ts src/__tests__/recorded-signatures-postgres.test.ts src/__tests__/stripe-webhook-postgres.test.ts src/db/schema.ts src/index.ts src/routes/contracts.ts src/routes/proposals.ts src/routes/recorded-agreements.ts src/scripts/check-required-postgres-suites.ts src/scripts/journeys-seed.ts src/scripts/journeys-stack.ts src/services/accepted-due.ts src/services/client-answer-notice.ts src/services/client-file.ts src/services/contract-signatures.ts src/services/contract-terms.ts src/services/contracts.ts src/services/desk-agreements.ts src/services/people-erasure.ts src/services/recorded-signatures.ts src/utils/query.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/agreements.test.ts src/__tests__/contracts.test.ts src/agreements.ts src/client-file.ts src/contracts.ts src/index.ts src/user.ts"
+        },
+        {
+          "name": "every-journey-against-the-real-api",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs h"
+        },
+        {
+          "name": "planted-faults-i",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs i"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-agree.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-agree.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-agree.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/proposals-desk.spec.ts e2e/proposal-contract.spec.ts e2e/proposal-deposit.spec.ts e2e/proposal-share-link.spec.ts e2e/button-action-audit.spec.ts e2e/enquiries-list-paging.spec.ts e2e/front-door-responsive.spec.ts --reporter=list --retries=0"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-j",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs j"
+        },
+        {
+          "name": "planted-faults-k",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs k"
+        },
+        {
+          "name": "planted-faults-l",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs l"
+        },
+        {
+          "name": "planted-faults-m",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs m"
+        },
+        {
+          "name": "planted-faults-n",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs n"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "a-taken-back-signature-still-counts",
+          "a-second-one-names-none-before-it",
+          "recorded-on-another-document-than-the-page-showed",
+          "recorded-on-an-agreement-prepared-since",
+          "recorded-before-the-client-has-accepted",
+          "a-day-still-to-come-reaches-the-database",
+          "the-second-colleague-is-not-told-what-stands",
+          "one-key-answers-for-another-signature",
+          "the-note-is-not-part-of-the-press",
+          "a-clients-signature-is-asked-to-be-taken-back",
+          "another-venue-hears-that-the-proposal-exists",
+          "a-signature-that-is-not-there-is-answered-as-a-missing-route",
+          "the-agreements-of-a-proposal-that-is-gone-are-answered-as-a-missing-route",
+          "a-recorded-signature-does-not-open-the-archive",
+          "sign-is-offered-over-a-recorded-signature",
+          "sign-is-offered-without-an-address",
+          "the-clients-own-answer-carries-the-venues-record",
+          "a-second-sign-is-refused-instead-of-answered",
+          "a-signature-after-one-taken-back-names-none-before-it",
+          "the-team-is-shown-a-signature-it-cannot-read"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "api",
+        "names": [
+          "a-failed-agreement-costs-the-client-their-yes",
+          "an-agreement-on-record-is-replaced-by-itself",
+          "the-name-given-with-the-yes-is-not-used",
+          "terms-saved-over-a-colleagues-unseen",
+          "a-lost-save-of-the-terms-is-refused",
+          "the-whole-team-can-change-the-terms",
+          "accepted-on-a-version-they-were-not-sent",
+          "an-acceptance-dated-ahead",
+          "a-second-press-answers-for-somebody-elses-yes",
+          "the-history-does-not-say-how-they-accepted",
+          "their-page-shows-the-day-it-was-typed",
+          "the-list-of-the-unsigned-is-every-proposal",
+          "a-second-press-with-another-note-is-answered-as-recorded",
+          "a-proposal-that-is-gone-is-answered-as-a-missing-route",
+          "a-signed-agreement-is-said-to-be-ready-to-sign",
+          "a-venue-that-is-not-theirs-is-answered-as-a-missing-route",
+          "the-clients-link-calls-the-venues-record-a-press",
+          "the-clients-link-does-not-say-that-the-venue-wrote-it",
+          "the-day-it-was-written-down-is-the-day-it-was-given",
+          "the-history-keeps-the-colleague-to-itself"
+        ]
+      }
+    },
+    "i": {
+      "steps": [],
+      "faults": {
+        "against": "against-i.txt",
+        "pkg": "api",
+        "names": [
+          "the-words-beside-a-signature-stay",
+          "another-venues-words-go-too",
+          "the-words-of-a-taking-back-stay",
+          "a-name-in-capitals-stays",
+          "the-clients-file-calls-it-the-clients-own",
+          "the-clients-file-hides-that-it-was-taken-back"
+        ]
+      }
+    },
+    "j": {
+      "steps": [],
+      "faults": {
+        "against": "against-j.txt",
+        "pkg": "api",
+        "names": [
+          "two-first-signatures-on-one-agreement",
+          "two-signatures-after-one-taken-back",
+          "one-may-follow-a-signature-that-still-stands",
+          "the-clients-own-can-be-taken-back",
+          "a-recorded-one-may-carry-words-nobody-ticked",
+          "a-signature-dated-days-ahead",
+          "the-words-guard-lets-other-facts-change",
+          "a-taking-back-can-be-deleted",
+          "how-an-acceptance-came-on-any-line",
+          "empty-terms-are-kept-as-terms",
+          "somebody-else-reads-the-table-of-signatures",
+          "the-notice-outgrows-its-limit"
+        ]
+      }
+    },
+    "k": {
+      "steps": [],
+      "faults": {
+        "against": "against-k.txt",
+        "pkg": "types",
+        "names": [
+          "a-venue-without-terms-is-told-it-is-unsigned",
+          "an-older-versions-agreement-answers-for-this-one",
+          "a-note-can-pass-for-the-record-of-an-archive"
+        ]
+      }
+    },
+    "l": {
+      "steps": [],
+      "faults": {
+        "against": "against-l.txt",
+        "pkg": "web",
+        "names": [
+          "another-press-that-met-somebody-is-called-unrecorded",
+          "sent-again-under-a-new-key",
+          "a-spent-key-is-used-again",
+          "a-booker-who-has-moved-on-is-not-told",
+          "the-button-does-not-say-the-day",
+          "a-taken-back-one-still-reads-as-signed",
+          "a-touched-form-moves-to-the-newer-version-unseen",
+          "a-press-on-a-version-the-page-does-not-show",
+          "unread-is-called-unsigned",
+          "nothing-read-still-says-it-is-due",
+          "the-venues-terms-are-not-filled-in",
+          "a-yes-with-no-way-chosen",
+          "an-earlier-versions-day-is-kept-for-the-next",
+          "the-row-says-nothing-of-its-agreement",
+          "a-signature-form-is-left-at-sign-out",
+          "a-signature-meets-a-missing-route-and-shows-its-raw-words",
+          "a-lost-signature-is-called-unrecorded-by-an-api-without-the-route",
+          "a-lost-signature-shows-the-missing-routes-raw-words",
+          "every-404-is-called-an-update",
+          "an-archived-proposals-link-is-said-to-ask-for-a-signature",
+          "a-colleague-who-has-gone-is-called-the-venue",
+          "an-api-that-names-nobody-is-read-as-a-colleague-gone",
+          "the-history-does-not-say-who-wrote-it",
+          "the-form-says-their-link-calls-it-theirs",
+          "a-proposal-gone-shows-the-raw-words",
+          "a-signature-gone-shows-the-raw-words",
+          "a-lost-signature-is-called-unrecorded-once-the-proposal-has-gone",
+          "a-taking-back-says-nothing-was-recorded"
+        ]
+      }
+    },
+    "m": {
+      "steps": [],
+      "faults": {
+        "against": "against-m.txt",
+        "pkg": "web",
+        "names": [
+          "the-row-opens-no-form",
+          "every-proposal-shown-as-not-signed",
+          "one-press-changes-the-address-twice",
+          "a-lost-yes-is-taken-for-the-persons-own",
+          "the-first-screen-keeps-it-to-itself",
+          "the-first-screen-speaks-of-none",
+          "both-lists-stay-in-the-address",
+          "a-colleagues-terms-are-put-aside-unseen",
+          "an-older-answer-takes-saved-terms-away",
+          "a-lost-save-of-terms-is-called-a-failure",
+          "terms-typed-are-forgotten-by-sign-out-unasked",
+          "the-whole-team-is-shown-the-form",
+          "an-api-without-the-acceptance-is-not-told-apart",
+          "a-proposal-that-is-gone-is-said-to-be-as-it-was",
+          "asked-again-of-an-api-without-it-is-called-not-done",
+          "asked-again-of-a-proposal-gone-is-called-not-done",
+          "the-terms-meet-a-missing-route-and-show-its-raw-words"
+        ]
+      }
+    },
+    "n": {
+      "steps": [],
+      "faults": {
+        "against": "against-n.txt",
+        "pkg": "web",
+        "names": [
+          "the-page-of-a-client-hides-that-it-was-taken-back",
+          "another-versions-record-is-shown",
+          "the-record-is-asked-for-on-every-contract",
+          "the-page-does-not-say-nothing-was-signed-here",
+          "the-paper-says-it-was-not-signed",
+          "a-record-that-could-not-be-read-is-called-none",
+          "a-client-without-an-address-is-not-told-why",
+          "the-venues-word-is-shown-as-an-acceptance",
+          "the-page-drops-the-venues-record",
+          "the-page-needs-the-venues-record",
+          "the-day-it-was-given-is-called-the-day-it-was-recorded",
+          "a-name-taken-off-leaves-a-gap",
+          "a-client-is-told-they-accepted-what-the-venue-wrote",
+          "an-earlier-versions-acceptance-is-given-to-somebody",
+          "the-contract-is-not-told-whose-word-it-was",
+          "the-deposit-is-not-told-whose-word-it-was"
+        ]
+      }
+    }
+  }
+}

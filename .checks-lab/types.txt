@@ -1,0 +1,4 @@
+src/__tests__/agreements.test.ts
+src/__tests__/contracts.test.ts
+src/__tests__/payments.test.ts
+src/__tests__/deposits.test.ts

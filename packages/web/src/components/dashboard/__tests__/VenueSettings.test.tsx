@@ -58,6 +58,13 @@ vi.mock("../../../api/forward-book.js", () => ({
 const aiUsageMocks = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock("../../../api/ai-usage.js", () => ({ getAIUsage: aiUsageMocks.get }));
 
+// The venue's terms for agreements (T-1115) have their own tests
+// (contract-terms/__tests__); here it matters only who is shown them.
+const agreementMocks = vi.hoisted(() => ({ terms: vi.fn() }));
+vi.mock("../../../api/agreements.js", () => ({
+  getVenueContractTerms: agreementMocks.terms, saveVenueContractTerms: vi.fn(), termsFromRefusal: vi.fn().mockReturnValue(null),
+}));
+
 // Only the hook's reading is stood in for: the modules beside the page listen to the store itself.
 vi.mock("../../../stores/auth-store.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../stores/auth-store.js")>();
@@ -116,6 +123,8 @@ beforeEach(() => {
   aiUsageMocks.get.mockReset();
   // Never answered unless a test answers it: no section waits on the network.
   aiUsageMocks.get.mockReturnValue(new Promise(() => undefined));
+  agreementMocks.terms.mockReset();
+  agreementMocks.terms.mockResolvedValue({ terms: "1. A deposit holds the date.", revision: 1, updatedAt: "2026-12-01T10:00:00.000Z", updatedBy: "Catherine Tait" });
   mocks.getVenue.mockReset();
   mocks.updateVenue.mockReset();
   mocks.addToast.mockReset();
@@ -274,6 +283,34 @@ describe("VenueSettings", () => {
     expect(await screen.findByRole("heading", { name: "Venue settings" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "AI drafting" })).toBeNull();
     expect(aiUsageMocks.get).not.toHaveBeenCalled();
+  });
+
+  // T-1115: the terms every new agreement is prepared from.
+  it.each([
+    { who: "admin", user: { role: "admin", platformRole: "none" } },
+    { who: "manager", user: { role: "manager", platformRole: "none" } },
+    { who: "platform administrator", user: { role: "planner", platformRole: "admin" } },
+  ])("offers the venue's $who its terms for agreements to change", async ({ user }) => {
+    mocks.authState.user = { ...mocks.authState.user, ...user };
+    render(<VenueSettings />);
+    expect(await screen.findByLabelText("The venue’s terms")).toBeTruthy();
+    expect(agreementMocks.terms).toHaveBeenCalledWith(VENUE_ID);
+  });
+
+  it.each(["staff", "sales"])("shows the venue's %s its terms for agreements, with nothing to change", async (role) => {
+    mocks.authState.user = { ...mocks.authState.user, role };
+    render(<VenueSettings />);
+    expect((await screen.findByTestId("contract-terms-text")).textContent).toBe("1. A deposit holds the date.");
+    expect(screen.queryByTestId("venue-terms")).toBeNull();
+    expect(screen.queryByTestId("venue-terms-save")).toBeNull();
+  });
+
+  it.each(["hallkeeper", "planner"])("does not show the terms to the venue's %s, whom the API refuses, and never asks for them", async (role) => {
+    mocks.authState.user = { ...mocks.authState.user, role };
+    render(<VenueSettings />);
+    expect(await screen.findByRole("heading", { name: "Venue settings" })).toBeTruthy();
+    expect(screen.queryByTestId("contract-terms-settings")).toBeNull();
+    expect(agreementMocks.terms).not.toHaveBeenCalled();
   });
 
   it("fails closed when the signed-in user has no venue assignment", async () => {

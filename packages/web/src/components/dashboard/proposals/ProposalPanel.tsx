@@ -2,10 +2,11 @@ import {
   useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type FormEvent, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode, type RefObject,
 } from "react";
-import { LAYOUT_STYLES, MAX_CLIENT_MESSAGE_LENGTH, MAX_PROPOSAL_TITLE_LENGTH, occasionLabel, type AcceptedDue, type DepositDue, type LayoutStyle, type ProposalFacts, type ProposalNextVersion } from "@omnitwin/types";
+import { LAYOUT_STYLES, MAX_CLIENT_MESSAGE_LENGTH, MAX_PROPOSAL_TITLE_LENGTH, occasionLabel, type AcceptedDue, type DepositDue, type LayoutStyle, type ProposalFacts, type ProposalNextVersion, type RecordAcceptance } from "@omnitwin/types";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, Sparkles, X } from "lucide-react";
 import type { DeskProposal, ProposalCommentRow, ProposalHistoryEntry, StaffProposalVersion } from "../../../api/proposals.js";
 import type { Space } from "../../../api/spaces.js";
+import { ACCEPTED_BY_MAX, ACCEPTED_WAY_CHOICES, acceptPressWords, acceptanceBody, acceptanceFor, type AcceptanceFault, type AcceptanceMemory, type AcceptanceWords } from "./acceptance-format.js";
 import type { TypedMemory, WrittenDraft } from "./proposal-memory.js";
 import { formatMinorAsCurrency } from "../../../lib/money-input.js";
 import { buildProposalCapacityGuidance, CAPACITY_STYLE_LABELS, roomFloorAreaM2 } from "../../../lib/proposal-capacity-note.js";
@@ -13,11 +14,11 @@ import { GENERIC_ESTIMATE_LABEL, publishedCapacityFor, publishedCapacityNote, pu
 import { useTradesHallVenueStatus } from "../../../hooks/use-trades-hall-venue.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
 import { commentAuthor } from "../../proposal/proposal-document-format.js";
-import { eventDateParts, eventLead, eventWeekday, venueMoment } from "../enquiries/enquiry-desk-format.js";
+import { eventDateParts, eventLead, eventWeekday, venueCalendarDate, venueMoment } from "../enquiries/enquiry-desk-format.js";
 import {
   CAPACITY_NOTE_LIMIT, CLIENT_ANSWERS, EMPTY_LINE, aiWordsWatch, answerConsequence, checkIsFor, lineHasWords, noteWithGuidance, composerLayoutLine, composerStartWords, draftChanges, draftDiffers, firstVersionWords, draftFromVersion, droppedChanges, dueSentences,
   dueStillStanding, historyMoments, latestVersionWords, layoutChoice, layoutFact, linkOpenedSentence, linkVersionWords, nameChange, notCarriedWords, putAsideWords, recordsShown, replyReadWords, savedLayoutWords,
-  sendConsequence, type ClientAnswer, type ComposerDraft, type KeptVersion, type LayoutChoice, type QuoteLineDraft, type SectionDue, type TakenCheck,
+  sendConsequence, type ClientAnswer, type ComposerDraft, type KeptVersion, type LayoutChoice, type OtherAnswer, type QuoteLineDraft, type SectionDue, type TakenCheck,
 } from "./proposals-desk-format.js";
 import { ProposalChip } from "./ProposalsStages.js";
 import { PriceList } from "./PriceList.js";
@@ -148,6 +149,8 @@ export interface ProposalPanelProps {
   /** How the client gave their answer, and a new name, as they are typed. */
   readonly noteMemory: TypedMemory;
   readonly nameMemory: TypedMemory;
+  /** Who accepted it, how and when, while that is being written down. */
+  readonly acceptanceMemory: AcceptanceMemory;
   /** Said when words are kept to copy, apart from what a step says. */
   readonly keptNote: Said | null;
   readonly history: PartRead<readonly ProposalHistoryEntry[]>;
@@ -169,7 +172,9 @@ export interface ProposalPanelProps {
   /** Archives without the signature, naming the version a refusal said is unsigned. */
   readonly onArchiveUnsigned: (contractVersionId: string) => Promise<boolean>;
   /** Records the answer a client gave outside their link, with a note of how. */
-  readonly onAnswer: (answer: ClientAnswer, note: string) => Promise<boolean>;
+  readonly onAnswer: (answer: OtherAnswer, note: string) => Promise<boolean>;
+  /** Writes down that the client accepted it: who, how and on which day. The note as typed comes with it, to be let go of once it is kept. */
+  readonly onAcceptance: (acceptance: RecordAcceptance, note: string) => Promise<boolean>;
   /** Renames the proposal while it is in hand. */
   readonly onRename: (title: string) => Promise<boolean>;
   /** `composer` names the composer saving, which still holds the words
@@ -198,6 +203,18 @@ export interface ProposalPanelProps {
   /** Counts each time the contract and the deposit are to be read again: a
    *  step refused for what is due on them, or a move made. */
   readonly recordsRead: number;
+  /** Opened to write a payment down: the form opens once the payments are read. */
+  readonly recordPayment: boolean;
+  /** That form has opened, or cannot. */
+  readonly onRecordPaymentOpened: () => void;
+  /** A payment was written down or taken back, or may have been. */
+  readonly onPaymentsChanged: () => void;
+  /** Opened to write a signature down: the form opens once the contract is read. */
+  readonly recordSignature: boolean;
+  /** That form has opened, or cannot. */
+  readonly onRecordSignatureOpened: () => void;
+  /** A contract was prepared, or a signature written down or taken back, or may have been. */
+  readonly onAgreementChanged: () => void;
 }
 
 /** The statuses a client's link can be made in. An accepted proposal is signed
@@ -399,10 +416,12 @@ export function ProposalPanel(props: ProposalPanelProps): ReactElement {
         {/* The contract and the deposit (Plan 19 L5): worked on once accepted,
             and read only once archived from acceptance. */}
         {records !== null && (
-          <ContractPanel key={`contract-${proposal.id}`} proposal={proposal} readOnly={records === "read only"} readKey={props.recordsRead} onDue={onContractDue} />
+          <ContractPanel key={`contract-${proposal.id}`} proposal={proposal} readOnly={records === "read only"} readKey={props.recordsRead} onDue={onContractDue}
+            recordSignature={props.recordSignature} onRecordSignatureOpened={props.onRecordSignatureOpened} onAgreementChanged={props.onAgreementChanged} />
         )}
         {records !== null && (
-          <DepositPanel key={proposal.id} proposal={proposal} readOnly={records === "read only"} readKey={props.recordsRead} onDue={onDepositDue} />
+          <DepositPanel key={proposal.id} proposal={proposal} readOnly={records === "read only"} readKey={props.recordsRead} onDue={onDepositDue}
+            recordPayment={props.recordPayment} onRecordPaymentOpened={props.onRecordPaymentOpened} onPaymentsChanged={props.onPaymentsChanged} />
         )}
         {start === "closed" ? <KeptDraft {...props} holder={null} /> : <Composer {...props} start={start} report={report} onGoing={onFormGoing} onTemplateWork={setTemplateWork} />}
         <LatestQuote {...props} />
@@ -628,8 +647,8 @@ function WordsLeft({ said, words, testId, onClear }: {
 // ---------------------------------------------------------------------------
 
 function NextStep({
-  proposal, headingRef, shareUrl, working, pending, failure, noteMemory, onMakeLink, onTransition, onArchiveUnsigned, onAnswer, templateWork, unsaved, recordsRead, depositRead,
-  contractRead,
+  proposal, nowMs, headingRef, shareUrl, working, pending, failure, noteMemory, acceptanceMemory, onMakeLink, onTransition, onArchiveUnsigned, onAnswer, onAcceptance, templateWork,
+  unsaved, recordsRead, depositRead, contractRead,
 }: ProposalPanelProps & {
   readonly templateWork: boolean;
   /** The composer holds words no version has yet. */
@@ -645,10 +664,16 @@ function NextStep({
   // How the client gave their answer, typed and not yet recorded.
   const note = useSyncExternalStore(noteMemory.subscribe, noteMemory.recall);
   // Opened again over a step still on its way, an answer not recorded
-  // meanwhile, or a note typed for one, the question it was asked in is there
-  // as it stands.
+  // meanwhile, or a note or an acceptance typed for one, the question it was
+  // asked in is there as it stands.
   const [asking, setAsking] = useState<"link" | "withdraw" | "answer" | null>(() =>
-    working === "link" || working === "withdraw" ? working : given !== null || (sent && note.trim() !== "") ? "answer" : null);
+    working === "link" || working === "withdraw" ? working
+      : given !== null || (sent && (note.trim() !== "" || acceptanceMemory.recall() !== null)) ? "answer" : null);
+  // The answer the question was opened with: "accepted" by Mark it accepted.
+  const [opening, setOpening] = useState<"accepted" | null>(null);
+  // The client has answered, or it was taken out of their hands: an
+  // acceptance half written down is of nothing now.
+  useEffect(() => { if (!sent && working !== "answer") acceptanceMemory.remember(null); }, [sent, working, acceptanceMemory]);
   const resumedRef = useRef(working !== null && asking === working);
   useEffect(() => {
     if (!resumedRef.current || working !== null) return;
@@ -695,6 +720,13 @@ function NextStep({
     void onTransition("withdrawn").then((done) => { if (done) setAsking(null); });
   };
   const answerRef = useRef<HTMLButtonElement>(null);
+  const acceptRef = useRef<HTMLButtonElement>(null);
+  /** Opens the question about their answer, or puts it away when it is the one open. */
+  const ask = (as: "accepted" | null): void => {
+    askedRef.current = true;
+    setAsking(asking === "answer" && opening === as ? null : "answer");
+    setOpening(as);
+  };
   // Whether this proposal is still the one on screen when an answer comes.
   const hereRef = useRef(false);
   useEffect(() => {
@@ -756,11 +788,14 @@ function NextStep({
           </a>
         )}
         {sent && (
-          <button type="button" className="enq-quiet" ref={answerRef} data-testid="answer-open" aria-expanded={asking === "answer"} disabled={busy}
-            onClick={() => {
-              askedRef.current = true;
-              setAsking((open) => open === "answer" ? null : "answer");
-            }}>
+          <button type="button" className="enq-quiet" ref={acceptRef} data-testid="accept-open" aria-expanded={asking === "answer" && opening === "accepted"} disabled={busy}
+            onClick={() => { ask("accepted"); }}>
+            Mark it accepted…
+          </button>
+        )}
+        {sent && (
+          <button type="button" className="enq-quiet" ref={answerRef} data-testid="answer-open" aria-expanded={asking === "answer" && opening === null} disabled={busy}
+            onClick={() => { ask(null); }}>
             Record their answer…
           </button>
         )}
@@ -802,8 +837,10 @@ function NextStep({
         </div>
       )}
       {asking === "answer" && sent && (
-        <AnswerForm proposal={proposal} given={given} note={note} onNote={noteMemory.remember} takesFocus={askedRef.current} busy={busy} saving={working === "answer"} onAnswer={onAnswer}
-          onClose={() => { setAsking(null); answerRef.current?.focus(); }}
+        <AnswerForm key={opening ?? "asked"} proposal={proposal} opening={opening} given={given} note={note} onNote={noteMemory.remember} memory={acceptanceMemory}
+          today={venueCalendarDate(new Date(nowMs).toISOString()) ?? ""} takesFocus={askedRef.current} busy={busy} saving={working === "answer"}
+          onAnswer={onAnswer} onAcceptance={onAcceptance}
+          onClose={() => { setAsking(null); (opening === "accepted" ? acceptRef : answerRef).current?.focus(); }}
           onRecorded={() => {
             // The question has gone with its button, so focus goes to the
             // proposal's name, unless the person has moved on from it.
@@ -868,70 +905,139 @@ function NextStep({
 
 /** The client's answer, given by phone, in a letter or face to face, for the
  *  version they were sent. Each choice says what it does before it is made:
- *  an answer recorded cannot be taken back here. */
-function AnswerForm({ proposal, given, note, onNote, takesFocus, busy, saving, onAnswer, onClose, onRecorded }: {
+ *  an answer recorded cannot be taken back here. That they accept it asks for
+ *  who, how and on which day too (acceptance-format.ts), and its button says
+ *  all three. */
+function AnswerForm({ proposal, opening, given, note, onNote, memory, today, takesFocus, busy, saving, onAnswer, onAcceptance, onClose, onRecorded }: {
   readonly proposal: DeskProposal;
+  /** The answer it was opened with, already chosen; null when it asks which. */
+  readonly opening: "accepted" | null;
   /** What was given already, when the proposal was left before it was recorded. */
   readonly given: GivenAnswer | null;
   /** How they told the venue: kept with the proposal, whatever becomes of this form. */
   readonly note: string;
   readonly onNote: (words: string) => void;
+  readonly memory: AcceptanceMemory;
+  /** The venue's today, as "2026-12-26". */
+  readonly today: string;
   readonly takesFocus: boolean;
   readonly busy: boolean;
   readonly saving: boolean;
   readonly onAnswer: ProposalPanelProps["onAnswer"];
+  readonly onAcceptance: ProposalPanelProps["onAcceptance"];
   readonly onClose: () => void;
   readonly onRecorded: () => void;
 }): ReactElement {
-  const questionId = useId();
-  const consequenceId = useId();
-  const choiceName = useId();
+  const ids = { question: useId(), consequence: useId(), choice: useId(), name: useId(), how: useId(), day: useId(), note: useId(), fault: useId() };
   const version = proposal.sentVersion ?? proposal.currentVersion;
+  // What was typed of an acceptance, null until something is.
+  const [typed, setTyped] = useState<AcceptanceWords | null>(memory.recall);
   // An answer is about one version. With another sent since, the note stays
   // and the answer is asked for again, so none is recorded for a version the
   // client has not answered.
-  const [chosen, setChosen] = useState<{ readonly answer: ClientAnswer; readonly version: number } | null>(given);
+  const [chosen, setChosen] = useState<{ readonly answer: ClientAnswer; readonly version: number } | null>(() =>
+    opening !== null ? { answer: opening, version } : given ?? (typed === null ? null : { answer: "accepted", version: typed.version }));
   const answer = chosen !== null && chosen.version === version ? chosen.answer : null;
+  const accepted = answer === "accepted";
+  const words = acceptanceFor(typed, version, proposal.clientName, today);
+  const [fault, setFault] = useState<AcceptanceFault | null>(null);
   const headingRef = useRef<HTMLParagraphElement>(null);
   const takesFocusRef = useRef(takesFocus);
   useEffect(() => { if (takesFocusRef.current) headingRef.current?.focus(); }, []);
+  const choose = (to: ClientAnswer): void => {
+    setFault(null);
+    setChosen({ answer: to, version });
+    memory.remember(to === "accepted" ? typed : null);
+  };
+  const change = (next: Partial<AcceptanceWords>): void => {
+    setFault(null);
+    const now = { ...words, ...next };
+    setTyped(now);
+    memory.remember(now);
+  };
   const record = (): void => {
     if (answer === null) return;
-    void onAnswer(answer, note).then((done) => { if (done) onRecorded(); });
+    const ended = (done: boolean): void => { if (done) onRecorded(); };
+    if (answer !== "accepted") {
+      void onAnswer(answer, note).then(ended);
+      return;
+    }
+    const made = acceptanceBody(words, note, today);
+    if ("fault" in made) {
+      setFault(made.fault);
+      document.getElementById(ids[made.fault.field])?.focus();
+      return;
+    }
+    void onAcceptance(made.body, note).then(ended);
   };
+  const wrong = (field: AcceptanceFault["field"]): ReactElement | null => fault?.field === field
+    ? <p className="enq-confirm__error" id={ids.fault} role="alert" data-testid="acceptance-fault">{fault.words}</p> : null;
+  const said = (field: AcceptanceFault["field"]): { readonly "aria-invalid": boolean; readonly "aria-describedby": string | undefined } =>
+    ({ "aria-invalid": fault?.field === field, "aria-describedby": fault?.field === field ? ids.fault : undefined });
   return (
-    <div className="enq-confirm enq-reply__form pr-answer" role="group" aria-labelledby={questionId} data-testid="answer-form" onKeyDown={(event) => {
+    <div className="enq-confirm enq-reply__form pr-answer" role="group" aria-labelledby={ids.question} data-testid="answer-form" onKeyDown={(event) => {
       if (event.key !== "Escape" || saving) return;
       event.preventDefault();
       event.stopPropagation();
       onClose();
     }}>
-      <p id={questionId} ref={headingRef} tabIndex={-1} className="enq-confirm__question">
+      <p id={ids.question} ref={headingRef} tabIndex={-1} className="enq-confirm__question">
         What did {proposal.clientName ?? "the client"} say to version {String(version)}?
       </p>
       <fieldset className="enq-reply__choices" disabled={saving}>
         <legend>For an answer given away from their link</legend>
         {CLIENT_ANSWERS.map(({ to, label }) => (
           <label key={to} className="enq-reply__choice">
-            <input type="radio" name={choiceName} value={to} checked={answer === to} onChange={() => { setChosen({ answer: to, version }); }} />
+            <input type="radio" name={ids.choice} value={to} checked={answer === to} onChange={() => { choose(to); }} />
             {label}
           </label>
         ))}
       </fieldset>
-      <p id={consequenceId} className="enq-confirm__consequence" role="status" data-testid="answer-consequence">
+      <p id={ids.consequence} className="enq-confirm__consequence" role="status" data-testid="answer-consequence">
         {answer === null ? "" : answerConsequence(answer, version, proposal.opportunityId !== null)}
       </p>
-      <label>
-        How they told you (optional)
-        <textarea data-testid="answer-note" rows={2} maxLength={ANSWER_NOTE_LIMIT} value={note} disabled={saving}
-          onChange={(event) => { onNote(event.target.value); }} />
+      {accepted && (
+        <>
+          <label className="pr-field" htmlFor={ids.name}>
+            Who accepted it
+            <input id={ids.name} autoComplete="off" value={words.acceptedBy} maxLength={ACCEPTED_BY_MAX} disabled={saving} data-testid="acceptance-name"
+              onChange={(event) => { change({ acceptedBy: event.target.value }); }} {...said("name")} />
+          </label>
+          {wrong("name")}
+          <fieldset className="enq-reply__choices pr-answer__how" id={ids.how} tabIndex={-1} disabled={saving}
+            aria-describedby={fault?.field === "how" ? ids.fault : undefined}>
+            <legend>How they told you</legend>
+            {ACCEPTED_WAY_CHOICES.map(({ how, label }) => (
+              <label key={how} className="enq-reply__choice">
+                <input type="radio" name={ids.how} value={how} checked={words.how === how} onChange={() => { change({ how }); }} />
+                {label}
+              </label>
+            ))}
+          </fieldset>
+          {wrong("how")}
+          <label className="pr-field pr-pay__day" htmlFor={ids.day}>
+            The day they accepted
+            <input id={ids.day} type="date" value={words.acceptedOn} max={today} disabled={saving} data-testid="acceptance-day"
+              onChange={(event) => { change({ acceptedOn: event.target.value }); }} {...said("day")} />
+          </label>
+          {wrong("day")}
+        </>
+      )}
+      <label className={accepted ? "pr-field" : undefined} htmlFor={ids.note}>
+        {accepted ? "Note for the team, if one helps" : "How they told you (optional)"}
+        <textarea id={ids.note} data-testid="answer-note" rows={2} maxLength={ANSWER_NOTE_LIMIT} value={note} disabled={saving}
+          onChange={(event) => {
+            if (fault?.field === "note") setFault(null);
+            onNote(event.target.value);
+          }} {...said("note")} />
       </label>
-      <p className="enq-next__hint">Kept in the history here. The client does not see it.</p>
+      {wrong("note")}
+      <p className="enq-next__hint">{accepted ? "The note is kept" : "Kept"} in the history here. The client does not see it.</p>
       <div className="enq-actions">
         <button type="button" className="enq-cta" data-testid="answer-save" disabled={busy || answer === null} aria-busy={saving}
-          aria-describedby={consequenceId} onClick={record}>
+          aria-describedby={ids.consequence} onClick={record}>
           {saving && <ActivityIndicator size={18} />}
-          {saving ? "Recording…" : "Record it"}
+          {saving ? "Recording…" : accepted ? acceptPressWords(words, today) : "Record it"}
         </button>
         <button type="button" className="enq-quiet" disabled={saving} onClick={onClose}>Not yet</button>
       </div>
