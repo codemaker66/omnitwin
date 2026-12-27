@@ -453,7 +453,7 @@ describe("a sheet opens though the device never answers", () => {
     await openOnSilentDevice();
     await answerFromDevice();
     await pass(0);
-    expect(screen.getByText(LOADING)).toBeTruthy();
+    expect(screen.getByText("Reading the shared checks…")).toBeTruthy();
     await act(async () => { read.resolve("give"); await Promise.resolve(); });
     await pass(0);
     expect(isTicked(rowNow())).toBe(true);

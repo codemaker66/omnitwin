@@ -6,6 +6,7 @@ import { HallkeeperPage } from "../HallkeeperPage.js";
 import { getAuthToken } from "../../api/client.js";
 import { openCache, type CacheHandle } from "../../lib/idb-cache.js";
 import { deviceStoreRows, emptyDeviceStores } from "../../test/device-store.js";
+import { tickName } from "../../lib/sheet-tick-sender.js";
 import { ELAINE, signIn, workOf } from "../../test/floor-people.js";
 import {
   ackProgress,
@@ -460,7 +461,7 @@ describe("a waiting tick is looked up as it was stored, at the moment it is deal
     const held = deferred<Answer>();
     const server = serve({ onRead: (configId) => (configId === CONFIG_B ? held.promise : "take") });
     await enqueueProgress(CONFIG_B, ROW_KEY, true, null, workOf(ELAINE));
-    await enqueueProgress(CONFIG_B, OTHER_ROW_KEY, true, null, workOf(ELAINE));
+    const other = await enqueueProgress(CONFIG_B, OTHER_ROW_KEY, true, null, workOf(ELAINE));
     mount();
     await row(false);
     // The sync has listed both and asks what the server holds. Meanwhile one is changed on this device.
@@ -469,7 +470,8 @@ describe("a waiting tick is looked up as it was stored, at the moment it is deal
     await act(async () => { held.resolve(new Response(null, { status: 404 })); await held.promise; });
 
     const setAside = async (): Promise<readonly string[]> => (await deviceStoreRows("omnitwin-hallkeeper-refused/refused")).map((kept) => kept.key);
-    const theOther = progressQueueKey(CONFIG_B, OTHER_ROW_KEY, null);
+    // Set aside under the tick's own name, so that a later one of the same row never takes its place.
+    const theOther = tickName(other);
     await waitFor(async () => { expect(await setAside()).toEqual([theOther]); });
     await settle();
     expect(await setAside()).toEqual([theOther]);

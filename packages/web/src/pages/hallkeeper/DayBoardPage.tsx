@@ -38,7 +38,9 @@ import {
 } from "../../components/requests/requests-context.js";
 import { RequestCard } from "../../components/requests/SlotRequests.js";
 import { listensForFloorRequests } from "../../lib/requests-live.js";
+import { answeredWithin } from "../../lib/device-answer.js";
 import { useSlotObservations } from "./lib/use-slot-observations.js";
+import { useSheetTickSending } from "./lib/use-sheet-tick-sending.js";
 import { changesForDay, floorChangesBySlot, movedOffDay, seenWith, useFloorChanges, type SeenOnDay } from "./lib/use-floor-changes.js";
 import { LeftTheDay, LeftTheDayList, leftWords } from "./DayBoardChanges.js";
 import { anyTurnRound, crewBySlot, crewOnPanel, turnRoundFrom, unstaffedTurnRounds, UNSTAFFED_HORIZON_MS } from "./lib/turn-round-crew.js";
@@ -685,14 +687,18 @@ function dayRefreshFailed(at: string, readAt: string | null): string {
     : `Couldn't refresh at ${at}. Showing the day as it was at ${readAt}.`;
 }
 
-/** The rota could not be read: said above the rooms, with a Try again named
- *  for what it reads, which shows the read while it runs. When a read lands
- *  and the notice goes with the keyboard in it, the keyboard goes to the day,
- *  not to the document. */
-function RotaNotice({ shown, readAt, reading, onRetry, focusAfter }: {
+/** The longest a press on the requests' Try again shows that they are being
+ *  asked for: after that it can be pressed again, whatever became of it. */
+const REQUESTS_ASKED_MS = 25_000;
+
+/** The rota or the requests could not be read: said above the rooms, with a
+ *  Try again named for what it reads, which shows the read while it runs.
+ *  When a read lands and the notice goes with the keyboard in it, the keyboard
+ *  goes to the day, not to the document. */
+function NotReadNotice({ shown, words, retryName, reading, onRetry, focusAfter }: {
   readonly shown: boolean;
-  /** When the crew still shown was read; null before any read landed. */
-  readonly readAt: string | null;
+  readonly words: string;
+  readonly retryName: string;
   readonly reading: boolean;
   readonly onRetry: () => void;
   /** Where the keyboard goes once the notice it was in has gone. */
@@ -715,14 +721,12 @@ function RotaNotice({ shown, readAt, reading, onRetry, focusAfter }: {
       onFocus={() => { hadFocus.current = true; }}
       onBlur={(event) => { hadFocus.current = noticeRef.current?.contains(event.relatedTarget) === true; }}
     >
-      <p>{readAt === null
-        ? "The rota could not be read, so who is on setup is not shown. The board tries again each minute."
-        : `Who is on setup is as read at ${readAt}; the rota could not be read since. The board tries again each minute.`}</p>
+      <p>{words}</p>
       {/* Never disabled: a disabled button drops the keyboard's place to the page. */}
       <button
         type="button"
-        className="dayboard-button dayboard-rota-retry"
-        aria-label="Try again to read the rota"
+        className="dayboard-button dayboard-read-again"
+        aria-label={retryName}
         aria-busy={reading}
         aria-disabled={reading}
         onClick={() => { if (!reading) onRetry(); }}
@@ -772,6 +776,8 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   const [openRequestId, setOpenRequestId] = useState<string | null>(null);
   // Whether the list of requests shows every one ("Show 3 more").
   const [allRequests, setAllRequests] = useState(false);
+  // The requests were asked for again by a press, and have not answered yet.
+  const [requestsAsked, setRequestsAsked] = useState(false);
   // The office's open supplier forms, kept above the slot's panel and past the
   // board itself: a panel drawn afresh, when the day is read again once the
   // venue's night hours arrive or the board is come back to, opens its form as
@@ -853,6 +859,8 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   // What the rooms were seen doing (S5): read by everyone who reads the
   // board, recorded from the slot by the floor; the wall stays inert.
   const observationsApi = useSlotObservations(venueId, range, listensForFloorRequests(user), user?.name ?? "");
+  // Checks made on a setup sheet with no connection go from here too.
+  useSheetTickSending();
   const shownDate = msToWallInput(selectedMs, timeZone).slice(0, 10);
   // "Today" is the board's day, so between midnight and the boundary the
   // calendar day that has just begun is one step ahead and can be opened.
@@ -945,6 +953,10 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     () => { refetch(); refreshRota(true); void refreshObservations(); void retryRequests(); },
     [refetch, refreshRota, refreshObservations, retryRequests],
   );
+  const askForRequests = useCallback((): void => {
+    setRequestsAsked(true);
+    void answeredWithin(retryRequests(), REQUESTS_ASKED_MS).finally(() => { setRequestsAsked(false); });
+  }, [retryRequests]);
   const rotaShifts = rota.shifts;
   const rotaPeople = rota.people;
   const crew = useMemo(
@@ -1282,9 +1294,12 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   // is, on a day with a turn-round: the crew the slots and the sentence still
   // show is as last read, and before any read they show none.
   const crewNotice = (
-    <RotaNotice
+    <NotReadNotice
       shown={rota.status === "error" && anyTurnRound(lanes)}
-      readAt={rotaReadAt}
+      words={rotaReadAt === null
+        ? "The rota could not be read, so who is on setup is not shown. The board tries again each minute."
+        : `Who is on setup is as read at ${rotaReadAt}; the rota could not be read since. The board tries again each minute.`}
+      retryName="Try again to read the rota"
       reading={rota.reading}
       onRetry={() => { refreshRota(true); }}
       focusAfter={focusTheDay}
@@ -1474,14 +1489,18 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
           the others are said in their own slots. */}
       {!wall && board !== null && <KeptFacts observations={observationsApi} concerns={(bookingId) => !slotsHere.has(bookingId)} nowMs={nowMs} timeZone={timeZone} />}
       {/* Somebody may wait whom nobody knows about, so it is said for the
-          office and for the wall, whatever the day holds; it needs no press. */}
-      {requestsUnread ? (
-        <div className="dayboard-notice" role="status">
-          <p>{requestsReading.readAt === null
-            ? "The requests could not be read, so any that wait are not shown. The board tries again every 30 seconds."
-            : `The requests are as read at ${requestsReading.readAt}; they could not be read since. The board tries again every 30 seconds.`}</p>
-        </div>
-      ) : null}
+          office and for the wall, whatever the day holds. It needs no press,
+          and whoever will not wait for the next try asks at once. */}
+      <NotReadNotice
+        shown={requestsUnread}
+        words={requestsReading.readAt === null
+          ? "The requests could not be read, so any that wait are not shown. The board tries again every 30 seconds."
+          : `The requests are as read at ${requestsReading.readAt}; they could not be read since. The board tries again every 30 seconds.`}
+        retryName="Try again to read the requests"
+        reading={requestsAsked}
+        onRetry={askForRequests}
+        focusAfter={focusTheDay}
+      />
       {/* A function seen on this day that has left it leaves the rooms; what
           concerns the day stays here until the floor has it. */}
       <LeftTheDayList

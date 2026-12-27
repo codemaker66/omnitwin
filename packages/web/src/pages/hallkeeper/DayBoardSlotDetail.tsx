@@ -12,6 +12,7 @@ import {
 } from "@omnitwin/types";
 import { getSheetSummary } from "../../api/hallkeeper-summary.js";
 import { correctedNowMs } from "../../lib/clock-offset.js";
+import { onSheetChecksMoved } from "../../lib/sheet-tick-sender.js";
 import { formatWallTime } from "../diary/lib/board-time.js";
 import { ActivityIndicator, ActivityStatus } from "../../components/shared/Activity.js";
 import { dayBoardRoomPhoto } from "./lib/day-board-photo.js";
@@ -53,8 +54,9 @@ interface SheetSummaryRead {
 }
 
 /**
- * A sheet's ready-by time and rows checked, read now and each minute while
- * the slot is open. A read that fails, or that nobody answers for 25 seconds,
+ * A sheet's ready-by time and rows checked, read now, each minute while the
+ * slot is open, and as soon as checks that waited on this device have landed on
+ * it. A read that fails, or that nobody answers for 25 seconds,
  * keeps the last line and marks it unread since; a read called off is no
  * failure. Before any read lands there is no line at all, rather than a guess.
  */
@@ -92,7 +94,9 @@ function useSheetSummary(configId: string, eventId: string | null): SheetSummary
     };
     read();
     const timer = window.setInterval(read, SUMMARY_REFRESH_MS);
+    const stopHearing = onSheetChecksMoved((moved) => { if (moved === configId) read(); });
     return () => {
+      stopHearing();
       window.clearInterval(timer);
       window.clearTimeout(unanswered);
       reading?.abort();

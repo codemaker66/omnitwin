@@ -1,0 +1,110 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "typecheck-the-browser-specs",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/floor-work-its-author.spec.ts src/components/auth/__tests__/kept-work-at-sign-in.test.tsx src/components/auth/kept-work-at-sign-in.ts src/components/hallkeeper/HallkeeperWorkspace.tsx src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx src/lib/__tests__/kept-ticks.test.ts src/lib/__tests__/progress-sync-queue.test.ts src/lib/__tests__/send-kept-work.test.ts src/lib/__tests__/sheet-scope-memory.test.ts src/lib/__tests__/sheet-tick-sender.test.ts src/lib/kept-ticks.ts src/lib/progress-sync-queue.ts src/lib/send-kept-work.ts src/lib/sheet-progress.ts src/lib/sheet-scope-memory.ts src/lib/sheet-tick-sender.ts src/pages/HallkeeperPage.tsx src/pages/__tests__/HallkeeperPage.author.test.tsx src/pages/__tests__/HallkeeperPage.cancelled-event.test.tsx src/pages/__tests__/HallkeeperPage.sheet-ticks.test.tsx src/pages/__tests__/HallkeeperPage.test.tsx src/pages/__tests__/HallkeeperPage.two-addresses.test.tsx src/pages/__tests__/HallkeeperPage.work-kept.test.tsx src/pages/hallkeeper/DayBoardPage.tsx src/pages/hallkeeper/DayBoardSlotDetail.tsx src/pages/hallkeeper/SheetKeptTicks.tsx src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx src/pages/hallkeeper/__tests__/DayBoardSheetTicks.test.tsx src/pages/hallkeeper/lib/use-sheet-tick-sending.ts src/test/sheet-hall.ts"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "node ./node_modules/eslint/bin/eslint.js src/__tests__/sheet-tick-facts-migration-postgres.test.ts"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "web",
+     "tests": "web.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "on-the-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+    },
+    {
+     "name": "looked-at",
+     "dir": ".",
+     "run": "cp .checks-lab/look-sheet.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-sheet.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-sheet.spec.ts; exit $c"
+    },
+    {
+     "name": "planted-faults-g",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs g"
+    }
+   ]
+  },
+  "f": {
+   "steps": [
+    {
+     "name": "database",
+     "tests": "database-migration.txt",
+     "pkg": "api"
+    }
+   ]
+  },
+  "g": {
+   "faults": {
+    "against": "sheet.txt",
+    "pkg": "web",
+    "names": [
+     "row-stays-checked-at-another-number",
+     "opened-row-says-nothing",
+     "press-sends-no-number",
+     "waiting-check-drawn-at-another-number",
+     "older-check-of-another-number-replaces-the-later",
+     "check-at-the-new-number-taken-as-said",
+     "overtaken-number-goes-without-a-word",
+     "overtaken-number-unsaid-to-a-colleague",
+     "old-sheet-says-the-reverse",
+     "press-goes-from-an-old-sheet",
+     "every-other-number-is-called-newer",
+     "waiting-check-goes-from-an-old-sheet",
+     "how-old-the-number-is-goes-unkept",
+     "named-without-the-other-number",
+     "line-says-nothing-from-an-old-sheet",
+     "paper-counts-what-waits",
+     "paper-row-says-nothing",
+     "paper-count-says-nothing-of-this-device",
+     "paper-forgets-what-is-cleared-here",
+     "landed-check-called-unshared",
+     "saved-check-counts-only-after-a-read",
+     "sheet-waits-for-its-checks",
+     "unread-row-says-not-checked",
+     "unread-is-called-unavailable",
+     "paper-says-none-while-they-are-read",
+     "first-read-never-given-up",
+     "reload-never-given-up",
+     "late-answer-thrown-away",
+     "late-answer-over-the-reload",
+     "kept-line-pressed-in-silence",
+     "cleared-since-is-dropped",
+     "waiting-tick-hides-that-it-waited",
+     "cleared-check-still-drawn",
+     "nobody-is-named",
+     "clearing-told-after-he-checked-it-again",
+     "tick-goes-to-the-next-event",
+     "tick-from-before-is-nobodys",
+     "live-press-names-no-event",
+     "live-press-taken-back-without-saying-why",
+     "event-refusal-is-for-good"
+    ]
+   }
+  }
+ }
+}

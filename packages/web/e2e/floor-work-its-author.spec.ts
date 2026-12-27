@@ -424,7 +424,7 @@ for (const [size, width, height] of SIZES) {
       await tablet.sheet();
       await expect(tablet.row("6ft Round Table")).toHaveAttribute("aria-checked", "true");
       await expect.poll(() => hall.sent.map(({ by, what }) => `${what} by ${by}`)).toEqual(["check by Graham", "check by Elaine"]);
-      expect(hall.sent[1]?.body).toEqual({ rowKey: TABLE, checked: true });
+      expect(hall.sent[1]?.body).toEqual({ rowKey: TABLE, checked: true, quantity: 1, pressedAt: expect.any(String) });
     });
 
     test("work that nobody’s name is with goes on a person’s word, and old work is asked about", async ({ page, context }, testInfo) => {

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { judgeKeptTick, sortKeptTicks } from "../kept-ticks.js";
+import { eventOfPress, isDrawn, isForAnotherEvent, judgeKeptTick, sortKeptTicks, type WhyItStays } from "../kept-ticks.js";
 import type { QueuedProgressOp } from "../progress-sync-queue.js";
 
 // ---------------------------------------------------------------------------
-// What becomes of a tick that waited: the server stamps a check as it arrives
-// and lets a clearing delete anybody's, so an old or overtaken one is judged
-// before it is sent.
+// What becomes of a tick that waited: the server keeps a check at its press and
+// lets a clearing delete anybody's, so an old or overtaken one is judged before
+// it is sent.
 // ---------------------------------------------------------------------------
 
 const NOW = Date.parse("2026-10-10T19:30:00.000Z");
@@ -57,14 +57,82 @@ describe("a tick that waited is judged against the check the server holds", () =
     expect(judgeKeptTick(tick(false, 26 * 60, { against: check }), check, NOW)).toBe("ask");
   });
 
+  it("sets a row that an earlier check of another number left open, and no other", () => {
+    const twelve = tick(true, 10, { quantity: 12 });
+    expect(judgeKeptTick(twelve, ago(40), NOW, 2)).toBe("send");
+    // The same number, whichever was first, and a check that says none: nothing to add.
+    expect(judgeKeptTick(twelve, ago(40), NOW, 12)).toBe("same");
+    expect(judgeKeptTick(twelve, ago(5), NOW, 12)).toBe("same");
+    expect(judgeKeptTick(twelve, ago(40), NOW)).toBe("same");
+    // A check kept before checks carried their number says nothing of one.
+    expect(judgeKeptTick(tick(true, 10), ago(40), NOW, 2)).toBe("same");
+    // Of another day, it is asked about as any other is.
+    expect(judgeKeptTick(tick(true, 26 * 60, { quantity: 12 }), ago(30 * 60), NOW, 2)).toBe("ask");
+    // A clearing is judged by when the row was checked, whatever the number.
+    expect(judgeKeptTick(tick(false, 40), ago(10), NOW, 2)).toBe("overtaken");
+  });
+
+  it("neither sends a check whose row was given another number after it was pressed, nor lets it go without a word", () => {
+    const twelve = tick(true, 10, { quantity: 12 });
+    expect(judgeKeptTick(twelve, ago(5), NOW, 2)).toBe("overtaken");
+    expect(judgeKeptTick(twelve, ago(10), NOW, 2)).toBe("overtaken");
+    expect(judgeKeptTick(twelve, ago(11), NOW, 2)).toBe("send");
+    // Of another day too: what stands was given since.
+    expect(judgeKeptTick(tick(true, 26 * 60, { quantity: 12 }), ago(5), NOW, 2)).toBe("overtaken");
+  });
+
+  it("does not send a check whose row was given another number after its sheet was read: its own can be the older one", () => {
+    const two = tick(true, 10, { quantity: 2, sheetReadAt: ago(60) });
+    expect(judgeKeptTick(two, ago(40), NOW, 12)).toBe("overtaken");
+    // From before its sheet was read, that number is the older one: the sheet's own opened the row again.
+    expect(judgeKeptTick(two, ago(90), NOW, 12)).toBe("send");
+    // The same number is no other, and neither is one the check does not say.
+    expect(judgeKeptTick(two, ago(40), NOW, 2)).toBe("same");
+    expect(judgeKeptTick(two, ago(40), NOW)).toBe("same");
+    expect(judgeKeptTick(two, ago(5), NOW, 12)).toBe("overtaken");
+    // An open row takes it.
+    expect(judgeKeptTick(two, undefined, NOW)).toBe("send");
+  });
+
   it("reads the device's own clock on a tick kept before ticks had a better one", () => {
     const older = { configId: "sheet", rowKey: "row", desiredChecked: true, queuedAt: ago(26 * 60), authorUserId: "elaine" };
     expect(judgeKeptTick(older, undefined, NOW)).toBe("ask");
   });
 });
 
+describe("a kept tick is for the event it was pressed for", () => {
+  const [DINNER, LUNCH] = ["00000000-0000-4000-8000-0000000000e1", "00000000-0000-4000-8000-0000000000e2"];
+
+  it("is for the one its sheet's checks counted on, or the one in its address from before ticks kept that", () => {
+    expect(eventOfPress(tick(true, 5, { eventId: DINNER, countsOn: LUNCH }))).toBe(LUNCH);
+    expect(eventOfPress(tick(true, 5, { eventId: DINNER }))).toBe(DINNER);
+    // For none: a sheet opened with no event, one whose checks counted on none, and a link with no event's id in it.
+    expect([
+      eventOfPress(tick(true, 5)), eventOfPress(tick(true, 5, { eventId: null })),
+      eventOfPress(tick(true, 5, { eventId: DINNER, countsOn: null })), eventOfPress(tick(true, 5, { eventId: "tonight" })),
+    ]).toEqual([null, null, null, null]);
+  });
+
+  it("is another's where the server keeps its sheet's checks for another now, or for none", () => {
+    const op = tick(true, 5, { eventId: DINNER });
+    expect([DINNER, LUNCH, null, undefined].map((place) => isForAnotherEvent(op, place))).toEqual([false, true, true, false]);
+    expect([LUNCH, null].map((place) => isForAnotherEvent(tick(true, 5, { eventId: null }), place))).toEqual([false, false]);
+  });
+
+  it("is asked about there, whatever the other event's checks say, and a colleague's is kept for him", () => {
+    const here = {
+      personId: "elaine", venueId: "hall", onSheet: () => true, open: true, nowMs: NOW, stays: () => undefined,
+      checkedAt: { row: ago(1), theirs: ago(1) }, place: LUNCH,
+    };
+    const mine = tick(true, 5, { eventId: DINNER });
+    const theirs = tick(true, 5, { eventId: DINNER, rowKey: "theirs", ...GRAHAM });
+    expect(sortKeptTicks([mine, theirs], here)).toMatchObject({ mine: [], asks: [], strays: [mine], said: [], colleagues: [theirs] });
+    expect(sortKeptTicks([mine, theirs], { ...here, place: DINNER })).toMatchObject({ mine: [mine], strays: [], said: [theirs] });
+  });
+});
+
 describe("the ticks on a device are sorted for the person signed in", () => {
-  const here = { personId: "elaine", venueId: "hall", onSheet: (op: QueuedProgressOp) => op.configId === "sheet", open: true, checkedAt: {}, askedElsewhere: () => false, nowMs: NOW };
+  const here = { personId: "elaine", venueId: "hall", onSheet: (op: QueuedProgressOp) => op.configId === "sheet", open: true, checkedAt: {}, stays: (): WhyItStays | undefined => undefined, nowMs: NOW };
 
   it("counts only theirs, and tells the rest apart", () => {
     const mine = tick(true, 10);
@@ -75,7 +143,7 @@ describe("the ticks on a device are sorted for the person signed in", () => {
     const otherSheet = tick(true, 10, { configId: "other", ...GRAHAM });
     const sorted = sortKeptTicks([mine, old, colleagues, nobodys, said, otherSheet], here);
     expect(sorted).toEqual({
-      mine: [mine], asks: [old], asksElsewhere: [], colleagues: [colleagues], nobodys: [nobodys], otherSheets: [otherSheet], anotherVenue: false, said: [said],
+      mine: [mine], asks: [old], strays: [], cleared: [], asksElsewhere: [], colleagues: [colleagues], nobodys: [nobodys], otherSheets: [otherSheet], anotherVenue: false, said: [said],
     });
   });
 
@@ -86,6 +154,26 @@ describe("the ticks on a device are sorted for the person signed in", () => {
     expect(sortKeptTicks([older], here)).toMatchObject({ anotherVenue: false, colleagues: [], otherSheets: [], nobodys: [] });
     // Nor of this sheet's, while it has not opened for them.
     expect(sortKeptTicks([tick(true, 10, { ...GRAHAM, venueId: undefined })], { ...here, open: false })).toMatchObject({ colleagues: [], nobodys: [] });
+  });
+
+  it("reads the numbers beside the checks: a colleague's check at the row's new number has something to say", () => {
+    const theirs = tick(true, 10, { ...GRAHAM, quantity: 12 });
+    const held = { ...here, checkedAt: { row: ago(40) } };
+    expect(sortKeptTicks([theirs], { ...held, quantities: { row: 2 } })).toMatchObject({ colleagues: [theirs], said: [] });
+    expect(sortKeptTicks([theirs], { ...held, quantities: { row: 12 } })).toMatchObject({ colleagues: [], said: [theirs] });
+    // Given after his, the other number does not say what his did: it is told, and not let go of here.
+    expect(sortKeptTicks([theirs], { ...held, checkedAt: { row: ago(5) }, quantities: { row: 2 } })).toMatchObject({ colleagues: [theirs], said: [] });
+  });
+
+  it("asks about a check whose row was cleared after it, until the sheet has it checked again", () => {
+    const stays = (): WhyItStays => ({ why: "cleared", by: "Graham", at: ago(5) });
+    const mine = tick(true, 10);
+    expect(sortKeptTicks([mine], { ...here, stays })).toMatchObject({ mine: [], cleared: [{ op: mine, by: "Graham", at: ago(5) }] });
+    expect(sortKeptTicks([mine], { ...here, stays, checkedAt: { row: ago(1) } })).toMatchObject({ mine: [mine], cleared: [] });
+    // Of another sheet, it is told of where that sheet can be opened.
+    const elsewhere = tick(true, 10, { configId: "other" });
+    expect(sortKeptTicks([elsewhere], { ...here, stays })).toMatchObject({ asksElsewhere: [elsewhere], cleared: [] });
+    expect([isDrawn("send", stays()), isDrawn("same", stays()), isDrawn("send", undefined), isDrawn("ask", undefined)]).toEqual([false, true, true, false]);
   });
 
   it("is empty with nobody signed in", () => {

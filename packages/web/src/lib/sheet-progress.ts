@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { getAuthToken } from "../api/client.js";
 import { API_URL } from "../config/env.js";
 
@@ -17,4 +18,17 @@ export async function progressHeaders(): Promise<Record<string, string>> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (token !== null) headers["Authorization"] = `Bearer ${token}`;
   return headers;
+}
+
+const WriteAnswerSchema = z.object({ data: z.object({ eventId: z.uuid().nullable().optional() }) });
+
+/** Where the server kept a tick it took: an event, or none (null); undefined
+ *  when its answer does not say (an API older than ticks per event). */
+export async function landedIn(res: Response): Promise<string | null | undefined> {
+  try {
+    const parsed = WriteAnswerSchema.safeParse(await res.json());
+    return parsed.success ? parsed.data.data.eventId : undefined;
+  } catch {
+    return undefined;
+  }
 }

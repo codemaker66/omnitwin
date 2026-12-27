@@ -156,7 +156,8 @@ describe("HallkeeperPage approved snapshot failures", () => {
     await act(async () => { retry.resolve(jsonResponse(sheet(CONFIG_A, "Recovered dinner"))); await retry.promise; });
     await screen.findByText("Recovered dinner", { exact: true, selector: "p" });
     expect(screen.getByRole("button", { name: "Print" })).toBeTruthy();
-    expect(document.querySelector("[data-activity-indicator]")).toBeNull();
+    // The sheet stands first, and its shared checks are read after it.
+    await waitFor(() => { expect(document.querySelector("[data-activity-indicator]")).toBeNull(); });
   });
 
   it("removes stale approved contents and Print when the PDF reports a missing approved snapshot", async () => {
@@ -409,6 +410,8 @@ describe("HallkeeperPage request and offline queue isolation", () => {
     }));
     mount();
     await screen.findByText("Syncing saved checks…");
+    // The shared checks have been read: the replay is the only work left.
+    await screen.findByRole("checkbox", { name: /Round table/u });
     await act(async () => { replay.reject(new Error("Offline")); await replay.promise.catch(() => undefined); });
     await waitFor(() => { expect(screen.queryByText("Syncing saved checks…")).toBeNull(); });
     expect(screen.getByRole("status", { name: "1 offline edit pending sync" })).toBeTruthy();
@@ -505,7 +508,7 @@ describe("HallkeeperPage request and offline queue isolation", () => {
     const write = writes[0];
     if (write === undefined) throw new Error("Expected a progress write");
     expect(requestUrl(write[0])).toContain(`/hallkeeper/${CONFIG_A}/progress`);
-    expect(write[1]?.body).toBe(JSON.stringify({ rowKey: ROW_KEY, checked: true }));
+    expect(write[1]?.body).toBe(JSON.stringify({ rowKey: ROW_KEY, checked: true, pressedAt: hers.queuedAt }));
   });
 
   it("shows and drains the next sheet's queued work while the previous sheet's replay is still pending", async () => {
@@ -629,9 +632,10 @@ describe("HallkeeperPage carries the corridor's event", () => {
   it("replays ticks queued offline into the event each was made for", async () => {
     const tonight = "00000000-0000-4000-8000-0000000000e1";
     const lastNight = "00000000-0000-4000-8000-0000000000e0";
+    const hers = justQueued();
     let queued: readonly QueuedProgressOp[] = [
-      { configId: CONFIG_A, eventId: tonight, rowKey: ROW_KEY, desiredChecked: true, ...justQueued() },
-      { configId: CONFIG_A, eventId: lastNight, rowKey: ROW_KEY, desiredChecked: false, ...justQueued() },
+      { configId: CONFIG_A, eventId: tonight, rowKey: ROW_KEY, desiredChecked: true, ...hers },
+      { configId: CONFIG_A, eventId: lastNight, rowKey: ROW_KEY, desiredChecked: false, ...hers },
     ];
     vi.mocked(listPendingProgress).mockImplementation(() => Promise.resolve(queued));
     vi.mocked(ackProgress).mockImplementation((configId, rowKey, eventId) => {
@@ -659,8 +663,8 @@ describe("HallkeeperPage carries the corridor's event", () => {
       .filter(([, init]) => init?.method === "PATCH")
       .map(([input, init]) => [requestUrl(input), init?.body]);
     expect(writes).toEqual(expect.arrayContaining([
-      [expect.stringContaining(`/progress?eventId=${tonight}`), JSON.stringify({ rowKey: ROW_KEY, checked: true })],
-      [expect.stringContaining(`/progress?eventId=${lastNight}`), JSON.stringify({ rowKey: ROW_KEY, checked: false })],
+      [expect.stringContaining(`/progress?eventId=${tonight}`), JSON.stringify({ rowKey: ROW_KEY, checked: true, pressedAt: hers.queuedAt, forEvent: tonight })],
+      [expect.stringContaining(`/progress?eventId=${lastNight}`), JSON.stringify({ rowKey: ROW_KEY, checked: false, pressedAt: hers.queuedAt, forEvent: lastNight })],
     ]));
     expect(writes).toHaveLength(2);
     expect(ackProgress).toHaveBeenCalledWith(CONFIG_A, ROW_KEY, tonight);
