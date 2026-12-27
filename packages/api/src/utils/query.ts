@@ -1,5 +1,6 @@
 import {
   AI_USAGE_READ_ROLES as AI_USAGE_READERS,
+  CONFIRM_RULE_ROLES,
   FORWARD_BOOK_RECORD_ROLES,
   PRICING_WRITE_ROLES as PRICE_SETTER_ROLES,
   VENUE_ADMINISTRATION_ROLES,
@@ -278,6 +279,16 @@ export function canWriteInventory(
   venueId: string,
 ): boolean {
   return holdsVenueRole(user, venueId, INVENTORY_WRITE_ROLES);
+}
+
+const CONFIRM_RULE_ROLE_SET: ReadonlySet<string> = new Set<string>(CONFIRM_RULE_ROLES);
+
+/** Setting the venue's rule for confirming a booking (T-1116): its own
+ *  administrators and managers, who answer for what the venue asks for. Staff
+ *  confirm by it and do not change it. As with the forward book, a Venviewer
+ *  administrator who is not one of them does not decide it for the venue. */
+export function canSetConfirmRule(user: Pick<JwtUser, "role" | "venueId">, venueId: string): boolean {
+  return CONFIRM_RULE_ROLE_SET.has(user.role) && user.venueId === venueId;
 }
 
 const FORWARD_BOOK_RECORD_ROLE_SET: ReadonlySet<string> = new Set<string>(FORWARD_BOOK_RECORD_ROLES);

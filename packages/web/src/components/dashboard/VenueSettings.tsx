@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
-import { AI_USAGE_READ_ROLES, FORWARD_BOOK_RECORD_ROLES } from "@omnitwin/types";
+import { AI_USAGE_READ_ROLES, CONFIRM_RULE_ROLES, FORWARD_BOOK_RECORD_ROLES } from "@omnitwin/types";
 import * as spacesApi from "../../api/spaces.js";
 import type { Venue, VenueDetail, VenueFormValues } from "../../api/spaces.js";
 import { ApiError } from "../../api/client.js";
@@ -11,6 +11,7 @@ import { useToastStore } from "../../stores/toast-store.js";
 import { ActivityIndicator } from "../shared/Activity.js";
 import { AIUsageSettings } from "./ai-usage/AIUsageSettings.js";
 import { ChangeoverSettings } from "./changeovers/ChangeoverSettings.js";
+import { ConfirmRuleSettings } from "./confirm-rule/ConfirmRuleSettings.js";
 import { ForwardBookSettings } from "./forward-book/ForwardBookSettings.js";
 import { amendWords, keepWords, recallWords, useDeskWords } from "./desk-words.js";
 import { SavedOrYours } from "./SavedOrYours.js";
@@ -56,6 +57,9 @@ export function VenueSettings(): ReactElement {
   // own admin or manager (canRecordForwardBook).
   const readsDiary = user !== null && diaryVenueOf(user) !== null;
   const recordsForwardBook = user !== null && user.venueId === venueId && hasRole(FORWARD_BOOK_RECORD_ROLES, user.role);
+  // What must be on record before a booking is confirmed (T-1116): read by the
+  // same people, set by the venue's own admin or manager (canSetConfirmRule).
+  const setsConfirmRule = user !== null && user.venueId === venueId && hasRole(CONFIRM_RULE_ROLES, user.role);
   // What the venue's AI use has cost: money, so its own admin and manager
   // read it (the API's canReadAIUsage, T-656).
   const readsAIUsage = user !== null && user.venueId === venueId && hasRole(AI_USAGE_READ_ROLES, user.role);
@@ -461,6 +465,7 @@ export function VenueSettings(): ReactElement {
 
       {/* The API gives the times to those who read the Diary, and to no one else. */}
       {readsDiary && <ChangeoverSettings venueId={venueId} canEdit={editsVenue} />}
+      {readsDiary && <ConfirmRuleSettings venueId={venueId} canSet={setsConfirmRule} />}
       {readsDiary && <ForwardBookSettings venueId={venueId} canRecord={recordsForwardBook} />}
       {readsAIUsage && <AIUsageSettings venueId={venueId} />}
     </section>

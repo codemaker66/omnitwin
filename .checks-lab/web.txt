@@ -1,0 +1,2 @@
+src/components/dashboard/enquiries/__tests__/ReadyToConfirm.test.tsx
+src/pages/diary/components/__tests__/BookingDrawer.confirm-rule.test.tsx

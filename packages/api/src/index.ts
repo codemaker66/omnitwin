@@ -32,6 +32,7 @@ import { pricingDeskRoutes } from "./routes/pricing-desk.js";
 import { competitorWatchRoutes } from "./routes/competitor-watch.js";
 import { turnaroundRuleRoutes } from "./routes/turnaround-rules.js";
 import { forwardBookRoutes } from "./routes/forward-book.js";
+import { confirmRuleRoutes } from "./routes/confirm-rule.js";
 import { proposalTemplateRoutes } from "./routes/proposal-templates.js";
 import { proposalMessageDraftRoutes } from "./routes/proposal-message-draft.js";
 import { enquirySummaryDraftRoutes } from "./routes/enquiry-summary-draft.js";
@@ -61,6 +62,7 @@ import { adminJobsRoutes } from "./routes/admin-jobs.js";
 import { webhookRoutes } from "./routes/webhooks.js";
 import { stripeWebhookRoutes } from "./routes/stripe-webhook.js";
 import { proposalDepositRoutes, proposalShareDepositRoutes } from "./routes/deposits.js";
+import { proposalPaymentRoutes, proposalSharePaymentRoutes } from "./routes/payments.js";
 import { proposalContractRoutes, proposalShareContractRoutes } from "./routes/contracts.js";
 import { depositPaymentsFrom } from "./services/payments/deposit-gateway.js";
 import { documentSaving } from "./services/plan-document-write.js";
@@ -579,6 +581,7 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(turnaroundRuleRoutes, { db, prefix: "/venues/:venueId/turnaround-rules" });
   // Which rooms' dates the public may read (Blake, 17 October 2026).
   await server.register(forwardBookRoutes, { db, prefix: "/venues/:venueId/forward-book" });
+  await server.register(confirmRuleRoutes, { db, prefix: "/venues/:venueId/confirm-rule" });
   await server.register(proposalTemplateRoutes, { db, prefix: "/venues/:venueId/proposal-templates" });
   await server.register(rotaRoutes, { db, prefix: "/venues/:venueId/rota" });
   // The venue team: venue administrators invite their own staff (Plan 19 L1).
@@ -719,6 +722,8 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   // Deposits on an accepted proposal (Plan 19 L5), Stripe test mode only.
   await server.register(proposalDepositRoutes, { db, payments: depositPayments, prefix: "/proposals" });
   await server.register(proposalShareDepositRoutes, { db, payments: depositPayments, prefix: "/proposal-share" });
+  await server.register(proposalPaymentRoutes, { db, payments: depositPayments, prefix: "/proposals" });
+  await server.register(proposalSharePaymentRoutes, { db, prefix: "/proposal-share" });
   // The contract and its simple electronic signature (Plan 19 L5).
   await server.register(proposalContractRoutes, { db, prefix: "/proposals" });
   await server.register(proposalShareContractRoutes, { db, prefix: "/proposal-share" });

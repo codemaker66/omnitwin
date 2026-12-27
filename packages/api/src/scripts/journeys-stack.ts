@@ -1,17 +1,19 @@
 import { randomUUID } from "node:crypto";
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createServer, type Server } from "node:http";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import type { FastifyInstance } from "fastify";
 import { Pool } from "pg";
-import type { JourneyPerson, JourneysManifest } from "./journeys-seed.js";
+import { cardStandIn, requireCardsAtTheStandIn, sendCardsToTheStandIn } from "./journeys-card-stand-in.js";
+import type { JourneyBooking, JourneyPerson, JourneysManifest } from "./journeys-seed.js";
 import {
-  journeysDatabaseUrl, requireMailStandIn, requireStackDatabase, stackEnvironment, stackMode,
-  JOURNEYS_API_ORIGIN, JOURNEYS_API_PORT, JOURNEYS_CONTROL_ORIGIN, JOURNEYS_CONTROL_PORT, JOURNEYS_DATABASE,
-  JOURNEYS_DATABASE_VARIABLE, JOURNEYS_HOST, JOURNEYS_WEB_ORIGIN,
+  journeysDatabaseUrl, requireCardStandIn, requireMailStandIn, requireStackDatabase, stackEnvironment, stackMode,
+  CARD_STAND_IN_KEY, CARD_STAND_IN_SIGNING_SECRET, JOURNEYS_API_ORIGIN, JOURNEYS_API_PORT, JOURNEYS_CONTROL_ORIGIN, JOURNEYS_CONTROL_PORT,
+  JOURNEYS_DATABASE, JOURNEYS_DATABASE_VARIABLE, JOURNEYS_HOST, JOURNEYS_WEB_ORIGIN,
 } from "./journeys-stack-target.js";
+import { answer, readBody } from "./stand-in-http.js";
 import type { FUZZ_DATABASE } from "./fuzz/target.js";
 import { startedWithThisFile } from "../lib/operator-script.js";
 
@@ -37,15 +39,17 @@ import { startedWithThisFile } from "../lib/operator-script.js";
 //      is asked which database it is before anything is dropped;
 //   5. the seed: the journeys' venue (journeys-seed.ts);
 //   6. on the control port: a stand-in mail provider, which keeps what it is
-//      sent and sends nothing, and the seed's manifest for the journeys;
+//      sent and sends nothing; a stand-in card provider, which takes no card
+//      and moves no money (journeys-card-stand-in.ts); and the seed's manifest
+//      for the journeys;
 //   7. the API, in test mode, listening on this machine only. A serving stack
 //      says it is ready only once the API's own readiness check answers that
 //      its database is reached and migrated, and says why when it does not.
 //
 // --check instead reads each seeded record back through the routes the
 // journeys end on, as the people they sign in as, and does the server's half
-// of the two journeys that write. It needs no browser, and it never says it is
-// ready, so no journey can start against the records it changes.
+// of the journeys of jobs 5, 8 and 17, which write. It needs no browser, and it
+// never says it is ready, so no journey can start against the records it changes.
 // ---------------------------------------------------------------------------
 
 const apiRoot = resolve(import.meta.dirname, "../..");
@@ -101,39 +105,18 @@ export interface Control {
   readonly close: () => Promise<void>;
 }
 
-function readBody(request: IncomingMessage): Promise<string> {
-  return new Promise((resolveBody, reject) => {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    request.on("data", (chunk: Buffer) => {
-      size += chunk.length;
-      if (size > 2_000_000) {
-        reject(new Error("too large"));
-        request.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    request.on("end", () => { resolveBody(Buffer.concat(chunks).toString("utf8")); });
-    request.on("error", reject);
-  });
-}
-
-function answer(response: ServerResponse, status: number, body: unknown): void {
-  response.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-  response.end(JSON.stringify(body));
-}
-
 const HELD_ELSEWHERE = `Another journeys' stack, or another program, holds ${JOURNEYS_CONTROL_ORIGIN} on this machine, so this one stopped before it changed anything. Stop the other first.`;
 
 /**
  * Claims the stack's control port, on this machine only, before anything is
  * changed: a second stack is refused here, while the first still has its
  * database. The port answers for the stand-in mail provider (as the provider
- * does, keeping each message), hands the journeys the seed's manifest, and
- * says whether the stack is ready: not until a serving stack's API is.
+ * does, keeping each message) and for the stand-in card provider, hands the
+ * journeys the seed's manifest, and says whether the stack is ready: not until
+ * a serving stack's API is.
  */
 export function claimStack(): Promise<Control> {
+  const cards = cardStandIn({ key: CARD_STAND_IN_KEY, signingSecret: CARD_STAND_IN_SIGNING_SECRET, reportsTo: `${JOURNEYS_API_ORIGIN}/webhooks/stripe` });
   const server = createServer((request, response) => {
     const path = new URL(request.url ?? "/", JOURNEYS_CONTROL_ORIGIN).pathname;
     if (request.method === "GET" && path === "/journeys/ready") {
@@ -153,6 +136,9 @@ export function claimStack(): Promise<Control> {
         control.messages.push(...kept);
         answer(response, 200, Array.isArray(parsed) ? { data: kept.map((message) => ({ id: message.id })) } : { id: kept[0]?.id });
       }).catch(() => { answer(response, 400, { name: "validation_error", message: "The stand-in could not read that message" }); });
+    } else if (cards.answersFor(path)) {
+      cards.answer(request, response, path)
+        .catch(() => { answer(response, 500, { error: { type: "api_error", message: "The stand-in could not answer that" } }); });
     } else {
       answer(response, 404, { name: "not_found", message: "The journeys' stand-in answers only what the stack uses" });
     }
@@ -237,7 +223,7 @@ function fieldOf(value: unknown, name: string): unknown {
 
 /**
  * Reads the seed back through the API as the journeys will, and does the
- * server's half of the two journeys that write. Returns what failed; none
+ * server's half of the journeys of jobs 5, 8, 9 and 17. Returns what failed; none
  * means every record answers.
  */
 async function checkStack(manifest: JourneysManifest, control: Control): Promise<readonly string[]> {
@@ -290,6 +276,66 @@ async function checkStack(manifest: JourneysManifest, control: Control): Promise
   hold("job 5: read back by the admin, the hold stands at its new time, still 1st option in its room",
     Date.parse(String(fieldOf(after, "startsAt"))) === Date.parse(moved.startsAt) && Date.parse(String(fieldOf(after, "endsAt"))) === Date.parse(moved.endsAt)
     && fieldOf(after, "rank") === 1 && fieldOf(after, "spaceId") === moveAHold.hold.roomId && fieldOf(after, "kind") === "hold", after);
+
+  // Job 8: the deposits still to come, the server's half of both ways one is paid, and who may not write one down.
+  const { byCard, byHand, notOnRecord } = manifest.recordADeposit;
+  const toCome = async (): Promise<{ readonly count: unknown; readonly ids: readonly unknown[] }> => {
+    const listed = await ask(people.sales, "GET", "/proposals/desk?deposit=to_come&limit=100");
+    return { count: fieldOf(listed.body, "depositsToCome"), ids: rowsOf(dataOf(listed)).map((row) => row["id"]) };
+  };
+  const owed = await toCome();
+  hold("job 8: the deposits not on record are the seeded ones", owed.ids.includes(byCard.proposalId) && owed.ids.includes(byHand.proposalId)
+    && owed.ids.length === notOnRecord && owed.count === notOnRecord, owed);
+  const linked = dataOf(await ask(null, "GET", `/proposal-share/${byCard.linkToken}/deposit`));
+  const wanted = fieldOf(linked, "request");
+  hold("job 8: the client's link asks for the deposit by card, in test mode", fieldOf(linked, "mode") === "test" && fieldOf(linked, "payable") === true
+    && fieldOf(wanted, "id") === byCard.requestId && fieldOf(wanted, "amountMinor") === byCard.amountMinor && fieldOf(wanted, "state") === "requested", linked);
+  const opened = await ask(null, "POST", `/proposal-share/${byCard.linkToken}/deposit/checkout`, { requestId: byCard.requestId });
+  const page = fieldOf(dataOf(opened), "url");
+  hold("job 8: Pay opens the card provider's own page", typeof page === "string" && page.startsWith("https://checkout.stripe.com/"), opened);
+  const paid = await fetch(`${JOURNEYS_CONTROL_ORIGIN}${typeof page === "string" ? new URL(page).pathname : "/"}`, { method: "POST" });
+  hold("job 8: the payment made on that page is reported, and the API takes the report", paid.status === 200, paid.status);
+  const byTheCard = rowsOf(fieldOf(dataOf(await ask(people.admin, "GET", `/proposals/${byCard.proposalId}/deposit`)), "requests"));
+  hold("job 8: read back by the admin, the deposit is paid", byTheCard.length === 1 && byTheCard[0]?.["state"] === "paid", byTheCard);
+  const venuesToday = fieldOf(dataOf(await ask(people.sales, "GET", `/proposals/${byHand.proposalId}/payments`)), "today");
+  const received = {
+    direction: "received", amountMinor: byHand.amountMinor, method: "bank_transfer", paidOn: venuesToday, depositRequestId: byHand.requestId, reference: null, note: null,
+  };
+  const keepersPayment = await ask(people.hallkeeper, "POST", `/proposals/${byHand.proposalId}/payments`, received, randomUUID());
+  hold("job 8: the hallkeeper may not write a payment down", keepersPayment.status === 403, keepersPayment.status);
+  const writtenDown = await ask(people.sales, "POST", `/proposals/${byHand.proposalId}/payments`, received, randomUUID());
+  hold("job 8: sales write down the payment the venue took itself", writtenDown.status === 201, writtenDown);
+  const onRecord = dataOf(await ask(people.admin, "GET", `/proposals/${byHand.proposalId}/payments`));
+  hold("job 8: read back by the admin, one payment, held", rowsOf(fieldOf(onRecord, "payments")).length === 1 && fieldOf(onRecord, "heldMinor") === byHand.amountMinor, onRecord);
+  const left = await toCome();
+  hold("job 8: neither is among those not on record any more", !left.ids.includes(byCard.proposalId) && !left.ids.includes(byHand.proposalId)
+    && left.count === notOnRecord - 2, left);
+
+  // Job 9: the one hold the venue's rule lets somebody confirm, who may, what the confirmation keeps, and who is told.
+  const { ready, alsoHeld, proposalId, amountMinor } = manifest.confirmABooking;
+  const readyPath = `/bookings/ready-to-confirm?${new URLSearchParams({ venueId: venue.id }).toString()}`;
+  const offered = dataOf(await ask(people.staff, "GET", readyPath));
+  const first = fieldOf(offered, "first");
+  hold("job 9: staff are offered the hold that is accepted, signed and paid for, and no other", fieldOf(fieldOf(first, "booking"), "id") === ready.bookingId
+    && fieldOf(offered, "others") === 0 && fieldOf(fieldOf(first, "readiness"), "proposalId") === proposalId, offered);
+  const managerAsks = await ask(people.manager, "GET", readyPath);
+  hold("job 9: the manager, who does not write the Diary, is offered none", managerAsks.status === 403, managerAsks.status);
+  const confirming = (one: JourneyBooking): Record<string, unknown> =>
+    ({ toState: "ink", seen: { state: "hold", spaceId: one.roomId, eventId: one.eventId, startsAt: one.startsAt, endsAt: one.endsAt } });
+  const tooSoon = await ask(people.staff, "POST", `/bookings/${alsoHeld.bookingId}/transition`, confirming(alsoHeld), randomUUID());
+  hold("job 9: a hold without what the rule asks for is not confirmed", tooSoon.status === 409 && fieldOf(tooSoon.body, "code") === "CONFIRM_RULE_NOT_MET", tooSoon);
+  const press = randomUUID();
+  const confirmed = await ask(people.staff, "POST", `/bookings/${ready.bookingId}/transition`, confirming(ready), press);
+  hold("job 9: staff confirm the hold that is ready", confirmed.status === 200 && fieldOf(dataOf(confirmed), "kind") === "ink", confirmed);
+  await ask(people.staff, "POST", `/bookings/${ready.bookingId}/transition`, confirming(ready), press);
+  const rests = dataOf(await ask(people.admin, "GET", `/bookings/${ready.bookingId}/readiness`));
+  const kept = rowsOf(fieldOf(rests, "confirmations"));
+  hold("job 9: read back by the admin, one confirmation, by whom and on what, though the press was sent twice", kept.length === 1
+    && kept[0]?.["confirmedBy"] === people.staff.name && kept[0]["told"] === 1
+    && fieldOf(fieldOf(kept[0]["basis"], "deposit"), "onRecordMinor") === amountMinor, kept);
+  const theirs = rowsOf(dataOf(await ask(people.sales, "GET", "/notifications?status=all&limit=100")))
+    .filter((notice) => String(notice["actionPath"]).endsWith(`booking=${alsoHeld.bookingId}`));
+  hold("job 9: whoever holds that time as well has been told once", theirs.length === 1, theirs);
 
   // Job 10: the client, found by name as staff find them, then their file, and who may not have either.
   const { findAClient } = manifest;
@@ -349,8 +395,10 @@ export async function runJourneysStack(argv: readonly string[]): Promise<number>
   // The lock, held until the stack stops: a second stack is refused here, before it touches the first one's database.
   const control = await claimStack();
   let closeApi: (() => Promise<unknown>) | null = null;
+  let leaveCards: (() => void) | null = null;
   const stop = async (): Promise<void> => {
     if (closeApi !== null) await closeApi();
+    leaveCards?.();
     await control.close();
   };
   let manifest: JourneysManifest;
@@ -358,6 +406,8 @@ export async function runJourneysStack(argv: readonly string[]): Promise<number>
     adoptEnvironment(stackEnvironment(target, process.env, join(fileURLToPath(import.meta.url), "no-env-file")));
     requireStackDatabase(process.env);
     requireMailStandIn(process.env);
+    leaveCards = sendCardsToTheStandIn();
+    requireCardStandIn(process.env);
 
     const { migrateMs } = await rebuildDatabase(target);
     say(`The journeys' database is empty and migrated to this checkout (${String(migrateMs)} ms).`);
@@ -376,6 +426,8 @@ export async function runJourneysStack(argv: readonly string[]): Promise<number>
     const [{ validateEnv }, { buildServer }] = await Promise.all([import("../env.js"), import("../index.js")]);
     requireStackDatabase(process.env);
     requireMailStandIn(process.env);
+    requireCardStandIn(process.env);
+    requireCardsAtTheStandIn();
     // buildServer's own result type is `any` to the linter; its entry file is excused from that rule, this file is not.
     const api = (await buildServer(validateEnv(process.env))) as FastifyInstance;
     closeApi = () => api.close();
@@ -407,7 +459,7 @@ export async function runJourneysStack(argv: readonly string[]): Promise<number>
   }
 
   control.ready = true;
-  say(`The journeys' stack is ready on this machine: API ${JOURNEYS_API_ORIGIN}, mail stand-in and manifest ${JOURNEYS_CONTROL_ORIGIN}, for the web app at ${JOURNEYS_WEB_ORIGIN}.`);
+  say(`The journeys' stack is ready on this machine: API ${JOURNEYS_API_ORIGIN}, mail and card stand-ins and manifest ${JOURNEYS_CONTROL_ORIGIN}, for the web app at ${JOURNEYS_WEB_ORIGIN}.`);
 
   // Stays up until it is stopped.
   await new Promise<void>((stopped) => {
