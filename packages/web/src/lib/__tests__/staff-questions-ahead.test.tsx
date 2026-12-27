@@ -61,8 +61,8 @@ afterEach(() => {
 const PAGES: readonly (readonly [address: string, page: () => ReactElement, questions: number])[] = [
   ["/diary", () => <DiaryBoardPage />, 2],
   ["/hallkeeper/today", () => <DayBoardRoute />, 3],
-  ["/dashboard", () => <DashboardPage />, 7],
-  ["/dashboard?view=enquiries", () => <DashboardPage />, 7],
+  ["/dashboard", () => <DashboardPage />, 8],
+  ["/dashboard?view=enquiries", () => <DashboardPage />, 8],
   ["/dashboard?view=search", () => <DashboardPage />, 2],
   ["/dashboard?view=proposals", () => <DashboardPage />, 1],
   ["/dashboard?view=pipeline", () => <DashboardPage />, 1],

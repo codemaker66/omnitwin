@@ -1,0 +1,5 @@
+src/pages/diary/components/__tests__/BookingDrawer.confirm-rule.test.tsx
+src/pages/diary/__tests__/DiaryBoardPage.test.tsx
+src/pages/diary/components/__tests__/BoardGrid.test.tsx
+src/pages/diary/components/__tests__/BoardAgenda.test.tsx
+src/lib/__tests__/confirm-words.test.ts

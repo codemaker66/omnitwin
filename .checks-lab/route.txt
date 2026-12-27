@@ -1,0 +1,10 @@
+src/__tests__/confirm-by-rule-postgres.test.ts
+src/__tests__/confirm-rule-postgres.test.ts
+src/__tests__/confirm-rule-table-postgres.test.ts
+src/__tests__/window-proposals-postgres.test.ts
+src/__tests__/hand-payments-postgres.test.ts
+src/__tests__/deposits-postgres.test.ts
+src/__tests__/stripe-webhook-postgres.test.ts
+src/__tests__/payments-table-postgres.test.ts
+src/__tests__/contract-signatures-postgres.test.ts
+src/__tests__/enquiry-funnel-postgres.test.ts

@@ -1,0 +1,3 @@
+src/__tests__/confirm-by-rule-postgres.test.ts
+src/__tests__/hold-promotion.test.ts
+src/__tests__/notices-beside-the-request.test.ts

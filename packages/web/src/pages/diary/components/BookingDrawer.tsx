@@ -11,8 +11,11 @@ import {
   type BookingState,
   type CalendarBookingEntry,
   type CalendarRoom,
+  CONFIRM_EXCEPTION_REASON_MAX,
+  ConfirmExceptionReasonSchema,
 } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
+import { readinessFromRefusal, refusedByVenueRule } from "../../../api/confirm-rule.js";
 import {
   bookViewing,
   changedSinceSeen,
@@ -25,10 +28,13 @@ import {
 } from "../../../api/diary.js";
 import { BOARD_COPY } from "../board-copy.js";
 import { ActivityStatus } from "../../../components/shared/Activity.js";
-import { DIARY_WRITE_ROLES, PLANNER_ROLES, hasRole } from "../../../lib/role-capabilities.js";
+import { COMMERCIAL_ROLES, DIARY_WRITE_ROLES, PLANNER_ROLES, hasRole } from "../../../lib/role-capabilities.js";
 import { correctedNowMs } from "../../../lib/clock-offset.js";
+import { noLongerConfirmed } from "../../../lib/confirm-words.js";
 import { leavesUnknown, settlesNothing } from "../../../lib/may-have-landed.js";
 import { statedGuestCount } from "../../../lib/stated-guest-count.js";
+import { useBookingReadiness } from "../hooks/useBookingReadiness.js";
+import { missingHere } from "../lib/join-words.js";
 import { useDayRead } from "../hooks/useDayRead.js";
 import { formatInlineDay, formatWallDay, formatWallTime, msToWallInput, wallInputToMs, wallInstant } from "../lib/board-time.js";
 import { bookingStateLabel, bookingTimeLabel } from "../lib/board-overview.js";
@@ -37,6 +43,7 @@ import {
   confirmedOver, isEndingTransition, ladderAfterExit, roomStanding, type EndingTransition, type RoomStanding,
 } from "../lib/lifecycle-ending.js";
 import { ladderPlace as ladderPlaceIn, type LadderPlace } from "../lib/ladder-place.js";
+import { ConfirmFacts } from "./ConfirmFacts.js";
 
 /**
  * The planner link for a booking's event (every provisional and confirmed
@@ -128,6 +135,9 @@ export interface BookingDrawerProps {
    *  its owner and event once the drawer has had to take the booking as it
    *  stands. The drawer's copy is otherwise the one it opened with. */
   readonly boardCopy?: CalendarBookingEntry;
+  /** The venue has a rule for confirming a booking (T-1116), as the board was
+   *  told: what an open booking has on record of it is read and shown. */
+  readonly confirmRuleSet?: boolean;
   /** Called when a change was refused because someone else changed the
    *  booking since, with the booking as the drawer now holds it: the board
    *  reads again and works out the holds around it from this copy. */
@@ -142,7 +152,7 @@ export interface BookingDrawerProps {
 }
 
 /** Where a change was asked for, so what became of it is said there. */
-type AskedAt = "form" | "step" | "promotion" | "ending";
+type AskedAt = "form" | "step" | "promotion" | "ending" | "exception";
 
 /** A change the Diary has not said the outcome of: no answer came, or one
  *  that settles nothing. Its form is held as it was sent until the Diary,
@@ -331,6 +341,12 @@ function transitionLabel(target: BookingState, booking: CalendarBookingEntry | n
   return BOARD_COPY.transitions[target];
 }
 
+/** What a step did. A confirmation asked for again is answered with the booking as it stands by then. */
+function stepTaken(answered: Booking, target: BookingState, was: CalendarBookingEntry): string {
+  return (target === "ink" ? noLongerConfirmed(answered.state)?.why : undefined)
+    ?? BOARD_COPY.drawer.transitioned(answered.title, transitionLabel(target, was));
+}
+
 /** A detail is only worth a line when it carries a value: the calendar marks
  *  these optional AND nullable, and a blank string says no more than either. */
 function detailOrNull(value: string | null | undefined): string | null {
@@ -348,7 +364,7 @@ function drawerTitle(mode: DrawerMode, kind: BookingKind): string {
 export function BookingDrawer(props: BookingDrawerProps): ReactElement {
   const {
     mode: opened, rooms, venueId, role, onClose, onSaved, standing = null, ladderPlace,
-    boardCopy, onChangedElsewhere, onBehind, onSaidAfterClosing,
+    boardCopy, confirmRuleSet = false, onChangedElsewhere, onBehind, onSaidAfterClosing,
   } = props;
   // The booking as it was last shown here: the copy the drawer opened with,
   // until a change refused because someone else changed it since shows it as
@@ -577,6 +593,49 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     (finePointer ? reasonField : endingQuestionRef.current)?.focus();
   }, [ending]);
 
+  // What the booking has on record of what its venue asks for before it is
+  // confirmed (T-1116), and what a confirmed one was confirmed on.
+  const recordedOf = mode.kind !== "edit" ? null
+    : mode.booking.kind === "ink"
+      || (confirmRuleSet && mode.booking.status === "active" && (mode.booking.kind === "hold" || mode.booking.kind === "prospect"))
+      ? mode.booking : null;
+  const recorded = useBookingReadiness(recordedOf?.id ?? null, recordedOf?.eventId ?? null, recordedOf === null ? ""
+    : [recordedOf.kind, recordedOf.status, recordedOf.spaceId, recordedOf.startsAt, recordedOf.endsAt].join("|"));
+  const confirmStandingId = useId();
+  // The rule asks for something this booking has not: known, never guessed.
+  const lacking = recorded.readiness === null || recorded.readiness.ready || recorded.readiness.rule === null || recordedOf?.kind === "ink"
+    ? null : { rule: recorded.readiness.rule, missing: missingHere(recorded.readiness.rule, recorded.readiness) };
+  // Confirm pressed on such a booking at a venue that allows no exception:
+  // which press it was. The line is worked out from what is on record now, so
+  // it goes once that is there.
+  const [refusedPress, setRefusedPress] = useState(0);
+  // Where the venue allows one with a reason, the reason is asked for here.
+  const [exceptionAsked, setExceptionAsked] = useState(false);
+  const [exceptionReason, setExceptionReason] = useState("");
+  const [exceptionError, setExceptionError] = useState<string | null>(null);
+  const [exceptionErrorFocus, setExceptionErrorFocus] = useState(0);
+  const exceptionQuestionId = useId();
+  const exceptionHintId = useId();
+  const exceptionQuestionRef = useRef<HTMLParagraphElement | null>(null);
+  const exceptionReasonRef = useRef<HTMLTextAreaElement | null>(null);
+  const exceptionReturnRef = useRef(false);
+  useEffect(() => {
+    if (!exceptionAsked) {
+      if (exceptionReturnRef.current) {
+        exceptionReturnRef.current = false;
+        transitionsRef.current?.querySelector<HTMLButtonElement>('[data-transition="ink"]')?.focus();
+      }
+      return;
+    }
+    // As an ending's own question: a precise pointer goes to the reason, a
+    // finger to the question, which the keyboard would otherwise cover.
+    const finePointer = typeof window.matchMedia === "function" && window.matchMedia("(pointer: fine)").matches;
+    (finePointer ? exceptionReasonRef.current : exceptionQuestionRef.current)?.focus();
+  }, [exceptionAsked]);
+  useEffect(() => {
+    if (exceptionErrorFocus > 0) exceptionReasonRef.current?.focus();
+  }, [exceptionErrorFocus]);
+
   // The same gate the API applies to diary writes (DIARY_WRITE_ROLES): the
   // hallkeeper reads the diary but never edits it, so a read-only role is
   // never offered a control whose every path ends in a 403.
@@ -605,6 +664,8 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     () => (mode.kind === "edit" ? allowedTransitionTargets(mode.booking.state, role) : []),
     [mode, role],
   );
+  // The reason is asked for only while the booking can still be confirmed.
+  const exceptionOpen = exceptionAsked && transitions.includes("ink");
 
   const isHold = form.kind === "hold";
   // A viewing (migration 0100) is a show-round: no hold's hygiene, no option
@@ -690,7 +751,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     sayNotSaved([
       ...(hasEnded ? draftsOnEnded(own, was, current) : draftsNoLongerShown(draft, was, current.kind))
         .map((field) => ({ field, written: own[field] })),
-      ...(hasEnded ? endingGiven() : []),
+      ...(hasEnded ? [...endingGiven(), ...exceptionGiven()] : []),
     ]);
     setAsItStands(current);
     if (hasEnded) {
@@ -702,6 +763,8 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
       setSubmitError(null);
       setEnding(null);
       setEndingError(null);
+      setExceptionAsked(false);
+      setExceptionError(null);
       setPromotion(null);
       setPromotionFilled(null);
       setPromotionErrors({});
@@ -735,6 +798,12 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
       ...(ending === "lost" && lostReason !== null ? [{ field: "lostReason", written: BOARD_COPY.ending.lostReason.words[lostReason] } as const] : []),
       ...(typedReason === "" ? [] : [{ field: "reason", written: typedReason } as const]),
     ];
+  }
+
+  /** The reason written for confirming without all that the venue asks for. */
+  function exceptionGiven(): readonly NotSavedLine[] {
+    const written = exceptionReason.trim();
+    return !exceptionOpen || written === "" ? [] : [{ field: "reason", written }];
   }
 
   /** The refusal a failure is, when it is one over a change made elsewhere.
@@ -969,7 +1038,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     // save: the drawer stays open over the booking as saved, the question as
     // it was, so the step can be taken from it.
     const was = mode.booking;
-    const stepAsked = ending !== null || promotion !== null;
+    const stepAsked = ending !== null || promotion !== null || exceptionOpen;
     send("form", was.title, (commandId) => updateBookingAsSeen(was.id, { ...result.payload, seen }, undefined, commandId),
       (booking) => {
         const said = BOARD_COPY.drawer.saved(booking.title);
@@ -1011,6 +1080,20 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
       setPromotionElsewhere([]);
       return;
     }
+    if (toState === "ink" && lacking !== null) {
+      setSubmitError(null);
+      setStepError(null);
+      if (lacking.rule.allowsException) {
+        setExceptionError(null);
+        setExceptionAsked(true);
+        return;
+      }
+      // Known not to be allowed: nothing is sent. It is read again, as what
+      // is missing may have come since.
+      setRefusedPress((count) => count + 1);
+      recorded.readAgain();
+      return;
+    }
     if (isEndingTransition(toState)) {
       setSubmitError(null);
       setStepError(null);
@@ -1024,11 +1107,86 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     const seen = standingSeen(moved);
     send("step", moved.title, (commandId) => transitionBooking(moved.id, toState, undefined, undefined, undefined, seen, commandId),
       ({ booking }) => {
-        onSaved(BOARD_COPY.drawer.transitioned(booking.title, transitionLabel(toState, moved)), booking);
+        onSaved(stepTaken(booking, toState, moved), booking);
       }, async (caught) => {
+        if (refusedByVenueRule(caught)) {
+          ruleRefused(caught);
+          return;
+        }
         const refusal = await refusedOverChange(caught, seen, {});
         if (refusal === null || showAsItStands(refusal.booking) === null) stepFailure(caught);
         else sayStepRefusal(BOARD_COPY.seen.notChanged(changedWhen(refusal.booking.updatedAt, nowMs)));
+      });
+  }
+
+  /** The venue's rule refused the confirmation, whatever was shown here: what
+   *  the refusal says is on record is shown, and the next thing to do. */
+  function ruleRefused(caught: ApiError): void {
+    const told = readinessFromRefusal(caught);
+    if (told === null || told.rule === null || told.ready) {
+      setExceptionAsked(false);
+      stepFailure(caught);
+      recorded.readAgain();
+      return;
+    }
+    recorded.take(told);
+    if (told.rule.allowsException) {
+      setExceptionError(BOARD_COPY.confirming.since);
+      setExceptionAsked(true);
+      return;
+    }
+    // A reason is taken no longer: what was written is said, never lost.
+    sayNotSaved(exceptionGiven());
+    setExceptionAsked(false);
+    sayStepRefusal(BOARD_COPY.confirming.refused(missingHere(told.rule, told)));
+  }
+
+  function leaveUnconfirmed(): void {
+    exceptionReturnRef.current = true;
+    setExceptionAsked(false);
+    setExceptionError(null);
+  }
+
+  /** Confirms with the reason written, for a booking without all that the
+   *  venue asks for. */
+  function confirmWithReason(): void {
+    if (mode.kind !== "edit" || !exceptionOpen) return;
+    if (waitsForNoteChoice()) return;
+    if (waitsForUnsavedChanges()) return;
+    const reason = ConfirmExceptionReasonSchema.safeParse(exceptionReason);
+    if (!reason.success) {
+      setExceptionError(exceptionReason.trim() === "" ? BOARD_COPY.confirming.reasonMissing
+        : reason.error.issues[0]?.message ?? BOARD_COPY.drawer.saveFailed);
+      setExceptionErrorFocus((count) => count + 1);
+      return;
+    }
+    setExceptionError(null);
+    const confirmed = mode.booking;
+    const seen = standingSeen(confirmed);
+    send("exception", confirmed.title,
+      (commandId) => transitionBooking(confirmed.id, "ink", undefined, undefined, undefined, seen, commandId, reason.data),
+      ({ booking }) => {
+        onSaved(stepTaken(booking, "ink", confirmed), booking);
+      }, async (caught) => {
+        if (refusedByVenueRule(caught)) {
+          ruleRefused(caught);
+          return;
+        }
+        const refusal = await refusedOverChange(caught, seen, {});
+        if (refusal === null || showAsItStands(refusal.booking) === null) {
+          // The reason written stays; the failure is said beside it.
+          setExceptionError(failureMessage(caught, "exception"));
+          sayBehind(caught);
+          return;
+        }
+        const said = BOARD_COPY.seen.notChanged(changedWhen(refusal.booking.updatedAt, nowMs));
+        if (!allowedTransitionTargets(refusal.booking.state, role).includes("ink")) {
+          setExceptionAsked(false);
+          sayNotSaved(exceptionGiven());
+          sayStepRefusal(said);
+          return;
+        }
+        setExceptionError(said);
       });
   }
 
@@ -1188,6 +1346,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
       }
       // A confirmation open inside the drawer steps back first.
       if (ending !== null) keepBooking();
+      else if (exceptionOpen) leaveUnconfirmed();
       else if (promotion !== null) keepAsInterest();
       else onClose();
     }
@@ -1235,6 +1394,11 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     <p key={stepWait.press} className="diary-drawer-error" role="alert">
       {BOARD_COPY.drawer.stepWaits(waitsOver.map(fieldLabel))}
     </p>
+  );
+
+  // Confirm pressed while the rule does not allow it: said under the button.
+  const ruleLine = refusedPress === 0 || lacking === null || lacking.rule.allowsException || stepError !== null ? null : (
+    <p key={refusedPress} className="diary-drawer-error" role="alert">{BOARD_COPY.confirming.refused(lacking.missing)}</p>
   );
 
   /** Under the button pressed: nobody can say yet whether it was written,
@@ -1488,6 +1652,41 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
             {stepWaitLine}
           </div>
         </div>
+      ) : exceptionOpen && mode.kind === "edit" ? (
+        <div className="diary-drawer-transitions">
+          <h3 className="diary-checks-title">{BOARD_COPY.drawer.transitionsTitle}</h3>
+          <div className="diary-consequence" role="group" aria-labelledby={exceptionQuestionId} data-tone="amber">
+            <p className="diary-consequence-question" id={exceptionQuestionId} ref={exceptionQuestionRef} tabIndex={-1}>
+              {BOARD_COPY.confirming.question(mode.booking.title)}
+            </p>
+            {lacking === null ? null : <p className="diary-consequence-line">{BOARD_COPY.confirming.consequence(lacking.missing)}</p>}
+            <label className="diary-field">
+              {BOARD_COPY.confirming.reasonLabel}
+              <textarea
+                ref={exceptionReasonRef}
+                value={exceptionReason}
+                maxLength={CONFIRM_EXCEPTION_REASON_MAX}
+                rows={2}
+                disabled={held}
+                aria-describedby={exceptionHintId}
+                aria-invalid={exceptionError !== null && !ConfirmExceptionReasonSchema.safeParse(exceptionReason).success}
+                onChange={(event) => { setExceptionReason(event.target.value); }}
+              />
+            </label>
+            <p className="diary-drawer-note" id={exceptionHintId}>{BOARD_COPY.confirming.reasonHint}</p>
+            <div className="diary-drawer-actions">
+              <button type="button" className="diary-button is-primary" onClick={confirmWithReason} disabled={held} aria-busy={busy}>
+                {busy ? BOARD_COPY.confirming.saving : BOARD_COPY.confirming.confirm}
+              </button>
+              <button type="button" className="diary-button" onClick={leaveUnconfirmed} disabled={held}>
+                {BOARD_COPY.confirming.keep}
+              </button>
+            </div>
+            {exceptionError !== null ? <p className="diary-drawer-error" role="alert">{exceptionError}</p> : null}
+            {unheardLine("exception")}
+            {stepWaitLine}
+          </div>
+        </div>
       ) : transitions.length > 0 ? (
         <div className="diary-drawer-transitions" ref={transitionsRef}>
           <h3 className="diary-checks-title">{BOARD_COPY.drawer.transitionsTitle}</h3>
@@ -1502,9 +1701,12 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
                     runTransition(target);
                   }}
                   disabled={held}
+                  aria-disabled={target === "ink" && lacking !== null && !lacking.rule.allowsException ? true : undefined}
+                  aria-describedby={target === "ink" && recorded.readiness !== null && recorded.readiness.rule !== null ? confirmStandingId : undefined}
                 >
                   {/* "…": this one asks first. */}
-                  {transitionLabel(target, mode.kind === "edit" ? mode.booking : null)}{isEndingTransition(target) || (target === "hold" && mode.kind === "edit" && mode.booking.kind === "prospect") ? "…" : ""}
+                  {transitionLabel(target, mode.kind === "edit" ? mode.booking : null)}{isEndingTransition(target) || (target === "hold" && mode.kind === "edit" && mode.booking.kind === "prospect")
+                    || (target === "ink" && lacking?.rule.allowsException === true) ? "…" : ""}
                 </button>
                 {/* Confirm, Extend, Release: the day it moves to is on the
                     button, so it needs no question of its own. */}
@@ -1517,6 +1719,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
             ))}
           </div>
           {stepRefusal}
+          {ruleLine}
           {unheardLine("step")}
           {stepWaitLine}
         </div>
@@ -1526,6 +1729,11 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
           saved, still stand here, where the next step stood. */}
       {mode.kind === "edit" && transitions.length === 0 && stepError !== null ? (
         <div className="diary-drawer-transitions">{stepRefusal}</div>
+      ) : null}
+      {mode.kind === "edit" ? (
+        <ConfirmFacts booking={mode.booking} recorded={recorded} ruleSet={confirmRuleSet} confirms={canEdit}
+          opensProposals={hasRole(COMMERCIAL_ROLES, role)} nowMs={nowMs} standingId={confirmStandingId}
+          onStands={(now) => { showAsItStands(now); }} onSaidAfterClosing={(message) => { onSaidAfterClosing?.(message); }} />
       ) : null}
 
       <form

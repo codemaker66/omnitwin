@@ -5,6 +5,7 @@ import { THREAD_AUDIENCES } from "./conversations.js";
 import { DEPOSIT_PAYMENT_STATES, DEPOSIT_REQUEST_STATES } from "./deposits.js";
 import { ENQUIRY_STATUSES } from "./enquiry.js";
 import { EVENT_STATUSES } from "./event-phase-graph.js";
+import { PAYMENT_DIRECTIONS } from "./payments.js";
 import { PROPOSAL_STATUSES } from "./proposal.js";
 import { REQUEST_KINDS, REQUEST_STATES } from "./requests.js";
 
@@ -26,7 +27,7 @@ export type ClientRecordRef = z.infer<typeof ClientRecordRefSchema>;
 /** Every kind of line a file can hold. */
 export const CLIENT_FILE_ENTRY_KINDS = [
   "enquiry", "deal", "deal-note", "follow-up", "proposal", "proposal-version", "agreement", "signature",
-  "deposit-request", "deposit-payment", "booking", "event", "request", "conversation",
+  "deposit-request", "deposit-payment", "payment", "booking", "event", "request", "conversation",
 ] as const;
 export type ClientFileEntryKind = (typeof CLIENT_FILE_ENTRY_KINDS)[number];
 
@@ -43,6 +44,8 @@ export const CLIENT_FILE_STATES: Readonly<Record<ClientFileEntryKind, readonly s
   signature: [],
   "deposit-request": DEPOSIT_REQUEST_STATES,
   "deposit-payment": DEPOSIT_PAYMENT_STATES,
+  /** None while it stands. */
+  payment: ["taken_back"],
   booking: BOOKING_STATES,
   event: EVENT_STATUSES,
   request: REQUEST_STATES,
@@ -62,6 +65,7 @@ export const CLIENT_FILE_TYPES: Readonly<Record<ClientFileEntryKind, readonly st
   signature: [],
   "deposit-request": [],
   "deposit-payment": [],
+  payment: PAYMENT_DIRECTIONS,
   booking: BOOKING_KINDS,
   event: [],
   request: REQUEST_KINDS,
@@ -85,7 +89,7 @@ export const ClientFileFactsSchema = z.object({
   type: z.string().optional(),
   /** How a resolved request ended (REQUEST_OUTCOMES). */
   outcome: z.string().optional(),
-  /** The date an enquiry or a deal asks for: a calendar date, "2027-06-05". */
+  /** The date an enquiry or a deal asks for, or the day money moved: a calendar date, "2027-06-05". */
   day: z.string().optional(),
   startsAt: z.string().optional(),
   endsAt: z.string().optional(),
@@ -98,7 +102,9 @@ export const ClientFileFactsSchema = z.object({
   guests: z.number().optional(),
   quantity: z.number().optional(),
   version: z.number().optional(),
-  /** Money, in the currency's minor units: a deal's worth, a deposit. */
+  /** How money the venue took itself was paid (PAYMENT_METHODS). */
+  method: z.string().optional(),
+  /** Money, in the currency's minor units: a deal's worth, a deposit, a payment. */
   amountMinor: z.number().optional(),
   currency: z.string().optional(),
   /** A deal won, or archived after it was won. */

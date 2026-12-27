@@ -107,6 +107,25 @@
 }
 
 .enq-head { display: grid; gap: 10px; }
+.enq-head__title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
+/* What waits on other desks (WhatWaits.tsx): one line whose place is kept from
+   the start, whether or not anything stands in it. Its links are 44px high; the
+   line between them and the sentence below is no higher for it. */
+.enq-waits { min-height: 44px; margin-block: -8px; }
+.enq-waits ul { display: flex; gap: 0 24px; margin: 0; padding: 0; list-style: none; }
+.enq-waits li { min-width: 0; }
+.enq-waits a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--enq-ink-2);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-wrap: balance;
+}
 .enq-greeting { display: flex; flex-wrap: wrap; gap: 0 0.6em; margin: 0; color: var(--enq-ink-2); font-size: 12.5px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; }
 .enq-head h1 {
   margin: 0;
@@ -772,6 +791,7 @@
 .enq-drafts > summary::after { content: "+"; color: var(--enq-forest-ink-3); font-size: 20px; font-weight: 300; }
 .enq-drafts[open] > summary::after { content: "–"; }
 .enq-drafts__body { display: grid; gap: 12px; margin-top: 10px; }
+.enq-drafts__body .enq-next__hint { margin: 0; }
 /* The shared drafting panel, set in the forest material. */
 .enq-drafts .ai-draft-panel { border-color: var(--enq-forest-rule); border-radius: 3px; background: var(--enq-forest-deep); color: var(--enq-forest-ink); }
 .enq-drafts .ai-draft-panel h3 { color: var(--enq-forest-ink); font: 500 17px/1.3 var(--enq-serif); }
@@ -813,6 +833,7 @@
   .enq-row:hover { background: var(--enq-sheet-hover); }
   .enq-row[aria-current="true"]:hover { background: var(--enq-sheet-selected); }
   .enq-button:hover { background: #e7e1cd; }
+  .enq-waits a:hover { color: var(--enq-ink); }
   .enq-cta:hover:not([aria-disabled="true"]) { background: var(--enq-cream-hover); }
   .enq-quiet:hover:not([aria-disabled="true"]) { border-color: var(--enq-forest-ink-3); background: #ffffff0d; }
 }
@@ -837,6 +858,7 @@
   .enq-head { flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
   .enq-head h1 { font-size: 36px; }
   .enq-greeting { flex-direction: column; }
+  .enq-waits ul { gap: 0 14px; }
   .enq-greeting > [aria-hidden="true"] { display: none; }
   .enq-summary { font-size: 17px; }
   .enq-stages { grid-template-columns: repeat(3, minmax(0, 1fr)); }

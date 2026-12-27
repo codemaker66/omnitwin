@@ -2,6 +2,8 @@ import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { occasionLabel, type CanonicalJsonValue, type ProposalMessageDraft } from "@omnitwin/types";
 import { contacts, enquiries, opportunities, proposalComments, proposalStatusHistory, proposals } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { isNoteOfACall } from "./enquiry-contact.js";
+import { isNumberForAName } from "./people-erasure-text.js";
 import { clientEvent } from "./proposal-taken.js";
 
 // ---------------------------------------------------------------------------
@@ -15,7 +17,9 @@ import { clientEvent } from "./proposal-taken.js";
 // price and no email address or phone number: a name holding either (a
 // public enquiry sent without a name stores its email as the name) is left
 // out, and contact details in the client's words and occasion are taken
-// out. Anything else the client typed (a date, a budget) goes as written.
+// out. Anything else the client typed (a date, a budget) goes as written. What
+// a colleague wrote down of a phone call is not the client's words and is never
+// sent: a remark meant for the office would come back in a letter to them (T-1024).
 // ---------------------------------------------------------------------------
 
 /** The longest part of the client's words passed on: enough for the draft to
@@ -178,11 +182,12 @@ export function scrubContactDetails(text: string): { readonly text: string; read
 }
 
 /** The first name given that is a name: one holding an email address or a
- *  phone number is not. */
+ *  phone number is not, nor is a number alone, however short: a caller who
+ *  gave no name is filed under the number they rang from ("552 2418"). */
 export function clientNameFrom(...candidates: readonly (string | null | undefined)[]): string | null {
   for (const candidate of candidates) {
     const name = candidate?.trim() ?? "";
-    if (name !== "" && !name.includes("@") && scrub(name) === plain(name).trim()) return name;
+    if (name !== "" && !name.includes("@") && !isNumberForAName(name) && scrub(name) === plain(name).trim()) return name;
   }
   return null;
 }
@@ -213,6 +218,7 @@ export async function messageDraftContext(db: Database, proposal: DraftFrom): Pr
     guestName: enquiries.guestName,
     name: enquiries.name,
     message: enquiries.message,
+    source: enquiries.source,
   })
     .from(enquiries)
     .where(and(eq(enquiries.id, enquiryId), eq(enquiries.venueId, proposal.venueId)))
@@ -238,7 +244,7 @@ export async function messageDraftContext(db: Database, proposal: DraftFrom): Pr
     .orderBy(desc(proposalComments.createdAt))
     .limit(1);
 
-  const clientNotes = clientWords(enquiry?.message);
+  const clientNotes = enquiry === undefined || isNoteOfACall(enquiry) ? null : clientWords(enquiry.message);
   const clientLatestMessage = clientWords(latest?.body);
   const event = facts.occasion !== null || facts.eventDate !== null || facts.guestCount !== null || facts.roomName !== null;
   return {

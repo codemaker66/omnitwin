@@ -1,0 +1,3 @@
+src/components/dashboard/enquiries/__tests__/ReadyToConfirm.test.tsx
+src/components/dashboard/confirm-rule/__tests__/ConfirmRuleSettings.test.tsx
+src/lib/__tests__/confirm-words.test.ts

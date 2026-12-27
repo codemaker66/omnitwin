@@ -72,10 +72,14 @@ import {
   settleEditedProposal,
 } from "../services/proposal-event.js";
 import { COMMERCIAL_AUDIENCE_ROLES, notifyCommercialTeam, notifyVenueRoles } from "../services/commercial-notifications.js";
+import { tellReadyBookings } from "../services/ready-notice.js";
 import { clientAnswerNotice, proposalDeskPath } from "../services/client-answer-notice.js";
 import { canRenderPersistedLayout } from "../services/layout-coordinate-space.js";
 import { moveDealWithProposal } from "../services/deal-stage-from-proposal.js";
 import { acceptedDue, archivesUnsigned } from "../services/accepted-due.js";
+import { readsAsAccepted } from "../services/deposits.js";
+import { acceptedDeposits } from "../services/desk-deposits.js";
+import { recordedPayments } from "../services/payments/recorded-payments.js";
 import {
   countProposalView,
   enquiryAnsweredByProposal,
@@ -272,6 +276,8 @@ const DESK_GROUP_NAMES = Object.keys(DESK_GROUPS) as [DeskGroup, ...DeskGroup[]]
 
 const DeskQuery = z.object({
   group: z.enum(DESK_GROUP_NAMES).optional(),
+  /** Only the accepted ones whose deposit is still to come (services/desk-deposits.ts). */
+  deposit: z.literal("to_come").optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });
@@ -647,7 +653,13 @@ export async function proposalRoutes(
       return reply.status(403).send({ error: "Only the venue commercial team can view proposals", code: "FORBIDDEN" });
     }
     const where = and(...scope);
-    const listed = query.data.group === undefined ? where : and(where, inArray(proposals.status, [...DESK_GROUPS[query.data.group]]));
+    const deposits = await acceptedDeposits(db, where);
+    const toCome = [...deposits].flatMap(([id, deposit]) => (deposit.toCome ? [id] : []));
+    const listed = and(
+      where,
+      query.data.group === undefined ? undefined : inArray(proposals.status, [...DESK_GROUPS[query.data.group]]),
+      query.data.deposit === undefined ? undefined : inArray(proposals.id, toCome),
+    );
 
     const statusRows = await db.select({ status: proposals.status, count: sql<number>`count(*)::int` })
       .from(proposals).where(where).groupBy(proposals.status);
@@ -668,9 +680,11 @@ export async function proposalRoutes(
     const statusCounts: Record<string, number> = {};
     for (const row of statusRows) statusCounts[row.status] = row.count;
     return {
-      data: rows,
+      data: rows.map((row) => ({ ...row, deposit: deposits.get(row.id) ?? null })),
       meta: { total: countRow?.count ?? 0, limit: query.data.limit, offset: query.data.offset },
       statusCounts,
+      // How many accepted ones have their deposit still to come, over the whole list.
+      depositsToCome: toCome.length,
     };
   });
 
@@ -884,6 +898,8 @@ export async function proposalRoutes(
       // any move out of accepted is made: with nothing due on it.
       const due = proposal.status === "accepted" ? await acceptedDue(tx, proposal.id) : null;
       if (due !== null) return { due };
+      // Money the venue wrote down on it is read nowhere else: nobody deletes that.
+      if ((await recordedPayments(tx, [proposal.id])).some(({ takenBackBy }) => takenBackBy === null)) return "paid" as const;
       await tx.update(proposals)
         .set({ deletedAt: new Date(), updatedAt: new Date() })
         .where(and(eq(proposals.id, proposal.id), isNull(proposals.deletedAt)));
@@ -893,6 +909,9 @@ export async function proposalRoutes(
     if (outcome === "forbidden") return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     if (outcome === "locked") {
       return reply.status(422).send({ error: "Accepted proposals are a commercial record and cannot be deleted", code: "PROPOSAL_ACCEPTED_LOCKED" });
+    }
+    if (outcome === "paid") {
+      return reply.status(409).send({ error: "Payments are recorded on this proposal, so it cannot be deleted.", code: "PROPOSAL_HAS_PAYMENTS" });
     }
     if (outcome !== "deleted") return reply.status(409).send(dueRefusal(outcome.due));
 
@@ -1031,6 +1050,7 @@ export async function proposalRoutes(
       includeHallkeeperWhenHandoffExists: parsed.data.status === "changes_requested",
       logger: request.log,
     });
+    if (parsed.data.status === "accepted") await besideTheRequest(() => tellReadyBookings(db, updated.id, request.log));
 
     return { data: updated };
   });
@@ -1868,12 +1888,7 @@ interface ClientSafeProposalPayload {
  */
 async function presentedStatus(db: Database, proposal: ProposalRecord): Promise<string | null> {
   if (CLIENT_VISIBLE_STATUSES.includes(proposal.status)) return proposal.status;
-  if (proposal.status !== "archived") return null;
-  const [last] = await db.select({ from: proposalStatusHistory.fromStatus }).from(proposalStatusHistory)
-    .where(and(eq(proposalStatusHistory.proposalId, proposal.id), eq(proposalStatusHistory.toStatus, "archived")))
-    .orderBy(desc(proposalStatusHistory.createdAt))
-    .limit(1);
-  return last?.from === "accepted" ? "accepted" : null;
+  return await readsAsAccepted(db, proposal) ? "accepted" : null;
 }
 
 export async function resolveProposalShareToken(
@@ -2130,6 +2145,7 @@ export async function publicProposalRoutes(
       includeHallkeeperWhenHandoffExists: toStatus === "changes_requested",
       logger: request.log,
     });
+    if (toStatus === "accepted") await besideTheRequest(() => tellReadyBookings(db, proposal.id, request.log));
 
     return { data: { status: updated.status } };
   });
@@ -2437,6 +2453,7 @@ export async function proposalShareRoutes(
       includeHallkeeperWhenHandoffExists: false,
       logger: request.log,
     });
+    await besideTheRequest(() => tellReadyBookings(db, resolved.proposal.id, request.log));
 
     return { data: { status: "accepted" } };
   });

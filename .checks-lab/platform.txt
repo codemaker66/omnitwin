@@ -1,0 +1,6 @@
+src/__tests__/people-erasure-postgres.test.ts
+src/__tests__/booking-mutations-postgres.test.ts
+src/__tests__/hold-promotion-postgres.test.ts
+src/__tests__/hold-ladder-moves-postgres.test.ts
+src/__tests__/hold-options-postgres.test.ts
+src/__tests__/booking-event-bind-postgres.test.ts

@@ -597,6 +597,53 @@ export const BOARD_COPY = {
     dismiss: "Dismiss",
   },
 
+  /** Confirming by the venue's rule (T-1116). What a rule asks for, what is
+   *  missing and what a confirmation rests on are said by @omnitwin/types and
+   *  lib/confirm-words.ts, as the first screen says them. */
+  confirming: {
+    title: "What this venue asks for",
+    confirmedTitle: "How it was confirmed",
+    reading: "Reading what is on record…",
+    unread: "What is on record for this booking could not be read. It is checked again when the booking is confirmed.",
+    readAgain: "Read again",
+    ready: "Ready to confirm.",
+    readyForStaff: "Ready to confirm. Staff or an administrator can confirm it.",
+    /** The same where the venue has closed the room then: it is not called ready. */
+    onRecord: "All of it is on record.",
+    onRecordForStaff: "All of it is on record. Staff or an administrator can confirm it.",
+    notReady: "Not ready. It can be confirmed once the rest is on record.",
+    notReadyReason: "Not ready. Until the rest is on record, it can only be confirmed with a written reason.",
+    openProposal: "Open the proposal",
+    openProposals: "Open the Proposals desk",
+    refused: (missing: string): string => `Not confirmed: ${missing}.`,
+    /** Asked where the venue allows a booking to be confirmed all the same. */
+    question: (title: string): string => `Confirm ${title.trim() === "" ? "this booking" : title.trim()} all the same?`,
+    consequence: (missing: string): string =>
+      `${missing.charAt(0).toUpperCase()}${missing.slice(1)}. This venue confirms a booking like that only with a reason. The reason is kept with the confirmation, and colleagues can read it.`,
+    reasonLabel: "Why it is confirmed all the same",
+    reasonHint: "Never write a card number here.",
+    reasonMissing: "Write why first.",
+    confirm: "Confirm with this reason",
+    saving: "Confirming…",
+    keep: "Leave it as it is",
+    /** The press met a rule or a record that had changed. */
+    since: "Not confirmed yet: this is not all on record.",
+  },
+  /** The bookings that can be confirmed now, across the venue. */
+  ready: {
+    title: "Ready to confirm",
+    mark: "Ready to confirm",
+    more: (shown: number, total: number): string => `Showing the ${String(shown)} soonest of ${String(total)}.`,
+    none: "No booking is ready to confirm now.",
+  },
+  /** A booking opened from a notice, or from the first screen. */
+  bookingLink: {
+    opening: "Opening the booking…",
+    unread: "The booking could not be read, so it was not opened.",
+    notFound: "That booking could not be found.",
+    otherVenue: "That booking is at another venue.",
+  },
+
   confirmInk: {
     title: (name: string): string => (name.trim() === "" ? "Move this confirmed booking?" : `Move ${name.trim()}?`),
     from: "From",
