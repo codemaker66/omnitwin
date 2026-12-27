@@ -5,9 +5,11 @@ import {
   HandoverShiftResultSchema,
   HandoverShiftSchema,
   CreateVenueRequestSchema,
+  EventClientSchema,
   RequestListQuerySchema,
   RequestStatusHistoryEntrySchema,
   RequestTransitionSchema,
+  RequestsWaitingSchema,
   VenueHandlerSchema,
   VenueRequestSchema,
   type ConversationCommand,
@@ -28,7 +30,9 @@ import {
 import { executeConversationCommand } from "../services/conversation-commands.js";
 import {
   handoverShiftCore,
+  countRequestsWaiting,
   createRequestCore,
+  listBookingClients,
   listRequestHandlers,
   listRequestsForVenue,
   readRequest,
@@ -50,6 +54,7 @@ import {
 
 const VenueParam = z.object({ venueId: z.uuid() });
 const IdParam = z.object({ id: z.uuid() });
+const BookingQuery = z.object({ bookingId: z.uuid() });
 const IdempotencyKeyHeader = z.uuid();
 
 function validationError(reply: FastifyReply, details: unknown): FastifyReply {
@@ -222,7 +227,7 @@ export async function venueRequestRoutes(
     // already on every board that was listening the first time.
     if (!result.replay) {
       announceRequestMade(request.log, result.request, result.notificationIds, request.user.id);
-      pushRequestMade(db, request.log, result.request);
+      pushRequestMade(db, request.log, result.request, request.user.id);
     }
 
     return reply
@@ -252,6 +257,19 @@ export async function venueRequestRoutes(
     const result = await listRequestHandlers(db, actorOf(request), params.data.venueId);
     if (isDeny(result)) return sendDeny(reply, result);
     return { data: z.array(VenueHandlerSchema).parse(result) };
+  });
+
+  // Whose event a booking is, for the form that writes down what its client
+  // asked for by phone. Names only; the core decides who may ask.
+  server.get("/:venueId/requests/clients", { preHandler: [authenticate] }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const params = VenueParam.safeParse(request.params);
+    if (!params.success) return validationError(reply, params.error.issues);
+    const query = BookingQuery.safeParse(request.query ?? {});
+    if (!query.success) return validationError(reply, query.error.issues);
+    const result = await listBookingClients(db, actorOf(request), params.data.venueId, query.data.bookingId);
+    if (isDeny(result)) return sendDeny(reply, result);
+    return { data: z.array(EventClientSchema).parse(result) };
   });
 
   // Goal 19 S7: hand every open request the signed-in person holds to one
@@ -325,6 +343,15 @@ export async function requestRoutes(
   opts: { db: Database },
 ): Promise<void> {
   const { db } = opts;
+
+  // How many wait for the reader to answer, at their own venue: the first
+  // screen's one number. A path of its own, so `/:id` below never sees it.
+  server.get("/waiting", { preHandler: [authenticate] }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const result = await countRequestsWaiting(db, actorOf(request));
+    if (isDeny(result)) return sendDeny(reply, result);
+    return { data: RequestsWaitingSchema.parse({ count: result }) };
+  });
 
   server.get("/:id", { preHandler: [authenticate] }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");

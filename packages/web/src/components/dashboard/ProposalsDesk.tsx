@@ -11,7 +11,7 @@ import { ApiError } from "../../api/client.js";
 import {
   archiveProposalUnsigned, changeProposalLayout, createProposal, createProposalShareToken, createProposalVersion, createQuote, deleteQuote, getDeskProposal,
   getLatestProposalVersion, getProposalComments, getProposalHistory, getProposalNextVersion, listProposalDesk, postProposalComment,
-  transitionProposal, updateProposalTitle, type DeskProposal, type ProposalCommentRow, type ProposalDeskGroup, type ProposalDeskPage, type ProposalHistoryEntry,
+  transitionProposal, updateProposalTitle, type DeskProposal, type ProposalCommentRow, type ProposalDeskPage, type ProposalHistoryEntry,
   type StaffProposalVersion, type StaffQuoteWithItems,
 } from "../../api/proposals.js";
 import { listSpaces, type Space } from "../../api/spaces.js";
@@ -34,7 +34,7 @@ import { quoteName, readQuoteLines, type QuoteLineRead } from "./proposals/quote
 import { ProposalsLedger } from "./proposals/ProposalsLedger.js";
 import { ProposalsStages } from "./proposals/ProposalsStages.js";
 import {
-  dueSentences, elsewhereWords, groupRows, groupWords, layoutChoice, proposalsSummary, sameWords, proposalStatusWords, startedAgainWords, versionSays, type ClientAnswer, type ComposerDraft, type KeptVersion,
+  awaitsRecord, dueSentences, elsewhereWords, emptyFilterWords, filterQuery, groupRows, layoutChoice, proposalsSummary, sameWords, proposalStatusWords, startedAgainWords, versionSays, type ClientAnswer, type ComposerDraft, type KeptVersion,
   type LayoutChoice, type ProposalFilter,
 } from "./proposals/proposals-desk-format.js";
 import "./enquiries/EnquiriesDesk.css";
@@ -74,6 +74,10 @@ export interface ProposalsDeskProps {
   readonly onProposalShown?: (proposalId: string | null) => void;
   /** Opens the proposal's deal in the pipeline. */
   readonly onOpenDeal?: (opportunityId: string) => void;
+  /** The address asks for the accepted ones whose deposit is still to come (?deposit=to_come). */
+  readonly depositsAsked?: boolean;
+  /** Told whether that is the list shown, so the address follows it. */
+  readonly onDepositsShown?: (shown: boolean) => void;
 }
 
 type ListState =
@@ -301,14 +305,20 @@ export function ProposalsDesk(props: ProposalsDeskProps = {}): ReactElement {
   return <PersonalDesk key={person} {...props} person={person} />;
 }
 
-function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }: ProposalsDeskProps & { readonly person: string }): ReactElement {
+function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, depositsAsked = false, onDepositsShown, person }: ProposalsDeskProps & { readonly person: string }): ReactElement {
   const wide = useMediaQuery(WIDE_DESK);
   const titleId = useId();
   const user = useAuthStore((state) => state.user);
   // The product's one clock, redrawn each whole minute, so "sent 2 days ago"
   // and the date above stay true on a desk left open overnight.
   const nowMs = useBoardClock(null);
-  const [filter, setFilter] = useState<ProposalFilter>("all");
+  const [filter, setFilter] = useState<ProposalFilter>(depositsAsked ? "deposit_to_come" : "all");
+  useEffect(() => {
+    setFilter((current) => (depositsAsked ? "deposit_to_come" : current === "deposit_to_come" ? "all" : current));
+  }, [depositsAsked]);
+  // Opened from the deposits still to come: the form to record a payment is
+  // what the row was pressed for, so it opens with the proposal.
+  const [recordOn, setRecordOn] = useState<string | null>(null);
   const [list, setList] = useState<ListState>({ status: "loading" });
   const [listReading, setListReading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -419,7 +429,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     setListReading(true);
     setLoadingMore(false);
     setMoreFailed(false);
-    readRows(filter === "all" ? undefined : filter, keep, owns)
+    readRows(filterQuery(filter), keep, owns)
       .then((read) => { if (owns()) setList({ status: "ready", ...read }); })
       .catch(() => {
         if (!owns()) return;
@@ -440,10 +450,9 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     if (list.status !== "ready" || loadingMore || listReading) return;
     const current = list;
     const owns = listRequest.begin();
-    const group = filter === "all" ? undefined : filter;
     setLoadingMore(true);
     setMoreFailed(false);
-    listProposalDesk({ limit: PAGE, offset: current.rows.length, ...(group === undefined ? {} : { group }) })
+    listProposalDesk({ limit: PAGE, offset: current.rows.length, ...filterQuery(filter) })
       .then((next) => {
         if (!owns()) return;
         setList({ status: "ready", page: next, rows: [...current.rows, ...next.rows.filter((row) => !current.rows.some((shown) => shown.id === row.id))] });
@@ -655,7 +664,8 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     if (detail.status === "idle" && returnFocusRef.current !== null) {
       const id = returnFocusRef.current;
       returnFocusRef.current = null;
-      document.querySelector<HTMLElement>(`button[data-proposal-id="${CSS.escape(id)}"]`)?.focus();
+      // Its row may have left the list shown (a deposit recorded, a step made).
+      (document.querySelector<HTMLElement>(`button[data-proposal-id="${CSS.escape(id)}"]`) ?? deskHeadingRef.current)?.focus();
     }
   }, [detail]);
 
@@ -1171,6 +1181,10 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     onRetryComments: () => { setReads((current) => ({ ...current, comments: current.comments + 1 })); },
     onOpenDeal: onOpenDeal ?? null,
     recordsRead: reads.records,
+    recordPayment: recordOn !== null && recordOn === openId,
+    onRecordPaymentOpened: () => { setRecordOn(null); },
+    // Its row says where the deposit stands, and the count above how many are still to come.
+    onPaymentsChanged: () => { readList(Math.max(PAGE, rows.length)); },
   };
 
   return (
@@ -1212,7 +1226,8 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
                 onCreated={(id) => { setCreating(false); readList(Math.max(PAGE, rows.length + 1)); openProposal(id, true); }} />
             )}
 
-            <ProposalsStages filter={filter} counts={page?.statusCounts ?? null} onFilter={(next) => { setFilter(next); }} />
+            <ProposalsStages filter={filter} counts={page?.statusCounts ?? null} depositsToCome={page?.depositsToCome ?? null}
+              onFilter={(next) => { setFilter(next); onDepositsShown?.(next === "deposit_to_come"); }} />
 
             {list.status === "loading" && <ActivityStatus className="enq-sheet__activity">Reading the proposals…</ActivityStatus>}
             {list.status === "ready" && listReading && <ActivityStatus className="enq-sheet__activity">Reading the proposals again…</ActivityStatus>}
@@ -1224,12 +1239,15 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
             )}
             {list.status === "ready" && rows.length === 0 && (
               <div className="enq-empty">
-                <h2>{filter === "all" ? "No proposals yet" : `Nothing under ${groupWords(filter)}`}</h2>
-                <p>{filter === "all" ? "A proposal is drafted from a deal in the pipeline, or with New proposal." : "Choose All to see every proposal."}</p>
+                <h2>{emptyFilterWords(filter).title}</h2>
+                <p>{emptyFilterWords(filter).hint}</p>
               </div>
             )}
 
-            <ProposalsLedger rows={rows} selectedId={openId} nowMs={nowMs} year={year} onOpen={(row) => { openProposal(row.id, true); }} />
+            <ProposalsLedger rows={rows} selectedId={openId} nowMs={nowMs} year={year} onOpen={(row) => {
+              setRecordOn(filter === "deposit_to_come" && awaitsRecord(row) ? row.id : null);
+              openProposal(row.id, true);
+            }} />
 
             {total !== null && total > rows.length && list.status === "ready" && (
               <div className="enq-more" data-testid="proposals-more">
@@ -1300,9 +1318,8 @@ function without<T>(record: Readonly<Record<string, T>>, id: string): Readonly<R
 
 /** The list from its start, with as many rows as were on screen: the API
  *  gives a hundred at a time, so a longer list is read a hundred at a time. */
-async function readRows(group: ProposalDeskGroup | undefined, keep: number, wanted: () => boolean):
+async function readRows(about: ReturnType<typeof filterQuery>, keep: number, wanted: () => boolean):
   Promise<{ readonly page: ProposalDeskPage; readonly rows: readonly DeskProposal[] }> {
-  const about = group === undefined ? {} : { group };
   const page = await listProposalDesk({ limit: Math.min(MOST_AT_ONCE, Math.max(PAGE, keep)), offset: 0, ...about });
   const rows = [...page.rows];
   let last = page;

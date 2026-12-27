@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   COUNTABLE_REQUEST_KINDS,
   ClientCreateRequestSchema,
+  CreateVenueRequestSchema,
+  EventClientSchema,
   REQUEST_KINDS,
   REQUEST_OUTCOMES,
   REQUEST_STATES,
@@ -13,6 +15,7 @@ import {
   RequestListQuerySchema,
   isOpenRequest,
   isUnownedRequest,
+  isWaitingFor,
   nextRequestState,
   requestRoundStart,
   requestWaitingSince,
@@ -39,6 +42,24 @@ describe("the venue's handlers", () => {
 // ---------------------------------------------------------------------------
 
 const UUID = "00000000-0000-4000-8000-00000000d001";
+
+describe("a request written down for a client", () => {
+  const press = { roomId: UUID, kind: "chairs", quantity: 10, urgency: "soon", idempotencyKey: UUID };
+
+  it("names the client by their account and nothing else of them, and only at the venue's own door", () => {
+    expect(CreateVenueRequestSchema.safeParse(press).success).toBe(true);
+    expect(CreateVenueRequestSchema.parse({ ...press, forClientUserId: UUID }).forClientUserId).toBe(UUID);
+    expect(CreateVenueRequestSchema.safeParse({ ...press, forClientUserId: "Ada Example" }).success).toBe(false);
+    expect(CreateVenueRequestSchema.safeParse({ ...press, requestedByName: "Ada Example" }).success).toBe(false);
+    // A client asks as themselves.
+    expect(ClientCreateRequestSchema.safeParse({ bookingId: UUID, kind: "chairs", urgency: "soon", idempotencyKey: UUID, forClientUserId: UUID }).success).toBe(false);
+  });
+
+  it("reads a client as a name, never the account", () => {
+    expect(EventClientSchema.parse({ id: UUID, name: "Ada Example" })).toEqual({ id: UUID, name: "Ada Example" });
+    expect(EventClientSchema.safeParse({ id: UUID, name: "Ada Example", email: "ada@example.test" }).success).toBe(false);
+  });
+});
 
 describe("the widened vocabulary", () => {
   it("keeps the shipped kinds first and adds the room's furniture", () => {
@@ -171,6 +192,19 @@ describe("how long a request has waited, and for whom", () => {
     expect(isUnownedRequest({ state: "accepted", ownerUserId: UUID })).toBe(false);
     expect(isUnownedRequest({ state: "underway", ownerUserId: UUID })).toBe(false);
     expect(isUnownedRequest({ state: "resolved", ownerUserId: UUID })).toBe(false);
+  });
+
+  it("waits for whoever reads it while nobody has it, and one handed on for the person it was handed to alone", () => {
+    const reader = "00000000-0000-4000-8000-0000000000aa";
+    const colleague = "00000000-0000-4000-8000-0000000000bb";
+    const nobody = { ownerUserId: null, handoverToUserId: null };
+    for (const state of ["sent", "acknowledged", "reopened"] as const) expect(isWaitingFor({ state, ...nobody }, reader)).toBe(true);
+    expect(isWaitingFor({ state: "handed-over", ownerUserId: colleague, handoverToUserId: reader }, reader)).toBe(true);
+    expect(isWaitingFor({ state: "handed-over", ownerUserId: colleague, handoverToUserId: colleague }, reader)).toBe(false);
+    // The reader's own, handed on and not taken yet, is on its way to somebody by name.
+    expect(isWaitingFor({ state: "handed-over", ownerUserId: reader, handoverToUserId: colleague }, reader)).toBe(false);
+    expect(isWaitingFor({ state: "accepted", ownerUserId: colleague, handoverToUserId: null }, reader)).toBe(false);
+    expect(isWaitingFor({ state: "resolved", ...nobody }, reader)).toBe(false);
   });
 
   it("asks for the next page by the last request read", () => {

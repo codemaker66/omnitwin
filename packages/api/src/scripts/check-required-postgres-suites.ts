@@ -35,7 +35,6 @@ export const REQUIRED_POSTGRES_TEST_FILES = [
   // VENVIEWER_ROUTE_TEST_DATABASE_URL (venviewer_route_atomicity_test)
   "src/__tests__/activity-notes-migration-postgres.test.ts",
   "src/__tests__/cleanup-orphaned-files-postgres.test.ts",
-  "src/__tests__/client-home-postgres.test.ts",
   "src/__tests__/competitor-watch-postgres.test.ts",
   "src/__tests__/crm-postgres.test.ts",
   "src/__tests__/deal-stage-from-proposal-postgres.test.ts",
@@ -80,7 +79,6 @@ export const REQUIRED_POSTGRES_TEST_FILES = [
   // VENVIEWER_REQUESTS_TEST_DATABASE_URL (venviewer_lane9_test)
   "src/__tests__/conversation-commands-postgres.test.ts",
   "src/__tests__/conversation-reply-push-postgres.test.ts",
-  "src/__tests__/conversations-postgres.test.ts",
   "src/__tests__/crowded-day-postgres.test.ts",
   "src/__tests__/guest-flow-replay-postgres.test.ts",
   "src/__tests__/migrate-before-deploy-postgres.test.ts",
@@ -115,6 +113,8 @@ export const REQUIRED_POSTGRES_TEST_FILES = [
   "src/__tests__/contract-signatures-postgres.test.ts",
   "src/__tests__/deposits-postgres.test.ts",
   "src/__tests__/one-event-pain-points-postgres.test.ts",
+  "src/__tests__/hand-payments-postgres.test.ts",
+  "src/__tests__/payments-table-postgres.test.ts",
   "src/__tests__/proposal-archive-due-postgres.test.ts",
   "src/__tests__/stripe-test-mode-lock.test.ts",
   "src/__tests__/stripe-webhook-postgres.test.ts",

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { NO_LONGER_GOING_AHEAD, NO_TIME_TO_SET, PHASE_METADATA, PLANNER_TIME_NO_BOOKING, formatTableLabels, readyByWords, sheetClock, sheetTimes, type HallkeeperSheetV2, type OpsTask } from "@omnitwin/types";
+import { HOURS_WITH_THE_VENUE, NO_LONGER_GOING_AHEAD, NO_TIME_TO_SET, PHASE_METADATA, PLANNER_TIME_NO_BOOKING, formatTableLabels, readyByWords, sheetClock, sheetTimes, type HallkeeperSheetV2, type OpsTask } from "@omnitwin/types";
 import { ArrowLeft, ArrowRight, Check, ClipboardList, MapPin, Printer, Users, X } from "lucide-react";
 import { useFocusTrap } from "../../lib/use-focus-trap.js";
 import { getHallkeeperRoomPlan, HALLKEEPER_PLAN_VENUE_SLUG } from "../../data/hallkeeper-room-plans.js";
@@ -133,7 +133,7 @@ export function HallkeeperWorkspace({ data, eventContext: result, checks, onTogg
               setup works to, as the printed sheet gives it. */}
           <div className="hkf-time-card">
             {data.timing === null
-              ? <><span>{plannedAt !== null ? "Planned start" : context?.notGoingAhead === true ? NO_LONGER_GOING_AHEAD : "Not in the Diary yet"}</span><strong>{time(plannedAt)}</strong></>
+              ? <><span>{plannedAt !== null ? "Planned start" : context?.notGoingAhead === true ? NO_LONGER_GOING_AHEAD : data.hoursWithVenue === true ? HOURS_WITH_THE_VENUE : "Not in the Diary yet"}</span><strong>{time(plannedAt)}</strong></>
               : <dl className="hkf-times">
                 <div><dt>Setup from</dt><dd className={times.noTimeToSet ? "hkf-time-late" : undefined}>{times.setupFrom === null ? <span className="hkf-time-unset">Not set</span> : clock(times.setupFrom)}</dd></div>
                 <div><dt>Ready by</dt><dd className={readyAfterGuests ? "hkf-time-late" : undefined}>{times.readyBy === null ? "Not provided" : clock(times.readyBy)}</dd></div>
@@ -143,7 +143,9 @@ export function HallkeeperWorkspace({ data, eventContext: result, checks, onTogg
             {data.timing !== null && times.setupFrom === null && <small className="hkf-time-note">No changeover time is recorded for this room.</small>}
             {data.timing !== null && times.noTimeToSet && <small className="hkf-time-note hkf-time-late">{`${NO_TIME_TO_SET}.`}</small>}
             {data.timing !== null && readyAfterGuests && <small className="hkf-time-note hkf-time-late">{`The planner’s ready time is ${readyByWords(times) ?? ""}.`}</small>}
-            {data.timing === null && times.readyBy !== null && <small className="hkf-time-note hkf-time-late">{`Ready by ${clock(times.readyBy)} · ${PLANNER_TIME_NO_BOOKING}`}</small>}
+            {data.timing === null && times.readyBy !== null && (data.hoursWithVenue === true
+              ? <small className="hkf-time-note">{`Ready by ${clock(times.readyBy)}`}</small>
+              : <small className="hkf-time-note hkf-time-late">{`Ready by ${clock(times.readyBy)} · ${PLANNER_TIME_NO_BOOKING}`}</small>)}
           </div>
         </header>
         {data.approval === null && <ApprovalBand status={reviewStatus} />}

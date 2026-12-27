@@ -3,6 +3,7 @@ import type { FastifyBaseLogger } from "fastify";
 import {
   STAFF_AUDIENCE_ROLES,
   UserRoleSchema,
+  dayBoardRequestPath,
   describeRequestKind,
   describeRequestOutcome,
   describeRequestUrgency,
@@ -15,6 +16,7 @@ import {
   summariseRequest,
   type ClientCreateRequest,
   type CreateVenueRequest,
+  type EventClient,
   type RequestListQuery,
   type RequestState,
   type RequestTransition,
@@ -29,6 +31,7 @@ import {
   requestStatusHistory,
   requests,
   spaces,
+  threads,
   users,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
@@ -37,7 +40,8 @@ import { captureBackgroundError } from "../observability/sentry.js";
 import { clipName } from "../utils/clip-name.js";
 import { outerColumn } from "../utils/outer-column.js";
 import { canHandleRequests, canManageVenue } from "../utils/query.js";
-import { clientHoldsEventLink, createRequestThread, postSystemMessage } from "./conversations.js";
+import { createRequestThread, postSystemMessage } from "./conversations.js";
+import { clientsOfEvent, maySeeEvent } from "./event-participation.js";
 import { sendEmail, type EmailPayload, type SendOptions } from "./email.js";
 import { requestEscalation } from "./email-templates.js";
 import { withinQuietHours } from "./escalation-clock.js";
@@ -73,9 +77,13 @@ import { pokeEscalationScheduler } from "./escalation-wake.js";
 //   once leave exactly one owner, and the loser is told who has it.
 //
 //   EVERY REQUEST HAS A THREAD, made in the same transaction: staff-private
-//   when the floor asked, client-facing when the client did. Every step is
-//   recorded there as a system message, so "Elaine has this" reaches the
-//   person who asked without a second mechanism.
+//   when the floor asked, client-facing when the client did, also by phone.
+//   Every step is recorded there as a system message, so "Elaine has this"
+//   reaches the person who asked without a second mechanism.
+//
+//   WHO ASKED AND WHO WROTE IT DOWN ARE TWO FACTS. What a client asked for by
+//   phone is the client's request; its first step of history and the opening
+//   words of its thread are signed by the person at the venue who wrote them.
 //
 // Escalation is DATA: the window comes from the venue's `venue_settings` row.
 // A venue with no row never escalates — there is no fallback constant, by
@@ -186,9 +194,9 @@ async function roomNameFor(db: Conn, roomId: string): Promise<string | null> {
 // without a second delivery mechanism.
 // ---------------------------------------------------------------------------
 
-const DAY_BOARD_PATH = "/hallkeeper/today";
-
 interface NotificationSeed {
+  /** The request it is about: the notice opens the Day Board on it. */
+  readonly requestId: string;
   readonly venueId: string;
   readonly eventId: string | null;
   readonly audienceRole: AudienceRole;
@@ -232,7 +240,7 @@ async function insertNotifications(
       title: clipName(seed.title, NOTIFICATION_TITLE_MAX),
       body: seed.body,
       severity: seed.severity,
-      actionPath: DAY_BOARD_PATH,
+      actionPath: dayBoardRequestPath(seed.requestId),
     })))
     .returning({ id: eventPlanNotifications.id });
   return inserted.map((row) => row.id);
@@ -242,10 +250,14 @@ function requestNotificationBody(row: {
   readonly requestedByName: string;
   readonly urgency: RequestRow["urgency"];
   readonly detail: string | null;
-}): string {
-  const head = `${row.requestedByName} asked · ${describeRequestUrgency(row.urgency)}`;
+}, byPhone = false): string {
+  const head = `${row.requestedByName} asked${byPhone ? " by phone" : ""} · ${describeRequestUrgency(row.urgency)}`;
   return row.detail === null || row.detail.length === 0 ? head : `${head} — ${row.detail}`;
 }
+
+/** What the record says of a request a client made by phone, beside the name
+ *  of whoever wrote it down. */
+const BY_PHONE = "Asked by phone.";
 
 /** The first message of a request's thread: the ask, in the asker's words. */
 function requestOpeningBody(row: {
@@ -283,6 +295,8 @@ interface RequestSeed {
   readonly detail: string | null;
   readonly idempotencyKey: string;
   readonly audience: ThreadAudience;
+  /** The client who asked by phone, when the actor only writes it down. */
+  readonly byPhoneFrom?: Pick<RequestActor, "id" | "name" | "role">;
 }
 
 /** The insert both doors share: the row, its first step of history, the
@@ -293,8 +307,10 @@ async function insertRequest(db: Database, actor: RequestActor, seed: RequestSee
   const settings = await readOperatingSettings(db, seed.venueId);
   const audienceRoles = audienceForNewRequest();
   const now = new Date();
-  // The asker's name as the request, its history and its thread keep it:
-  // a name longer than their columns is kept to them, never refused.
+  const byPhone = seed.byPhoneFrom !== undefined;
+  const asker = seed.byPhoneFrom ?? actor;
+  // The names as the request, its history and its thread keep them: a name
+  // longer than their columns is kept to them, never refused.
   const actorName = clipName(actor.name);
   const escalationDueAt = settings === null
     ? null
@@ -312,9 +328,9 @@ async function insertRequest(db: Database, actor: RequestActor, seed: RequestSee
         quantity: seed.quantity,
         urgency: seed.urgency,
         detail: seed.detail,
-        requestedByUserId: actor.id,
-        requestedByName: actorName,
-        requestedByRole: actor.role,
+        requestedByUserId: asker.id,
+        requestedByName: clipName(asker.name),
+        requestedByRole: asker.role,
         audienceRoles,
         state: "sent",
         idempotencyKey: seed.idempotencyKey,
@@ -346,22 +362,24 @@ async function insertRequest(db: Database, actor: RequestActor, seed: RequestSee
       actorUserId: actor.id,
       actorName,
       actorRole: actor.role,
-      note: null,
+      note: byPhone ? BY_PHONE : null,
       at: now,
     });
 
     const title = summariseRequest({ kind: fresh.kind, quantity: fresh.quantity, roomName: seed.roomName });
     const notificationIds = await insertNotifications(tx, audienceRoles.map((role) => ({
+      requestId: fresh.id,
       venueId: seed.venueId,
       eventId: fresh.eventId,
       audienceRole: role as AudienceRole,
       recipientUserId: null,
       title,
-      body: requestNotificationBody(fresh),
+      body: requestNotificationBody(fresh, byPhone),
       severity: fresh.urgency === "now" ? "urgent" as const : "attention" as const,
     })));
 
-    // The request's conversation, with the ask as its first message.
+    // The request's conversation, with the ask as its first message, signed
+    // by whoever wrote it.
     const threadId = await createRequestThread(tx, {
       venueId: seed.venueId,
       audience: seed.audience,
@@ -370,7 +388,7 @@ async function insertRequest(db: Database, actor: RequestActor, seed: RequestSee
       eventId: fresh.eventId,
       title,
       author: { userId: actor.id, name: actorName, role: actor.role },
-      body: requestOpeningBody(fresh),
+      body: byPhone ? `${BY_PHONE}\n${requestOpeningBody(fresh)}` : requestOpeningBody(fresh),
       idempotencyKey: seed.idempotencyKey,
     });
     const [linked] = await tx
@@ -410,7 +428,8 @@ async function standingRequest(db: Database, venueId: string, idempotencyKey: st
   return row === undefined ? null : { ok: true, replay: true, request: serializeRequest(row.request, row.roomName), notificationIds: [] };
 }
 
-/** The floor's door: a request raised by somebody who works the venue. */
+/** The floor's door: a request raised by somebody who works the venue, their
+ *  own or one that the event's client made by phone. */
 export async function createRequestCore(
   db: Database,
   actor: RequestActor,
@@ -428,7 +447,12 @@ export async function createRequestCore(
     return deny(400, "ROOM_NOT_IN_VENUE", "That room is not one of this venue's rooms.");
   }
 
+  const forClientUserId = input.forClientUserId ?? null;
+  // Written down for a client by the people who answer clients, and nobody else.
+  if (forClientUserId !== null && !canHandleRequests(actor, venueId)) return FORBIDDEN;
+
   const bookingId = input.bookingId ?? null;
+  let bookingEventId: string | null = null;
   if (bookingId !== null) {
     const [booking] = await db
       .select({ id: bookings.id, eventId: bookings.eventId, roomId: bookings.spaceId, roomName: spaces.name, deletedAt: bookings.deletedAt })
@@ -453,6 +477,30 @@ export async function createRequestCore(
     if (input.eventId !== undefined && input.eventId !== null && booking.eventId !== input.eventId) {
       return deny(400, "BOOKING_NOT_ON_EVENT", "That booking is not part of that event.");
     }
+    bookingEventId = booking.eventId;
+  }
+
+  if (forClientUserId !== null) {
+    // The client's own event, as the booking has it: never one this names.
+    const client = bookingEventId === null ? undefined : (await clientsOfEvent(db, bookingEventId)).find((one) => one.id === forClientUserId);
+    if (client === undefined) {
+      return await standingRequest(db, venueId, input.idempotencyKey)
+        ?? deny(409, "CLIENT_NOT_ON_EVENT", "That person’s account is not linked to this event now, so nothing was written down.");
+    }
+    return insertRequest(db, actor, {
+      venueId,
+      roomId: room.id,
+      roomName: room.name,
+      bookingId,
+      eventId: bookingEventId,
+      kind: input.kind,
+      quantity: input.quantity ?? null,
+      urgency: input.urgency,
+      detail: input.detail ?? null,
+      idempotencyKey: input.idempotencyKey,
+      audience: "client-facing",
+      byPhoneFrom: client,
+    });
   }
 
   const eventId = input.eventId ?? null;
@@ -482,9 +530,31 @@ export async function createRequestCore(
   });
 }
 
+/** The clients a request on this booking can be written down for: those whose
+ *  account is linked to its event. None where it has no event, or nobody on
+ *  the client's side has an account there. */
+export async function listBookingClients(
+  db: Database,
+  actor: RequestActor,
+  venueId: string,
+  bookingId: string,
+): Promise<readonly EventClient[] | RequestDeny> {
+  if (!canHandleRequests(actor, venueId)) {
+    return deny(403, "FORBIDDEN", "Only the people who answer requests see whose event this is.");
+  }
+  const [booking] = await db
+    .select({ eventId: bookings.eventId })
+    .from(bookings)
+    .where(and(eq(bookings.id, bookingId), eq(bookings.venueId, venueId), isNull(bookings.deletedAt)))
+    .limit(1);
+  if (booking === undefined) return deny(404, "BOOKING_NOT_IN_VENUE", "That booking is not in this venue's diary.");
+  if (booking.eventId === null) return [];
+  return (await clientsOfEvent(db, booking.eventId)).map((client) => ({ id: client.id, name: clipName(client.name) }));
+}
+
 /** The client's door: a request raised on their own event, about one of its
- *  slots. The room is the booking's; the venue is the booking's; the link is
- *  proved against the rows every time. */
+ *  slots. The room is the booking's; the venue is the booking's; that they may
+ *  see the event is proved against the rows every time. */
 export async function createClientRequestCore(
   db: Database,
   actor: RequestActor,
@@ -494,6 +564,10 @@ export async function createClientRequestCore(
   if (!isClientSideRole(actor.role) && !isPlatformAdmin(actor)) {
     return deny(403, "FORBIDDEN", "Only the event's client asks here.");
   }
+  // Whose event it is comes first: what stands on it is said to nobody else.
+  if (!isPlatformAdmin(actor) && !(await maySeeEvent(db, actor.id, eventId))) {
+    return deny(403, "FORBIDDEN", "This event is not linked to your account.");
+  }
   const [slot] = await db
     .select({ booking: bookings, roomName: spaces.name })
     .from(bookings)
@@ -502,9 +576,6 @@ export async function createClientRequestCore(
     .limit(1);
   if (slot === undefined || slot.booking.eventId !== eventId) {
     return deny(400, "BOOKING_NOT_ON_EVENT", "That booking is not part of your event.");
-  }
-  if (!isPlatformAdmin(actor) && !(await clientHoldsEventLink(db, actor.id, eventId))) {
-    return deny(403, "FORBIDDEN", "This event is not linked to your account.");
   }
 
   return insertRequest(db, actor, {
@@ -574,10 +645,10 @@ export async function transitionRequestCore(
   if (row === undefined) return NOT_FOUND;
 
   // Who may move it. The floor handles; the client who asked may reopen
-  // their own, and only while their link is live.
+  // their own, and only while they may see its event.
   if (isClientSideRole(actor.role) && !isPlatformAdmin(actor)) {
     if (transition.to !== "reopened" || row.requestedByUserId !== actor.id) return FORBIDDEN;
-    if (row.eventId === null || !(await clientHoldsEventLink(db, actor.id, row.eventId))) return FORBIDDEN;
+    if (row.eventId === null || !(await maySeeEvent(db, actor.id, row.eventId))) return FORBIDDEN;
   } else if (!isPlatformAdmin(actor)) {
     if (!canSeeRequest(actor, row) || !canHandleRequests(actor, row.venueId)) return FORBIDDEN;
   }
@@ -761,6 +832,7 @@ export async function transitionRequestCore(
     // Asked for again, it is news to the floor as it was the first time, and
     // the inbox says so to everyone it was first asked of.
     const notificationIds = transition.to !== "reopened" ? [] : await insertNotifications(tx, fresh.audienceRoles.map((role) => ({
+      requestId: fresh.id,
       venueId: fresh.venueId,
       eventId: fresh.eventId,
       audienceRole: role as AudienceRole,
@@ -888,9 +960,10 @@ export async function listRequestsForVenue(
   }
 
   const rows = await db
-    .select({ request: requests, roomName: spaces.name })
+    .select({ request: requests, roomName: spaces.name, threadAudience: threads.audience })
     .from(requests)
     .leftJoin(spaces, eq(spaces.id, requests.roomId))
+    .leftJoin(threads, eq(threads.id, requests.threadId))
     .where(and(
       eq(requests.venueId, venueId),
       query.bookingId === undefined ? undefined : eq(requests.bookingId, query.bookingId),
@@ -916,8 +989,32 @@ export async function listRequestsForVenue(
     .filter((row) => canSeeRequest(actor, row.request))
     .map((row) => ({
       ...serializeRequest(row.request, row.roomName),
+      ...(row.threadAudience === null ? {} : { threadAudience: row.threadAudience }),
       escalatedToYou: row.request.escalatedAt !== null && escalationsReachMe,
     }));
+}
+
+/** How many requests at the reader's own venue wait for somebody to answer
+ *  them, whichever day they are for: what `isWaitingFor` says of one. The venue
+ *  is the session's, so there is none to name and no other to ask about. */
+export async function countRequestsWaiting(db: Database, actor: RequestActor): Promise<number | RequestDeny> {
+  if (actor.venueId === null || !canHandleRequests(actor, actor.venueId)) {
+    return deny(403, "FORBIDDEN", "Only the people who answer requests see how many wait.");
+  }
+  const [row] = await db
+    .select({ waiting: sql<number>`count(*)::int` })
+    .from(requests)
+    .where(and(
+      eq(requests.venueId, actor.venueId),
+      or(
+        and(isNull(requests.ownerUserId), sql`${requests.state} not in ('resolved', 'handed-over')`),
+        eq(requests.state, "reopened"),
+        and(eq(requests.state, "handed-over"), eq(requests.handoverToUserId, actor.id)),
+      ),
+      // The stored audience decides, as it does for the list.
+      isPlatformAdmin(actor) ? undefined : sql`${requests.audienceRoles} @> ${JSON.stringify([actor.role])}::jsonb`,
+    ));
+  return row?.waiting ?? 0;
 }
 
 /** A client's own asks on their event; the office sees every request on it. */
@@ -929,7 +1026,7 @@ export async function listRequestsForClientEvent(
   const office = isPlatformAdmin(actor) || isOfficeRole(actor.role);
   if (!office) {
     if (!isClientSideRole(actor.role)) return FORBIDDEN;
-    if (!(await clientHoldsEventLink(db, actor.id, eventId))) return FORBIDDEN;
+    if (!(await maySeeEvent(db, actor.id, eventId))) return FORBIDDEN;
   }
   const rows = await db
     .select({ request: requests, roomName: spaces.name })
@@ -985,20 +1082,22 @@ export async function readRequest(
   requestId: string,
 ): Promise<VenueRequest | RequestDeny> {
   const [row] = await db
-    .select({ request: requests, roomName: spaces.name })
+    .select({ request: requests, roomName: spaces.name, bookingStartsAt: bookings.startsAt })
     .from(requests)
     .leftJoin(spaces, eq(spaces.id, requests.roomId))
+    // One that has left the diary has no day to open.
+    .leftJoin(bookings, and(eq(bookings.id, requests.bookingId), eq(bookings.venueId, requests.venueId), isNull(bookings.deletedAt)))
     .where(eq(requests.id, requestId))
     .limit(1);
   if (row === undefined) return NOT_FOUND;
   if (!canSeeRequest(actor, row.request)) return FORBIDDEN;
-  // A client reads their own requests only while their link to the event is
-  // live, as for every other step they take on it (transitionRequestCore).
+  // A client reads their own requests only while they may see the event, as
+  // for every other step they take on it (transitionRequestCore).
   if (isClientSideRole(actor.role) && !isPlatformAdmin(actor)
-    && (row.request.eventId === null || !(await clientHoldsEventLink(db, actor.id, row.request.eventId)))) {
+    && (row.request.eventId === null || !(await maySeeEvent(db, actor.id, row.request.eventId)))) {
     return FORBIDDEN;
   }
-  return serializeRequest(row.request, row.roomName);
+  return { ...serializeRequest(row.request, row.roomName), bookingStartsAt: row.bookingStartsAt?.toISOString() ?? null };
 }
 
 // ---------------------------------------------------------------------------
@@ -1164,7 +1263,7 @@ async function sendEscalationEmails(
   send: (payload: EmailPayload, options: SendOptions) => Promise<boolean>,
 ): Promise<number> {
   const frontendUrl = (process.env["FRONTEND_URL"] ?? "http://localhost:5173").replace(/\/+$/u, "");
-  const dayBoardUrl = `${frontendUrl}${DAY_BOARD_PATH}`;
+  const dayBoardUrl = `${frontendUrl}${dayBoardRequestPath(target.row.id)}`;
   let emailedAdmins = 0;
   for (const admin of target.admins) {
     const { subject, html } = await requestEscalation({
@@ -1349,6 +1448,7 @@ export async function runRequestEscalationPass(
               ? `${row.requestedByName} asked for this ${describeRequestUrgency(row.urgency).toLowerCase()}. It has been seen, and nobody has taken it yet.`
               : `${row.requestedByName} asked for this ${describeRequestUrgency(row.urgency).toLowerCase()} and nobody has picked it up yet.`;
         const notificationIds = await insertNotifications(tx, admins.map((admin) => ({
+          requestId: row.id,
           venueId: row.venueId,
           eventId: row.eventId,
           audienceRole: "admin" as AudienceRole,

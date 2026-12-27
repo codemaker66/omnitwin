@@ -108,9 +108,10 @@ export function announceEscalation(db: Database, log: FastifyBaseLogger, item: E
   });
 }
 
-/** The phones of those a new request was asked of, less whoever asked. */
-export function pushRequestMade(db: Database, log: FastifyBaseLogger | undefined, request: VenueRequest): void {
-  tell(pushForRequestLanded(db, request, { logger: log }), log, "request.landed");
+/** The phones of those a new request was asked of, less whoever made it: the
+ *  one who asked, or wrote down what a client asked for by phone. */
+export function pushRequestMade(db: Database, log: FastifyBaseLogger | undefined, request: VenueRequest, madeByUserId: string): void {
+  tell(pushForRequestLanded(db, request, { logger: log }, madeByUserId), log, "request.landed");
 }
 
 /** The phones of those a reopened request was asked of, less whoever reopened

@@ -2,8 +2,9 @@
 
 Goal 19 S7, decision D8. A phone, a desk or the wall can be told three things
 and nothing else: a request landed for you, a request escalated to you, a
-reply to your request. The in-product ring, inbox and email are unchanged;
-push is a fourth way the house is told when no screen is being watched.
+reply to your request or, from the client who asked, on one you have. The
+in-product ring, inbox and email are unchanged; push is a fourth way the
+house is told when no screen is being watched.
 
 ## Turning it on
 

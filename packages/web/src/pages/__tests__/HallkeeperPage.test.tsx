@@ -1090,6 +1090,15 @@ describe("HallkeeperPage paper that knows its version", () => {
     expect(document.querySelector(".hk-print-only")?.textContent).toContain("Ready by 17:30 · The planner's time · no booking holds this room yet");
   });
 
+  it("prints, for a client who is not given the hours, to ask the venue for them", async () => {
+    serve(HallkeeperSheetV2Schema.parse({ ...sheet(CONFIG_A, "Smith wedding"), hoursWithVenue: true }));
+    mount();
+    await screen.findByTestId("paper-copy-stamp");
+    const print = document.querySelector(".hk-print-only")?.textContent;
+    expect(print).toContain("Ask the venue for the hours");
+    expect(print).not.toMatch(/no booking/iu);
+  });
+
   it("calls a sheet printed before approval a draft and keeps the venue's clock", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-10-17T05:02:00.000Z"));

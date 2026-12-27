@@ -61,6 +61,7 @@ import { adminJobsRoutes } from "./routes/admin-jobs.js";
 import { webhookRoutes } from "./routes/webhooks.js";
 import { stripeWebhookRoutes } from "./routes/stripe-webhook.js";
 import { proposalDepositRoutes, proposalShareDepositRoutes } from "./routes/deposits.js";
+import { proposalPaymentRoutes, proposalSharePaymentRoutes } from "./routes/payments.js";
 import { proposalContractRoutes, proposalShareContractRoutes } from "./routes/contracts.js";
 import { depositPaymentsFrom } from "./services/payments/deposit-gateway.js";
 import { documentSaving } from "./services/plan-document-write.js";
@@ -71,6 +72,7 @@ import { adminAssetRoutes, assetRoutes } from "./routes/assets.js";
 import { runtimePackagePreviewRoutes } from "./routes/runtime-package-previews.js";
 import { eventPhaseRoutes, eventRoutes } from "./routes/events.js";
 import { clientEventScheduleRoutes } from "./routes/client-event-schedule.js";
+import { eventInvitationRoutes, eventParticipationRoutes } from "./routes/event-participation.js";
 import { eventPlanningContextRoutes } from "./routes/event-planning-context.js";
 import { clientHomeRoutes } from "./routes/client-home.js";
 import { windowProposalRoutes } from "./routes/window-proposals.js";
@@ -663,6 +665,8 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(roomLayoutTimelineRoutes, { db, prefix: "/calendar" });
   await server.register(eventRoutes, { db, prefix: "/events" });
   await server.register(clientEventScheduleRoutes, { db, prefix: "/events" });
+  await server.register(eventParticipationRoutes, { db, prefix: "/events" });
+  await server.register(eventInvitationRoutes, { db, prefix: "/me/event-invitations" });
   await server.register(eventPlanningContextRoutes, { db, prefix: "/events" });
   await server.register(clientHomeRoutes, { db, prefix: "/client-home" });
   await server.register(windowProposalRoutes, { db, prefix: "/events" });
@@ -719,6 +723,8 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   // Deposits on an accepted proposal (Plan 19 L5), Stripe test mode only.
   await server.register(proposalDepositRoutes, { db, payments: depositPayments, prefix: "/proposals" });
   await server.register(proposalShareDepositRoutes, { db, payments: depositPayments, prefix: "/proposal-share" });
+  await server.register(proposalPaymentRoutes, { db, payments: depositPayments, prefix: "/proposals" });
+  await server.register(proposalSharePaymentRoutes, { db, prefix: "/proposal-share" });
   // The contract and its simple electronic signature (Plan 19 L5).
   await server.register(proposalContractRoutes, { db, prefix: "/proposals" });
   await server.register(proposalShareContractRoutes, { db, prefix: "/proposal-share" });

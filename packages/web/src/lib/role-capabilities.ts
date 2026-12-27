@@ -120,7 +120,7 @@ export const EVENT_WRITE_ROLES = ["admin", "manager", "staff"] as const;
 export const DIARY_WRITE_ROLES = ["admin", "staff"] as const;
 
 /** The client's side of an event: the people the venue plans for, admitted to
- *  an event by its live link rather than by a venue role (goal 19 D2). */
+ *  an event by the venue's own list for it rather than by a venue role (goal 19 D2). */
 export const CLIENT_SIDE_ROLES = ["client", "planner"] as const;
 
 /** Who keeps a venue's inventory (its stock, reservations and internal

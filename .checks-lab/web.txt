@@ -1,0 +1,5 @@
+src/__tests__/page-text-contrast.test.ts
+src/__tests__/client-surface-contrast.test.ts
+src/__tests__/calm-hover.test.ts
+src/components/events/ClientEventSchedule.test.tsx
+src/components/events/__tests__/ClientRequests.test.tsx

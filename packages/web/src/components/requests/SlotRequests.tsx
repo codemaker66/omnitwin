@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement, type RefObject } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactElement, type RefObject } from "react";
 import {
   COUNTABLE_REQUEST_KINDS,
+  REQUEST_DETAIL_MAX,
   REQUEST_KINDS,
   REQUEST_URGENCIES,
   describeRequestKind,
@@ -11,6 +12,7 @@ import {
   nextRequestState,
   type RequestKind,
   type RequestOutcome,
+  type RequestTransition,
   type VenueHandler,
   type VenueRequest,
 } from "@omnitwin/types";
@@ -24,7 +26,10 @@ import { useAuthStore } from "../../stores/auth-store.js";
 import { useToastStore } from "../../stores/toast-store.js";
 import { SlotConversation } from "../conversations/SlotConversation.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
-import { mayTakeRequest, projectRequest, stepWords, useSlotRequests, type WaitingStep } from "./requests-context.js";
+import { mayTakeRequest, projectRequest, stepWords, useSlotRequests, type ReplayNotice, type WaitingStep } from "./requests-context.js";
+import { RequestWords } from "./RequestWords.js";
+import { WhoAsked, useBookingClients, whoAsked, whyNobodyIsNamed } from "./WhoAsked.js";
+import { keepReply, requestAnswers } from "./request-replies.js";
 import { NO_ASKS, askedFor, leftBehindWords, madeForAnotherRoom, newAsk, putAway, settleAsk, slotAsks, waitingAsk, whatWasAsked, withAsk, type SlotAsk, type SlotAsks } from "./slot-asks.js";
 import { useKeptFocus } from "./use-kept-focus.js";
 import "./slot-requests.css";
@@ -44,22 +49,34 @@ import "./slot-requests.css";
 //   the slab and the tests agree.
 //
 //   NO CONFIRMATION DIALOGS. Every action is one press on the slab itself:
-//   "Seen", "I’ll do it", "On it", "Hand over", and how it finished. Sound is
+//   "Seen", "I’ll do it", "On it", "Hand over", and how it finished. The
+//   words for the client go with how it finished, in the same press, so a
+//   request is never closed without the answer that was written for it, and
+//   the field says who will read them. Sound is
 //   the chime this device opted into (lib/sound-registry.ts), never a surprise.
 //
 //   THE WORDS CARRY THE MEANING. Under reduced motion the pulse simply does
 //   not happen and nothing is lost: the summary line says what is waiting.
 //
-// Below the cards sits the slot's conversation (SlotConversation): the floor's
-// notes on the booking and the thread of every request, each with its own
-// audience, so a client's words are read where the client's request is.
+// What a client asks for by phone is written down for them here too
+// (WhoAsked), in their own conversation: a form of its own, whose words say
+// that the client reads them, so nothing meant for the team goes in by habit.
+//
+// What people have written about a request stands on its card (RequestWords),
+// above the field that answers it. Below the cards sits the slot's
+// conversation (SlotConversation): the floor's notes on the booking and the
+// thread of every request, each with its own audience.
 // ---------------------------------------------------------------------------
 
 const RESOLUTIONS: readonly { readonly outcome: RequestOutcome; readonly label: string }[] = [
   { outcome: "done", label: "Done" },
   { outcome: "not_possible", label: "Could not" },
   { outcome: "no_longer_needed", label: "Not needed" },
+  { outcome: "substituted", label: "Done another way" },
 ];
+
+/** From here on the field says how much room is left. */
+const REPLY_NEARLY_FULL = 60;
 
 const COUNTABLE_KINDS: readonly RequestKind[] = COUNTABLE_REQUEST_KINDS;
 
@@ -90,6 +107,11 @@ export function toBoardRequest(request: VenueRequest): DayBoardSlotRequest {
   };
 }
 
+/** Who reads what is written for a client, besides the client it names. */
+const OTHER_READERS = "anyone else linked to this event and the venue’s team";
+/** Who reads what is written for the team. */
+const TEAM_READS = "Only the venue’s team and Venviewer’s administrators read this.";
+
 /** "just now", "4 minutes ago", "an hour ago" — never a clock time the reader
  *  has to subtract from. */
 function howLongAgo(iso: string, nowMs: number): string {
@@ -115,6 +137,14 @@ function waitingLines(steps: readonly WaitingStep[], meId: string | null): reado
   ];
 }
 
+/** The words of this person's own that wait to be sent with an outcome. */
+function waitingWords(steps: readonly WaitingStep[], meId: string | null): string | null {
+  for (const { authorUserId, transition } of steps) {
+    if (authorUserId === meId && transition.to === "resolved") return transition.note ?? null;
+  }
+  return null;
+}
+
 /** Who is to take it, to whoever reads it. To the person who has it, it says
  *  that it is still theirs, whoever handed it on: the relief may never come,
  *  and they can take it back. */
@@ -126,11 +156,31 @@ function handoverWords(request: VenueRequest, meId: string | null): string {
   return `${from} is handing this to ${to}.`;
 }
 
+/** What could not be sent, each on a card of its own until it is put away. */
+export function NotSent({ notices, onDismiss, role = "status" }: {
+  readonly notices: readonly ReplayNotice[];
+  readonly onDismiss: (noticeId: string) => void;
+  /** "alert" where it answers the press that the reader has just made. */
+  readonly role?: "status" | "alert";
+}): ReactElement | null {
+  if (notices.length === 0) return null;
+  return (
+    <ul className="vv-request-notices">
+      {notices.map((notice) => (
+        <li key={notice.id} className="vv-request-notice" role={role}>
+          <p>{notice.message}</p>
+          <button type="button" className="vv-request-action" onClick={() => { onDismiss(notice.id); }}>OK</button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function RequestCard({ request, nowMs }: {
   readonly request: VenueRequest;
   readonly nowMs: number;
 }): ReactElement {
-  const { move, busyId, failure, handlers, waitingSteps } = useSlotRequests();
+  const { move, busyIds, failure, handlers, waitingSteps, notices = [], dismissNotice } = useSlotRequests();
   const me = useAuthStore((state) => state.user);
   const meId = me?.id ?? null;
   const senior = me !== null && (OFFICE_ROLES.includes(me.role) || me.platformRole === "admin");
@@ -138,9 +188,11 @@ export function RequestCard({ request, nowMs }: {
   // L9: the next press follows the presses still waiting to send.
   const next = projectRequest(request, waiting, meId);
   const mine = next.mine;
-  const busy = busyId === request.id;
-  // Only this request's own failure is said on its card.
+  const busy = busyIds.has(request.id);
+  // Only this request's own failure is said on its card, and what did not go of
+  // its answers: while the card is on the page, nothing else says that.
   const failed = failure?.requestId === request.id ? failure.message : null;
+  const notSent = notices.filter((notice) => notice.requestId === request.id);
   const canAcknowledge = nextRequestState(next.state, "acknowledged").ok;
   // A handover in flight is for the person it was handed to; the ladder
   // decides the rest here, and the server decides it again.
@@ -148,22 +200,44 @@ export function RequestCard({ request, nowMs }: {
   const canStart = nextRequestState(next.state, "underway").ok && (mine || senior);
   const canHandOver = nextRequestState(next.state, "handed-over").ok && (mine || senior);
   const canFinish = nextRequestState(next.state, "resolved").ok;
+  // The words that go with how it finished, kept while they are not sent.
+  const person = meId ?? "";
+  const reply = useUnsentWords(requestAnswers, person, request.venueId)?.replies.get(request.id)?.words ?? "";
+  const [wordsMissing, setWordsMissing] = useState(false);
   const [finishing, setFinishing] = useState(false);
-  const [substituting, setSubstituting] = useState(false);
-  const [note, setNote] = useState("");
   const [handing, setHanding] = useState(false);
   const [floor, setFloor] = useState<readonly VenueHandler[] | null>(null);
   const [floorError, setFloorError] = useState<string | null>(null);
   const [target, setTarget] = useState("");
-  const asker = isClientSideRole(request.requestedByRole) ? `${request.requestedByName} (client)` : request.requestedByName;
-  const quiet = !handing && !finishing;
+  const fromClient = isClientSideRole(request.requestedByRole);
+  const asker = fromClient ? `${request.requestedByName} (client)` : request.requestedByName;
+  // Who reads what is written here is the conversation's to say, and not the
+  // asker's: an administrator may have asked where the client reads it. An
+  // older server does not say, and then it goes by who asked.
+  const clientReads = request.threadAudience === undefined ? fromClient : request.threadAudience === "client-facing";
+  const sentWords = waitingWords(waiting, meId);
+  const whatId = useId();
+  const readersId = useId();
+  const replyRef = useRef<HTMLTextAreaElement>(null);
   // A step replaces the button that took it: the card keeps the keyboard.
   const whatRef = useRef<HTMLParagraphElement>(null);
   const kept = useKeptFocus(() => whatRef.current);
 
+  const step = (transition: RequestTransition): void => {
+    setFinishing(transition.to === "resolved");
+    move(request, transition);
+  };
+  const finish = (outcome: RequestOutcome): void => {
+    const words = reply.trim();
+    if (outcome === "substituted" && words === "") {
+      setWordsMissing(true);
+      replyRef.current?.focus();
+      return;
+    }
+    step({ to: "resolved", outcome, ...(words === "" ? {} : { note: words }) });
+  };
+
   const openHandover = (): void => {
-    setFinishing(false);
-    setSubstituting(false);
     setHanding(true);
     setFloorError(null);
     void handlers()
@@ -172,8 +246,8 @@ export function RequestCard({ request, nowMs }: {
   };
 
   return (
-    <li className="vv-request" data-urgency={request.urgency} data-state={request.state} {...kept}>
-      <p className="vv-request-what" ref={whatRef} tabIndex={-1}>
+    <li className="vv-request" data-request-card={request.id} data-urgency={request.urgency} data-state={request.state} {...kept}>
+      <p className="vv-request-what" id={whatId} ref={whatRef} tabIndex={-1}>
         {whatWasAsked(request)}
         {request.urgency === "now" && isUnownedRequest(request)
           ? <span className="vv-request-urgent">{describeRequestUrgency(request.urgency)}</span>
@@ -188,81 +262,73 @@ export function RequestCard({ request, nowMs }: {
         <p className="vv-request-handover-note">{handoverWords(request, meId)}</p>
       )}
       {request.detail === null ? null : <p className="vv-request-detail">{request.detail}</p>}
+      {request.threadId === null ? null : (
+        <RequestWords key={request.threadId} threadId={request.threadId} about={whatWasAsked(request)} fromClient={fromClient} meId={meId} nowMs={nowMs} />
+      )}
       {waitingLines(waiting, meId).map((line) => <p key={line} className="vv-request-waiting">{line}</p>)}
+      {sentWords === null ? null : <p className="vv-request-waiting">With your words: “{sentWords}”</p>}
 
       <div className="vv-request-actions">
-        {busy ? (
-          <ActivityStatus>Sending…</ActivityStatus>
-        ) : (
+        {busy ? (finishing ? null : <ActivityStatus>Sending…</ActivityStatus>) : handing ? null : (
           <>
-            {canAcknowledge && quiet && (
-              <button type="button" className="vv-request-action" onClick={() => { move(request, { to: "acknowledged" }); }}>
+            {canAcknowledge && (
+              <button type="button" className="vv-request-action" onClick={() => { step({ to: "acknowledged" }); }}>
                 Seen
               </button>
             )}
-            {canAccept && quiet && (
+            {canAccept && (
               <button
                 type="button"
                 className="vv-request-action vv-request-action--take"
-                onClick={() => { move(request, { to: "accepted" }); }}
+                onClick={() => { step({ to: "accepted" }); }}
               >
                 I’ll do it
               </button>
             )}
-            {canStart && quiet && (
-              <button type="button" className="vv-request-action" onClick={() => { move(request, { to: "underway" }); }}>
+            {canStart && (
+              <button type="button" className="vv-request-action" onClick={() => { step({ to: "underway" }); }}>
                 On it
               </button>
             )}
-            {canHandOver && quiet && (
+            {canHandOver && (
               <button type="button" className="vv-request-action" onClick={openHandover}>Hand over</button>
-            )}
-            {canFinish && quiet && (
-              <button type="button" className="vv-request-action" onClick={() => { setFinishing(true); }}>Finish</button>
-            )}
-            {finishing && !substituting && (
-              <>
-                {RESOLUTIONS.map((resolution) => (
-                  <button
-                    key={resolution.outcome}
-                    type="button"
-                    className="vv-request-action"
-                    onClick={() => {
-                      setFinishing(false);
-                      move(request, { to: "resolved", outcome: resolution.outcome });
-                    }}
-                  >
-                    {resolution.label}
-                  </button>
-                ))}
-                <button type="button" className="vv-request-action" onClick={() => { setSubstituting(true); }}>Done another way</button>
-                <button type="button" className="vv-request-action" onClick={() => { setFinishing(false); }}>Not now</button>
-              </>
             )}
           </>
         )}
       </div>
 
-      {finishing && substituting && !busy && (
+      {canFinish && !handing && (
         <div className="vv-request-followup">
           <label className="vv-request-field">
-            What was done instead
-            <input type="text" maxLength={500} value={note} onChange={(event) => { setNote(event.target.value); }} />
-          </label>
-          <div className="vv-request-actions">
-            <button
-              type="button"
-              className="vv-request-action vv-request-action--take"
-              disabled={note.trim() === ""}
-              onClick={() => {
-                setFinishing(false);
-                setSubstituting(false);
-                move(request, { to: "resolved", outcome: "substituted", note: note.trim() });
+            {clientReads ? "Reply to the client" : "Note for the team"}
+            <textarea
+              ref={replyRef}
+              data-request-reply=""
+              rows={2}
+              maxLength={REQUEST_DETAIL_MAX}
+              readOnly={busy}
+              value={reply}
+              aria-describedby={`${whatId} ${readersId}`}
+              onChange={(event) => {
+                const words = event.target.value;
+                setWordsMissing(false);
+                keepReply(person, request, words);
               }}
-            >
-              Finish
-            </button>
-            <button type="button" className="vv-request-action" onClick={() => { setSubstituting(false); }}>Back</button>
+            />
+          </label>
+          <p className="vv-request-readers" id={readersId}>
+            {clientReads ? `${fromClient ? request.requestedByName : "The client"}, ${OTHER_READERS} read this.` : TEAM_READS}
+            {clientReads && reply.trim() === "" ? ` With nothing written, “Could not” tells ${fromClient ? request.requestedByName : "the client"} only that it could not be done.` : null}
+            {next.ownerUserId === null ? " Nobody has this yet: finishing it makes it yours." : null}
+            {reply.length > REQUEST_DETAIL_MAX - REPLY_NEARLY_FULL ? ` Room for ${String(REQUEST_DETAIL_MAX - reply.length)} more characters.` : null}
+          </p>
+          {wordsMissing ? <p className="vv-request-error" role="alert">Write what was done instead, then press “Done another way”.</p> : null}
+          <div className="vv-request-actions" role="group" aria-label="Finish it as">
+            {busy ? (finishing ? <ActivityStatus>Sending…</ActivityStatus> : null) : RESOLUTIONS.map((resolution) => (
+              <button key={resolution.outcome} type="button" className="vv-request-action" onClick={() => { finish(resolution.outcome); }}>
+                {resolution.label}
+              </button>
+            ))}
           </div>
         </div>
       )}
@@ -289,7 +355,7 @@ export function RequestCard({ request, nowMs }: {
               disabled={target === ""}
               onClick={() => {
                 setHanding(false);
-                move(request, { to: "handed-over", toUserId: target });
+                step({ to: "handed-over", toUserId: target });
               }}
             >
               Hand it over
@@ -298,7 +364,8 @@ export function RequestCard({ request, nowMs }: {
           </div>
         </div>
       )}
-      {failed !== null && busyId === null ? <p className="vv-request-error" role="alert">{failed}</p> : null}
+      {failed !== null && !busy ? <p className="vv-request-error" role="alert">{failed}</p> : null}
+      {busy ? null : <NotSent notices={notSent} onDismiss={dismissNotice} role={finishing ? "alert" : "status"} />}
     </li>
   );
 }
@@ -318,7 +385,13 @@ function Composer({ slot, person, draft, onChange, firstChoiceRef, onClose }: {
   readonly onClose: () => void;
 }): ReactElement {
   const { ask } = useSlotRequests();
-  const { id, kind, urgency, quantity, detail, sending, unsure, said } = draft;
+  const { id, kind, urgency, quantity, detail, forClient, client, sending, unsure, said } = draft;
+  const [clients, readClientsAgain] = useBookingClients(forClient, slot.bookingId);
+  const asker = forClient ? whoAsked(client, clients) : null;
+  // Sent with nobody named: why it went nowhere, for as long as that is so.
+  const [sentUnnamed, setSentUnnamed] = useState(false);
+  const trouble = sentUnnamed && forClient && asker === null ? whyNobodyIsNamed(clients) : said;
+  const readersId = useId();
   const write = (changes: Partial<SlotAsk>): void => { onChange((asks) => withAsk(asks, draft, changes)); };
   const countable = COUNTABLE_KINDS.includes(kind);
   useEffect(() => {
@@ -329,15 +402,20 @@ function Composer({ slot, person, draft, onChange, firstChoiceRef, onClose }: {
   return (
     <form
       className="vv-request-composer"
+      aria-label={forClient ? "A request for the client" : undefined}
       onSubmit={(event) => {
         event.preventDefault();
         if (sending) return;
+        if (forClient && asker === null) {
+          setSentUnnamed(true);
+          return;
+        }
         // The composer stays open while the request travels, so "Sending…"
         // is seen, and closes only once it is made. A failure leaves it open,
         // with what was chosen and typed, saying why and ready to send again.
-        write({ sending: true, said: null });
+        write({ sending: true, said: null, client: asker });
         const asked = askedFor(draft);
-        void ask(slot, { ...asked, idempotencyKey: draft.key }).then((answer) => {
+        void ask(slot, { ...asked, forClientUserId: asker?.id ?? null, idempotencyKey: draft.key }).then((answer) => {
           onChange((asks) => settleAsk(asks, id, answer, slot.roomName));
           // Said over the page, to the person who asked, until they put it away.
           const tell = (words: string, type: "error" | "info"): void => { useToastStore.getState().addToast(words, type, { stay: true, person }); };
@@ -354,8 +432,17 @@ function Composer({ slot, person, draft, onChange, firstChoiceRef, onClose }: {
         });
       }}
     >
+      {forClient && (
+        <WhoAsked
+          read={clients}
+          chosen={client}
+          onChoose={(chosen) => { write({ client: chosen }); }}
+          onReadAgain={readClientsAgain}
+          onForTheTeam={() => { write({ forClient: false, client: null }); }}
+        />
+      )}
       <fieldset className="vv-request-choices">
-        <legend>What do you need?</legend>
+        <legend>{forClient ? "What did they ask for?" : "What do you need?"}</legend>
         {REQUEST_KINDS.map((option, index) => (
           <button
             key={option}
@@ -400,15 +487,21 @@ function Composer({ slot, person, draft, onChange, firstChoiceRef, onClose }: {
       )}
 
       <label className="vv-request-field">
-        Anything to add
+        {forClient ? "What they said" : "Anything to add"}
         <input
           type="text"
-          maxLength={500}
+          aria-describedby={readersId}
+          maxLength={REQUEST_DETAIL_MAX}
           value={detail}
           placeholder={`For ${slot.roomName}`}
           onChange={(event) => { write({ detail: event.target.value }); }}
         />
       </label>
+      <p className="vv-request-readers" id={readersId}>
+        {forClient
+          ? `${asker?.name ?? "The client"}, ${OTHER_READERS} read this. It says that it was asked by phone and that you wrote it down.`
+          : TEAM_READS}
+      </p>
 
       <div className="vv-request-actions">
         {/* Never `disabled` while it sends: a browser takes the keyboard's
@@ -419,7 +512,7 @@ function Composer({ slot, person, draft, onChange, firstChoiceRef, onClose }: {
         </button>
         <button type="button" className="vv-request-action" onClick={onClose}>Not now</button>
       </div>
-      {said === null || sending ? null : <p className="vv-request-error" role="alert">{said}</p>}
+      {trouble === null || sending ? null : <p className="vv-request-error" role="alert">{trouble}</p>}
     </form>
   );
 }
@@ -439,6 +532,7 @@ export function SlotRequests(props: SlotRequestsProps): ReactElement | null {
   const [untouched, setUntouched] = useState<{ readonly person: string; readonly ask: SlotAsk } | null>(null);
   const writing = asks.find((ask) => ask.open) ?? (untouched?.person === person ? untouched.ask : null);
   const waiting = waitingAsk(asks);
+  const waitingForClient = waitingAsk(asks, true);
   /** Kept from here on, or put away: no longer the untouched form it was. */
   const touched = (id: string): void => { setUntouched((current) => (current?.ask.id === id ? null : current)); };
   const changeAsks = (next: (asks: SlotAsks) => SlotAsks): void => {
@@ -448,13 +542,19 @@ export function SlotRequests(props: SlotRequestsProps): ReactElement | null {
     });
   };
   const requests = requestsFor(props.bookingId);
-  const notices = replayNotices(props.bookingId);
+  // What did not go is said on its request's own card; here, where that has none.
+  const notices = replayNotices(props.bookingId).filter((notice) => !requests.some((request) => request.id === notice.requestId));
 
   // A finished request takes its card away, and the composer opens and closes
   // over its own button: the keyboard goes to where the next ask begins.
   const askRef = useRef<HTMLButtonElement>(null);
   const firstChoiceRef = useRef<HTMLButtonElement>(null);
   const kept = useKeptFocus(() => askRef.current ?? firstChoiceRef.current);
+
+  const open = (put: SlotAsk | null, forClient = false): void => {
+    if (put === null) setUntouched({ person, ask: newAsk(forClient) });
+    else changeAsks((kept) => withAsk(kept, put, { open: true }));
+  };
 
   const signal = useMemo(
     () => deriveSlotRequestSignal(requests.map(toBoardRequest), nowMs),
@@ -463,7 +563,7 @@ export function SlotRequests(props: SlotRequestsProps): ReactElement | null {
 
   // Nothing to say yet and nothing being written: the region stays empty, so
   // the board shows no chrome for a feature the slot is not using.
-  if (status === "loading" && requests.length === 0 && notices.length === 0 && writing === null && waiting === null) return null;
+  if (status === "loading" && requests.length === 0 && notices.length === 0 && writing === null && waiting === null && waitingForClient === null) return null;
 
   return (
     <section className="vv-requests" aria-label={`Requests for ${props.roomName}`} {...kept}>
@@ -503,18 +603,9 @@ export function SlotRequests(props: SlotRequestsProps): ReactElement | null {
         </p>
       )}
 
-      {/* L9: what the offline queue's replay could not do here, said until
-          it is put away; the request it was about may have left the slab. */}
-      {notices.length > 0 && (
-        <ul className="vv-request-notices">
-          {notices.map((notice) => (
-            <li key={notice.id} className="vv-request-notice" role="status">
-              <p>{notice.message}</p>
-              <button type="button" className="vv-request-action" onClick={() => { dismissNotice(notice.id); }}>OK</button>
-            </li>
-          ))}
-        </ul>
-      )}
+      {/* What could not be sent of this slot's, by the offline queue's replay
+          (L9) or because its request left first, said until it is put away. */}
+      <NotSent notices={notices} onDismiss={dismissNotice} />
 
       {requests.length > 0 && (
         <ul className="vv-request-list">
@@ -537,17 +628,17 @@ export function SlotRequests(props: SlotRequestsProps): ReactElement | null {
           />
         )
         : (
-          <button
-            ref={askRef}
-            type="button"
-            className="vv-request-ask"
-            onClick={() => {
-              if (waiting === null) setUntouched({ person, ask: newAsk() });
-              else changeAsks((kept) => withAsk(kept, waiting, { open: true }));
-            }}
-          >
-            {waiting === null ? "Ask for something" : "Go on with your request"}
-          </button>
+          <div className="vv-request-asks">
+            <button ref={askRef} type="button" className="vv-request-ask" onClick={() => { open(waiting); }}>
+              {waiting === null ? "Ask for something" : "Go on with your request"}
+            </button>
+            {/* A slot with no event has no client to write anything down for. */}
+            {(props.eventId !== null || waitingForClient !== null) && (
+              <button type="button" className="vv-request-ask" onClick={() => { open(waitingForClient, true); }}>
+                {waitingForClient === null ? "Log a request for the client" : "Go on with the client’s request"}
+              </button>
+            )}
+          </div>
         )}
 
       {/* Goal 19 S4: the slot's threads, one tab per audience. */}

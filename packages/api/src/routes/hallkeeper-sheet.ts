@@ -14,6 +14,7 @@ import type { JwtUser } from "../middleware/auth.js";
 import { canAccessInternalEvent, canAccessResource, canManageVenue } from "../utils/query.js";
 import { resolveProgressMutation, checkedStateAfter, progressEventFor } from "../lib/hallkeeper-progress.js";
 import { summarizeSheet } from "../lib/hallkeeper-summary.js";
+import { eventsLetInTo } from "../services/event-participation.js";
 import { buildSheetPaperCheck } from "../services/sheet-paper-check.js";
 import { changeoverBetween } from "../lib/changeover.js";
 import { ChangeoverQuerySchema, EVENT_ENDED_STATUSES } from "@omnitwin/types";
@@ -108,6 +109,14 @@ async function loadConfigAuthPivot(
   return row === undefined ? null : row;
 }
 
+/** The reader where they are not one of this venue's own people. The plan is
+ *  theirs, but what the sheet says of an event is said to them only of one they
+ *  are let in to (services/event-participation.ts): to a client, and as little
+ *  to a colleague from another venue who once planned a room here. */
+function outsiderAt(user: JwtUser, venueId: string): string | null {
+  return canManageVenue(user, venueId) ? null : user.id;
+}
+
 /** The event this request's ticks belong to (lib/hallkeeper-progress.ts
  *  progressEventFor), chosen from the events the layout serves exactly as the
  *  sheet's times are, and how many those are, so a sheet keeping eventless
@@ -116,6 +125,7 @@ async function progressEventOf(
   db: Database,
   configId: string,
   query: unknown,
+  outsider: string | null = null,
 ): Promise<{ readonly eventId: string | null; readonly linkedEvents: number }> {
   // Only events going ahead count, as for the sheet's times
   // (eventsGoingAhead). A cancelled or lost event the layout still links is
@@ -123,9 +133,15 @@ async function progressEventOf(
   // one live event beside it, or the layout's own eventless ticks when no
   // event or several go ahead; and it never makes a layout with one live
   // event read as serving two.
-  const served = await eventsGoingAhead(db, await linkedEventIds(db, configId));
+  const goingAhead = await eventsGoingAhead(db, await linkedEventIds(db, configId));
+  // Somebody from outside the venue reads the ticks of the events they are let
+  // in to, as they read their hours: opened for one that they are not let in
+  // to, never another's.
+  const served = outsider === null ? goingAhead : await eventsLetInTo(db, outsider, goingAhead);
+  const requested = requestedEventId(query);
+  const withheld = requested !== null && goingAhead.includes(requested) && !served.includes(requested);
   return {
-    eventId: progressEventFor({ linkedEventIds: served, requestedEventId: requestedEventId(query) }),
+    eventId: withheld ? null : progressEventFor({ linkedEventIds: served, requestedEventId: requested }),
     linkedEvents: served.length,
   };
 }
@@ -176,7 +192,7 @@ async function requireConfigAccess(
   user: JwtUser,
   access: "read" | "tick" = "read",
 ): Promise<
-  | { ok: true }
+  | { ok: true; venueId: string }
   | { ok: false; status: 404 | 403; error: string; code: string }
 > {
   const pivot = await loadConfigAuthPivot(db, configId);
@@ -189,7 +205,7 @@ async function requireConfigAccess(
   if (!allowed) {
     return { ok: false, status: 403, error: "Insufficient permissions", code: "FORBIDDEN" };
   }
-  return { ok: true };
+  return { ok: true, venueId: pivot.venueId };
 }
 
 export async function hallkeeperSheetRoutes(
@@ -246,7 +262,7 @@ export async function hallkeeperSheetRoutes(
 
     let result;
     try {
-      result = await assembleSheetDataV2(db, params.data.configId, baseUrl, requestedEventId(request.query));
+      result = await assembleSheetDataV2(db, params.data.configId, baseUrl, requestedEventId(request.query), { outsider: (venueId) => outsiderAt(request.user, venueId) });
     } catch (error) {
       if (!(error instanceof ApprovedSnapshotUnavailableError)) throw error;
       return reply.status(503).header("Cache-Control", "private, no-store")
@@ -291,7 +307,7 @@ export async function hallkeeperSheetRoutes(
 
     let result;
     try {
-      result = await assembleSheetDataV2(db, params.data.configId, baseUrl, requestedEventId(request.query));
+      result = await assembleSheetDataV2(db, params.data.configId, baseUrl, requestedEventId(request.query), { outsider: (venueId) => outsiderAt(request.user, venueId) });
     } catch (error) {
       if (!(error instanceof ApprovedSnapshotUnavailableError)) throw error;
       return reply.status(503).header("Cache-Control", "private, no-store")
@@ -326,7 +342,7 @@ export async function hallkeeperSheetRoutes(
     const baseUrl = frontendUrl ?? `${request.protocol}://${request.hostname}`;
     let result;
     try {
-      result = await assembleSheetDataV2(db, params.data.configId, baseUrl, requestedEventId(request.query));
+      result = await assembleSheetDataV2(db, params.data.configId, baseUrl, requestedEventId(request.query), { outsider: (venueId) => outsiderAt(request.user, venueId) });
     } catch (error) {
       if (!(error instanceof ApprovedSnapshotUnavailableError)) throw error;
       return reply.status(503).header("Cache-Control", "private, no-store")
@@ -342,7 +358,7 @@ export async function hallkeeperSheetRoutes(
 
     // Tonight's ticks only: a layout reused from an earlier event must not
     // arrive on the Day Board already counted as set.
-    const { eventId } = await progressEventOf(db, params.data.configId, request.query);
+    const { eventId } = await progressEventOf(db, params.data.configId, request.query, outsiderAt(request.user, result.authPivot.venueId));
     const marks = await db.select({ rowKey: hallkeeperProgress.rowKey })
       .from(hallkeeperProgress)
       .where(progressScope(params.data.configId, eventId));
@@ -445,7 +461,7 @@ export async function hallkeeperSheetRoutes(
       return reply.status(gate.status).send({ error: gate.error, code: gate.code });
     }
 
-    const { eventId, linkedEvents } = await progressEventOf(db, params.data.configId, request.query);
+    const { eventId, linkedEvents } = await progressEventOf(db, params.data.configId, request.query, outsiderAt(request.user, gate.venueId));
     const rows = await db.select({
       rowKey: hallkeeperProgress.rowKey,
       checkedAt: hallkeeperProgress.checkedAt,

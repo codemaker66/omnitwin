@@ -420,6 +420,17 @@ export function deskGreeting(nowMs: number, fullName: string | null, zone: strin
   return { date, greeting: `${greeting}${firstName === "" ? "" : `, ${firstName}`}` };
 }
 
+/** The accepted proposals with no whole deposit on record, in the Proposals
+ *  desk's own words for them. No more than that: a venue may want no deposit. */
+export function depositsNotOnRecord(count: number): string {
+  return `${count.toLocaleString("en-GB")} ${count === 1 ? "deposit" : "deposits"} not on record`;
+}
+
+/** The requests nobody has answered, from the floor and from clients alike. */
+export function requestsWaiting(count: number): string {
+  return `${count.toLocaleString("en-GB")} ${count === 1 ? "request" : "requests"} waiting`;
+}
+
 /** A run of the opening sentence; the counts and the wait are set in bold. */
 export type SummaryPart = string | { readonly strong: string; readonly tone?: "new" | "alarm" };
 

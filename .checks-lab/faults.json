@@ -1,0 +1,12 @@
+{
+ "taking-off-reaches-another-event-s-row": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": ".where(and(eq(eventParticipants.id, participantId), eq(eventParticipants.eventId, eventId), isNull(eventParticipants.removedAt)))",
+  "to": ".where(and(eq(eventParticipants.id, participantId), isNull(eventParticipants.removedAt)))"
+ },
+ "a-kept-person-loses-theirs-with-an-old-enquiry": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "  if (ofAKeptPerson(records)) return { removed: 0, unnamed: 0 };\n  const { names, venueId } = records;\n  const mentions = mentionPatternsInAnyCase(names).map",
+  "to": "  const { names, venueId } = records;\n  const mentions = mentionPatternsInAnyCase(names).map"
+ }
+}

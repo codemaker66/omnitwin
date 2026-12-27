@@ -46,6 +46,9 @@ import type {
   CaptureSourceKind,
   CompetitorTier,
   PageCheckOutcome,
+  PaymentDirection,
+  PaymentMethod,
+  PaymentReversalReason,
   PriceBasis,
   VatStatement,
   AnalyticsSnapshotPayload,
@@ -1944,6 +1947,37 @@ export const eventConfigurationLinks = pgTable("event_configuration_links", {
 ]);
 
 // ---------------------------------------------------------------------------
+// 21f-2. event_participants: who on the client's side may see an event. A
+// colleague lets them in by an address, and whoever proves the address takes
+// the row up. One question of this table is the whole rule: services/
+// event-participation.ts. Its columns are told in migration
+// *_event_participants, which also holds the shape checks.
+// ---------------------------------------------------------------------------
+
+export const eventParticipants = pgTable("event_participants", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  eventId: uuid("event_id").notNull(),
+  venueId: uuid("venue_id").notNull().references(() => venues.id),
+  /** Trimmed and in small letters, as users.email is kept. */
+  email: varchar("email", { length: 255 }).notNull(),
+  name: varchar("name", { length: 200 }),
+  part: varchar("part", { length: 20 }).$type<"client" | "planner">().notNull(),
+  userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
+  takenUpAt: timestamp("taken_up_at", { withTimezone: true }),
+  origin: varchar("origin", { length: 20 }).$type<"staff" | "migration">().notNull().default("staff"),
+  addedBy: uuid("added_by").references(() => users.id, { onDelete: "set null" }),
+  addedAt: timestamp("added_at", { withTimezone: true }).defaultNow().notNull(),
+  removedAt: timestamp("removed_at", { withTimezone: true }),
+  removedBy: uuid("removed_by").references(() => users.id, { onDelete: "set null" }),
+}, (table) => [
+  foreignKey({ columns: [table.eventId, table.venueId], foreignColumns: [events.id, events.venueId], name: "event_participants_event_venue_fk" }).onDelete("cascade"),
+  uniqueIndex("event_participants_one_address").on(table.eventId, table.email).where(sql`${table.removedAt} IS NULL`),
+  uniqueIndex("event_participants_one_account").on(table.eventId, table.userId).where(sql`${table.removedAt} IS NULL AND ${table.userId} IS NOT NULL`),
+  index("event_participants_account_idx").on(table.userId).where(sql`${table.userId} IS NOT NULL`),
+  index("event_participants_email_idx").on(table.email),
+]);
+
+// ---------------------------------------------------------------------------
 // 21g. phase_layout_snapshots — phase-specific frozen or draft layout refs.
 // ---------------------------------------------------------------------------
 
@@ -2933,6 +2967,7 @@ export const proposalDepositRequests = pgTable("proposal_deposit_requests", {
   unique("proposal_deposit_requests_id_venue_unique").on(table.id, table.venueId),
   uniqueIndex("proposal_deposit_requests_one_in_force").on(table.proposalId).where(sql`${table.cancelledAt} IS NULL`),
   index("proposal_deposit_requests_proposal_idx").on(table.proposalId, table.createdAt),
+  uniqueIndex("proposal_deposit_requests_id_proposal_venue_idx").on(table.id, table.proposalId, table.venueId),
 ]);
 
 export const depositPayments = pgTable("deposit_payments", {
@@ -2963,6 +2998,50 @@ export const depositPayments = pgTable("deposit_payments", {
   unique("deposit_payments_session_unique").on(table.stripeCheckoutSessionId),
   unique("deposit_payments_payment_intent_unique").on(table.stripePaymentIntentId),
   index("deposit_payments_request_idx").on(table.depositRequestId, table.createdAt),
+]);
+
+/**
+ * What the venue's own people wrote down of money taken by bank, card, cash
+ * or cheque, and of money given back (T-943). Append-only: triggers refuse
+ * every delete and truncate, and every update but the one that takes the free
+ * words out. A mistake is taken back by a `reversal` row, which one key holds
+ * to the same venue, proposal, kind, amount and currency as the row it names,
+ * once per row. The CHECKs and the triggers live in the migration.
+ */
+export const payments = pgTable("payments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  venueId: uuid("venue_id").notNull().references(() => venues.id),
+  proposalId: uuid("proposal_id").notNull(),
+  kind: varchar("kind", { length: 20 }).$type<PaymentDirection | "reversal">().notNull(),
+  amountMinor: integer("amount_minor").notNull(),
+  currency: varchar("currency", { length: 3 }).notNull(),
+  method: varchar("method", { length: 20 }).$type<PaymentMethod>(),
+  paidOn: date("paid_on"),
+  depositRequestId: uuid("deposit_request_id"),
+  reference: varchar("reference", { length: 140 }),
+  note: varchar("note", { length: 500 }),
+  wordsRemovedAt: timestamp("words_removed_at", { withTimezone: true }),
+  reversesId: uuid("reverses_id"),
+  reversesKind: varchar("reverses_kind", { length: 20 }).$type<PaymentDirection>(),
+  reason: varchar("reason", { length: 20 }).$type<PaymentReversalReason>(),
+  idempotencyKey: uuid("idempotency_key").notNull(),
+  /** An id without a key, as a contract's writer is. */
+  recordedBy: uuid("recorded_by").notNull(),
+  /** The clock at the write, not at the transaction's start: the rows' order is the order they were let through. */
+  recordedAt: timestamp("recorded_at", { withTimezone: true }).default(sql`clock_timestamp()`).notNull(),
+}, (table) => [
+  foreignKey({ columns: [table.proposalId, table.venueId], foreignColumns: [proposals.id, proposals.venueId], name: "payments_proposal_venue_fk" }),
+  foreignKey({ columns: [table.depositRequestId, table.proposalId, table.venueId], foreignColumns: [proposalDepositRequests.id, proposalDepositRequests.proposalId, proposalDepositRequests.venueId], name: "payments_deposit_request_fk" }),
+  unique("payments_reversal_target_unique").on(table.id, table.venueId, table.proposalId, table.kind, table.amountMinor, table.currency),
+  foreignKey({
+    columns: [table.reversesId, table.venueId, table.proposalId, table.reversesKind, table.amountMinor, table.currency],
+    foreignColumns: [table.id, table.venueId, table.proposalId, table.kind, table.amountMinor, table.currency],
+    name: "payments_reverses_fk",
+  }),
+  unique("payments_reversed_once").on(table.reversesId),
+  unique("payments_one_press").on(table.venueId, table.idempotencyKey),
+  index("payments_proposal_idx").on(table.proposalId, table.recordedAt),
+  index("payments_deposit_request_idx").on(table.depositRequestId).where(sql`${table.depositRequestId} IS NOT NULL`),
 ]);
 
 export const proposalContractVersions = pgTable("proposal_contract_versions", {

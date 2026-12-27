@@ -16,8 +16,6 @@ import {
 } from "@omnitwin/types";
 import {
   bookings,
-  configurations,
-  eventConfigurationLinks,
   events,
   messageReceipts,
   messages,
@@ -28,6 +26,7 @@ import type { Database } from "../db/client.js";
 import { isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
 import { clipName } from "../utils/clip-name.js";
 import { canManageVenue } from "../utils/query.js";
+import { maySeeEvent } from "./event-participation.js";
 
 // ---------------------------------------------------------------------------
 // Conversations — the core (goal 19 S1; D4, D6, D11).
@@ -39,10 +38,10 @@ import { canManageVenue } from "../utils/query.js";
 //   threadAudienceAdmits, the one arbiter the hub's replay and the client
 //   share. No function here writes the audience column after the insert.
 //
-//   A CLIENT IS ADMITTED BY THE LINK, NEVER BY THE ROLE. clientHoldsEventLink
-//   is read against the rows on every call (client-event-schedule's rule: a
-//   configuration they own, linked to the event). Revoking the link closes
-//   the client's reads and writes the same instant because nothing caches it.
+//   A CLIENT IS ADMITTED BY THE EVENT, NEVER BY THE ROLE. maySeeEvent
+//   (event-participation.ts) is read against the rows on every call: the venue
+//   let them in to this event. Taking them off closes their reads and writes
+//   the same instant because nothing caches it.
 //
 //   THE UNIQUE INDEX IS THE IDEMPOTENCY GUARD. A send carries ON CONFLICT DO
 //   NOTHING against messages(thread_id, idempotency_key) and a losing writer
@@ -70,7 +69,6 @@ type MessageRow = typeof messages.$inferSelect;
 /** The surface both a Database and a transaction expose. */
 type Conn = Pick<Database, "select" | "insert" | "update" | "execute">;
 
-const CLIENT_LINK_TYPES = ["source_configuration", "variant_configuration", "approved_snapshot_source"] as const;
 const SYSTEM_AUTHOR_NAME = "Venviewer";
 const SYSTEM_AUTHOR_ROLE = "system";
 /** How many messages a client's poll may carry at once. */
@@ -123,40 +121,15 @@ export function serializeMessage(row: MessageRow, receipts: readonly MessageRece
 }
 
 // ---------------------------------------------------------------------------
-// The link, and who is admitted
+// Who is admitted
 // ---------------------------------------------------------------------------
 
-/**
- * Whether this person holds a live link to the event: a configuration they
- * own and that still exists, linked to it, not a public preview, on an event
- * that still exists. The office revokes by deleting the plan, and the link
- * row outlives it, so the plan's own deletedAt is read here (goal 19 S4).
- * The same rows client-event-schedule reads; read every time, cached never.
- */
-export async function clientHoldsEventLink(conn: Conn, userId: string, eventId: string): Promise<boolean> {
-  const [link] = await conn
-    .select({ id: eventConfigurationLinks.id })
-    .from(eventConfigurationLinks)
-    .innerJoin(configurations, eq(configurations.id, eventConfigurationLinks.configurationId))
-    .innerJoin(events, eq(events.id, eventConfigurationLinks.eventId))
-    .where(and(
-      eq(eventConfigurationLinks.eventId, eventId),
-      eq(configurations.userId, userId),
-      eq(configurations.isPublicPreview, false),
-      isNull(configurations.deletedAt),
-      inArray(eventConfigurationLinks.linkType, [...CLIENT_LINK_TYPES]),
-      isNull(events.deletedAt),
-    ))
-    .limit(1);
-  return link !== undefined;
-}
-
-/** The audience decision for one thread, with the link proved for the
- *  client's side. Platform administrators pass, as everywhere. */
+/** The audience decision for one thread, with sight of its event proved for
+ *  the client's side. Platform administrators pass, as everywhere. */
 async function admits(conn: Conn, actor: ConversationActor, thread: ThreadRow): Promise<boolean> {
   if (isPlatformAdmin(actor)) return true;
   const holdsEventLink = isClientSideRole(actor.role) && thread.eventId !== null
-    ? await clientHoldsEventLink(conn, actor.id, thread.eventId)
+    ? await maySeeEvent(conn, actor.id, thread.eventId)
     : false;
   return threadAudienceAdmits(actor, thread, { holdsEventLink });
 }
@@ -620,9 +593,11 @@ async function clientEvent(
     .from(events)
     .where(and(eq(events.id, eventId), isNull(events.deletedAt)))
     .limit(1);
-  if (event === undefined) return deny(404, "NOT_FOUND", "That event no longer exists.");
+  // The client's side is told the same of an event that is not theirs as of
+  // one that is not there.
+  if (event === undefined) return isClientSideRole(actor.role) ? FORBIDDEN : deny(404, "NOT_FOUND", "That event no longer exists.");
   if (isPlatformAdmin(actor) || (isOfficeRole(actor.role) && actor.venueId === event.venueId)) return { venueId: event.venueId };
-  if (isClientSideRole(actor.role) && await clientHoldsEventLink(db, actor.id, eventId)) return { venueId: event.venueId };
+  if (isClientSideRole(actor.role) && await maySeeEvent(db, actor.id, eventId)) return { venueId: event.venueId };
   return FORBIDDEN;
 }
 

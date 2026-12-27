@@ -253,6 +253,13 @@ export const HallkeeperSheetV2Schema = z.object({
   }),
   timing: TimingSchema.nullable(),
   /**
+   * True where this plan serves an event that its reader, on the client's side,
+   * is not let in to: `timing` leaves that event's hours out, and whoever draws
+   * the sheet says to ask the venue for them, never that there are none. It is
+   * the reader's answer alone and is written into no snapshot.
+   */
+  hoursWithVenue: z.boolean().optional(),
+  /**
    * Planner-authored human context — special instructions, day-of
    * contact, per-phase deadlines, access notes. Null when the planner
    * hasn't filled any of it out yet; renderers should hide the
