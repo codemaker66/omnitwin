@@ -24,7 +24,7 @@ export type TwinEquirectLod = (typeof TWIN_EQUIRECT_LODS)[number];
 /**
  * Imagery mode of a bundle. `cube-faces` is the original six-face pipeline;
  * `equirect` is one seamless world-frame equirectangular pano per node
- * (E57 workspace extract_equirect.py — no per-face table, no cube seams).
+ * (E57 workspace extract_equirect_v2.py — no per-face table, no cube seams).
  * The `.default("cube-faces")` keeps every pre-equirect manifest parsing.
  */
 export const TwinImagerySchema = z.enum(["cube-faces", "equirect"]).default("cube-faces");

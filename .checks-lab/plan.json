@@ -1,0 +1,85 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "check-sh",
+     "dir": ".",
+     "run": "env -u CI -u GITHUB_ACTIONS -u LAB_PG $(env | grep -o '^VENVIEWER_[A-Z0-9_]*' | sed 's/^/-u /' | tr '\\n' ' ') CHECK_SECONDS=2000 bash scripts/check.sh"
+    },
+    {
+     "name": "every-type",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "python-libraries",
+     "dir": ".",
+     "run": "python3 -m pip install --break-system-packages numpy scipy Pillow pye57"
+    },
+    {
+     "name": "tools-tests",
+     "dir": ".",
+     "run": "env -u LAB_PG $(env | grep -o '^VENVIEWER_[A-Z0-9_]*' | sed 's/^/-u /' | tr '\\n' ' ') pnpm -r --no-sort --workspace-concurrency=2 --no-bail --filter '!@omnitwin/api' --filter '!@omnitwin/web' --filter '!@omnitwin/reconstruction-foundry' run test"
+    },
+    {
+     "name": "workflow-scripts",
+     "dir": ".",
+     "run": "node --test .github/scripts/*.test.mjs .github/gpu/*.test.mjs"
+    },
+    {
+     "name": "workflow-python",
+     "dir": ".",
+     "run": "python3 -m unittest discover -s .github/gpu -p 'test_*.py'"
+    },
+    {
+     "name": "what-the-removed-tests-held",
+     "dir": ".",
+     "run": "(cd tools/reconstruction-foundry && node node_modules/vitest/vitest.mjs run src/__tests__/grand-hall-pilot-fit.test.ts src/__tests__/grand-hall-pilot-manifest.test.ts); (cd tools/twin-forge/e57-scripts && python3 -m unittest -v tests/test_atlas_project.py)",
+     "old": {
+      "commit": "50e9b0a90509f3d0be38b9af70d7eed6aa77c14d",
+      "paths": [
+       "tools/reconstruction-foundry/src",
+       "tools/twin-forge/e57-scripts"
+      ]
+     }
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "site-built-now",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build && cd packages/web && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && cd dist && echo \"the site's files: $(find . -type f | wc -l), digest $(find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-64)\""
+    },
+    {
+     "name": "built-site-tests",
+     "dir": "packages/web",
+     "run": "REQUIRE_WEB_DIST=1 node node_modules/vitest/vitest.mjs run src/__tests__/twin-chunk-budget.test.ts src/__tests__/public-copy-sweep.test.ts src/__tests__/hud-chunk-isolation.test.ts"
+    },
+    {
+     "name": "site-built-before",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build && cd packages/web && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && cd dist && echo \"the site's files: $(find . -type f | wc -l), digest $(find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-64)\"",
+     "old": {
+      "commit": "50e9b0a90509f3d0be38b9af70d7eed6aa77c14d",
+      "paths": [
+       "packages/types/src/twin.ts",
+       "packages/web/package.json"
+      ]
+     }
+    },
+    {
+     "name": "tour-and-scripts-tests",
+     "dir": "packages/web",
+     "run": "pnpm --filter @omnitwin/types build && node node_modules/vitest/vitest.mjs run src/__tests__/hand-run-scripts.test.ts src/twin"
+    }
+   ]
+  }
+ }
+}

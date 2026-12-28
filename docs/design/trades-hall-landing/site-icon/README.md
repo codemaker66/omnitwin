@@ -22,7 +22,8 @@ landing retains its immutable v5 runtime. No browser warnings/errors. Evidence:
 `building-live-verification.json` and `building-content-verification.json`.
 
 The crest files and earlier receipts below are historical. Do not re-add file93
-while the golden building remains the selected icon.
+while the golden building remains the selected icon. The crest SVG
+(`trades-hall-crest-v1.svg`) and the shared script are now only in Git history.
 
 ## Historical crest artwork and delivery
 
