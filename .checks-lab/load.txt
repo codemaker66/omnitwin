@@ -1,0 +1,8 @@
+src/__tests__/protocol/sending.test.ts
+src/__tests__/protocol/words.test.ts
+src/__tests__/protocol/event-details.test.ts
+src/__tests__/protocol/venues-answer.test.ts
+src/__tests__/protocol/sessions.event.test.ts
+src/__tests__/kit/stand-in.test.ts
+src/__tests__/records/event.test.ts
+src/__tests__/records/event-details.test.ts

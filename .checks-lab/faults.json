@@ -1,0 +1,42 @@
+{
+ "old-news-is-spoken-of-again": {
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": "record?.base?.ownLastSave === true ? record.setAside.find(isLastSave)?.id ?? null : null",
+  "to": "null",
+  "by": [
+   "protocol/clash"
+  ]
+ },
+ "what-is-old-news-hides-the-one-before-it": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "record?.setAside.filter(({ id }) => id !== pastAside).at(-1)",
+  "to": "record?.setAside.at(-1)",
+  "by": [
+   "protocol/clash"
+  ]
+ },
+ "the-press-brings-back-the-old-news": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "const note = lastAside(turn.state);",
+  "to": "const note = turn.state.record?.setAside.at(-1);",
+  "by": [
+   "protocol/clash"
+  ]
+ },
+ "every-save-counts-as-words-taken-out": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "this.state?.record?.base?.removals ?? 0;",
+  "to": "this.state?.record?.base?.revision ?? 0;",
+  "by": [
+   "protocol/front-door"
+  ]
+ },
+ "the-venue-is-promised-the-older-sentence": {
+  "file": "packages/studio-bridge/src/core/protocol/words.ts",
+  "from": "The sender can withdraw it until you reply.",
+  "to": "Until it is answered, whoever sent it can withdraw it.",
+  "by": [
+   "protocol/sending"
+  ]
+ }
+}

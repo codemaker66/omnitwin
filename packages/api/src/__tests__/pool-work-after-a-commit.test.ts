@@ -43,7 +43,7 @@ interface Standing {
 const STANDING: readonly Standing[] = [
   // --- A person may be told 503 for a write that stood ---
   { file: "routes/reference-photos.ts", where: "PATCH /:id", then: ["photosAsRead"], why: "The caption or order stands; sending it again changes nothing more." },
-  { file: "routes/public-configs.ts", where: "POST /configurations/:configId/thumbnail", then: ["presentsClaimSecret"], why: "The plan's picture stands; the page sends its next one as usual." },
+  { file: "routes/public-configs.ts", where: "POST /configurations/:configId/thumbnail", then: ["presentsClaimSecret", "guestsByLink"], why: "The plan's picture stands; the page sends its next one as usual." },
   { file: "services/dietary-memory.ts", where: "rememberDietaryNote", then: ["listRememberedDietaryNotes"], why: "The note is remembered; remembering it again keeps the one note." },
   { file: "services/event-mission-control.ts", where: "startEventMission", then: ["getEventMissionBoard"], why: "The mission has started; starting it again is answered as the same start." },
   { file: "services/requests.ts", where: "handoverShiftCore", then: ["transitionRequestCore"], why: "Each request is handed over on its own; those handed over stand, and pressing again hands over the rest." },

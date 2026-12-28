@@ -6,6 +6,7 @@ import {
   StoredPlanDocumentV1Schema,
   planContentDigest,
   planDocumentDigest,
+  planDocumentShown,
   planPieceCount,
   withNotesWithheld,
   type PlanDocumentV1,
@@ -41,6 +42,10 @@ function plan(pieces: readonly PlanPiece[], more: Partial<PlanDocumentV1> = {}):
     rigidGroups: null, counts: { plannedGuests: null }, brief: null, ...more,
   };
 }
+
+const BRIEF: NonNullable<PlanDocumentV1["brief"]> = {
+  title: "Winter dinner", date: "2027-01-23", guests: "96", exclusive: false, schedule: [],
+};
 
 /** Where the schema refuses a document; empty when it does not. */
 function refusedAt(document: unknown): string[] {
@@ -189,11 +194,18 @@ describe("the plan document", () => {
     expect(refusedAt(groups([many(0, 1200)], [many(2000, 801)]))).toEqual(["rigidGroups"]);
   });
 
-  it("holds planned guests to a whole number from 1, and has no place for a brief yet", () => {
+  it("holds planned guests to a whole number from 1", () => {
     for (const plannedGuests of [0, -1, 1.5, 1_000_000, "40"]) {
       expect(refusedAt({ ...plan([]), counts: { plannedGuests } }), String(plannedGuests)).toEqual(["counts.plannedGuests"]);
     }
-    expect(refusedAt({ ...plan([]), brief: { title: "Winter dinner" } })).toEqual(["brief"]);
+  });
+
+  it("holds a brief whole, says what is wrong with one by its place, and takes none with nothing in it", () => {
+    expect(refusedAt(plan([], { brief: BRIEF }))).toEqual([]);
+    expect(refusedAt({ ...plan([]), brief: { ...BRIEF, date: "23 January" } })).toEqual(["brief.date"]);
+    expect(refusedAt({ ...plan([]), brief: { ...BRIEF, notes: "Ring the bell" } })).toEqual(["brief"]);
+    expect(refusedAt({ ...plan([]), brief: { ...BRIEF, title: "", date: "", guests: "" } })).toEqual(["brief"]);
+    expect(refusedAt({ ...plan([]), brief: undefined })).toEqual(["brief"]);
   });
 
   it("reads a plan that already has more pieces than a save may hold", () => {
@@ -240,6 +252,27 @@ describe("a reader who is not shown notes", () => {
       JSON.parse(JSON.stringify(document, (key, value: unknown) => (key === "notes" || key === "noteHeld" ? undefined : value)));
     expect(bare(shown)).toEqual(bare(EVERYTHING));
     expect(EVERYTHING.room.pieces[0]?.notes).toBe("By the door");
+  });
+});
+
+describe("what a reader is given of a plan", () => {
+  const whole = { ...EVERYTHING, brief: BRIEF };
+
+  it("holds neither what is withheld from them nor anything less", () => {
+    expect(planDocumentShown(whole, [])).toBe(whole);
+    expect(planDocumentShown(whole, ["notes"])).toEqual({ ...withNotesWithheld(EVERYTHING), brief: BRIEF });
+    expect(planDocumentShown(whole, ["brief"])).toEqual(EVERYTHING);
+    expect(planDocumentShown(whole, ["notes", "brief"])).toEqual(withNotesWithheld(EVERYTHING));
+    expect(JSON.stringify(planDocumentShown(whole, ["notes", "brief"]))).not.toMatch(/Winter dinner|2027|By the door/u);
+    expect(planDocumentShown(EVERYTHING, ["brief"])).toBe(EVERYTHING);
+  });
+
+  it("has a digest that says nothing of a brief it does not have, and moves with any part of one it has", () => {
+    const digest = (brief: PlanDocumentV1["brief"]): string => planDocumentDigest({ ...EVERYTHING, brief });
+    expect(planDocumentDigest(planDocumentShown(whole, ["brief"]))).toBe(digest(null));
+    const all = [null, BRIEF, { ...BRIEF, title: "Spring dinner" }, { ...BRIEF, date: "" }, { ...BRIEF, guests: "" }, { ...BRIEF, exclusive: true }].map(digest);
+    expect(new Set(all).size).toBe(all.length);
+    expect(planContentDigest(whole)).not.toBe(planContentDigest(EVERYTHING));
   });
 });
 

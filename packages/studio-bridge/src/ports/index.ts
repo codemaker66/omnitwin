@@ -1,0 +1,177 @@
+import type { PlanNewRequest, PlanSaveRequest } from "@omnitwin/types/plan-save";
+import type { PlanSendRequest } from "@omnitwin/types/plan-send";
+
+// ---------------------------------------------------------------------------
+// The ports: everything the bridge needs from outside itself, and nothing else.
+//
+// The core reads no clock, storage, network, lock, sign-in library or page of
+// its own accord. Each comes in here, so the same core runs in Studio's pages
+// and in the made-up world the tests judge it in. The contract is
+// docs/engineering/studio-bridge.md; a section number in a comment is its.
+// ---------------------------------------------------------------------------
+
+/** The browser's lasting storage, and its storage for one tab. */
+export type Area = "local" | "tab";
+
+/** The device would not take a write: it refuses this site, or it is full. */
+export class DeviceError extends Error {
+  readonly failure: "refused" | "full";
+  constructor(failure: "refused" | "full") {
+    super(failure === "full" ? "The device's storage is full" : "The device does not keep this site's data");
+    this.name = "DeviceError";
+    this.failure = failure;
+  }
+}
+
+export interface DevicePort {
+  /** Throws a DeviceError, as `set` does. */
+  get(area: Area, key: string): string | null;
+  set(area: Area, key: string, text: string): void;
+  remove(area: Area, key: string): void;
+  keys(area: Area, prefix: string): readonly string[];
+  /**
+   * Another tab changed the lasting area: which key, and what it wrote there, null when it went. No key at all when
+   * everything went. Never this tab's own writes. By the time it is told, something else may stand at that key.
+   */
+  onOtherTab(listener: (key: string | null, text: string | null) => void): () => void;
+}
+
+/** The browser's larger store, for versions set aside. */
+export interface LargeStorePort {
+  /** Rejects when it cannot keep it. */
+  put(key: string, text: string): Promise<void>;
+  get(key: string): Promise<string | null>;
+  remove(key: string): Promise<void>;
+  keys(prefix: string): Promise<readonly string[]>;
+}
+
+/** "sign-in" is the wait for the library to say who is signed in, before a plan is asked for. */
+export type TimerId = "quiet" | "latest" | "retry" | "state" | "saving-shown" | "sign-in" | "asked" | "send";
+
+export interface ClockPort {
+  /** For words on screen, and for nothing that decides. */
+  wallNow(): number;
+  /** For every interval; it never goes back. */
+  monotonicNow(): number;
+  /** One timer for each id: set again, it starts again. */
+  setTimer(id: TimerId, afterMs: number): void;
+  clearTimer(id: TimerId): void;
+  onTimer(listener: (id: TimerId) => void): () => void;
+}
+
+/** Whose request it is. The secret is the one this browser was given when it made the plan. */
+export interface RequestAuth {
+  readonly token: string | null;
+  readonly claimSecret: string | null;
+}
+
+/** What came back. A redirect, a page of HTML and a body cut short are not JSON; no answer in time is none. */
+export type NetworkAnswer =
+  | { readonly kind: "none"; readonly why: "timeout" | "failed" }
+  | { readonly kind: "response"; readonly status: number; readonly isJson: boolean; readonly json: unknown };
+
+/** One call for each request of the contract. None follows a redirect, and none rejects. The limit is what the wait for a token has left of ten seconds. */
+export interface NetworkPort {
+  load(ref: string, auth: RequestAuth, timeoutMs: number): Promise<NetworkAnswer>;
+  state(planId: string, auth: RequestAuth, timeoutMs: number): Promise<NetworkAnswer>;
+  save(planId: string, saveId: string, body: PlanSaveRequest, auth: RequestAuth, timeoutMs: number): Promise<NetworkAnswer>;
+  newOpen(): Promise<NetworkAnswer>;
+  make(body: PlanNewRequest, auth: RequestAuth, timeoutMs: number): Promise<NetworkAnswer>;
+  /** Today's own route, POST /configurations/:id/review/withdraw: "Withdraw and keep my changes" (row 55). */
+  withdraw(planId: string, auth: RequestAuth, timeoutMs: number): Promise<NetworkAnswer>;
+  /** Today's own route too, POST /configurations/:id/review/submit: the version on screen goes to the venue, once for each key (6.1). */
+  send(planId: string, key: string, body: PlanSendRequest, auth: RequestAuth, timeoutMs: number): Promise<NetworkAnswer>;
+}
+
+export interface LockPort {
+  /** False where the browser has no locks; `hold` is then never called. */
+  readonly available: boolean;
+  /**
+   * Waits for the lock, however long, and says when it is this page's, and when it is not any more: another tab took it,
+   * or the browser gave it away while this page slept. One that was lost is waited for again. With `take` it is taken
+   * from whichever tab has it. The answer gives it back, or stops waiting.
+   */
+  hold(name: string, onChange: (has: boolean) => void, take: boolean): () => void;
+}
+
+/** Loading and failing say nothing about whether the person is signed in (3.1). */
+export type SignInState =
+  | { readonly kind: "loading" }
+  | { readonly kind: "failing" }
+  | { readonly kind: "signed-out" }
+  | { readonly kind: "signed-in"; readonly personId: string };
+
+/** "none" is a library that gives no token and does not say the person is signed out. */
+export type TokenAnswer =
+  | { readonly kind: "token"; readonly token: string }
+  | { readonly kind: "none" }
+  | { readonly kind: "signed-out" };
+
+export interface SignInPort {
+  state(): SignInState;
+  /** `fresh` asks for a new token and never one the library has kept. It does not reject. */
+  token(fresh: boolean): Promise<TokenAnswer>;
+  onChange(listener: (state: SignInState) => void): () => void;
+}
+
+export type PageTarget =
+  /** This page again, for another plan. */
+  | { readonly kind: "plan"; readonly ref: string }
+  | { readonly kind: "earlier-planner"; readonly planId: string }
+  /** The web application's sign-in, and back to this page. */
+  | { readonly kind: "sign-in" }
+  /** Studio with no bridge, on the draft this device keeps (3.8). */
+  | { readonly kind: "device-draft" };
+
+export interface PagePort {
+  visible(): boolean;
+  online(): boolean;
+  /** "restored": the page came back from the browser's back-forward cache. */
+  on(event: "visible" | "hidden" | "online" | "offline" | "restored", listener: () => void): () => void;
+  askBeforeLeaving(ask: boolean): void;
+  askToKeepStorage(): void;
+  reload(): void;
+  /** Leaves for another address. The adapter builds the address; the core never does. */
+  go(to: PageTarget): void;
+}
+
+/** One thing Studio cannot show as it is stored: a row, a reason, never a value. */
+export interface StudioIssue {
+  readonly index: number;
+  readonly id: string | null;
+  readonly reason: string;
+}
+
+export interface StudioPort {
+  /** Studio's own reading of a room record, handed to `open` by the page's first module. */
+  decode(record: unknown, issues: StudioIssue[]): readonly unknown[] | null;
+  /** Null until Studio registers one. Until then the bridge never reloads by itself (3.10). */
+  busy: (() => boolean) | null;
+  readonly version: string;
+}
+
+/** The secrets this browser holds for plans it made with nobody signed in, by plan id (3.1). */
+export interface ClaimSecretsPort {
+  forPlan(planId: string): string | null;
+  /**
+   * The id of a plan this browser is about to make with nobody signed in. A new secret is made for it, random and of 256
+   * bits, that no other plan ever gets; the id is the one it gives (`planIdOfSecret`, 8.1); and the secret is kept under
+   * that id before the id is given back. Null when the browser would not keep it: whoever made that plan could not open it
+   * as theirs, so it is not made.
+   */
+  makeNew(): string | null;
+}
+
+export interface Ports {
+  readonly device: DevicePort;
+  readonly large: LargeStorePort;
+  readonly clock: ClockPort;
+  readonly network: NetworkPort;
+  readonly lock: LockPort;
+  readonly signIn: SignInPort;
+  readonly page: PagePort;
+  readonly studio: StudioPort;
+  readonly claims: ClaimSecretsPort;
+  /** A new random id (version 4), in small letters. */
+  newId(): string;
+}
