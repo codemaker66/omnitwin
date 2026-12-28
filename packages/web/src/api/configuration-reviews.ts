@@ -384,7 +384,33 @@ export interface PendingReviewEntry {
   readonly stageSince: string | null;
   /** Who moved it into that stage, or null for a system move. */
   readonly stageByName: string | null;
+  /** What the plan itself says of its event, or null when it says nothing. No word of the Diary's. */
+  readonly planned: PlannedEvent | null;
 }
+
+const PlannedActivitySchema = z.object({
+  room: z.string(),
+  use: z.string(),
+  /** Times on the venue's clock, null while nobody has said. */
+  startsAt: z.string().nullable(),
+  endsAt: z.string().nullable(),
+  setUpFrom: z.string().nullable(),
+  layout: z.enum(["theatre", "classroom", "dinner", "reception"]).nullable(),
+  guests: z.number().int().positive().nullable(),
+  covers: z.number().int().positive().nullable(),
+  coversToConfirm: z.boolean(),
+});
+export type PlannedActivity = z.infer<typeof PlannedActivitySchema>;
+
+const PlannedEventSchema = z.object({
+  title: z.string().nullable(),
+  /** A calendar date the planner has in mind: "2027-10-02". */
+  date: z.string().nullable(),
+  guests: z.number().int().positive().nullable(),
+  exclusive: z.boolean(),
+  activities: z.array(PlannedActivitySchema),
+});
+export type PlannedEvent = z.infer<typeof PlannedEventSchema>;
 
 const PendingReviewEntrySchema = z.object({
   id: z.uuid(),
@@ -404,6 +430,7 @@ const PendingReviewEntrySchema = z.object({
   eventStartsAt: z.iso.datetime().nullable().default(null),
   stageSince: z.iso.datetime().nullable().default(null),
   stageByName: z.string().nullable().default(null),
+  planned: PlannedEventSchema.nullable().default(null),
 });
 
 const PendingReviewsResponseSchema = z.object({

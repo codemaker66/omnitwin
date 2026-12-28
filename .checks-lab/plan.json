@@ -1,0 +1,369 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-typecheck",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-lint",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/plan-earlier.ts src/__tests__/plan-earlier.test.ts"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/services/plan-earlier.ts src/services/plan-document-write.ts src/services/plan-document-make.ts src/services/plan-save-admit.ts src/routes/plan-history-routes.ts src/routes/plan-save-routes.ts src/routes/plans.ts src/scripts/run-platform-postgres-tests.ts src/__tests__/plan-earlier-postgres.test.ts src/__tests__/plan-brought-back-migration.test.ts src/__tests__/plan-rows-guard-postgres.test.ts"
+    },
+    {
+     "name": "every-types-test",
+     "dir": "packages/types",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default"
+    },
+    {
+     "name": "api-every-test-without-a-database",
+     "tests": "api-unit-all.txt",
+     "pkg": "api",
+     "workers": 2
+    },
+    {
+     "name": "types",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-core",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.core.json"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/studio-bridge",
+     "run": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/"
+    },
+    {
+     "name": "build",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.build.json && node -e \"import('./dist/index.js').then((made) => { if (typeof made.createBridge !== 'function') process.exit(1); })\""
+    },
+    {
+     "name": "the-one-file",
+     "dir": "packages/studio-bridge",
+     "run": "VITE_API_URL=https://api.example.test VITE_CLERK_PUBLISHABLE_KEY=\"pk_test_$(printf 'made-up.example.test$' | base64)\" node scripts/build.mjs"
+    },
+    {
+     "name": "the-kit-is-packed",
+     "dir": "packages/studio-bridge",
+     "run": "node scripts/pack-kit.mjs \"$LAB_OUT/kit\" && ls -l \"$LAB_OUT/kit\" \"$LAB_OUT/kit/fixtures\""
+    },
+    {
+     "name": "every-case",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/vitest/vitest.mjs run --reporter=default"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "the-new-suite-once",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh the-new-suite-once 1 0 src/__tests__/plan-earlier-postgres.test.ts"
+    },
+    {
+     "name": "the-same-three-times-beside-three-busy",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh the-same-three-times-beside-three-busy 3 3 src/__tests__/plan-earlier-postgres.test.ts src/__tests__/plan-load-postgres.test.ts src/__tests__/plan-state-postgres.test.ts src/__tests__/plan-save-postgres.test.ts src/__tests__/plan-send-postgres.test.ts src/__tests__/plan-rows-guard-postgres.test.ts"
+    },
+    {
+     "name": "platform-gate-1-of-3",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 1/3"
+    },
+    {
+     "name": "platform-gate-2-of-3",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 2/3"
+    },
+    {
+     "name": "platform-gate-3-of-3",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 3/3"
+    },
+    {
+     "name": "integration-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-integration-postgres-tests.ts venviewer_integration_test VENVIEWER_INTEGRATION_TEST_DATABASE_URL"
+    },
+    {
+     "name": "event-access-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-event-access-postgres-tests.ts venviewer_event_access_test VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL"
+    },
+    {
+     "name": "a-clean-database-for-the-faults",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "a-link-is-shown-the-list",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-link-is-shown-the-list same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-link-is-shown-a-version",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-link-is-shown-a-version same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-venue-is-shown-what-came-before",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-venue-is-shown-what-came-before same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-venue-is-shown-what-was-never-sent",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-venue-is-shown-what-was-never-sent same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-version-from-before-is-had-by-its-number",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-version-from-before-is-had-by-its-number same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-colleagues-plan-is-taken-for-a-clients",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-colleagues-plan-is-taken-for-a-clients same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-venues-own-plan-is-taken-for-a-clients",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-venues-own-plan-is-taken-for-a-clients same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-client-is-told-who-at-the-venue",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-client-is-told-who-at-the-venue same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "nobody-is-named",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh nobody-is-named same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "no-pause-ends-a-sitting",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh no-pause-ends-a-sitting same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-evening-is-one-sitting",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh an-evening-is-one-sitting same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "somebody-else-goes-on-in-it",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh somebody-else-goes-on-in-it same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "what-was-sent-does-not-end-it",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh what-was-sent-does-not-end-it same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "what-is-missing-goes-unsaid",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh what-is-missing-goes-unsaid same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-older-planners-are-counted-in",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-older-planners-are-counted-in same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-sitting-is-cut-by-the-page",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-sitting-is-cut-by-the-page same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-full-page-is-never-the-end",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-full-page-is-never-the-end same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-stack-counts-as-chairs-that-stood",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-stack-counts-as-chairs-that-stood same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-first-time-it-was-sent-counts",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-first-time-it-was-sent-counts same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-end-is-taken-for-the-beginning",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-end-is-taken-for-the-beginning same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "nobody-says-that-it-begins-with-the-send",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh nobody-says-that-it-begins-with-the-send same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "what-the-server-keeps-for-itself-travels",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh what-the-server-keeps-for-itself-travels same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-unreadable-version-is-a-failure",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh an-unreadable-version-is-a-failure same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-unreadable-version-takes-the-list",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh an-unreadable-version-takes-the-list same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "older-is-not-asked-for",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh older-is-not-asked-for same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-unknown-question-is-passed-over",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh an-unknown-question-is-passed-over same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-sign-in-that-ended-is-nobody",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-sign-in-that-ended-is-nobody same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-answer-may-be-kept-on-the-way",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh an-answer-may-be-kept-on-the-way same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "what-was-brought-back-is-one-of-the-sitting",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh what-was-brought-back-is-one-of-the-sitting same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "what-comes-after-it-is-one-with-it",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh what-comes-after-it-is-one-with-it same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "each-save-is-not-given",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh each-save-is-not-given same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-venue-is-told-of-a-version-it-is-not-shown",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-venue-is-told-of-a-version-it-is-not-shown same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "todays-notes-are-lost",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh todays-notes-are-lost same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-number-of-guests-of-then-comes-back",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-number-of-guests-of-then-comes-back same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "what-stood-in-the-stack-loses-its-note",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh what-stood-in-the-stack-loses-its-note same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "whatever-stands-now-is-replaced",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh whatever-stands-now-is-replaced same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "asked-again-it-is-done-again",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh asked-again-it-is-done-again same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "what-the-server-keeps-for-a-piece-is-lost",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh what-the-server-keeps-for-a-piece-is-lost same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "it-is-called-a-save-like-another",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh it-is-called-a-save-like-another same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "nobody-knows-which-it-was",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh nobody-knows-which-it-was same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "nobody-is-told-that-a-note-goes",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh nobody-is-told-that-a-note-goes same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-client-is-named-to-the-venue",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-client-is-named-to-the-venue same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-notes-are-counted-at-no-version",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-notes-are-counted-at-no-version same src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-database-refuses-one-that-was-brought-back",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-database-refuses-one-that-was-brought-back fresh src/__tests__/plan-earlier-postgres.test.ts",
+     "expect": "fail"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "the-new-cases-under-load",
+     "tests": "load.txt",
+     "pkg": "studio-bridge",
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "sessions-with-earlier-versions",
+     "run": "node .checks-lab/many.mjs 3 with-earlier-versions src/__tests__/protocol/sessions.history.test.ts 16500001 14 1000 4"
+    },
+    {
+     "name": "sessions-with-earlier-versions-on-devices-that-fail",
+     "run": "node .checks-lab/many.mjs 3 with-earlier-versions-failing src/__tests__/records/bad-device.history.test.ts 16520001 12 1000 4"
+    },
+    {
+     "name": "sessions-with-earlier-versions-over-the-real-records",
+     "run": "node .checks-lab/many.mjs 3 with-earlier-versions-real src/__tests__/records/machine.sessions.test.ts 16540001 8 1000 4 \"looks at the plan's earlier versions\""
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "planted-in-the-bridge",
+     "run": "node .checks-lab/planted.mjs 0 1 4"
+    }
+   ]
+  }
+ }
+}
