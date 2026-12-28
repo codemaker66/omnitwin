@@ -74,7 +74,7 @@ deadline or a door's time its date when it falls on any day but the one guests
 come in, and so does the page: in the planner's notes, the door schedule and
 their print (`deadlineWhen` and `dateUnlessOn` in
 `components/hallkeeper/sheet-facts.ts`). With no booking nobody knows the
-event's day, so both date every time.
+event's day, so both date every deadline and door time.
 
 ## How the sheet words a dance floor
 

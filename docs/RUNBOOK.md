@@ -115,8 +115,8 @@ validates `env.ts` on startup, exits with a clear error).
 | `JWT_SECRET`            | `openssl rand -hex 32`                                     |
 | `CLERK_SECRET_KEY`      | Clerk dashboard → API Keys (`sk_live_...`)                 |
 | `CLERK_WEBHOOK_SECRET`  | Clerk dashboard → Webhooks → endpoint → Signing Secret (`whsec_...`) |
-| `CORS_ORIGINS`          | Comma-separated, no trailing slash. Production value: `https://omnitwin-web.vercel.app` |
-| `FRONTEND_URL`          | Production value: `https://omnitwin-web.vercel.app`        |
+| `CORS_ORIGINS`          | Comma-separated, no trailing slash. Production value: `https://venviewer.com,https://www.venviewer.com` |
+| `FRONTEND_URL`          | Production value: `https://venviewer.com`: the links in emails start with it |
 | `RESEND_API_KEY`        | Resend dashboard → API Keys                                |
 | `EMAIL_FROM`            | Verified sender address (use `onboarding@resend.dev` for testing, a verified domain for production) |
 | `R2_*`                  | Cloudflare R2 dashboard → bucket `omnitwin-uploads`        |
@@ -243,8 +243,8 @@ that note describes April, not now. This section was corrected on 11 November
 2. Open browser devtools → Network. Is `index.html` 200? Is the JS bundle
    loading?
 3. `CORS_ORIGINS` mismatch: API rejects the web origin. Fix: update
-   `CORS_ORIGINS` on Railway to include the exact Vercel URL (no trailing
-   slash).
+   `CORS_ORIGINS` on Railway to include the exact address in the browser's
+   address bar (no trailing slash).
 4. Clerk publishable key mismatch: web was built with `pk_test_...` but API
    has `pk_live_...` (or vice versa). Both must be from the same Clerk
    instance. Rebuild web with the matching key.

@@ -1,6 +1,6 @@
 # T-1120: the setup sheet and the visitor's plan leave nothing out
 
-- Status: In progress.
+- Status: Done, in #853. Live on 28 December 2026: at 15:17 UTC the API named the merged commit and answered that it was ready.
 - Impact: 4. Effort: small. Dependencies: none. No migration, no setting and no new route.
 - Source: the reading of the whole code from 24 to 26 December 2026. Each was seen happen on the code of 26 December before it was mended.
 
@@ -15,7 +15,7 @@ One floor alone reads as before. The rows, their counts and the keys that ticks 
 **A time on another day showed only its hour.** For a Saturday event, Friday's deadline read "Structure 18:00" on the hallkeeper's page, and a
 door locked at half past midnight read "00:30 lock" under the event's day. The page now uses the rule that "Keep in view" beside it already had,
 and the PDF: "Structure Fri 2 Oct, 18:00". A time on the event's day keeps its hour alone. With no booking nobody knows the event's day, so
-every time has its date.
+every deadline and door time has its date.
 
 **On a visitor's printed plan the stage could cover what stands on it.** The pieces were painted in the order of their ids, each with a solid
 fill, so a lectern, a table's chairs or a part of the table could be gone. Staging and floor panels are now painted first, as on the
@@ -28,8 +28,12 @@ hallkeeper's own sheet.
 - Only staging and floor panels are painted first. A laptop on a table, or a platform on a larger piece of staging, can still be hidden on the
   visitor's plan, by the order of their ids; the hallkeeper's sheet has the same rule.
 - Two floors that were joined with the Group button still share one row, filed where the middle of the group is, because the crew's ticks are kept under
-  the row's key. A floor that is no rectangle is given without a size.
-- With no booking, the big "Ready by" at the head of the sheet still gives its hour alone, on the page and in the PDF.
+  the row's key. A floor that is no rectangle is given without a size. A slanted floor by itself says only that it is laid as one floor; numbered, it gives its
+  panels.
+- A floor whose panels are filed in several parts of the room repeats the whole floor's words on each row of the page. The counts are right, and the PDF
+  joins the rows.
+- With no booking, the big "Ready by" at the head of the sheet still gives its hour alone, on the page and in the PDF, and so do the hours beside "Setup, in
+  order" in the PDF.
 
 ## Checks
 
