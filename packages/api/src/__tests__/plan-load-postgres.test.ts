@@ -558,10 +558,15 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
               as: verdict, mode: "view",
               viewReason: lockHolds ? kind.held : kind.room === "saloon" ? "room-not-furnished" : "saving-not-open",
               withheld: byLink ? ["notes", "brief"] : [],
-              can: { claim: false, send: null, withdraw: await mayWithdrawToday(stored.id, caller) },
+              can: {
+                claim: false, send: null, withdraw: await mayWithdrawToday(stored.id, caller),
+                changeUnderReview: callerName === "the venue's admin" || verdict === "platform",
+              },
             },
             review: {
               status: kind.review, note: kind.answered === true && !byLink ? REVIEW_NOTE : null,
+              // Nobody recorded how these came to stand so.
+              answeredAt: null,
               sentAt: kind.held === null || byLink ? null : SENT_AT, savedSinceSent: null, sentVersion: null, approvedVersion: null,
             },
             basis: "live",
@@ -668,8 +673,9 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
         const made = await insertPlan({ ownerId: owner.id, review: "submitted" });
         const { id } = made;
         const { access, review } = envelopeOf(await open(id, headersFor({ user: owner, secret: "its own" }, made)));
-        expect({ who, as: access.as, viewReason: access.viewReason, withdraw: access.can.withdraw, note: review.note, sentAt: review.sentAt })
-          .toEqual({ who, as, viewReason, withdraw: await mayWithdrawToday(id, { user: owner }), note: null, sentAt: SENT_AT });
+        expect({ who, as: access.as, viewReason: access.viewReason, withdraw: access.can.withdraw, changeUnderReview: access.can.changeUnderReview, note: review.note, sentAt: review.sentAt })
+          // "sent" is what the review's lock says: whoever does not read it here is one whom it leaves free.
+          .toEqual({ who, as, viewReason, withdraw: await mayWithdrawToday(id, { user: owner }), changeUnderReview: viewReason !== "sent", note: null, sentAt: SENT_AT });
       }
     });
 
