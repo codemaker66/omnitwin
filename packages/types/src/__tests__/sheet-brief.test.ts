@@ -10,6 +10,7 @@ import {
   allergyFacts,
   otherMeals,
   readyByWords,
+  seatedChairNotes,
   sheetNoteMarkers,
   sheetRunningOrder,
   sheetSetupSteps,
@@ -499,7 +500,7 @@ describe("sheetSetupSteps", () => {
     });
   });
 
-  it("prints a note once, where it first belongs", () => {
+  it("prints a table's note at the table and not again at its linen", () => {
     expect(steps[1]?.items[0]?.notes).toEqual(["Table 5: peanut allergy", "Table 3: wheelchair"]);
     expect(steps[2]?.items[0]?.notes).toEqual([]);
   });
@@ -606,6 +607,74 @@ describe("sheetSetupSteps: the chairs set at the tables, on a line of their own"
     const [furniture] = setUp(chairs("Chiavari Wedding Chair", 100, 120, notes));
     expect(furniture?.items[2]?.notes).toEqual(["Seat 4 at table 5: peanut allergy", "Seat 1 at table 9: coeliac"]);
     expect(furniture?.items.flatMap((item) => item.notes)).toEqual(["Seat 4 at table 5: peanut allergy", "Seat 1 at table 9: coeliac"]);
+  });
+});
+
+// A line without a note reads as a line that has none, and the note can be an allergy.
+describe("sheetSetupSteps: every line prints its own notes, whoever else's have the same words", () => {
+  const NUTS = "Nut allergy: no nuts in the favours";
+  type Planned = ReturnType<typeof plannedObject>;
+  const at = (objects: readonly Planned[]) => objects.map(({ objectId, x, z }) => ({ objectId, x, z, rotationY: 0 }));
+  const planOf = (objects: readonly Planned[]): HallkeeperSheetV2["floorPlan"] =>
+    ({ coordinateSpace: "real_m_v1", outline: [{ x: -5, z: -5 }, { x: 10, z: -5 }, { x: 10, z: 5 }], objects: [...objects] });
+  const notesIn = (phases: HallkeeperSheetV2["phases"], objects: readonly Planned[] = [], chairsLine = true): (readonly [string, readonly string[]])[] =>
+    sheetSetupSteps(sheet({ phases, floorPlan: planOf(objects) }), { chairsLine }).flatMap((step) => step.items.map((item) => [item.name, item.notes] as const));
+
+  it("at two kinds of table, in one part of the room and in another, and in another step", () => {
+    expect(notesIn([
+      { phase: "structure", zones: [{ zone: "East wall", rows: [row({ name: "Platform", category: "stage", qty: 1, notes: NUTS })] }] },
+      { phase: "furniture", zones: [
+        { zone: "Centre", rows: [row({ name: "6ft Round Table", qty: 4, notes: `${NUTS} · Keep the aisle clear` }), row({ name: "Poseur Table", qty: 1, notes: NUTS })] },
+        { zone: "North wall", rows: [row({ name: "Cake Cutting Table", qty: 1, notes: NUTS }), row({ name: "Lectern", category: "lectern", qty: 1 })] },
+      ] },
+    ])).toEqual([["Platform", [NUTS]], ["6ft Round Table", [NUTS, "Keep the aisle clear"]], ["Poseur Table", [NUTS]], ["Cake Cutting Table", [NUTS]], ["Lectern", []]]);
+  });
+
+  it("once on a line that gathers the same item from two parts of the room", () => {
+    expect(notesIn([{ phase: "furniture", zones: [
+      { zone: "Centre", rows: [row({ name: "6ft Round Table", qty: 4, notes: NUTS })] },
+      { zone: "North wall", rows: [row({ name: "6ft Round Table", qty: 2, notes: `Top table · ${NUTS}` })] },
+    ] }])).toEqual([["6ft Round Table", [NUTS, "Top table"]]]);
+  });
+
+  it("once where one line's own tables have it in words that are alike", () => {
+    // The printer evens out the spaces of what a planner typed, so two notes can come to be the same words.
+    expect(notesIn([{ phase: "furniture", zones: [{ zone: "Centre", rows: [row({ name: "Poseur Table", qty: 2, notes: `${NUTS} · Keep the aisle clear · ${NUTS}` })] }] }]))
+      .toEqual([["Poseur Table", [NUTS, "Keep the aisle clear"]]]);
+  });
+
+  it("at the tables and at the chairs, where a guest's chair has the same words", () => {
+    const table = plannedObject(1, "6ft Round Table", "table", 0, 0, { note: NUTS });
+    const seated = Array.from({ length: 10 }, (_, n) => plannedObject(100 + n, "Chiavari Wedding Chair", "chair", n * 0.4, 1.5, n === 2 ? { note: NUTS } : {}));
+    const phases: HallkeeperSheetV2["phases"] = [{ phase: "furniture", zones: [{ zone: "Centre", rows: [row({ name: "6ft Round Table with 10 chairs", qty: 1, notes: NUTS, positions: at([table]) })] }] }];
+    expect(notesIn(phases, [table, ...seated])).toEqual([["6ft Round Table", [NUTS]], ["Chiavari Wedding Chair", [NUTS]]]);
+    // Without that line the paper keeps the chairs' notes among the plan's (sheet-pdf/blocks.ts in the API). The table's own is none of them.
+    expect([...seatedChairNotes(sheet({ phases, floorPlan: planOf([table, ...seated]) }))]).toEqual([NUTS]);
+    expect([...seatedChairNotes(sheet({ phases, floorPlan: planOf([table]) }))]).toEqual([]);
+  });
+
+  it("not at the linen, in whichever part of the room the noted table stands", () => {
+    const linen = (name: string) => row({ name, category: "decor", qty: 1, isAccessory: true, notes: NUTS });
+    expect(notesIn([
+      { phase: "furniture", zones: [{ zone: "Centre", rows: [row({ name: "6ft Round Table", qty: 1, notes: NUTS })] }, { zone: "North wall", rows: [row({ name: "Poseur Table", qty: 1, notes: NUTS })] }] },
+      { phase: "dress", zones: [{ zone: "Centre", rows: [linen("Black Round Table Linen")] }, { zone: "North wall", rows: [linen("Black Poseur Table Linen")] }] },
+    ])).toEqual([["6ft Round Table", [NUTS]], ["Poseur Table", [NUTS]], ["Black Round Table Linen", []], ["Black Poseur Table Linen", []]]);
+  });
+
+  it("at an accessory whose own piece has no line that says it, although a table elsewhere has the same words, and at the first of two", () => {
+    // Only one of the two parts of the room has a table that says it; the chairs' line is not printed.
+    const cover = (name: string) => row({ name, category: "decor", qty: 10, isAccessory: true, notes: NUTS });
+    expect(notesIn([
+      { phase: "furniture", zones: [{ zone: "Centre", rows: [row({ name: "6ft Round Table with 10 chairs", qty: 1 })] }, { zone: "North wall", rows: [row({ name: "Poseur Table", qty: 1, notes: NUTS })] }] },
+      { phase: "dress", zones: [{ zone: "Centre", rows: [cover("Ivory Chair Cover"), cover("Gold Chair Sash")] }] },
+    ], [], false)).toEqual([["6ft Round Table", []], ["Poseur Table", [NUTS]], ["Ivory Chair Cover", [NUTS]], ["Gold Chair Sash", []]]);
+  });
+
+  it("at the first line of chairs, where two steps seat some", () => {
+    const seated = Array.from({ length: 4 }, (_, n) => plannedObject(100 + n, "Chiavari Wedding Chair", "chair", n, 1.5, n === 0 ? { note: NUTS } : {}));
+    const tables = (name: string): HallkeeperSheetV2["phases"][number]["zones"] => [{ zone: "Centre", rows: [row({ name: `${name} with 2 chairs`, qty: 1 })] }];
+    expect(notesIn([{ phase: "furniture", zones: tables("Trestle") }, { phase: "final", zones: tables("Signing Table") }], seated))
+      .toEqual([["Trestle", []], ["Chiavari Wedding Chair", [NUTS]], ["Signing Table", []], ["Chiavari Wedding Chair", []]]);
   });
 });
 
@@ -747,7 +816,7 @@ describe("sheetSetupSteps: where the chairs go names every table it counts", () 
   });
 });
 
-// #443's review (HG7): the chairs line claims its chairs' notes only in the form that prints it.
+// #443's review (HG7): the chairs line has its chairs' notes only in the form that prints it.
 describe("sheetSetupSteps without the chairs line, for a setup under the brief", () => {
   type Planned = ReturnType<typeof plannedObject>;
   const at = (objects: readonly Planned[]) => objects.map(({ objectId, x, z }) => ({ objectId, x, z, rotationY: 0 }));
