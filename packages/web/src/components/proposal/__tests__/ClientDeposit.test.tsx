@@ -211,6 +211,62 @@ describe("the deposit section", () => {
     expect((await screen.findByTestId("deposit-standing", {}, { timeout: 4_000 })).textContent).toContain("paid on 27 October 2026");
   });
 
+  it("offers Pay on a deposit asked for since, in a tab that still says the client came back from Stripe", async () => {
+    // No page was ever opened for this request: an attempt is on record before its address is given out.
+    mockGetShareDeposit.mockResolvedValue(view(REQUEST));
+    render(<ClientDeposit token={TOKEN} returned="returned" />);
+    expect((await screen.findByTestId("pay-deposit")).textContent).toBe("Pay £625.00");
+    expect(screen.queryByText("Waiting for Stripe to confirm your payment…")).toBeNull();
+    expect(screen.queryByText(/Stripe has not confirmed a payment yet/u)).toBeNull();
+  });
+
+  it("says nothing of a page left before paying on a deposit no page was opened for", async () => {
+    mockGetShareDeposit.mockResolvedValue(view(REQUEST));
+    render(<ClientDeposit token={TOKEN} returned="left" />);
+    expect(await screen.findByTestId("pay-deposit")).toBeTruthy();
+    expect(screen.queryByText(/You left Stripe's page/u)).toBeNull();
+  });
+
+  it("says a page was left before paying when one was opened, and lets the client pay", async () => {
+    mockGetShareDeposit.mockResolvedValue(view({ ...REQUEST, payments: [attempt({ state: "open" })] }));
+    render(<ClientDeposit token={TOKEN} returned="left" />);
+    expect(await screen.findByText("You left Stripe's page before paying. Nothing was charged.")).toBeTruthy();
+    expect(screen.getByTestId("pay-deposit").hasAttribute("disabled")).toBe(false);
+  });
+
+  it.each(["returned", "left"] as const)("forgets that the client came back (%s) once Pay sends them to Stripe again, so Back finds Pay and no old news", async (returned) => {
+    window.history.replaceState({ idx: 3 }, "", `/proposal-share/${TOKEN}?deposit=${returned}&from=mail#deposit`);
+    vi.stubGlobal("location", { assign, href: document.URL });
+    mockGetShareDeposit.mockResolvedValueOnce(view({ ...REQUEST, payments: [attempt({ state: "expired" })] }))
+      .mockResolvedValue(view({ ...REQUEST, payments: [attempt({ state: "open" })] }));
+    mockStartCheckout.mockResolvedValue("https://checkout.stripe.com/c/pay/cs_test_1");
+    render(<ClientDeposit token={TOKEN} returned={returned} />);
+    fireEvent.click(await screen.findByTestId("pay-deposit"));
+    await waitFor(() => { expect(assign).toHaveBeenCalledTimes(1); });
+    // A browser that loads the page again on Back reads its address, which no longer says they came back.
+    expect(document.URL).toMatch(new RegExp(`/proposal-share/${TOKEN}\\?from=mail#deposit$`, "u"));
+    expect(window.history.state).toEqual({ idx: 3 });
+    // One that kept the page brings it back as it stood.
+    act(() => { window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })); });
+    await waitFor(() => { expect(screen.getByTestId("pay-deposit").hasAttribute("disabled")).toBe(false); });
+    expect(mockGetShareDeposit).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("Waiting for Stripe to confirm your payment…")).toBeNull();
+    expect(screen.queryByText(/You left Stripe's page/u)).toBeNull();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("sends the client on to Stripe when the browser will not let the address be changed", async () => {
+    vi.stubGlobal("location", { assign, href: document.URL });
+    const refused = vi.spyOn(window.history, "replaceState").mockImplementation(() => { throw new DOMException("Too many calls", "SecurityError"); });
+    mockGetShareDeposit.mockResolvedValue(view({ ...REQUEST, payments: [attempt({ state: "expired" })] }));
+    mockStartCheckout.mockResolvedValue("https://checkout.stripe.com/c/pay/cs_test_1");
+    render(<ClientDeposit token={TOKEN} returned="returned" />);
+    fireEvent.click(await screen.findByTestId("pay-deposit"));
+    await waitFor(() => { expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/c/pay/cs_test_1"); });
+    expect(refused).toHaveBeenCalledTimes(1);
+    refused.mockRestore();
+  });
+
   it("offers to try again when the deposit cannot be read", async () => {
     mockGetShareDeposit.mockRejectedValueOnce(new Error("offline")).mockResolvedValue(view(REQUEST));
     render(<ClientDeposit token={TOKEN} returned={null} />);

@@ -15,7 +15,9 @@ import { keepDepositReturnToken } from "./deposit-return.js";
 // said from what Stripe has reported, including a declined card, a refund and
 // a payment still settling. Back from Stripe, the page reads the deposit
 // again a few times, since Stripe's confirmation can arrive a moment after
-// the client does. A request the API says has changed is never offered for
+// the client does. It waits only for a page this request had opened: a tab
+// keeps the address it came back to, and may show a deposit asked for since.
+// A request the API says has changed is never offered for
 // payment as it was: until the deposit has been read again, its old amount and
 // its Pay button are gone, and the page says so. "Nothing was charged" is said
 // of this press alone: the client may have paid in another tab. A browser that
@@ -113,6 +115,17 @@ function checkoutFailureWords(error: unknown): string {
   return "Stripe's payment page could not be opened. Nothing was charged. Please try again.";
 }
 
+/** Takes the way the client last came back out of this page's address, as they leave for Stripe again: Back must not repeat it. */
+function forgetDepositReturn(): void {
+  try {
+    const here = new URL(window.location.href);
+    here.searchParams.delete("deposit");
+    window.history.replaceState(window.history.state, "", here);
+  } catch {
+    // The browser refused: they go on to Stripe all the same.
+  }
+}
+
 type Load =
   | { readonly kind: "loading" }
   | { readonly kind: "error" }
@@ -128,6 +141,8 @@ export function ClientDeposit({ token, returned }: { readonly token: string; rea
   const [outdated, setOutdated] = useState<Outdated | null>(null);
   const [checking, setChecking] = useState(false);
   const [checks, setChecks] = useState(0);
+  // Pay has sent them to Stripe again since they came back as `returned` says.
+  const [leftSince, setLeftSince] = useState(false);
   const reads = useLatestRequest();
   const replacedRef = useRef<HTMLParagraphElement | null>(null);
 
@@ -152,10 +167,13 @@ export function ClientDeposit({ token, returned }: { readonly token: string; rea
   }, [read]);
 
   const request = load.kind === "ready" ? load.view?.request ?? null : null;
+  // They came back from a page of this request's: every page opened for it is
+  // on record as an attempt before its address is given out.
+  const attempt = request === null ? null : latestAttempt(request);
+  const cameBack = attempt === null || leftSince ? null : returned;
   // Back from Stripe with nothing reported yet: Stripe's confirmation is on
   // its way, so the deposit is read again, a few times, then left to the client.
-  const awaiting = returned === "returned" && request !== null && request.state === "requested"
-    && (latestAttempt(request)?.state ?? "open") === "open";
+  const awaiting = cameBack === "returned" && request?.state === "requested" && attempt?.state === "open";
   useEffect(() => {
     if (!awaiting || checks >= CONFIRMATION_READS) return;
     const timer = window.setTimeout(() => { setChecks((n) => n + 1); void read(); }, CONFIRMATION_GAP_MS);
@@ -203,6 +221,10 @@ export function ClientDeposit({ token, returned }: { readonly token: string; rea
       (url) => {
         // Stripe is given an address without the token; this tab keeps it to come back.
         keepDepositReturnToken(token);
+        if (returned !== null) {
+          setLeftSince(true);
+          forgetDepositReturn();
+        }
         window.location.assign(url);
       },
       async (error: unknown) => {
@@ -251,7 +273,7 @@ export function ClientDeposit({ token, returned }: { readonly token: string; rea
           <button type="button" className="pd-link" onClick={() => { setChecks(0); void read(); }}>Check again</button>
         </p>
       )}
-      {returned === "left" && standing.payable && <p className="pd-decision__hint" role="status">You left Stripe's page before paying. Nothing was charged.</p>}
+      {cameBack === "left" && standing.payable && <p className="pd-decision__hint" role="status">You left Stripe's page before paying. Nothing was charged.</p>}
       {standing.payable && !awaiting && (
         <div className="pd-actions">
           <button type="button" className="pd-button" onClick={pay} disabled={opening} aria-busy={opening} data-testid="pay-deposit">
