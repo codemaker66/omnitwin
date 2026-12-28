@@ -21,6 +21,7 @@ import {
   settersWords,
   timeWords,
 } from "./pricing-desk-format.js";
+import { choiceHint, vatMark, type ListVat } from "./rate-vat.js";
 
 // ---------------------------------------------------------------------------
 // The forest panel's three faces: the desk at rest, one rate (its figures,
@@ -110,6 +111,8 @@ export function RatePanel(props: {
   readonly canSetPrices: boolean;
   readonly setters: readonly string[];
   readonly retired: boolean;
+  /** How the list stands with VAT; null where nothing is said of it. */
+  readonly vat: ListVat | null;
   readonly busy: "retire" | "restore" | null;
   readonly error: string | null;
   readonly layout: "wide" | "single";
@@ -139,6 +142,9 @@ export function RatePanel(props: {
       </dl>
       {rule.type === "tiered" && <p className="pdk-quiet">{guestBandsWords(rule)}</p>}
       {adjusted !== null && <p className="pdk-quiet pdk-adjusted">Adjusted on top of that price: {adjusted}.</p>}
+      {props.vat !== null && rule.vatTreatment !== null && rule.vatTreatment !== undefined && (
+        <p className="pdk-quiet pdk-adjusted">{vatMark(rule.vatTreatment, props.vat.day)}. {choiceHint(rule.vatTreatment)}</p>
+      )}
 
       {canSetPrices && !retired && !confirming && (
         <div className="enq-actions pdk-panel__actions">

@@ -1,0 +1,8 @@
+src/__tests__/billing-details-postgres.test.ts
+src/__tests__/enquiries-acknowledgement-postgres.test.ts
+src/__tests__/pricing-desk-postgres.test.ts
+src/__tests__/pricing-rules-restore-postgres.test.ts
+src/__tests__/rate-vat-postgres.test.ts
+src/__tests__/venue-billing-table-postgres.test.ts
+src/__tests__/deposits-postgres.test.ts
+src/__tests__/contract-signatures-postgres.test.ts

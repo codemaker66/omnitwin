@@ -72,6 +72,28 @@ Saturday could charge less than today. The desk does not edit adjustments; it
 shows them on the rate and the suggestion, and the consequence line says when a
 dated rate typed in by hand does not carry them.
 
+## VAT on a rate
+
+`pricing_rules.vat_treatment` is a rate's own VAT; null follows the venue's usual, also when that changes. The
+venue's answers are in Venue settings ([the note](deposits-and-signatures.md)): the desk's answer carries `vat`, null
+while nobody has said, and with it a rate's form asks. Where the venue is not registered, or has not said, or the API
+has no such key, the desk has no field and no word of VAT, and a save leaves what is stored.
+
+- **Whoever leaves it out changes nothing.** A page from before sends no `vatTreatment`: a change keeps what is
+  stored, and a rate added from a suggestion takes the VAT of the rate it follows (`rateOfAdvice` in
+  `routes/pricing-rules.ts`).
+- **Every place that compares two rates knows it**: `PRICING_RULE_SEEN_FIELDS`, `isSameRate`, the audit
+  (`AUDITED_FIELDS`), and on the page `draftOf`, `changeOf`, `seenOf`, `shownChanges` and the words before a save.
+  A new field of a rate goes into each of them.
+- **Said only where it is otherwise.** `otherVatOf` in `packages/types/src/billing-details.ts` decides it for the desk's
+  rows, and `GET /venues/:venueId/pricing` sends it as `otherVat` for the composer's price list. The words are in
+  `pricing/rate-vat.ts`. They speak of the price: no quote has VAT in it yet, and the line added from a price says nothing of it.
+- An estimate, and the worked price of an enquiry, carry `vatBasis` once the venue has said how its prices are written.
+  The figure is what it was: nothing is added to it.
+- While a rate's form is open the list is read again when the page is looked at or the connection is back, so that
+  "As usual (20%)" is the usual that holds. That reading also settles each change whose answer never came (`settleLost`):
+  only a list asked for after the press counts, a press on another rate forgets none, and two settled at once are both said.
+
 ## How a suggestion is worked out
 
 `packages/api/src/services/pricing-advice.ts` is pure (no database, no clock);
@@ -207,6 +229,7 @@ report. Competition counsel should read the proposal's sections 4.3, 4.4 and
   `packages/types/src/__tests__/pricing-desk.test.ts`,
   `packages/web/src/components/dashboard/proposals/__tests__/price-list-format.test.ts`.
 - Desk: `packages/web/src/components/dashboard/pricing/__tests__/`.
+- VAT on a rate: `rate-vat.test.ts` and `RateVat.test.tsx` there, and on Postgres `src/__tests__/rate-vat-postgres.test.ts`.
 - The competitor watch: `packages/types/src/__tests__/competitor-watch.test.ts`;
   in the API `page-check.test.ts` (network faked), `competitor-watch-routes.test.ts`,
   `competitor-watch-boundary.test.ts`, and on Postgres (the migration's own SQL)

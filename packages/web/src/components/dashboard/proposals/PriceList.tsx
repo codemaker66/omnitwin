@@ -2,6 +2,8 @@ import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, ty
 import { listPricingRules, type PricingRule } from "../../../api/pricing.js";
 import type { Space } from "../../../api/spaces.js";
 import { ActivityStatus } from "../../shared/Activity.js";
+import { vatDay } from "../billing-details/billing-details-form.js";
+import { vatMark } from "../pricing/rate-vat.js";
 import { addedWords, priceListView, type PriceListEvent, type PriceListGroup, type PriceListOffer } from "./price-list-format.js";
 
 // ---------------------------------------------------------------------------
@@ -10,15 +12,43 @@ import { addedWords, priceListView, type PriceListEvent, type PriceListGroup, ty
 // price picked is added as a line and said, and the list stays open for
 // another. A price an hour, or a head with no guest count, hands focus to the
 // new line's quantity. Done, or Escape from the list or its button, closes
-// the list alone and gives focus back to the button that opened it.
+// the list alone and gives focus back to the button that opened it. What was
+// read is the composer's, which says by it how many its lines are for.
 // ---------------------------------------------------------------------------
 
-type ListRead =
-  | { readonly status: "idle" | "loading" | "error"; readonly venueId: string }
-  | { readonly status: "ready"; readonly venueId: string; readonly rules: readonly PricingRule[] };
+type ListRead = { readonly venueId: string } & (
+  /** With the entries as they were last read, while they are read again. */
+  | { readonly status: "idle" | "loading" | "error"; readonly rules: readonly PricingRule[] | null }
+  | { readonly status: "ready"; readonly rules: readonly PricingRule[] });
+
+export interface PriceListRead {
+  readonly read: ListRead;
+  readonly load: () => void;
+}
+
+/** The venue's price list, read when it is asked for. */
+export function usePriceList(venueId: string): PriceListRead {
+  const [read, setRead] = useState<ListRead>({ status: "idle", venueId, rules: null });
+  // Each read is numbered, so an answer overtaken by another, or arriving
+  // after the composer has gone, is dropped.
+  const readNumber = useRef(0);
+  useEffect(() => () => { readNumber.current += 1; }, []);
+  // A list read for another venue is not this one's.
+  const current: ListRead = read.venueId === venueId ? read : { status: "idle", venueId, rules: null };
+  const { rules: known } = current;
+  const load = useCallback(() => {
+    readNumber.current += 1;
+    const mine = readNumber.current;
+    setRead({ status: "loading", venueId, rules: known });
+    listPricingRules(venueId)
+      .then((rules) => { if (readNumber.current === mine) setRead({ status: "ready", venueId, rules }); })
+      .catch(() => { if (readNumber.current === mine) setRead({ status: "error", venueId, rules: known }); });
+  }, [venueId, known]);
+  return { read: current, load };
+}
 
 interface PriceListProps {
-  readonly venueId: string;
+  readonly list: PriceListRead;
   readonly event: PriceListEvent;
   readonly rooms: readonly Space[];
   readonly disabled: boolean;
@@ -26,30 +56,13 @@ interface PriceListProps {
   readonly onAdd: (offer: PriceListOffer) => number;
 }
 
-export function PriceList({ venueId, event, rooms, disabled, onAdd }: PriceListProps): ReactElement {
+export function PriceList({ list: { read: current, load }, event, rooms, disabled, onAdd }: PriceListProps): ReactElement {
   const [open, setOpen] = useState(false);
-  const [read, setRead] = useState<ListRead>({ status: "idle", venueId });
   const [otherRooms, setOtherRooms] = useState(false);
   const [said, setSaid] = useState("");
   const panelId = useId();
   const titleId = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
-  // Each read is numbered, so an answer overtaken by another, or arriving
-  // after the composer has gone, is dropped.
-  const readNumber = useRef(0);
-  useEffect(() => () => { readNumber.current += 1; }, []);
-
-  const load = useCallback(() => {
-    readNumber.current += 1;
-    const mine = readNumber.current;
-    setRead({ status: "loading", venueId });
-    listPricingRules(venueId)
-      .then((rules) => { if (readNumber.current === mine) setRead({ status: "ready", venueId, rules }); })
-      .catch(() => { if (readNumber.current === mine) setRead({ status: "error", venueId }); });
-  }, [venueId]);
-
-  // A list read for another venue is not this one's.
-  const current: ListRead = read.venueId === venueId ? read : { status: "idle", venueId };
   const toggle = (): void => {
     if (open) {
       setOpen(false);
@@ -155,6 +168,7 @@ function OfferGroup({ group, disabled, onPick }: {
   readonly onPick: (offer: PriceListOffer) => void;
 }): ReactElement {
   const headingId = useId();
+  const [day] = useState(() => vatDay(Date.now()));
   return (
     <div className="pr-prices__group" role="group" aria-labelledby={headingId}>
       <p className="pr-prices__heading" id={headingId}>{group.heading}</p>
@@ -166,6 +180,7 @@ function OfferGroup({ group, disabled, onPick }: {
               <span className="pr-price__name">{offer.name}</span>
               <span className="pr-price__figure">{offer.price}</span>
               {offer.adjustment !== null && <span className="pr-price__note">{offer.adjustment}</span>}
+              {offer.otherVat !== undefined && <span className="pr-price__note">{vatMark(offer.otherVat, day)}</span>}
             </button>
           </li>
         ))}

@@ -1,0 +1,4 @@
+src/components/dashboard/pricing/__tests__/RateVat.test.tsx
+src/components/dashboard/pricing/__tests__/rate-vat.test.ts
+src/components/dashboard/pricing/__tests__/PricingKeptWords.test.tsx
+src/api/__tests__/rate-vat-api.test.ts

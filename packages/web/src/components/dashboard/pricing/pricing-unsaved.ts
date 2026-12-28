@@ -5,6 +5,7 @@ import { LEFT_BLANK, notSavedNowWords, notSavedWords } from "../changed-elsewher
 import { changedByBoth, changeRecord, unsavedChanges, withChanges, type Changes } from "../record-changes.js";
 import type { CaptureDraft, CompetitorDraft } from "./CompetitorPanels.js";
 import { amountMinor, dateWords, draftOf, moneyWords, priceWords, roomName, type RateDraft } from "./pricing-desk-format.js";
+import { choiceWords, type ListVat } from "./rate-vat.js";
 
 // ---------------------------------------------------------------------------
 // What a person has typed on the Pricing desk and not saved: a rate, a venue
@@ -107,13 +108,14 @@ export function rateStanding(form: RateOpened, rule: DeskRule | null): { readonl
  *  typed. A rate that goes by guest numbers now charges by its bands, so an
  *  amount, a way of charging or a least number changed before it did is left
  *  out. So is a least number of guests unless the rate is charged by the head,
- *  and one of hours unless it is charged by the hour. */
-export function shownChanges(standing: RateDraft, typed: Changes<RateDraft>): Changes<RateDraft> {
+ *  one of hours unless it is charged by the hour, and a VAT where none is asked. */
+export function shownChanges(standing: RateDraft, typed: Changes<RateDraft>, asksVat = true): Changes<RateDraft> {
   const tiered = standing.type === "tiered";
   const type = tiered ? standing.type : withChanges(standing, typed).type;
   return typed.filter(({ field }) => {
     if (field === "minGuests") return type === "per_head";
     if (field === "minHours") return type === "per_hour";
+    if (field === "vatTreatment") return asksVat;
     return !tiered || (field !== "amount" && field !== "type");
   });
 }
@@ -128,7 +130,8 @@ function leastWords(field: "minGuests" | "minHours", least: string): string {
 }
 
 /** One field of a rate as the form's reader would say it. */
-export function rateFieldWords(field: keyof RateDraft, draft: RateDraft, rooms: readonly { readonly id: string; readonly name: string }[]): string {
+export function rateFieldWords(field: keyof RateDraft, draft: RateDraft, rooms: readonly { readonly id: string; readonly name: string }[], vat: ListVat | null = null): string {
+  if (field === "vatTreatment") return vat === null ? LEFT_BLANK : choiceWords(draft.vatTreatment, vat);
   if (field === "amount") {
     const minor = amountMinor(draft.amount);
     return minor !== null ? moneyWords(minor) : draft.amount.trim() === "" ? LEFT_BLANK : `£${draft.amount.trim()}`;

@@ -85,7 +85,7 @@ describe.skipIf(testUrl === undefined)("the Pricing desk on isolated PostgreSQL"
   const fixtureSchema = `pricing_desk_${randomUUID().replaceAll("-", "")}`;
   const tables: PgTable[] = [
     schema.venues, schema.spaces, schema.users, schema.pricingRules, schema.generalAuditLog, schema.bookings,
-    schema.bookingStatusHistory, schema.enquiries, schema.opportunities, schema.quotes, schema.quoteLineItems,
+    schema.bookingStatusHistory, schema.enquiries, schema.opportunities, schema.quotes, schema.quoteLineItems, schema.venueBillingDetails,
   ];
   const dates = saturdays();
 
