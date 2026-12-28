@@ -61,10 +61,6 @@ describe("classifyDevice — real GPU strings", () => {
   }
 });
 
-// ---------------------------------------------------------------------------
-// Edge cases
-// ---------------------------------------------------------------------------
-
 describe("classifyDevice — edge cases", () => {
   it("returns poster for empty string", () => {
     expect(classifyDevice("")).toBe("poster");
@@ -150,10 +146,6 @@ describe("getQualitySettings", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// getGpuRenderer
-// ---------------------------------------------------------------------------
-
 describe("getGpuRenderer", () => {
   it("returns null when WEBGL_debug_renderer_info is unavailable", () => {
     const gl = {
@@ -174,10 +166,6 @@ describe("getGpuRenderer", () => {
     expect(getGpuRenderer(gl)).toBe("NVIDIA GeForce RTX 4090");
   });
 });
-
-// ---------------------------------------------------------------------------
-// Zustand store
-// ---------------------------------------------------------------------------
 
 describe("useDeviceStore", () => {
   beforeEach(() => {

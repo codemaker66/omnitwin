@@ -11,10 +11,6 @@
  */
 export type DeviceTier = "poster" | "low" | "medium" | "high";
 
-// ---------------------------------------------------------------------------
-// GPU pattern matching — ordered from most specific to least
-// ---------------------------------------------------------------------------
-
 interface GpuPattern {
   readonly pattern: RegExp;
   readonly tier: DeviceTier;

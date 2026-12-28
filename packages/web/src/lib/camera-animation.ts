@@ -327,14 +327,6 @@ export function computeDefaultBookmarks(
 }
 
 /**
- * Advances a camera transition by the given delta time.
- * Returns the new elapsed time, clamped to the transition duration.
- */
-export function advanceTransition(transition: CameraTransition, delta: number): number {
-  return Math.min(transition.duration, transition.elapsed + delta);
-}
-
-/**
  * Returns the interpolated camera position and target for a transition at a given elapsed time.
  * Uses easeInOutCubic for smooth acceleration/deceleration.
  */

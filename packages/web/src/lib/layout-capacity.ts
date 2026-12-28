@@ -9,8 +9,7 @@ import type { LayoutStyle } from "@omnitwin/types";
 //
 // SAFE LANGUAGE: every number here is a PLANNING-GRADE comfort estimate. It is
 // not an authoritative measured-capacity statement. Human review is required
-// before any capacity is communicated to a client. The labels below stay
-// strictly inside that vocabulary.
+// before any capacity is communicated to a client.
 // ---------------------------------------------------------------------------
 
 /** Square metres of floor the planning guidance allocates per guest. */
@@ -109,24 +108,4 @@ export function computeCapacityIntelligence(
     utilizationPercent,
     band: comfortBand(spacePerGuestM2, standard),
   };
-}
-
-/**
- * The band in words, as arithmetic against generic spacing: never "within"
- * anything, never a capacity. The room's capacity is the venue's to state
- * (planner-truth.ts); this is a staff aid (redteam fix-first 1 and 2).
- */
-export function comfortBandLabel(band: ComfortBand): string {
-  switch (band) {
-    case "open":
-      return "Open floor — no seating placed yet";
-    case "spacious":
-      return "Generous space per guest at generic spacing";
-    case "comfortable":
-      return "At or above generic space per guest";
-    case "tight":
-      return "Below generic space per guest — review circulation";
-    case "over-capacity":
-      return "Well below generic space per guest — review with the events team";
-  }
 }

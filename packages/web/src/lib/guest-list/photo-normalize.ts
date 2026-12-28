@@ -89,12 +89,6 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 /**
- * Compute the source square crop for an image of `srcW x srcH`.
- * On portrait images (taller than wide), default vertical placement biases
- * toward the upper third (0.25 of excess height) so faces stay centred inside
- * circular medallions instead of clipping foreheads.
- */
-/**
  * With no vertical framing chosen, a portrait keeps its upper part, where a face usually is: the
  * crop's anchor sits a quarter of the way down the spare height.
  */

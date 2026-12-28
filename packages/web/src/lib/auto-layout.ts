@@ -389,13 +389,3 @@ export function planBanquetLayout(options: BanquetLayoutOptions): BanquetLayoutP
     capacityTables,
   };
 }
-
-/** Indices 0..n-1 ordered by distance from the centre (centre first, then out). */
-export function centreOutOrder(n: number): number[] {
-  const center = (n - 1) / 2;
-  return Array.from({ length: n }, (_, i) => i).sort((a, b) => {
-    const da = Math.abs(a - center);
-    const db = Math.abs(b - center);
-    return da - db || a - b;
-  });
-}

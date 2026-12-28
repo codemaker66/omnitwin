@@ -10,10 +10,6 @@ import {
 import type { DeviceTier } from "../device-tier.js";
 import { INITIAL_PERF_METRICS, usePerfStore } from "../../stores/perf-store.js";
 
-// ---------------------------------------------------------------------------
-// getPerfBudget
-// ---------------------------------------------------------------------------
-
 describe("getPerfBudget", () => {
   const tiers: readonly DeviceTier[] = ["poster", "low", "medium", "high"];
 
@@ -67,10 +63,6 @@ describe("getPerfBudget", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// ratePerformance
-// ---------------------------------------------------------------------------
-
 describe("ratePerformance", () => {
   const budget: PerfBudget = {
     targetFrameTimeMs: 16.67,
@@ -105,10 +97,6 @@ describe("ratePerformance", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// formatFrameTime
-// ---------------------------------------------------------------------------
-
 describe("formatFrameTime", () => {
   it("formats with one decimal place and ms suffix", () => {
     expect(formatFrameTime(16.67)).toBe("16.7ms");
@@ -122,10 +110,6 @@ describe("formatFrameTime", () => {
     expect(formatFrameTime(100.5)).toBe("100.5ms");
   });
 });
-
-// ---------------------------------------------------------------------------
-// formatTriangles
-// ---------------------------------------------------------------------------
 
 describe("formatTriangles", () => {
   it("shows plain number below 1000", () => {
@@ -162,10 +146,6 @@ describe("TOGGLE_KEY", () => {
     expect(TOGGLE_KEY.length).toBeGreaterThan(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// usePerfStore (Zustand store)
-// ---------------------------------------------------------------------------
 
 describe("usePerfStore", () => {
   beforeEach(() => {

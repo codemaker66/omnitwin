@@ -13,7 +13,6 @@ import {
   initialEditorState,
   itemAnchors,
   itemsInsideBox,
-  itemsOverlap,
   reduce,
   resizeItem,
   snapToAlignment,
@@ -38,19 +37,6 @@ describe("snapToGrid", () => {
   it("respects a custom step", () => {
     expect(snapToGrid(1.23, 0.1)).toBeCloseTo(1.2, 9);
     expect(snapToGrid(1.27, 0.1)).toBeCloseTo(1.3, 9);
-  });
-});
-
-describe("itemsOverlap", () => {
-  it("detects overlapping round tables", () => {
-    const a = round("a", 5, 5);
-    const b = round("b", 5.5, 5);
-    expect(itemsOverlap(a, b)).toBe(true);
-  });
-  it("separate items do not overlap", () => {
-    const a = round("a", 1, 1);
-    const b = round("b", 10, 10);
-    expect(itemsOverlap(a, b)).toBe(false);
   });
 });
 

@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import {
   planBanquetLayout,
   rectsOverlap,
-  centreOutOrder,
   type BanquetLayoutOptions,
   type LayoutRect,
 } from "../auto-layout.js";
@@ -34,19 +33,6 @@ describe("rectsOverlap", () => {
   });
   it("detects separated rects", () => {
     expect(rectsOverlap({ cx: 0, cz: 0, width: 2, depth: 2 }, { cx: 3, cz: 0, width: 2, depth: 2 })).toBe(false);
-  });
-});
-
-describe("centreOutOrder", () => {
-  it("orders odd counts centre-first", () => {
-    expect(centreOutOrder(5)).toEqual([2, 1, 3, 0, 4]);
-  });
-  it("orders even counts centre-pair-first, lower index first", () => {
-    expect(centreOutOrder(4)).toEqual([1, 2, 0, 3]);
-  });
-  it("handles trivial counts", () => {
-    expect(centreOutOrder(0)).toEqual([]);
-    expect(centreOutOrder(1)).toEqual([0]);
   });
 });
 

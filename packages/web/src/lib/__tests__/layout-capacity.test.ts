@@ -3,8 +3,6 @@ import {
   computeCapacityIntelligence,
   spacePerGuestStandard,
   inferSeatingStyle,
-  comfortBandLabel,
-  type ComfortBand,
 } from "../layout-capacity.js";
 
 // The Grand Hall at its old hand-drawn 21 m × 10.5 m = 220.5 m², which the
@@ -70,25 +68,6 @@ describe("computeCapacityIntelligence", () => {
       expect(c.utilizationPercent).toBe(0);
       expect(c.spacePerGuestM2).toBeNull();
       expect(c.band).toBe("open");
-    }
-  });
-});
-
-describe("comfortBandLabel", () => {
-  const FORBIDDEN = [
-    "production ready", "approved for occupancy", "survey-grade",
-    "photoreal digital twin", "legally compliant", "certified safe", "fire approved",
-  ];
-  const bands: ComfortBand[] = ["open", "spacious", "comfortable", "tight", "over-capacity"];
-
-  it("produces a label for every band without unsafe claims", () => {
-    for (const band of bands) {
-      const label = comfortBandLabel(band);
-      expect(label.length).toBeGreaterThan(0);
-      const lower = label.toLowerCase();
-      for (const phrase of FORBIDDEN) {
-        expect(lower).not.toContain(phrase);
-      }
     }
   });
 });

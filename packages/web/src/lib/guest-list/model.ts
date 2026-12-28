@@ -10,10 +10,6 @@
 
 import { z } from "zod";
 
-// ---------------------------------------------------------------------------
-// Limits
-// ---------------------------------------------------------------------------
-
 export const GUEST_NAME_MAX = 80;
 export const PARTY_MAX = 60;
 export const GUESTS_MAX = 600;
@@ -51,10 +47,6 @@ const TABLE_NAME_MAX = 60;
 const TITLE_MAX = 120;
 const MS_PER_DAY = 86_400_000;
 
-// ---------------------------------------------------------------------------
-// Schemas
-// ---------------------------------------------------------------------------
-
 export const TABLE_SHAPES = ["round", "rectangular", "top-table"] as const;
 export const TableShapeSchema = z.enum(TABLE_SHAPES);
 export type TableShape = z.infer<typeof TableShapeSchema>;
@@ -84,7 +76,7 @@ export const KitTableSchema = z.strictObject({
   number: z.number().int().min(1).max(TABLE_NUMBER_MAX),
   name: z.string().max(TABLE_NAME_MAX),
   seats: z.number().int().min(SEATS_MIN).max(SEATS_MAX),
-  /** Visual table geometry for seating rings and paper diagrams. Defaults to "round" when omitted. */
+  /** Visual table geometry for seating rings and paper diagrams. */
   shape: TableShapeSchema.optional(),
   /** Optional link to the placed dining table UUID in the room plan. */
   planTableId: z.uuid().nullable().optional(),
@@ -147,10 +139,6 @@ export function firstChars(text: string, max: number): string {
 export type Guest = z.infer<typeof GuestSchema>;
 export type KitTable = z.infer<typeof KitTableSchema>;
 export type GuestList = z.infer<typeof GuestListSchema>;
-
-// ---------------------------------------------------------------------------
-// Functions
-// ---------------------------------------------------------------------------
 
 export function emptyGuestList(planId: string, nowIso: string): GuestList {
   return {

@@ -1,4 +1,4 @@
-import { LIGHTING_FIXTURE_FAMILIES, type LightingFixtureFamily } from "./photometrics.js";
+import { type LightingFixtureFamily } from "./photometrics.js";
 
 // ---------------------------------------------------------------------------
 // gdtf — GDTF fixture-definition parser, semantic core (Epic 6 fixture import).
@@ -197,9 +197,6 @@ export function gdtfFixtureFamily(fixture: GdtfFixture): LightingFixtureFamily |
   }
   return null;
 }
-
-/** The set of families this importer can map onto (for tests / UI affordances). */
-export const GDTF_MAPPABLE_FAMILIES: readonly LightingFixtureFamily[] = LIGHTING_FIXTURE_FAMILIES;
 
 export const GDTF_IMPORT_DISCLAIMER =
   "Fixture data is read from the imported GDTF file, not measured by us. DMX footprints and physical figures "
