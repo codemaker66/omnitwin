@@ -378,13 +378,13 @@ describe("the client's When ribbon when the room's day cannot be read", () => {
     typeEntry("10am-2pm");
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Set" }).disabled).toBe(true);
     expect(screen.queryByTestId("when-ribbon-confirm")).toBeNull();
-    expect(screen.getByTestId("when-ribbon-say").textContent).toContain("Proposed 00:00 – 04:00 · waiting for the office.");
+    expect(screen.getByTestId("when-ribbon-say").textContent).toContain("Proposed Sat 11 May, 00:00 – 04:00 · waiting for the office.");
 
     saturdayReads();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await screen.findByTestId("when-ribbon-ingot");
     expect(screen.getAllByTestId("when-ribbon-ghost").map((ghost) => ghost.textContent)).toEqual(["Booked"]);
-    expect(screen.getByTestId("when-ribbon-say").textContent).toContain("Proposed 00:00 – 04:00 · waiting for the office.");
+    expect(screen.getByTestId("when-ribbon-say").textContent).toContain("Proposed Sat 11 May, 00:00 – 04:00 · waiting for the office.");
     typeEntry("10am-2pm");
     expect((await screen.findByRole("alert")).textContent).toContain("already booked");
     expect(proposeWindowMock).toHaveBeenCalledTimes(1);
@@ -394,7 +394,7 @@ describe("the client's When ribbon when the room's day cannot be read", () => {
     await proposeSaturday(() => { getRoomDayMock.mockImplementation(() => new Promise<RoomDay>(() => undefined)); });
     expect(await screen.findByText("Loading the room's day…")).toBeTruthy();
     expect(screen.queryByTestId("when-ribbon-strip")).toBeNull();
-    expect(screen.getByTestId("when-ribbon-say").textContent).toContain("Proposed 00:00 – 04:00");
+    expect(screen.getByTestId("when-ribbon-say").textContent).toContain("Proposed Sat 11 May, 00:00 – 04:00");
   });
 
   it("keeps the time field, its words and the keys while the new day is read, when it could not be, and once it is drawn", async () => {
@@ -533,5 +533,104 @@ describe("the client's When ribbon when the room's day cannot be read", () => {
     const said = screen.getByTestId("when-ribbon-say").textContent;
     expect(said).toContain("only they can change it now");
     expect(said).not.toContain("refreshed");
+  });
+});
+
+describe("the client's When ribbon and a time past the day it draws", () => {
+  // Read with Friday, though Friday's strip ends at midnight: the room is booked from 00:30 to 03:30 on Saturday.
+  const NIGHT = { kind: "busy" as const, startsAt: "2030-05-10T23:30:00.000Z", endsAt: "2030-05-11T02:30:00.000Z" };
+
+  it.each([
+    ["midnight till 4am", "Sat 11 May, 00:00 – 04:00"],
+    ["10pm till 1am", "Fri 10 May, 22:00 – Sat 11 May, 01:00"],
+  ])("%s: the question names the day, seen and aloud, and says its bookings are not shown; so does what was proposed", async (text, named) => {
+    loaded({ kind: "hold" });
+    proposeWindowMock.mockResolvedValue({});
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    typeEntry(text);
+    const question = `Propose ${named} to the office? The bookings on Sat 11 May are not shown here.`;
+    const confirm = await screen.findByRole("alertdialog", { name: question });
+    expect(confirm.textContent).toContain(question);
+    expect(screen.getByText(`${question} Propose this time, or Leave it.`)).toBeTruthy();
+    fireEvent.click(within(confirm).getByText("Propose this time"));
+    await waitFor(() => { expect(screen.getByRole("status").textContent).toContain(`Proposed ${named} · waiting for the office.`); });
+  });
+
+  it("counts a booking it has read for the small hours after the day, and draws only the day's own", async () => {
+    loaded({ kind: "hold" }, [BUSY_MORNING, HELD_AFTERNOON, NIGHT]);
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    expect(screen.getAllByTestId("when-ribbon-ghost").map((ghost) => ghost.textContent)).toEqual(["Booked", "Held"]);
+    typeEntry("midnight till 4am");
+    expect((await screen.findByRole("alert")).textContent).toContain("already booked");
+    expect(screen.queryByTestId("when-ribbon-confirm")).toBeNull();
+    // Up to midnight is free, and nearer to that booking than the venue likes. It is all on Friday, so no day is named.
+    typeEntry("9pm till midnight");
+    const confirm = await screen.findByTestId("when-ribbon-confirm");
+    expect(confirm.textContent).toContain("Propose 21:00 – 00:00 to the office?");
+    expect(confirm.textContent).toContain("90");
+    expect(confirm.textContent).not.toContain("not shown here");
+    // Sent with that warning, it still says what became of the proposal.
+    proposeWindowMock.mockResolvedValue({});
+    fireEvent.click(within(confirm).getByText("Propose this time"));
+    await waitFor(() => { expect(screen.getByRole("status").textContent).toMatch(/^Proposed 21:00 – 00:00 · waiting for the office\..*90 minutes/u); });
+  });
+});
+
+describe("the client's When ribbon when the schedule cannot be read", () => {
+  it("keeps what became of the proposal, and the bar where it was proposed, with Try again", async () => {
+    loaded({ kind: "hold" });
+    const answer = scheduleState.current as { readonly data: ClientEventSchedule };
+    const refresh = vi.fn(() => { scheduleState.current = { status: "error", data: null, refresh }; });
+    scheduleState.current = { status: "loaded", data: answer.data, refresh };
+    proposeWindowMock.mockResolvedValue({});
+    const drawAgain = renderRibbon();
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(ingot, { key: "Enter" });
+    fireEvent.click(await screen.findByText("Propose this time"));
+    expect(await screen.findByText(/^Proposed 18:15 – 23:15/u)).toBeTruthy();
+    // The room's day answers again, with its own copy of the bookings; the schedule does not.
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    drawAgain();
+    expect(screen.getByText(/^Proposed 18:15 – 23:15/u)).toBeTruthy();
+    expect(screen.getByTestId("when-ribbon-ingot").getAttribute("aria-label")).toContain("18:15 – 23:15");
+    expect(screen.getByRole("alert").textContent).toContain("could not be read again");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["event", "account"])("never keeps the schedule it last read for another %s", async (other) => {
+    loaded({ kind: "hold" });
+    const answer = scheduleState.current as { readonly data: ClientEventSchedule };
+    if (other === "event") scheduleState.current = { status: "loaded", data: { ...answer.data, event: { ...answer.data.event, id: SECOND } }, refresh: vi.fn() };
+    const drawAgain = renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    if (other === "account") act(() => { useAuthStore.getState().setUser({ id: "00000000-0000-4000-8000-0000000000cd", email: "other@test.invalid", role: "client", platformRole: "none", venueId: null, name: "Other Client" }); });
+    scheduleState.current = { status: "error", data: null, refresh: vi.fn() };
+    drawAgain();
+    expect(screen.queryByTestId("when-ribbon-ingot")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain("could not be reached");
+  });
+
+  it("says that the sign-in has ended, and where to sign in again, not that the room could not be reached", async () => {
+    scheduleState.current = { status: "sign-in-required", data: null, refresh: vi.fn() };
+    renderRibbon();
+    const said = await screen.findByRole("alert");
+    expect(said.textContent).toBe("You have been signed out. Sign in again to see the room's day. Sign in");
+    expect(within(said).getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe(`/login?returnTo=${encodeURIComponent(`/plan?eventId=${EVENT}`)}`);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("says so too when it had ended before the proposal, so nothing was proposed", async () => {
+    loaded({ kind: "hold" });
+    proposeWindowMock.mockRejectedValue(new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED"));
+    renderRibbon();
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(ingot, { key: "Enter" });
+    fireEvent.click(await screen.findByText("Propose this time"));
+    expect((await screen.findByRole("alert")).textContent).toBe("Nothing was proposed: you have been signed out. Sign in again, then propose your time.");
   });
 });
