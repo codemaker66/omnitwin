@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useState, type ReactElement } from "react";
 import { Link, useParams } from "react-router-dom";
-import { PLAN_VIEW_LINK_DAYS, PlanViewTokenSchema, type PlanView } from "@omnitwin/types";
+import { PLAN_VIEW_LINK_DAYS, PlanViewTokenSchema, planViewStandingLine, type PlanView } from "@omnitwin/types";
 import { ApiError } from "../api/client.js";
 import { fetchPlanView, planViewPdfUrl } from "../api/plan-view.js";
 import { ActivityStatus } from "../components/shared/Activity.js";
@@ -17,7 +17,7 @@ import { enquiryHrefForRoom } from "./fresh/enquiry-room.js";
 import "./PlanViewPage.css";
 
 // ---------------------------------------------------------------------------
-// A visitor's plan through a view-only link (fix-first item 11, 16 Oct 2026
+// A plan through a view-only link (fix-first item 11, 16 Oct 2026
 // brief). Public: the token in the address is the only capability, and it
 // can only read.
 //
@@ -124,7 +124,7 @@ function PlanSheet({ view, token }: { readonly view: PlanView; readonly token: s
       </header>
 
       <p className="plan-view__provenance" data-testid="plan-view-provenance">
-        <strong>{view.provenance}</strong>
+        <strong>{planViewStandingLine(view.standing, (at) => formatDateInVenueClock(at, view.timezone))}</strong>
         <span>Last changed {formatInVenueClock(view.lastChangedAt, view.timezone)}.</span>
       </p>
 
