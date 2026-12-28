@@ -459,8 +459,7 @@ function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): Re
     }
   };
 
-  const accept = (event: FormEvent): void => {
-    event.preventDefault();
+  const accept = (): void => {
     if (asksName && name.trim() === "") {
       setNameMissing(true);
       nameRef.current?.focus();
@@ -484,7 +483,9 @@ function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): Re
         {total === null ? `Version ${String(proposal.version)}.` : `Version ${String(proposal.version)} comes to ${total}.`}
       </p>
 
-      <form className="pd-decision__step" onSubmit={accept} noValidate>
+      {/* Only the button accepts. Enter in the name, or a phone's own key for
+          it, sends the form, and a name is no answer. */}
+      <form className="pd-decision__step" onSubmit={(event) => { event.preventDefault(); }} noValidate>
         {asksName && (
           <label className="pd-field" htmlFor={nameId}>
             Your name
@@ -506,7 +507,7 @@ function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): Re
         {asksName && <p id={nameHelpId} className="pd-decision__hint">So the venue team knows who accepted it.</p>}
         {nameMissing && <p id={nameErrorId} role="alert" className="pd-decision__error">Please give your name to accept.</p>}
         <div className="pd-actions">
-          <button ref={acceptRef} type="submit" className="pd-button" disabled={working !== null} aria-busy={working === "accept"} data-testid="accept-button">
+          <button ref={acceptRef} type="button" className="pd-button" disabled={working !== null} aria-busy={working === "accept"} onClick={accept} data-testid="accept-button">
             {working === "accept" && <ActivityIndicator size={18} />}
             {working === "accept" ? "Accepting…" : `Accept version ${String(proposal.version)}`}
           </button>
