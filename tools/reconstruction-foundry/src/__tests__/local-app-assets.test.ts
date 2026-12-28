@@ -128,18 +128,13 @@ class CheckPage {
       statusHeading: this.element("status-heading"),
       statusCopy: this.element("status-copy"),
       sourceLabel: this.element("source-label"),
-      offlinePreviewPanel: this.element("offline-preview-panel"),
       sessionKey: "session",
       apiUrl: (path: string) => path,
       fetch: () => this.stopAnswer(),
-      offlinePreviewNeedsAttention: () => false,
       loadState: nothing,
       setSteps: nothing,
       renderReceipt: nothing,
       updateSessionCountdown: nothing,
-      clearOfflinePreviewPoll: nothing,
-      scheduleOfflinePreviewPoll: nothing,
-      clearOfflinePreviewClientState: nothing,
       window: {
         confirm: () => true,
         sessionStorage: { removeItem: nothing },
@@ -232,7 +227,7 @@ class CheckPage {
   async pressStop(stopped: boolean): Promise<void> {
     this.stopAnswer = () => Promise.resolve({
       ok: stopped,
-      json: () => Promise.resolve({ stopping: true, verificationStopped: true, offlinePreviewStopped: true }),
+      json: () => Promise.resolve({ stopping: true, verificationStopped: true }),
     });
     await this.element("stop-button").listeners.get("click")?.();
   }
@@ -1085,7 +1080,7 @@ describe("Foundry local app browser assets", () => {
       /window\.addEventListener\("beforeunload"[\s\S]*?!reviewDirty && !planDirty && !unsavedDraft && !unsavedPlan/u,
     );
     expect(LOCAL_FOUNDRY_APP_JAVASCRIPT).toMatch(
-      /stopResult\.verificationStopped !== true \|\|\s+stopResult\.offlinePreviewStopped !== true[\s\S]*?reviewDirty = false;\s+planDirty = false;\s+admissionArtifact = null;\s+planArtifact = null;/u,
+      /stopResult\.verificationStopped !== true[\s\S]*?reviewDirty = false;\s+planDirty = false;\s+admissionArtifact = null;\s+planArtifact = null;/u,
     );
     expect(LOCAL_FOUNDRY_APP_JAVASCRIPT).toMatch(
       /function renderAdmissionSuccess\(value\)[\s\S]*?reviewDirty = false;/u,
@@ -1148,276 +1143,6 @@ describe("Foundry local app browser assets", () => {
     );
     expect(LOCAL_FOUNDRY_APP_JAVASCRIPT).toContain(
       "Download it and give it to the project's authorized capture reviewer so no file is silently omitted.",
-    );
-  });
-});
-
-describe("offline GLB format preview browser surface", () => {
-  it("places one optional panel after the guided review without making it a required step", () => {
-    const guidedIndex = LOCAL_FOUNDRY_APP_HTML.indexOf('id="guided-workflow"');
-    const planIndex = LOCAL_FOUNDRY_APP_HTML.indexOf('id="plan-workbench"');
-    const previewIndex = LOCAL_FOUNDRY_APP_HTML.indexOf(
-      'id="offline-normalization-preview"',
-    );
-    const previewTagIndex = LOCAL_FOUNDRY_APP_HTML.lastIndexOf(
-      "<section",
-      previewIndex,
-    );
-    const stepStart = LOCAL_FOUNDRY_APP_HTML.indexOf('<ol class="steps"');
-    const stepEnd = LOCAL_FOUNDRY_APP_HTML.indexOf("</ol>", stepStart);
-    const immediatelyBeforePreview = LOCAL_FOUNDRY_APP_HTML.slice(
-      guidedIndex,
-      previewTagIndex,
-    );
-
-    expect(guidedIndex).toBeGreaterThan(-1);
-    expect(planIndex).toBeGreaterThan(guidedIndex);
-    expect(previewIndex).toBeGreaterThan(planIndex);
-    expect(immediatelyBeforePreview).toMatch(/<\/section>\s*<\/section>\s*$/u);
-    expect(LOCAL_FOUNDRY_APP_HTML.slice(stepStart, stepEnd)).not.toContain(
-      "offline-preview",
-    );
-    expect(LOCAL_FOUNDRY_APP_HTML).toContain(
-      "Optional offline GLB format preview",
-    );
-  });
-
-  it("states every human-readable truth boundary without quality claims", () => {
-    const previewIndex = LOCAL_FOUNDRY_APP_HTML.indexOf(
-      'id="offline-normalization-preview"',
-    );
-    const previewEnd = LOCAL_FOUNDRY_APP_HTML.indexOf(
-      "</section>",
-      previewIndex,
-    );
-    const panel = LOCAL_FOUNDRY_APP_HTML.slice(previewIndex, previewEnd);
-
-    expect(panel).toContain("This preview changes storage format only.");
-    expect(panel).toContain("It adds no detail or accuracy");
-    expect(panel).toContain("does not reconstruct anything");
-    expect(panel).toContain("does not make a file ready for production");
-    expect(panel).toContain(
-      "this helper thread is not a security sandbox",
-    );
-    expect(panel).toContain("The helper thread runs as your Windows user.");
-    expect(panel).toContain("Trusted source only");
-    expect(panel).toContain("Production execution</dt><dd>Disabled");
-    expect(panel).toContain("Authority</dt><dd>None");
-    expect(panel).toContain("Server persistence</dt><dd>None");
-    expect(panel).toContain("App-held result</dt><dd>Session memory copy only");
-    expect(panel).toContain("Local-disk proof</dt><dd>Not established");
-    expect(panel).toContain("Security sandbox</dt><dd>Not established");
-    expect(panel).toContain("not a whole-process memory limit");
-    expect(panel).toContain("could still fetch source bytes");
-    expect(panel).toContain("which may be cloud-synced.");
-    expect(panel).toContain(
-      "The app keeps its separate memory copy until the permit expires or this session stops.",
-    );
-    expect(panel).toContain("This is not secure erasure");
-    expect(panel).toContain("Windows paging, crash dumps");
-    expect(panel).toContain("Canonical report digest");
-    expect(panel).not.toContain("Report fingerprint");
-    expect(panel).toContain("does not record a new operator statement");
-    expect(panel).not.toContain("Recording your intent");
-    expect(panel).not.toMatch(/\b(?:optimized|compressed|HD|better)\b/iu);
-  });
-
-  it("uses an exact path-free public DTO and rejects every extra field", () => {
-    const parser = LOCAL_FOUNDRY_APP_JAVASCRIPT.slice(
-      LOCAL_FOUNDRY_APP_JAVASCRIPT.indexOf(
-        "function hasExactObjectKeys(value, expectedKeys)",
-      ),
-      LOCAL_FOUNDRY_APP_JAVASCRIPT.indexOf(
-        "function clearOfflinePreviewPoll()",
-      ),
-    );
-
-    expect(parser).toContain("function parseOfflineNormalizationPreview(value)");
-    expect(parser).toContain('"productionExecution"');
-    expect(parser).toContain('"authority"');
-    expect(parser).toContain('"serverPersistence"');
-    expect(parser).toContain('"custody"');
-    expect(parser).toContain('"trustedSourceOnly"');
-    expect(parser).toContain('"localVolumeEstablished"');
-    expect(parser).toContain('"sandboxEstablished"');
-    expect(parser).toContain(
-      'hasExactObjectKeys(value.source, ["sizeBytes", "sha256"])',
-    );
-    expect(parser).toContain(
-      'hasExactObjectKeys(value.output, ["sizeBytes", "sha256", "reportSha256", "semanticExactMatch"])',
-    );
-    expect(parser).toContain(
-      "/^[A-Za-z0-9][A-Za-z0-9._:@-]{0,159}$/.test(value.previewAssetId)",
-    );
-    expect(parser).toContain(
-      "returned an offline preview field this page does not accept",
-    );
-    expect(parser).toContain("const blockedReferenceIsConsistent");
-    expect(parser).toContain(
-      "(value.requestId !== null && value.previewAssetId !== null)",
-    );
-    for (const forbidden of [
-      "sourcePath",
-      "relativePath",
-      "permitEnvelope",
-      "trustedPermitKeys",
-      "command",
-      "environment",
-      "credential",
-      "outputPath",
-    ]) {
-      expect(parser).not.toContain(forbidden);
-    }
-  });
-
-  it("accepts safe unscoped and request-scoped blocked preview states", () => {
-    const executableParser = LOCAL_FOUNDRY_APP_JAVASCRIPT.slice(
-      LOCAL_FOUNDRY_APP_JAVASCRIPT.indexOf(
-        "function isOfflinePreviewDigest(value)",
-      ),
-      LOCAL_FOUNDRY_APP_JAVASCRIPT.indexOf(
-        "function clearOfflinePreviewPoll()",
-      ),
-    );
-    const harness: {
-      parseOfflinePreviewForTest?: (value: unknown) => unknown;
-    } = {};
-    new Script(
-      `${executableParser}\nglobalThis.parseOfflinePreviewForTest = parseOfflineNormalizationPreview;`,
-      { filename: "local-foundry-offline-preview-parser.js" },
-    ).runInNewContext(harness);
-    const parseOfflinePreview = harness.parseOfflinePreviewForTest;
-    if (parseOfflinePreview === undefined) {
-      throw new Error("offline preview parser test harness was not installed");
-    }
-
-    const boundary = {
-      productionExecution: "disabled",
-      authority: "none",
-      serverPersistence: "none",
-      custody: "session_memory_only",
-      trustedSourceOnly: true,
-      localVolumeEstablished: false,
-      sandboxEstablished: false,
-    } as const;
-    const unscopedBlocked = {
-      state: "blocked",
-      previewAssetId: null,
-      requestId: null,
-      message: "No trusted private preview is available.",
-      source: null,
-      output: null,
-      ...boundary,
-    };
-    const requestScopedBlocked = {
-      state: "blocked",
-      previewAssetId: "missing-preview-binding",
-      requestId: "22222222222222222222222222222222",
-      message: "The exact private preview binding was not found.",
-      source: null,
-      output: null,
-      ...boundary,
-    };
-
-    expect(parseOfflinePreview(unscopedBlocked)).toBe(unscopedBlocked);
-    expect(parseOfflinePreview(requestScopedBlocked)).toBe(requestScopedBlocked);
-    expect(() => parseOfflinePreview({
-      ...requestScopedBlocked,
-      previewAssetId: null,
-    })).toThrow("internally inconsistent offline preview state");
-  });
-
-  it("uses only fixed routes, exact browser bodies, stale-request guards, and custody-confirmed downloads", () => {
-    const interactions = LOCAL_FOUNDRY_APP_JAVASCRIPT.slice(
-      LOCAL_FOUNDRY_APP_JAVASCRIPT.indexOf(
-        'byId("start-offline-preview-button").addEventListener',
-      ),
-      LOCAL_FOUNDRY_APP_JAVASCRIPT.indexOf(
-        'byId("hd-appearance").addEventListener',
-      ),
-    );
-
-    expect(LOCAL_FOUNDRY_APP_JAVASCRIPT).toContain(
-      'postJson("/api/offline-normalization-preview/status", {',
-    );
-    expect(interactions).toContain(
-      'postJson("/api/offline-normalization-preview/start", {',
-    );
-    expect(interactions).toContain("receiptSha256: receipt.receiptSha256");
-    expect(interactions).toContain(
-      "previewAssetId: offlinePreviewArtifact.previewAssetId",
-    );
-    expect(interactions).toContain(
-      'postJson("/api/offline-normalization-preview/cancel", {',
-    );
-    expect(interactions).toContain(
-      '"/api/offline-normalization-preview/output"',
-    );
-    expect(interactions).toContain(
-      '"/api/offline-normalization-preview/report"',
-    );
-    expect(LOCAL_FOUNDRY_APP_JAVASCRIPT).toContain(
-      '"&requestId=" + encodeURIComponent(expectedRequestId)',
-    );
-    expect(LOCAL_FOUNDRY_APP_JAVASCRIPT).toContain(
-      '"&digest=" + encodeURIComponent(digest)',
-    );
-    expect(LOCAL_FOUNDRY_APP_JAVASCRIPT).toContain(
-      "offlinePreviewArtifact.requestId !== expectedRequestId",
-    );
-    expect(LOCAL_FOUNDRY_APP_JAVASCRIPT).toContain(
-      "if (offlinePreviewPollTimer !== null) window.clearTimeout(offlinePreviewPollTimer)",
-    );
-    expect(LOCAL_FOUNDRY_APP_JAVASCRIPT).toContain(
-      "offlinePreviewPollTimer = null;\n      void pollOfflineNormalizationPreview();",
-    );
-    expect(LOCAL_FOUNDRY_APP_JAVASCRIPT).toContain(
-      "You control the downloaded copy; the app keeps its separate memory copy until expiry or stop",
-    );
-    expect(LOCAL_FOUNDRY_APP_JAVASCRIPT).toContain(
-      'parsed.message + " Nothing unverified is available."',
-    );
-    expect(LOCAL_FOUNDRY_APP_JAVASCRIPT).not.toContain(
-      "Recording intent and requesting",
-    );
-    expect(LOCAL_FOUNDRY_APP_JAVASCRIPT).toContain(
-      'parsed.state === "ready"',
-    );
-    expect(LOCAL_FOUNDRY_APP_JAVASCRIPT).toContain(
-      "Start a new local session to try again",
-    );
-    expect(LOCAL_FOUNDRY_APP_JAVASCRIPT).not.toContain(
-      "run a fresh preview",
-    );
-    expect(interactions).not.toMatch(
-      /sourcePath|relativePath|permitEnvelope|trustedPermitKeys|command|environment|credential|outputPath/u,
-    );
-  });
-
-  it("keeps the optional work controllable, accessible, and protected on stop or tab close", () => {
-    expect(LOCAL_FOUNDRY_APP_HTML).toContain(
-      'id="offline-preview-status" class="offline-preview-status" data-state="blocked" role="status" aria-live="polite" aria-atomic="true"',
-    );
-    expect(LOCAL_FOUNDRY_APP_HTML).toContain(
-      'id="offline-preview-error" class="error-panel" role="alert" tabindex="-1" hidden',
-    );
-    expect(LOCAL_FOUNDRY_APP_JAVASCRIPT).toContain(
-      "function offlinePreviewNeedsAttention()",
-    );
-    expect(LOCAL_FOUNDRY_APP_JAVASCRIPT).toMatch(
-      /stopButton\.addEventListener\("click"[\s\S]*?verificationStillRunning \|\| privatePreviewNeedsAttention/u,
-    );
-    expect(LOCAL_FOUNDRY_APP_JAVASCRIPT).toMatch(
-      /window\.addEventListener\("beforeunload"[\s\S]*?!verificationStillRunning && !privatePreviewNeedsAttention/u,
-    );
-    expect(LOCAL_FOUNDRY_APP_JAVASCRIPT).toContain(
-      "the app will clear its preview buffer on a best-effort basis",
-    );
-    expect(LOCAL_FOUNDRY_APP_CSS).toContain(
-      ".offline-preview-boundaries, .offline-preview-result-facts { grid-template-columns: 1fr; }",
-    );
-    expect(LOCAL_FOUNDRY_APP_CSS).toContain(
-      ".offline-preview-head { align-items: flex-start; flex-direction: column; }",
     );
   });
 });

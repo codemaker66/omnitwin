@@ -53,13 +53,6 @@ import {
   captureReferenceVerificationSourceIdentityV0,
   type ReferenceVerificationSourceIdentityV0,
 } from "./reference-verification-bridge.js";
-import {
-  LOCAL_OFFLINE_NORMALIZATION_PREVIEW_INITIAL_DTO,
-  createLocalOfflineNormalizationPreviewController,
-  type CreateLocalOfflineNormalizationPreviewControllerOptions,
-  type LocalOfflineNormalizationPreviewDto,
-  type LocalOfflineNormalizationPreviewStartRequest,
-} from "./local-offline-normalization-preview.js";
 
 export const LOCAL_FOUNDRY_HOST = "127.0.0.1";
 // A guided review may contain hundreds of files. Four hours gives a human time
@@ -82,8 +75,6 @@ const MAX_SESSION_TTL_MS = 24 * 60 * 60 * 1_000;
 const SAFE_STOP_RETRY_MS = 100;
 const SESSION_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43,128}$/u;
 const VERIFICATION_REQUEST_ID_PATTERN = /^[a-f0-9]{32}$/u;
-const INTAKE_RECEIPT_SHA256_PATTERN = /^[a-f0-9]{64}$/u;
-const OFFLINE_PREVIEW_DIGEST_PATTERN = /^sha256:[a-f0-9]{64}$/u;
 
 const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "Cache-Control": "no-store, max-age=0",
@@ -331,7 +322,6 @@ export interface LocalFoundryPublicState {
     readonly planPreview: "not_built" | "ready";
     readonly planPreviewSha256: string | null;
   };
-  readonly offlineNormalizationPreview: LocalOfflineNormalizationPreviewDto;
   readonly safeFailure?: string;
   readonly receipt?: FoundryUniversalIntakeReceipt;
   readonly sourceFacts?: FoundryUniversalSourceFactsV5;
@@ -346,15 +336,6 @@ export interface LocalFoundryAppOptions {
   readonly sessionTtlMs?: number;
   /** Trusted process configuration only; never accepted from the browser. */
   readonly privateStateRoot?: string;
-  /**
-   * Trusted process configuration only. The browser can never provide or
-   * replace source paths, signed permits, or the pinned public-key ring.
-   */
-  readonly offlineNormalizationPreview?: CreateLocalOfflineNormalizationPreviewControllerOptions;
-  /** @internal Deterministic HTTP backpressure hook; production callers omit this. */
-  readonly offlineNormalizationPreviewTestHooks?: {
-    readonly responseChunkDelayMs?: number;
-  };
   /** @internal Deterministic focused-test hooks; production callers omit this. */
   readonly referenceVerificationTestHooks?: CreateLocalReferenceVerificationControllerOptionsV0["testHooks"];
 }
@@ -457,34 +438,6 @@ function requireArtifactTokenAndDigest(url: URL, expectedToken: string): string 
   return digest.data;
 }
 
-function requireOfflinePreviewArtifactToken(
-  url: URL,
-  expectedToken: string,
-): { readonly requestId: string; readonly digest: string } {
-  const entries = [...url.searchParams.entries()];
-  const tokenValues = url.searchParams.getAll("token");
-  const requestIdValues = url.searchParams.getAll("requestId");
-  const digestValues = url.searchParams.getAll("digest");
-  if (
-    entries.length !== 3 ||
-    tokenValues.length !== 1 ||
-    requestIdValues.length !== 1 ||
-    digestValues.length !== 1 ||
-    !constantTimeTokenMatch(tokenValues[0] ?? "", expectedToken)
-  ) {
-    throw new SafeHttpError(401, "This local session link is missing or has expired.");
-  }
-  const requestId = requestIdValues[0] ?? "";
-  const digest = digestValues[0] ?? "";
-  if (!VERIFICATION_REQUEST_ID_PATTERN.test(requestId)) {
-    throw new SafeHttpError(409, "That private preview request is invalid or no longer current.");
-  }
-  if (!OFFLINE_PREVIEW_DIGEST_PATTERN.test(digest)) {
-    throw new SafeHttpError(409, "That private preview fingerprint is invalid or no longer current.");
-  }
-  return { requestId, digest };
-}
-
 function requireSourceFactsTokenAndDigest(url: URL, expectedToken: string): string {
   const entries = [...url.searchParams.entries()];
   const tokenValues = url.searchParams.getAll("token");
@@ -567,74 +520,6 @@ function send(
   response.setHeader("Content-Length", Buffer.byteLength(body));
   for (const [name, value] of Object.entries(extraHeaders)) response.setHeader(name, value);
   response.end(body);
-}
-
-function sendBytes(
-  response: ServerResponse,
-  statusCode: number,
-  contentType: string,
-  body: Buffer,
-  extraHeaders: Readonly<Record<string, string>> = {},
-  dispose?: () => void,
-  chunkDelayMs = 0,
-): void {
-  setSecurityHeaders(response);
-  response.statusCode = statusCode;
-  response.setHeader("Content-Type", contentType);
-  response.setHeader("Content-Length", body.byteLength);
-  for (const [name, value] of Object.entries(extraHeaders)) response.setHeader(name, value);
-  let disposed = false;
-  let pendingTimer: ReturnType<typeof setTimeout> | null = null;
-  const disposeOnce = (): void => {
-    if (disposed) return;
-    disposed = true;
-    if (pendingTimer !== null) clearTimeout(pendingTimer);
-    pendingTimer = null;
-    dispose?.();
-  };
-  response.once("finish", disposeOnce);
-  response.once("close", disposeOnce);
-  response.once("error", disposeOnce);
-  const maximumChunkBytes = 64 * 1024;
-  let offset = 0;
-  const scheduleNext = (): void => {
-    if (chunkDelayMs <= 0) {
-      writeNext();
-      return;
-    }
-    pendingTimer = setTimeout(() => {
-      pendingTimer = null;
-      writeNext();
-    }, chunkDelayMs);
-    pendingTimer.unref();
-  };
-  const writeNext = (): void => {
-    if (disposed || response.destroyed) return;
-    try {
-      while (offset < body.byteLength) {
-        const end = Math.min(offset + maximumChunkBytes, body.byteLength);
-        const accepted = response.write(body.subarray(offset, end));
-        offset = end;
-        if (!accepted) {
-          response.once("drain", scheduleNext);
-          return;
-        }
-        if (chunkDelayMs > 0) {
-          scheduleNext();
-          return;
-        }
-      }
-      response.end();
-    } catch (error: unknown) {
-      disposeOnce();
-      response.destroy(
-        error instanceof Error
-          ? error
-          : new Error("The byte response failed.", { cause: error }),
-      );
-    }
-  };
-  writeNext();
 }
 
 function sendJson(response: ServerResponse, statusCode: number, value: unknown): void {
@@ -767,40 +652,6 @@ function parseVerificationRequestId(value: unknown): string {
     throw new SafeHttpError(400, "The approved-file check request is invalid.");
   }
   return value;
-}
-
-function parseOfflinePreviewRequestId(value: unknown): string {
-  if (typeof value !== "string" || !VERIFICATION_REQUEST_ID_PATTERN.test(value)) {
-    throw new SafeHttpError(400, "The private offline preview request is invalid.");
-  }
-  return value;
-}
-
-function parseOfflinePreviewStartRequest(
-  body: Record<string, unknown>,
-): LocalOfflineNormalizationPreviewStartRequest {
-  assertRequiredExactKeys(
-    body,
-    ["receiptSha256", "previewAssetId", "requestId"],
-    "The private offline preview request",
-  );
-  if (
-    typeof body.receiptSha256 !== "string" ||
-    !INTAKE_RECEIPT_SHA256_PATTERN.test(body.receiptSha256)
-  ) {
-    throw new SafeHttpError(409, "The intake receipt changed. Refresh this local page before trying again.");
-  }
-  if (
-    typeof body.previewAssetId !== "string" ||
-    !/^[A-Za-z0-9][A-Za-z0-9._:@-]{0,159}$/u.test(body.previewAssetId)
-  ) {
-    throw new SafeHttpError(400, "The private preview asset reference is invalid.");
-  }
-  return {
-    receiptSha256: body.receiptSha256,
-    previewAssetId: body.previewAssetId,
-    requestId: parseOfflinePreviewRequestId(body.requestId),
-  };
 }
 
 function parseVerificationJobReference(
@@ -1455,23 +1306,8 @@ export async function startLocalFoundryApp(
   if (source.length === 0) throw new Error("Choose one source file or folder before starting the local app.");
   const requestedPort = options.port ?? 0;
   const sessionTtlMs = options.sessionTtlMs ?? LOCAL_FOUNDRY_DEFAULT_SESSION_TTL_MS;
-  const offlinePreviewResponseChunkDelayMs =
-    options.offlineNormalizationPreviewTestHooks?.responseChunkDelayMs ?? 0;
   validatePort(requestedPort);
   validateSessionTtl(sessionTtlMs);
-  if (
-    !Number.isInteger(offlinePreviewResponseChunkDelayMs) ||
-    offlinePreviewResponseChunkDelayMs < 0 ||
-    offlinePreviewResponseChunkDelayMs > 1_000 ||
-    (
-      offlinePreviewResponseChunkDelayMs > 0 &&
-      process.env.NODE_ENV !== "test"
-    )
-  ) {
-    throw new TypeError(
-      "offline preview response pacing is available only to bounded tests",
-    );
-  }
 
   const sessionToken = randomBytes(32).toString("base64url");
   if (!SESSION_TOKEN_PATTERN.test(sessionToken)) {
@@ -1490,13 +1326,6 @@ export async function startLocalFoundryApp(
   let planPreview: FoundryPlanPreviewV0 | undefined;
   let trustedStartupSourceIdentity: ReferenceVerificationSourceIdentityV0 | undefined;
   let referenceVerification: LocalReferenceVerificationControllerV0 | undefined;
-  const offlineNormalizationPreview =
-    options.offlineNormalizationPreview === undefined
-      ? undefined
-      : createLocalOfflineNormalizationPreviewController(
-          options.offlineNormalizationPreview,
-        );
-  let offlineNormalizationPreviewRequestId: string | undefined;
   let safeFailure: string | undefined;
   let boundPort = 0;
   let expectedHost = "";
@@ -1570,9 +1399,6 @@ export async function startLocalFoundryApp(
           planPreview: "not_built",
           planPreviewSha256: null,
         },
-        offlineNormalizationPreview: structuredClone(
-          LOCAL_OFFLINE_NORMALIZATION_PREVIEW_INITIAL_DTO,
-        ),
       };
     }
     return {
@@ -1585,20 +1411,6 @@ export async function startLocalFoundryApp(
         planPreview: planPreview === undefined ? "not_built" : "ready",
         planPreviewSha256: planPreview?.previewSha256 ?? null,
       },
-      offlineNormalizationPreview:
-        offlineNormalizationPreview === undefined
-          ? structuredClone(LOCAL_OFFLINE_NORMALIZATION_PREVIEW_INITIAL_DTO)
-          : offlineNormalizationPreviewRequestId !== undefined
-            ? offlineNormalizationPreview.snapshot(
-                offlineNormalizationPreviewRequestId,
-              )
-            : phase === "ready" && receipt !== undefined
-              ? offlineNormalizationPreview.availability(
-                  receipt.receiptSha256,
-                )
-              : structuredClone(
-                  LOCAL_OFFLINE_NORMALIZATION_PREVIEW_INITIAL_DTO,
-                ),
       ...(safeFailure === undefined ? {} : { safeFailure }),
       ...(receipt === undefined ? {} : { receipt }),
       ...(sourceFacts === undefined ? {} : { sourceFacts }),
@@ -2060,205 +1872,6 @@ export async function startLocalFoundryApp(
         }
         return;
       }
-      if (
-        method === "POST" &&
-        url.pathname === "/api/offline-normalization-preview/start"
-      ) {
-        requireSessionToken(url, sessionToken);
-        requireSameOriginPost(request, origin);
-        const body = await readJsonObject(
-          request,
-          LOCAL_FOUNDRY_MAX_REQUEST_BODY_BYTES,
-          "The private offline preview request",
-        );
-        const previewRequest = parseOfflinePreviewStartRequest(body);
-        if (
-          phase !== "ready" ||
-          receipt === undefined ||
-          receipt.receiptSha256 !== previewRequest.receiptSha256 ||
-          offlineNormalizationPreview === undefined
-        ) {
-          throw new SafeHttpError(
-            409,
-            "No trusted private offline preview is ready for this exact receipt.",
-          );
-        }
-        if (
-          offlineNormalizationPreviewRequestId !== undefined &&
-          offlineNormalizationPreviewRequestId !== previewRequest.requestId
-        ) {
-          throw new SafeHttpError(
-            409,
-            "A different private preview request already owns this local session.",
-          );
-        }
-        const prepared = offlineNormalizationPreview.prepare(previewRequest);
-        if (prepared.state !== "ready") {
-          sendJson(response, 200, prepared);
-          return;
-        }
-        offlineNormalizationPreviewRequestId = previewRequest.requestId;
-        const run = offlineNormalizationPreview.start(previewRequest);
-        void run.catch(() => undefined);
-        sendJson(
-          response,
-          202,
-          offlineNormalizationPreview.snapshot(previewRequest.requestId),
-        );
-        return;
-      }
-      if (
-        method === "POST" &&
-        url.pathname === "/api/offline-normalization-preview/status"
-      ) {
-        requireSessionToken(url, sessionToken);
-        requireSameOriginPost(request, origin);
-        const body = await readJsonObject(
-          request,
-          LOCAL_FOUNDRY_MAX_REQUEST_BODY_BYTES,
-          "The private offline preview status request",
-        );
-        assertRequiredExactKeys(
-          body,
-          ["requestId"],
-          "The private offline preview status request",
-        );
-        const requestId = parseOfflinePreviewRequestId(body.requestId);
-        if (
-          offlineNormalizationPreview === undefined ||
-          offlineNormalizationPreviewRequestId !== requestId
-        ) {
-          throw new SafeHttpError(409, "That private preview request is no longer current.");
-        }
-        const current = offlineNormalizationPreview.status(requestId);
-        if (current === null) {
-          throw new SafeHttpError(409, "That private preview request is no longer current.");
-        }
-        sendJson(response, 200, current);
-        return;
-      }
-      if (
-        method === "POST" &&
-        url.pathname === "/api/offline-normalization-preview/cancel"
-      ) {
-        requireSessionToken(url, sessionToken);
-        requireSameOriginPost(request, origin);
-        const body = await readJsonObject(
-          request,
-          LOCAL_FOUNDRY_MAX_REQUEST_BODY_BYTES,
-          "The stop-private-preview request",
-        );
-        assertRequiredExactKeys(
-          body,
-          ["requestId"],
-          "The stop-private-preview request",
-        );
-        const requestId = parseOfflinePreviewRequestId(body.requestId);
-        if (
-          offlineNormalizationPreview === undefined ||
-          offlineNormalizationPreviewRequestId !== requestId
-        ) {
-          throw new SafeHttpError(409, "That private preview request is no longer current.");
-        }
-        const current = await offlineNormalizationPreview.cancel(requestId);
-        if (current === null) {
-          throw new SafeHttpError(409, "That private preview request is no longer current.");
-        }
-        sendJson(response, 200, current);
-        return;
-      }
-      if (
-        method === "GET" &&
-        url.pathname === "/api/offline-normalization-preview/output"
-      ) {
-        const artifactRequest = requireOfflinePreviewArtifactToken(
-          url,
-          sessionToken,
-        );
-        if (
-          offlineNormalizationPreview === undefined ||
-          offlineNormalizationPreviewRequestId !== artifactRequest.requestId
-        ) {
-          throw new SafeHttpError(409, "That private preview output is no longer current.");
-        }
-        const report = offlineNormalizationPreview.readVerifiedReport(
-          artifactRequest.requestId,
-        );
-        if (report === null) {
-          throw new SafeHttpError(409, "The verified private preview output is not available.");
-        }
-        if (artifactRequest.digest !== report.output.sha256) {
-          throw new SafeHttpError(409, "That private preview output fingerprint is no longer current.");
-        }
-        const lease = offlineNormalizationPreview.acquireVerifiedOutput(
-          artifactRequest.requestId,
-          artifactRequest.digest,
-          () => {
-            response.destroy();
-          },
-        );
-        if (lease === null) {
-          throw new SafeHttpError(
-            409,
-            "That private preview output is already being sent or is no longer available.",
-          );
-        }
-        try {
-          sendBytes(
-            response,
-            200,
-            "model/gltf-binary",
-            lease.normalizedGlb,
-            {
-              "Content-Disposition":
-                "attachment; filename=\"foundry-private-offline-format-preview.glb\"",
-            },
-            () => {
-              lease.release();
-            },
-            offlinePreviewResponseChunkDelayMs,
-          );
-        } catch (error: unknown) {
-          lease.release();
-          throw error;
-        }
-        return;
-      }
-      if (
-        method === "GET" &&
-        url.pathname === "/api/offline-normalization-preview/report"
-      ) {
-        const artifactRequest = requireOfflinePreviewArtifactToken(
-          url,
-          sessionToken,
-        );
-        if (
-          offlineNormalizationPreview === undefined ||
-          offlineNormalizationPreviewRequestId !== artifactRequest.requestId
-        ) {
-          throw new SafeHttpError(409, "That private preview report is no longer current.");
-        }
-        const report = offlineNormalizationPreview.readVerifiedReport(
-          artifactRequest.requestId,
-        );
-        if (report === null) {
-          throw new SafeHttpError(409, "The verified private preview report is not available.");
-        }
-        if (artifactRequest.digest !== report.reportSha256) {
-          throw new SafeHttpError(409, "That private preview report fingerprint is no longer current.");
-        }
-        send(
-          response,
-          200,
-          "application/json; charset=utf-8",
-          `${JSON.stringify(report, null, 2)}\n`,
-          {
-            "Content-Disposition":
-              "attachment; filename=\"foundry-private-offline-format-preview-report.json\"",
-          },
-        );
-        return;
-      }
       if (method === "POST" && url.pathname === "/api/plan-preview") {
         requireSessionToken(url, sessionToken);
         if (request.headers.origin !== origin) {
@@ -2395,9 +2008,6 @@ export async function startLocalFoundryApp(
               referenceVerification = undefined;
             }
           });
-          if (offlineNormalizationPreview !== undefined) {
-            await offlineNormalizationPreview.stop();
-          }
         } catch {
           operatorStopPreparing = false;
           // Unless the session itself has begun to end meanwhile: that never goes
@@ -2412,7 +2022,6 @@ export async function startLocalFoundryApp(
         sendJson(response, 202, {
           stopping: true,
           verificationStopped: true,
-          offlinePreviewStopped: true,
         });
         setImmediate(() => {
           void stopServer("operator");
@@ -2436,11 +2045,6 @@ export async function startLocalFoundryApp(
           "/api/reference-verification/cancel",
           "/api/reference-verification/resume",
           "/api/reference-verification/report",
-          "/api/offline-normalization-preview/start",
-          "/api/offline-normalization-preview/status",
-          "/api/offline-normalization-preview/cancel",
-          "/api/offline-normalization-preview/output",
-          "/api/offline-normalization-preview/report",
           "/api/plan-preview",
           "/api/plan-dossier",
           "/api/stop",
@@ -2471,7 +2075,6 @@ export async function startLocalFoundryApp(
     admissionDraft = undefined;
     planPreview = undefined;
     trustedStartupSourceIdentity = undefined;
-    offlineNormalizationPreviewRequestId = undefined;
     safeFailure = undefined;
   };
 
@@ -2495,9 +2098,6 @@ export async function startLocalFoundryApp(
           referenceVerification = undefined;
         }
       });
-      if (offlineNormalizationPreview !== undefined) {
-        await offlineNormalizationPreview.stop();
-      }
       await new Promise<void>((resolveClose) => {
         server.close(() => {
           resolveClose();

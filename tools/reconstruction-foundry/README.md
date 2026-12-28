@@ -37,66 +37,6 @@ What this screen cannot do:
 - It cannot measure this computer, discover credentials, invent a cloud price, contact a provider, start a process, or authorize spending.
 - It creates no cloud or internet request of its own. Use a truly local disk or removable drive: a mapped, shared, or cloud-synced drive can make Windows fetch file bytes from another computer and is unsupported.
 
-### Optional GLB format preview
-
-The page contains a separate **Optional offline GLB format preview** panel. In
-the normal command shown above, this panel stays blocked. That is intentional:
-the browser is not allowed to choose a file path, supply its own trust key, or
-grant itself permission to process a file.
-
-The panel becomes available only when a trusted process has already supplied
-all three of these things to the local app:
-
-1. one exact intake receipt tied to one exact local GLB;
-2. one pinned public key chosen outside the browser; and
-3. one short-lived, signed permit for the exact source bytes and the exact
-   format-only operation. The trusted local process accepts that permit digest
-   at most once while that process remains alive.
-
-When those checks match, the operator can request one attempt. The click sends
-only opaque receipt, asset, and request references; it does not record a new
-operator statement, approve rights, or issue the signed permit.
-The app reads the exact file into memory and gives the transform helper only
-those bytes, never the file path. It reads the file again after transformation,
-then gives the fresh bytes and candidate to a separate verifier helper. That
-second helper repeats the complete deterministic checks away from the app's
-main event loop before any download is offered. Both helpers must be confirmed
-stopped. The result is kept in this process's memory only until the permit
-expires or the local session stops.
-
-This preview does **not** add detail, improve appearance, reconstruct geometry,
-prove physical accuracy, approve rights, or make anything production-ready.
-It has authority `none`, and production execution remains disabled. The helper
-has a 64 MiB input/output cap, a deadline, and V8 heap settings. Those are not a
-hard whole-process or computer-memory limit: transferred buffers and native or
-WASM code can use memory outside the V8 heap, and the process can still run out
-of memory. It runs as the current Windows user, is **not a security sandbox**,
-and must receive only a trusted private source.
-
-The controller rejects direct network-share/device paths, noncanonical paths,
-and symbolic links, junctions, or hard-linked source files that are present
-when it checks. This is not protection against another program running as the
-same Windows user and deliberately replacing part of the path during the read.
-It also cannot prove that a normal drive-letter path is not a mapped drive or
-cloud placeholder.
-That fact is therefore reported as `localVolumeEstablished: false`. Independently
-confirm that the source is on a truly local disk before enabling this preview;
-otherwise Windows could fetch bytes over a network despite the app making no
-network request of its own.
-
-The app deliberately writes no server output file and clears its buffers only
-on a best-effort basis. This is not secure erasure: Windows paging, crash
-dumps, or other operating-system behaviour may leave additional copies.
-
-Downloading creates another copy. The browser writes the GLB or JSON report
-to its normal Downloads location, which may be cloud-synced. The operator is
-responsible for that downloaded copy, while the app keeps its separate memory
-copy until permit expiry or session stop. A consumed permit cannot be reused in
-the same trusted local process. This memory-only controller cannot prove
-single use across a complete process restart; the trusted permit issuer or a
-future durable orchestration ledger must prevent that wider replay. Start a
-new local session with a newly issued permit for another legitimate attempt.
-
 To stop it, click **Stop local session** on the page, or press this exact keyboard command in the same PowerShell window:
 
 ```text
@@ -105,12 +45,12 @@ Ctrl+C
 
 The private session also stops by itself after four hours. The page keeps showing the time remaining and warns during the final 15 minutes. Start the command again to make a new session. If a fixed local port is necessary, add `--port 43127` using any free port from 1024 through 65535.
 
-The app does not say that it has stopped until it can confirm that every preview
-helper has ended and every read-only source-file handle has closed. If either
-confirmation fails or does not answer promptly, the local server remains in its
-**stopping** state instead of reporting a completed stop. A program that called
-`stop()` can try again immediately. The app also keeps trying automatically,
-including after the four-hour limit, until it receives both confirmations.
+The app does not say that it has stopped until a running file check has
+confirmed that it stopped. If that confirmation fails, no completed stop is
+reported: after **Stop local session** the session stays open and the button can
+be pressed again; after a program's `stop()` or the four-hour limit the app
+stays in its **stopping** state and keeps trying by itself until it is
+confirmed. A program that called `stop()` can also try again immediately.
 
 ## Advanced commands
 
@@ -199,44 +139,6 @@ atomically promotes it. Existing outputs are never replaced. This is local
 custody work; it does not plan a job, dispatch compute, train, sign, publish, or
 promote a runtime package.
 
-The shared Foundry package now also contains a sealed `inspect_sources` worker
-core for the next execution slice. It accepts one exact verified stage plus a
-single-stage, zero-cost local JobSpec; rejects arbitrary commands, network/GPU
-use, links, hardlinks, incomplete purpose-aware rights, evidence drift, and
-overlapping output paths; then performs handle-bound full hashes and bounded
-header detection. It writes canonical `source-inspection.json` followed by a
-self-digested `artifact-index.json` commit marker in a new private directory.
-Both artifacts have authority `none`. The worker explicitly records that the
-upstream execution subject, live approval, worker-profile allowlist, and fence
-are not established inside the worker. It is therefore exported for a future
-reviewed control-plane adapter but is intentionally not exposed as a CLI/API
-run command yet. It does not decode payloads, reconstruct geometry, increase
-visual detail, register an artifact, sign, publish, or promote anything.
-
-The package also contains the first bounded proof core for
-`normalize_mesh_glb/v0`. Its test-only in-memory harness accepts exactly one
-hash-and-size-bound GLB and rejects `.gltf`, URIs, input extensions, extras,
-materials/textures/images, cameras, skins, animations, morph targets, sparse
-or quantized accessors, custom attributes, non-triangle topology, and
-non-identity transforms. The reviewed subset is indexed static geometry with
-float32 `POSITION` and uint16/uint32 indices, one tightly packed accessor per
-buffer view. It registers only glTF Transform's `EXT_meshopt_compression`
-extension and manually selects its lossless `NONE`-filter encoder path; it
-does not call the convenience `meshopt()` transform or any quantize, reorder,
-simplify, weld, deduplicate, prune, or texture operation. Before and after GLBs
-must have zero Khronos Validator errors and warnings, and every output view is
-independently meshopt-decoded into an exact canonical semantic snapshot before
-the authority-`none`, self-digested report is returned.
-
-Production `normalize_mesh_glb/v0` execution is disabled on every platform
-before source parsing or filesystem access. A byte hash alone is not execution
-authority: the reviewed adapter must still bind the exact verified stage,
-ingest/admission evidence, JobSpec, live attempt/fence, worker profile, and
-purpose-aware normalization-derivative rights. Recipe-stage scoping and that
-control-plane binding remain blocked, so no CLI, API, scheduler, provider, or
-object-store path can run this transform. The pure harness requires
-`NODE_ENV=test` and is deliberately absent from the package root export.
-
 `plan-job-draft` compiles one explicit digest-pinned stage recipe against the
 exact manifest into local and/or remote routing candidates. It checks input
 identity, purpose-aware rights, local/remote capacity, D-016's local-training
@@ -255,13 +157,6 @@ layout, dtype/endian, or serialization. A passing result remains an
 does not bind the ingest manifest, JobSpec, provider plan, durable attempt
 ledger, quality contract, or trusted signature, so signing, registration,
 runtime use, publication, and promotion stay blocked.
-
-Production `inspect_sources` file-output execution currently fails closed on Windows. Portable
-Node filesystem APIs cannot prove a private Windows ACL, so a reviewed Windows
-ACL or OS-sandbox backend is required before this worker can run there outside
-its test-only core harness. The harness is guarded by `NODE_ENV=test` and is
-not exported from the package root. No CLI, API, scheduler, or provider adapter
-invokes the worker yet.
 
 `prepare` is local and read-only with respect to the Twin folder. It writes
 three immutable evidence sidecars to a separate output folder.
@@ -283,7 +178,8 @@ intake.
 
 ## Keyless signing handoff
 
-Download the exact signing payload from the visible Foundry review screen.
+Download the exact signing payload from the operator API
+(`GET /admin/reconstruction-foundry/releases/<release id>/signing-payload`).
 `prepare-signing-request` validates every payload byte and writes:
 
 - `dsse-pae.bin`: the exact raw bytes the controlled Ed25519 KMS must sign;
@@ -292,6 +188,7 @@ Download the exact signing payload from the visible Foundry review screen.
 
 Ask the KMS to sign `dsse-pae.bin` as a **RAW Ed25519 message**. Then pass only
 the returned base64 signature and trusted key ID to `assemble-attestation`.
-The CLI accepts no private-key option and never signs anything itself. Upload
-the assembled `.dsse.json` through the Foundry review screen for server-side
-trusted-key verification.
+The CLI accepts no private-key option and never signs anything itself. Send
+the assembled `.dsse.json` to the operator API
+(`POST /admin/reconstruction-foundry/releases/<release id>/attestations/verify`)
+for server-side trusted-key verification.

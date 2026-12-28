@@ -1,0 +1,52 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "check-sh",
+          "dir": ".",
+          "run": "env -u CI -u GITHUB_ACTIONS -u LAB_PG $(env | grep -o '^VENVIEWER_[A-Z0-9_]*' | sed 's/^/-u /' | tr '\\n' ' ') CHECK_SECONDS=2000 bash scripts/check.sh"
+        },
+        {
+          "name": "every-type",
+          "dir": ".",
+          "run": "pnpm -r typecheck"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "the-files-are-gone",
+          "dir": ".",
+          "run": "for f in packages/reconstruction-foundry/src/__tests__/normalize-mesh-glb-worker.test.ts packages/reconstruction-foundry/src/__tests__/offline-normalize-mesh-glb-preview.test.ts packages/reconstruction-foundry/src/normalize-mesh-glb-worker.ts packages/reconstruction-foundry/src/offline-normalize-mesh-glb-preview.ts tools/reconstruction-foundry/src/__tests__/local-app-offline-normalization-preview.test.ts tools/reconstruction-foundry/src/__tests__/local-offline-normalization-preview.test.ts tools/reconstruction-foundry/src/__tests__/offline-normalization-preview-browser-qa-harness.ts tools/reconstruction-foundry/src/__tests__/offline-normalization-preview-verifier.test.ts tools/reconstruction-foundry/src/local-offline-normalization-preview-verifier.ts tools/reconstruction-foundry/src/local-offline-normalization-preview.ts tools/reconstruction-foundry/src/offline-normalization-preview-verifier.worker.ts tools/reconstruction-foundry/src/offline-normalization-preview.worker.ts; do test ! -e $f || { echo still there: $f; exit 1; }; done; echo all gone"
+        },
+        {
+          "name": "builds",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build && pnpm --filter @omnitwin/reconstruction-foundry build && pnpm --filter @omnitwin/reconstruction-foundry-cli build && pnpm --filter @omnitwin/api build"
+        },
+        {
+          "name": "small-app-suites",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/reconstruction-foundry test && pnpm --filter @omnitwin/reconstruction-foundry-cli test"
+        },
+        {
+          "name": "small-app-starts-and-works",
+          "dir": ".",
+          "run": "node .checks-lab/small-app.mjs /tmp/small-app-source"
+        },
+        {
+          "name": "other-commands",
+          "dir": ".",
+          "run": "node .checks-lab/other-commands.mjs"
+        },
+        {
+          "name": "the-panels-addresses",
+          "dir": ".",
+          "run": "mkdir -p /tmp/panel-source && printf 'a,b\\n1,2\\n' > /tmp/panel-source/notes.csv && node .checks-lab/addresses.mjs tools/reconstruction-foundry /tmp/panel-source"
+        }
+      ]
+    }
+  }
+}
