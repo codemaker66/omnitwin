@@ -83,7 +83,6 @@ const PROFILE: SplatRuntimeProfile = {
   maxStdDev: 2.236,
   lod: true,
   lodSplatCount: 1_500_000,
-  motionLodSplatCount: 600_000,
   maxSh: 3,
   motionDpr: 0.5,
   settledDpr: 1.5,
@@ -263,21 +262,6 @@ describe("RoomSplatScene runtime wiring", () => {
     expect(mountedUrls().some((url) => url.endsWith(".rad"))).toBe(false);
   });
 
-  it("scales the renderer's budget down to the motion budget while the camera reports motion", () => {
-    render(<RoomSplatScene room={ROOM} />);
-
-    const onMotionChange = recorded.cameras[0]?.["onMotionChange"] as (moving: boolean) => void;
-    const scaleFns = recorded.layers.map((layer) => layer["lodScaleFn"] as () => number);
-    expect(typeof onMotionChange).toBe("function");
-    expect(new Set(scaleFns).size).toBe(1);
-
-    const scale = scaleFns[0];
-    expect(scale?.()).toBe(1);
-    onMotionChange(true);
-    expect(scale?.()).toBeCloseTo(600_000 / 1_500_000, 6);
-    onMotionChange(false);
-    expect(scale?.()).toBe(1);
-  });
   it("hands the camera the same spawn and bounds objects across re-renders, so a progress tick cannot re-seat the view", () => {
     const { rerender } = render(<RoomSplatScene room={ROOM} />);
     rerender(<RoomSplatScene room={ROOM} />);

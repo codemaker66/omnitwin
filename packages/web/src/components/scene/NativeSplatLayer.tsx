@@ -28,8 +28,6 @@ export interface NativeSplatLayerProps {
   readonly scale?: number | Vector3Tuple;
   readonly includeRendererHost?: boolean;
   readonly runtime?: NativeSplatRuntime;
-  /** Whole capture levels are selected by the room controller; native never thins individual splats. */
-  readonly lodScaleFn?: () => number;
   /** Complete level cache for immediate motion/detail switching, bounded to two snapshots. */
   readonly residencyGroup?: string;
   readonly onFirstFrame?: () => void;
@@ -42,7 +40,6 @@ export interface NativeSplatLayerProps {
 
 interface NativeRendererMountProps {
   readonly runtime?: NativeSplatRuntime;
-  readonly lodScaleFn?: () => number;
   readonly onFirstFrame?: () => void;
   readonly minimumDrawnSources?: number;
 }
@@ -143,7 +140,7 @@ function AvailableNativeSplatLayer(props: NativeSplatLayerProps): ReactElement {
   // The anchor participates in the actual parent graph, including fixture Z-up groups.
   // There is no separate per-layer renderer or draw hidden under it.
   return <>
-    {(props.includeRendererHost ?? true) && <NativeSplatRendererMount runtime={props.runtime} lodScaleFn={props.lodScaleFn} onFirstFrame={props.onFirstFrame} minimumDrawnSources={props.minimumDrawnSources} />}
+    {(props.includeRendererHost ?? true) && <NativeSplatRendererMount runtime={props.runtime} onFirstFrame={props.onFirstFrame} minimumDrawnSources={props.minimumDrawnSources} />}
     <primitive object={anchor} visible={props.visible ?? true} position={position} rotation={rotation} scale={scale} />
   </>;
 }

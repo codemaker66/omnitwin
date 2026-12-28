@@ -18,12 +18,6 @@ export interface SplatRuntimeSettings {
    * count this is the complete reconstruction; the tree then costs nothing.
    */
   readonly lodSplatCount: number;
-  /**
-   * Gaussians on screen while the view is moving. This is the number that
-   * sets the frame rate under a drag; the resting budget never does, because
-   * a still view under the demand loop renders no frames at all.
-   */
-  readonly motionLodSplatCount: number;
   /** Highest spherical-harmonic degree evaluated per Gaussian, 0 to 3. */
   readonly maxSh: number;
   /** Pixel ratio while the view is moving. */
@@ -88,7 +82,6 @@ export const SPLAT_RUNTIME_PROFILES: Readonly<Record<DeviceTier, SplatRuntimeSet
     maxStdDev: SPLAT_MAX_STD_DEV,
     lod: true,
     lodSplatCount: 600_000,
-    motionLodSplatCount: 150_000,
     maxSh: 3,
     motionDpr: 1,
     settledDpr: 1,
@@ -99,7 +92,6 @@ export const SPLAT_RUNTIME_PROFILES: Readonly<Record<DeviceTier, SplatRuntimeSet
     maxStdDev: SPLAT_MAX_STD_DEV,
     lod: true,
     lodSplatCount: 1_500_000,
-    motionLodSplatCount: 300_000,
     maxSh: 3,
     motionDpr: 1,
     settledDpr: 1.5,
@@ -110,7 +102,6 @@ export const SPLAT_RUNTIME_PROFILES: Readonly<Record<DeviceTier, SplatRuntimeSet
     maxStdDev: SPLAT_MAX_STD_DEV,
     lod: true,
     lodSplatCount: 3_000_000,
-    motionLodSplatCount: 500_000,
     maxSh: 3,
     motionDpr: 1,
     settledDpr: 2,
@@ -121,7 +112,6 @@ export const SPLAT_RUNTIME_PROFILES: Readonly<Record<DeviceTier, SplatRuntimeSet
     maxStdDev: SPLAT_MAX_STD_DEV,
     lod: false,
     lodSplatCount: 8_000_000,
-    motionLodSplatCount: 2_500_000,
     maxSh: 3,
     motionDpr: 1,
     settledDpr: 2,
@@ -143,7 +133,6 @@ const RANGES = {
   settledDpr: { min: 0.25, max: 3, allowZero: false, integer: false },
   /** Retained budget range; actual native storage limits are checked per device. */
   lodSplatCount: { min: 65_536, max: 16_777_216, allowZero: false, integer: true },
-  motionLodSplatCount: { min: 65_536, max: 16_777_216, allowZero: false, integer: true },
   maxSh: { min: 0, max: 3, allowZero: true, integer: true },
 } as const satisfies Record<string, NumericRange>;
 
@@ -167,7 +156,6 @@ const NUMERIC_KEYS: Readonly<Record<string, NumericField>> = {
   std: "maxStdDev",
   dpr: "motionDpr",
   rest: "settledDpr",
-  motion: "motionLodSplatCount",
   sh: "maxSh",
 };
 
@@ -175,9 +163,9 @@ const NUMERIC_KEYS: Readonly<Record<string, NumericField>> = {
  * Reads runtime overrides from a query string.
  *
  * The grammar is one parameter, `splat`, holding comma-separated `key:value`
- * pairs: `?splat=sort:50,std:2.236,dpr:0.5,rest:1.5,lod:1500000,motion:750000,sh:1,tier:medium`.
+ * pairs: `?splat=sort:50,std:2.236,dpr:0.5,rest:1.5,lod:1500000,sh:1,tier:medium`.
  * `lod` takes the resting budget, or `on` for the tier's budget, or `off`;
- * `motion` is the budget while the view moves; `sh` caps the harmonic degree.
+ * `sh` caps the harmonic degree.
  * Unknown keys
  * and malformed or out-of-domain values are ignored individually; a later
  * valid value for the same key wins. Numbers are clamped to sane ranges so a
@@ -232,11 +220,10 @@ export function parseSplatOverrides(search: string): SplatRuntimeOverrides {
  * `allowOverrides` gates the query string entirely: production callers pass
  * false (or nothing) and get the tier table; the DEV hook passes true so the
  * drag budget can sweep. A `tier` override re-tiers first, and the remaining
- * fields apply on top of that tier. Two invariants hold whatever the query
- * says, because breaking either would drop detail exactly when the view comes
+ * fields apply on top of that tier. One invariant holds whatever the query
+ * says, because breaking it would drop detail exactly when the view comes
  * to rest, which is the one thing a viewer notices: the settled ratio never
- * falls below the motion ratio, and the motion budget never exceeds the
- * resting budget.
+ * falls below the motion ratio.
  */
 export function resolveSplatRuntimeProfile(
   tier: DeviceTier,
@@ -251,7 +238,6 @@ export function resolveSplatRuntimeProfile(
   return {
     ...merged,
     settledDpr: Math.max(merged.settledDpr, merged.motionDpr),
-    motionLodSplatCount: Math.min(merged.motionLodSplatCount, merged.lodSplatCount),
     tier: effectiveTier,
     source: overridden ? "override" : "tier",
   };
