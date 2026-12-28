@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import {
   isClientSideRole,
   isOfficeRole,
@@ -28,6 +28,8 @@ import type { Database } from "../db/client.js";
 import { isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
 import { clipName } from "../utils/clip-name.js";
 import { canManageVenue } from "../utils/query.js";
+import { holdRequestEvent } from "./request-notices.js";
+import { requestNobodyHas, tellOfUnheardWords, toldOf, unheardWordsFor, type RequestToldOf, type UnheardTold } from "./unheard-words.js";
 
 // ---------------------------------------------------------------------------
 // Conversations — the core (goal 19 S1; D4, D6, D11).
@@ -139,16 +141,50 @@ export async function clientHoldsEventLink(conn: Conn, userId: string, eventId: 
     .from(eventConfigurationLinks)
     .innerJoin(configurations, eq(configurations.id, eventConfigurationLinks.configurationId))
     .innerJoin(events, eq(events.id, eventConfigurationLinks.eventId))
-    .where(and(
-      eq(eventConfigurationLinks.eventId, eventId),
-      eq(configurations.userId, userId),
-      eq(configurations.isPublicPreview, false),
-      isNull(configurations.deletedAt),
-      inArray(eventConfigurationLinks.linkType, [...CLIENT_LINK_TYPES]),
-      isNull(events.deletedAt),
-    ))
+    .where(and(eq(configurations.userId, userId), liveClientLink([eventId])))
     .limit(1);
   return link !== undefined;
+}
+
+/** The live links to any of these events, as `<event>:<person>`: what
+ *  clientHoldsEventLink asks about one, for a whole list at once. */
+export async function liveClientLinksOf(conn: Conn, eventIds: readonly string[]): Promise<ReadonlySet<string>> {
+  if (eventIds.length === 0) return new Set();
+  const rows = await conn
+    .select({ eventId: eventConfigurationLinks.eventId, userId: configurations.userId })
+    .from(eventConfigurationLinks)
+    .innerJoin(configurations, eq(configurations.id, eventConfigurationLinks.configurationId))
+    .innerJoin(events, eq(events.id, eventConfigurationLinks.eventId))
+    .where(liveClientLink(eventIds));
+  return new Set(rows.flatMap((row) => (row.userId === null ? [] : [`${row.eventId}:${row.userId}`])));
+}
+
+/** What makes a link to one of these events a live one, whoever's it is. */
+function liveClientLink(eventIds: readonly string[]): SQL | undefined {
+  return and(
+    inArray(eventConfigurationLinks.eventId, [...new Set(eventIds)]),
+    eq(configurations.isPublicPreview, false),
+    isNull(configurations.deletedAt),
+    inArray(eventConfigurationLinks.linkType, [...CLIENT_LINK_TYPES]),
+    isNull(events.deletedAt),
+  );
+}
+
+/** Everybody on the client's side who holds a live link to the event, by
+ *  name: the same rows clientHoldsEventLink asks about one person. */
+export async function clientsOfEvent(conn: Conn, eventId: string): Promise<readonly { readonly id: string; readonly name: string; readonly role: string }[]> {
+  const rows = await conn
+    .select({ id: users.id, name: users.name, role: users.role })
+    .from(eventConfigurationLinks)
+    .innerJoin(configurations, eq(configurations.id, eventConfigurationLinks.configurationId))
+    .innerJoin(events, eq(events.id, eventConfigurationLinks.eventId))
+    .innerJoin(users, eq(users.id, configurations.userId))
+    .where(liveClientLink([eventId]))
+    .orderBy(asc(users.name), asc(users.id));
+  // One plan or several, each person once; and staff who own a plan on the
+  // event are no client of it.
+  const clients = new Map(rows.filter((row) => isClientSideRole(row.role)).map((row) => [row.id, row]));
+  return [...clients.values()];
 }
 
 /** The audience decision for one thread, with the link proved for the
@@ -415,7 +451,7 @@ async function appendMessage(
       .where(eq(threads.id, thread.id));
     return { replay: false, row: fresh };
   }
-  if (seed.idempotencyKey === null) throw new Error("a system message cannot conflict");
+  if (seed.idempotencyKey === null) throw new Error("a message without a key cannot conflict");
   const [existing] = await conn
     .select()
     .from(messages)
@@ -440,11 +476,36 @@ export async function postSystemMessage(
   return serializeMessage(row, []);
 }
 
-export interface SendMessageOk {
-  readonly ok: true;
-  readonly replay: boolean;
+/** A message, and its thread as the message left it. */
+export interface MessageInThread {
   readonly thread: Thread;
   readonly message: Message;
+}
+
+/** The words somebody wrote as they took a step of a request ("Reopen this
+ *  request"), kept in the step's own transaction: a message of theirs like any
+ *  other, so that whoever reads the thread reads it as their words. */
+export async function postStepWords(
+  conn: Conn,
+  threadId: string,
+  author: Pick<ConversationActor, "id" | "name" | "role">,
+  body: string,
+  key: string | null,
+): Promise<MessageInThread | null> {
+  const thread = await loadThread(conn, threadId);
+  if (thread === null) return null;
+  const { row } = await appendMessage(conn, thread, {
+    kind: "text", authorUserId: author.id, authorName: author.name, authorRole: author.role, body, idempotencyKey: key,
+  });
+  return { thread: serializeThread(await loadThread(conn, threadId) ?? thread), message: serializeMessage(row, []) };
+}
+
+export interface SendMessageOk extends MessageInThread {
+  readonly ok: true;
+  readonly replay: boolean;
+  /** Whom the house tells of a client's words that nobody would hear; null
+   *  where somebody has the request in hand, or it is about none. */
+  readonly unheard: UnheardTold | null;
 }
 
 export async function sendMessageCore(
@@ -463,19 +524,25 @@ export async function sendMessageCore(
   // their retry (the same key) was a replay, which is never announced, so the
   // other side was never told of the message.
   const sent = await db.transaction(async (tx) => {
+    // A client's words about a request may have to be told in the inbox, which
+    // takes the event: before the thread, as every other writer takes it.
+    const ofRequest = isClientSideRole(actor.role) ? thread.requestId : null;
+    if (ofRequest !== null) await holdRequestEvent(tx, thread.eventId);
     const appended = await appendMessage(tx, thread, {
       kind: "text", authorUserId: actor.id, authorName: actor.name, authorRole: actor.role,
       body: input.body, idempotencyKey: input.idempotencyKey,
     });
     const after = await loadThread(tx, threadId);
     const receipts = appended.replay ? (await receiptsFor(tx, [appended.row.id])).get(appended.row.id) ?? [] : [];
-    return { ...appended, after, receipts };
+    const unheard = ofRequest === null || appended.replay ? null : await tellOfUnheardWords(tx, ofRequest, appended.row);
+    return { ...appended, after, receipts, unheard };
   });
   return {
     ok: true,
     replay: sent.replay,
     thread: serializeThread(sent.after ?? thread),
     message: serializeMessage(sent.row, sent.receipts),
+    unheard: sent.unheard,
   };
 }
 
@@ -553,12 +620,20 @@ export async function listMessagesCore(
   return { ok: true, thread: serializeThread(thread), messages: page, cursor: last?.cursor ?? query.after };
 }
 
+export interface MarkReceiptOk {
+  readonly ok: true;
+  readonly receipt: MessageReceipt;
+  /** The request whose client is heard with this tick: it stops waiting on
+   *  every board. Null for any other. */
+  readonly heard: RequestToldOf | null;
+}
+
 export async function markReceiptCore(
   db: Database,
   actor: ConversationActor,
   messageId: string,
   input: MarkReceipt,
-): Promise<{ ok: true; receipt: MessageReceipt } | ConversationDeny> {
+): Promise<MarkReceiptOk | ConversationDeny> {
   const [found] = await db
     .select({ message: messages, thread: threads })
     .from(messages)
@@ -570,6 +645,11 @@ export async function markReceiptCore(
   if (found.message.authorUserId === actor.id) {
     return deny(409, "OWN_MESSAGE", "You wrote this; there is nothing to mark.");
   }
+
+  // The newest of a client's unheard words: with it, they are all heard.
+  const about = isClientSideRole(actor.role) || !isClientSideRole(found.message.authorRole) ? null : found.thread.requestId;
+  const waited = about === null ? null : await requestNobodyHas(db, about);
+  const lastUnheard = waited === null ? undefined : (await unheardWordsFor(db, [waited.id])).get(waited.id)?.messageId;
 
   const now = new Date();
   const [row] = await db
@@ -603,6 +683,7 @@ export async function markReceiptCore(
       readAt: iso(row.readAt),
       acknowledgedAt: iso(row.acknowledgedAt),
     },
+    heard: waited !== null && lastUnheard === messageId ? toldOf(waited) : null,
   };
 }
 

@@ -1,0 +1,12 @@
+{
+ "a-free-line-marked": {
+  "file": "packages/web/src/components/proposal/quote-vat.ts",
+  "from": " || line.lineTotalMinor === 0) return null;",
+  "to": ") return null;"
+ },
+ "the-mark-never-explained": {
+  "file": "packages/web/src/components/proposal/quote-vat.ts",
+  "from": "? `${included} Items marked “no\\u00a0VAT” carry none.` : included",
+  "to": "? included : included"
+ }
+}

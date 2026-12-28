@@ -11,7 +11,8 @@
       "n": 2,
       "job": "Reply to a web enquiry",
       "target": { "clicks": 2, "fields": 0, "words": "2: read the draft, send" },
-      "reading": "Sent from the product: the journey also asserts one message at the mail provider, to the enquirer, in the venue's name."
+      "reading": "Sent from the product: the journey also asserts one message at the mail provider, to the enquirer, in the venue's name.",
+      "pin": { "clicks": 2, "fields": 0, "path": "The enquiry in the list on the first screen, then Send reply under the letter already written" }
     },
     {
       "n": 3,

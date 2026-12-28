@@ -56,6 +56,77 @@ that ends as another begins contests nothing.
 The page foretells who moves up when a hold is ended (`ladderAfterExit`,
 `packages/web/src/pages/diary/lib/lifecycle-ending.ts`) by the rule of `ladderAfterLeaving`.
 
+## Confirming by the venue's rule
+
+A venue may say what has to be on record before it confirms a booking: the proposal
+accepted, the agreement signed, the deposit received, or any of them. Its administrators and
+managers set it in Venue settings (`services/confirm-rule.ts`, one row of
+`venue_confirm_rules`, saved over the revision the page showed). No row, or one that asks for
+nothing, is a venue without a rule: nothing is refused and nothing is called ready. No rule is
+made up for a venue, and nothing is ever confirmed by a clock.
+
+- **What a booking has** is read in one place, `factsOf` (`services/booking-readiness.ts`):
+  the accepted proposal of its event, or of its enquiry where one of the two has no event.
+  Accepted is the house's one rule (`acceptedAmong`, `services/deposits.ts`): a proposal filed with
+  Archive after its client accepted it still is, and counts while no other stands at accepted.
+  Signed means that the newest agreement is signed, for the version that was accepted, and
+  is still the document that was signed: by the client on their link, or as the venue wrote it down, until that
+  is taken back (`services/contract-signatures.ts`). What was written down is said on the day it was
+  given. Received is the desk's one measure of a deposit
+  (`standingDeposits`, [deposits](deposits-and-signatures.md)): paid as asked, also when a part was
+  given back since. The sum said and kept is what the venue holds now. It is said also while the client has
+  another version before them, which is not accepted yet. No proposal, or two that are
+  accepted, is *not known*, and is never read as met.
+- **The day decides which of an event's bookings a proposal is for** (`proposalDays`,
+  `services/proposal-days.ts`): the one on the day that the accepted version names (`facts.eventDate`),
+  and the others where the days follow one another without a gap, provisional and confirmed alike. A day
+  is the Diary's, 04:00 to 04:00. On any other it is not known, and both dates are said. A version that
+  names no day is for the event's one run of days, and not known where there are two.
+- **One deposit never stands under confirmed bookings on two runs of days**: one that was on record
+  as a booking was confirmed stays with it while that stands, wherever it is moved.
+- **Whose a booking is, a person says** (`components/JoinToEnquiry.tsx` in its drawer, and
+  `GET /bookings/:id/join-options`, `services/join-booking.ts`). One drawn on the board has an event of
+  its own, so no proposal is joined to it. It is offered the open enquiries and accepted proposals of its
+  own days, and a search finds the others by name; where the dates differ both are said. The join is
+  `PATCH /bookings/:id` with that one's event and what was seen, so it keeps its option, owner and times,
+  and Undo is the same change back. An enquiry with no event is opened as one first
+  (`POST /enquiries/:id/event`), in a transaction of its own that holds the enquiry and nothing after the
+  event. One that is closed, or whose records lead to several events, is not offered.
+- **The event a booking leaves with nothing on it** is ended and kept: lost, or cancelled once it was
+  confirmed (`statusOfEmptiedEvent`), with its plan off the room, and live again if the booking comes
+  back. One not confirmed that an open enquiry or a proposal still asks for stays as it was.
+- **The rule is held at the core**, inside the transaction that confirms
+  (`services/confirm-by-rule.ts`), so every way there meets it: both transports of the Diary, the
+  planner's ribbon, and a booking written as confirmed at once. The refusal is
+  `CONFIRM_RULE_NOT_MET`, 409. Its sentence says the rule, what is missing and where to look,
+  because an older page shows that sentence and nothing else. A new way to confirm goes through
+  `judgeConfirmation` or `judgeNewConfirmed`.
+- **An exception** is confirmed with a reason, and only where the rule allows one. A booking
+  written as confirmed at once has nowhere to give a reason: it is saved as provisional first.
+- **What it rested on is kept** with it (`booking_confirmations`): the rule as it stood, each
+  fact with the record it was read from, the reason, who and when. Triggers refuse every change
+  but the one that takes the reason out when somebody named in it is erased. A refused or replayed
+  command keeps nothing.
+- **Sums are shown** only to those who work with the money (`canManageCommercial`): the basis goes
+  to others without them.
+- **The lists** (`readyBookings`): the soonest first, not over, and with no confirmed booking and no
+  closure of the room on any of their time. The drawer says what the room is closed for (`closedFor`);
+  confirming is refused only where the Diary refuses it. `GET /bookings/ready-to-confirm` answers only those who may confirm;
+  the calendar says it to everyone who reads the Diary, the 50 soonest and how many there are, and
+  leaves the key out where the venue has no rule.
+- **On the first screen** the soonest is confirmed with one press
+  (`components/dashboard/enquiries/ReadyToConfirm.tsx`). It stands above the stages and the list, so
+  it opens by itself only while the page is first drawn, or for a mouse that is over nothing beneath
+  it. An answer that comes later is one line that moves nothing. Once open it changes only for a
+  press. A press whose answer was lost goes again as the same one (`confirm-press.ts`), and is answered
+  with the booking as it stands by then: one called off since is said to be, here and in the drawer
+  (`noLongerConfirmed`, `lib/confirm-words.ts`). Who was told
+  is named only after a press that confirmed the booking and was answered the first time: later, a
+  hold beside it can have another owner, whom nobody told.
+- `/diary?goto=<day>&booking=<id>` (`diaryBookingPath`) opens the Diary with that booking's drawer,
+  and `/diary?ready=1` shows all that are ready. The id in a notice's link is also how an erasure
+  finds the notice.
+
 ## Who is told
 
 A hold that becomes 1st option gets an in-app notice to its owner, or to the
@@ -64,9 +135,19 @@ office when nobody owns it, written in the transaction that moved it
 stands over the hold, the notice says there is nothing to offer the client yet; when
 the last such booking goes, its owner is told that the date is free to offer
 (`tellFreedHolds`). A 1st option still under another confirmed booking hears
-nothing until that one goes too. One that had moved up, and goes down again because the
+nothing until that one goes too. Where the venue has a rule for confirming, whoever holds
+another option on the room for that time is told as a booking is confirmed over it, in the same
+transaction (`tellHoldsBeside`); nothing is released. One that had moved up, and goes down again because the
 hold ahead of it is moved straight back, is told that it is no longer 1st. The days are
 said by the venue's own clock (`utils/venue-day.ts`), in reminders as in notices.
+
+When the last thing the rule asks for is kept, whoever may confirm the booking is told once
+that it is ready (`services/ready-notice.ts`), beside the request and never as a condition of
+it. Every route that keeps an acceptance, a signature or a payment calls `tellReadyBookings`;
+a new one must too. It is told once: setting a rule, or making a hold for a proposal that
+has everything already, sends nothing, and the first screen shows it. The notice goes when it is no
+longer so: the booking has ended or stands on another day, or its event's proposal is for another date
+now. `syncEventStatus` looks at that whenever an event's bookings change (`correctReadyNotices`).
 
 ## The order of the locks
 
@@ -82,8 +163,13 @@ writer that waits for it.
 3. For a client's proposal only: that person's proposals for that event, an
    advisory lock.
 4. The room and its venue (`lockLiveRoom`).
-5. The enquiry.
-6. The events, by id (`syncEventStatuses`).
+5. Confirming where the venue has a rule: the rule's row, then every proposal the booking could
+   rest on, by id, then the card payments of their deposits, by id. Whatever changes a fact of
+   theirs holds one of them, so none changes until the confirmation is kept. The proposals are held
+   `FOR NO KEY UPDATE`, so that of two confirmations on one of them the second reads what the first
+   kept; the others `FOR SHARE`.
+6. The enquiry.
+7. The events, by id (`syncEventStatuses`).
 
 A change reads the booking first to learn its rooms, takes 1 and 2, and reads it
 again under its lock. When the booking has moved meanwhile, `LadderMoved` rolls
@@ -131,6 +217,10 @@ bus this one does not hear. A new route that takes access away must emit
   and two connections crossing each other.
 - `window-proposals-postgres.test.ts`: two first proposals at once are one hold; a
   proposal beside a hold being made.
+- `confirm-by-rule-postgres.test.ts`: the rule at both transports, what is kept, who is told, and a
+  confirmation beside a deposit taken back in the same moment. `confirm-rule-postgres.test.ts`: who
+  sets the rule. `confirm-rule-table-postgres.test.ts`: what the database refuses by itself;
+  `confirm-rule-migration.test.ts`: that the migration says so, and gives no venue a rule.
 - `services/hold-hygiene.test.ts`, `hold-promotion.test.ts`,
   `services/calendar-conflicts.test.ts`: the rules without a database.
 - `ws/diary-live.test.ts`, `socket-identity-postgres.test.ts`: what the live
