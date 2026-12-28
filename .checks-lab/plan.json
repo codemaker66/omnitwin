@@ -1,0 +1,334 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/button-action-audit.spec.ts src/__tests__/page-text-contrast.test.ts src/api/billing-details.ts src/components/dashboard/VenueSettings.tsx src/components/dashboard/__tests__/VenueSettings.test.tsx src/components/dashboard/__tests__/desk-words.test.ts src/components/dashboard/billing-details/BillingDetailsSettings.tsx src/components/dashboard/billing-details/__tests__/BillingDetailsSettings.test.tsx src/components/dashboard/billing-details/__tests__/billing-details-form.test.ts src/components/dashboard/billing-details/billing-details-form.ts src/components/dashboard/desk-words.ts"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/billing-details-postgres.test.ts src/__tests__/client-doors-postgres.test.ts src/__tests__/helpers/confirm-rule-db.ts src/__tests__/people-erasure-postgres.test.ts src/__tests__/venue-billing-migration.test.ts src/__tests__/venue-billing-table-postgres.test.ts src/db/schema.ts src/index.ts src/routes/billing-details.ts src/routes/proposals.ts src/routes/recorded-agreements.ts src/scripts/check-required-postgres-suites.ts src/services/billing-details.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/billing-details.test.ts src/__tests__/vat.test.ts src/billing-details.ts src/index.ts src/vat.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "event-access-gate",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/event-access.sh --unmigrated pnpm --filter @omnitwin/api test:event-access-db"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-s",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs s"
+        },
+        {
+          "name": "planted-faults-m",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs m"
+        },
+        {
+          "name": "planted-faults-t",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs t"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-bill.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-bill.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-bill.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/button-action-audit.spec.ts e2e/keyboard-focus-performance.spec.ts e2e/sspp-hardening.spec.ts --reporter=list --retries=0"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-n",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs n"
+        }
+      ],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "web",
+        "names": [
+          "saved-twice-by-two-presses",
+          "saved-over-a-question",
+          "the-keyboard-does-not-find-the-mistake",
+          "the-second-press-does-not-move-it",
+          "a-lost-save-is-not-looked-for",
+          "what-was-lost-is-forgotten",
+          "escape-lets-go",
+          "cancel-keeps",
+          "the-reader-may-press",
+          "the-readers-words-are-kept",
+          "an-older-api-is-not-said",
+          "the-form-moves-while-it-is-sent",
+          "it-is-said-aloud-at-every-letter",
+          "the-press-is-not-described",
+          "the-mistake-is-not-read-out",
+          "a-choices-mistake-is-not-read-out",
+          "the-keyboard-is-left-nowhere-after-a-save",
+          "a-late-answer-over-words-begun-afresh",
+          "the-form-does-not-take-the-keyboard",
+          "gone-and-not-told",
+          "the-sums-are-not-set-apart",
+          "sign-out-does-not-name-it",
+          "it-is-named-while-nothing-is-typed",
+          "everybody-is-shown-it",
+          "whoever-reads-may-set"
+        ]
+      }
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "the-first-of-two-is-written-over",
+          "an-older-save-is-kept",
+          "a-first-save-from-any-revision",
+          "the-row-is-not-held",
+          "the-count-stands-still",
+          "the-same-again-is-refused",
+          "no-trace-is-left",
+          "a-trace-of-every-save",
+          "the-trace-keeps-the-number",
+          "the-first-answer-counts-as-a-turn",
+          "a-turn-is-not-dated",
+          "every-save-is-a-turn",
+          "who-left-is-nobody",
+          "not-registered-reads-as-not-said",
+          "a-seller-saves-them",
+          "everybody-of-the-venue-reads-them",
+          "a-changed-row-is-answered-as-saved",
+          "a-removed-venue-answers",
+          "another-venues-staff-are-told",
+          "the-quotes-vat-is-dropped",
+          "the-lines-vat-is-dropped",
+          "silence-becomes-a-word"
+        ]
+      }
+    },
+    "n": {
+      "steps": [],
+      "faults": {
+        "against": "against-n.txt",
+        "pkg": "web",
+        "names": [
+          "included-reckoned-as-added",
+          "the-button-is-not-named-for-it",
+          "the-usual-vat-is-not-named",
+          "to-no-is-not-named",
+          "what-is-let-go-is-not-said",
+          "paper-said-to-change-prices",
+          "quotes-today-is-not-said",
+          "what-an-occasion-does-is-not-said",
+          "an-occasion-is-priced-as-the-rest",
+          "no-occasion-left-is-not-said",
+          "the-order-of-the-ticks-is-a-change",
+          "half-an-answer-has-a-price",
+          "a-number-is-not-looked-at",
+          "no-basis-is-no-mistake",
+          "no-usual-is-no-mistake",
+          "a-long-name-is-no-mistake",
+          "a-character-that-cannot-be-kept",
+          "another-way-of-typing-is-a-change",
+          "half-answers-count-as-a-change",
+          "a-read-over-a-save-on-its-way",
+          "an-older-read-is-taken",
+          "a-late-save-called-somebody-elses",
+          "an-untouched-form-is-told-of-a-change",
+          "nobody-can-tell-is-not-said",
+          "a-lost-save-outlives-the-count",
+          "a-sentence-outlives-the-reading",
+          "typing-leaves-the-sentence",
+          "the-saved-one-is-not-taken",
+          "one-settled-settles-both",
+          "a-signed-out-save-is-not-said",
+          "a-taken-right-is-not-said",
+          "the-brake-is-not-said",
+          "before-vat-reads-as-with",
+          "nothing-said-reads-as-no",
+          "an-empty-line-is-not-said",
+          "cancel-shows-what-may-not-stand",
+          "an-older-api-that-refuses-a-save-is-not-said",
+          "the-figure-with-vat-is-the-list",
+          "no-vat-is-reckoned-as-some",
+          "before-vat-is-said-as-with-it",
+          "the-figure-is-not-said-when-it-turns",
+          "for-every-client-is-back",
+          "from-now-on-is-back",
+          "the-reader-is-not-told-of-quotes",
+          "the-reader-s-line-is-not-drawn",
+          "told-of-quotes-though-prices-include-vat",
+          "an-occasion-s-quote-is-not-told",
+          "write-that-is-not-said-before-the-press",
+          "the-other-side-s-quote-is-not-told",
+          "a-save-let-go-is-not-spoken-of",
+          "a-save-let-go-is-spoken-of-for-good",
+          "waiting-for-a-number-is-no-registration",
+          "it-is-added-is-back"
+        ]
+      }
+    },
+    "s": {
+      "steps": [],
+      "faults": {
+        "against": "against-s.txt",
+        "pkg": "api",
+        "names": [
+          "sql-blank-words",
+          "sql-an-empty-name",
+          "sql-a-registered-venue-without-a-number",
+          "sql-a-number-without-a-usual-vat",
+          "sql-a-number-of-any-length",
+          "sql-an-empty-occasion",
+          "sql-occasions-of-nobody",
+          "sql-a-count-from-nothing",
+          "sql-the-venue-cannot-go",
+          "sql-half-a-quote",
+          "sql-vat-of-the-unregistered",
+          "sql-a-total-without-its-vat",
+          "sql-the-largest-sum-overflows",
+          "sql-half-a-line",
+          "sql-exempt-with-a-rate",
+          "sql-less-vat-than-the-rate",
+          "sql-more-vat-than-the-rate"
+        ]
+      }
+    },
+    "m": {
+      "steps": [],
+      "faults": {
+        "against": "against-m.txt",
+        "pkg": "api",
+        "names": [
+          "text-no-limit-to-the-wait",
+          "text-a-price-is-given-an-answer",
+          "text-a-shorter-address",
+          "text-a-word-is-missing"
+        ]
+      }
+    },
+    "t": {
+      "steps": [],
+      "faults": {
+        "against": "against-t.txt",
+        "pkg": "types",
+        "names": [
+          "types-an-address-on-one-line",
+          "types-blanks-are-kept",
+          "types-ten-digits",
+          "types-small-letters-refused",
+          "types-any-occasion",
+          "types-another-key-is-let-through",
+          "types-the-reduced-rate",
+          "types-a-new-rate-begins-the-day-after"
+        ]
+      }
+    }
+  }
+}

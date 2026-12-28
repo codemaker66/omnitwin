@@ -1,0 +1,647 @@
+{
+ "saved-twice-by-two-presses": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": "if (sending || asked.length > 0 || !isBillingUnsaved(held) || recallWords(person, \"onPaper\", venueId)?.sending === true) return;",
+  "to": "if (asked.length > 0 || !isBillingUnsaved(held)) return;"
+ },
+ "saved-over-a-question": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": "if (sending || asked.length > 0 || !isBillingUnsaved(held) ||",
+  "to": "if (sending || !isBillingUnsaved(held) ||"
+ },
+ "the-keyboard-does-not-find-the-mistake": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": "goes.current = \"mistake\";",
+  "to": ""
+ },
+ "the-second-press-does-not-move-it": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": "setTries((count) => count + 1);",
+  "to": "setTries(1);"
+ },
+ "a-lost-save-is-not-looked-for": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": "else if (saveMayHaveLanded(error)) {",
+  "to": "else if (error === null) {"
+ },
+ "what-was-lost-is-forgotten": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": "unanswered: [...now.unanswered, typed] };",
+  "to": "unanswered: now.unanswered };"
+ },
+ "escape-lets-go": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": "close(isBillingUnsaved(held) ? held : restingWords(from));",
+  "to": "close(restingWords(from));"
+ },
+ "cancel-keeps": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": "          close(restingWords(from));",
+  "to": "          close(held);"
+ },
+ "the-reader-may-press": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": "load.status === \"ready\" && (canEdit",
+  "to": "load.status === \"ready\" && (canEdit || venueId !== \"\""
+ },
+ "the-readers-words-are-kept": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": "if (canEdit) keepWords(",
+  "to": "keepWords("
+ },
+ "an-older-api-is-not-said": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": "{load.updating && ",
+  "to": "{!load.updating && "
+ },
+ "the-form-moves-while-it-is-sent": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": "<fieldset className=\"billing-details__part\" disabled={sending}>\n        <legend>On paper</legend>",
+  "to": "<fieldset className=\"billing-details__part\">\n        <legend>On paper</legend>"
+ },
+ "it-is-said-aloud-at-every-letter": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": "const SAID_AFTER_MS = 1_000;",
+  "to": "const SAID_AFTER_MS = 0;"
+ },
+ "the-press-is-not-described": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": " aria-describedby={`${id}-does`} data-testid=\"billing-details-save\"",
+  "to": " data-testid=\"billing-details-save\""
+ },
+ "the-mistake-is-not-read-out": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": "\"aria-describedby\": wrong ? `${id}-mistake ${id}-hint` : `${id}-hint`",
+  "to": "\"aria-describedby\": `${id}-hint`"
+ },
+ "a-choices-mistake-is-not-read-out": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": "const described = [mistakeId, hint",
+  "to": "const described = [undefined, hint"
+ },
+ "the-keyboard-is-left-nowhere-after-a-save": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": "      if (stands && here.current) {\n        goes.current = \"open\";",
+  "to": "      if (stands && here.current) {"
+ },
+ "a-late-answer-over-words-begun-afresh": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": "(now) => (now.sending ? ended : now));",
+  "to": "() => ended);"
+ },
+ "the-form-does-not-take-the-keyboard": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": "goes.current = \"form\"; change(",
+  "to": "change("
+ },
+ "gone-and-not-told": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": "} else if (!here.current && ended.said !== null) {",
+  "to": "} else if (here.current && ended.said !== null) {"
+ },
+ "the-sums-are-not-set-apart": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": "index % 2 === 1 ? <b",
+  "to": "index % 2 === 2 ? <b"
+ },
+ "sign-out-does-not-name-it": {
+  "file": "packages/web/src/components/dashboard/desk-words.ts",
+  "from": "\"terms\", \"onPaper\", \"holds\", \"night\"];",
+  "to": "\"terms\", \"holds\", \"night\"];"
+ },
+ "it-is-named-while-nothing-is-typed": {
+  "file": "packages/web/src/components/dashboard/desk-words.ts",
+  "from": "onPaper: kept(isBillingUnsaved,",
+  "to": "onPaper: kept(() => true,"
+ },
+ "everybody-is-shown-it": {
+  "file": "packages/web/src/components/dashboard/VenueSettings.tsx",
+  "from": "{readsTerms && <BillingDetailsSettings",
+  "to": "{readsDiary && <BillingDetailsSettings"
+ },
+ "whoever-reads-may-set": {
+  "file": "packages/web/src/components/dashboard/VenueSettings.tsx",
+  "from": "<BillingDetailsSettings key={`billing-${venueId}`} venueId={venueId} canEdit={setsContractTerms(user, venueId)} />",
+  "to": "<BillingDetailsSettings key={`billing-${venueId}`} venueId={venueId} canEdit={readsTerms} />"
+ },
+ "the-first-of-two-is-written-over": {
+  "file": "packages/api/src/services/billing-details.ts",
+  "from": ".onConflictDoNothing({ target: venueBillingDetails.venueId })",
+  "to": ".onConflictDoUpdate({ target: venueBillingDetails.venueId, set: next })"
+ },
+ "an-older-save-is-kept": {
+  "file": "packages/api/src/services/billing-details.ts",
+  "from": "} else if (!said && row?.revision === revision) {",
+  "to": "} else if (!said && row !== undefined) {"
+ },
+ "a-first-save-from-any-revision": {
+  "file": "packages/api/src/services/billing-details.ts",
+  "from": "row === undefined && revision === 0",
+  "to": "row === undefined"
+ },
+ "the-row-is-not-held": {
+  "file": "packages/api/src/services/billing-details.ts",
+  "from": ".where(eq(venueBillingDetails.venueId, venueId)).for(\"update\");",
+  "to": ".where(eq(venueBillingDetails.venueId, venueId));"
+ },
+ "the-count-stands-still": {
+  "file": "packages/api/src/services/billing-details.ts",
+  "from": "revision: revision + 1,",
+  "to": "revision,"
+ },
+ "the-same-again-is-refused": {
+  "file": "packages/api/src/services/billing-details.ts",
+  "from": "if (written || same([...ON_PAPER, ...OF_VAT], columnsOf(details), next)) return",
+  "to": "if (written) return"
+ },
+ "no-trace-is-left": {
+  "file": "packages/api/src/services/billing-details.ts",
+  "from": "if (written && !same(OF_VAT, before, next)) {",
+  "to": "if (!written && !same(OF_VAT, before, next)) {"
+ },
+ "a-trace-of-every-save": {
+  "file": "packages/api/src/services/billing-details.ts",
+  "from": "if (written && !same(OF_VAT, before, next)) {",
+  "to": "if (written) {"
+ },
+ "the-trace-keeps-the-number": {
+  "file": "packages/api/src/services/billing-details.ts",
+  "from": "return { basis: vatBasis, usualTreatment: usualVatTreatment, wholeBookingOccasions };",
+  "to": "return { basis: vatBasis, usualTreatment: usualVatTreatment, wholeBookingOccasions, ...(vatBasis === null ? {} : { summary: \"GB123456789\" }) };"
+ },
+ "the-first-answer-counts-as-a-turn": {
+  "file": "packages/api/src/services/billing-details.ts",
+  "from": "row.vatBasis !== null && row.vatBasis !== next.vatBasis",
+  "to": "row.vatBasis !== next.vatBasis"
+ },
+ "a-turn-is-not-dated": {
+  "file": "packages/api/src/services/billing-details.ts",
+  "from": "...(turned ? { vatBasisChangedAt: sql`now()` } : {})",
+  "to": "...(turned ? {} : {})"
+ },
+ "every-save-is-a-turn": {
+  "file": "packages/api/src/services/billing-details.ts",
+  "from": "const turned = row.vatBasis !== null && row.vatBasis !== next.vatBasis;",
+  "to": "const turned = row.vatBasis !== null;"
+ },
+ "who-left-is-nobody": {
+  "file": "packages/api/src/services/billing-details.ts",
+  "from": "updatedBy: found.name ?? FORMER_COLLEAGUE,",
+  "to": "updatedBy: found.name,"
+ },
+ "not-registered-reads-as-not-said": {
+  "file": "packages/api/src/services/billing-details.ts",
+  "from": "vatBasis: vat?.basis ?? null,",
+  "to": "vatBasis: registered?.basis ?? null,"
+ },
+ "a-seller-saves-them": {
+  "file": "packages/api/src/routes/billing-details.ts",
+  "from": "venueRefusal(db, request.user, venueId, canSetContractTerms)",
+  "to": "venueRefusal(db, request.user, venueId, canManageCommercial)"
+ },
+ "everybody-of-the-venue-reads-them": {
+  "file": "packages/api/src/routes/billing-details.ts",
+  "from": "params.data.venueId, canManageCommercial);",
+  "to": "params.data.venueId, () => true);"
+ },
+ "a-changed-row-is-answered-as-saved": {
+  "file": "packages/api/src/routes/billing-details.ts",
+  "from": "if (outcome.kind === \"changed\") return reply.status(409).send(outcome.body);",
+  "to": "if (outcome.kind === \"changed\") return { data: outcome.body.details };"
+ },
+ "a-removed-venue-answers": {
+  "file": "packages/api/src/routes/recorded-agreements.ts",
+  "from": "where(and(eq(venues.id, venueId), isNull(venues.deletedAt))).limit(1);\n  const theirs",
+  "to": "where(eq(venues.id, venueId)).limit(1);\n  const theirs"
+ },
+ "another-venues-staff-are-told": {
+  "file": "packages/api/src/routes/recorded-agreements.ts",
+  "from": "if (venue === undefined || !theirs) return { status: 404,",
+  "to": "if (venue === undefined) return { status: 404,"
+ },
+ "the-quotes-vat-is-dropped": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "...(quote.vatBasis === null ? {} : { vat: { basis: quote.vatBasis, vatMinor: quote.vatMinor } }),",
+  "to": ""
+ },
+ "the-lines-vat-is-dropped": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "(vatTreatment === null ? line : {",
+  "to": "(vatTreatment !== \"never\" ? line : {"
+ },
+ "silence-becomes-a-word": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "...(quote.vatBasis === null ? {} :",
+  "to": "...(quote.vatBasis === null ? { vat: { basis: \"not_registered\", vatMinor: 0 } } :"
+ },
+ "included-reckoned-as-added": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "basis === \"added\" ? vatAddedTo(EXAMPLE_MINOR, rate) : vatIncludedIn(EXAMPLE_MINOR, rate)",
+  "to": "vatAddedTo(EXAMPLE_MINOR, rate)"
+ },
+ "the-button-is-not-named-for-it": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "if (typed.basis !== null && (typed.basis !== was.basis || was.registered === \"no\")) {",
+  "to": "if (typed.basis !== null && was.registered === \"no\") {"
+ },
+ "the-usual-vat-is-not-named": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "return typed.usual !== null && typed.usual !== was.usual ? ",
+  "to": "return typed.usual === null && typed.usual !== was.usual ? "
+ },
+ "to-no-is-not-named": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "if (typed.registered === \"no\") return \"Save as not registered for VAT\";",
+  "to": "if (typed.registered === \"no\") return plain;"
+ },
+ "what-is-let-go-is-not-said": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "was.registered === \"yes\" && typed.registered !== \"yes\" ? [LET_GO] : []",
+  "to": "was.registered === \"no\" && typed.registered !== \"yes\" ? [LET_GO] : []"
+ },
+ "paper-said-to-change-prices": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "if (same(\"vat\", typed, was)) return [PAPER_ONLY];",
+  "to": "if (same(\"vat\", typed, was)) return [STILL_ASKED];"
+ },
+ "quotes-today-is-not-said": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "...wholeBookings(typed, was, day), ...lets, quotesToday(typed, day)];",
+  "to": "...wholeBookings(typed, was, day), ...lets];"
+ },
+ "what-an-occasion-does-is-not-said": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "if (!changed && !otherwise) return [];",
+  "to": "if (!changed) return [];"
+ },
+ "an-occasion-is-priced-as-the-rest": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "example({ ...typed, usual: \"standard\" }, day);",
+  "to": "example(typed, day);"
+ },
+ "no-occasion-left-is-not-said": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "return changed ? [",
+  "to": "return !changed ? ["
+ },
+ "the-order-of-the-ticks-is-a-change": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "ENQUIRY_OCCASION_KEYS.filter((key) => occasions.includes(key));",
+  "to": "occasions.filter((key) => ENQUIRY_OCCASION_KEYS.includes(key));"
+ },
+ "half-an-answer-has-a-price": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "if (basis === null || usual === null) return null;",
+  "to": "if (basis === null && usual === null) return null;"
+ },
+ "a-number-is-not-looked-at": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "if (!VAT_NUMBER_FORM.test(tidyVatNumber(draft.vatNumber))) mistakes",
+  "to": "if (draft.vatNumber === \"\") mistakes"
+ },
+ "no-basis-is-no-mistake": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "if (draft.basis === null) mistakes.basis = \"Choose how your prices are written.\";",
+  "to": ""
+ },
+ "no-usual-is-no-mistake": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "if (draft.usual === null) mistakes.usual = \"Choose the usual VAT.\";",
+  "to": ""
+ },
+ "a-long-name-is-no-mistake": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "if (text.length > LONGEST[field]) mistakes",
+  "to": "if (text.length > LONGEST[field] + 1) mistakes"
+ },
+ "a-character-that-cannot-be-kept": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "else if (unstorableCharacter(text) !== null) mistakes",
+  "to": "else if (text === \"never\") mistakes"
+ },
+ "another-way-of-typing-is-a-change": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "if (field !== \"vat\") return tidied(draft, field);",
+  "to": "if (field !== \"vat\") return draft[field];"
+ },
+ "half-answers-count-as-a-change": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "if (draft.registered !== \"yes\") return draft.registered;",
+  "to": "if (draft.registered === \"no\") return draft.registered;"
+ },
+ "a-read-over-a-save-on-its-way": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "if (kept.sending || now.revision < kept.from.revision) return kept;",
+  "to": "if (now.revision < kept.from.revision) return kept;"
+ },
+ "an-older-read-is-taken": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "if (kept.sending || now.revision < kept.from.revision) return kept;",
+  "to": "if (kept.sending) return kept;"
+ },
+ "a-late-save-called-somebody-elses": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "if (kept.unanswered.some((sent) => sameThroughout(sent, stands))) {",
+  "to": "if (kept.unanswered.length < 0) {"
+ },
+ "an-untouched-form-is-told-of-a-change": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "if (sameThroughout(typed, stands)) return { ...restingWords(now), open: kept.open };",
+  "to": ""
+ },
+ "nobody-can-tell-is-not-said": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "const lost = !refused && kept.unanswered.length > 0;",
+  "to": "const lost = false;"
+ },
+ "a-lost-save-outlives-the-count": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "unanswered: refused || moved ? [] : kept.unanswered, said };",
+  "to": "unanswered: refused ? [] : kept.unanswered, said };"
+ },
+ "a-sentence-outlives-the-reading": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": ": lost ? NOT_THERE : null;",
+  "to": ": lost ? NOT_THERE : kept.said;"
+ },
+ "typing-leaves-the-sentence": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "said: kept.asked.length > 0 ? kept.said : null };",
+  "to": "said: kept.said };"
+ },
+ "the-saved-one-is-not-taken": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "const typed = choice === \"saved\" ? taking(",
+  "to": "const typed = choice === \"yours\" ? taking("
+ },
+ "one-settled-settles-both": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "const asked = kept.asked.filter((one) => one !== field);",
+  "to": "const asked = kept.asked.filter((one) => one !== field && field === \"vat\");"
+ },
+ "a-signed-out-save-is-not-said": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "if (status === 401) return",
+  "to": "if (status === 499) return"
+ },
+ "a-taken-right-is-not-said": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "if (status === 403) return",
+  "to": "if (status === 498) return"
+ },
+ "the-brake-is-not-said": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "if (status === 429) return",
+  "to": "if (status === 497) return"
+ },
+ "before-vat-reads-as-with": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "draft.basis === \"added\" ? \"Are before VAT\" : \"Include VAT\"",
+  "to": "draft.basis === \"included\" ? \"Are before VAT\" : \"Include VAT\""
+ },
+ "nothing-said-reads-as-no": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "draft.registered === \"no\" ? \"No\" : NOT_RECORDED }",
+  "to": "draft.registered === \"no\" ? \"No\" : \"No\" }"
+ },
+ "an-empty-line-is-not-said": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "return text === \"\" ? NOT_RECORDED : text;",
+  "to": "return text;"
+ },
+ "cancel-shows-what-may-not-stand": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": "if (unsure) onUnsure(from.revision);",
+  "to": "if (!unsure) onUnsure(from.revision);"
+ },
+ "an-older-api-that-refuses-a-save-is-not-said": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "  if (routeNotThere(error)) return `This save did not go through. ${STILL_HERE} ${UPDATING_WORDS}`;\n",
+  "to": ""
+ },
+ "the-figure-with-vat-is-the-list": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "pounds(EXAMPLE_MINOR + price.vatMinor)",
+  "to": "pounds(EXAMPLE_MINOR)"
+ },
+ "no-vat-is-reckoned-as-some": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "if (price === null || price.vatMinor === 0) return null;",
+  "to": "if (price === null) return null;"
+ },
+ "before-vat-is-said-as-with-it": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "return price.basis === \"added\" ? `£100.00",
+  "to": "return price.basis === \"included\" ? `£100.00"
+ },
+ "the-figure-is-not-said-when-it-turns": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "const figure = figureWords(now, \" on it\");",
+  "to": "const figure = turned ? null : figureWords(now, \" on it\");"
+ },
+ "for-every-client-is-back": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "stay as they are${figure === null ? \"\" : `: ${figure}`}.`, ",
+  "to": "stay as they are${figure === null ? \"\" : `: ${figure}, for every client`}.`, "
+ },
+ "from-now-on-is-back": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "added: \"Your prices count as before VAT.\" }",
+  "to": "added: \"From now on your prices count as before VAT.\" }"
+ },
+ "the-reader-is-not-told-of-quotes": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "...(isMoreWithVat(draft, day) ? { note: BEFORE_VAT_TODAY } : {}),",
+  "to": ""
+ },
+ "the-reader-s-line-is-not-drawn": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": "{note !== undefined && <p className=\"billing-details__note\">{note}</p>}",
+  "to": ""
+ },
+ "told-of-quotes-though-prices-include-vat": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "draft.registered === \"yes\" && draft.basis === \"added\" && (",
+  "to": "draft.registered === \"yes\" && ("
+ },
+ "an-occasion-s-quote-is-not-told": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "(draft.occasions.length > 0 || (example(draft, day)?.vatMinor ?? 0) > 0)",
+  "to": "((example(draft, day)?.vatMinor ?? 0) > 0)"
+ },
+ "write-that-is-not-said-before-the-press": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "${isMoreWithVat(typed, day) ? `${WRITE_THAT} ` : \"\"}",
+  "to": ""
+ },
+ "the-other-side-s-quote-is-not-told": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "${note === undefined ? \"\" : `\\n${note}`}",
+  "to": "${note === undefined ? \"\" : \"\"}"
+ },
+ "a-save-let-go-is-not-spoken-of": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": "{letGo === from.revision && <p className=\"venue-rule__by\">{MAY_STILL_STAND}</p>}",
+  "to": ""
+ },
+ "a-save-let-go-is-spoken-of-for-good": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": "{letGo === from.revision && <p",
+  "to": "{letGo !== null && <p"
+ },
+ "waiting-for-a-number-is-no-registration": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": "{ value: \"no\", words: \"No\", hint: null }",
+  "to": "{ value: \"no\", words: \"No\", hint: \"Also while the venue waits for its number.\" }"
+ },
+ "it-is-added-is-back": {
+  "file": "packages/web/src/components/dashboard/billing-details/BillingDetailsSettings.tsx",
+  "from": "words: \"Are before VAT\" }",
+  "to": "words: \"Are before VAT, and it is added\" }"
+ },
+ "sql-blank-words": {
+  "file": "packages/api/drizzle/0134_venue_billing.sql",
+  "from": "coalesce(\"legal_name\", 'none') ~ '[^[:space:]]'",
+  "to": "coalesce(\"legal_name\", 'none') <> ''"
+ },
+ "sql-an-empty-name": {
+  "file": "packages/api/drizzle/0134_venue_billing.sql",
+  "from": "AND coalesce(\"bill_contact\", 'none') ~ '[^[:space:]]'),",
+  "to": "),"
+ },
+ "sql-a-registered-venue-without-a-number": {
+  "file": "packages/api/drizzle/0134_venue_billing.sql",
+  "from": "(coalesce(\"vat_basis\", '') IN ('included', 'added')) = (\"vat_number\" IS NOT NULL)\n    AND",
+  "to": ""
+ },
+ "sql-a-number-without-a-usual-vat": {
+  "file": "packages/api/drizzle/0134_venue_billing.sql",
+  "from": "\n    AND (\"vat_number\" IS NOT NULL) = (\"usual_vat_treatment\" IS NOT NULL)),",
+  "to": "),"
+ },
+ "sql-a-number-of-any-length": {
+  "file": "packages/api/drizzle/0134_venue_billing.sql",
+  "from": "~ '^GB([0-9]{9}|[0-9]{12})$'",
+  "to": "~ '^GB[0-9]{9,12}$'"
+ },
+ "sql-an-empty-occasion": {
+  "file": "packages/api/drizzle/0134_venue_billing.sql",
+  "from": "array_position(\"whole_booking_occasions\", NULL) IS NULL\n    AND",
+  "to": ""
+ },
+ "sql-occasions-of-nobody": {
+  "file": "packages/api/drizzle/0134_venue_billing.sql",
+  "from": "(cardinality(\"whole_booking_occasions\") = 0 OR coalesce(\"vat_basis\", '') IN ('included', 'added'))",
+  "to": "(cardinality(\"whole_booking_occasions\") = 0 OR \"vat_basis\" IN ('included', 'added'))"
+ },
+ "sql-a-count-from-nothing": {
+  "file": "packages/api/drizzle/0134_venue_billing.sql",
+  "from": "CHECK (\"revision\" >= 1)",
+  "to": "CHECK (\"revision\" >= 0)"
+ },
+ "sql-the-venue-cannot-go": {
+  "file": "packages/api/drizzle/0134_venue_billing.sql",
+  "from": "REFERENCES \"venues\"(\"id\") ON DELETE CASCADE",
+  "to": "REFERENCES \"venues\"(\"id\")"
+ },
+ "sql-half-a-quote": {
+  "file": "packages/api/drizzle/0134_venue_billing.sql",
+  "from": "CHECK (num_nonnulls(\"vat_basis\", \"vat_minor\") IN (0, 2))",
+  "to": "CHECK (num_nonnulls(\"vat_basis\", \"vat_minor\") IN (0, 1, 2))"
+ },
+ "sql-vat-of-the-unregistered": {
+  "file": "packages/api/drizzle/0134_venue_billing.sql",
+  "from": "coalesce(\"vat_minor\", 0) >= 0 AND (coalesce(\"vat_basis\", '') <> 'not_registered' OR coalesce(\"vat_minor\", 0) = 0)",
+  "to": "coalesce(\"vat_minor\", 0) >= 0"
+ },
+ "sql-a-total-without-its-vat": {
+  "file": "packages/api/drizzle/0134_venue_billing.sql",
+  "from": "CASE WHEN \"vat_basis\" = 'added' THEN coalesce(\"vat_minor\", 0) ELSE 0 END",
+  "to": "0"
+ },
+ "sql-the-largest-sum-overflows": {
+  "file": "packages/api/drizzle/0134_venue_billing.sql",
+  "from": "\"line_total_minor\"::bigint * coalesce(\"vat_rate_bp\", 0)\n      AND",
+  "to": "\"line_total_minor\" * coalesce(\"vat_rate_bp\", 0)\n      AND"
+ },
+ "sql-half-a-line": {
+  "file": "packages/api/drizzle/0134_venue_billing.sql",
+  "from": "CHECK (num_nonnulls(\"vat_treatment\", \"vat_rate_bp\", \"vat_minor\") IN (0, 3))",
+  "to": "CHECK (num_nonnulls(\"vat_treatment\", \"vat_rate_bp\", \"vat_minor\") >= 0)"
+ },
+ "sql-exempt-with-a-rate": {
+  "file": "packages/api/drizzle/0134_venue_billing.sql",
+  "from": "(\"vat_treatment\" IN ('standard', 'reduced')) = (coalesce(\"vat_rate_bp\", 0) > 0)",
+  "to": "\"vat_treatment\" NOT IN ('standard', 'reduced') OR (coalesce(\"vat_rate_bp\", 0) > 0)"
+ },
+ "sql-less-vat-than-the-rate": {
+  "file": "packages/api/drizzle/0134_venue_billing.sql",
+  "from": "(coalesce(\"vat_minor\", 0)::bigint + 1) * (10000 + coalesce(\"vat_rate_bp\", 0))",
+  "to": "(coalesce(\"vat_minor\", 0)::bigint + 2) * (10000 + coalesce(\"vat_rate_bp\", 0))"
+ },
+ "sql-more-vat-than-the-rate": {
+  "file": "packages/api/drizzle/0134_venue_billing.sql",
+  "from": "(coalesce(\"vat_minor\", 0)::bigint - 1) * 10000",
+  "to": "(coalesce(\"vat_minor\", 0)::bigint - 2) * 10000"
+ },
+ "text-no-limit-to-the-wait": {
+  "file": "packages/api/drizzle/0134_venue_billing.sql",
+  "from": "SET LOCAL lock_timeout = '5s';\n--> statement-breakpoint",
+  "to": "SELECT 1;\n--> statement-breakpoint"
+ },
+ "text-a-price-is-given-an-answer": {
+  "file": "packages/api/drizzle/0134_venue_billing.sql",
+  "from": "ALTER TABLE \"pricing_rules\"\n  ADD COLUMN \"vat_treatment\" varchar(20),",
+  "to": "ALTER TABLE \"pricing_rules\"\n  ADD COLUMN \"vat_treatment\" varchar(20) DEFAULT 'standard',"
+ },
+ "text-a-shorter-address": {
+  "file": "packages/api/drizzle/0134_venue_billing.sql",
+  "from": "\"billing_address\" varchar(500),",
+  "to": "\"billing_address\" varchar(400),"
+ },
+ "text-a-word-is-missing": {
+  "file": "packages/api/drizzle/0134_venue_billing.sql",
+  "from": "CHECK (coalesce(\"usual_vat_treatment\", 'standard') IN ('standard', 'reduced', 'zero', 'exempt', 'outside')),",
+  "to": "CHECK (coalesce(\"usual_vat_treatment\", 'standard') IN ('standard', 'reduced', 'zero', 'exempt')),"
+ },
+ "types-an-address-on-one-line": {
+  "file": "packages/types/src/billing-details.ts",
+  "from": ".filter((line) => line !== \"\").join(\"\\n\");",
+  "to": ".filter((line) => line !== \"\").join(\" \");"
+ },
+ "types-blanks-are-kept": {
+  "file": "packages/types/src/billing-details.ts",
+  "from": "transform((text) => (text === \"\" ? null : text))",
+  "to": "transform((text) => text)"
+ },
+ "types-ten-digits": {
+  "file": "packages/types/src/billing-details.ts",
+  "from": "/^GB(?:\\d{9}|\\d{12})$/u",
+  "to": "/^GB\\d{9,12}$/u"
+ },
+ "types-small-letters-refused": {
+  "file": "packages/types/src/billing-details.ts",
+  "from": "return text.replace(/\\s+/gu, \"\").toUpperCase();",
+  "to": "return text.replace(/\\s+/gu, \"\");"
+ },
+ "types-any-occasion": {
+  "file": "packages/types/src/billing-details.ts",
+  "from": "z.string().refine((key) => ENQUIRY_OCCASION_KEYS.includes(key), \"Choose from the venue's occasions.\")",
+  "to": "z.string()"
+ },
+ "types-another-key-is-let-through": {
+  "file": "packages/types/src/billing-details.ts",
+  "from": "  revision: z.number().int().nonnegative(),\n}).strict();",
+  "to": "  revision: z.number().int().nonnegative(),\n});"
+ },
+ "types-the-reduced-rate": {
+  "file": "packages/types/src/vat.ts",
+  "from": "rate: 500 }",
+  "to": "rate: 1250 }"
+ },
+ "types-a-new-rate-begins-the-day-after": {
+  "file": "packages/types/src/vat.ts",
+  "from": "row.from <= day",
+  "to": "row.from < day"
+ }
+}
