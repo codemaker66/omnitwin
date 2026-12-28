@@ -2,17 +2,17 @@
 
 The Reconstruction Foundry now has two deliberately separate product lanes:
 
-1. the current **local multimodal super-app lane**, which turns dropped capture
+1. the **local multimodal super-app lane**, which turns dropped capture
    files into inspectable, truth-labelled evidence and guided next actions; and
 2. an optional **runtime release lane** for an already reviewed Twin bundle.
 
-The local lane is the current T-508 priority. It needs no account, remote
-service, object store, signing step, deployment, or production database. The
-release lane remains documented below, but it is not a prerequisite for local
-capture intake, reconstruction experiments, visual-quality work, or evidence
-review.
+Work on the local lane has been paused since July 2026 (T-508). It needs no
+account, remote service, object store, signing step, deployment, or production
+database. The release lane remains documented below, but it is not a
+prerequisite for local capture intake, reconstruction experiments,
+visual-quality work, or evidence review.
 
-## Current local multimodal super-app boundary
+## Local multimodal super-app boundary
 
 ```mermaid
 flowchart LR
@@ -129,9 +129,10 @@ from one representation to another.
   in
   `docs/reports/calibration-trajectory-source-facts-v5-evidence-2026-07-17.json`.
 
-The next bounded local profile should cover ordinary non-Gaussian point
-geometry without widening V1-V5, beginning with PLY and adding LAS/LAZ or XYZ
-only where real local inputs and explicit limits support them. Property/header
+The next bounded local profile was to cover ordinary non-Gaussian point
+geometry without widening V1-V5. It was done for PLY as version 6 on the branch
+`feature/diary-p0-slice-3` and never came here; LAS/LAZ or XYZ would follow only
+where real local inputs and explicit limits support them. Property/header
 structure must stay separate from units, frame/CRS, accuracy, provenance,
 rights and authority.
 
