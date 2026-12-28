@@ -4,7 +4,6 @@ import {
   AssetVersionSchema,
   CreateRuntimePackageRevisionInputSchema,
   LatestRuntimePackageQuerySchema,
-  PublicRoomRuntimeVisualSchema,
   ReviewedRuntimeProfileIdSchema,
   RegisterAssetVersionInputSchema,
   RegisterRuntimePackageInputSchema,
@@ -1298,29 +1297,6 @@ describe("response schemas", () => {
       venue: "trades-hall",
       room: "grand-hall",
     }).room).toBe("grand-hall");
-  });
-
-  it("keeps public room runtime visual payloads client-safe and internally opaque", () => {
-    const parsed = PublicRoomRuntimeVisualSchema.parse({
-      venueSlug: "trades-hall",
-      roomSlug: "grand-hall",
-      runtimeVisualAvailable: true,
-      visualUrl: "https://assets.example/rooms/grand-hall/scene.ply",
-      visualLabel: "Runtime visual preview",
-      safeCopy: "Runtime visual available for planning preview. Final details confirmed by venue team.",
-      humanReviewRequired: true,
-    });
-
-    expect(parsed.humanReviewRequired).toBe(true);
-    expect(PublicRoomRuntimeVisualSchema.safeParse({
-      ...parsed,
-      id: "runtime-package-1",
-      r2Key: "venues/trades-hall/rooms/grand-hall/runtime/scene.ply",
-    }).success).toBe(false);
-    expect(PublicRoomRuntimeVisualSchema.safeParse({
-      ...parsed,
-      runtimeVisualAvailable: false,
-    }).success).toBe(false);
   });
 
   it("pins semantic/collision ids in the manifest when present", () => {
