@@ -38,8 +38,10 @@ vi.mock("../components/auth/ClerkRouteProvider.js", async () => {
     },
   };
 });
+/** Each time the planner around the sheet is drawn: the room is drawn with it. */
+const plannerDrawn = vi.hoisted(() => vi.fn());
 vi.mock("../components/editor/cockpit/PlannerCockpit.js", () => ({
-  PlannerCockpit: () => <div data-testid="planner-cockpit" />,
+  PlannerCockpit: () => { plannerDrawn(); return <div data-testid="planner-cockpit" />; },
 }));
 vi.mock("../pages/BlueprintPage.js", () => ({ BlueprintPage: () => null }));
 vi.mock("../components/editor/SaveSendPanel.js", () => ({ SaveSendPanel: () => null }));
@@ -208,6 +210,21 @@ describe.each(ENDINGS)("a sign-in that ends while Event details holds words not 
     expect(await within(sheet()).findByDisplayValue("Old text")).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/is back|kept on this page/);
     expect(document.body.innerHTML).not.toContain("Piper");
+  });
+});
+
+describe("the sheet, for somebody who stays signed in", () => {
+  it("does not have the planner drawn again for what is typed in it, nor for its save", async () => {
+    renderPlanner();
+    await plannerOpen();
+    fireEvent.click(screen.getByRole("button", { name: "Event details" }));
+    const field = await screen.findByDisplayValue("Old text");
+    plannerDrawn.mockClear();
+    fireEvent.change(field, { target: { value: "P" } });
+    fireEvent.change(field, { target: { value: "Pi" } });
+    fireEvent.click(within(sheet()).getByRole("button", { name: "Save" }));
+    await within(sheet()).findAllByText(/^Saved at/u);
+    expect(plannerDrawn).not.toHaveBeenCalled();
   });
 });
 

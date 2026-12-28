@@ -41,6 +41,6 @@ Leaving now asks the sheet's own question, in its own words ("Save before leavin
 
 - A Back onto a history entry the router did not write is not held. The router holds a Back only onto an entry it made itself; an in-page link to a fragment (the staff shell's "Skip to workspace") makes one it did not. The browser's own question does not come either, as the document does not change.
 - A change of the address that keeps the path (the timeline dock's) is not held; with no `?chrome` in the address, another tab that has changed the device's remembered chrome swaps it on the next query change, and the sheet goes with it, as before. After the skip link has made an entry the router did not write, a held jump of several entries is reverted by a wrong count by the router's own bookkeeping.
-- Signing out, a failed access check or another account signing in clears what was typed without a question, as before: they remount the page, and no move is made for a guard to hold.
+- Signing out, a failed access check or another account signing in clears what was typed without a question, as before (mended since by T-1124): they remount the page, and no move is made for a guard to hold.
 - Two guards in the held-move logic (which held move has been answered; a question whose move has gone by another route) are not pinned by a case: the router's refusal of a repeated answer is swallowed by the guard, and the stale render that would make them matter does not occur under test timing.
 

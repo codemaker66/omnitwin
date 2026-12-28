@@ -129,6 +129,23 @@ describe("Event details, when the sign-in ends before a save", () => {
     expect(browserAsks()).toBe(false);
   });
 
+  it("has it ask for as long as the words wait here: with the message closed, and with the planner left", async () => {
+    await openAndType();
+    await signInEnds();
+    press("Close");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(browserAsks()).toBe(true);
+    cleanup();
+    expect(browserAsks()).toBe(true);
+
+    signsIn(PLANNER);
+    await screen.findByDisplayValue(TYPED);
+    press("Save");
+    await within(footer()).findByText(/^Saved at /u);
+    await signInEnds();
+    expect(browserAsks()).toBe(false);
+  });
+
   it("is as it was for a sheet with nothing typed in it", async () => {
     openSheet();
     await screen.findByDisplayValue("Old text");
@@ -240,6 +257,29 @@ describe("a save on its way as the sign-in ends", () => {
     signsIn(PLANNER, { ...OPENED, specialInstructions: TYPED });
     expect(await screen.findByDisplayValue(TYPED)).toBeTruthy();
     expect(within(footer()).getByText("No unsaved changes")).toBeTruthy();
+  });
+
+  it("is known to be saved once it has landed, and what was typed after it not to be", async () => {
+    const save = holdTheSave();
+    await openAndType("First words");
+    press("Save");
+    fireEvent.change(screen.getByDisplayValue("First words"), { target: { value: "First words, and more" } });
+    await signInEnds();
+    expect(screen.getByRole("alert").textContent).toContain("had no answer, so it may not be saved.");
+    // A colleague had saved another field meanwhile: the answer shows the layout with both.
+    const landed = { ...OPENED, specialInstructions: "First words", accessNotes: "By the front door" };
+    await save.land(holding(landed));
+    expect(screen.getByRole("alert").textContent).toContain("What was typed here is not saved.");
+
+    signsIn(PLANNER, landed);
+    expect(await screen.findByDisplayValue("First words, and more")).toBeTruthy();
+    expect(within(footer()).getByRole("status").textContent).toBe(NOT_SAVED_YET);
+    press("Save");
+    // Sent at once: there is no save left to look for first. It takes back nothing that either of them has saved.
+    await settle();
+    expect(patchMock).toHaveBeenCalledTimes(2);
+    expect(sent(2).base).toEqual({ ...OPENED, specialInstructions: "First words" });
+    expect(sent(2).mine).toEqual({ ...OPENED, specialInstructions: "First words, and more" });
   });
 
   it("is said not to be saved once it is refused, and the words come back", async () => {

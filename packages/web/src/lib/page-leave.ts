@@ -26,11 +26,12 @@ export function pageLetGo(): boolean {
  * leaves the page: Sign Out asks about the words first, and the browser never
  * asks after the person has signed out. Each memory listens with a function
  * of its own, so that one with nothing left does not stop the other's. A
- * sign-in that ended with Event details open asked nobody, so there the sheet
- * asks for itself (EventDetailsPanel).
+ * sign-in that ended by itself asked nobody, so for what still waits here for
+ * whoever typed it (`signedOutToo`: Event details, event-details-kept.ts) the
+ * browser asks with nobody signed in as well.
  */
-export function holdPage(event: BeforeUnloadEvent): void {
+export function holdPage(event: BeforeUnloadEvent, signedOutToo = false): void {
   if (leaving) return;
   const { user, accessStatus } = useAuthStore.getState();
-  if (user !== null || accessStatus === "checking" || accessStatus === "error") event.preventDefault();
+  if (signedOutToo || user !== null || accessStatus === "checking" || accessStatus === "error") event.preventDefault();
 }

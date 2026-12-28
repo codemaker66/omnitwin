@@ -75,9 +75,9 @@ export function ClerkAuthBridge(): null {
       // Only a sign-out (or a sign-in that cannot load) lets go of the getter.
       setTokenGetter(null);
       useAuthStore.getState().setUser(null);
-      // A page come back to after signing in again in another tab has asked for that sign-in (sign-in-elsewhere.ts).
-      if (isLoaded) void takeUpSignInElsewhere(liveClerk.current);
     }
+    // A page that something typed waits on looks for a sign-in made in another tab (sign-in-elsewhere.ts).
+    if (isSignedIn !== true) void takeUpSignInElsewhere(liveClerk.current);
     // Leaving the getter in place as the bridge unmounts is deliberate. What a
     // page sends as it goes (the planner's last save, the action log behind
     // it) is built after every cleanup of that route change, and the next page

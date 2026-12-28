@@ -83,7 +83,6 @@ import {
 } from "../../lib/event-details-saved-values.js";
 import { layoutReading, putBackSince, type LayoutReading } from "../../lib/event-details-put-back.js";
 import { forgetDetails, keepDetails, keptDetails, settleKeptDetails, useDetailsWaiting, type DetailsOf, type KeptDetails } from "../../lib/event-details-kept.js";
-import { pageLetGo } from "../../lib/page-leave.js";
 import { KEPT_AFTER_THE_EVENT, KEPT_FOR_A_LATER_DATE, KEPT_WITHOUT_AN_EVENT } from "../../lib/allergy-note-kept.js";
 import { NEW_DEADLINE, NEW_DOOR, NEW_DOOR_EVENT, draftNotes, whySaveWaits, withoutWhatIsBlank } from "../../lib/event-details-draft.js";
 import { NO_WHOLE_TIME, isWholeTime, venueClockOf } from "../../lib/event-details-times.js";
@@ -623,15 +622,6 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     });
   });
 
-  // With nobody signed in, a reload is what comes to hand first, and it would take what waits here: the browser asks. Not
-  // over a sign-out made on this page, which has asked already.
-  useEffect(() => {
-    if (!open || !waitsSignedOut) return;
-    const ask = (event: BeforeUnloadEvent): void => { if (!pageLetGo()) event.preventDefault(); };
-    window.addEventListener("beforeunload", ask);
-    return () => { window.removeEventListener("beforeunload", ask); };
-  }, [open, waitsSignedOut]);
-
   // Back, a back gesture or a link asks the same question, about leaving, while something could be lost: changes not
   // saved, or a save of them not finished (its last step may yet be refused). A move held meanwhile goes on once the
   // sheet has closed, and not before.
@@ -793,6 +783,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     let noteWritten = false;
     // Whether an earlier save, unanswered, is found on the layout.
     let foundStored = false;
+    const unreadThen = (read: ReadInstructions | null): readonly UnreadInstruction[] =>
+      read?.unread ?? unread.filter((one) => unreadOutcome(one, before, payload) === "kept");
     // Shows the layout as it is now, once the sheet's own words are on it. Only
     // while the sheet still stands on what this save began from: filled afresh
     // meanwhile, it holds an older copy, which would then pass for an edit of
@@ -800,7 +792,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     const standOn = (read: ReadInstructions | null): void => {
       if (serverStateRef.current !== before) return;
       const held = read?.instructions ?? null;
-      setUnread(read?.unread ?? unread.filter((one) => unreadOutcome(one, before, payload) === "kept"));
+      setUnread(unreadThen(read));
       // The API keeps changes made elsewhere to fields this sheet left
       // alone (T-935): what the layout holds then is shown in place of
       // what was sent, unless something was typed while the save was on its way.
@@ -886,12 +878,13 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           instructionsBase: base,
           ...(toReplace.length === 0 ? {} : { instructionsToReplace: toReplace }),
         }));
-        // Answered: also for what is kept of a sheet that has gone since it was sent.
         setSending(null);
-        if (whose !== null) settleKeptDetails(whose, { draft: state, as: payload }, true);
         const told = detailsSaved(answer);
         // A field this save changed is on the layout as it was sent: an answer in which it does not read is not read at all.
         const saved = told === null || told === undefined || !hidesWhatWasSent(told.unread, [], base, payload) ? told : null;
+        // Answered: also for what is kept of a sheet that has gone since it was sent.
+        const reading = layoutReading(answer, saved);
+        if (whose !== null) settleKeptDetails(whose, { draft: state, as: payload }, { reading, unread: unreadThen(saved ?? null) });
         noteWritten = saved === undefined || (saved !== null && (saved.instructions.dietary?.otherAllergies ?? "") === sheetNote);
         // G4: one Action per changed save.
         //
@@ -913,7 +906,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           });
           // Nor is a copy read since what was saved.
           if (serverStateRef.current === before) {
-            readingRef.current = layoutReading(answer, saved);
+            readingRef.current = reading;
             standOn(saved ?? null);
             hasLanded();
           }
@@ -934,7 +927,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     } catch (err) {
       const refusal = instructionsConflictOf(err);
       const reason = err instanceof Error ? err.message : "Failed to save";
-      if (whose !== null && !saveMayBeStored(err)) settleKeptDetails(whose, { draft: state, as: payload }, false);
+      if (whose !== null && !saveMayBeStored(err)) settleKeptDetails(whose, { draft: state, as: payload }, null);
       if (!stillThisSheet()) return;
       // Remembered with when it was given up on: it may land until a little after the API's own limit has passed since.
       setUnanswered(saveMayBeStored(err) ? { sent: payload, base, until: Date.now() + UNANSWERED_SAVE_MAY_LAND_MS } : null);

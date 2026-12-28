@@ -48,6 +48,7 @@ export interface KeptDetails {
 const kept = unsentWords<KeptDetails>(
   () => 1,
   (count) => count === 1 ? "the event details of a layout" : `the event details of ${String(count)} layouts`,
+  { signedOutToo: true },
 );
 
 /** Who last typed on each layout's sheet here, so that a page nobody is signed in to can say that something waits. */
@@ -68,13 +69,18 @@ export function forgetDetails(whose: DetailsOf): void {
 
 /**
  * A save has its answer, perhaps after its sheet has gone. Stored, a draft that
- * is as it was sent waits for nobody. Refused, it is known not to be saved.
+ * is as it was sent waits for nobody, and one typed on since stands on what was
+ * sent, as the open sheet does then. Refused (`stored` is null), it is known
+ * not to be saved.
  */
-export function settleKeptDetails(whose: DetailsOf, sent: { readonly draft: EventInstructions; readonly as: EventInstructions }, stored: boolean): void {
+export function settleKeptDetails(
+  whose: DetailsOf, sent: { readonly draft: EventInstructions; readonly as: EventInstructions }, stored: Pick<KeptDetails, "reading" | "unread"> | null,
+): void {
   if (keptDetails(whose) === null) return;
   kept.change(whose.person, whose.configId, (now) => {
-    if (now === null || (stored && now.draft === sent.draft)) return null;
-    return !stored && now.unanswered?.sent === sent.as ? { ...now, unanswered: null } : now;
+    if (now === null || (stored !== null && now.draft === sent.draft)) return null;
+    if (now.unanswered?.sent !== sent.as) return now;
+    return { ...now, ...(stored === null ? {} : { opened: sent.as, unsettled: [], ...stored }), unanswered: null };
   });
 }
 
