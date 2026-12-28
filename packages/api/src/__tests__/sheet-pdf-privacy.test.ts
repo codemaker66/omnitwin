@@ -166,6 +166,7 @@ describe("GET /hallkeeper/:configId/sheet — signed-in rendering only", () => {
     assemble.mockResolvedValue({
       authPivot: { venueId: VENUE_ID, configUserId: null },
       payload: SHEET,
+      eventNumbers: null,
       issue: { snapshotId: SNAPSHOT_ID, version: 1, sourceHash: SOURCE_HASH },
     });
   });

@@ -8,13 +8,14 @@ import type { ConfigurationReviewStatus } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { configurationRoutes } from "../routes/configurations.js";
-import { clientHoldsEventLink } from "../services/conversations.js";
+import { maySeeEvent } from "../services/event-participation.js";
+import { letInTo } from "./helpers/let-in.js";
 
 // ---------------------------------------------------------------------------
 // Who may take a layout out, and when (T-1062; services/layout-removal.ts), on
 // the migrated disposable database: whoever made it, while it is theirs alone;
-// and whoever may change events at its venue, which is how the office closes a
-// client's door to an event. Each refusal leaves the layout as it was and
+// and whoever may change events at its venue. An event that a layout served
+// stays open to whoever is let in to it. Each refusal leaves the layout as it was and
 // writes no line; each removal writes one line with it, or is not made. The
 // races are real: a second connection holds the lock the route waits for.
 //
@@ -153,11 +154,12 @@ describe.skipIf(target === undefined)("taking a layout out, on the migrated disp
     }
   });
 
-  it("the office closes a client's door to an event with it", async () => {
+  it("an event stays open to a client whose layout is taken out, and a layout of theirs never opened one", async () => {
     const { id, eventId } = await layout({ event: "link" });
-    expect(await clientHoldsEventLink(db, ids.owner, eventId)).toBe(true);
+    expect(await maySeeEvent(db, ids.owner, eventId)).toBe(false);
+    await letInTo(db, eventId, ids.owner);
     expect((await takeOut(id, "staff")).statusCode).toBe(204);
-    expect(await clientHoldsEventLink(db, ids.owner, eventId)).toBe(false);
+    expect(await maySeeEvent(db, ids.owner, eventId)).toBe(true);
   });
 
   it("a layout nobody owns is the office's to take out, and nobody else's", async () => {

@@ -1,0 +1,5 @@
+src/components/dashboard/proposals/__tests__/ClientPageLine.test.tsx
+src/pages/__tests__/ClientEventPage.invitations.test.tsx
+src/components/auth/__tests__/AccessAcrossRouteGroups.test.tsx
+src/__tests__/auth-components.test.ts
+src/components/shared/client-page/__tests__/ClientPage.test.tsx

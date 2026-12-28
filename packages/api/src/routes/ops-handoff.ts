@@ -4,7 +4,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { configurations, events } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
-import { canAccessInternalEvent, canAccessResource } from "../utils/query.js";
+import { canAccessInternalEvent, canAccessResource, canEverAccessInternalEvent } from "../utils/query.js";
 import {
   OpsHandoffApprovedSnapshotRequiredError,
   OpsHandoffBlockingReviewGateError,
@@ -47,6 +47,7 @@ async function eventAccessResponse(
   user: FastifyRequestUser,
   eventId: string,
 ): Promise<"missing" | "forbidden" | "ok"> {
+  if (!canEverAccessInternalEvent(user)) return "forbidden";
   const [event] = await db.select({
     venueId: events.venueId,
   })

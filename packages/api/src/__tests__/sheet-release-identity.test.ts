@@ -99,7 +99,7 @@ interface Served {
 let server: FastifyInstance;
 
 async function serve(payload: HallkeeperSheetV2, issue: { snapshotId: string; version: number; sourceHash: string }): Promise<Served> {
-  assemble.mockResolvedValue({ authPivot: { venueId: VENUE_ID, configUserId: null }, payload, issue });
+  assemble.mockResolvedValue({ authPivot: { venueId: VENUE_ID, configUserId: null }, payload, eventNumbers: { setFor: 130, expected: 126 }, issue });
   const json = await server.inject({ method: "GET", url: `/hallkeeper/${payload.config.id}/v2`, headers: HEADERS });
   expect(json.statusCode).toBe(200);
   const body: unknown = json.json();

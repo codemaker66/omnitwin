@@ -9,6 +9,7 @@ import { LAYOUT_STYLES, type CreateBookingInput } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { createBookingCore, transitionBookingCore, updateBookingCore, type MutationActor } from "../services/booking-mutations.js";
 import { proposeWindowCore, type ProposalDeny } from "../services/window-proposals.js";
+import { letInTo, takenOff } from "./helpers/let-in.js";
 
 // Goal 19 S6 — the contract a client can only create or move a HOLD: proved
 // on real rows, never through a mock. The client's side is admitted by the
@@ -98,17 +99,19 @@ describe.skipIf(target === undefined)("window proposals on migrated PostgreSQL",
       await db.insert(schema.users).values({ id: p.id, venueId: p.venueId, name: p.name, email: `${p.id}@s6.invalid`, role: p.role });
     }
     await db.insert(schema.events).values({ id: eventId, venueId, name: "Fixture dinner", eventType: "dinner", createdBy: people.admin.id, guestCount: 120 });
-    // The client's plan, linked to the event: the one path that admits a client.
+    // The client's plan, and the client let in to the event it serves.
     await db.insert(schema.configurations).values({
       id: configurationId, spaceId: roomId, venueId, userId: people.client.id, name: "The client plan", layoutStyle: LAYOUT_STYLES[0],
     });
     await db.insert(schema.eventConfigurationLinks).values({ id: randomUUID(), eventId, configurationId, linkType: "source_configuration" });
-    // The planner's own plan on the same event.
+    await letInTo(db, eventId, people.client.id);
+    // The planner let in to the same event, with a plan of their own.
     const plannerPlan = randomUUID();
     await db.insert(schema.configurations).values({
       id: plannerPlan, spaceId: roomId, venueId, userId: people.planner.id, name: "The planner plan", layoutStyle: LAYOUT_STYLES[0],
     });
     await db.insert(schema.eventConfigurationLinks).values({ id: randomUUID(), eventId, configurationId: plannerPlan, linkType: "source_configuration" });
+    await letInTo(db, eventId, people.planner.id);
     return { venueId, roomId, otherRoomId, eventId, configurationId, ...people };
   }
 
@@ -182,18 +185,14 @@ describe.skipIf(target === undefined)("window proposals on migrated PostgreSQL",
   });
 
   it("answers a replayed key on the event it was used on, and on no other", async () => {
-    // One client, with a plan on an event at each of two venues.
+    // One client, let in to an event at each of two venues.
     const f = await fixture();
     const g = await fixture();
-    const theirPlan = randomUUID();
-    await db.insert(schema.configurations).values({
-      id: theirPlan, spaceId: g.roomId, venueId: g.venueId, userId: f.client.id, name: "A plan at the other venue", layoutStyle: LAYOUT_STYLES[0],
-    });
-    await db.insert(schema.eventConfigurationLinks).values({ id: randomUUID(), eventId: g.eventId, configurationId: theirPlan, linkType: "source_configuration" });
+    await letInTo(db, g.eventId, f.client.id);
     const key = randomUUID();
     granted(await propose(f, f.client, "18:00", "23:00", key));
-    // Their part in the first event ends; the key is sent to the second.
-    await db.update(schema.configurations).set({ deletedAt: new Date() }).where(eq(schema.configurations.id, f.configurationId));
+    // They are taken off the first event; the key is sent to the second.
+    await takenOff(db, f.eventId, f.client.id);
     const reused = refused(await propose(g, f.client, "18:00", "23:00", key));
     expect(reused).toMatchObject({ status: 409, code: "IDEMPOTENCY_KEY_REUSED" });
     expect(await db.select({ id: schema.bookings.id }).from(schema.bookings)
@@ -202,12 +201,9 @@ describe.skipIf(target === undefined)("window proposals on migrated PostgreSQL",
 
   it("refuses a replayed key on another event at the same venue too", async () => {
     const f = await fixture();
-    const secondEvent = randomUUID(), secondPlan = randomUUID();
+    const secondEvent = randomUUID();
     await db.insert(schema.events).values({ id: secondEvent, venueId: f.venueId, name: "Second dinner", eventType: "dinner", createdBy: f.admin.id, guestCount: 80 });
-    await db.insert(schema.configurations).values({
-      id: secondPlan, spaceId: f.roomId, venueId: f.venueId, userId: f.client.id, name: "The second plan", layoutStyle: LAYOUT_STYLES[0],
-    });
-    await db.insert(schema.eventConfigurationLinks).values({ id: randomUUID(), eventId: secondEvent, configurationId: secondPlan, linkType: "source_configuration" });
+    await letInTo(db, secondEvent, f.client.id);
     const key = randomUUID();
     granted(await propose(f, f.client, "18:00", "23:00", key));
     const reused = refused(await proposeWindowCore(db, f.client, secondEvent,
@@ -215,7 +211,7 @@ describe.skipIf(target === undefined)("window proposals on migrated PostgreSQL",
     expect(reused).toMatchObject({ status: 409, code: "IDEMPOTENCY_KEY_REUSED" });
   });
 
-  it("admits a planner by their own link and the office at its venue; refuses manager, sales and hallkeeper", async () => {
+  it("admits a planner who is let in and the office at its venue; refuses manager, sales and hallkeeper", async () => {
     const f = await fixture();
     granted(await propose(f, f.planner, "12:00", "16:00"));
     const byStaff = granted(await propose(f, f.staff, "09:00", "11:00"));
@@ -225,11 +221,13 @@ describe.skipIf(target === undefined)("window proposals on migrated PostgreSQL",
     }
   });
 
-  it("refuses a client with no link, and closes the door the instant the plan is deleted", async () => {
+  it("refuses a client nobody let in, and closes the door the instant one is taken off, though not when their plan goes", async () => {
     const f = await fixture();
     expect(refused(await propose(f, f.stranger, "18:00", "23:00")).status).toBe(403);
     granted(await propose(f, f.client, "18:00", "23:00"));
     await db.update(schema.configurations).set({ deletedAt: new Date() }).where(eq(schema.configurations.id, f.configurationId));
+    granted(await propose(f, f.client, "18:30", "23:00"));
+    await takenOff(db, f.eventId, f.client.id);
     expect(refused(await propose(f, f.client, "19:00", "23:00")).status).toBe(403);
   });
 
@@ -294,9 +292,11 @@ describe.skipIf(target === undefined)("window proposals on migrated PostgreSQL",
       spaceId: f.roomId, startsAt: "2020-01-01T18:00:00.000Z", endsAt: "2020-01-01T23:00:00.000Z", idempotencyKey: randomUUID(),
     }));
     expect(past.code).toBe("WINDOW_PAST");
-    expect(refused(await proposeWindowCore(db, f.client, randomUUID(), {
-      spaceId: f.roomId, startsAt: at("18:00"), endsAt: at("23:00"), idempotencyKey: randomUUID(),
-    })).status).toBe(404);
+    const nowhere = { spaceId: f.roomId, startsAt: at("18:00"), endsAt: at("23:00") };
+    expect(refused(await proposeWindowCore(db, f.staff, randomUUID(), { ...nowhere, idempotencyKey: randomUUID() })).status).toBe(404);
+    // A client is told the same of an event that is not there as of one that is not theirs.
+    expect(refused(await proposeWindowCore(db, f.client, randomUUID(), { ...nowhere, idempotencyKey: randomUUID() })))
+      .toEqual(refused(await propose(f, f.stranger, "18:00", "23:00")));
   });
 
   it("keeps the decision date on a move while it still comes before the window, and sets a new one when it would not (supplier-requests-6)", async () => {
