@@ -19,9 +19,9 @@ import type { Database } from "../db/client.js";
 import { planDocuments } from "../db/plan-schema.js";
 import { configurationClaimSecrets, configurations, placedObjects, spaces, venues } from "../db/schema.js";
 import { isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
-import { lockHolds } from "../middleware/require-editable-config.js";
+import { canOverrideReviewLock, lockHolds } from "../middleware/require-editable-config.js";
 import { captureBackgroundError } from "../observability/sentry.js";
-import { canTransition } from "../state-machines/config-review.js";
+import { canTransition, isVenueReviewRole } from "../state-machines/config-review.js";
 import { outerColumn } from "../utils/outer-column.js";
 import { canManageVenue } from "../utils/query.js";
 import { claimSecretMatches, couldBeClaimSecret } from "./configuration-claim-secrets.js";
@@ -289,6 +289,19 @@ export function canWithdraw(status: ConfigurationReviewStatus, user: JwtUser | n
   return canTransition(status, "withdrawn", reader === "owner" ? "client" : user.role);
 }
 
+/**
+ * Whether this caller may give out links that only show this plan, and see and stop the ones there are: whoever made it
+ * while it is nobody's, its owner, and the venue's team for a plan that is the venue's own. The venue reads a client's
+ * plan and does not hand it on, a hallkeeper reads, and so does a platform administrator. Whoever has a plan only by its
+ * link has nothing to give out.
+ */
+export function canShare(plan: Pick<PlanRecord, "isPublicPreview" | "ownerId">, user: JwtUser | null, reader: PlanReader): boolean {
+  if (reader === "maker") return true;
+  if (user === null || reader === "link") return false;
+  if (plan.ownerId !== null) return plan.ownerId === user.id;
+  return planClass(plan) === "venue" && reader === "venue" && isVenueReviewRole(user.role);
+}
+
 // --- Whether a save would be accepted --------------------------------------
 
 /** The switches (contract 8.5): whether plans are saved and made, which row plans may become document plans, and whether a plan is sent to its venue. */
@@ -420,6 +433,11 @@ export async function planSaveFactsOf(
   const asked = plan.planFormat === 1 && furnished && switches.saveRoute === "open" && adoptionOpenTo(switches, plan.id);
   const adoptable = asked && rowPlanAdoptable(rows ?? await readPieces(tx, plan.id), plan.id);
   return { planId: plan.id, format: plan.planFormat, switches, furnished, adoptable, reviewStatus: status, reviewHolds };
+}
+
+/** Whether a review leaves this caller free to change the plan, by the lock's own rule. Whoever it does reads the plan as its venue's or the platform's (accountReader), never by a link. */
+export function changesUnderReview(plan: Pick<PlanRecord, "venue">, user: JwtUser | null): boolean {
+  return user !== null && canOverrideReviewLock(user, plan.venue.id);
 }
 
 /** What a reader is told of whether they may change the plan now. */

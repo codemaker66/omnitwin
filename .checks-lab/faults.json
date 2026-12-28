@@ -1,0 +1,723 @@
+{
+ "a-platform-administrator-may-share": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "plan.ownerId === user.id;\n  return planClass",
+  "to": "plan.ownerId === user.id || reader === \"platform\";\n  return planClass"
+ },
+ "the-venue-gives-out-a-clients-plan": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "if (plan.ownerId !== null) return plan.ownerId === user.id;\n  return planClass",
+  "to": "if (plan.ownerId !== null) return plan.ownerId === user.id || reader === \"venue\";\n  return planClass"
+ },
+ "a-hallkeeper-gives-out-the-venues-plan": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "reader === \"venue\" && isVenueReviewRole(user.role);\n}\n\n",
+  "to": "reader === \"venue\";\n}\n\n"
+ },
+ "whoever-has-the-link-makes-another": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "if (reader === \"maker\") return true;\n  if (user === null || reader === \"link\") return false;",
+  "to": "if (reader === \"maker\" || reader === \"link\") return true;\n  if (user === null) return false;"
+ },
+ "the-load-says-nobody-may": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "share: canShare(plan, caller.user, reader)",
+  "to": "share: false"
+ },
+ "a-stopped-link-comes-back": {
+  "file": "packages/api/src/services/plan-share-links.ts",
+  "from": "return isThis && before.revokedAt === null && before.expiresAt > now ?",
+  "to": "return isThis && before.expiresAt > now ?"
+ },
+ "another-plans-link-is-taken-over": {
+  "file": "packages/api/src/services/plan-share-links.ts",
+  "from": "const isThis = before.configurationId === planId && ",
+  "to": "const isThis = "
+ },
+ "presses-are-not-counted-one-after-the-other": {
+  "file": "packages/api/src/services/plan-share-links.ts",
+  "from": "const found = await planToShare(tx, planId, asker, { forUpdate: true });\n    if (found.kind !== \"open\") return found;\n    const isTheVenues",
+  "to": "const found = await planToShare(tx, planId, asker, { forUpdate: false });\n    if (found.kind !== \"open\") return found;\n    const isTheVenues"
+ },
+ "a-room-out-of-use-gives-a-link": {
+  "file": "packages/api/src/services/plan-share-links.ts",
+  "from": "if (shown === null) return { kind: \"room-gone\" };",
+  "to": "if (shown === null) return { kind: \"limit\" };"
+ },
+ "another-plans-link-is-stopped": {
+  "file": "packages/api/src/services/plan-share-links.ts",
+  "from": ".where(and(eq(configurationViewTokens.id, linkId), eq(configurationViewTokens.configurationId, planId)))\n      .returning({",
+  "to": ".where(eq(configurationViewTokens.id, linkId))\n      .returning({"
+ },
+ "the-second-stop-moves-the-time": {
+  "file": "packages/api/src/services/plan-share-links.ts",
+  "from": "sql`coalesce(${configurationViewTokens.revokedAt}, ${now.toISOString()}::timestamptz)`",
+  "to": "now"
+ },
+ "the-list-has-links-that-stopped": {
+  "file": "packages/api/src/services/plan-view-links.ts",
+  "from": "eq(configurationViewTokens.configurationId, plan.id), working(now),\n",
+  "to": "eq(configurationViewTokens.configurationId, plan.id),\n"
+ },
+ "a-links-reader-learns-it-was-sent-back": {
+  "file": "packages/api/src/services/visitor-plan-pdf.ts",
+  "from": "if (plan.reviewStatus === \"archived\") return drawnBy(\"put-away\");",
+  "to": "if (plan.reviewStatus === \"archived\" || plan.reviewStatus === \"rejected\") return drawnBy(\"put-away\");"
+ },
+ "an-approval-has-no-day": {
+  "file": "packages/api/src/services/visitor-plan-pdf.ts",
+  "from": "approvedAt: plan.approvedAt?.toISOString() ?? null };",
+  "to": "approvedAt: null };"
+ },
+ "another-venues-staff-pass-for-this-one": {
+  "file": "packages/api/src/services/visitor-plan-pdf.ts",
+  "from": "canManageVenue({ role: plan.ownerRole, venueId: plan.ownerVenueId, platformRole: \"none\" }, plan.venueId)",
+  "to": "canManageVenue({ role: plan.ownerRole, venueId: plan.venueId, platformRole: \"none\" }, plan.venueId)"
+ },
+ "an-account-goes-and-its-links-stay": {
+  "file": "packages/api/src/routes/webhooks.ts",
+  "from": "  await stopLinksLeftBehind(tx, row.id, updatedAt);\n",
+  "to": ""
+ },
+ "leaving-a-team-stops-nothing": {
+  "file": "packages/api/src/services/venue-team-removal.ts",
+  "from": "  await stopLinksLeftBehind(tx, row.id, now, venueId);\n",
+  "to": ""
+ },
+ "leaving-a-team-stops-them-everywhere": {
+  "file": "packages/api/src/services/venue-team-removal.ts",
+  "from": "stopLinksLeftBehind(tx, row.id, now, venueId)",
+  "to": "stopLinksLeftBehind(tx, row.id, now)"
+ },
+ "another-address-is-called-made": {
+  "file": "packages/api/src/services/plan-share-links.ts",
+  "from": "before.tokenHash === stored.tokenHash && ",
+  "to": ""
+ },
+ "a-link-of-the-public-route-becomes-the-owners": {
+  "file": "packages/api/src/services/plan-share-links.ts",
+  "from": " && before.outlivesClaim;",
+  "to": ";"
+ },
+ "the-owner-is-shown-links-that-ended-at-the-claim": {
+  "file": "packages/api/src/services/plan-view-links.ts",
+  "from": "plan.isPublicPreview ? undefined : eq(configurationViewTokens.outlivesClaim, true),",
+  "to": "undefined,"
+ },
+ "an-old-link-works-again-after-the-claim": {
+  "file": "packages/api/src/services/plan-view-links.ts",
+  "from": "      or(eq(configurations.isPublicPreview, true), eq(configurationViewTokens.outlivesClaim, true)),\n",
+  "to": ""
+ },
+ "a-new-link-ends-at-the-claim": {
+  "file": "packages/api/src/services/plan-share-links.ts",
+  "from": ", outlivesClaim: true,",
+  "to": ","
+ },
+ "every-link-there-is-goes-on": {
+  "file": "packages/api/drizzle/0125_links_past_the_claim.sql",
+  "from": "boolean NOT NULL DEFAULT false;",
+  "to": "boolean NOT NULL DEFAULT true;"
+ },
+ "a-second-press-asks-for-another-link": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "const make = state.unsure ?? event.spare;",
+  "to": "const make = event.spare;",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "a-lost-answer-says-no-link-was-made": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "isStale: true, trouble: { why: \"no-answer\", what: ask.what, link: ask.link } }",
+  "to": "isStale: true, trouble: { why: \"not-made\" } }",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "the-list-is-not-read-after-a-lost-answer": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "return rests({ ...state, isStale: true, trouble: { why: \"no-answer\"",
+  "to": "return rests({ ...state, trouble: { why: \"no-answer\"",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "the-list-does-not-say-that-it-was-made": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "const wasMade = unsure !== null && works(unsure.id);",
+  "to": "const wasMade = false as boolean && unsure !== null;",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "a-found-link-has-no-address": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "...(wasMade ? { [unsure.id]: unsure.token } : {})",
+  "to": "",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "a-lost-stop-is-never-told": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "const stopped = works(wasToStop) ? null : wasToStop;",
+  "to": "const stopped = null as string | null;",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "ready-stands-over-a-link-that-is-gone": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "state.done?.what === \"made\" && !works(state.done.link) ? null : state.done",
+  "to": "state.done",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "an-unread-list-is-forgotten": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "state.isStale || state.isUnread || state.ask !== null",
+  "to": "state.isStale || state.ask !== null",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "a-list-pushed-aside-is-not-read": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "state.isStale || state.isUnread || state.ask !== null",
+  "to": "state.isStale || state.isUnread",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "an-answer-to-an-older-request-is-heard": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "state.ask?.request === event.request ?",
+  "to": "state.ask !== null ?",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "two-presses-at-once": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "if (isPressed(state) || !state.isOpen) return still(state);",
+  "to": "if (!state.isOpen) return still(state);",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "a-stop-while-one-is-made": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "if (isPressed(state) || !state.isOpen || state.links",
+  "to": "if (!state.isOpen || state.links",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "no-connection-is-no-matter": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "if (!event.online) return still({ ...state, done: null, trouble: { why: \"offline\", what: \"make\"",
+  "to": "if (event.online && false) return still({ ...state, done: null, trouble: { why: \"offline\", what: \"make\"",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "the-message-goes-when-the-list-is-busy": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "trouble: state.trouble ?? trouble }",
+  "to": "trouble }",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "no-fresh-token": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "if (why === \"signed-out\" && !ask.fresh) return",
+  "to": "if (why === \"signed-out\" && ask.fresh) return",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "their-links-stay-when-it-is-not-theirs": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "state: { ...NOT_SHARING, isOpen: state.isOpen, requests: state.requests, trouble: meaning.trouble }",
+  "to": "state: { ...state, ask: null, trouble: meaning.trouble }",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "the-plan-is-not-asked-about": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "effects: [{ type: \"check-plan\" }] };",
+  "to": "effects: [] };",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "the-platform-never-asked-again": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "const wait = WAITS_MS[ask.tries - 1];",
+  "to": "const wait = WAITS_MS[9];",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "asked-for-ever": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "const wait = WAITS_MS[ask.tries - 1];",
+  "to": "const wait = WAITS_MS[0];",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "a-stop-forgets-the-wrong-one": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "case \"stopped\": return rests({ ...state, ...without(ask.link)",
+  "to": "case \"stopped\": return rests({ ...state, ...without(state.links?.[0]?.id ?? null)",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "taken-asks-for-the-same-again": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "isStale: true, unsure: null, trouble: { why: \"taken\" }",
+  "to": "isStale: true, trouble: { why: \"taken\" }",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "the-limit-is-forgotten": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "return trouble.why === \"limit\" && links.length < PLAN_VIEW_LINK_LIMIT ? { why: \"not-made\" } : trouble;",
+  "to": "return trouble.why === \"limit\" && links.length < PLAN_VIEW_LINK_LIMIT ? null : trouble;",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "another-links-answer-counts": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "read.success && read.data.id === link ?",
+  "to": "read.success ?",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "whoever-may-not-has-a-button": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "state.record.about.canShare && !isWithheld(state)",
+  "to": "!isWithheld(state)",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "their-links-stay-after-the-sign-in": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "state.record.about.canShare && !isWithheld(state)",
+  "to": "state.record.about.canShare",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "the-page-keeps-the-addresses": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "    if (!may) this.share = { ...NOT_SHARING",
+  "to": "    if (false as boolean) this.share = { ...NOT_SHARING",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "unsaved-changes-go-unsaid": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "...(hasUnsent(state) ? [SHARE_WORDS.unsent] : [])",
+  "to": "",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "the-maker-is-not-told": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "reader === \"maker\" ? SHARE_WORDS.lastsPastTheClaim : SHARE_WORDS.lasts",
+  "to": "SHARE_WORDS.lasts",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "a-sixth-link-is-offered": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "makeWords: isPressed || stands !== null ? null",
+  "to": "makeWords: isPressed || (stands !== null && !isFull) ? null",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "not-read-when-they-come-back": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (what === \"visible\" || what === \"restored\" || what === \"online\") this.shares({ type: \"looked-again\" });",
+  "to": "",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "asked-in-the-name-of-whoever-was-here": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (this.share.ask?.request !== ask.request || this.state?.ended !== false) return;\n",
+  "to": "",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "the-secret-stays-behind": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "claims.forPlan(planId));",
+  "to": "state.person === \"\" ? claims.forPlan(planId) : null);",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "busy-is-said-too-short": {
+  "file": "packages/studio-bridge/src/core/protocol/words.ts",
+  "from": "const minutes = Math.ceil(seconds / 60);",
+  "to": "const minutes = Math.floor(seconds / 60);",
+  "by": [
+   "protocol/sharing"
+  ]
+ },
+ "signed-out-stands-over-links-just-read": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": " || trouble.why === \"signed-out\" || trouble.why === \"not-theirs\") return null;",
+  "to": ") return null;",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "an-offline-press-is-forgotten": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "if (trouble.what === \"make\") return unsure === null ? { why: \"not-made\" } : { why: \"no-answer\", what: \"make\", link: unsure.id };",
+  "to": "if (trouble.what === \"make\") return null;",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "an-offline-stop-is-forgotten": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "return trouble.what === \"stop\" ? { why: \"not-stopped\", link: trouble.link } : null;",
+  "to": "return null;",
+  "by": [
+   "protocol/sharing",
+   "protocol/explore.sharing"
+  ]
+ },
+ "a-room-out-of-use-is-not-heard": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "roomInUse: !isRecord(answer.json) || answer.json[\"roomInUse\"] !== false",
+  "to": "roomInUse: true",
+  "by": [
+   "protocol/sharing"
+  ]
+ },
+ "a-plan-not-theirs-has-a-button": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "const isOffered = may && !isRefused(share);",
+  "to": "const isOffered = may;",
+  "by": [
+   "protocol/sharing"
+  ]
+ },
+ "a-plan-not-theirs-opens-its-sheet": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": " && mayShare(this.state) && !isRefused(this.share))",
+  "to": " && mayShare(this.state))",
+  "by": [
+   "protocol/sharing"
+  ]
+ },
+ "shut-makes-it-theirs-again": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "state.ask === null && !isRefused(state) ?",
+  "to": "state.ask === null ?",
+  "by": [
+   "protocol/sharing"
+  ]
+ },
+ "loaded-again-over-an-address": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "!holdsAnAddress(this.share) && ",
+  "to": "",
+  "by": [
+   "protocol/sharing"
+  ]
+ },
+ "loaded-again-over-a-link-being-made": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": " || ask?.what === \"make\" || unsure !== null);",
+  "to": ");",
+  "by": [
+   "protocol/sharing"
+  ]
+ },
+ "shut-does-not-load-it-again": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (event.type === \"shut\") this.reloadsAtRest();",
+  "to": "",
+  "by": [
+   "protocol/sharing"
+  ]
+ },
+ "an-open-sheet-is-not-read-after-signing-in": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (may && this.share.isOpen && this.share.isStale && this.share.ask === null) this.shares({ type: \"looked-again\" });",
+  "to": "",
+  "by": [
+   "protocol/sharing"
+  ]
+ },
+ "an-older-link-is-said-to-go-on": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "reader === \"maker\" && link.outlivesClaim === false",
+  "to": "false",
+  "by": [
+   "protocol/sharing"
+  ]
+ },
+ "any-answer-to-a-stop-is-a-stop": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "if (what === \"stop\" && answer.status === 204)",
+  "to": "if (what === \"stop\" && (answer.status === 204 || answer.status === 200))",
+  "by": [
+   "protocol/sharing"
+  ]
+ },
+ "an-address-is-written-to-the-console": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "    this.shares({ type: \"answered\", request: ask.request, answer });",
+  "to": "    console.warn(\"The sheet asked\", JSON.stringify(ask));\n    this.shares({ type: \"answered\", request: ask.request, answer });",
+  "by": [
+   "protocol/sharing"
+  ]
+ },
+ "the-old-token-is-shown-twice": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "await signIn.token(ask.fresh);\n    // Somebody",
+  "to": "await signIn.token(false);\n    // Somebody",
+  "by": [
+   "protocol/sharing"
+  ]
+ },
+ "coming-back-opens-a-shut-sheet": {
+  "file": "packages/studio-bridge/src/core/protocol/sharing.ts",
+  "from": "      if (event.type === \"looked-again\" && !state.isOpen) return still(state);\n",
+  "to": "",
+  "by": [
+   "protocol/sharing"
+  ]
+ },
+ "the-last-day-by-this-computers-clock": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "    return said(timeZone);",
+  "to": "    return said(undefined);",
+  "by": [
+   "protocol/sharing"
+  ]
+ },
+ "a-later-name-is-not-mentioned": {
+  "file": "packages/studio-bridge/src/core/protocol/words.ts",
+  "from": "\", once it has one\"",
+  "to": "\"\"",
+  "by": [
+   "protocol/sharing"
+  ]
+ },
+ "press-again-with-nothing-to-press": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "(stands !== null && isOfMaking(trouble))",
+  "to": "false",
+  "by": [
+   "protocol/sharing"
+  ]
+ },
+ "every-link-has-the-same-secret": {
+  "file": "packages/studio-bridge/src/browser/parts.ts",
+  "from": "newLinkToken: () => randomToken(random),",
+  "to": "newLinkToken: () => randomToken((bytes) => { bytes.fill(7); }),",
+  "by": [
+   "browser/parts"
+  ]
+ },
+ "every-link-is-said-to-go-on": {
+  "file": "packages/api/src/services/plan-view-links.ts",
+  "from": "    outlivesClaim: row.outlivesClaim,\n",
+  "to": "    outlivesClaim: true,\n"
+ },
+ "nobody-knows-who-of-the-venue-made-it": {
+  "file": "packages/api/src/services/plan-share-links.ts",
+  "from": "isTheVenues ? asker.user?.id ?? null : null",
+  "to": "null"
+ },
+ "who-made-it-is-kept-for-every-plan": {
+  "file": "packages/api/src/services/plan-share-links.ts",
+  "from": "isTheVenues ? asker.user?.id ?? null : null",
+  "to": "asker.user?.id ?? null"
+ },
+ "a-leaver-keeps-the-links-they-made": {
+  "file": "packages/api/src/services/offboarding.ts",
+  "from": ".where(and(eq(configurationViewTokens.madeBy, userId), ",
+  "to": ".where(and(eq(configurationViewTokens.madeBy, \"00000000-0000-4000-8000-000000000000\"), "
+ },
+ "whoever-presses-is-not-read-again": {
+  "file": "packages/api/src/services/plan-share-links.ts",
+  "from": ".limit(1).for(\"share\");",
+  "to": ".limit(1);"
+ },
+ "a-deleted-account-makes-a-link": {
+  "file": "packages/api/src/services/plan-share-links.ts",
+  "from": "row === undefined || row.clerkId === null",
+  "to": "row === undefined"
+ },
+ "last-changed-is-when-its-review-moved": {
+  "file": "packages/api/src/services/visitor-plan-pdf.ts",
+  "from": "new Date(planSavedAt({ ...config, planFormat: storedPlanFormat(config.planFormat) }))",
+  "to": "config.updatedAt"
+ },
+ "a-link-and-its-plan-of-two-moments": {
+  "file": "packages/api/src/services/plan-view-links.ts",
+  "from": "  }, { isolationLevel: \"repeatable read\", accessMode: \"read only\" });\n",
+  "to": "  });\n"
+ },
+ "a-room-out-of-use-is-not-told": {
+  "file": "packages/api/src/services/plan-share-links.ts",
+  "from": "roomInUse: inUse.length > 0",
+  "to": "roomInUse: true"
+ },
+ "what-came-with-an-event-is-not-written-down": {
+  "file": "packages/studio-bridge/src/model/protocol/account.ts",
+  "from": "...givenTo(choseAnother(meant, from, planId), { device, person, planId }), { from,",
+  "to": "...choseAnother(meant, from, planId), { from,",
+  "by": [
+   "protocol/event-details"
+  ]
+ },
+ "a-later-release-is-not-read-a-save": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "readAnswer(PlanSaveAnswerSchema, answer.json)",
+  "to": "PlanSaveAnswerSchema.safeParse(answer.json)",
+  "by": [
+   "protocol/later-release"
+  ]
+ },
+ "a-later-release-is-not-read-the-state": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "readAnswer(PlanStateAnswerSchema, answer.json)",
+  "to": "PlanStateAnswerSchema.safeParse(answer.json)",
+  "by": [
+   "protocol/later-release"
+  ]
+ },
+ "a-later-release-is-not-read-whether-new-plans-are-open": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "readAnswer(PlanNewOpenAnswerSchema, answer.json)",
+  "to": "PlanNewOpenAnswerSchema.safeParse(answer.json)",
+  "by": [
+   "protocol/later-release"
+  ]
+ },
+ "a-later-release-is-not-read-a-new-plan": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "readAnswer(PlanNewAnswerSchema, answer.json)",
+  "to": "PlanNewAnswerSchema.safeParse(answer.json)",
+  "by": [
+   "protocol/later-release"
+  ]
+ },
+ "a-later-release-is-not-read-a-send": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "readAnswer(PlanSendAnswerSchema, answer.json)",
+  "to": "PlanSendAnswerSchema.safeParse(answer.json)",
+  "by": [
+   "protocol/later-release"
+  ]
+ },
+ "a-later-release-is-not-read-a-clash": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "readAnswer(RevisionConflictDetailsSchema, refusal.details)",
+  "to": "RevisionConflictDetailsSchema.safeParse(refusal.details)",
+  "by": [
+   "protocol/later-release"
+  ]
+ },
+ "a-later-release-is-not-read-words-taken-out": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "readAnswer(WordsRemovedDetailsSchema, refusal.details)",
+  "to": "WordsRemovedDetailsSchema.safeParse(refusal.details)",
+  "by": [
+   "protocol/later-release"
+  ]
+ },
+ "a-later-release-is-not-read-a-plan-with-the-venue": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "readAnswer(PlanWithVenueDetailsSchema, refusal.details)",
+  "to": "PlanWithVenueDetailsSchema.safeParse(refusal.details)",
+  "by": [
+   "protocol/later-release"
+  ]
+ },
+ "types-a-value-nobody-knows-is-left-out-too": {
+  "file": "packages/types/src/plan-answer.ts",
+  "from": "issue.code === \"unrecognized_keys\" ? without(left, issue.path, issue.keys)",
+  "to": "issue.code === \"unrecognized_keys\" || issue.path.length > 2 ? without(left, issue.path.slice(0, -1), issue.code === \"unrecognized_keys\" ? issue.keys : [String(issue.path.at(-1))])"
+ },
+ "types-left-out-wherever-it-stands": {
+  "file": "packages/types/src/plan-answer.ts",
+  "from": "without(left, issue.path, issue.keys)",
+  "to": "without(left, [], issue.keys)"
+ },
+ "types-the-first-only": {
+  "file": "packages/types/src/plan-answer.ts",
+  "from": "read.error.issues.reduce(",
+  "to": "read.error.issues.slice(0, 1).reduce("
+ },
+ "types-the-load-is-read-strictly": {
+  "file": "packages/types/src/plan-envelope.ts",
+  "from": "readAnswer(SentEnvelopeSchema, answer)",
+  "to": "SentEnvelopeSchema.safeParse(answer)"
+ },
+ "types-an-older-api-that-knows-no-links-is-refused": {
+  "file": "packages/types/src/plan-envelope.ts",
+  "from": "share: z.boolean().default(false)",
+  "to": "share: z.boolean()"
+ }
+}
