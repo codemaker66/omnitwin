@@ -17,8 +17,3 @@ export function containsUnsafePublicClaim(text: string): boolean {
     .map((parts) => parts.join("").toLowerCase())
     .some((phrase) => normalisedText.includes(phrase));
 }
-
-export function safePublicCopy(text: string): string {
-  if (!containsUnsafePublicClaim(text)) return text;
-  return "Planning-grade guidance. Human review required before final details are confirmed by the venue team.";
-}
