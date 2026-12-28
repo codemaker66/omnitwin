@@ -1,0 +1,133 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-typecheck",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/routes/configuration-reviews.ts src/routes/public-configs.ts src/services/planned-event.ts src/services/pending-review-facts.ts src/services/plan-load.ts src/services/plan-document-write.ts src/services/plan-save-admit.ts src/services/email-templates.tsx src/__tests__/erasure-frozen-plan-postgres.test.ts src/__tests__/plan-load-postgres.test.ts src/__tests__/plan-send-postgres.test.ts src/__tests__/planned-event.test.ts"
+    },
+    {
+     "name": "every-api-case-without-a-database",
+     "tests": "api-unit-all.txt",
+     "pkg": "api",
+     "workers": 2
+    },
+    {
+     "name": "who-is-told-what",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh who-is-told-what 1 0 src/__tests__/plan-load-postgres.test.ts src/__tests__/plan-send-postgres.test.ts src/__tests__/erasure-frozen-plan-postgres.test.ts src/__tests__/older-routes-answers-postgres.test.ts src/__tests__/guest-plan-privacy-postgres.test.ts src/__tests__/plan-save-postgres.test.ts"
+    },
+    {
+     "name": "the-same-three-times-beside-three-busy",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh the-same-three-times-beside-three-busy 3 3 src/__tests__/plan-load-postgres.test.ts src/__tests__/plan-send-postgres.test.ts src/__tests__/erasure-frozen-plan-postgres.test.ts src/__tests__/older-routes-answers-postgres.test.ts src/__tests__/guest-plan-privacy-postgres.test.ts src/__tests__/plan-save-postgres.test.ts"
+    },
+    {
+     "name": "a-clean-database-for-the-faults",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "a-link-is-told-the-events-number",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-link-is-told-the-events-number same src/__tests__/plan-load-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-link-loses-the-rooms-own-number",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-link-loses-the-rooms-own-number same src/__tests__/plan-load-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-older-read-tells-the-number",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-older-read-tells-the-number same src/__tests__/plan-load-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-older-picture-tells-the-number",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-older-picture-tells-the-number same src/__tests__/plan-load-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-desk-says-the-number-of-now",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-desk-says-the-number-of-now same src/__tests__/plan-send-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-event-nobody-can-read-stops-the-queue",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh an-event-nobody-can-read-stops-the-queue same src/__tests__/plan-send-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-desk-is-told-of-no-event",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-desk-is-told-of-no-event same src/__tests__/plan-send-postgres.test.ts",
+     "expect": "fail"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-core",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.core.json"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/studio-bridge",
+     "run": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/"
+    },
+    {
+     "name": "build",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.build.json && node -e \"import('./dist/index.js').then((made) => { if (typeof made.createBridge !== 'function') process.exit(1); })\""
+    },
+    {
+     "name": "the-one-file",
+     "dir": "packages/studio-bridge",
+     "run": "VITE_API_URL=https://api.example.test VITE_CLERK_PUBLISHABLE_KEY=\"pk_test_$(printf 'made-up.example.test$' | base64)\" node scripts/build.mjs"
+    },
+    {
+     "name": "the-kit-is-packed",
+     "dir": "packages/studio-bridge",
+     "run": "node scripts/pack-kit.mjs \"$LAB_OUT/kit\" && ls -l \"$LAB_OUT/kit\" \"$LAB_OUT/kit/fixtures\""
+    },
+    {
+     "name": "every-case",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/vitest/vitest.mjs run --reporter=default"
+    },
+    {
+     "name": "under-load",
+     "tests": "load.txt",
+     "pkg": "studio-bridge",
+     "times": 3,
+     "busy": 3
+    },
+    {
+     "name": "sessions-with-an-event",
+     "run": "node .checks-lab/many.mjs 4 with-an-event src/__tests__/protocol/sessions.event.test.ts 15400001 12 1000 4"
+    },
+    {
+     "name": "planted-in-the-bridge",
+     "run": "node .checks-lab/planted.mjs 0 1 4"
+    }
+   ]
+  }
+ }
+}

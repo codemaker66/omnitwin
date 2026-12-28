@@ -1,6 +1,6 @@
 # T-1052: sending a plan from the new planner to its venue
 
-- Status: the groundwork is on master (#797). The send itself, shipped closed, is in review; it has its own section below, and what its checks said is in its pull request's description.
+- Status: the groundwork is on master (#797). The send itself, shipped closed, is in review; it has its own section below, and what its checks said is in its pull request's description. The bridge's half, as closed as the platform's, has the section after it.
 - Impact: 3. Effort: half a day for the groundwork, two days for the send. Dependencies: T-926 (a plan saved as one document), whose writer both stand on.
 - Source: sections 3.3, 3.4, 3.10, 6.3 and 8.1 of [the contract](../../engineering/studio-bridge.md) between the Studio planner and the platform, and the first of the releases that bring sending such a plan to the venue.
 
@@ -108,15 +108,82 @@ It can go live at any time, and it goes before the first page of the new planner
 
 **Going live, and back.** Before sending is first opened it can be taken back by a revert that goes forward, which keeps the migration's file and its journal entry. **After that the API is never rolled back past this release**, by the provider's own rollback or otherwise, and closing the switch first does not make it safe: an earlier API reads no such switch and sends whatever stands. Sending is taken back by the switch. The rule stands in [the deploy flow](../../operations/deploy-flow-current.md).
 
+## The bridge's half (a release of its own, before sending opens)
+
+**For a person: nothing yet.** No page loads the bridge, and while the platform says that a plan cannot be sent the bridge gives no button. What it will do is written in sections 6.1 and 8.6 of the contract.
+
+**What it adds.**
+
+- **The press** (`packages/studio-bridge/src/core/protocol/sending.ts`): what is not saved goes first, and the send follows by itself, within two minutes of the press and only as the plan was on the screen then. Its key is on the device before anything leaves. One tab sends for all.
+- **An answer that is lost** is asked for again under the same key, for two minutes at most. Then the plan is read and the page says what stands. A page that is opened again sends nothing by itself.
+- **The words** (`words.ts`): a sentence for each way it can end. None says that a plan went, or that it did not, while nobody knows. They are drafts for the founder to judge from frames.
+- **What Studio is handed**: the button and the form, ready to draw, and `withdraw` as one of the status's actions. The form
+  says by itself whether its first line is why nothing went (`stopped`), so that the page can let that line stand out and
+  never has to guess it from the words.
+- **The kit** for Studio's own tests sends a plan, loses the answer, withdraws it, shows any state of the form by name, and has a check, K-SEND, that Studio leaves nothing out of the form and adds nothing.
+
+**What the made-up sessions and searches found**, each now a case that failed first:
+
+- fifteen ways in which a send went wrong between tabs, or a page said nothing or something untrue of it: among them a tab that had slept, two tabs with no lock, a sign-in that ended before the save was answered, records cleared in the middle, a plan that the venue had given back while another tab was not loaded again or while the device had lost the note that it went, and a colleague's newer version that another tab opened while the send was on its way, which then stood on the device as the person's own unsaved change, a second press in a tab that had not been told yet of what the other tab had changed, which sent what was not on its screen, and a sign-in that ended just after a plan of the older planner's had been saved for the first time, which left it with no button, and a form that offered to send again and still said why the plan could not be sent;
+- by an outside reader with its own stories: a plan that went while nobody heard of it here, and that the venue had given back by the next look, was called "not finished". Now the page says what became of it, and where two sendings cannot be told apart it says that this is not known. Smaller ones with it: a window that is closed only for its table numbers refused a press in the window beside it; a window whose press was refused for a newer version had no way to load it; "To change it, withdraw it first" stood under a plan that was approved; and "Your last changes were not saved" was said where all of them were;
+- by the same reader, of taking a plan back: where the answer to a withdrawal was lost and it was pressed again, the page said "The plan was not withdrawn. Nothing was changed." although it was, and went on saying so, even beside a send made later. The made-up sessions had hardly ever pressed it, about once in 350, and their judge had no rule for it. Now half as many sessions again begin with the plan at its venue and press it some hundreds of times, most of them with an answer that is late, lost or a refusal. With each of the three old mistakes put back, between one session in twenty and two in five goes wrong; with none of them, none does;
+- by the same reader, looking at those mends: "was not finished" stayed on the form when the plan went after all, late, and the venue had answered it by the next look; the open form still said "withdraw it first" of a plan just withdrawn, until it could be read; a second press on Withdraw that was refused for a reason of its own (busy, or a sign-in) settled that the first had not arrived; the window beside the one that sends said "on its way" while the plan was only being checked; and that window offered a reload beside a choice between two versions, which a reload does not answer;
+- nine that are older than sending. A tab went on offering a newer version it had already. A tab stayed view only of a plan that can be changed again, and offered no reload. A page whose records were gone said that the work was kept on the device. Studio was not told of what another tab wrote just before the device stopped keeping changes, so its room showed the older one. And a name erased from the plan stayed on screen as saved, where the device had had no room to note the save it was in. What was read of a plan was thrown away when nobody looked at the page as the answer came. A name erased from the plan stayed in a version set aside by a tab that had gone. A version set aside that had lost a name was called a clash when it was brought back. And where no lock is to be had, a question about words that had been answered in one tab went on in the other, which held its work back.
+
+**Decisions.**
+
+- **The plan's state stays its own.** A send that fails takes nothing from Saved, so nobody takes a failed send for lost work.
+- **Two minutes** stands once, in `timing.ts`. "Send it now" is not "send it whenever a connection comes back".
+- **A plan that was not sent because the page was closed is called "not with the venue"**, and not "not sent": by then the first press may have landed and been sent back.
+- **Nothing is sent from a press that a colleague's save has overtaken.** The person looks once more.
+- **Nothing is sent that the page has not shown.** While words may have been taken out for privacy, the form says that they decide about those first, and the plan goes only after a new press. Work that was made with nobody signed in goes only after "Keep mine". A page that has to be loaded again, because of words that went, notes or pieces that it was not given, or records that are gone, sends nothing.
+- **A send that is under way stays noted when other work comes in beside it**: a version that was set aside and is brought back, or work from when nobody was signed in. So its answer is still asked for under the same key, and it does not go twice.
+
+**How it is held.** `sending.test.ts` (each case of a press), `made-up-send.test.ts` (the made-up platform against the route it stands for, read line by line), `only-what-they-saw.test.ts` (what may not go: words in doubt, work only looked at, notes and pieces that were not shown), `explore.send.test.ts` (every order of what can happen, up to a number), `sessions.send.test.ts` and `bad-device.send.test.ts` (made-up sessions, also on devices that fail), the same over the real device records in `records/machine.*.test.ts`, the kit's cases, and one case in a real browser in `packages/web/e2e/studio-bridge.spec.ts`.
+
+**Going live, and back.** It is carried in the one file that Studio's pages will load, and nothing loads that yet. It can be taken back at any time before sending opens.
+
+## When the venue answered (28 December 2026)
+
+A plan that the venue sends back, or turns down, says why in `review.note`. Both reads of a plan now also say when that answer was given, as `answeredAt`: the load beside the note, and the state read, which has no note. It is the time of the review's last move into the state the plan is in, from the review's own history.
+
+**Why.** The venue can send a plan back twice, and in the same words. The state and the note are then the same, so a page that has read the first answer cannot know that there is a second one, and would go on showing the older words as if they were of today. The time tells the two apart.
+
+- It is given in the same two states as the note and is null in every other, and where nobody recorded the move. Nothing is worked out in its place.
+- A reader who holds only a plan's link is not told, as they are not told the note.
+- No migration, and no new query for a plan in any other state.
+- It is added while no page reads these answers: their shape is strict, so a page built before a field refuses the whole answer that carries it. The new planner's bridge has to know the field before it is served.
+
+**Who the review holds.** The load also says whether a review leaves this reader free to change the plan (`access.can.changeUnderReview`). The lock holds everybody but the venue's own admin and the platform's: a manager who sends a plan cannot change it either while it is with the venue. So the new planner can say that before they press, in place of a plan that shuts without a word.
+
+**How it is held.** `plan-sent-reads-postgres.test.ts`: four rounds, three of them answered in the same words, each with its own time and none left once the plan has gone again; every asker by link; a second answer that lands in the middle of either read. `plan-save-routes.test.ts`, with no database: every state.
+
+**The page's half.** The bridge hands Studio one more thing to draw, `sending.answer`: that the venue asked for changes or turned the plan down, when, and what it wrote. The note is kept in the page alone, never in a record on the device, and each window reads it for itself. It goes with the sign-in, and with the right to open the plan. The form tells whoever the review holds that they cannot change the plan while the venue has it, a manager too. And a press that nobody answered is known to have gone when the venue answers a second time.
+
+**What an outside reader found in it,** with stories of their own, each now a case that failed first:
+
+- a platform administrator's second window showed the first note beside the second answer's time;
+- "Your sign-in has ended" stood beside what the venue wrote;
+- the note came back for up to a minute in a window that takes over the sending after the plan had become somebody else's;
+- a second answer in the same words was read twice.
+
+The made-up sessions did not see the first, because their platform knew no such reader. It does now, and the venue's own administrator plays in them too: whom no review holds.
+
+**How that is held.** `venues-answer.test.ts` (who reads it, in which window, and when it goes), `sending.test.ts` (what became of a press), `bridge-record.test.ts` (an older record is read as one that says nothing of this), `stand-in.test.ts` (the kit's forms), and the made-up sessions, whose judge knows what the venue wrote and to whom.
+
 ## Open
 
-- Nobody can send from the new planner yet: the bridge's half, Studio's button and the opening of the switch come after this.
+- Nobody can send from the new planner yet: Studio's button and the opening of the switch come after this.
+- The bridge's words for a send are drafts until the founder has seen them in Studio's form.
 - The public preview's send with an enquiry, and a version opened again to look at, are not built. So nobody can yet be shown what exactly was sent, and `can.send` is never `"enquiry"`.
 - Whether a plan was changed since it was sent goes by its saves and compares no content.
+- What the venue asked for is handed to Studio (`sending.answer`), and Studio does not draw it yet.
+- On a line where the small question of every minute comes through and the plan itself does not, a page goes on saying that the plan is with the venue after the venue has answered, until it can read the plan. It knows better and could say so.
+- A name that somebody takes out of the venue's note by hand, as the runbook asks after an erasure, stays in a second window that shows the note until that window is loaded again.
+- One untrue sentence is left, where three things meet: a plan is sent for the second time, the device loses the note of it without a word, and the venue asks for changes once more. A second tab can then go on saying that the plan is with the venue until it is loaded again. Nothing is lost by it, and nothing goes twice.
 - The email of a submission carries the plan's name in its subject, and its receipt keeps the subject, as it did before: an erasure does not reach the subject of an email to somebody else.
-- The stand-in server of the new planner's bridge has to give `sentAt` and `savedSinceSent` before the two are joined.
 - A row plan's `savedAt` is still moved by its review. No better time is kept for one.
 - The sheet around a frozen plan is reworded as before, so a room called after the erased person is still renamed in what the sheet itself says.
-- **Before sending is opened:** an erasure finds a plan only through the person's enquiry, proposal or event, and not by the account that owns it, as today for a layout that was submitted. The runbook now says to look for those by hand; the route does not do it yet.
+- An erasure finds a plan by the account that owns it too, since [T-1098](T-1098-an-erasure-finds-plans-under-an-account.md), so nothing about that waits before sending is opened.
 - An email that a server was sending when it stopped is never sent again, by a replay or by anything else, because nobody can tell whether it went. The plan is with the venue and in its reviews all the same. Stuck work counts such an email after a day.
 - A review note (`configurations.review_note` and its history) is still not reached by an erasure, as [the runbook](../../operations/erasure-requests.md) says. The load now shows it in fewer states, and the state read has never shown it.

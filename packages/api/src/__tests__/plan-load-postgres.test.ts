@@ -28,7 +28,7 @@ import { hashClaimSecret } from "../services/configuration-claim-secrets.js";
 import { releaseOwnedWork } from "../services/offboarding.js";
 import { plantDocumentPlan, withDocumentPlans } from "./helpers/document-plan.js";
 import { composeSend, sendPlan, sentAnswer, withSendingOpen } from "./helpers/plan-sending.js";
-import { STORED_CARRIED, STORED_PLAN_NAMES, storedPlan, type StoredPlan } from "./helpers/stored-plans.js";
+import { STORED_CARRIED, STORED_EVENT, STORED_PLAN_NAMES, STORED_USE, storedPlan, type StoredPlan } from "./helpers/stored-plans.js";
 
 // ---------------------------------------------------------------------------
 // Opening a plan with one read: GET /plans/:ref (T-925).
@@ -558,10 +558,15 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
               as: verdict, mode: "view",
               viewReason: lockHolds ? kind.held : kind.room === "saloon" ? "room-not-furnished" : "saving-not-open",
               withheld: byLink ? ["notes", "brief"] : [],
-              can: { claim: false, send: null, withdraw: await mayWithdrawToday(stored.id, caller) },
+              can: {
+                claim: false, send: null, withdraw: await mayWithdrawToday(stored.id, caller),
+                changeUnderReview: callerName === "the venue's admin" || verdict === "platform",
+              },
             },
             review: {
               status: kind.review, note: kind.answered === true && !byLink ? REVIEW_NOTE : null,
+              // Nobody recorded how these came to stand so.
+              answeredAt: null,
               sentAt: kind.held === null || byLink ? null : SENT_AT, savedSinceSent: null, sentVersion: null, approvedVersion: null,
             },
             basis: "live",
@@ -668,8 +673,9 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
         const made = await insertPlan({ ownerId: owner.id, review: "submitted" });
         const { id } = made;
         const { access, review } = envelopeOf(await open(id, headersFor({ user: owner, secret: "its own" }, made)));
-        expect({ who, as: access.as, viewReason: access.viewReason, withdraw: access.can.withdraw, note: review.note, sentAt: review.sentAt })
-          .toEqual({ who, as, viewReason, withdraw: await mayWithdrawToday(id, { user: owner }), note: null, sentAt: SENT_AT });
+        expect({ who, as: access.as, viewReason: access.viewReason, withdraw: access.can.withdraw, changeUnderReview: access.can.changeUnderReview, note: review.note, sentAt: review.sentAt })
+          // "sent" is what the review's lock says: whoever does not read it here is one whom it leaves free.
+          .toEqual({ who, as, viewReason, withdraw: await mayWithdrawToday(id, { user: owner }), changeUnderReview: viewReason !== "sent", note: null, sentAt: SENT_AT });
       }
     });
 
@@ -1187,7 +1193,7 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
           const envelope = envelopeOf(byLink);
           expect((JSON.parse(byLink.body) as { data: { document: unknown } }).data.document, name).toStrictEqual(plan.answeredByLink);
           expect([envelope.access.as, envelope.access.withheld, envelope.digest], name).toEqual(["link", ["notes", "brief"], planDocumentDigest(plan.answeredByLink)]);
-          expect(byLink.body.includes("CANARYNOTE"), name).toBe(false);
+          for (const word of ["CANARYNOTE", STORED_EVENT, STORED_USE]) expect(byLink.body.includes(word), `${name}: ${word}`).toBe(false);
           // The browser that made it is given every note.
           const maker = await open(plan.id, headersFor({ secret: "its own" }, plan));
           expect((JSON.parse(maker.body) as { data: { document: unknown } }).data.document, name).toStrictEqual(plan.answered);
@@ -1195,6 +1201,34 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
         }
       });
     }, 30_000);
+
+    it("a reader by link is not told how many guests the event gives, by any answer, and is told the room's own number", async () => {
+      await withDocumentPlans(pool, async () => {
+        const stored = storedPlan("event-details");
+        const brief = stored.stored.brief;
+        if (brief === null || brief.guests !== "96") throw new Error("This event gives a number");
+        const told = async (plannedGuests: number | null, guests: string, count: number): Promise<unknown> => {
+          const plan = await plant({ ...stored, stored: { ...stored.stored, counts: { plannedGuests }, brief: { ...brief, guests } } }, "preview");
+          // As a save of that document keeps it.
+          await pool.query("UPDATE configurations SET guest_count = $2 WHERE id = $1", [plan.id, count]);
+          const headers = headersFor({ secret: "its own" }, plan);
+          const older = async (given: Record<string, string>): Promise<unknown> => {
+            const read = await server.inject({ method: "GET", url: `/public/configurations/${plan.id}`, headers: given });
+            const pictured = await server.inject({ method: "POST", url: `/public/configurations/${plan.id}/thumbnail`, headers: given, payload: { thumbnailUrl: "data:image/png;base64,iVBORw0KGgo=" } });
+            return [read, pictured].map((answer) => [answer.statusCode, answer.json<{ data: { guestCount: number } }>().data.guestCount]);
+          };
+          return {
+            byLink: envelopeOf(await open(plan.id)).plan.guestCount, maker: envelopeOf(await open(plan.id, headers)).plan.guestCount, venue: envelopeOf(await open(plan.id, headersFor({ user: STAFF }))).plan.guestCount,
+            olderByLink: await older({}), olderMaker: await older(headers),
+          };
+        };
+        const all = (byLink: number, others: number): unknown => ({ byLink, maker: others, venue: others, olderByLink: [[200, byLink], [200, byLink]], olderMaker: [[200, others], [200, others]] });
+        expect(await told(null, "96", 96)).toEqual(all(0, 96));
+        expect(await told(48, "96", 48)).toEqual(all(48, 48));
+        // Nobody gave one with the event: the number is from before, and the plan's own.
+        expect(await told(null, "", 40)).toEqual(all(40, 40));
+      });
+    });
 
     it("a note its rows hold and no document can is marked, and reported by its field to whoever is shown notes", async () => {
       await withDocumentPlans(pool, async () => {
