@@ -25,6 +25,7 @@ import { boardDate } from "./board-day-date.js";
 import { bookingStateLabel } from "../../diary/lib/board-overview.js";
 import { statedGuestCount } from "../../../lib/stated-guest-count.js";
 import { resolveTurnaroundRule } from "../../../lib/turnaround-guidelines.js";
+import { besideCertain } from "./pictured-room.js";
 import { setupFrom } from "./setup-from.js";
 
 // ---------------------------------------------------------------------------
@@ -730,7 +731,11 @@ export function deriveNextAction(
     exception: 0, imminent: 1, "guests-due": 2, "organisers-due": 3, live: 4, "clear-down": 5, scheduled: 6, done: 7,
   };
   const ranked = lanes
-    .flatMap((lane) => lane.slots.map((slot) => ({ slot, room: lane.room.name })))
+    // Of one room it speaks as the room's card does, except of a risk, which
+    // is said whatever has it.
+    .flatMap((lane) => lane.slots
+      .filter((slot) => slot.state === "exception" || !besideCertain(slot, lane.slots))
+      .map((slot) => ({ slot, room: lane.room.name })))
     .filter(({ slot }) => slot.state !== "done")
     .sort((a, b) => {
       const byState = order[a.slot.state] - order[b.slot.state];
@@ -884,9 +889,13 @@ export function deriveDayBoard(
       const turnaroundMinutes = entry.kind === "viewing"
         ? null
         : resolveTurnaroundMinutes(response.turnaroundRules, room.id, entry.eventType);
-      // A clear-down runs until the next function's setup: a viewing in
-      // between does not cut it short (the conflict check says if it clashes).
-      const nextSetup = setupStarts.find((_, later) => later > index && entries[later]?.kind !== "viewing");
+      // A clear-down runs until the setup of the next function: the first
+      // whose doors open once this one has ended. A booking that opens while
+      // this one still runs (another option for the evening, a talk or a room
+      // block inside it) does not come after it: it has no turn-round from it
+      // (below), and takes none of its clear-down. Nor does a viewing in
+      // between (the conflict check says if it clashes).
+      const nextSetup = setupStarts[entries.findIndex((later) => later.kind !== "viewing" && Date.parse(later.startsAt) >= endsAtMs)];
       const clearDownEndsAtMs = Math.max(
         endsAtMs,
         Math.min(

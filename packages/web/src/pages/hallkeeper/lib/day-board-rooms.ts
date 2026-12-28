@@ -8,7 +8,7 @@ import {
   type DayBoardTone,
   type UnownedRequest,
 } from "./day-board-state.js";
-import { certain } from "./pictured-room.js";
+import { besideCertain, certain } from "./pictured-room.js";
 
 // ---------------------------------------------------------------------------
 // The rooms board (the Day Board in the desks' register, read room by room
@@ -30,9 +30,9 @@ export interface RoomDay {
   readonly earlier: readonly DayBoardSlot[];
   /** What the room is doing now, or the first thing it will do. */
   readonly lead: DayBoardSlot | null;
-  /** Everything after the lead that is already under way beside it, in
-   *  whatever state (a talk inside a running exhibition, a second option
-   *  clearing down): "Also now", never "Next" or "Later". */
+  /** Everything else that is already under way, begun before the lead or
+   *  after it and in whatever state (a talk inside a running exhibition, an
+   *  option clearing down): "Also now", never "Next" or "Later". */
   readonly alsoNow: readonly DayBoardSlot[];
   /** The first function after the lead that is not yet under way. */
   readonly next: DayBoardSlot | null;
@@ -51,8 +51,12 @@ export interface RoomDay {
 export function roomDay(lane: DayBoardLane): RoomDay {
   const earlier = lane.slots.filter((slot) => slot.state === "done");
   const ahead = lane.slots.filter((slot) => slot.state !== "done");
-  const lead = ahead[0] ?? null;
-  const after = ahead.slice(1);
+  // Bookings can lie over each other's hours, and of those under way the wall
+  // names the lead alone. A confirmed one leads before an option beside it,
+  // whichever began first, and one that runs before one being cleared away.
+  const leading = ahead.filter((slot) => !besideCertain(slot, ahead));
+  const lead = leading.find((slot) => slot.underWay && slot.state !== "clear-down") ?? leading[0] ?? null;
+  const after = ahead.filter((slot) => slot !== lead);
   // A slot under way is happening now whatever comes after it in time order,
   // and whatever an exception lays over its state (a live talk held at
   // risk): it is never named "Next" or "Later".

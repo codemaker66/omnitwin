@@ -86,7 +86,7 @@ motion; reduced motion keeps the words and loses only the motion.
 | Guests due | doors within 30 min | `Users` · "Guests · 22 min" | `--lt-amber` | dot breath, `--lt-breath-guests` | "Guests · 22 min" | — |
 | Imminent | doors within 10 min | `DoorOpen` · "Doors · 6 min" | `--lt-amber-deep` | dot breath, `--lt-breath-imminent` | "Doors · 6 min" | — |
 | Live | start ≤ now < end | `Radio` · "LIVE · 1 h 12 elapsed"; a booking that runs for days, "LIVE · day 3 of 5" | `--lt-live`, the house ink: a still dot in a thin ring | the ring round the dot breathes, `--lt-breath-live` | "LIVE · 1 h 12 elapsed", steady dot and ring | — |
-| Clear-down | end to the next setup, within the turnaround | `RotateCcw` · "Clear-down · 40 min" | `--lt-sage` hatch, `--lt-sage-ink` label | none | — | — |
+| Clear-down | end to the setup of the next function that opens once it has ended, within the turnaround; one booked over its own hours (an option, a room block) takes none of it | `RotateCcw` · "Clear-down · 40 min" | `--lt-sage` hatch, `--lt-sage-ink` label | none | — | — |
 | Done | marked done by a hallkeeper (S5) | `Check` · "Done 17:40" | `--lt-faded` edge | none | — | — |
 | Attention | a request landed and nobody owns it | `Bell` · "1 request · nobody has this" | `--lt-ring` with a count | one `--lt-arrival` stamp, then ring breath `--lt-breath-attention` until somebody takes it | steady ring and count | one chime, opt-in |
 | Urgent | an urgent request nobody has taken; an overrun; a changeover at risk | `AlertTriangle` · "URGENT · waiting 3 min" | `--lt-ring`, label `--lt-urgent-label` | ring pulse `--lt-pulse-urgent` until somebody takes it | steady ring and "URGENT" | one chime, opt-in |
@@ -97,6 +97,13 @@ Priority when several apply to one slot: offline or stale over everything (the b
 no breath anywhere); then urgent, attention and owned rings sit on top of the timed state,
 which keeps its own colour and words; a slot is never two colours at once, so the ring is
 the second channel and the timed state the first.
+
+Bookings can lie over each other's hours in one room: an option nobody let go, a viewing or
+a house block beside a confirmed booking. While a confirmed one, or one seen in use, is
+under way there, running or being cleared away, the room is that one's: it leads the card
+whichever began first, and the next action and the pictured room speak of it too. Of two
+that are alike, one that runs leads before one that is being cleared away. The other waits
+under All of today, and a risk on it is still said; the wall does not name it.
 
 Since 22 November 2026 (the sentence-first board, T-753) the room cards draw no ring: the
 requests nobody has are the next action and the panel of unclaimed requests, and the

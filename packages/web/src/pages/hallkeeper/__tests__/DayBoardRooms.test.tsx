@@ -307,6 +307,23 @@ describe("what comes then, and what All of today folds away", () => {
   });
 });
 
+describe("a dinner that is running beside an option nobody let go", () => {
+  // The option opened an hour before the dinner. It ends inside it, or runs on.
+  it.each([["has ended", -30], ["runs on", 90]])("is what the card names, on the wall too, when the option %s", (_, end) => {
+    const day = response([booking("drinks", "Rotary drinks", -210, end, 1), booking("dinner", "Chamber dinner", -150, 150)]);
+    const { container, rerender } = render(<Card day={day} now={NOW} />);
+    const lead = (): string => container.querySelector(".dayboard-slab.is-lead")?.textContent ?? "";
+    expect(lead()).toMatch(/^LIVE · 2\sh\s30 elapsedChamber dinner/u);
+    // The wall reads out what is on. An option is counted in the day's sentence.
+    expect(screen.queryByText("Rotary drinks")).toBeNull();
+
+    rerender(<Card day={day} now={NOW} wall={false} />);
+    expect(lead()).toMatch(/^LIVE · 2\sh\s30 elapsedChamber dinner/u);
+    fireEvent.click(screen.getByRole("button", { name: "All of today" }));
+    expect(lineWords("Rotary drinks")).toContain(end < 0 ? "Clear-down" : "LIVE");
+  });
+});
+
 describe("the legend", () => {
   it("keys each state by the icon a slot in that state wears", () => {
     const states: readonly (readonly [number, string])[] = [

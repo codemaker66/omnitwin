@@ -83,6 +83,8 @@ describe("the room the panel pictures", () => {
     expect(pictured(TODAY, [booking("a", GRAND_HALL, 5.5, 9, "hold"), booking("b", GRAND_HALL, 5.5, 9)])).toBe("Grand Hall: Booked from 18:30");
     // An option by the clock with a confirmed booking running beside it.
     expect(pictured(TODAY, [booking("a", GRAND_HALL, -2, 2, "hold"), booking("b", GRAND_HALL, -1, 1)])).toBe("Grand Hall: In use now");
+    // And with one that has ended, which the room is being cleared of.
+    expect(pictured(TODAY, [booking("a", GRAND_HALL, -2, 2, "hold"), booking("b", GRAND_HALL, -3, -1 / 6)])).toBe("Grand Hall: Clearing down");
   });
 
   it("takes a hallkeeper's word that a room is in use over how it was booked", () => {
