@@ -9,7 +9,7 @@ import "./paper-copy-stamp.css";
 // A sheet printed from the browser carries the same facts as the PDF: its
 // version in words ("v7, issued 16 Oct 14:02, printed 17 Oct 06:02") and a
 // QR code that opens the no-sign-in check (/sheet-check), which answers only
-// whether the copy is current. The printed minute is taken when the browser
+// whether the copy's layout and hours are current, never its number of guests. The printed minute is taken when the browser
 // starts printing, not when the page loaded.
 // ---------------------------------------------------------------------------
 
@@ -55,7 +55,7 @@ function qrPath(qr: SheetPaperQr): string {
 export function PaperCheckQr({ qr }: { readonly qr: SheetPaperQr }): ReactElement {
   const extent = qr.size + 8;
   return <svg className="hk-paper-copy__qr" viewBox={`0 0 ${String(extent)} ${String(extent)}`}
-    role="img" aria-label="QR code to check this copy is current" shapeRendering="crispEdges">
+    role="img" aria-label="QR code to check this layout is current" shapeRendering="crispEdges">
     <rect width={extent} height={extent} fill="#ffffff" />
     <path d={qrPath(qr)} fill="#000000" />
   </svg>;
@@ -72,7 +72,7 @@ export function PaperCopyStamp({ data, printedAt }: {
     <div className="hk-paper-copy__text">
       <p className="hk-paper-copy__line">{paperCopyLine(data, printedAt)}</p>
       <p className="hk-paper-copy__caption">{check !== undefined
-        ? "Scan to check this copy is current. No sign-in; the check shows nothing from this sheet."
+        ? "Scan to check this layout is current. No sign-in; the check shows nothing from this sheet."
         : `${data.venue.name} · times on the venue's clock (${data.venue.timezone})`}</p>
     </div>
   </div>;

@@ -31,6 +31,11 @@ const NOTICES: readonly { readonly file: string; readonly notice: string; readon
   { file: "routes/contracts.ts", notice: "title: \"Contract signed\",", what: "a contract signature's notice" },
   { file: "routes/proposals.ts", notice: "await moveDealWithProposal(db,", what: "a proposal's deal move" },
   { file: "routes/proposals.ts", notice: "await announceProposalChange(tx,", what: "a proposal change's announcement" },
+  { file: "routes/proposals.ts", notice: "tellReadyBookings(db,", what: "a booking made ready by an acceptance", times: 4 },
+  { file: "routes/contracts.ts", notice: "tellReadyBookings(db,", what: "a booking made ready by a signature" },
+  { file: "routes/recorded-agreements.ts", notice: "tellReadyBookings(db,", what: "a booking made ready by a signature the venue wrote down" },
+  { file: "routes/payments.ts", notice: "tellReadyBookings(db,", what: "a booking made ready by money written down" },
+  { file: "routes/stripe-webhook.ts", notice: "tellIfReady(db, outcome, request.log)", what: "a booking made ready by a card payment" },
   { file: "routes/supplier-coordination.ts", notice: "audienceRoles: SUPPLIER_RESPONSE_AUDIENCE,", what: "a supplier reply's notice" },
   { file: "services/ai-usage.ts", notice: "await tx.insert(aiUsageLedger).values(entry);", what: "an AI call's usage record" },
   { file: "routes/configuration-reviews.ts", notice: "await notices();", what: "a review move's notices" },
@@ -39,9 +44,9 @@ const NOTICES: readonly { readonly file: string; readonly notice: string; readon
     file: "routes/configuration-reviews.ts", notice: "const latest = await getLatestSnapshot(db, config.id);\n      const snapshotVersion = latest?.version ?? 1;",
     what: "a rejection's and a request for changes' read of the version they name", times: 2,
   },
-  { file: "routes/enquiries.ts", notice: "idempotencyKey: `enquiry-approved:${enquiry.id}`,", what: "an enquiry decision's email" },
-  { file: "routes/enquiries.ts", notice: ".from(spaces).where(eq(spaces.id, enquiry.spaceId))", what: "an enquiry decision's read of the room it names" },
-  { file: "routes/enquiries.ts", notice: ".from(venues).where(eq(venues.id, enquiry.venueId))", what: "an enquiry decision's read of the venue it names" },
+  // The decision's email, with its reads of the room and the venue it names: all of it is tellDecision's.
+  { file: "services/enquiry-decision-email.ts", notice: "await tellDecision(db, log, told);", what: "an enquiry decision's email" },
+  { file: "services/enquiry-replies.ts", notice: "await sendEmail({ ...handOver, html }, {", what: "a reply sent from the desk" },
   { file: "routes/events.ts", notice: "await recordEventPlanChange(db, {", what: "an event phase's change note, and a marker move's", times: 2 },
 ];
 
