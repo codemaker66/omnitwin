@@ -119,6 +119,15 @@ As built:
   arrival with no time yet or one its booking has left behind, stores nothing
   and asks for Doors. A writer that stored a drawn default as the arrival would
   print that default as the doors.
+- **The ribbon's time field sets only the booking's start and end.** "7 for
+  7:30" typed there (guests come at 7, the event begins at 7:30) starts the
+  booking at 7 and stores no 7:30, so the field does not suggest it. The
+  ribbon says that 7:30 is left out: in the office, that Doors and Live have
+  their own markers; to a client, whose proposal has no place for it, to tell
+  the office once it is sent, under Requests on the event's page (they can
+  write there once the house holds a time). It does not write the arrival from it, because the booking's
+  start is the start of the hire, and that would be a second save that can
+  fail alone.
 - **Two changes can still move the arrival later than guests come:**
   - Both edges of the booking changed in one save, by different amounts in the
     same direction, move it by the smaller amount, as a client's window

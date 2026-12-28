@@ -28,6 +28,8 @@ function allCopyStrings(): string[] {
     RIBBON_COPY.confirmed("14:00 – 18:00"),
     RIBBON_COPY.handleSavedWith(["Live at 20:00"]),
     RIBBON_COPY.doorsSetAt("19:30"),
+    RIBBON_COPY.secondTimeOffice("19:30"),
+    RIBBON_COPY.secondTimeClient("19:30"),
     RIBBON_COPY.askAloud(RIBBON_COPY.doorsFirst, RIBBON_COPY.doorsSetAt("19:30"), RIBBON_COPY.doorsLeave),
     RIBBON_COPY.priceLine("£1,250"),
     RIBBON_COPY.otherBookingShown("Thu 17 Sept, 18:30 – 23:30"),
