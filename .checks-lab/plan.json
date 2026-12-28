@@ -1,0 +1,77 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "looked-at-pay-desk",
+     "dir": ".",
+     "run": "cp .checks-lab/look-pay-desk.spec.ts packages/web/e2e/; mkdir -p \"$LAB_OUT/pay-desk\"; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LAB_OUT=\"$LAB_OUT/pay-desk\" E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-pay-desk.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-pay-desk.spec.ts; exit $c"
+    },
+    {
+     "name": "looked-at-pay-client",
+     "dir": ".",
+     "run": "cp .checks-lab/look-pay-client.spec.ts packages/web/e2e/; mkdir -p \"$LAB_OUT/pay-client\"; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LAB_OUT=\"$LAB_OUT/pay-client\" E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-pay-client.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-pay-client.spec.ts; exit $c"
+    },
+    {
+     "name": "looked-at-first-screen",
+     "dir": ".",
+     "run": "cp .checks-lab/look-first-screen.spec.ts packages/web/e2e/; mkdir -p \"$LAB_OUT/first-screen\"; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LAB_OUT=\"$LAB_OUT/first-screen\" E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-first-screen.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-first-screen.spec.ts; exit $c"
+    },
+    {
+     "name": "looked-at-five-waits",
+     "dir": ".",
+     "run": "cp .checks-lab/look-five-waits.spec.ts packages/web/e2e/; mkdir -p \"$LAB_OUT/five-waits\"; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LAB_OUT=\"$LAB_OUT/five-waits\" E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-five-waits.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-five-waits.spec.ts; exit $c"
+    },
+    {
+     "name": "looked-at-agree",
+     "dir": ".",
+     "run": "cp .checks-lab/look-agree.spec.ts packages/web/e2e/; mkdir -p \"$LAB_OUT/agree\"; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LAB_OUT=\"$LAB_OUT/agree\" E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-agree.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-agree.spec.ts; exit $c"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "looked-at-confirm",
+     "dir": ".",
+     "run": "cp .checks-lab/look-confirm.spec.ts packages/web/e2e/; mkdir -p \"$LAB_OUT/confirm\"; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LAB_OUT=\"$LAB_OUT/confirm\" E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-confirm.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-confirm.spec.ts; exit $c"
+    },
+    {
+     "name": "looked-at-request",
+     "dir": ".",
+     "run": "cp .checks-lab/look-request.spec.ts packages/web/e2e/; mkdir -p \"$LAB_OUT/request\"; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LAB_OUT=\"$LAB_OUT/request\" E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-request.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-request.spec.ts; exit $c"
+    },
+    {
+     "name": "looked-at-slot-top",
+     "dir": ".",
+     "run": "cp .checks-lab/look-slot-top.spec.ts packages/web/e2e/; mkdir -p \"$LAB_OUT/slot-top\"; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LAB_OUT=\"$LAB_OUT/slot-top\" E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-slot-top.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-slot-top.spec.ts; exit $c"
+    },
+    {
+     "name": "looked-at-reply",
+     "dir": ".",
+     "run": "cp .checks-lab/look-reply.spec.ts packages/web/e2e/; mkdir -p \"$LAB_OUT/reply\"; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LAB_OUT=\"$LAB_OUT/reply\" E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-reply.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-reply.spec.ts; exit $c"
+    }
+   ]
+  }
+ }
+}
