@@ -56,7 +56,7 @@ describe.skipIf(testUrl === undefined)("visitor plan PDF on isolated PostgreSQL"
   let server: FastifyInstance;
   const fixtureSchema = `visitor_plan_${randomUUID().replaceAll("-", "")}`;
   const tables: PgTable[] = [
-    schema.venues, schema.spaces, schema.assetDefinitions, schema.configurations, schema.placedObjects,
+    schema.venues, schema.spaces, schema.assetDefinitions, schema.configurations, schema.placedObjects, schema.users,
   ];
 
   beforeAll(async () => {
@@ -71,6 +71,7 @@ describe.skipIf(testUrl === undefined)("visitor plan PDF on isolated PostgreSQL"
         let defaultSql = "";
         if (column.name === "id") defaultSql = " primary key default gen_random_uuid()";
         else if (column.name === "created_at" || column.name === "updated_at") defaultSql = " default now()";
+        else if (column.name === "review_status") defaultSql = " default 'draft'";
         return `"${column.name}" ${column.getSQLType()}${defaultSql}`;
       });
       await pool.query(`CREATE TABLE "${config.name}" (${columns.join(", ")})`);

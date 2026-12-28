@@ -27,9 +27,11 @@ import {
 //   The RECIPIENT holds only the token and can only read:
 //     GET /public/plan-views/:token           the plan, no prices, no ids
 //     GET /public/plan-views/:token/plan.pdf  the same one-page PDF
+//   Once the plan is saved to an account its owner makes, sees and stops its
+//   links signed in (routes/plan-link-routes.ts), and these three answer 404.
 //   No write verb exists under /plan-views, and no configuration route takes
 //   a token (they demand a UUID). Every token that does not work (unknown,
-//   malformed, stopped, expired, or its plan claimed or gone) gets the same
+//   malformed, stopped, expired, or its plan gone) gets the same
 //   404, so a response never says which.
 // ---------------------------------------------------------------------------
 

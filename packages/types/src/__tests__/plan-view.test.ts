@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   IssuedPlanViewLinkSchema,
+  MakePlanLinkSchema,
   PlanViewLinkSchema,
   PlanViewSchema,
   PlanViewTokenSchema,
+  planViewStandingLine,
   VISITOR_PLAN_PROVENANCE,
 } from "../plan-view.js";
 import { FloorPlanOutlineSchema } from "../space.js";
@@ -43,6 +45,22 @@ describe("view-only link contract", () => {
   it("reads a plan that carries the provenance line, and refuses one that does not", () => {
     expect(PlanViewSchema.parse(VIEW).provenance).toBe("Drawn by a visitor; not reviewed by the venue.");
     expect(PlanViewSchema.safeParse({ ...VIEW, provenance: "Approved by the venue." }).success).toBe(false);
+  });
+
+  it("says who drew the plan and whether the venue approved it, and of an answer that does not say so what it always said", () => {
+    const line = (standing: unknown): string => planViewStandingLine(PlanViewSchema.parse({ ...VIEW, ...(standing === undefined ? {} : { standing }) }).standing, (at) => at.slice(0, 10));
+    expect([undefined, "visitor", "organiser", "venue", "approved", "put-away"].map((kind) => line(kind === undefined ? undefined : { kind, approvedAt: null }))).toEqual([
+      VISITOR_PLAN_PROVENANCE, VISITOR_PLAN_PROVENANCE, "Drawn by the organiser; not approved by the venue.", "Drawn by the venue.", "Approved by the venue.", "The venue has put this plan away.",
+    ]);
+    expect(line({ kind: "approved", approvedAt: "2026-12-21T12:00:00.000Z" })).toBe("Approved by the venue on 2026-12-21.");
+    // Nothing of what passes between the two has a word here.
+    for (const kind of ["submitted", "changes_requested", "rejected"]) expect(PlanViewSchema.safeParse({ ...VIEW, standing: { kind, approvedAt: null } }).success, kind).toBe(false);
+  });
+
+  it("is asked for with an id and a token that the page chose, and nothing else", () => {
+    const [id, token] = ["8f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", randomBytes(32).toString("base64url")];
+    expect(MakePlanLinkSchema.parse({ id: id.toUpperCase(), token })).toEqual({ id, token });
+    for (const body of [{}, { id }, { token }, { id: "one", token }, { id, token: "guessable" }, { id, token, days: 365 }]) expect(MakePlanLinkSchema.safeParse(body).success).toBe(false);
   });
 
   it("has no place for an id, a short code or a price: unknown fields are dropped", () => {

@@ -147,6 +147,14 @@ function piecesSent(body: Readonly<Record<string, unknown>>): number | null {
   return count;
 }
 
+/**
+ * Whether the document holds words that not every reader of its plan is given: a note, or what the plan is for. The id
+ * of a save worked out from them would say whether somebody guessed them right.
+ */
+export function planCarriesWithheldWords(document: PlanSentDocumentV1): boolean {
+  return document.brief !== null || planCarriesNote(document);
+}
+
 /** Whether a piece or a stack member carries a note. An empty note is no note. */
 export function planCarriesNote(document: PlanSentDocumentV1): boolean {
   const noted = (piece: { readonly notes?: string | undefined }): boolean => piece.notes !== undefined && piece.notes !== "";

@@ -1,0 +1,94 @@
+import { PLAN_VIEW_LINK_LIMIT, type PlanViewLink } from "@omnitwin/types";
+import type { SharedLink, Sharing, SharingSheet } from "../../ports/studio-surface.js";
+import type { BridgeRecordV1 } from "../records/types.js";
+import { offered } from "./offered.js";
+import { hasUnsent, isWithheld } from "./phase.js";
+import type { ShareState, ShareTrouble } from "./sharing.js";
+import type { BridgeState } from "./state.js";
+import { actionsFor } from "./status.js";
+import { SHARE_WORDS, whenOf } from "./words.js";
+
+// ---------------------------------------------------------------------------
+// The button and the sheet of "Share this plan", from what is known (contract
+// 6.5). Like the status it decides nothing.
+// ---------------------------------------------------------------------------
+
+/** What the platform calls a plan that nobody has given a name. */
+const UNNAMED = "Untitled Layout";
+
+/** As the plan was last read, and only for somebody who is still given it. */
+export const mayShare = (state: BridgeState): boolean => state.started && !state.ended && state.record !== null && state.record.about.canShare && !isWithheld(state);
+
+/** `addressOf` makes a link's whole address of the secret part. */
+export function sharingOf(state: BridgeState, share: ShareState, addressOf: (token: string) => string, wallNow: number): Sharing {
+  const { record } = state;
+  const may = mayShare(state);
+  if (record === null || !state.started) return { button: null, sheet: null };
+  return { button: may ? SHARE_WORDS.button : null, sheet: !share.isOpen ? null : may ? sheetOf(state, record, share, addressOf, wallNow) : overOf(state) };
+}
+
+/** They may not share it any more, or nobody can say who they are. What they were shown of its links goes with that. */
+function overOf(state: BridgeState): SharingSheet {
+  const isSignedOut = state.personGone || state.stopped?.cause === "signed-out";
+  return {
+    title: SHARE_WORDS.button, lines: [], links: null, working: null, news: null, problem: isSignedOut ? SHARE_WORDS.signedOut : SHARE_WORDS.notTheirs,
+    makeWords: null, againWords: null, closeWords: SHARE_WORDS.close, actions: actionsFor(offered(state).filter((id) => id === "sign-in"), state),
+  };
+}
+
+function sheetOf(state: BridgeState, record: BridgeRecordV1, share: ShareState, addressOf: (token: string) => string, wallNow: number): SharingSheet {
+  const { links, tokens, ask, trouble, done } = share;
+  const { name, reader } = record.about;
+  // A list that is read once more behind what stands there is nothing to wait for.
+  const isAtWork = ask !== null && (ask.what !== "read" || links === null);
+  const isPressed = ask !== null && ask.what !== "read";
+  const isFull = links !== null && links.length >= PLAN_VIEW_LINK_LIMIT;
+  return {
+    title: SHARE_WORDS.button,
+    lines: [
+      SHARE_WORDS.shows(name === UNNAMED ? null : name), SHARE_WORDS.asSaved, ...(hasUnsent(state) ? [SHARE_WORDS.unsent] : []),
+      reader === "maker" ? SHARE_WORDS.lastsPastTheClaim : SHARE_WORDS.lasts,
+    ],
+    links: links?.map((link) => shownLink(link, tokens[link.id], isPressed, addressOf, wallNow)) ?? null,
+    working: !isAtWork ? null : ask.tries > 1 ? SHARE_WORDS.tryingAgain : SHARE_WORDS.working[ask.what],
+    news: done === null ? null : SHARE_WORDS.done[done.what],
+    problem: trouble === null ? (isFull && !isPressed ? SHARE_WORDS.full(PLAN_VIEW_LINK_LIMIT) : null) : problemOf(trouble, state.online),
+    makeWords: isPressed || isFull ? null : links === null || links.length === 0 ? SHARE_WORDS.make : SHARE_WORDS.makeAnother,
+    againWords: share.isUnread && ask === null ? SHARE_WORDS.again : null,
+    closeWords: SHARE_WORDS.close,
+    actions: trouble?.why === "signed-out" ? actionsFor(["sign-in"], state) : [],
+  };
+}
+
+function shownLink({ id, createdAt, expiresAt, timezone }: PlanViewLink, token: string | undefined, isPressed: boolean, addressOf: (token: string) => string, wallNow: number): SharedLink {
+  const until = lastDay(expiresAt, timezone);
+  return {
+    id, address: token === undefined ? null : addressOf(token),
+    words: token === undefined ? SHARE_WORDS.elsewhere(whenOf(createdAt, wallNow), until) : SHARE_WORDS.here(until),
+    stopWords: isPressed ? null : SHARE_WORDS.stop, stopAsks: SHARE_WORDS.stopAsks,
+  };
+}
+
+/** By the venue's own clock, so that whoever makes a link reads the same day as the person they send it to. */
+function lastDay(iso: string, timeZone: string | undefined): string {
+  const said = (zone: string | undefined): string => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", ...(zone === undefined ? {} : { timeZone: zone }) });
+  try {
+    return said(timeZone);
+  } catch {
+    return said(undefined);
+  }
+}
+
+function problemOf(trouble: ShareTrouble, online: boolean): string {
+  switch (trouble.why) {
+    case "offline": return SHARE_WORDS.offline[trouble.what];
+    case "no-answer": return trouble.what === "read" && !online ? SHARE_WORDS.offline.read : SHARE_WORDS.noAnswer[trouble.what];
+    case "busy": return SHARE_WORDS.busy(trouble.seconds);
+    case "limit": return SHARE_WORDS.full(PLAN_VIEW_LINK_LIMIT);
+    case "room-gone": return SHARE_WORDS.roomGone;
+    case "not-made": return SHARE_WORDS.notMade;
+    case "taken": return SHARE_WORDS.taken;
+    case "signed-out": return SHARE_WORDS.signedOut;
+    case "not-theirs": return SHARE_WORDS.notTheirs;
+  }
+}

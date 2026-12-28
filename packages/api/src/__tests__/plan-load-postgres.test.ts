@@ -28,7 +28,7 @@ import { hashClaimSecret } from "../services/configuration-claim-secrets.js";
 import { releaseOwnedWork } from "../services/offboarding.js";
 import { plantDocumentPlan, withDocumentPlans } from "./helpers/document-plan.js";
 import { composeSend, sendPlan, sentAnswer, withSendingOpen } from "./helpers/plan-sending.js";
-import { STORED_CARRIED, STORED_PLAN_NAMES, storedPlan, type StoredPlan } from "./helpers/stored-plans.js";
+import { STORED_CARRIED, STORED_EVENT, STORED_PLAN_NAMES, STORED_USE, storedPlan, type StoredPlan } from "./helpers/stored-plans.js";
 
 // ---------------------------------------------------------------------------
 // Opening a plan with one read: GET /plans/:ref (T-925).
@@ -150,6 +150,10 @@ const CALLERS = {
 } as const satisfies Record<string, Caller>;
 type CallerName = keyof typeof CALLERS;
 const CALLER_NAMES = Object.keys(CALLERS) as CallerName[];
+/** Who may give out links that show a plan: whoever made one that is nobody's, its owner, and who looks after the plans at the venue for one of its own. */
+const MAY_SHARE: Readonly<Record<"preview" | "owned" | "venue", readonly CallerName[]>> = {
+  preview: ["its maker", "its maker, signed in"], owned: ["the owner"], venue: ["the venue's admin", "the venue's manager", "the venue's staff"],
+};
 
 /** What a caller is to a plan: a class of reader, 403 (signed in, not theirs) or 404. */
 type Verdict = PlanReader | 403 | 404;
@@ -558,10 +562,15 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
               as: verdict, mode: "view",
               viewReason: lockHolds ? kind.held : kind.room === "saloon" ? "room-not-furnished" : "saving-not-open",
               withheld: byLink ? ["notes", "brief"] : [],
-              can: { claim: false, send: null, withdraw: await mayWithdrawToday(stored.id, caller) },
+              can: {
+                claim: false, send: null, withdraw: await mayWithdrawToday(stored.id, caller), share: MAY_SHARE[kind.class].includes(callerName),
+                changeUnderReview: callerName === "the venue's admin" || verdict === "platform",
+              },
             },
             review: {
               status: kind.review, note: kind.answered === true && !byLink ? REVIEW_NOTE : null,
+              // Nobody recorded how these came to stand so.
+              answeredAt: null,
               sentAt: kind.held === null || byLink ? null : SENT_AT, savedSinceSent: null, sentVersion: null, approvedVersion: null,
             },
             basis: "live",
@@ -668,8 +677,9 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
         const made = await insertPlan({ ownerId: owner.id, review: "submitted" });
         const { id } = made;
         const { access, review } = envelopeOf(await open(id, headersFor({ user: owner, secret: "its own" }, made)));
-        expect({ who, as: access.as, viewReason: access.viewReason, withdraw: access.can.withdraw, note: review.note, sentAt: review.sentAt })
-          .toEqual({ who, as, viewReason, withdraw: await mayWithdrawToday(id, { user: owner }), note: null, sentAt: SENT_AT });
+        expect({ who, as: access.as, viewReason: access.viewReason, withdraw: access.can.withdraw, changeUnderReview: access.can.changeUnderReview, note: review.note, sentAt: review.sentAt })
+          // "sent" is what the review's lock says: whoever does not read it here is one whom it leaves free.
+          .toEqual({ who, as, viewReason, withdraw: await mayWithdrawToday(id, { user: owner }), changeUnderReview: viewReason !== "sent", note: null, sentAt: SENT_AT });
       }
     });
 
@@ -1187,7 +1197,7 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
           const envelope = envelopeOf(byLink);
           expect((JSON.parse(byLink.body) as { data: { document: unknown } }).data.document, name).toStrictEqual(plan.answeredByLink);
           expect([envelope.access.as, envelope.access.withheld, envelope.digest], name).toEqual(["link", ["notes", "brief"], planDocumentDigest(plan.answeredByLink)]);
-          expect(byLink.body.includes("CANARYNOTE"), name).toBe(false);
+          for (const word of ["CANARYNOTE", STORED_EVENT, STORED_USE]) expect(byLink.body.includes(word), `${name}: ${word}`).toBe(false);
           // The browser that made it is given every note.
           const maker = await open(plan.id, headersFor({ secret: "its own" }, plan));
           expect((JSON.parse(maker.body) as { data: { document: unknown } }).data.document, name).toStrictEqual(plan.answered);
@@ -1195,6 +1205,32 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
         }
       });
     }, 30_000);
+
+    it.each([
+      ["the event alone gives a number: a reader by link is told of none, by any answer", null, "96", 96, 0],
+      ["the room has a number of its own beside it: everybody is told that one", 48, "96", 48, 48],
+      // Nobody gave one with the event: the number is from before, and the plan's own.
+      ["the event gives none, and the plan has one from before: everybody is told that one", null, "", 40, 40],
+    ])("%s", async (_what, plannedGuests, guests, count, byLink) => {
+      await withDocumentPlans(pool, async () => {
+        const stored = storedPlan("event-details");
+        const brief = stored.stored.brief;
+        if (brief === null || brief.guests !== "96") throw new Error("This event gives a number");
+        const plan = await plant({ ...stored, stored: { ...stored.stored, counts: { plannedGuests }, brief: { ...brief, guests } } }, "preview");
+        // As a save of that document keeps it.
+        await pool.query("UPDATE configurations SET guest_count = $2 WHERE id = $1", [plan.id, count]);
+        const headers = headersFor({ secret: "its own" }, plan);
+        const older = async (given: Record<string, string>): Promise<unknown> => {
+          const read = await server.inject({ method: "GET", url: `/public/configurations/${plan.id}`, headers: given });
+          const pictured = await server.inject({ method: "POST", url: `/public/configurations/${plan.id}/thumbnail`, headers: given, payload: { thumbnailUrl: "data:image/png;base64,iVBORw0KGgo=" } });
+          return [read, pictured].map((answer) => [answer.statusCode, answer.json<{ data: { guestCount: number } }>().data.guestCount]);
+        };
+        expect({
+          byLink: envelopeOf(await open(plan.id)).plan.guestCount, maker: envelopeOf(await open(plan.id, headers)).plan.guestCount, venue: envelopeOf(await open(plan.id, headersFor({ user: STAFF }))).plan.guestCount,
+          olderByLink: await older({}), olderMaker: await older(headers),
+        }).toEqual({ byLink, maker: count, venue: count, olderByLink: [[200, byLink], [200, byLink]], olderMaker: [[200, count], [200, count]] });
+      });
+    });
 
     it("a note its rows hold and no document can is marked, and reported by its field to whoever is shown notes", async () => {
       await withDocumentPlans(pool, async () => {

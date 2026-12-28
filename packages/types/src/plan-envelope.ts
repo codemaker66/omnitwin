@@ -92,6 +92,11 @@ const ENVELOPE_FIELDS = {
       claim: z.boolean(),
       send: z.enum(["enquiry", "review"]).nullable(),
       withdraw: z.boolean(),
+      /** Whether they may give out links that only show this plan. */
+      share: z.boolean(),
+      /** Whether a review leaves this reader free to change the plan: the venue's own admin, and the platform's. It holds
+       *  everybody else, the venue's managers and staff too. Said in every state, so that it is known before a send. */
+      changeUnderReview: z.boolean(),
     }),
   }),
   review: z.strictObject({
@@ -99,6 +104,10 @@ const ENVELOPE_FIELDS = {
     /** The venue's note with a review: what it asked to change, or why it said no. Null in any other state, and for a
      *  reader who is not shown it. */
     note: z.string().nullable(),
+    /** When the venue gave the answer that stands: asked for a change, or said no. It tells one round's answer from
+     *  the next, which the status and the note may not. Null in any other state, when nobody recorded the answer, and
+     *  for a reader who is not told. */
+    answeredAt: z.iso.datetime().nullable(),
     /** When the plan last went to the venue, while its review holds it. Null once it is its planner's to change
      *  again, when no time was kept, and for a reader who is not told. */
     sentAt: z.iso.datetime().nullable(),

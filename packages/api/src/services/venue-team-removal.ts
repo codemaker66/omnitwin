@@ -5,7 +5,7 @@ import { generalAuditLog, users } from "../db/schema.js";
 import { lockAuthEmail } from "../middleware/auth.js";
 import { canManageVenueTeam } from "../utils/query.js";
 import {
-  emailKey, releaseOwnedWork, removeMemberships, revokePendingInvitations, type OffboardingTransaction,
+  emailKey, releaseOwnedWork, removeMemberships, revokePendingInvitations, stopLinksToOwnedPlans, type OffboardingTransaction,
 } from "./offboarding.js";
 
 // ---------------------------------------------------------------------------
@@ -169,6 +169,7 @@ async function removeOnce(
 
   const email = emailKey(row.email);
   await tx.update(users).set({ role: "client", venueId: null, updatedAt: now }).where(eq(users.id, row.id));
+  await stopLinksToOwnedPlans(tx, row.id, now, venueId);
   const work = await releaseOwnedWork(tx, row.id, venueId);
   const invitationIds = await revokePendingInvitations(tx, email, now, venueId);
   const membershipIds = await removeMemberships(tx, row.id, email, now, venueId);
