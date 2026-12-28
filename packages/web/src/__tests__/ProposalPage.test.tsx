@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { cleanup, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ApiError } from "../api/client.js";
 import { ProposalPage } from "../pages/ProposalPage.js";
@@ -319,6 +319,24 @@ describe("the decision", () => {
     await waitFor(() => { expect(mockApproveProposalShare).toHaveBeenCalledWith("client-token", { authorName: "Elaine Crawford", version: 1 }); });
     expect(mockRespondToProposal).not.toHaveBeenCalled();
     expect(document.body.textContent).not.toMatch(/proposalId|quoteId|share token|internal/iu);
+  });
+
+  it("accepts by the button alone: a name that is sent as a form is no answer", async () => {
+    mockGetProposalShare.mockResolvedValue(fixtureProposal());
+    mockApproveProposalShare.mockResolvedValue({ status: "accepted" });
+    renderTokenPage();
+
+    const name = await screen.findByLabelText<HTMLInputElement>("Your name");
+    fireEvent.change(name, { target: { value: "Elaine Crawford" } });
+    // What a browser does at Enter in the box.
+    const { form } = name;
+    if (form === null) throw new Error("the name stands in no form");
+    act(() => { form.requestSubmit(); });
+    expect(mockApproveProposalShare).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Accept version 1" }));
+    await waitFor(() => { expect(mockApproveProposalShare).toHaveBeenCalledTimes(1); });
   });
 
   it("asks what to change, and says what asking does", async () => {
