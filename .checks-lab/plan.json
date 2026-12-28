@@ -1,0 +1,84 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-typecheck",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-every-test",
+     "dir": "packages/types",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/services/client-home.ts src/routes/client-home.ts src/__tests__/client-home-postgres.test.ts"
+    },
+    {
+     "name": "web-typecheck",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "web-lint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/pages/ClientHomePage.tsx src/api/client-home.ts src/pages/__tests__/ClientHomePage.test.tsx"
+    },
+    {
+     "name": "web-tests-that-read-the-home",
+     "dir": "packages/web",
+     "run": "node node_modules/vitest/vitest.mjs run src/pages/__tests__/ClientHomePage.test.tsx src/components/editor/__tests__/EventLinkedPlannerBootstrap.start.test.tsx src/components/auth/__tests__/LeavingTheDevice.test.tsx src/components/shared/__tests__/LongWait.test.tsx src/__tests__/EditorPage.startup-requests.test.tsx src/components/auth/__tests__/GuardedPagePreload.test.tsx --reporter=default"
+    },
+    {
+     "name": "home-database",
+     "run": "bash .checks-lab/db.sh"
+    },
+    {
+     "name": "a-move-into-another-state-counts",
+     "run": "bash .checks-lab/db.sh a-move-into-another-state-counts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-answers-day-is-the-sends",
+     "run": "bash .checks-lab/db.sh the-answers-day-is-the-sends",
+     "expect": "fail"
+    },
+    {
+     "name": "the-sends-day-is-the-last-moves",
+     "run": "bash .checks-lab/db.sh the-sends-day-is-the-last-moves",
+     "expect": "fail"
+    },
+    {
+     "name": "every-page-is-told",
+     "run": "bash .checks-lab/db.sh every-page-is-told",
+     "expect": "fail"
+    },
+    {
+     "name": "the-first-answer-counts",
+     "run": "bash .checks-lab/db.sh the-first-answer-counts",
+     "expect": "fail"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "browsers",
+     "run": "bash .checks-lab/install-browsers.sh"
+    },
+    {
+     "name": "walk",
+     "run": "bash .checks-lab/walk.sh"
+    }
+   ]
+  }
+ }
+}
