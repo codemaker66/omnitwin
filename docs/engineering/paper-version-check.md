@@ -67,6 +67,27 @@ upgrade brief (`final__judge.json`,
   when the PDF is made or the page is opened, so paper printed before the
   cancellation does not say it, and neither does the check behind the code.
 
+## How the sheet words a dance floor
+
+Panels that lie side against side are one floor, however the planner grouped
+them: "Laid as one floor, 6 × 5 panels, 5.46 × 4.55 m" (`laidFloorWords` in
+`services/manifest-generator-v2.ts`). The Group button joins whatever is
+selected, so a group is no measure of a floor: it can hold two floors, and one
+floor can be two groups or loose panels. A gap of up to 0.15 m counts as closed;
+floors that meet only at a corner, or are turned differently, are two.
+
+A layout with more than one numbers them from the left of the plan, "Dance floor
+1 of 2 (5 × 5 panels, 4.55 × 4.55 m)". Two floors in one part of the room, or in
+one group, share a row, because the row's key is what its ticks are kept by, and
+the page and the PDF say each of a row's words once (`formatTableLabels`):
+without a number, two floors of one size read as one. A floor that is no
+rectangle, or lies on the slant, gives its panels and no size. Beside a floor,
+panels that touch no other are "Other panels laid singly".
+
+An approved sheet keeps the words it was frozen with, so one approved before
+these can still say "Laid as one floor" of two; an edit and a new approval put
+it right.
+
 ## What the check answers
 
 `GET /public/sheet-check` (`packages/api/src/routes/public-sheet-check.ts`,
