@@ -255,6 +255,37 @@ describe("the deposit section", () => {
     window.history.replaceState(null, "", "/");
   });
 
+  it("still offers Pay in that tab when Stripe's page was opened and the answer to the press was lost", async () => {
+    window.history.replaceState(null, "", `/proposal-share/${TOKEN}?deposit=returned`);
+    vi.stubGlobal("location", { assign, href: document.URL });
+    mockGetShareDeposit.mockResolvedValueOnce(view(REQUEST)).mockResolvedValue(view({ ...REQUEST, payments: [attempt({ state: "open" })] }));
+    mockStartCheckout.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    render(<ClientDeposit token={TOKEN} returned="returned" />);
+    fireEvent.click(await screen.findByTestId("pay-deposit"));
+    expect(await screen.findByText("Stripe's payment page could not be opened. Nothing was charged. Please try again.")).toBeTruthy();
+    await waitFor(() => { expect(screen.getByTestId("pay-deposit").hasAttribute("disabled")).toBe(false); });
+    expect(screen.queryByText("Waiting for Stripe to confirm your payment…")).toBeNull();
+    // Loaded again, the page reads its address: it no longer says they came back.
+    expect(document.URL).not.toContain("deposit=");
+    window.history.replaceState(null, "", "/");
+  });
+
+  it.each([
+    ["the answer was lost", new ApiError(0, "Network error", "NETWORK_ERROR"), "Stripe's payment page could not be opened. Nothing was charged. Please try again."],
+    ["Stripe is out of reach", new ApiError(502, "Stripe could not be reached. Nothing was charged. Please try again in a moment.", "PAYMENT_PROVIDER_UNAVAILABLE"), "Stripe could not be reached. Nothing was charged. Please try again in a moment."],
+    ["the amount no longer matches", new ApiError(409, "This deposit no longer matches the proposal that was accepted, so it cannot be paid.", "DEPOSIT_AMOUNT_MISMATCH"), "This deposit no longer matches the proposal that was accepted, so it cannot be paid."],
+    ["too many tries were made", new ApiError(429, "Too many requests", "RATE_LIMITED"), "Stripe's payment page was not opened, and nothing was charged: too many tries were made from your connection in the last hour. Please try again later, or contact the venue team."],
+  ])("says only why a press failed (%s), and no more that they left Stripe's page the time before", async (_why, refused, words) => {
+    mockGetShareDeposit.mockResolvedValue(view({ ...REQUEST, payments: [attempt({ state: "open" })] }));
+    mockStartCheckout.mockRejectedValue(refused);
+    render(<ClientDeposit token={TOKEN} returned="left" />);
+    expect(await screen.findByText("You left Stripe's page before paying. Nothing was charged.")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("pay-deposit"));
+    expect(await screen.findByText(words)).toBeTruthy();
+    expect(screen.queryByText(/You left Stripe's page/u)).toBeNull();
+    expect(screen.getByTestId("pay-deposit").hasAttribute("disabled")).toBe(false);
+  });
+
   it("sends the client on to Stripe when the browser will not let the address be changed", async () => {
     vi.stubGlobal("location", { assign, href: document.URL });
     const refused = vi.spyOn(window.history, "replaceState").mockImplementation(() => { throw new DOMException("Too many calls", "SecurityError"); });

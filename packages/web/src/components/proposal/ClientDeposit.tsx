@@ -115,7 +115,7 @@ function checkoutFailureWords(error: unknown): string {
   return "Stripe's payment page could not be opened. Nothing was charged. Please try again.";
 }
 
-/** Takes the way the client last came back out of this page's address, as they leave for Stripe again: Back must not repeat it. */
+/** Takes the way the client last came back out of this page's address, as they press Pay again: Back must not repeat it. */
 function forgetDepositReturn(): void {
   try {
     const here = new URL(window.location.href);
@@ -141,7 +141,7 @@ export function ClientDeposit({ token, returned }: { readonly token: string; rea
   const [outdated, setOutdated] = useState<Outdated | null>(null);
   const [checking, setChecking] = useState(false);
   const [checks, setChecks] = useState(0);
-  // Pay has sent them to Stripe again since they came back as `returned` says.
+  // They have pressed Pay again since they came back as `returned` says.
   const [leftSince, setLeftSince] = useState(false);
   const reads = useLatestRequest();
   const replacedRef = useRef<HTMLParagraphElement | null>(null);
@@ -217,14 +217,16 @@ export function ClientDeposit({ token, returned }: { readonly token: string; rea
     if (opening) return;
     setOpening(true);
     setFailure(null);
+    // The earlier return is over from here, whether or not an answer comes: a
+    // page opened for a press whose answer was lost is not one they came back from.
+    if (returned !== null) {
+      setLeftSince(true);
+      forgetDepositReturn();
+    }
     startShareDepositCheckout(token, request.id).then(
       (url) => {
         // Stripe is given an address without the token; this tab keeps it to come back.
         keepDepositReturnToken(token);
-        if (returned !== null) {
-          setLeftSince(true);
-          forgetDepositReturn();
-        }
         window.location.assign(url);
       },
       async (error: unknown) => {
