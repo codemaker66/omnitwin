@@ -15,7 +15,6 @@ describe("buildProposalCapacityGuidance", () => {
   it("computes planning-grade comfortable capacity from floor area", () => {
     const intel = buildProposalCapacityGuidance(GRAND_HALL_AREA, 120, "dinner-rounds");
     expect(intel.comfortableCapacity).toBe(140); // 210 / 1.5 m² per guest
-    expect(intel.tightCapacity).toBe(190); // floor(210 / 1.1)
     expect(intel.plannedSeats).toBe(120);
     expect(intel.band).toBe("comfortable"); // 1.75 m²/guest ≥ 1.5
   });

@@ -155,8 +155,6 @@ describe("normalizeGuestPhoto", () => {
 
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.photo.width).toBe(PORTRAIT_PX);
-      expect(result.photo.height).toBe(PORTRAIT_PX);
       expect(result.photo.contentType).toBe("image/webp");
       expect(result.photo.bytes.byteLength).toBeLessThanOrEqual(MAX_NORMALIZED_PHOTO_BYTES);
       const outputText = new TextDecoder().decode(result.photo.bytes);

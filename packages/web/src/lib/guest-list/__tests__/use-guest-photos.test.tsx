@@ -26,7 +26,7 @@ vi.mock("../photo-normalize.js", async (importOriginal) => ({
 const PLAN = "3f2b8c1e-9d4a-4b6f-8a1c-2e7d5f0a9b34";
 const PREPARED: NormalizePhotoResult = {
   ok: true,
-  photo: { bytes: new Uint8Array([1, 2, 3]), contentType: "image/webp", width: 256, height: 256 },
+  photo: { bytes: new Uint8Array([1, 2, 3]), contentType: "image/webp" },
 };
 const STOPPED: PhotoSaveOutcome = { ok: false, reason: "stopped" };
 

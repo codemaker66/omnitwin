@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import * as measurement from "../measurement.js";
 import {
   computeRealDistance,
-  computeRenderDistance,
   formatDistance,
   computeMidpoint,
   type Point3,
@@ -67,23 +66,6 @@ describe("computeRealDistance", () => {
     const a: Point3 = [1, 2, 3];
     const b: Point3 = [4, 6, 8];
     expect(computeRealDistance(a, b)).toBeCloseTo(computeRealDistance(b, a));
-  });
-});
-
-// ---------------------------------------------------------------------------
-// computeRenderDistance
-// ---------------------------------------------------------------------------
-
-describe("computeRenderDistance", () => {
-  it("returns raw render-space distance (no scale division)", () => {
-    const a: Point3 = [0, 0, 0];
-    const b: Point3 = [3, 4, 0];
-    expect(computeRenderDistance(a, b)).toBeCloseTo(5);
-  });
-
-  it("returns 0 for same point", () => {
-    const p: Point3 = [5, 5, 5];
-    expect(computeRenderDistance(p, p)).toBe(0);
   });
 });
 

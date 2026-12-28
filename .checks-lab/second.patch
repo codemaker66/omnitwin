@@ -1,0 +1,643 @@
+diff --git a/packages/web/src/lib/auto-fill.ts b/packages/web/src/lib/auto-fill.ts
+index ecd21e02ddc..c1948f0032a 100644
+--- a/packages/web/src/lib/auto-fill.ts
++++ b/packages/web/src/lib/auto-fill.ts
+@@ -687,30 +687,6 @@ export function planTheatreFill(
+   const { floor } = options;
+   // The rear walkway is held behind the chair in the last row, so the rows are planned for the
+   // first chair's depth and planned again, deeper, if stock gives the last row a deeper chair.
+-  if (doorSpaces.length === 0 && floor === undefined) {
+-    const { set, room } = planWithRearWalkway(chair, supply, (chairDepthM) => {
+-      const plan = planTheatreLayout(roomWidthM, roomLengthM, { targetGuests: target ?? undefined, seatDepthM: chairDepthM });
+-      return {
+-        set: seatRowsFromSupply(rowsOf(plan.seats, plan.seatsPerRow), supply, null),
+-        room: target === null ? plan : planTheatreLayout(roomWidthM, roomLengthM, { seatDepthM: chairDepthM }),
+-      };
+-    });
+-    if (set.seats.length === 0) return null;
+-    return {
+-      style: "theatre",
+-      chairItemId: set.seats[0]?.chairItemId ?? chair.id,
+-      seats: set.seats,
+-      chairs: set.seats.length,
+-      rows: set.rows,
+-      guests: target,
+-      roomForSeats: room.seatCount,
+-      meetsTarget: target === null || set.seats.length >= target,
+-      doorsKeptClear: false,
+-      roomForSeatsIgnoringDoors: room.seatCount,
+-      chairKinds: chairKindsOf(set.seats),
+-      chairsRanOut: set.ranOut,
+-    };
+-  }
+   // On a room's own floor the rows stand on the floor's bounds, and a seat outside its walls is left out as one in a door's space is.
+   const origin = layoutOrigin(floor);
+   const { set, room, rows, standing } = planWithRearWalkway(chair, supply, (chairDepthM) => {
+diff --git a/packages/web/src/lib/auto-layout.ts b/packages/web/src/lib/auto-layout.ts
+index e7053cb202e..41fcfe80c29 100644
+--- a/packages/web/src/lib/auto-layout.ts
++++ b/packages/web/src/lib/auto-layout.ts
+@@ -109,17 +109,6 @@ export interface BanquetLayoutPlan {
+   /** Grid dimensions the room can hold (before target/keep-out trimming). */
+   readonly cols: number;
+   readonly rows: number;
+-  /** The aisle and clearance actually applied (after defaulting), metres;
+-   *  `wallClearanceM` is the narrowest of the walls' bands. */
+-  readonly aisleM: number;
+-  readonly wallClearanceM: number;
+-  readonly wallClearances: WallClearances;
+-  /** Per-table grid cell footprint (table + one aisle), metres. */
+-  readonly cellWidthM: number;
+-  readonly cellDepthM: number;
+-  /** Usable interior after wall clearance, metres. */
+-  readonly usableWidthM: number;
+-  readonly usableDepthM: number;
+   /** True when no `targetGuests` was set, or the plan reaches it. */
+   readonly meetsTarget: boolean;
+   /** The arrangement the tables were set in. */
+@@ -259,7 +248,6 @@ function centreOutCompare(at: { readonly xM: number; readonly zM: number }): (a:
+ export function planBanquetLayout(options: BanquetLayoutOptions): BanquetLayoutPlan {
+   const aisleM = options.aisleM ?? CIRCULATION_AISLE.comfortableM;
+   const walls = wallClearancesOf(options.wallClearanceM);
+-  const wallClearanceM = Math.min(walls.xMin, walls.xMax, walls.zMin, walls.zMax);
+   const seatsPerTable = Math.max(0, Math.floor(options.seatsPerTable));
+   const radiusM = options.tableRadiusM !== undefined && options.tableRadiusM > 0 ? options.tableRadiusM : null;
+ 
+@@ -276,19 +264,9 @@ export function planBanquetLayout(options: BanquetLayoutOptions): BanquetLayoutP
+   const cols = axisCount(usableWidthM, sizeX, aisleM);
+   const rows = axisCount(usableDepthM, sizeZ, aisleM);
+ 
+-  const cellWidthM = sizeX + aisleM;
+-  const cellDepthM = sizeZ + aisleM;
+-
+   const base = {
+     cols,
+     rows,
+-    aisleM,
+-    wallClearanceM,
+-    wallClearances: walls,
+-    cellWidthM,
+-    cellDepthM,
+-    usableWidthM,
+-    usableDepthM,
+   } as const;
+ 
+   if (cols === 0 || rows === 0 || seatsPerTable === 0) {
+diff --git a/packages/web/src/lib/camera-animation.ts b/packages/web/src/lib/camera-animation.ts
+index ae7704ce34e..32ec22f757b 100644
+--- a/packages/web/src/lib/camera-animation.ts
++++ b/packages/web/src/lib/camera-animation.ts
+@@ -181,8 +181,6 @@ export function resolveCameraEyeHeight(
+         Math.max(MIN_CUSTOM_EYE_HEIGHT_M, customEyeHeightM),
+       );
+   }
+-  const exhaustive: never = mode;
+-  return exhaustive;
+ }
+ 
+ function computeReferenceTarget(
+diff --git a/packages/web/src/lib/circulation.ts b/packages/web/src/lib/circulation.ts
+index 307e477ee4a..4a80103d58b 100644
+--- a/packages/web/src/lib/circulation.ts
++++ b/packages/web/src/lib/circulation.ts
+@@ -334,18 +334,6 @@ export function bandForGap(gapM: number | null): CirculationBand {
+  * edge to edge (within JOINED_TABLE_TOLERANCE_M) are joined, not evaluated.
+  */
+ export function computeCirculation(footprints: readonly FurnitureFootprint[]): CirculationReport {
+-  if (footprints.length < 2) {
+-    return {
+-      pairCount: 0,
+-      tightestGapM: null,
+-      tightestPair: null,
+-      problemGaps: [],
+-      tightCount: 0,
+-      blockedCount: 0,
+-      band: "open",
+-    };
+-  }
+-
+   const corners = footprints.map(footprintCorners);
+   let tightestGapM = Infinity;
+   let tightestPair: CirculationGap | null = null;
+diff --git a/packages/web/src/lib/clearance-ring.ts b/packages/web/src/lib/clearance-ring.ts
+index 2811b3b661b..0c75394fad0 100644
+--- a/packages/web/src/lib/clearance-ring.ts
++++ b/packages/web/src/lib/clearance-ring.ts
+@@ -39,8 +39,6 @@ export type ClearanceVerdict = "pass" | "fail";
+ 
+ export interface ClearanceRingModel {
+   readonly itemId: string;
+-  /** Table label, for the reason text ("Trestle table"). */
+-  readonly label: string;
+   /** Ring centre on the floor, metres (same space as footprints). */
+   readonly centreX: number;
+   readonly centreZ: number;
+@@ -49,7 +47,6 @@ export interface ClearanceRingModel {
+   readonly verdict: ClearanceVerdict;
+   /** Exact clear gap to the nearest neighbour footprint, or null if alone. */
+   readonly nearestGapM: number | null;
+-  readonly nearestLabel: string | null;
+   /** Circulation band of the nearest gap — drives styling severity. */
+   readonly band: CirculationBand;
+   /** One-line reason, only when the verdict is fail. */
+@@ -91,7 +88,6 @@ export function clearanceRingsForSelection(
+   if (selectedIds.size === 0) return [];
+ 
+   const footprints = placedCirculationFootprints(placedItems);
+-  if (footprints.length === 0) return [];
+ 
+   const byId = new Map<string, FurnitureFootprint>();
+   for (const f of footprints) byId.set(f.id, f);
+@@ -126,13 +122,11 @@ export function clearanceRingsForSelection(
+ 
+     rings.push({
+       itemId: id,
+-      label: footprint.label,
+       centreX: footprint.cx,
+       centreZ: footprint.cz,
+       radiusM: halfDiagonal + clearM,
+       verdict: failing ? "fail" : "pass",
+       nearestGapM,
+-      nearestLabel,
+       band,
+       reason: failing && nearestGapM !== null && nearestLabel !== null
+         ? reasonForGap(nearestGapM, nearestLabel, band)
+diff --git a/packages/web/src/lib/cockpit-evidence-model.ts b/packages/web/src/lib/cockpit-evidence-model.ts
+index 2efbe51999f..5c061601d0d 100644
+--- a/packages/web/src/lib/cockpit-evidence-model.ts
++++ b/packages/web/src/lib/cockpit-evidence-model.ts
+@@ -44,9 +44,6 @@ export interface EvidencePack {
+   readonly checks: readonly EvidenceCheck[];
+   readonly reviewCount: number;
+   readonly notRecordedCount: number;
+-  /** Headcount the pack is read against (guest count or placed chairs). */
+-  readonly assessedHeadcount: number;
+-  readonly hasGuestCount: boolean;
+ }
+ 
+ export interface EvidenceModelInput {
+@@ -165,7 +162,5 @@ export function buildEvidencePack(input: EvidenceModelInput): EvidencePack {
+     checks,
+     reviewCount: checks.filter((check) => check.status === "review").length,
+     notRecordedCount: checks.filter((check) => check.status === "not-recorded").length,
+-    assessedHeadcount: headcount,
+-    hasGuestCount: guests.guestCount !== null,
+   };
+ }
+diff --git a/packages/web/src/lib/cockpit-flow-panel-model.ts b/packages/web/src/lib/cockpit-flow-panel-model.ts
+index 03ff70ea7c6..c1fecc483cb 100644
+--- a/packages/web/src/lib/cockpit-flow-panel-model.ts
++++ b/packages/web/src/lib/cockpit-flow-panel-model.ts
+@@ -51,7 +51,6 @@ export interface FlowPanelModel {
+   readonly conflictCounts: Readonly<Record<FlowConflictSeverity, number>>;
+   readonly queues: readonly FlowPanelQueueRow[];
+   readonly assumptions: readonly FlowPanelAssumptionRow[];
+-  readonly disclosure: string;
+   /** Whether the room's doors were recorded or placed mid-wall by assumption. */
+   readonly doors: "recorded" | "not-recorded";
+ }
+@@ -108,7 +107,6 @@ export function buildFlowPanelModel(artifact: GuestFlowReplayArtifact): FlowPane
+       conflictCounts: NO_CONFLICTS,
+       queues: [],
+       assumptions: [],
+-      disclosure: artifact.disclosureLabel,
+       doors,
+     };
+   }
+@@ -153,7 +151,6 @@ export function buildFlowPanelModel(artifact: GuestFlowReplayArtifact): FlowPane
+     conflictCounts,
+     queues,
+     assumptions,
+-    disclosure: artifact.disclosureLabel,
+     doors,
+   };
+ }
+diff --git a/packages/web/src/lib/cockpit-scene-overlay-model.ts b/packages/web/src/lib/cockpit-scene-overlay-model.ts
+index 46d274bacaf..2923cdf6224 100644
+--- a/packages/web/src/lib/cockpit-scene-overlay-model.ts
++++ b/packages/web/src/lib/cockpit-scene-overlay-model.ts
+@@ -89,7 +89,6 @@ export function selectDensityCells(
+ ): readonly DensityHeatmapCell[] {
+   return cells
+     .filter((cell) => cell.level !== "low")
+-    .slice()
+     .sort((a, b) => b.density - a.density)
+     .slice(0, max);
+ }
+@@ -107,7 +106,6 @@ export function selectRouteConflicts(
+ ): readonly RouteConflict[] {
+   return conflicts
+     .filter((conflict) => conflict.severity !== "info")
+-    .slice()
+     .sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity])
+     .slice(0, max);
+ }
+diff --git a/packages/web/src/lib/cockpit-share-model.ts b/packages/web/src/lib/cockpit-share-model.ts
+index a32c6e7b89c..7469249f2b1 100644
+--- a/packages/web/src/lib/cockpit-share-model.ts
++++ b/packages/web/src/lib/cockpit-share-model.ts
+@@ -44,7 +44,6 @@ export interface ShareLayoutSummary {
+   readonly roundTables: number;
+   readonly banquetTables: number;
+   readonly chairs: number;
+-  readonly avItems: number;
+   /** Title-case feature labels present in the layout, e.g. ["Stage", "Bar"]. */
+   readonly features: readonly string[];
+ }
+@@ -228,7 +227,6 @@ export function buildShareProposalDraft(input: ShareDraftInput): ShareProposalDr
+       roundTables: seating.roundTables,
+       banquetTables: seating.banquetTables,
+       chairs: seating.chairs,
+-      avItems: quantities.avItems,
+       features,
+     },
+     seatingShortfall,
+diff --git a/packages/web/src/lib/cockpit-truth-rail-model.ts b/packages/web/src/lib/cockpit-truth-rail-model.ts
+index a9d86594663..2d55d756911 100644
+--- a/packages/web/src/lib/cockpit-truth-rail-model.ts
++++ b/packages/web/src/lib/cockpit-truth-rail-model.ts
+@@ -16,7 +16,6 @@ const VERIFICATION_LABEL = "Machine checked / not legally certified";
+ 
+ function humanize(value: string): string {
+   const spaced = value.replace(/_/gu, " ").trim();
+-  if (spaced.length === 0) return value;
+   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+ }
+ 
+diff --git a/packages/web/src/lib/gdtf.ts b/packages/web/src/lib/gdtf.ts
+index 3016b527100..7212dd5a6fe 100644
+--- a/packages/web/src/lib/gdtf.ts
++++ b/packages/web/src/lib/gdtf.ts
+@@ -15,9 +15,9 @@ import { type LightingFixtureFamily } from "./photometrics.js";
+ // the REAL DMX footprint (and, best-effort, weight) of an actual manufacturer
+ // fixture, so an imported device can replace the guess in the rig.
+ //
+-// IN scope: fixture identity (manufacturer / model / id), revisions, and each DMX
+-// mode's channel footprint (the contiguous block of DMX channels to reserve) +
+-// raw channel list. Best-effort physical weight. A heuristic mapping from a GDTF
++// IN scope: fixture identity (manufacturer / model), and each DMX
++// mode's channel footprint (the contiguous block of DMX channels to reserve).
++// Best-effort physical weight. A heuristic mapping from a GDTF
+ // fixture to our LightingFixtureFamily taxonomy.
+ //
+ // OUT of scope (later slices, see the epic plan): ZIP extraction (zip.js), 3D
+@@ -32,30 +32,14 @@ import { type LightingFixtureFamily } from "./photometrics.js";
+ // DMX/Power/Rigging lenses, which carry their own planning disclaimers.
+ // ---------------------------------------------------------------------------
+ 
+-/** One DMX channel within a mode — kept raw enough to inspect / round-trip later. */
+-export interface GdtfDmxChannel {
+-  /** The channel's host geometry (@Geometry), if named. */
+-  readonly geometry: string | null;
+-  /** Parsed @Offset DMX addresses (e.g. "1,2" → [1, 2]); empty for virtual channels. */
+-  readonly offsets: readonly number[];
+-}
+-
+ export interface GdtfDmxMode {
+   readonly name: string;
+-  readonly geometry: string | null;
+-  readonly channels: readonly GdtfDmxChannel[];
+   /** Highest DMX offset used — the size of the contiguous block to patch. */
+   readonly channelFootprint: number;
+   /** Distinct DMX offsets actually occupied (≤ footprint when there are gaps). */
+   readonly usedChannels: number;
+ }
+ 
+-export interface GdtfRevision {
+-  readonly text: string;
+-  /** ISO date string from @Date, or null when absent. */
+-  readonly date: string | null;
+-}
+-
+ /** Best-effort physical data — validate against a real corpus before relying on it. */
+ export interface GdtfPhysical {
+   readonly weightKg: number | null;
+@@ -66,8 +50,6 @@ export interface GdtfFixture {
+   /** Model name — prefers @LongName, falling back to @Name. */
+   readonly name: string;
+   readonly shortName: string | null;
+-  readonly fixtureTypeId: string | null;
+-  readonly revisions: readonly GdtfRevision[];
+   readonly modes: readonly GdtfDmxMode[];
+   readonly physical: GdtfPhysical;
+ }
+@@ -103,7 +85,6 @@ function parseOffsets(raw: string | null): number[] {
+ 
+ function parseMode(modeEl: Element): GdtfDmxMode {
+   const channelEls = Array.from(modeEl.getElementsByTagName("DMXChannel"));
+-  const channels: GdtfDmxChannel[] = [];
+   const occupied = new Set<number>();
+   let footprint = 0;
+   for (const channelEl of channelEls) {
+@@ -112,12 +93,9 @@ function parseMode(modeEl: Element): GdtfDmxMode {
+       occupied.add(offset);
+       if (offset > footprint) footprint = offset;
+     }
+-    channels.push({ geometry: attr(channelEl, "Geometry"), offsets });
+   }
+   return {
+     name: attr(modeEl, "Name") ?? "Mode",
+-    geometry: attr(modeEl, "Geometry"),
+-    channels,
+     channelFootprint: footprint,
+     usedChannels: occupied.size,
+   };
+@@ -148,11 +126,6 @@ export function parseGdtfDescription(xml: string): GdtfParseResult {
+   const name = attr(fixtureType, "LongName") ?? attr(fixtureType, "Name") ?? "Unnamed fixture";
+   const manufacturer = attr(fixtureType, "Manufacturer") ?? "Unknown";
+ 
+-  const revisions: GdtfRevision[] = Array.from(fixtureType.getElementsByTagName("Revision")).map((revEl) => ({
+-    text: attr(revEl, "Text") ?? "",
+-    date: attr(revEl, "Date"),
+-  }));
+-
+   const modes: GdtfDmxMode[] = Array.from(fixtureType.getElementsByTagName("DMXMode")).map(parseMode);
+ 
+   const weightEl = firstByTag(fixtureType, "Weight");
+@@ -165,8 +138,6 @@ export function parseGdtfDescription(xml: string): GdtfParseResult {
+       manufacturer,
+       name,
+       shortName: attr(fixtureType, "ShortName"),
+-      fixtureTypeId: attr(fixtureType, "FixtureTypeID"),
+-      revisions,
+       modes,
+       physical: { weightKg },
+     },
+diff --git a/packages/web/src/lib/guest-list/photo-normalize.ts b/packages/web/src/lib/guest-list/photo-normalize.ts
+index 4266d862a42..c351287bf5d 100644
+--- a/packages/web/src/lib/guest-list/photo-normalize.ts
++++ b/packages/web/src/lib/guest-list/photo-normalize.ts
+@@ -24,8 +24,6 @@ export type PhotoRefusalReason = "too-large" | "not-an-image" | "decode-failed"
+ export interface NormalizedPhoto {
+   readonly bytes: Uint8Array;
+   readonly contentType: NormalizedPhotoType;
+-  readonly width: number;
+-  readonly height: number;
+ }
+ 
+ export type NormalizePhotoResult =
+@@ -180,7 +178,7 @@ async function encodeCompact(canvas: OffscreenCanvas | HTMLCanvasElement): Promi
+         const buffer = await blob.arrayBuffer();
+         const bytes = new Uint8Array(buffer);
+         if (bytes.byteLength > 0 && bytes.byteLength <= MAX_NORMALIZED_PHOTO_BYTES) {
+-          return { bytes, contentType: actualType, width: PORTRAIT_PX, height: PORTRAIT_PX };
++          return { bytes, contentType: actualType };
+         }
+       }
+     }
+diff --git a/packages/web/src/lib/guest-list/seating.ts b/packages/web/src/lib/guest-list/seating.ts
+index 0a4d2ba20bf..5ba5c0881db 100644
+--- a/packages/web/src/lib/guest-list/seating.ts
++++ b/packages/web/src/lib/guest-list/seating.ts
+@@ -215,12 +215,9 @@ export function setTables(list: GuestList, count: number, seats: number, ids: re
+   );
+   const tables: KitTable[] = list.tables.filter((t) => !removed.has(t.id));
+ 
+-  const used = new Set(list.tables.map((t) => t.id));
+   let nextNumber = tables.reduce((highest, t) => Math.max(highest, t.number), 0) + 1;
+   for (const id of ids) {
+     if (tables.length >= target || nextNumber > TABLE_NUMBER_MAX) break;
+-    if (used.has(id)) continue;
+-    used.add(id);
+     tables.push({ id, number: nextNumber, name: "", seats: seatsEach });
+     nextNumber += 1;
+   }
+diff --git a/packages/web/src/lib/hallkeeper-geometry.ts b/packages/web/src/lib/hallkeeper-geometry.ts
+index ae584642a9d..dbee12ad8ab 100644
+--- a/packages/web/src/lib/hallkeeper-geometry.ts
++++ b/packages/web/src/lib/hallkeeper-geometry.ts
+@@ -57,7 +57,6 @@ export interface FloorPlanMarker {
+   readonly rowKey: string;
+   readonly rowName: string;
+   readonly category: string;
+-  readonly isAccessory: boolean;
+   /** Normalised x in [0,1] — 0 = left edge of room. */
+   readonly nx: number;
+   /** Normalised z in [0,1] — 0 = top edge of room. */
+@@ -103,7 +102,6 @@ export function collectFloorPlanMarkers(phases: readonly Phase[], room: RoomDims
+             rowKey: row.key,
+             rowName: row.name,
+             category: row.category,
+-            isAccessory: row.isAccessory,
+             nx,
+             nz,
+             rotationY: pos.rotationY,
+diff --git a/packages/web/src/lib/layout-capacity.ts b/packages/web/src/lib/layout-capacity.ts
+index b84b0e2de92..d8783e9f53d 100644
+--- a/packages/web/src/lib/layout-capacity.ts
++++ b/packages/web/src/lib/layout-capacity.ts
+@@ -41,17 +41,9 @@ export function spacePerGuestStandard(style: LayoutStyle): SpacePerGuestStandard
+ export type ComfortBand = "open" | "spacious" | "comfortable" | "tight" | "over-capacity";
+ 
+ export interface CapacityIntelligence {
+-  readonly floorAreaM2: number;
+-  readonly layoutStyle: LayoutStyle;
+   readonly plannedSeats: number;
+   /** Guests the room comfortably seats in this style (floor area ÷ comfortable allowance). */
+   readonly comfortableCapacity: number;
+-  /** Tightest planning capacity (floor area ÷ minimum allowance). Beyond this is over-capacity. */
+-  readonly tightCapacity: number;
+-  /** Floor area actually allocated per planned seat, or null when no seats are placed. */
+-  readonly spacePerGuestM2: number | null;
+-  /** Planned seats as a percentage of comfortable capacity (0 when capacity is 0). */
+-  readonly utilizationPercent: number;
+   readonly band: ComfortBand;
+ }
+ 
+@@ -92,20 +84,11 @@ export function computeCapacityIntelligence(
+   const standard = spacePerGuestStandard(layoutStyle);
+ 
+   const comfortableCapacity = area > 0 ? Math.floor(area / standard.comfortableM2) : 0;
+-  const tightCapacity = area > 0 ? Math.floor(area / standard.minimumM2) : 0;
+   const spacePerGuestM2 = seats > 0 && area > 0 ? area / seats : null;
+-  const utilizationPercent = comfortableCapacity > 0
+-    ? Math.round((seats / comfortableCapacity) * 100)
+-    : 0;
+ 
+   return {
+-    floorAreaM2: area,
+-    layoutStyle,
+     plannedSeats: seats,
+     comfortableCapacity,
+-    tightCapacity,
+-    spacePerGuestM2,
+-    utilizationPercent,
+     band: comfortBand(spacePerGuestM2, standard),
+   };
+ }
+diff --git a/packages/web/src/lib/native-work-budget.ts b/packages/web/src/lib/native-work-budget.ts
+index 0182db79a25..e90604a51a2 100644
+--- a/packages/web/src/lib/native-work-budget.ts
++++ b/packages/web/src/lib/native-work-budget.ts
+@@ -10,7 +10,6 @@ export interface NativeDeviceCapabilities {
+ 
+ export interface NativeWorkBudget {
+   readonly decodeWorkers: 1 | 2;
+-  readonly reason: "limited-memory" | "limited-cpu" | "touch-memory-unknown" | "balanced";
+ }
+ 
+ /** Leave capacity for input, rendering and the scene's independent sort worker.
+@@ -24,18 +23,18 @@ export function nativeWorkBudget(capabilities: NativeDeviceCapabilities): Native
+   const memory = capabilities.memoryGiB;
+   const knownMemory = memory !== undefined && Number.isFinite(memory) && memory > 0;
+   if (knownMemory && memory <= 4) {
+-    return { decodeWorkers: 1, reason: "limited-memory" };
++    return { decodeWorkers: 1 };
+   }
+   const cores = capabilities.logicalCores;
+   const knownCores = cores !== undefined && Number.isSafeInteger(cores) && cores > 0;
+   if (knownCores && cores <= 4) {
+-    return { decodeWorkers: 1, reason: "limited-cpu" };
++    return { decodeWorkers: 1 };
+   }
+   if (!knownMemory && knownCores && cores <= 6
+     && capabilities.primaryCoarsePointer === true && capabilities.primaryHover === false) {
+-    return { decodeWorkers: 1, reason: "touch-memory-unknown" };
++    return { decodeWorkers: 1 };
+   }
+-  return { decodeWorkers: 2, reason: "balanced" };
++  return { decodeWorkers: 2 };
+ }
+ 
+ export function browserNativeWorkBudget(): NativeWorkBudget {
+diff --git a/packages/web/src/lib/perf.ts b/packages/web/src/lib/perf.ts
+index be2a2ce6bf9..ed1960d7db2 100644
+--- a/packages/web/src/lib/perf.ts
++++ b/packages/web/src/lib/perf.ts
+@@ -3,41 +3,26 @@ import type { DeviceTier } from "./device-tier.js";
+ export type PerfRating = "good" | "warning" | "critical";
+ 
+ export interface PerfBudget {
+-  readonly targetFrameTimeMs: number;
+   readonly warningThresholdMs: number;
+   readonly criticalThresholdMs: number;
+-  readonly maxDrawCalls: number;
+-  readonly maxTriangles: number;
+ }
+ 
+ const PERF_BUDGETS: Record<DeviceTier, PerfBudget> = {
+   poster: {
+-    targetFrameTimeMs: 33.33,
+     warningThresholdMs: 50,
+     criticalThresholdMs: 100,
+-    maxDrawCalls: 10,
+-    maxTriangles: 0,
+   },
+   low: {
+-    targetFrameTimeMs: 33.33,
+     warningThresholdMs: 50,
+     criticalThresholdMs: 100,
+-    maxDrawCalls: 50,
+-    maxTriangles: 20_000,
+   },
+   medium: {
+-    targetFrameTimeMs: 16.67,
+     warningThresholdMs: 33.33,
+     criticalThresholdMs: 66.67,
+-    maxDrawCalls: 100,
+-    maxTriangles: 80_000,
+   },
+   high: {
+-    targetFrameTimeMs: 16.67,
+     warningThresholdMs: 33.33,
+     criticalThresholdMs: 66.67,
+-    maxDrawCalls: 200,
+-    maxTriangles: 250_000,
+   },
+ };
+ 
+diff --git a/packages/web/src/lib/springs.ts b/packages/web/src/lib/springs.ts
+index 708326a42d2..400c92781ef 100644
+--- a/packages/web/src/lib/springs.ts
++++ b/packages/web/src/lib/springs.ts
+@@ -34,10 +34,6 @@ export const SPRING_PRESETS = {
+    * physics); 210/20 overshot a snap by 2.2 cm.
+    */
+   gridSettle: { stiffness: 700, damping: 50 },
+-  /** Playful placement bounce — wobbly, satisfying. */
+-  placementBounce: { stiffness: 180, damping: 12 },
+-  /** Camera movements — gentle, cinematic. */
+-  camera: { stiffness: 120, damping: 14 },
+   /** Heavy stage equipment — weighty, deliberate, overdamped. */
+   heavy: { stiffness: 280, damping: 120 },
+   /** The Grand Assembly's lean as a summoned piece settles: soft, two gentle swings (ζ ≈ 0.36). */
+diff --git a/packages/web/src/lib/time-machine.ts b/packages/web/src/lib/time-machine.ts
+index edecefd2f53..45b6568a0f1 100644
+--- a/packages/web/src/lib/time-machine.ts
++++ b/packages/web/src/lib/time-machine.ts
+@@ -135,15 +135,6 @@ export interface TimelineMarker {
+   readonly when: string;
+   readonly whenNote: string;
+   readonly actorLabel: string;
+-  /** True when the gesture added or removed objects, false for adjustments.
+-   *  Lets the scrubber weight structural moments more heavily than nudges. */
+-  readonly structural: boolean;
+-}
+-
+-function isStructural(entry: AuditLogEntry): boolean {
+-  return entry.intent === "object.place"
+-    || entry.intent === "object.remove"
+-    || entry.intent === "layout.restore";
+ }
+ 
+ /** The travellable points on the trail, newest first. Log-management records
+@@ -162,7 +153,6 @@ export function timelineMarkers(entries: readonly AuditLogEntry[]): readonly Tim
+       when: row.when,
+       whenNote: row.whenNote,
+       actorLabel: entry === undefined ? "Operator" : ACTOR_LABEL[entry.actor.kind] ?? entry.actor.kind,
+-      structural: entry !== undefined && isStructural(entry),
+     };
+   });
+ }
+diff --git a/packages/web/src/lib/trades-hall-visual-demo-state.ts b/packages/web/src/lib/trades-hall-visual-demo-state.ts
+index c21bd4b3aa4..25377fa0e45 100644
+--- a/packages/web/src/lib/trades-hall-visual-demo-state.ts
++++ b/packages/web/src/lib/trades-hall-visual-demo-state.ts
+@@ -57,11 +57,7 @@ export interface VisualOverlayOption {
+ }
+ 
+ export interface TradesHallVisualDemoState {
+-  readonly venueName: string;
+-  readonly venueContext: string;
+-  readonly eventName: string;
+   readonly shellLabel: string;
+-  readonly internalFixtureLabel: string;
+   readonly commandModes: readonly VisualCommandModeOption[];
+   readonly eventPhases: readonly VisualEventPhase[];
+   readonly defaultPhaseId: string;
+@@ -70,11 +66,6 @@ export interface TradesHallVisualDemoState {
+   readonly insightCards: readonly VisualInsightCard[];
+   readonly overlayOptions: readonly VisualOverlayOption[];
+   readonly guestFlowReplay: GuestFlowReplayArtifact;
+-  readonly guestFlowSummary: {
+-    readonly agentsLabel: string;
+-    readonly peakDensityLabel: string;
+-    readonly caveat: string;
+-  };
+   readonly selectedTable: {
+     readonly label: string;
+     readonly guests: number;
+@@ -147,11 +138,7 @@ export const TRADES_HALL_GUEST_FLOW_REPLAY_INPUT: GuestFlowReplayInput = {
+ const TRADES_HALL_GUEST_FLOW_REPLAY = runGuestFlowReplayV0(TRADES_HALL_GUEST_FLOW_REPLAY_INPUT);
+ 
+ export const TRADES_HALL_VISUAL_DEMO_STATE: TradesHallVisualDemoState = {
+-  venueName: "Trades Hall Glasgow / Grand Hall",
+-  venueContext: "Internal visual runtime command shell",
+-  eventName: "Wedding ceremony -> dinner flip",
+   shellLabel: "Internal command shell demo",
+-  internalFixtureLabel: "Fixture values are simulated planning data until a signed runtime bundle exists.",
+   commandModes: [
+     { id: "design", label: "Design" },
+     { id: "guests", label: "Guests" },
+@@ -339,11 +326,6 @@ export const TRADES_HALL_VISUAL_DEMO_STATE: TradesHallVisualDemoState = {
+     },
+   ],
+   guestFlowReplay: TRADES_HALL_GUEST_FLOW_REPLAY,
+-  guestFlowSummary: {
+-    agentsLabel: `${TRADES_HALL_GUEST_FLOW_REPLAY.metrics.agentCount.toLocaleString("en-GB")} simulated agents`,
+-    peakDensityLabel: `${TRADES_HALL_GUEST_FLOW_REPLAY.metrics.maxDensity.toFixed(2)} p/m2 simulated peak`,
+-    caveat: TRADES_HALL_GUEST_FLOW_REPLAY.disclosureLabel,
+-  },
+   selectedTable: {
+     label: "Table 12",
+     guests: 8,

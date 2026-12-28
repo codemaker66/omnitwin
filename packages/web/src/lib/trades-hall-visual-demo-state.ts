@@ -57,11 +57,7 @@ export interface VisualOverlayOption {
 }
 
 export interface TradesHallVisualDemoState {
-  readonly venueName: string;
-  readonly venueContext: string;
-  readonly eventName: string;
   readonly shellLabel: string;
-  readonly internalFixtureLabel: string;
   readonly commandModes: readonly VisualCommandModeOption[];
   readonly eventPhases: readonly VisualEventPhase[];
   readonly defaultPhaseId: string;
@@ -70,11 +66,6 @@ export interface TradesHallVisualDemoState {
   readonly insightCards: readonly VisualInsightCard[];
   readonly overlayOptions: readonly VisualOverlayOption[];
   readonly guestFlowReplay: GuestFlowReplayArtifact;
-  readonly guestFlowSummary: {
-    readonly agentsLabel: string;
-    readonly peakDensityLabel: string;
-    readonly caveat: string;
-  };
   readonly selectedTable: {
     readonly label: string;
     readonly guests: number;
@@ -147,11 +138,7 @@ export const TRADES_HALL_GUEST_FLOW_REPLAY_INPUT: GuestFlowReplayInput = {
 const TRADES_HALL_GUEST_FLOW_REPLAY = runGuestFlowReplayV0(TRADES_HALL_GUEST_FLOW_REPLAY_INPUT);
 
 export const TRADES_HALL_VISUAL_DEMO_STATE: TradesHallVisualDemoState = {
-  venueName: "Trades Hall Glasgow / Grand Hall",
-  venueContext: "Internal visual runtime command shell",
-  eventName: "Wedding ceremony -> dinner flip",
   shellLabel: "Internal command shell demo",
-  internalFixtureLabel: "Fixture values are simulated planning data until a signed runtime bundle exists.",
   commandModes: [
     { id: "design", label: "Design" },
     { id: "guests", label: "Guests" },
@@ -339,11 +326,6 @@ export const TRADES_HALL_VISUAL_DEMO_STATE: TradesHallVisualDemoState = {
     },
   ],
   guestFlowReplay: TRADES_HALL_GUEST_FLOW_REPLAY,
-  guestFlowSummary: {
-    agentsLabel: `${TRADES_HALL_GUEST_FLOW_REPLAY.metrics.agentCount.toLocaleString("en-GB")} simulated agents`,
-    peakDensityLabel: `${TRADES_HALL_GUEST_FLOW_REPLAY.metrics.maxDensity.toFixed(2)} p/m2 simulated peak`,
-    caveat: TRADES_HALL_GUEST_FLOW_REPLAY.disclosureLabel,
-  },
   selectedTable: {
     label: "Table 12",
     guests: 8,

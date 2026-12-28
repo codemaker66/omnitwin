@@ -51,7 +51,6 @@ export interface FlowPanelModel {
   readonly conflictCounts: Readonly<Record<FlowConflictSeverity, number>>;
   readonly queues: readonly FlowPanelQueueRow[];
   readonly assumptions: readonly FlowPanelAssumptionRow[];
-  readonly disclosure: string;
   /** Whether the room's doors were recorded or placed mid-wall by assumption. */
   readonly doors: "recorded" | "not-recorded";
 }
@@ -108,7 +107,6 @@ export function buildFlowPanelModel(artifact: GuestFlowReplayArtifact): FlowPane
       conflictCounts: NO_CONFLICTS,
       queues: [],
       assumptions: [],
-      disclosure: artifact.disclosureLabel,
       doors,
     };
   }
@@ -153,7 +151,6 @@ export function buildFlowPanelModel(artifact: GuestFlowReplayArtifact): FlowPane
     conflictCounts,
     queues,
     assumptions,
-    disclosure: artifact.disclosureLabel,
     doors,
   };
 }
