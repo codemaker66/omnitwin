@@ -760,6 +760,32 @@ A sheet must call a table what the organiser saw it called. So `facts` are worke
 
 Clockwise seat numbers wait for A18. Grouping decks into stages is not in `plan-facts.v1`: each deck has its level and place.
 
+### 6.5 Earlier versions of a plan
+
+Every accepted save writes a row of `configuration_layout_revisions` with the whole document. These addresses go by those rows, and no table or column is new.
+
+```
+GET  /plans/:id/history[?before=<revision>][&each=save]  ->  { current, entries[<= 30], before, begins }
+GET  /plans/:id/history/:revision                        ->  { revision, savedAt, document, withheld: ["notes","brief"], notesThatGo }
+POST /plans/:id/history/:revision/bring-back  { expectedRevision }  ->  { revision, currentRevision, savedAt, replayed }
+```
+
+The shapes are in `packages/types/src/plan-earlier.ts`, strict at every level. They take the plan's id only, answer `private, no-store`, and refuse a caller who may not open the plan as the load does.
+
+- **An entry is a sitting, not a save.** A planner saves every few seconds. A sitting is one person's saves with no pause over ten minutes, inside one half hour of the clock, and it ends at a version that was sent. A version that was brought back is one by itself, so the version whose place it took ends the sitting before it. The entry is the version it ended with: when it began and ended, how many saves, whose, what stood in the room (pieces, tables, chairs, the room's own number of guests), and when that version was sent and approved. `before` asks for what is older, and `each=save` for every save by itself: what was wiped and laid afresh within a minute is found there.
+- **It is the room's history.** No answer holds a note or anything of the event, for any reader, and a version does not say which piece had a note. What somebody took out of a plan is not shown again to whoever opens it. An erasure rewords the stored versions themselves (4.6), so a name it took is not in them either.
+- **Who is shown it.** Whoever is shown everything of the plan: its owner, the browser that made it, its venue's people and a platform administrator. A reader by link is answered 403 `PLAN_HISTORY_NOT_YOURS`. Of a client's or a visitor's plan the venue is shown what stood from the first time it was sent to them; a version from before that is answered as one that is not there. Of its own plans, a colleague's included, the venue is shown everything.
+- **Who saved.** `you`, `owner`, `venue`, `someone` (an account that is none of these) or `signed-out`. A name is given only to those who see each other's names while they work in the plan (`canJoinLayoutLive`), as a clash gives it.
+- **Its end is not taken for the beginning.** `begins` says whether the list begins with the plan, after a time in the older planner, or when the plan was first sent. `missingBefore` on an entry says that versions between it and the one before are not in the history. Versions that the older planner wrote are not opened here: they hold rows and no document.
+- **A version nobody can read** (409 `PLAN_VERSION_UNREADABLE`) is said to be one, and takes neither the list nor the others with it.
+
+**Bringing one back is a save of its own, which the server makes**: the pieces, table sets and rigid groups of then, with today's note on each piece that stands today, today's event and today's number of guests. The one writer of a plan judges and stores it, so every switch, lock, limit and refusal of a save holds for it. What the server alone keeps for a piece comes back with the piece. The request names the version whose place it takes, and is refused (409 `REVISION_CONFLICT`) when another stands: so what it replaces is always a version of the list, and a page asks only when nothing of its own is unsaved. Its save id is worked out from what it is, so the same request sent again after a lost answer is answered as the one that stands.
+
+- A note on a piece that was not there then goes with that piece, and the history does not show it. `notesThatGo` counts them, and the page says how many before the press.
+- A piece with a note that nobody can read is never taken away (409 `HELD_PIECE_OMITTED`, 4.6).
+- The entry it makes says when the version it was made from was saved, unless its reader is not shown that one.
+- The history calls such a version `plan_document_back` and names the version it was made from in its `payload`.
+
 ## 7. Guests' names and needs (slice S6)
 
 ### 7.1 The rules
@@ -860,6 +886,7 @@ Before the first save of a card in a plan, the bridge says four things: what is 
 |---|---|
 | `GET /plans/:ref`, sign-in optional. The resolver's route takes the shared limiter and answers as before. Every 429 carries its seconds in `details`. | S1 |
 | `GET /plans/:id/state` | S2 |
+| `GET /plans/:id/history`, `GET /plans/:id/history/:revision` and `POST /plans/:id/history/:revision/bring-back` (6.5) | After the first release |
 | `PUT /plans/:id/document`, closed at first, answering 409 `SAVING_NOT_OPEN`, then open as 8.5 says | S2 |
 | `POST /plans`: `{ id, venueSlug, spaceSlug }`. It makes a document plan with an empty document, at revision 1, and answers with the revision and digest. With a token the plan is owned; without one it is a public preview, and the device sends the claim secret it made in its header. The same request again answers with the same plan; an id that is anyone else's is 409 `PLAN_ID_TAKEN`, and the device makes a new one. The secret has 16 to 256 characters, as today, and without a token the plan's id is the one it gives. Limited as making a plan is today. Refused while the save route is closed, 409 `SAVING_NOT_OPEN`, and for a room Studio does not furnish, 409 `ROOM_NOT_FURNISHED`. It is called only to make a separate plan under a separate scope; the device's existing working copy is not touched until the answer confirms the new plan (A14). | S2 |
 | `GET /plans/new`, for anyone: `{ data: { open } }`, true while `POST /plans` and the save route are open | S2 |

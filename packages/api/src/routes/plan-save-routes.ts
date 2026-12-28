@@ -82,7 +82,7 @@ function noStore(_request: FastifyRequest, reply: FastifyReply, done: () => void
 }
 
 /** Answers a refusal: its status and its body, and nothing else. */
-function refuse(reply: FastifyReply, refusal: { readonly status: number; readonly body: PlanRefusalBody }): FastifyReply {
+export function refuse(reply: FastifyReply, refusal: { readonly status: number; readonly body: PlanRefusalBody }): FastifyReply {
   if (refusal.status === 429) {
     const seconds = (refusal.body.details as { readonly retryAfterSeconds?: unknown } | undefined)?.retryAfterSeconds;
     if (typeof seconds === "number") reply.header("Retry-After", String(seconds));

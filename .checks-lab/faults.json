@@ -1,0 +1,207 @@
+{
+ "a-link-is-shown-the-list": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "    if (withheldFor(reader).length > 0) return { kind: \"not-shown\" };\n\n    const from",
+  "to": "    const from"
+ },
+ "a-link-is-shown-a-version": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "    if (withheldFor(reader).length > 0) return { kind: \"not-shown\" };\n    const from",
+  "to": "    const from"
+ },
+ "the-venue-is-shown-what-came-before": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "  return first?.revision ?? null;\n",
+  "to": "  return first?.revision == null ? null : 1;\n"
+ },
+ "the-venue-is-shown-what-was-never-sent": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "  return first?.revision ?? null;\n",
+  "to": "  return first?.revision ?? 1;\n"
+ },
+ "a-version-from-before-is-had-by-its-number": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "if (from === null || revision < from) return",
+  "to": "if (from === null) return"
+ },
+ "a-colleagues-plan-is-taken-for-a-clients": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "  return owner !== undefined && canManageVenue({ ...owner, platformRole: \"none\" }, plan.venue.id);",
+  "to": "  return false;"
+ },
+ "the-venues-own-plan-is-taken-for-a-clients": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "  if (planClass(plan) === \"venue\") return true;\n",
+  "to": ""
+ },
+ "a-client-is-told-who-at-the-venue": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "name: named && name !== \"\" ? name : null",
+  "to": "name: name !== \"\" ? name : null"
+ },
+ "nobody-is-named": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "name: named && name !== \"\" ? name : null",
+  "to": "name: null"
+ },
+ "no-pause-ends-a-sitting": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "        OR created_at - at_before > make_interval(mins => ${SITTING_PAUSE_MINUTES}::int)\n",
+  "to": ""
+ },
+ "an-evening-is-one-sitting": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "        OR floor(extract(epoch FROM created_at) / ${SITTING_PART_MINUTES * 60}::int) <> floor(extract(epoch FROM at_before) / ${SITTING_PART_MINUTES * 60}::int)\n",
+  "to": ""
+ },
+ "somebody-else-goes-on-in-it": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "        OR actor IS DISTINCT FROM actor_before\n",
+  "to": ""
+ },
+ "what-was-sent-does-not-end-it": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "        OR EXISTS (SELECT 1 FROM plan_sends WHERE configuration_id = ${planId} AND plan_sends.revision = revision_before)) AS begins",
+  "to": ") AS begins"
+ },
+ "what-is-missing-goes-unsaid": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "bool_or(coalesce(revision <> revision_before + 1, false)) AS missing",
+  "to": "false AS missing"
+ },
+ "the-older-planners-are-counted-in": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "AND ${ofADocument} AND revision >= ${from}",
+  "to": "AND revision >= ${from}"
+ },
+ "a-sitting-is-cut-by-the-page": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "OR max(revision) < ${before}::int",
+  "to": "OR min(revision) < ${before}::int"
+ },
+ "a-full-page-is-never-the-end": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "before: found.length > PLAN_HISTORY_PAGE",
+  "to": "before: found.length >= PLAN_HISTORY_PAGE"
+ },
+ "a-stack-counts-as-chairs-that-stood": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "FILTER (WHERE standing.above = 0 AND asset_definitions.category = 'chair')",
+  "to": "FILTER (WHERE asset_definitions.category = 'chair')"
+ },
+ "the-first-time-it-was-sent-counts": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "  return new Map(sends.map(",
+  "to": "  return new Map([...sends].reverse().map("
+ },
+ "the-end-is-taken-for-the-beginning": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "  return kept === 1 ? \"with-the-plan\" : \"after-the-older-planner\";",
+  "to": "  return \"with-the-plan\";"
+ },
+ "nobody-says-that-it-begins-with-the-send": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "  if (from === null || (kept !== null && from > kept)) return \"when-first-sent\";\n",
+  "to": ""
+ },
+ "what-the-server-keeps-for-itself-travels": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "({ ...travelFromStored(document, () => undefined), brief: null });",
+  "to": "({ ...(document as unknown as PlanDocumentV1), brief: null });"
+ },
+ "an-unreadable-version-is-a-failure": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "      if (error instanceof StoredPlanUnreadable) return { kind: \"unreadable\", why: error.message };\n",
+  "to": ""
+ },
+ "an-unreadable-version-takes-the-list": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "CASE WHEN jsonb_typeof(version.payload #> '{document,room,pieces}') = 'array'\n        THEN version.payload #> '{document,room,pieces}' ELSE '[]' END",
+  "to": "version.payload #> '{document,room,pieces}'"
+ },
+ "older-is-not-asked-for": {
+  "file": "packages/api/src/routes/plan-history-routes.ts",
+  "from": "query.data.before ?? null",
+  "to": "null"
+ },
+ "an-unknown-question-is-passed-over": {
+  "file": "packages/api/src/routes/plan-history-routes.ts",
+  "from": "z.strictObject({ before:",
+  "to": "z.object({ before:"
+ },
+ "a-sign-in-that-ended-is-nobody": {
+  "file": "packages/api/src/routes/plan-history-routes.ts",
+  "from": "  if (signIn.kind === \"refused\") {",
+  "to": "  if (signIn.kind === \"refused\" && request.url === \"\") {"
+ },
+ "an-answer-may-be-kept-on-the-way": {
+  "file": "packages/api/src/routes/plan-history-routes.ts",
+  "from": "  reply.header(\"Cache-Control\", \"private, no-store\");\n",
+  "to": ""
+ },
+ "what-was-brought-back-is-one-of-the-sitting": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "(${each}::boolean OR revision_before IS NULL OR back OR back_before\n",
+  "to": "(${each}::boolean OR revision_before IS NULL\n"
+ },
+ "what-comes-after-it-is-one-with-it": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "OR back OR back_before\n",
+  "to": "OR back\n"
+ },
+ "each-save-is-not-given": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "(${each}::boolean OR revision_before",
+  "to": "(revision_before"
+ },
+ "the-venue-is-told-of-a-version-it-is-not-shown": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "::int AND origin.revision >= ${from}",
+  "to": "::int"
+ },
+ "todays-notes-are-lost": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "return note === undefined ? piece : { ...piece, notes: note };",
+  "to": "return note === undefined || note !== \"\" ? piece : { ...piece, notes: note };"
+ },
+ "the-number-of-guests-of-then-comes-back": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "      rigidGroups: then.rigidGroups,\n",
+  "to": "      rigidGroups: then.rigidGroups, counts: then.counts,\n"
+ },
+ "what-stood-in-the-stack-loses-its-note": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "{ stacked: piece.stacked.map(noted) }",
+  "to": "{ stacked: piece.stacked }"
+ },
+ "whatever-stands-now-is-replaced": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "          expectedRevision, removals: plan.removals",
+  "to": "          expectedRevision: plan.revision, removals: plan.removals"
+ },
+ "asked-again-it-is-done-again": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "saveId: planSaveId({ planId: plan.id, expectedRevision, digest, withheld: [] })",
+  "to": "saveId: crypto.randomUUID()"
+ },
+ "what-the-server-keeps-for-a-piece-is-lost": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "...(back === undefined ? [] : everyPiece(back.document)), ",
+  "to": ""
+ },
+ "it-is-called-a-save-like-another": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "back === undefined ? DOCUMENT_VERSION.saved : DOCUMENT_VERSION.broughtBack",
+  "to": "DOCUMENT_VERSION.saved"
+ },
+ "nobody-knows-which-it-was": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "      ...(back === undefined ? {} : { broughtBack: back.revision }),\n",
+  "to": ""
+ },
+ "nobody-is-told-that-a-note-goes": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "notes !== undefined && notes !== \"\" && !there.has(id)",
+  "to": "notes !== undefined && notes !== \"\" && there.has(id)"
+ }
+}

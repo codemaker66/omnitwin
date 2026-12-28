@@ -31,7 +31,7 @@ import {
 } from "./plan-access.js";
 import { makeDocumentPlan } from "./plan-document-make.js";
 import { StoredPlanUnreadable, readHeldDocument, storedDocument } from "./plan-load.js";
-import { SAVING_NOT_OPEN, planCarriesNote, refused, type AdmittedSave, type PlanSaveOutcome, type PlanSaving } from "./plan-save-admit.js";
+import { DOCUMENT_VERSION, DOCUMENT_VERSIONS, SAVING_NOT_OPEN, planCarriesNote, refused, type AdmittedSave, type PlanSaveOutcome, type PlanSaving } from "./plan-save-admit.js";
 import { readPlanSwitches } from "./plan-switches.js";
 
 // ---------------------------------------------------------------------------
@@ -157,7 +157,7 @@ async function previousSaveLanded(tx: Transaction, plan: PlanRecord, { reader, r
     .from(configurationLayoutRevisions)
     .where(and(eq(configurationLayoutRevisions.configurationId, plan.id), eq(configurationLayoutRevisions.revision, revision)))
     .limit(1);
-  return { state: entry !== undefined && entry.source !== "plan_document" ? "none" : "cannot-say" };
+  return { state: entry !== undefined && !DOCUMENT_VERSIONS.includes(entry.source) ? "none" : "cannot-say" };
 }
 
 /** The refusal of a save made from another version than the one that stands: which stands, since when, and who changed it when this caller may be told. */
@@ -334,8 +334,10 @@ async function storeDocument(
 
   const notes = settleNotes(save, held.notes);
   if ("kind" in notes) return notes;
-  // What the server alone keeps for a piece follows it by its id, into a stack and out again.
-  const carried = new Map(everyPiece(before).map((piece) => [piece.id, piece.carried]));
+  // What the server alone keeps for a piece follows it by its id, into a stack and out again. A piece that comes back with
+  // an earlier version has what was kept for it then.
+  const { back } = save;
+  const carried = new Map([...(back === undefined ? [] : everyPiece(back.document)), ...everyPiece(before)].map((piece) => [piece.id, piece.carried]));
   const after: StoredPlanDocumentV1 = storedFromSent(request.document, (id) => carried.get(id));
   const rows = projectPlanDocument(after);
   const moved = layoutMoved(projectPlanDocument(before), rows);
@@ -382,13 +384,14 @@ async function storeDocument(
   allWritten("history entries", await tx.insert(configurationLayoutRevisions).values({
     configurationId: plan.id,
     revision,
-    source: "plan_document",
+    source: back === undefined ? DOCUMENT_VERSION.saved : DOCUMENT_VERSION.broughtBack,
     actorUserId: caller.user?.id ?? null,
     payload: {
       document: after,
       // Where the note-keeping pass looks for a note in the history. One that is not text is copied nowhere.
       objects: [...notes].flatMap(([id, note]) => (typeof note === "string" ? [{ id, metadata: { notes: note } }] : [])),
       ...(Object.keys(earlier).length === 0 ? {} : { earlier }),
+      ...(back === undefined ? {} : { broughtBack: back.revision }),
     },
   }).returning({ revision: configurationLayoutRevisions.revision }), 1);
   return { kind: "stored", plan, revision, savedAt, pieces: rows.length };
