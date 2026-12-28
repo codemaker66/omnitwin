@@ -96,9 +96,11 @@ export { accessNeeds, allergyFacts, type AllergyFacts } from "@omnitwin/types";
 
 /** The number in what a person typed: from its first digit, or the plus before
  *  it, with the bracket just before that, up to the first letter, slash, comma,
- *  semicolon or hash. A name in front, an extension and a second number are not
- *  part of it. */
-const TYPED_NUMBER = /\(?(?:\+[^\p{L}\d/,;#]*)?\d[^\p{L}/,;#]*/u;
+ *  semicolon or hash. A slash or a comma that comes too early to follow a whole
+ *  number stands inside it ("0141/552 2418"): before the ninth digit of one that
+ *  begins with 0 or a plus, before the fifth of any other. A name in front, an
+ *  extension and a second number are not part of it. */
+const TYPED_NUMBER = /\(?(?:(?:\+[^\p{L}\d/,;#]*\d|0)(?:[^\p{L}\d/,;#]*(?:[/,][^\p{L}\d/,;#]*)?\d){0,8}|\d(?:[^\p{L}\d/,;#]*(?:[/,][^\p{L}\d/,;#]*)?\d){0,4})[^\p{L}/,;#]*/u;
 
 /** A phone number as a `tel:` target: digits and a leading plus only. The
  *  British "(0)" is the trunk digit a caller from abroad leaves out: it never
