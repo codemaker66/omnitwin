@@ -1,0 +1,99 @@
+{
+ "a-later-release-is-not-read-a-save": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "readAnswer(PlanSaveAnswerSchema, answer.json)",
+  "to": "PlanSaveAnswerSchema.safeParse(answer.json)",
+  "by": [
+   "protocol/later-release"
+  ]
+ },
+ "a-later-release-is-not-read-the-state": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "readAnswer(PlanStateAnswerSchema, answer.json)",
+  "to": "PlanStateAnswerSchema.safeParse(answer.json)",
+  "by": [
+   "protocol/later-release"
+  ]
+ },
+ "a-later-release-is-not-read-whether-new-plans-are-open": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "readAnswer(PlanNewOpenAnswerSchema, answer.json)",
+  "to": "PlanNewOpenAnswerSchema.safeParse(answer.json)",
+  "by": [
+   "protocol/later-release"
+  ]
+ },
+ "a-later-release-is-not-read-a-new-plan": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "readAnswer(PlanNewAnswerSchema, answer.json)",
+  "to": "PlanNewAnswerSchema.safeParse(answer.json)",
+  "by": [
+   "protocol/later-release"
+  ]
+ },
+ "a-later-release-is-not-read-a-send": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "readAnswer(PlanSendAnswerSchema, answer.json)",
+  "to": "PlanSendAnswerSchema.safeParse(answer.json)",
+  "by": [
+   "protocol/later-release"
+  ]
+ },
+ "a-later-release-is-not-read-a-clash": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "readAnswer(RevisionConflictDetailsSchema, refusal.details)",
+  "to": "RevisionConflictDetailsSchema.safeParse(refusal.details)",
+  "by": [
+   "protocol/later-release"
+  ]
+ },
+ "a-later-release-is-not-read-words-taken-out": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "readAnswer(WordsRemovedDetailsSchema, refusal.details)",
+  "to": "WordsRemovedDetailsSchema.safeParse(refusal.details)",
+  "by": [
+   "protocol/later-release"
+  ]
+ },
+ "a-later-release-is-not-read-a-plan-with-the-venue": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "readAnswer(PlanWithVenueDetailsSchema, refusal.details)",
+  "to": "PlanWithVenueDetailsSchema.safeParse(refusal.details)",
+  "by": [
+   "protocol/later-release"
+  ]
+ },
+ "what-came-with-an-event-is-not-written-down": {
+  "file": "packages/studio-bridge/src/model/protocol/account.ts",
+  "from": "...givenTo(choseAnother(meant, from, planId), { device, person, planId }), { from,",
+  "to": "...choseAnother(meant, from, planId), { from,",
+  "by": [
+   "protocol/event-details"
+  ]
+ },
+ "types-a-value-nobody-knows-is-left-out-too": {
+  "file": "packages/types/src/plan-answer.ts",
+  "from": "issue.code === \"unrecognized_keys\" ? without(left, issue.path, issue.keys)",
+  "to": "issue.code === \"unrecognized_keys\" || issue.path.length > 2 ? without(left, issue.path.slice(0, -1), issue.code === \"unrecognized_keys\" ? issue.keys : [String(issue.path.at(-1))])"
+ },
+ "types-left-out-wherever-it-stands": {
+  "file": "packages/types/src/plan-answer.ts",
+  "from": "without(left, issue.path, issue.keys)",
+  "to": "without(left, [], issue.keys)"
+ },
+ "types-the-first-only": {
+  "file": "packages/types/src/plan-answer.ts",
+  "from": "read.error.issues.reduce(",
+  "to": "read.error.issues.slice(0, 1).reduce("
+ },
+ "types-the-load-is-read-strictly": {
+  "file": "packages/types/src/plan-envelope.ts",
+  "from": "readAnswer(SentEnvelopeSchema, answer)",
+  "to": "SentEnvelopeSchema.safeParse(answer)"
+ },
+ "api-the-load-says-one-thing-more": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "      serverNow: new Date().toISOString(),",
+  "to": "      serverNow: new Date().toISOString(), ...({ kind: plan.name } as object),"
+ }
+}
