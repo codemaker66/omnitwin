@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { FIRST_WAITING_REQUEST, NightDaySchema, dayBoardRequestPath } from "@omnitwin/types";
 import {
   ANALYTICS_ROLES, awaitsVenue, canDraftWithAI, CLIENT_SEARCH_ROLES, COMMERCIAL_ROLES, CRM_PIPELINE_ROLES,
-  DIARY_WRITE_ROLES, diaryVenueOf, EVENT_SCOPED_ROLES, hasRole, INVENTORY_WRITE_ROLES, LOADOUT_ROLES, PRICING_READ_ROLES, REVIEW_QUEUE_ROLES,
-  replyVenueOf, ROTA_TAB_ROLES, TEAM_TAB_ROLES, WORKSPACE_ROLES,
+  DIARY_WRITE_ROLES, diaryVenueOf, EVENT_SCOPED_ROLES, hasRole, INVENTORY_WRITE_ROLES, LOADOUT_ROLES, NIGHTS_ROLES, PRICING_READ_ROLES, REVIEW_QUEUE_ROLES,
+  replyVenueOf, ROTA_TAB_ROLES, setupSheetsVenueOf, TEAM_TAB_ROLES, VENUE_DAY_ROLES, WORKSPACE_ROLES,
 } from "../lib/role-capabilities.js";
 import { DashboardLayout, NAV_ITEMS, type DashboardView } from "../components/dashboard/DashboardLayout.js";
 import { VenueNotConnected } from "../components/dashboard/VenueNotConnected.js";
 import { EnquiriesView } from "../components/dashboard/EnquiriesView.js";
 import { ReviewsView } from "../components/dashboard/ReviewsView.js";
+import { NightsDesk } from "../components/dashboard/NightsDesk.js";
 import { ClientsDesk } from "../components/dashboard/ClientsDesk.js";
 import { clientRefFromSearchValue, clientRefToSearchValue, type ClientRef } from "../components/dashboard/clients/clients-desk-format.js";
 import { LoadoutsView } from "../components/dashboard/LoadoutsView.js";
@@ -47,6 +49,7 @@ const DASHBOARD_VIEW_VALUES: readonly DashboardView[] = [
   "enquiries",
   "pipeline",
   "reviews",
+  "nights",
   "analytics",
   "proposals",
   "pricing",
@@ -76,6 +79,9 @@ const COMMERCIAL_VIEWS = new Set<DashboardView>(["proposals"]);
 const ANALYTICS_VIEWS = new Set<DashboardView>(["analytics"]);
 const CLIENT_SEARCH_VIEWS = new Set<DashboardView>(["search"]);
 const REVIEW_QUEUE_VIEWS = new Set<DashboardView>(["reviews"]);
+// Nights mirrors the list and the look through of routes/night-close.ts
+// (canAdministerVenue). See lib/role-capabilities.ts NIGHTS_ROLES.
+const NIGHTS_VIEWS = new Set<DashboardView>(["nights"]);
 // The Rota mirrors routes/rota.ts: the venue's whole team is answered (the
 // week for the floor, their own shifts for everyone else in it). See
 // lib/role-capabilities.ts ROTA_TAB_ROLES.
@@ -105,6 +111,7 @@ const NOT_CONNECTED: Readonly<Record<VenueView, string>> = {
   enquiries: "there is no enquiry inbox to show",
   pipeline: "there is no pipeline to show",
   reviews: "there are no layouts to review",
+  nights: "there are no nights to show",
   analytics: "there are no figures to show",
   proposals: "there are no proposals to show",
   pricing: "there is no price list to show",
@@ -116,7 +123,13 @@ const NOT_CONNECTED: Readonly<Record<VenueView, string>> = {
   rota: "there is no rota to show",
 };
 /** The views set as desks, full-bleed on the sage ground. */
-const DESK_VIEWS = new Set<DashboardView>(["enquiries", "reviews", "search", "pipeline", "proposals", "pricing"]);
+const DESK_VIEWS = new Set<DashboardView>(["enquiries", "reviews", "nights", "search", "pipeline", "proposals", "pricing"]);
+/** The Proposals desk on the accepted ones with no whole deposit on record. */
+const DEPOSITS_TO_COME_HREF = "/dashboard?view=proposals&deposit=to_come";
+/** The Proposals desk on the accepted ones whose agreement nobody has signed. */
+const AGREEMENTS_UNSIGNED_HREF = "/dashboard?view=proposals&agreement=unsigned";
+/** The Day Board, open on the request to answer first. */
+const REQUESTS_WAITING_HREF = dayBoardRequestPath(FIRST_WAITING_REQUEST);
 type PlatformRole = "none" | "operator" | "admin";
 
 export function dashboardViewFromSearchValue(value: string | null): DashboardView | null {
@@ -133,6 +146,12 @@ export function configIdFromSearchValue(value: string | null): string | null {
   if (value === null) return null;
   const trimmed = value.trim();
   return UUID_PATTERN.test(trimmed) ? trimmed : null;
+}
+
+/** The night the Nights desk opens from the address (?night=2026-11-14): a day a night can be kept for, or none. */
+export function nightFromSearchValue(value: string | null): string | null {
+  const day = NightDaySchema.safeParse(value);
+  return day.success ? day.data : null;
 }
 
 /** The deal the pipeline opens from the address (?opportunity=): a uuid, or none. */
@@ -156,6 +175,7 @@ export function canOpenDashboardView(view: DashboardView, role: string | null, p
   if (ANALYTICS_VIEWS.has(view)) return hasRole(ANALYTICS_ROLES, role);
   if (CLIENT_SEARCH_VIEWS.has(view)) return hasRole(CLIENT_SEARCH_ROLES, role);
   if (REVIEW_QUEUE_VIEWS.has(view)) return hasRole(REVIEW_QUEUE_ROLES, role);
+  if (NIGHTS_VIEWS.has(view)) return hasRole(NIGHTS_ROLES, role);
   if (ROTA_VIEWS.has(view)) return hasRole(ROTA_TAB_ROLES, role);
   if (PRICING_VIEWS.has(view)) return hasRole(PRICING_READ_ROLES, role);
   if (TEAM_VIEWS.has(view)) return hasRole(TEAM_TAB_ROLES, role);
@@ -211,6 +231,7 @@ export function DashboardPage(): React.ReactElement {
   // The general AI drafts answer only the venue's own team (T-656).
   const canDraft = useAuthStore((state) => canDraftWithAI(state.user));
   const replyVenueId = useAuthStore((state) => replyVenueOf(state.user));
+  const setupSheetsVenueId = useAuthStore((state) => setupSheetsVenueOf(state.user));
   const requestedView = useMemo(
     () => dashboardViewFromSearchValue(searchParams.get("view")),
     [searchParams],
@@ -221,6 +242,12 @@ export function DashboardPage(): React.ReactElement {
   // uuid is ignored rather than handed to the desk as a selection.
   const requestedReviewId = useMemo(
     () => configIdFromSearchValue(searchParams.get("review")) ?? configIdFromSearchValue(searchParams.get("config")),
+    [searchParams],
+  );
+  // The night open on the Nights desk, which is also where last night's line
+  // on the Day Board leads: /dashboard?view=nights&night=2026-11-14.
+  const requestedNight = useMemo(
+    () => nightFromSearchValue(searchParams.get("night")),
     [searchParams],
   );
   // Create opportunity on the Enquiries desk lands on its deal as
@@ -235,6 +262,10 @@ export function DashboardPage(): React.ReactElement {
     () => opportunityIdFromSearchValue(searchParams.get("proposal")),
     [searchParams],
   );
+  // The accepted proposals with no whole deposit on record (DEPOSITS_TO_COME_HREF).
+  const depositsAsked = searchParams.get("deposit") === "to_come";
+  // Those whose agreement nobody has signed (AGREEMENTS_UNSIGNED_HREF).
+  const agreementsAsked = searchParams.get("agreement") === "unsigned";
   // The enquiry the team's email about it opens, behind their sign-in:
   // /dashboard?view=enquiries&enquiry=:id (the API's enquiryDeskUrl). The
   // enquiry carries the layout a guest sent with it.
@@ -280,9 +311,11 @@ export function DashboardPage(): React.ReactElement {
     nextParams.set("view", newView);
     if (newView !== "pipeline") nextParams.delete("opportunity");
     if (newView !== "reviews") { nextParams.delete("review"); nextParams.delete("config"); }
-    if (newView !== "proposals") nextParams.delete("proposal");
+    if (newView !== "nights") nextParams.delete("night");
+    if (newView !== "proposals") { nextParams.delete("proposal"); nextParams.delete("deposit"); nextParams.delete("agreement"); }
     if (newView !== "search") { nextParams.delete("q"); nextParams.delete("client"); }
     nextParams.delete("enquiry");
+    nextParams.delete("call");
     setSearchParams(nextParams);
   };
 
@@ -291,7 +324,7 @@ export function DashboardPage(): React.ReactElement {
     setView(target);
     setEnquiryReturnContext(null);
     const nextParams = new URLSearchParams(searchParams);
-    for (const stale of ["opportunity", "proposal", "q", "client", "enquiry"]) nextParams.delete(stale);
+    for (const stale of ["opportunity", "proposal", "deposit", "agreement", "q", "client", "enquiry", "night"]) nextParams.delete(stale);
     nextParams.set("view", target);
     nextParams.set(param, id);
     setSearchParams(nextParams);
@@ -309,6 +342,28 @@ export function DashboardPage(): React.ReactElement {
       const nextParams = new URLSearchParams(previous);
       if (proposalId === null) nextParams.delete("proposal");
       else nextParams.set("proposal", proposalId);
+      return nextParams;
+    }, { replace: true });
+  }, [setSearchParams]);
+
+  // One list at a time: each of the two takes the other's place in the
+  // address, in one step (two changes in one press do not build on each other).
+  const handleDepositsShown = useCallback((shown: boolean): void => {
+    setSearchParams((previous) => {
+      if ((previous.get("deposit") === "to_come") === shown) return previous;
+      const nextParams = new URLSearchParams(previous);
+      if (shown) { nextParams.set("deposit", "to_come"); nextParams.delete("agreement"); }
+      else nextParams.delete("deposit");
+      return nextParams;
+    }, { replace: true });
+  }, [setSearchParams]);
+
+  const handleAgreementsShown = useCallback((shown: boolean): void => {
+    setSearchParams((previous) => {
+      if ((previous.get("agreement") === "unsigned") === shown) return previous;
+      const nextParams = new URLSearchParams(previous);
+      if (shown) { nextParams.set("agreement", "unsigned"); nextParams.delete("deposit"); }
+      else nextParams.delete("agreement");
       return nextParams;
     }, { replace: true });
   }, [setSearchParams]);
@@ -355,6 +410,26 @@ export function DashboardPage(): React.ReactElement {
       nextParams.delete("config");
       if (reviewId === null) nextParams.delete("review");
       else nextParams.set("review", reviewId);
+      return nextParams;
+    }, { replace: true });
+  }, [setSearchParams]);
+
+  const handleNightShown = useCallback((day: string | null): void => {
+    setSearchParams((previous) => {
+      if ((previous.get("night") ?? null) === day) return previous;
+      const nextParams = new URLSearchParams(previous);
+      if (day === null) nextParams.delete("night");
+      else nextParams.set("night", day);
+      return nextParams;
+    }, { replace: true });
+  }, [setSearchParams]);
+
+  const callAsked = searchParams.get("call");
+  const logCallAsked = callAsked === null || callAsked === "new" ? callAsked === "new" : callAsked;
+  const handleLogCallShown = useCallback((): void => {
+    setSearchParams((previous) => {
+      const nextParams = new URLSearchParams(previous);
+      nextParams.delete("call");
       return nextParams;
     }, { replace: true });
   }, [setSearchParams]);
@@ -418,6 +493,16 @@ export function DashboardPage(): React.ReactElement {
             canDraftWithAI={canDraft}
             // The first-response report's and the reply alarm's own rule.
             replyVenueId={replyVenueId}
+            // The same team reads the proposals (canManageCommercial).
+            depositsHref={DEPOSITS_TO_COME_HREF}
+            agreementsHref={AGREEMENTS_UNSIGNED_HREF}
+            // Whoever may answer a request is let onto the Day Board; sales is neither.
+            requestsHref={hasRole(VENUE_DAY_ROLES, userRole) ? REQUESTS_WAITING_HREF : null}
+            // Whoever may open a setup sheet of the venue's: its floor, never sales.
+            setupSheetsVenueId={setupSheetsVenueId}
+            // Find's "Log a call", /dashboard?view=enquiries&call=new, or the record of one begun in Write down.
+            logCallAsked={logCallAsked}
+            onLogCallShown={handleLogCallShown}
           />
         );
       case "pipeline":
@@ -431,10 +516,15 @@ export function DashboardPage(): React.ReactElement {
         );
       case "reviews":
         return <ReviewsView reviewId={requestedReviewId} onReviewShown={handleReviewShown} />;
+      case "nights":
+        return <NightsDesk nightDay={requestedNight} onNightShown={handleNightShown} />;
       case "analytics":
         return <ExecutiveAnalyticsView />;
       case "proposals":
-        return <ProposalsDesk proposalId={requestedProposalId} onProposalShown={handleProposalShown} onOpenDeal={handleOpenOpportunity} />;
+        return (
+          <ProposalsDesk proposalId={requestedProposalId} onProposalShown={handleProposalShown} onOpenDeal={handleOpenOpportunity}
+            depositsAsked={depositsAsked} onDepositsShown={handleDepositsShown} agreementsAsked={agreementsAsked} onAgreementsShown={handleAgreementsShown} />
+        );
       case "pricing":
         return <PricingDesk />;
       case "search":

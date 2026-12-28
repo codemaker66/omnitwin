@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronDown } from "lucide-react";
 import "./SubmitForReviewPanel.css";
-import { isPlannerEditable, type ConfigurationReviewStatus } from "@omnitwin/types";
+import { gangwayCountsWords, isPlannerEditable, type ConfigurationReviewStatus } from "@omnitwin/types";
 import { ActivityIndicator } from "../shared/Activity.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { captureEditorSession, isCurrentEditorSession, isEditorGestureActive } from "../../stores/editor-store.js";
@@ -31,6 +31,7 @@ import {
   type ReviewHistoryEntry,
   type ReviewNotificationPolicy,
 } from "../../api/configuration-reviews.js";
+import { getReviewGangways } from "../../api/review-gangways.js";
 
 // ---------------------------------------------------------------------------
 // SubmitForReviewPanel — editor-side review-state affordance.
@@ -407,6 +408,8 @@ type ReviewCheck =
      */
     readonly sender: boolean;
     readonly answer: VenueAnswer | null;
+    /** How the venue left the layout's tight gangways, "2 accepted, 1 refused"; null where there is none, or it could not be read. */
+    readonly gangways: string | null;
     /** The history could not be read, so an answer there may be missing. */
     readonly historyFailed: boolean;
   };
@@ -617,12 +620,18 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
       useEditorStore.getState().setReviewStatus(configId, currentStatus);
       setDemoEligible(internalDemoReviewEligible);
       setEligibilityConfigId(configId);
-      setCheck({ kind: "ready", configId, sender, answer, historyFailed });
+      setCheck({ kind: "ready", configId, sender, answer, gangways: null, historyFailed });
       // Open as the plan opens where there is something to do or read: furniture on the floor of a layout its reader
       // can send, a note from the venue, or a failure. An empty floor stays folded, and so does the panel when a
       // first piece is put down later: that is the person at work in the room, not something to read.
       const furnished = useEditorStore.getState().objects.length > 0;
       if (!again && ((isPlannerEditable(currentStatus) && sender && furnished) || (answer !== null && answer.note !== null) || historyFailed)) setExpanded(true);
+      // Beside an answer, how the venue left the tight gangways. It is one line more, so nothing waits for it.
+      if (answer === null) return;
+      const places = await getReviewGangways(configId).then((read) => read?.places ?? [], () => []);
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- mutated by cleanup closure
+      if (cancelled || places.length === 0) return;
+      setCheck((was) => (was?.kind === "ready" && was.configId === configId && was.answer === answer ? { ...was, gangways: gangwayCountsWords(places) } : was));
     })();
     return () => { cancelled = true; };
   }, [configId, isPublicPreview, retry]);
@@ -695,6 +704,7 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
   const eligibleHere = demoEligible && eligibilityConfigId === configId;
   const visual = ready !== null && reviewStatus !== null ? STATUS_VISUALS[reviewStatus] : NOT_KNOWN_VISUAL;
   const answer = ready?.answer ?? null;
+  const gangwaysLeft = ready?.gangways ?? null;
   const answerOn = answer === null ? null : answerDate(answer.at);
   const nextStep = answer === null || !canSubmit ? undefined : NEXT_STEP[answer.decision];
   const pressFailed = error !== null || refusedForAisleCheck;
@@ -891,6 +901,7 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
           <p className="submit-review__answer-title">{ANSWER_TITLES[answer.decision]}</p>
           {answerOn !== null && <p className="submit-review__answer-date"><time dateTime={answer.at}>{answerOn}</time></p>}
           {answer.note !== null && <p className="submit-review__answer-note">{answer.note}</p>}
+          {gangwaysLeft !== null && <p className="submit-review__answer-note">{`Tight gangways: ${gangwaysLeft}.`}</p>}
         </div>
       )}
       {historyFailed && (

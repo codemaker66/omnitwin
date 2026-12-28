@@ -14,6 +14,9 @@ import {
 import {
   CONFIGURATION_REVIEW_STATUSES,
   ConfigurationReviewStatusSchema,
+  DecideGangwaysSchema,
+  GANGWAY_REFUSALS,
+  gangwaysAsMeasured,
   type ConfigurationReviewStatus,
   type ConfigurationSheetSnapshot,
 } from "@omnitwin/types";
@@ -21,7 +24,7 @@ import { PLAN_SEND_KEY_HEADER, PlanSendRequestSchema, type PlanMovedDetails, typ
 import { PLAN_FORMAT_NEWER_REFUSAL, isRowPlanFormat } from "../lib/plan-format.js";
 import { canTransition, isVenueReviewRole, VENUE_REVIEW_ROLES } from "../state-machines/config-review.js";
 import { authenticate, isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
-import { canAccessResource } from "../utils/query.js";
+import { canAccessResource, canManageVenue } from "../utils/query.js";
 import { sendEmailAsync } from "../services/email.js";
 import {
   configApproved,
@@ -41,6 +44,7 @@ import {
   SnapshotConflictError,
   SnapshotNotFoundError,
 } from "../services/sheet-snapshot.js";
+import { decideGangways, decisionsOnRecord, gangwaysAsRead, GangwaysUndecidedError, holdUndecidedGangways, type DecideGangwaysOutcome } from "../services/gangway-decisions.js";
 import { pendingReviewFacts } from "../services/pending-review-facts.js";
 import { writeOrRefuse } from "../services/people-records.js";
 import { goingByTheSwitches, openPlanFor, storedValue, type ReadPlanSwitches, type Transaction } from "../services/plan-access.js";
@@ -52,7 +56,7 @@ import { readPlanSwitches } from "../services/plan-switches.js";
 import { internalDemoReviewScope, InternalDemoReviewForbiddenError, recordSuppressedReviewNotifications } from "../services/internal-demo-review.js";
 import { incrementCounter } from "../observability/metrics.js";
 import { reportFailureAfterWrite } from "../observability/report-failure.js";
-import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
+import { isUniqueViolation, lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
 import { emit as emitEvent } from "../observability/event-bus.js";
 import {
   endReviewSession,
@@ -66,7 +70,9 @@ import {
 //
 //   POST /:id/review/submit                 planner submits (or submits again) for approval
 //   POST /:id/review/start-review           staff claims the review
-//   POST /:id/review/approve                staff approves
+//   GET  /:id/review/gangways               its tight gangways, and what was decided on them
+//   POST /:id/review/gangways               staff accepts, refuses or asks to change them
+//   POST /:id/review/approve                staff approves, once every tight gangway is accepted
 //   POST /:id/review/reject                 staff rejects (note required)
 //   POST /:id/review/request-changes        staff asks for changes (note required)
 //   POST /:id/review/withdraw               planner (or staff) withdraws
@@ -700,6 +706,24 @@ interface ReviewRoutesOpts {
   readonly db: Database;
 }
 
+/**
+ * A version as this reader is given it. Whoever sent the layout, its event's hours were written into the version as they
+ * then stood; a reader who is not one of the venue's own people is told only that the venue has them. Whoever is let in
+ * to the event reads its hours on the sheet itself, from the Diary as it is now.
+ */
+function versionFor(user: JwtUser, venueId: string, version: ConfigurationSheetSnapshot): ConfigurationSheetSnapshot {
+  const review = version.payload.gangwayReview;
+  // A state that was frozen with a gangway decided nothing: the decisions are a record of their own (GET /:id/review/gangways).
+  const payload = review === undefined || review === null ? version.payload : { ...version.payload, gangwayReview: gangwaysAsMeasured(review) };
+  if (payload.timing === null || canManageVenue(user, venueId)) return { ...version, payload };
+  return { ...version, payload: { ...payload, timing: null, hoursWithVenue: true } };
+}
+
+/** Whether this person decides reviews at this venue: they approve its layouts, and decide on their gangways. */
+function reviewsHere(user: JwtUser, venueId: string): boolean {
+  return isVenueReviewRole(reviewRole(user, venueId));
+}
+
 export async function configurationReviewRoutes(
   server: FastifyInstance,
   opts: ReviewRoutesOpts,
@@ -897,13 +921,13 @@ export async function configurationReviewRoutes(
     }
 
     if (submittedAt === null) {
-      return { data: { created: false, snapshot, reviewStatus: config.reviewStatus, notificationPolicy: "not_sent_no_change" } };
+      return { data: { created: false, snapshot: versionFor(request.user, config.venueId, snapshot), reviewStatus: config.reviewStatus, notificationPolicy: "not_sent_no_change" } };
     }
 
     incrementCounter("configuration_review_transition_total", { from: config.reviewStatus, to: "submitted" });
 
     if (body.data.notifyTeam) await announceSubmission(request, config, snapshot, submittedAt);
-    return { data: { created, snapshot, reviewStatus: "submitted" as const,
+    return { data: { created, snapshot: versionFor(request.user, config.venueId, snapshot), reviewStatus: "submitted" as const,
       notificationPolicy: body.data.notifyTeam ? "team_requested" : "suppressed_demo" } };
   });
 
@@ -947,9 +971,105 @@ export async function configurationReviewRoutes(
   });
 
   // -------------------------------------------------------------------------
+  // GET /:configId/review/gangways — the tight gangways of the newest version
+  //
+  // For whoever reviews the layout and for whoever owns it; everybody else on
+  // the floor is given the approved version's, as GET /:configId/snapshot/latest
+  // gives them that version. An owner is not told what the venue has decided
+  // while it is still looking.
+  // -------------------------------------------------------------------------
+
+  server.get("/:configId/review/gangways", { preHandler: [authenticate] }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const params = ConfigIdParam.safeParse(request.params);
+    if (!params.success) {
+      return reply.status(400).send({ error: "Invalid config ID", code: "VALIDATION_ERROR" });
+    }
+    const config = await loadConfig(db, params.data.configId);
+    if (config === null) {
+      return reply.status(404).send({ error: "Configuration not found", code: "NOT_FOUND" });
+    }
+    if (!canAccessResource(request.user, config.userId, config.venueId)) {
+      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    }
+    const isOwner = config.userId === request.user.id;
+    const reviews = reviewsHere(request.user, config.venueId);
+    // A layout that its planner has taken back is theirs alone, versions and all.
+    const snapshot = config.reviewStatus === "draft" && !isOwner && !isPlatformAdmin(request.user)
+      ? null
+      : isOwner || reviews || isPlatformAdmin(request.user)
+        ? await getLatestSnapshot(db, config.id)
+        : await getLatestApprovedSnapshot(db, config.id);
+    if (snapshot === null) {
+      return reply.status(404).send({ error: "No snapshot available", code: "SNAPSHOT_NOT_FOUND" });
+    }
+    return { data: gangwaysAsRead(
+      snapshot,
+      await decisionsOnRecord(db, config.id),
+      canManageVenue(request.user, config.venueId) ? { kind: "venue", userId: request.user.id } : { kind: "outside" },
+      { status: config.reviewStatus, mayDecide: reviews },
+    ) };
+  });
+
+  // -------------------------------------------------------------------------
+  // POST /:configId/review/gangways — staff decides on tight gangways
+  //
+  // One press decides one place or every place along a wall. It emails nobody,
+  // and can be followed by another until the layout is approved. It needs an
+  // Idempotency-Key, a uuid for each press: the same press sent again after a
+  // lost answer decides nothing twice and is answered as the first was.
+  // -------------------------------------------------------------------------
+
+  server.post("/:configId/review/gangways", { preHandler: [authenticate] }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const params = ConfigIdParam.safeParse(request.params);
+    if (!params.success) {
+      return reply.status(400).send({ error: "Invalid config ID", code: "VALIDATION_ERROR" });
+    }
+    const config = await loadConfig(db, params.data.configId);
+    if (config === null) {
+      return reply.status(404).send({ error: "Configuration not found", code: "NOT_FOUND" });
+    }
+    if (!reviewsHere(request.user, config.venueId)) {
+      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    }
+    const key = z.uuid().safeParse(request.headers["idempotency-key"]);
+    if (!key.success) {
+      return reply.status(400).send({ error: "Send an Idempotency-Key: a uuid for this press", code: "VALIDATION_ERROR", details: [{ path: ["idempotency-key"], message: "Send an Idempotency-Key: a uuid for this press" }] });
+    }
+    const body = DecideGangwaysSchema.safeParse(request.body ?? {});
+    if (!body.success) {
+      return reply.status(400).send({ error: "Invalid body", code: "VALIDATION_ERROR", details: body.error.issues });
+    }
+
+    let outcome: DecideGangwaysOutcome;
+    try {
+      outcome = await decideGangways(db, {
+        configId: config.id,
+        venueId: config.venueId,
+        userId: request.user.id,
+        pressKey: key.data.toLowerCase(),
+        press: body.data,
+      });
+    } catch (err) {
+      // Rolled back whole: a deadlock, a serialisation failure, or this key used in the same moment for another layout.
+      if (lockConflictOf(err) === null && !isUniqueViolation(err)) throw err;
+      request.log.warn({ event: "configuration_reviews.gangways.retry", ...inTheLog(config) }, "a gangway decision met a lock conflict");
+      return reply.status(409).send(RETRY_ANSWER);
+    }
+    if (outcome.kind === "refused") return reply.status(outcome.status).send(outcome.body);
+    if (outcome.kind !== "made") return sendReviewMoved(db, reply, config.id, outcome.kind);
+    reply.header("idempotency-replay", String(outcome.replay));
+    return reply.status(outcome.replay ? 200 : 201).send({ data: outcome.gangways });
+  });
+
+  // -------------------------------------------------------------------------
   // POST /:configId/review/approve — staff approves
   //
-  // Invariant: approval requires a snapshot. If none exists → 409.
+  // Invariant: approval requires a snapshot. If none exists → 409. Every place
+  // of it under the gangway guidance is accepted first, else 409 and the list
+  // of what waits. A version whose planner did not measure has no such list,
+  // and is approved as before.
   // -------------------------------------------------------------------------
 
   server.post("/:configId/review/approve", { preHandler: [authenticate] }, async (request, reply) => {
@@ -1003,6 +1123,8 @@ export async function configurationReviewRoutes(
         if (!body.data.notifyTeam && scope === null) throw new InternalDemoReviewForbiddenError();
         const stillLatest = await getLatestSnapshot(tx, config.id);
         if (stillLatest?.id !== latest.id) throw new SnapshotConflictError(config.id);
+        // The layout is held, so nobody can refuse a gangway between this look and the approval.
+        await holdUndecidedGangways(tx, config.id, stillLatest, current.reviewStatus, request.user.id);
         const result = await approveSnapshot(tx, latest.id, request.user.id);
         await appendReviewHistory(tx, { configurationId: config.id, fromStatus: current.reviewStatus,
           toStatus: "approved", changedBy: request.user.id, note: trimmedNote });
@@ -1015,6 +1137,7 @@ export async function configurationReviewRoutes(
     } catch (err) {
       if (err instanceof InternalDemoReviewForbiddenError) return reply.status(403).send({ error: err.message, code: "INTERNAL_DEMO_REVIEW_REQUIRED" });
       if (err instanceof SnapshotConflictError) return reply.status(409).send({ error: "The review changed. Refresh before approving.", code: "SNAPSHOT_CONFLICT" });
+      if (err instanceof GangwaysUndecidedError) return reply.status(409).send({ error: err.message, code: GANGWAY_REFUSALS.undecided, details: err.gangways });
       if (err instanceof SnapshotNotFoundError) {
         return reply.status(404).send({ error: "Snapshot not found", code: "SNAPSHOT_NOT_FOUND" });
       }
@@ -1638,6 +1761,6 @@ export async function configurationReviewRoutes(
       return reply.status(404).send({ error: "No snapshot available", code: "SNAPSHOT_NOT_FOUND" });
     }
 
-    return { data: snapshot };
+    return { data: versionFor(request.user, config.venueId, snapshot) };
   });
 }

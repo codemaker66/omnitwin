@@ -10,9 +10,13 @@ import { z } from "zod";
 // planner derives a review item (packages/web/src/lib/auto-fill.ts,
 // `gangwayReview`), and the venue's staff decide on it. The derived items are
 // the source of truth for what is open. The planner keeps them with the layout
-// (configurations.metadata.gangwayReview, ConfigurationMetadataSchema), each
-// stored decision laid back over its item by id while it still holds
-// (withGangwayDecisions), so the venue's side and the sheet read them.
+// (configurations.metadata.gangwayReview, ConfigurationMetadataSchema), and a
+// submitted version freezes them.
+//
+// What the venue decided is a record of its own, laid over the items when they
+// are read (./gangway-decisions.ts, withGangwayDecisions). A state written in
+// the layout itself decides nothing: whoever may save the layout can write one
+// there, so the server hands every item on as open (gangwaysAsMeasured).
 //
 // Written with plain z.object / z.enum / z.array / z.string / z.number /
 // z.literal / z.union so it compiles under zod 3 and zod 4 alike.
@@ -132,8 +136,11 @@ export function gangwayLocationCentre(location: GangwayLocation): FloorPoint {
   };
 }
 
-/** Whether a stored decision still speaks for this pinch: the same width, within tolerance, in the same place. */
-function decisionHolds(item: GangwayReviewItem, decision: GangwayReviewItem): boolean {
+/** Whether a decision still speaks for this pinch: the same width, within tolerance, in the same place. */
+export function gangwayDecisionHolds(
+  item: Pick<GangwayReviewItem, "widthM" | "location">,
+  decision: Pick<GangwayReviewItem, "widthM" | "location">,
+): boolean {
   const here = gangwayLocationCentre(item.location);
   const there = gangwayLocationCentre(decision.location);
   return Math.abs(item.widthM - decision.widthM) <= GANGWAY_DECISION_TOLERANCE_M
@@ -151,7 +158,7 @@ export function withGangwayDecisions(derived: readonly GangwayReviewItem[], deci
   const byId = new Map(decided.filter((item) => item.status !== "open").map((item) => [item.id, item]));
   return derived.map((item) => {
     const decision = byId.get(item.id);
-    if (decision === undefined || !decisionHolds(item, decision)) return item;
+    if (decision === undefined || !gangwayDecisionHolds(item, decision)) return item;
     return {
       ...item,
       status: decision.status,
@@ -160,4 +167,16 @@ export function withGangwayDecisions(derived: readonly GangwayReviewItem[], deci
       ...(decision.decidedAt === undefined ? {} : { decidedAt: decision.decidedAt }),
     };
   });
+}
+
+/**
+ * A list as the planner measured it: every pinch open, whatever state it was
+ * stored with, and no name, note or time of a decision.
+ */
+export function gangwaysAsMeasured(review: GangwayReview): GangwayReview {
+  return {
+    items: review.items.map(({ id, widthM, guidance, gangway, location, pieceIds, sides }) => (
+      { id, widthM, guidance, gangway, location, pieceIds, sides, status: "open" as const }
+    )),
+  };
 }
