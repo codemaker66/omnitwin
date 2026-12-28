@@ -55,7 +55,7 @@ Postgres tests.
 | only options or interest are live | `draft`, or `proposed` when recorded |
 | nothing live; a confirmed booking was cancelled | `cancelled` |
 | nothing live; options released, lapsed or lost | `lost` (new status) |
-| its last booking was given to another event | `cancelled` when it had been confirmed, `lost` when not |
+| its last booking was given to another event | `cancelled` when it had been confirmed, `lost` when not; unchanged when it was not confirmed and an open enquiry or a proposal still asks for it |
 | no booking at all, and none was given away | unchanged |
 
 `PATCH /events/:id` refuses a status the Diary would change straight back

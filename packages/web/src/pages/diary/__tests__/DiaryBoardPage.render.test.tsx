@@ -49,6 +49,10 @@ vi.mock("../../../api/diary.js", () => ({
   convertEnquiry: vi.fn(),
 }));
 vi.mock("../../../api/enquiries.js", () => ({ listEnquiries: listEnquiriesMock }));
+// Asked for when a new hold's form opens: this venue has no rule.
+vi.mock("../../../api/hold-rule.js", () => ({
+  getHoldRule: () => Promise.resolve({ rule: null, revision: 0, changedBy: null, changedAt: null, timeZone: "Europe/London" }),
+}));
 // The header's Find searches clients for staff a moment after typing settles;
 // this suite measures renders, so the search finds nothing.
 vi.mock("../../../api/clients.js", () => ({
