@@ -1,6 +1,6 @@
 # T-1119: the email that a layout was approved gives the booked day
 
-- Status: In progress.
+- Status: Done, in #852. Live on 28 December 2026: at 13:57 UTC the API named the merged commit and answered that it was ready.
 - Impact: 4. Effort: small. Dependencies: none. No migration, no setting and no new route.
 - Source: the reading of the whole code from 24 to 26 December 2026. Seen happen on the code of 26 December before it was mended.
 
@@ -21,8 +21,9 @@ Diary: asked for 14 May, booked for 21 May, the email said 14 May. Without an en
 
 ## Left as it is, and known
 
-- The Layout reviews desk keeps a copy of the rule of its own. It differs from the sheet for a hire that starts the evening before, for an event that
-  is cancelled, lost or deleted while its booking stands, and for a layout that is tied to its event only by a frozen phase. `the-bind.md` names each.
+- The Layout reviews desk keeps a copy of the rule of its own. It differs from the sheet for a hire that starts the evening before when the event's arrival
+  has a time, for an event that is cancelled, lost or deleted while its booking stands (the email has a case for that since T-1120), and for a layout that
+  is tied to its event only by a frozen phase. `the-bind.md` names each.
 - A provisional hold is given as a plain date, with nothing to say that it is an option. The setup sheet does the same.
 
 ## Checks

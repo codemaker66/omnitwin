@@ -18,7 +18,7 @@ import { useToastStore } from "../../../stores/toast-store.js";
 import { ToastContainer } from "../../shared/ToastContainer.js";
 import { RequestsProvider } from "../RequestsProvider.js";
 import { SlotRequests } from "../SlotRequests.js";
-import { ASK_NOT_CONFIRMED } from "../requests-context.js";
+import { ASK_NOT_CONFIRMED, useSlotRequests } from "../requests-context.js";
 
 // The request slab on a Day Board slot, inside the real provider, against a
 // mocked request client. What it promises the person holding the phone:
@@ -469,6 +469,50 @@ describe("answers that arrive out of order", () => {
     await hear({ kind: "connection", connected: true });
     await hear({ kind: "reconnected" });
     expect(await within(hall).findByText(/Tables × 2/u)).toBeTruthy();
+  });
+});
+
+describe("whether the list can be behind what was asked", () => {
+  function Line(): ReactElement {
+    const { lineDown, asReadAtMs } = useSlotRequests();
+    return <output>{lineDown === true ? `behind, ${(asReadAtMs ?? null) === null ? "from nobody knows when" : "as read before"}` : "as it is"}</output>;
+  }
+  const said = (): string | null => screen.getByRole("status").textContent;
+  const showLine = async (): Promise<void> => {
+    render(<RequestsProvider><Line /></RequestsProvider>);
+    await hear({ kind: "connection", connected: true });
+    await hear({ kind: "reconnected" });
+  };
+
+  it("may be from the moment its line is down until the list is read again on the next one", async () => {
+    mocks.list.mockResolvedValue([]);
+    await showLine();
+    expect(said()).toBe("as it is");
+    await hear({ kind: "connection", connected: false });
+    expect(said()).toBe("behind, as read before");
+    // A list read while the line is down is right for that moment and no longer.
+    await hear(CHANGED);
+    expect(mocks.list).toHaveBeenCalledTimes(3);
+    expect(said()).toBe("behind, as read before");
+
+    // The line is up, and what was asked meanwhile is still on its way.
+    const answer = held<readonly VenueRequest[]>();
+    mocks.list.mockReturnValueOnce(answer.promise);
+    await hear({ kind: "connection", connected: true });
+    await hear({ kind: "reconnected" });
+    expect(said()).toBe("behind, as read before");
+    await answer.land([]);
+    expect(said()).toBe("as it is");
+  });
+
+  it("says no more of the line once that reading has failed: the list says that itself", async () => {
+    mocks.list.mockResolvedValue([]);
+    await showLine();
+    await hear({ kind: "connection", connected: false });
+    mocks.list.mockRejectedValue(new Error("Network error — check your connection"));
+    await hear({ kind: "connection", connected: true });
+    await hear({ kind: "reconnected" });
+    expect(said()).toBe("as it is");
   });
 });
 

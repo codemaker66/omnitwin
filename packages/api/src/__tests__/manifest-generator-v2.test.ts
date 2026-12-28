@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { formatTableLabels } from "@omnitwin/types";
 import {
   generateManifestV2,
   manifestKey,
@@ -466,6 +467,80 @@ describe("generateManifestV2 — a laid dance floor", () => {
   it("leaves loose panels as they were", () => {
     const rows = generateManifestV2([panel(0, 0, null), panel(9, 0, null)], ROOM, ACC).phases.flatMap((p) => p.zones.flatMap((z) => z.rows));
     expect(rows.every((row) => row.labels === undefined)).toBe(true);
+  });
+
+  // Two floors of one size had the same words, said once: "50 panels, laid as one floor, 5 × 5 panels".
+  describe("beside another", () => {
+    /** A floor of 5 × 5 panels with its middle at `x`, on the room's middle line unless `z` says, turned as three.js turns it. */
+    const floorAt = (x: number, groupId: string, z = 0, turn = 0): ManifestObjectV2[] => Array.from({ length: 25 }, (_, n) => {
+      const [u, v] = [(n % 5 - 2) * 0.91, (Math.floor(n / 5) - 2) * 0.91];
+      return obj({
+        id: `${groupId}-${String(n)}`, assetName: "Parquet Dance Floor Panel", assetCategory: "stage", groupId, rotationY: turn, widthM: 0.91, depthM: 0.91, scale: 1,
+        positionX: x + Math.cos(turn) * u + Math.sin(turn) * v, positionZ: z - Math.sin(turn) * u + Math.cos(turn) * v,
+      });
+    });
+    const inOneGroup = (pieces: readonly ManifestObjectV2[]): ManifestObjectV2[] => pieces.map((piece) => ({ ...piece, groupId: "all" }));
+    const rowsOf = (objects: readonly ManifestObjectV2[]) => generateManifestV2(objects, ROOM, ACC).phases.flatMap((p) => p.zones.flatMap((z) => z.rows.map((row) => ({ zone: z.zone, ...row }))));
+    const FIRST = "Dance floor 1 of 2 (5 × 5 panels, 4.55 × 4.55 m)";
+    const SECOND = "Dance floor 2 of 2 (5 × 5 panels, 4.55 × 4.55 m)";
+
+    it("of the same size is two floors on the one row they share, under the key its ticks are stored by", () => {
+      const rows = rowsOf([...floorAt(-2.5, "b"), ...floorAt(2.5, "a")]);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ zone: "Centre", qty: 50, key: manifestKey({ phase: "structure", zone: "Centre", name: "Parquet Dance Floor Panel", afterDepth: 0 }), labels: [FIRST, SECOND] });
+      expect(formatTableLabels(rows[0]?.labels ?? [])).toBe(`${FIRST}, ${SECOND}`);
+    });
+
+    it("of the same size in another part of the room is told apart where a line gathers both", () => {
+      const rows = rowsOf([...floorAt(8.2, "a"), ...floorAt(-1, "b")]);
+      expect(rows.map((row) => [row.zone, row.qty, row.labels])).toEqual([["East wall", 25, [SECOND]], ["Centre", 25, [FIRST]]]);
+      expect(formatTableLabels(rows.flatMap((row) => row.labels ?? []))).toBe(`${FIRST}, ${SECOND}`);
+    });
+
+    it("keeps its number however the pieces are listed", () => {
+      const pieces = [...floorAt(-2.5, "b"), ...floorAt(2.5, "a").slice(1)];
+      const words = [FIRST, "Dance floor 2 of 2 (24 panels)"];
+      expect([...rowsOf(pieces)[0]?.labels ?? []].sort()).toEqual(words);
+      expect([...rowsOf([...pieces].reverse())[0]?.labels ?? []].sort()).toEqual(words);
+    });
+
+    it("numbers the far floor first when one lies behind the other", () => {
+      const inLine = [...floorAt(-0.9, "b", -2.4), ...floorAt(-0.9, "a", 2.4).slice(5)];
+      for (const pieces of [inLine, [...inLine].reverse()]) {
+        expect(rowsOf(pieces).flatMap((row) => row.labels ?? []).sort()).toEqual([FIRST, "Dance floor 2 of 2 (5 × 4 panels, 4.55 × 3.64 m)"]);
+      }
+    });
+
+    // The planner's Group button joins whatever is selected; a hand lays what lies side against side.
+    it("is still two when the planner put both in one group, whichever way they are turned", () => {
+      const rows = rowsOf(inOneGroup([...floorAt(-4, "a"), ...floorAt(4, "b")]));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ zone: "Centre", qty: 50, key: "structure|Centre|Parquet Dance Floor Panel|0", labels: [FIRST, SECOND] });
+      const slanted = rowsOf(inOneGroup([...floorAt(-4, "a", 0, Math.PI / 6), ...floorAt(4, "b", 0, Math.PI / 6)]));
+      expect(slanted.map((row) => row.labels)).toEqual([["Dance floor 1 of 2 (25 panels)", "Dance floor 2 of 2 (25 panels)"]]);
+      const lectern = obj({ id: "lectern", assetName: "Lectern", assetCategory: "lectern", positionZ: 4 });
+      const mixed = rowsOf(inOneGroup([...floorAt(-4, "a"), ...floorAt(4, "b"), lectern])).filter((row) => row.name !== "Lectern");
+      expect(mixed.reduce((sum, row) => sum + row.qty, 0)).toBe(50);
+      expect(formatTableLabels(mixed.flatMap((row) => row.labels ?? []))).toBe(`${FIRST}, ${SECOND}`);
+    });
+
+    it("is one floor with it when they lie side against side, in however many groups", () => {
+      for (const pieces of [[...floorAt(-2.275, "a"), ...floorAt(2.275, "b")], [...floorAt(-2.33, "a"), ...floorAt(2.33, "b")]]) {
+        expect(rowsOf(pieces).map((row) => [row.qty, row.labels])).toEqual([[50, ["Laid as one floor, 10 × 5 panels, 9.10 × 4.55 m"]]]);
+      }
+      expect(rowsOf([...floorAt(-2.275, "a", -2.275), ...floorAt(2.275, "b", 2.275)]).flatMap((row) => row.labels)).toEqual([FIRST, SECOND]);
+    });
+
+    it("tells a panel laid against a floor from one by itself", () => {
+      const loose = (x: number): ManifestObjectV2 => obj({ id: "loose", assetName: "Parquet Dance Floor Panel", assetCategory: "stage", positionX: x, widthM: 0.91, depthM: 0.91, scale: 1 });
+      const lineOf = (objects: readonly ManifestObjectV2[]) => rowsOf(objects).map((row) => [row.qty, formatTableLabels(row.labels ?? [])]);
+      const FLOOR = "Laid as one floor, 5 × 5 panels, 4.55 × 4.55 m";
+      expect(lineOf([...floorAt(0, "a"), loose(2.73)])).toEqual([[26, "Laid as one floor"]]);
+      expect(lineOf([...floorAt(0, "a"), loose(3.8)])).toEqual([[26, `${FLOOR}, Other panels laid singly`]]);
+      expect(lineOf(inOneGroup([...floorAt(0, "a"), loose(3.8)]))).toEqual([[26, `${FLOOR}, Other panels laid singly`]]);
+      // The planner's own name for a panel stays.
+      expect(lineOf([...floorAt(0, "a"), { ...loose(3.8), displayLabel: "Under the cake" }])).toEqual([[26, `${FLOOR}, Under the cake`]]);
+    });
   });
 });
 

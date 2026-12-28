@@ -4,6 +4,7 @@ import type { Configuration, PlacedObject } from "../../../api/configurations.js
 import { placedObjectToEditor, setEditorAutosaveRequester, setEditorLiveHooks, useEditorStore, type EditorObject } from "../../../stores/editor-store.js";
 import { useLayoutLiveStore } from "../../../stores/layout-live-store.js";
 import { useSelectionStore } from "../../../stores/selection-store.js";
+import { hideTab } from "../../../test/hidden-tab.js";
 import { LIVE_SEND_INTERVAL_MS, LayoutLiveClient, chunkOps, type LiveSocket } from "../live-client.js";
 import { editorToLiveState } from "../live-document.js";
 import { decomposeSceneItems, editorToPlacedItem } from "../../../components/editor/EditorBridge.js";
@@ -52,14 +53,23 @@ function config(revision: number, objects: readonly PlacedObject[]): Configurati
 
 class ScriptedSocket implements LiveSocket {
   readyState = 0;
+  /** The line has died without a word: close() is not answered on it. */
+  dead = false;
+  /** Whether a ping is answered, as the server does for anybody signed in. */
+  answers = false;
   readonly sent: Record<string, unknown>[] = [];
   onopen: (() => void) | null = null;
   onmessage: ((event: { readonly data: unknown }) => void) | null = null;
   onclose: (() => void) | null = null;
   onerror: (() => void) | null = null;
-  send(data: string): void { this.sent.push(JSON.parse(data) as Record<string, unknown>); }
+  send(data: string): void {
+    const frame = JSON.parse(data) as Record<string, unknown>;
+    this.sent.push(frame);
+    if (this.answers && !this.dead && frame["type"] === "ping") queueMicrotask(() => { this.receive({ type: "pong" }); });
+  }
   close(): void {
     if (this.readyState === 3) return;
+    if (this.dead) { this.readyState = 2; return; }
     this.readyState = 3;
     this.onclose?.();
   }
@@ -445,6 +455,83 @@ describe("losing the room", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(useLayoutLiveStore.getState().status).toBe("live");
     expect(h.fetchConfig).toHaveBeenCalledTimes(1);
+    h.client.stop();
+  });
+});
+
+describe("a room whose line dies without a word", () => {
+  const MINUTE = 60_000;
+
+  it("is left within a minute, so nobody is drawn who may have gone, and joined again", async () => {
+    const h = harness();
+    const socket = await joined(h);
+    // Ten good minutes: the server's ping comes every 20 seconds.
+    for (let passed = 0; passed < 10 * MINUTE; passed += 20_000) {
+      await vi.advanceTimersByTimeAsync(20_000);
+      socket.receive({ type: "ping" });
+    }
+    expect(h.sockets).toHaveLength(1);
+    expect(useLayoutLiveStore.getState().status).toBe("live");
+    // No more than before: one every 15 seconds, and one for each of the server's.
+    expect(socket.ofType("ping")).toHaveLength(40 + 30);
+
+    socket.receive({ type: "live.ops", seq: 1, connectionId: "c-alex", userId: "u-alex", name: "Alex Murray", ops: [put(editor(T2, 8))] });
+    socket.dead = true;
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(useLayoutLiveStore.getState()).toMatchObject({ status: "reconnecting", participants: [] });
+    expect(useLayoutLiveStore.getState().overlay.size).toBe(0);
+    expect(h.others.at(-1)).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    const again = h.sockets[1];
+    if (again === undefined) throw new Error("no second line");
+    h.fetchConfig.mockClear();
+    again.open();
+    await vi.advanceTimersByTimeAsync(0);
+    again.receive({ type: "live.hello", connectionId: "c-me-2", participants: [{ ...ME, connectionId: "c-me-2" }], seq: 4 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.fetchConfig).toHaveBeenCalledTimes(1);
+
+    // The browser gives the dead one up at last: the new one stands.
+    socket.onclose?.();
+    expect(useLayoutLiveStore.getState().status).toBe("live");
+    h.client.stop();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  // Somebody signed in who may not join the room gets no ping of the server's:
+  // it only answers the page's own, and a hidden tab asks once a minute.
+  it("is kept in a hidden tab for somebody not let into the room, and given up within two minutes once it is dead", async () => {
+    const tab = hideTab();
+    const h = harness();
+    try {
+      h.client.start();
+      const socket = h.sockets[0];
+      if (socket === undefined) throw new Error("no line");
+      socket.answers = true;
+      socket.open();
+      await vi.advanceTimersByTimeAsync(0);
+      socket.receive({ type: "authenticated" });
+      await vi.advanceTimersByTimeAsync(30 * MINUTE);
+      expect(h.sockets).toHaveLength(1);
+      expect(socket.readyState).toBe(1);
+      socket.dead = true;
+      await vi.advanceTimersByTimeAsync(2 * MINUTE);
+      expect(socket.readyState).toBe(2);
+    } finally {
+      h.client.stop();
+      tab.show();
+    }
+  });
+
+  it("is given up, and tried again, when nobody ever answers", async () => {
+    const h = harness();
+    h.client.start();
+    const first = h.sockets[0];
+    if (first === undefined) throw new Error("no line");
+    first.dead = true;
+    await vi.advanceTimersByTimeAsync(MINUTE + 1_000);
+    expect(h.sockets).toHaveLength(2);
     h.client.stop();
   });
 });

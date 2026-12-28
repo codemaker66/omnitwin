@@ -401,6 +401,35 @@ describe("buildingDay", () => {
     expect(day.lockUpAfter).toEqual({ atMs: ms("01:00", "15"), why: "Wedding dinner AV strike ends" });
   });
 
+  describe("the clear-down of an event's visit before", () => {
+    // Friday's reception and Saturday's dinner are one event. Its clear-down
+    // runs past midnight, and Saturday's board, which turns at midnight,
+    // holds the dinner alone.
+    const midnight = { ...SATURDAY, dayBoundaryHour: 0 };
+    const clearDown = (eventName: string): CalendarPhaseEntry =>
+      ({ ...phase("event-dinner", eventName, "Breakdown", ms("23:00", "13"), ms("00:30")), templateKey: "breakdown" });
+    const dinner = (own: CalendarPhaseEntry): DayBoardSlot => ({ ...slot("dinner", "Craft dinner", "18:00", "18:00", "23:00", "23:30"), phases: [own] });
+
+    it("is said as a clear-down, under the event's name, and never as the next visit's setup", () => {
+      const own = clearDown("Craft weekend");
+      const day = buildingDay(lanes(dinner(own)), [], midnight, [own]);
+      expect(day.lastNightLockUpAfter).toEqual({ atMs: ms("00:30"), why: "Craft weekend breakdown ends", untilMs: ms("06:00") });
+      expect(day.openBy).toEqual({ atMs: ms("18:00"), why: "Craft dinner begins" });
+    });
+
+    it("goes under the booking's title when its event has no name", () => {
+      expect(buildingDay(lanes(dinner(clearDown(""))), [], midnight).lastNightLockUpAfter?.why).toBe("Craft dinner breakdown ends");
+    });
+
+    it("before a booking that runs for days sets no lock-up on the day its doors open", () => {
+      const morning: CalendarPhaseEntry = { ...phase("event-fair", "Print fair", "Breakdown", ms("08:00"), ms("09:00")), templateKey: "breakdown" };
+      const fair: DayBoardSlot = { ...slot("fair", "Print fair", "12:00", "12:00", "17:00", "17:45", { end: "16" }), phases: [morning] };
+      const day = buildingDay(lanes(fair), [], SATURDAY, [morning]);
+      expect(day.openBy).toEqual({ atMs: ms("08:00"), why: "Print fair breakdown begins" });
+      expect([day.lockUpAfter, day.lockUpNotBefore]).toEqual([null, null]);
+    });
+  });
+
   describe("the night's lock-up stays with the day it began", () => {
     const wedding = slot("wed", "Wedding dinner", "16:30", "18:30", "00:30", "01:15", { end: "15" });
 

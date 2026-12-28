@@ -4,10 +4,12 @@ import { MIN_INGOT_DURATION_MS } from "./when-ribbon-model.js";
 // ---------------------------------------------------------------------------
 // Typed natural time for the When ribbon (goal 19 S6, T-651). Pure.
 //
-// A client or the office types "12-4pm", "7 for 7:30", "half 7" or "6.30pm
-// till late" and this module says which instants that means on the day the
-// ribbon shows, on the venue's clock. The shell only feeds it text and draws
-// the answer; nothing here touches the DOM, React, the network or Date.now().
+// A client or the office types "12-4pm", "half 7" or "6.30pm till late" and
+// this module says which instants that means on the day the ribbon shows, on
+// the venue's clock. "7 for 7:30" is read too, but never suggested: the ribbon
+// has a place for the first time only, and says so of the second (`liveMs`).
+// The shell only feeds it text and draws the answer; nothing here touches the
+// DOM, React, the network or Date.now().
 //
 // Doctrine:
 //  - A typed time is exact: nothing here snaps.
@@ -50,14 +52,15 @@ export type WhenEntryResult =
       readonly kind: "window";
       readonly startMs: number;
       readonly endMs: number;
-      /** "7 for 7:30": doors at the start, the event itself from here. */
+      /** "7 for 7:30": doors at the start, the event itself from here. No
+       *  assumption names it: the ribbon says what becomes of it. */
       readonly liveMs: number | null;
       /** Every reading the parser had to choose, in plain words. */
       readonly assumptions: readonly string[];
     }
   | { readonly kind: "unparsed"; readonly hint: string };
 
-const EXAMPLES = "12-4pm or 7 for 7:30";
+const EXAMPLES = "12-4pm or 7 till 11";
 
 const HINTS = {
   empty: `Type a time, like ${EXAMPLES}`,
@@ -68,8 +71,7 @@ const HINTS = {
   sameTime: "That ends when it starts: try something like 7-11pm",
   tooShort: `That is shorter than ${String(MIN_INGOT_DURATION_MS / MINUTE_MS)} minutes: try a longer window`,
   tooLong: "That runs for more than a day: try a shorter window",
-  liveBeforeDoors: "The start should come after the doors time, like 7 for 7:30",
-  liveAfterEnd: "The start needs to fall before the end, like 7 for 7:30 till 11",
+  liveOutOfOrder: "Those times are out of order: type a start and an end, like 7 till 11",
 };
 
 // --- tokens ----------------------------------------------------------------
@@ -487,13 +489,8 @@ function resolve(
   let liveMinute: number | null = null;
   if (live !== null) {
     const chosen = live.kind === "exact" ? rollAfter(live.minute, startMinute) : nearestAfter(startMinute, live);
-    if (chosen === null) return unparsed(HINTS.liveBeforeDoors);
+    if (chosen === null) return unparsed(HINTS.liveOutOfOrder);
     liveMinute = chosen;
-    if (live.kind === "exact") {
-      if (live.note !== null) assumptions.push(live.note);
-    } else {
-      assumptions.push(took(live.raw, liveMinute));
-    }
   }
 
   // The end, when one was typed.
@@ -537,10 +534,7 @@ function resolve(
   if (lengthMs <= 0) return unparsed(HINTS.sameTime);
   if (lengthMs < MIN_INGOT_DURATION_MS) return unparsed(HINTS.tooShort);
   if (lengthMs > MAX_WINDOW_MS) return unparsed(HINTS.tooLong);
-  if (liveMs !== null) {
-    if (liveMs <= startMs) return unparsed(HINTS.liveBeforeDoors);
-    if (liveMs >= endMs) return unparsed(HINTS.liveAfterEnd);
-  }
+  if (liveMs !== null && (liveMs <= startMs || liveMs >= endMs)) return unparsed(HINTS.liveOutOfOrder);
   return { kind: "window", startMs, endMs, liveMs, assumptions };
 }
 

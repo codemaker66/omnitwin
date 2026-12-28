@@ -648,6 +648,34 @@ describe("WhenRibbon", () => {
     expect(screen.queryByTestId("when-ribbon-confirm")).toBeNull();
   });
 
+  it("a second time typed (\"2 for 2:30\") is not dropped without a word: the move says it was not set, and where it belongs", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture([
+      booking(SELF, NOON, NOON + 120 * MIN, { eventId: EVENT, kind: "hold", state: "hold" }),
+    ]));
+    moveBookingMock.mockImplementation(() => {
+      getCalendarMock.mockResolvedValue(calendarFixture([
+        booking(SELF, NOON + 60 * MIN, NOON + 210 * MIN, { eventId: EVENT, kind: "hold", state: "hold" }),
+      ]));
+      return Promise.resolve({});
+    });
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    const entry = screen.getByTestId("when-ribbon-entry");
+    expect(entry.getAttribute("placeholder")).not.toMatch(/\d for \d/u);
+    fireEvent.change(entry, { target: { value: "2 for 2:30 till 4:30" } });
+    fireEvent.submit(entry.closest("form") as HTMLFormElement);
+    await waitFor(() => {
+      expect(moveBookingMock).toHaveBeenCalledWith(SELF, {
+        startsAt: new Date(NOON + 60 * MIN).toISOString(),
+        endsAt: new Date(NOON + 210 * MIN).toISOString(),
+        seen: seenOf(NOON, NOON + 120 * MIN),
+      }, { restTimeoutMs: 10_000 });
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("status").textContent).toContain("Moved to 14:00 – 16:30. 14:30 is not set here: Doors and Live have their own markers");
+    });
+  });
+
   it("goal 19 S6: the office confirms a provisional time from the ribbon, after the question", async () => {
     getCalendarMock.mockResolvedValue(calendarFixture([
       booking(SELF, NOON, NOON + 120 * MIN, { eventId: EVENT, kind: "hold", state: "hold" }),
@@ -697,6 +725,60 @@ describe("WhenRibbon", () => {
     expect(document.querySelector(".when-ribbon__sr")?.textContent).toBe(
       "Stopped at \"Burns supper\" — two confirmed bookings cannot share a room.",
     );
+  });
+
+  it("the keyboard names the booking it stops at, not the day's first one", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture([
+      booking(SELF, NOON, NOON + 120 * MIN, { eventId: EVENT }),
+      booking("00000000-0000-4000-8000-0000000000c2", NOON - 240 * MIN, NOON - 120 * MIN, { title: "Morning fair" }),
+      booking(GHOST, NOON + 120 * MIN, NOON + 240 * MIN, { title: "Burns supper" }),
+    ]));
+    renderRibbon();
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    expect(document.querySelector(".when-ribbon__sr")?.textContent).toContain("Stopped at \"Burns supper\"");
+  });
+
+  it("past midnight: the question names the day, and a confirmed booking read for that day stops the move, though the strip does not draw it", async () => {
+    // Booked from 02:00 to 04:00 on Thursday; the strip is Wednesday's.
+    getCalendarMock.mockResolvedValue(calendarFixture([
+      booking(SELF, NOON, NOON + 120 * MIN, { eventId: EVENT }),
+      booking(GHOST, NOON + 780 * MIN, NOON + 900 * MIN),
+    ]));
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    expect(screen.queryByTestId("when-ribbon-ghost")).toBeNull();
+    expect(screen.queryByTestId("when-ribbon-buffer")).toBeNull();
+    const entry = screen.getByTestId("when-ribbon-entry");
+    fireEvent.change(entry, { target: { value: "midnight till 3am" } });
+    fireEvent.submit(entry.closest("form") as HTMLFormElement);
+    expect((await screen.findByRole("alert")).textContent).toContain("already booked");
+    fireEvent.change(entry, { target: { value: "midnight till 2am" } });
+    fireEvent.submit(entry.closest("form") as HTMLFormElement);
+    const question = (await screen.findByTestId("when-ribbon-confirm")).textContent;
+    expect(question).toMatch(/Move the confirmed booking to Thu 17 Sept?, 00:00 – 02:00\?/u);
+    expect(question).toContain("90");
+    expect(question).not.toContain("not shown here");
+    expect(moveBookingMock).not.toHaveBeenCalled();
+  });
+
+  it("a provisional booking moved past midnight under a confirmed one is warned of it, as on the day drawn", async () => {
+    const standsAt = (startMs: number, endMs: number): CalendarResponse => calendarFixture([
+      booking(SELF, startMs, endMs, { eventId: EVENT, kind: "hold", state: "hold" }),
+      booking(GHOST, NOON + 780 * MIN, NOON + 900 * MIN, { title: "Burns supper" }),
+    ]);
+    getCalendarMock.mockResolvedValue(standsAt(NOON, NOON + 120 * MIN));
+    moveBookingMock.mockImplementation(() => {
+      getCalendarMock.mockResolvedValue(standsAt(NOON + 660 * MIN, NOON + 840 * MIN));
+      return Promise.resolve({});
+    });
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    const entry = screen.getByTestId("when-ribbon-entry");
+    fireEvent.change(entry, { target: { value: "midnight till 3am" } });
+    fireEvent.submit(entry.closest("form") as HTMLFormElement);
+    await waitFor(() => { expect(screen.getByRole("status").textContent).toMatch(/^Moved to Thu 17 Sept?, 00:00 – 03:00\..*Burns supper/u); });
   });
 
   it("goal 19 S6: the office sees the phase grips and their legend; a hallkeeper sees neither; a confirmed booking offers no confirm", async () => {

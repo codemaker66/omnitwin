@@ -182,7 +182,7 @@ export interface HireWindow {
 
 /** A timed phase of the booking's event in the booking's room. The Diary's calendar phase entries fit as they are. */
 export interface HireRoomPhase {
-  /** The phase's template key. Where a reader has none (the calendar's entries), the name decides, as the ribbon's match does for a key-less phase. */
+  /** The phase's template key. Where there is none (a calendar entry from an older server), the name decides, as the ribbon's match does for a key-less phase. */
   readonly templateKey?: string | null;
   readonly name: string;
   readonly startsAt: string;
@@ -319,7 +319,7 @@ export interface DayLine {
   readonly afterGuests: boolean;
   /** Room ready at or before setup starts: the window leaves no time to set the room (NO_TIME_TO_SET). */
   readonly noTimeToSet: boolean;
-  /** Falls on another venue-local day than the event starts (the night before, after midnight). */
+  /** Falls on another venue-local day than the event starts (the night before, after midnight), or no booking says which day that is. */
   readonly otherDay: boolean;
 }
 
@@ -347,7 +347,7 @@ export function sheetRunningOrder(sheet: HallkeeperSheetV2): DayLine[] {
     lines.push({
       at, ms, title, detail,
       emphasis: marks.emphasis ?? false, late: marks.late ?? false, afterGuests: marks.afterGuests ?? false, noTimeToSet: marks.noTimeToSet ?? false,
-      otherDay: eventDay !== null && venueDay(at, timeZone) !== eventDay,
+      otherDay: venueDay(at, timeZone) !== eventDay,
     });
   };
   const text = (value: string): string | null => (value.trim().length > 0 ? value.trim() : null);
@@ -814,7 +814,7 @@ export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }:
         at: deadline.deadline,
         reason: deadline.reason.trim().length > 0 ? deadline.reason.trim() : null,
         ...lateness(Date.parse(deadline.deadline), times),
-        otherDay: eventDay !== null && venueDay(deadline.deadline, timeZone) !== eventDay,
+        otherDay: venueDay(deadline.deadline, timeZone) !== eventDay,
       },
       items,
     };

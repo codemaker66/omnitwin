@@ -107,6 +107,13 @@ describe("sheetRunningOrder", () => {
     expect(before[0]).toMatchObject({ title: "Structure done", otherDay: true });
   });
 
+  it("marks every time when no booking says which day the event is on", () => {
+    const unbooked = sheetRunningOrder(sheet({ timing: null, instructions: { ...EMPTY_INSTRUCTIONS, phaseDeadlines: [
+      { phase: "structure", deadline: bst(20, 0, -1), reason: "" }, { phase: "technical", deadline: bst(10), reason: "" },
+    ] } }));
+    expect(unbooked.map((line) => [line.title, line.otherDay])).toEqual([["Structure done", true], ["Technical done", true]]);
+  });
+
   it("names the briefing's procedures", () => {
     expect(day.find((line) => line.title === "Team briefing")?.detail).toBe("Evacuation, invacuation, lockdown and communication");
   });
@@ -513,6 +520,15 @@ describe("sheetSetupSteps", () => {
     }));
     expect(early[0]?.deadline).toMatchObject({ otherDay: true });
     expect(steps[0]?.deadline?.otherDay).toBe(false);
+  });
+
+  it("dates a phase deadline when no booking says which day the event is on", () => {
+    const unbooked = sheetSetupSteps(sheet({
+      timing: null,
+      phases: [{ phase: "structure", zones: [{ zone: "Centre", rows: [row({ name: "Platform", qty: 2 })] }] }],
+      instructions: { ...EMPTY_INSTRUCTIONS, phaseDeadlines: [{ phase: "structure", deadline: bst(10), reason: "" }] },
+    }));
+    expect(unbooked[0]?.deadline).toMatchObject({ otherDay: true });
   });
 
   it("labels steps in sentence case", () => {

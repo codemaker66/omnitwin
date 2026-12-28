@@ -178,6 +178,16 @@ describe.skipIf(target === undefined)("supported internal review routes on dispo
       expect(html).not.toContain("May 2030");
       expect([desk, sheet]).toEqual([null, null]);
     });
+
+    it("is not in the Diary when the event was called off and its booking still stands, as on the sheet", async () => {
+      const f = await fixture({ name: "Real event plan", eventName: "Real event" });
+      await books(f, "2030-05-21T17:00:00.000Z", "2030-05-21T21:00:00.000Z");
+      await db.update(schema.events).set({ status: "cancelled" }).where(eq(schema.events.id, f.eventId));
+      const { emailed, html, sheet } = await approvedAndTold(f);
+      expect(emailed).toBe("Not in the Diary");
+      expect(html).not.toContain("May 2030");
+      expect(sheet).toBeNull();
+    });
   });
 
   it("submits, approves and reopens a real frozen sheet without invoking email", async () => {

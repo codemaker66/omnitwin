@@ -1090,6 +1090,44 @@ describe("HallkeeperPage paper that knows its version", () => {
     expect(document.querySelector(".hk-print-only")?.textContent).toContain("Ready by 17:30 · The planner's time · no booking holds this room yet");
   });
 
+  // An hour alone reads as the event's day. The PDF names the day of a time on another one; so does this page.
+  describe("a time that is not on the event's day", () => {
+    const instructions = {
+      phaseDeadlines: [
+        { phase: "structure", deadline: "2026-10-16T17:00:00.000Z", reason: "" },
+        { phase: "dress", deadline: "2026-10-17T09:00:00.000Z", reason: "" },
+      ],
+      doorSchedule: { entries: [{ label: "Service door", events: [
+        { at: "2026-10-17T07:00:00.000Z", kind: "open", note: "Caterers" },
+        { at: "2026-10-17T23:30:00.000Z", kind: "lock", note: "Last van away" },
+        { at: "2026-10-18T09:00:00.000Z", kind: "open", note: "" },
+      ] }] },
+    };
+    const printed = (): string => document.querySelector(".hk-print-only")?.textContent ?? "";
+
+    it("carries its date in the planner's notes and the door schedule", async () => {
+      serve(HallkeeperSheetV2Schema.parse({
+        ...sheet(CONFIG_A, "Smith wedding"), instructions,
+        timing: { eventStart: "2026-10-17T14:00:00.000Z", setupBy: null, bufferMinutes: null },
+      }));
+      mount();
+      await screen.findByTestId("paper-copy-stamp");
+      expect(printed()).toContain("StructureFri 16 Oct, 18:00");
+      expect(printed()).toContain("Dress10:00");
+      expect(printed()).toContain("08:00openCaterers");
+      expect(printed()).toContain("00:30lockSun 18 Oct · Last van away");
+      expect(printed()).toMatch(/10:00openSun 18 Oct(?! ·)/u);
+    });
+
+    it("carries its date whatever the day, when no booking says which day the event is", async () => {
+      serve(HallkeeperSheetV2Schema.parse({ ...sheet(CONFIG_A, "Smith wedding"), instructions }));
+      mount();
+      await screen.findByTestId("paper-copy-stamp");
+      expect(printed()).toContain("DressSat 17 Oct, 10:00");
+      expect(printed()).toContain("08:00openSat 17 Oct · Caterers");
+    });
+  });
+
   it("calls a sheet printed before approval a draft and keeps the venue's clock", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-10-17T05:02:00.000Z"));
