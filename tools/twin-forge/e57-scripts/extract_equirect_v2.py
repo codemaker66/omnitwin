@@ -1,6 +1,6 @@
 """Per-sweep WORLD-FRAME equirect panoramas, v2: EMPIRICAL per-photo orientation.
 
-v1 (extract_equirect.py) trusted the stored Image2D pose quaternions. Proven
+v1 (extract_equirect.py, since removed) trusted the stored Image2D pose quaternions. Proven
 wrong: the composite was a per-photo patchwork - upright at some azimuths,
 v-flipped at others (81/149 nodes flagged inverted-ish in the viewer sweep).
 The scan poses (data3D) are healthy; the per-photo CAMERA orientation is not.

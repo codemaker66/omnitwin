@@ -171,9 +171,6 @@ class E57StageGuardTests(unittest.TestCase):
     def test_legacy_entry_points_have_no_capture_drive_defaults(self) -> None:
         scripts = Path(__file__).parents[1]
         for name in (
-            "extract_equirect.py",
-            "extract_photos.py",
-            "extract_photos_v3.py",
             "probe_images2d.py",
         ):
             source = (scripts / name).read_text(encoding="utf-8")
