@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { NO_LONGER_GOING_AHEAD, NO_TIME_TO_SET, PHASE_METADATA, PLANNER_TIME_NO_BOOKING, formatTableLabels, readyByWords, sheetClock, sheetTimes, type HallkeeperSheetV2, type OpsTask } from "@omnitwin/types";
+import { HOURS_WITH_THE_VENUE, NO_LONGER_GOING_AHEAD, NO_TIME_TO_SET, PHASE_METADATA, PLANNER_TIME_NO_BOOKING, drawnForAnotherWords, formatTableLabels, guestsInOneLine, paperDay, readyByWords, sheetClock, sheetGuests, sheetTimes, type HallkeeperSheetV2, type OpsTask } from "@omnitwin/types";
 import { ArrowLeft, ArrowRight, Check, ClipboardList, MapPin, Printer, Users, X } from "lucide-react";
 import { useFocusTrap } from "../../lib/use-focus-trap.js";
 import { getHallkeeperRoomPlan, HALLKEEPER_PLAN_VENUE_SLUG } from "../../data/hallkeeper-room-plans.js";
 import { RoomPlanReference } from "./RoomPlanReference.js";
 import { roomPosterSources } from "../../lib/room-posters.js";
-import { ActivityIndicator } from "../shared/Activity.js";
+import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { InteractiveFloorPlan } from "./InteractiveFloorPlan.js";
 import { ApprovalBand, ApprovalStamp } from "./ApprovalBand.js";
 import { KeepInView } from "./KeepInView.js";
@@ -35,6 +35,8 @@ export interface HallkeeperWorkspaceProps {
   readonly highlightedRowKey: string | null;
   readonly onHighlight: (key: string | null) => void;
   readonly disabled: boolean;
+  /** `disabled` while the shared checks are being read: a row says what it is, and nothing yet of how it stands. */
+  readonly checksReading?: boolean;
   /** The checklist is the venue crew's record (release audit tenancy-f-2):
    *  the layout's customer sees what is ticked and ticks nothing. */
   readonly checksReadOnly?: boolean;
@@ -48,7 +50,7 @@ export interface HallkeeperWorkspaceProps {
 }
 
 /** View selection is navigation only; operational states always come from their owning API. */
-export function HallkeeperWorkspace({ data, eventContext: result, checks, onToggle, highlightedRowKey, onHighlight, disabled, checksReadOnly = false, rowNotes, notices, details, downloadBusy, onDownload, onPrint }: HallkeeperWorkspaceProps): React.ReactElement {
+export function HallkeeperWorkspace({ data, eventContext: result, checks, onToggle, highlightedRowKey, onHighlight, disabled, checksReading = false, checksReadOnly = false, rowNotes, notices, details, downloadBusy, onDownload, onPrint }: HallkeeperWorkspaceProps): React.ReactElement {
   const context = result.context;
   const reviewStatus = useSheetReviewStatus(data.config.id);
   const [stage, setStage] = useState<Stage>("setup");
@@ -94,7 +96,13 @@ export function HallkeeperWorkspace({ data, eventContext: result, checks, onTogg
   // window opens), ready by the planner's final time or else guests in.
   const times = sheetTimes(data);
   const readyAfterGuests = (times.readyBeforeGuestsMinutes ?? 0) < 0;
-  const plannedDate = plannedAt === null ? "Date not supplied" : new Date(plannedAt).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: data.venue.timezone });
+  /** Whoever owns the layout and is not told the event's hours: the card says whom to ask, and names no gap in what the venue knows. */
+  const asksTheVenue = data.timing === null && plannedAt === null && context?.notGoingAhead !== true && data.hoursWithVenue === true;
+  // As every paper of this day writes it: with its year when that is not this year.
+  const plannedDate = plannedAt !== null ? paperDay(plannedAt, data.venue.timezone, nowMs) : asksTheVenue ? null : "Date not supplied";
+  // How many the room is set for is the event's, read with this sheet; the drawing was approved with its own.
+  const guests = sheetGuests(data);
+  const drawnForAnother = drawnForAnotherWords(guests);
   const time = (value: string | null): string => value === null ? "Not provided" : new Date(value).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: data.venue.timezone });
   // A setup or ready-by time on another day than guests come in leads with its weekday ("Fri 16:00"), as the PDF prints it.
   const clock = (value: string): string => sheetClock(value, times.guestsIn, data.venue.timezone);
@@ -127,23 +135,27 @@ export function HallkeeperWorkspace({ data, eventContext: result, checks, onTogg
         <div className="hkf-rail-bottom"><span className="hkf-overline">Layout record</span><p>{data.space.widthM} × {data.space.lengthM} m</p><p>{data.totals.totalItems} pieces to set</p><span className="hkf-muted">{data.config.layoutStyle.replace(/[-_]/g, " ")}</span></div>
       </aside>
       <div className="hkf-main">
-        <header className="hkf-heading"><div><span className="hkf-overline">Hallkeeper sheet</span><h1>{data.space.name}</h1><p className="hkf-event-name" title={data.config.name}>{data.config.name}</p>{otherRooms.length > 0 && <details className="hkf-room-switch"><summary>{otherRooms.length === 1 ? "1 other room" : `${String(otherRooms.length)} other rooms`} in this event</summary><ul>{otherRooms.map((layout) => <li key={layout.configurationId}><Link to={roomLink(layout.configurationId)}>{layout.spaceName}<small>{layout.name}</small></Link></li>)}</ul></details>}<div className="hkf-facts">{data.approval !== null && <ApprovalStamp approval={data.approval} timeZone={data.venue.timezone} />}<span><Users size={15} /> {data.config.guestCount} guests</span><span>{data.totals.totalItems} pieces to set</span><button type="button" onClick={() => { setShowDetails(true); }}>Brief & contacts</button></div></div>
+        <header className="hkf-heading"><div><span className="hkf-overline">Hallkeeper sheet</span><h1>{data.space.name}</h1><p className="hkf-event-name" title={data.config.name}>{data.config.name}</p>{otherRooms.length > 0 && <details className="hkf-room-switch"><summary>{otherRooms.length === 1 ? "1 other room" : `${String(otherRooms.length)} other rooms`} in this event</summary><ul>{otherRooms.map((layout) => <li key={layout.configurationId}><Link to={roomLink(layout.configurationId)}>{layout.spaceName}<small>{layout.name}</small></Link></li>)}</ul></details>}<div className="hkf-facts">{data.approval !== null && <ApprovalStamp approval={data.approval} timeZone={data.venue.timezone} />}<span><Users size={15} /> {guestsInOneLine(guests)}</span><span>{data.totals.totalItems} pieces to set</span><button type="button" onClick={() => { setShowDetails(true); }}>Brief & contacts</button></div>{drawnForAnother !== null && <p className="hkf-drawn-for">{drawnForAnother}</p>}</div>
           {/* When setup starts, when the room must be ready and when guests
               come in (roadmap N4; Blake, 18 Nov 2026): the window the whole
               setup works to, as the printed sheet gives it. */}
           <div className="hkf-time-card">
             {data.timing === null
-              ? <><span>{plannedAt !== null ? "Planned start" : context?.notGoingAhead === true ? NO_LONGER_GOING_AHEAD : "Not in the Diary yet"}</span><strong>{time(plannedAt)}</strong></>
+              ? asksTheVenue
+                ? <><span>Event hours</span><strong><span className="hkf-time-unset">{HOURS_WITH_THE_VENUE}</span></strong></>
+                : <><span>{plannedAt !== null ? "Planned start" : context?.notGoingAhead === true ? NO_LONGER_GOING_AHEAD : "Not in the Diary yet"}</span><strong>{time(plannedAt)}</strong></>
               : <dl className="hkf-times">
                 <div><dt>Setup from</dt><dd className={times.noTimeToSet ? "hkf-time-late" : undefined}>{times.setupFrom === null ? <span className="hkf-time-unset">Not set</span> : clock(times.setupFrom)}</dd></div>
                 <div><dt>Ready by</dt><dd className={readyAfterGuests ? "hkf-time-late" : undefined}>{times.readyBy === null ? "Not provided" : clock(times.readyBy)}</dd></div>
                 <div><dt>Guests in</dt><dd>{time(plannedAt)}</dd></div>
               </dl>}
-            <small>{plannedDate}{zone === null ? "" : ` · ${zone}`}</small>
+            {(plannedDate !== null || (zone !== null && times.readyBy !== null)) && <small>{[plannedDate, zone].filter((part) => part !== null).join(" · ")}</small>}
             {data.timing !== null && times.setupFrom === null && <small className="hkf-time-note">No changeover time is recorded for this room.</small>}
             {data.timing !== null && times.noTimeToSet && <small className="hkf-time-note hkf-time-late">{`${NO_TIME_TO_SET}.`}</small>}
             {data.timing !== null && readyAfterGuests && <small className="hkf-time-note hkf-time-late">{`The planner’s ready time is ${readyByWords(times) ?? ""}.`}</small>}
-            {data.timing === null && times.readyBy !== null && <small className="hkf-time-note hkf-time-late">{`Ready by ${clock(times.readyBy)} · ${PLANNER_TIME_NO_BOOKING}`}</small>}
+            {data.timing === null && times.readyBy !== null && (data.hoursWithVenue === true
+              ? <small className="hkf-time-note">{`Ready by ${clock(times.readyBy)}`}</small>
+              : <small className="hkf-time-note hkf-time-late">{`Ready by ${clock(times.readyBy)} · ${PLANNER_TIME_NO_BOOKING}`}</small>)}
           </div>
         </header>
         {data.approval === null && <ApprovalBand status={reviewStatus} />}
@@ -167,11 +179,11 @@ export function HallkeeperWorkspace({ data, eventContext: result, checks, onTogg
               <div className="hkf-category"><label>Setup category<select value={category} onChange={(event) => { const selected = data.phases.find((entry) => entry.phase === event.target.value); if (selected !== undefined) setCategory(selected.phase); setStage("setup"); setPage(0); }}>{data.phases.map((entry) => <option key={entry.phase} value={entry.phase}>{PHASE_METADATA[entry.phase].label}</option>)}</select></label><label className="hkf-remaining"><input type="checkbox" checked={remaining} onChange={(event) => { setRemaining(event.target.checked); setPage(0); }} /> Remaining</label></div>
               <input className="hkf-search" type="search" aria-label="Find a setup item" placeholder="Find an item or zone…" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} />
               <div className="hkf-task-list">{visibleRows.map((row) => <div key={row.key} className={`hkf-task ${highlightedRowKey === row.key ? "hkf-highlighted" : ""}`}>
-                <button type="button" role="checkbox" aria-checked={checks[row.key] === true} aria-disabled={disabled} aria-readonly={checksReadOnly || undefined} disabled={disabled} data-row-key={row.key} className="hkf-check-task" onClick={() => { if (!checksReadOnly) onToggle(row.key); }}><span className="hkf-checkbox">{checks[row.key] === true && <Check size={15} />}</span><span><strong>{row.name}</strong><small>{row.zone}{(row.labels ?? []).length > 0 ? ` · ${formatTableLabels(row.labels ?? [])}` : ""}{row.afterDepth > 0 ? " · after preceding items" : ""}</small>{row.notes.length > 0 && <small>{row.notes}</small>}{rowNotes?.has(row.key) === true && <small className="hkf-kept-note">{rowNotes.get(row.key)}</small>}</span><b>×{row.qty}</b></button>
+                <button type="button" role={checksReading ? undefined : "checkbox"} aria-checked={checksReading ? undefined : checks[row.key] === true} aria-disabled={disabled} aria-readonly={checksReading ? undefined : checksReadOnly || undefined} disabled={disabled} data-row-key={row.key} className={`hkf-check-task${checksReading ? " hkf-check-unread" : ""}`} onClick={() => { if (!checksReadOnly) onToggle(row.key); }}><span className="hkf-checkbox">{checks[row.key] === true && <Check size={15} />}</span><span><strong>{row.name}</strong><small>{row.zone}{(row.labels ?? []).length > 0 ? ` · ${formatTableLabels(row.labels ?? [])}` : ""}{row.afterDepth > 0 ? " · after preceding items" : ""}</small>{row.notes.length > 0 && <small>{row.notes}</small>}{rowNotes?.has(row.key) === true && <small className="hkf-kept-note">{rowNotes.get(row.key)}</small>}</span><b>×{row.qty}</b></button>
                 {(row.positions.length) > 0 && <button className="hkf-locate" type="button" aria-label={`Locate ${row.name} on floor plan`} onClick={() => { showOnPlan(row.key); }}><MapPin size={16} /></button>}
               </div>)}{visibleRows.length === 0 && <div className="hkf-empty"><Check size={24} /><h3>{rows.length === 0 && remaining ? "Nothing remaining in this view" : "No setup items in this view"}</h3><p>{allRows.length === 0 ? "The planner has not placed any items in this layout." : "Choose another category or adjust the filter."}</p></div>}</div>
               <div className="hkf-pagination"><span>{rows.length === 0 ? "0 items" : `${String(currentPage * 5 + 1)}–${String(Math.min((currentPage + 1) * 5, rows.length))} of ${String(rows.length)} checks`}</span><button type="button" aria-label="Previous setup items" disabled={currentPage === 0} onClick={() => { setPage(currentPage - 1); }}><ArrowLeft size={16} /></button><button type="button" aria-label="Next setup items" disabled={(currentPage + 1) * 5 >= rows.length} onClick={() => { setPage(currentPage + 1); }}><ArrowRight size={16} /></button></div>
-              <p className="hkf-footnote">{disabled ? "Shared checks unavailable. Reload checks before making changes." : checksReadOnly ? "The venue's team ticks these as they set the room." : done === allRows.length && allRows.length > 0 ? "Every setup row is checked. Room release remains a separate decision." : "Checks record setup work. Approval and room release remain separate."}</p>
+              <p className="hkf-footnote">{checksReading ? <ActivityStatus>Reading the shared checks…</ActivityStatus> : disabled ? "Shared checks unavailable. Reload checks before making changes." : checksReadOnly ? "The venue's team ticks these as they set the room." : done === allRows.length && allRows.length > 0 ? "Every setup row is checked. Room release remains a separate decision." : "Checks record setup work. Approval and room release remain separate."}</p>
             </> : <><div className="hkf-panel-heading"><div><span className="hkf-overline">{STAGES.find((item) => item.id === stage)?.caption}</span><h2>{STAGES.find((item) => item.id === stage)?.name}</h2></div></div><div className="hkf-stage-content">
               {stage === "prepare" && <>{details}<TaskList context={context} availability={result.status} kinds={["supplier"]} /></>}
               {stage === "checks" && <><p className="hkf-summary"><strong>{disabled ? "—" : done} / {allRows.length}</strong> setup rows checked</p><p>Review the room’s checks before inviting guests in.</p><TaskList context={context} availability={result.status} kinds={["review_gate"]} /></>}
@@ -182,7 +194,7 @@ export function HallkeeperWorkspace({ data, eventContext: result, checks, onTogg
             </div></>}
           </section>
         </div>
-        <footer className="hkf-footer"><span>{disabled ? "Checks unavailable" : `${String(done)} of ${String(allRows.length)} setup rows checked`}</span><span>Full checklist included in Print & PDF</span><Link to="/hallkeeper/today">Today’s rooms ↗</Link></footer>
+        <footer className="hkf-footer"><span>{checksReading ? "Checks not read yet" : disabled ? "Checks unavailable" : `${String(done)} of ${String(allRows.length)} setup rows checked`}</span><span>Full checklist included in Print & PDF</span><Link to="/hallkeeper/today">Today’s rooms ↗</Link></footer>
       </div>
     </div>
     {showDetails && <div className="hkf-detail-backdrop" onClick={() => { setShowDetails(false); }}><section ref={briefRef} className="hkf-detail-panel" role="dialog" aria-modal="true" aria-labelledby="hkf-brief-title" onClick={(event) => { event.stopPropagation(); }} onKeyDown={(event) => { if (event.key === "Escape") setShowDetails(false); }}><div className="hkf-panel-heading"><div><span className="hkf-overline">{data.space.name}</span><h2 id="hkf-brief-title">Brief & contacts</h2></div><button type="button" aria-label="Close brief" onClick={() => { setShowDetails(false); }}><X size={20} /></button></div><div className="hkf-detail-body">{details}{data.approval !== null && <p>Sheet v{data.approval.version} approved by {data.approval.approverName} on {new Date(data.approval.approvedAt).toLocaleString("en-GB", { timeZone: data.venue.timezone })}.</p>}<p className="hkf-footnote">Generated {new Date(data.generatedAt).toLocaleString("en-GB", { timeZone: data.venue.timezone })}{zone === null ? "" : ` · ${zone}`}</p></div></section></div>}

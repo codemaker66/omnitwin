@@ -1,0 +1,14 @@
+[
+ {
+  "name": "a-tall-question-does-not-scroll",
+  "file": "packages/web/src/components/shared/ConfirmModal.tsx",
+  "from": "overflowY: \"auto\", overscrollBehavior: \"contain\",\n  zIndex: 300",
+  "to": "overscrollBehavior: \"contain\",\n  zIndex: 300"
+ },
+ {
+  "name": "a-tall-question-is-centred-by-its-scrim",
+  "file": "packages/web/src/components/shared/ConfirmModal.tsx",
+  "from": "  maxWidth: \"90vw\",\n  margin: \"auto\",",
+  "to": "  maxWidth: \"90vw\",\n  margin: \"0 auto\", alignSelf: \"center\","
+ }
+]

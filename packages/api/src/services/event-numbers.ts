@@ -152,6 +152,7 @@ export async function readEventNumbers(db: BindConn, event: typeof events.$infer
   const sent = await db.select({
     id: proposals.id, name: proposals.title, version: proposalVersions.version,
     guests: sql<unknown>`${proposalVersions.payload} #> '{facts,guestCount}'`,
+    guestsGuaranteed: sql<unknown>`${proposalVersions.payload} #> '{facts,guestsGuaranteed}'`,
   }).from(proposals)
     .innerJoin(proposalVersions, and(eq(proposalVersions.proposalId, proposals.id), eq(proposalVersions.version, proposals.sentVersion)))
     .where(and(eq(proposals.eventId, event.id), isNull(proposals.deletedAt), inArray(proposals.status, [...SENT_PROPOSAL_STATUSES])))
@@ -176,7 +177,7 @@ export async function readEventNumbers(db: BindConn, event: typeof events.$infer
     follows: { deal: deal ?? null, enquiries: asked, phases: parts.filter(follows) },
     keeps: {
       phases: parts.filter((part) => !follows(part)),
-      proposals: sent.map((row) => ({ ...row, guests: frozenCount(row.guests) })),
+      proposals: sent.map((row) => ({ ...row, guests: frozenCount(row.guests), guestsGuaranteed: frozenCount(row.guestsGuaranteed) ?? undefined })),
       layouts: approved.map((row) => ({ ...row, guests: frozenCount(row.guests) })),
     },
   });
