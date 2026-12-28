@@ -6,6 +6,7 @@ import type { RecordFirstResponseResult } from "@omnitwin/types";
 import type { Enquiry, StatusHistoryEntry } from "../../../api/enquiries.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
 import { AIDraftPanel } from "../../ai/AIDraftPanel.js";
+import { telHref } from "../../hallkeeper/sheet-facts.js";
 import { draftEnquirySummary } from "../../../api/ai-assistant.js";
 import { useAIDraftsAvailable } from "../../../hooks/use-ai-drafts-available.js";
 import { invitesToVenue, movesEnquiry } from "../../../lib/role-capabilities.js";
@@ -240,7 +241,7 @@ export function EnquiryPanel(props: EnquiryPanelProps): ReactElement {
           <div className="enq-contact">
             {address !== null && <a href={`mailto:${address}`}>{address}</a>}
             {enquiry.guestPhone !== null && enquiry.guestPhone.trim() !== "" && (
-              <a href={`tel:${enquiry.guestPhone.replace(/[^\d+]/gu, "")}`}>{enquiry.guestPhone}</a>
+              <a href={telHref(enquiry.guestPhone)}>{enquiry.guestPhone}</a>
             )}
             {/* An access request comes from someone signed in but not invited, so
                 requests leave the note off. */}

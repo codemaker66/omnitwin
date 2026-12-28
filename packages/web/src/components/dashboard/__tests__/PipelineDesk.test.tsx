@@ -355,6 +355,19 @@ describe("the open deal", () => {
     expect(panel.getByText("Date and numbers confirmed")).toBeDefined();
   });
 
+  it.each([
+    ["+44 (0)7700 900123", "tel:+447700900123"],
+    ["0141 496 0142 ext 12", "tel:01414960142"],
+    ["07700 900123 / 0141 496 0142", "tel:07700900123"],
+  ])("dials the contact's number %s, as it was typed, as %s", async (typed, dialled) => {
+    mocks.getOpportunity.mockResolvedValue(detail({
+      contact: { id: "contact1", name: "Ailsa Henderson", email: "ailsa@example.test", phone: typed, accountName: "Henderson Family" },
+    }, { stage: "qualified" }));
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    expect(panel.getByRole("link", { name: typed }).getAttribute("href")).toBe(dialled);
+  });
+
   it("opens a deal from an enquiry with one entry for its start", async () => {
     const openedAt = "2026-09-20T09:00:00.000Z";
     mocks.getOpportunity.mockResolvedValue(detail({

@@ -10,6 +10,7 @@ import {
   type CreateSupplierAcknowledgementInput,
   type SupplierSafePackView,
 } from "../api/supplier-coordination.js";
+import { telHref } from "../components/hallkeeper/sheet-facts.js";
 import {
   clockTime,
   dayAndTime,
@@ -52,10 +53,6 @@ type LoadState =
   | { readonly kind: "ready"; readonly pack: SupplierSafePackView };
 
 const DEFAULT_ZONE = "Europe/London";
-
-function telHref(phone: string): string {
-  return `tel:${phone.replace(/[^\d+]/gu, "")}`;
-}
 
 function askWords(contact: Contact): string {
   return contact === null ? "the venue team" : contact.name;
