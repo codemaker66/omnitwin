@@ -31,6 +31,8 @@ const { mocks } = vi.hoisted(() => ({
     getVenue: vi.fn(),
     listEnquiryPage: vi.fn(),
     transitionEnquiry: vi.fn(),
+    /** Whoever reads, where it matters to a case that they may make the venue's moves. */
+    reader: {} as Partial<{ readonly role: string; readonly venueId: string; readonly platformRole: string }>,
   },
 }));
 
@@ -69,7 +71,7 @@ vi.mock("../../../stores/toast-store.js", () => ({
 vi.mock("../../../stores/auth-store.js", () => ({
   useAuthStore: (
     selector: (state: { readonly user: { readonly name: string } }) => unknown,
-  ): unknown => selector({ user: { name: "Desk fixture" } }),
+  ): unknown => selector({ user: { name: "Desk fixture", ...mocks.reader } }),
 }));
 
 function enquiry(state: string): Enquiry {
@@ -96,6 +98,7 @@ const VENUE: VenueDetail = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.reader = {};
   mocks.countEnquiryStages.mockResolvedValue(counts());
   mocks.getEnquiryHistory.mockResolvedValue([]);
   mocks.getVenue.mockResolvedValue(VENUE);
@@ -147,6 +150,28 @@ describe("Create opportunity is offered only to the commercial team", () => {
     await openAlice("draft", { canCreateOpportunity: true }, { configurationId: "layout-1" });
     expect(screen.getByRole("link", { name: /^Open their layout/u }).getAttribute("href")).toBe("/plan/layout-1");
     expect(screen.queryByTestId("create-opportunity-from-enquiry")).toBeNull();
+  });
+
+  it.each([
+    [false, "Their layout is as it was when they sent this enquiry."],
+    [true, "Their layout has been changed since they sent this enquiry."],
+  ])("says beside the layout whether it is still what came with the enquiry, also once it is in review: %s", async (savedSince, words) => {
+    mocks.reader = { role: "admin", venueId: "venue-1", platformRole: "none" };
+    const planSent = { version: 1, sentAt: "2026-09-20T10:00:00.000Z", savedSince };
+    await openAlice("submitted", { canCreateOpportunity: false }, { configurationId: "layout-1", planSent });
+    const link = screen.getByRole("link", { name: /^Open their layout/u });
+    expect(document.getElementById(link.getAttribute("aria-describedby") ?? "")?.textContent).toBe(words);
+    // The answer to a move leaves it out.
+    mocks.transitionEnquiry.mockResolvedValue({ ...enquiry("under_review"), configurationId: "layout-1" });
+    fireEvent.click(screen.getByRole("button", { name: "Start review" }));
+    await waitFor(() => { expect(screen.queryByRole("button", { name: "Start review" })).toBeNull(); });
+    expect(screen.getByText(words)).toBeTruthy();
+  });
+
+  it("says nothing of a layout that no version came of", async () => {
+    await openAlice("submitted", { canCreateOpportunity: false }, { configurationId: "layout-1" });
+    expect(screen.getByRole("link", { name: /^Open their layout/u }).hasAttribute("aria-describedby")).toBe(false);
+    expect(screen.queryByText(/^Their layout/u)).toBeNull();
   });
 
   it.each(["rejected", "withdrawn"])("still offers it on a %s enquiry", async (state) => {

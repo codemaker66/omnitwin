@@ -1,0 +1,131 @@
+{
+ "whoever-has-the-link-sends-it": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-enquiry.ts",
+    "from": "  if (reader !== \"maker\") return SEND_FORBIDDEN;\n",
+    "to": ""
+   },
+   {
+    "file": "packages/api/src/services/plan-send-verdict.ts",
+    "from": "  if (facts.reader !== \"maker\") return { accept: false, code: \"FORBIDDEN\" };\n",
+    "to": ""
+   }
+  ]
+ },
+ "another-version-under-the-key-is-taken-for-it": {
+  "file": "packages/api/src/services/plan-enquiry.ts",
+  "from": " && before.revision === request.revision",
+  "to": ""
+ },
+ "an-enquirys-key-answers-a-review": {
+  "file": "packages/api/src/services/plan-enquiry.ts",
+  "from": "before.kind === \"enquiry\" && ",
+  "to": ""
+ },
+ "the-switch-is-not-asked": {
+  "file": "packages/api/src/services/plan-enquiry.ts",
+  "from": "(await switches(tx)).sendRoute",
+  "to": "\"open\""
+ },
+ "a-plan-in-review-goes": {
+  "file": "packages/api/src/services/plan-send-verdict.ts",
+  "from": "  if (!isPlannerEditable(facts.reviewStatus)) return { accept: false, code: \"INVALID_TRANSITION\" };\n",
+  "to": ""
+ },
+ "the-plan-is-not-held-to-what-they-saw": {
+  "file": "packages/api/src/services/plan-enquiry.ts",
+  "from": "planId: plan.id, key, revision: plan.revision",
+  "to": "planId: plan.id, key, revision: plan.revision + 1"
+ },
+ "the-name-they-typed-is-lost": {
+  "file": "packages/api/src/services/plan-enquiry.ts",
+  "from": "if (request.name !== undefined) await",
+  "to": "if (request.name === \"\") await"
+ },
+ "the-version-names-a-review": {
+  "file": "packages/api/src/services/plan-send.ts",
+  "from": "send.sentBy === null ? \"enquiry\" : \"review\"",
+  "to": "\"review\""
+ },
+ "the-enquiry-is-kept-alone": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "plan: await plan.freeze() };",
+  "to": "plan: await plan.freeze().catch(() => null) };"
+ },
+ "a-refusal-counts": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "    if (\"kind\" in stored) {\n      giveBack();\n",
+  "to": "    if (\"kind\" in stored) {\n"
+ },
+ "other-words-are-answered-as-sent": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "kept?.words === true ?",
+  "to": "kept !== null ?"
+ },
+ "where-it-was-filed-decides": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "before?.words === true;",
+  "to": "before?.same === true;"
+ },
+ "a-plans-enquiry-without-its-key": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "if (parsed.data.plan !== undefined && sendKey === null) {",
+  "to": "if (parsed.data.plan !== undefined && sendKey === \"\") {"
+ },
+ "a-plain-enquirys-key-is-taken-over": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "      if (kept !== null) return SEND_KEY_REUSED;\n",
+  "to": "      if (kept !== null) return { ...NOTHING_NEW, enquiry: kept.enquiry, plan: await plan.freeze() };\n"
+ },
+ "a-venue-that-takes-none-is-offered": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": " && await takesEnquiries(tx, plan.venue)",
+  "to": ""
+ },
+ "a-link-is-told-of-the-enquiry": {
+  "file": "packages/api/src/services/plan-sent.ts",
+  "from": "PlanEnvelopeV1[\"enquiry\"]> {\n  if (reader === \"link\") return null;\n",
+  "to": "PlanEnvelopeV1[\"enquiry\"]> {\n"
+ },
+ "the-desk-is-told-of-another-enquirys": {
+  "file": "packages/api/src/services/plan-sent.ts",
+  "from": "eq(planSends.sendKey, enquiries.idempotencyKey), ",
+  "to": ""
+ },
+ "the-desk-never-hears-of-a-change": {
+  "file": "packages/api/src/services/plan-sent.ts",
+  "from": "savedSince: now !== sent }",
+  "to": "savedSince: false }"
+ },
+ "the-version-keeps-the-plan-for-good": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "sql` AND NOT ${onlyAnEnquirys}`",
+  "to": "sql.empty()"
+ },
+ "the-sweep-takes-what-was-asked-about": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "\n  AND NOT EXISTS (SELECT 1 FROM ${planSends} WHERE ${planSends.snapshotId} = ${configurationSheetSnapshots.id} AND ${planSends.kind} <> 'enquiry'))`;",
+  "to": ")`;"
+ },
+ "the-sweep-takes-what-was-approved": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "(${configurationSheetSnapshots.approvedAt} IS NULL\n  AND EXISTS",
+  "to": "(EXISTS"
+ },
+ "the-sweep-takes-what-no-send-names": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "\n  AND EXISTS (SELECT 1 FROM ${planSends} WHERE ${planSends.snapshotId} = ${configurationSheetSnapshots.id})",
+  "to": ""
+ },
+ "the-desk-forgets-it-with-a-move": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "const updated = enquiry.planSent === undefined ? answered : { planSent: enquiry.planSent, ...answered };",
+  "to": "const updated = answered;"
+ },
+ "the-desk-says-it-the-wrong-way-round": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "enquiry.planSent.savedSince ?",
+  "to": "!enquiry.planSent.savedSince ?"
+ }
+}

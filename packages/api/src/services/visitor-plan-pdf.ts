@@ -1,9 +1,14 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
-import { assetDisplayName, VISITOR_PLAN_PROVENANCE, type HallkeeperFloorPlan } from "@omnitwin/types";
-import { assetDefinitions, configurations, placedObjects, spaces, venues } from "../db/schema.js";
+import {
+  assetDisplayName, planViewStandingLine, VISITOR_PLAN_PROVENANCE, type HallkeeperFloorPlan, type PlanViewStanding,
+} from "@omnitwin/types";
+import { assetDefinitions, configurations, placedObjects, spaces, users, venues } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { planDocuments } from "../db/plan-schema.js";
+import { canManageVenue } from "../utils/query.js";
 import { buildHallkeeperFloorPlan, type FloorPlanAsset } from "./hallkeeper-floor-plan.js";
 import { renderHallkeeperFloorPlan } from "./hallkeeper-floor-plan-pdf.js";
+import { planSavedAt, storedPlanFormat } from "./plan-access.js";
 
 // ---------------------------------------------------------------------------
 // A visitor's plan as a PDF (fix-first item 11, 16 Oct 2026 brief).
@@ -17,8 +22,8 @@ import { renderHallkeeperFloorPlan } from "./hallkeeper-floor-plan-pdf.js";
 //     count of what is placed, by the name the planner shows (a maker's
 //     model reference such as "Burgess Turini 18/3" reads as the planner's
 //     plain name; assetDisplayName in @omnitwin/types);
-//   * the line "Drawn by a visitor; not reviewed by the venue." and when the
-//     plan last changed, so nobody mistakes it for the venue's own drawing;
+//   * who drew it and whether the venue approved it ("Drawn by a visitor; not
+//     reviewed by the venue.", planViewStandingLine) and when the plan last changed, so nobody mistakes it for the venue's own drawing;
 //   * NO prices, NO capacity verdicts and NO configuration id, short code or
 //     planner URL. The planner's address is the edit capability of an
 //     anonymous plan (public-configs.ts), so a page meant for someone else
@@ -42,9 +47,13 @@ export interface VisitorPlan {
   readonly roomName: string;
   /** The plan's own name, or null when it still carries the planner default. */
   readonly planName: string | null;
+  readonly standing: PlanViewStanding;
   readonly lastChangedAt: Date;
   readonly floorPlan: HallkeeperFloorPlan;
 }
+
+/** What reads a plan: the database, or a transaction that already holds it. */
+type Reads = Pick<Database, "select">;
 
 export interface VisitorPlanItem {
   readonly name: string;
@@ -61,17 +70,54 @@ export interface VisitorPlanItem {
  * reveals nothing about which of those it was. The room must belong to the
  * configuration's own venue.
  */
-export async function loadVisitorPlan(db: Database, configId: string): Promise<VisitorPlan | null> {
+export async function loadVisitorPlan(db: Reads, configId: string): Promise<VisitorPlan | null> {
+  return loadShownPlan(db, configId, "visitors only");
+}
+
+/**
+ * The same plan for whoever holds one of its working links, or is making one: whether it is nobody's, somebody's or the
+ * venue's own. That a caller may see it is settled before this is asked, by the link itself or by canShare
+ * (services/plan-access.ts). Null for a plan, a room or a venue that is gone.
+ */
+export async function loadSharedPlan(db: Reads, configId: string): Promise<VisitorPlan | null> {
+  return loadShownPlan(db, configId, "any");
+}
+
+/** Who drew the plan and whether the venue stands behind it, and nothing of what passes between the two. */
+function standingOf(plan: {
+  readonly reviewStatus: string; readonly approvedAt: Date | null; readonly isPublicPreview: boolean; readonly venueId: string;
+  readonly ownerId: string | null; readonly ownerRole: string | null; readonly ownerVenueId: string | null;
+}): PlanViewStanding {
+  if (plan.reviewStatus === "approved") return { kind: "approved", approvedAt: plan.approvedAt?.toISOString() ?? null };
+  const drawnBy = (kind: PlanViewStanding["kind"]): PlanViewStanding => ({ kind, approvedAt: null });
+  if (plan.reviewStatus === "archived") return drawnBy("put-away");
+  if (plan.isPublicPreview) return drawnBy(plan.reviewStatus === "draft" ? "visitor" : "organiser");
+  const byTheVenue = plan.ownerId === null || (plan.ownerRole !== null
+    && canManageVenue({ role: plan.ownerRole, venueId: plan.ownerVenueId, platformRole: "none" }, plan.venueId));
+  return drawnBy(byTheVenue ? "venue" : "organiser");
+}
+
+async function loadShownPlan(db: Reads, configId: string, whose: "visitors only" | "any"): Promise<VisitorPlan | null> {
   const [config] = await db.select({
     name: configurations.name,
     spaceId: configurations.spaceId,
     venueId: configurations.venueId,
     updatedAt: configurations.updatedAt,
+    planFormat: configurations.planFormat,
+    documentSavedAt: planDocuments.updatedAt,
+    reviewStatus: configurations.reviewStatus,
+    approvedAt: configurations.approvedAt,
+    isPublicPreview: configurations.isPublicPreview,
+    ownerId: configurations.userId,
+    ownerRole: users.role,
+    ownerVenueId: users.venueId,
   })
     .from(configurations)
+    .leftJoin(users, eq(users.id, configurations.userId))
+    .leftJoin(planDocuments, eq(planDocuments.configurationId, configurations.id))
     .where(and(
       eq(configurations.id, configId),
-      eq(configurations.isPublicPreview, true),
+      whose === "any" ? undefined : eq(configurations.isPublicPreview, true),
       isNull(configurations.deletedAt),
     ))
     .limit(1);
@@ -127,7 +173,9 @@ export async function loadVisitorPlan(db: Database, configId: string): Promise<V
     timezone: venue.timezone,
     roomName: space.name,
     planName: trimmedName === "" || trimmedName === DEFAULT_PLAN_NAME || trimmedName === space.name ? null : trimmedName,
-    lastChangedAt: config.updatedAt,
+    standing: standingOf(config),
+    // When it was last saved, and not when its review last moved: that is between its planner and the venue.
+    lastChangedAt: new Date(planSavedAt({ ...config, planFormat: storedPlanFormat(config.planFormat) })),
     floorPlan: buildHallkeeperFloorPlan(space.floorPlanOutline, objects, assets),
   };
 }
@@ -169,6 +217,11 @@ export function formatVisitorPlanTime(at: Date, timeZone: string): string {
   }
 }
 
+/** "17 October 2026": a moment as a day in the venue's own clock. */
+export function formatVisitorPlanDay(at: Date, timeZone: string): string {
+  return formatVisitorPlanTime(at, timeZone).split(",")[0] ?? "";
+}
+
 /** A plain filename a phone's share sheet shows as it is: "Grand Hall plan.pdf". */
 export function visitorPlanFilename(roomName: string): string {
   const safe = roomName.replace(/[^A-Za-z0-9 -]/gu, "").replace(/\s+/gu, " ").trim();
@@ -206,6 +259,7 @@ function label(doc: PDFKit.PDFDocument, text: string, y: number): void {
 /** Render the visitor plan to a one-page A4 PDF (more pages only for long lists). */
 export async function generateVisitorPlanPdf(plan: VisitorPlan): Promise<Buffer> {
   const PDFDocument = (await import("pdfkit")).default;
+  const standing = planViewStandingLine(plan.standing, (at) => formatVisitorPlanDay(new Date(at), plan.timezone));
 
   return new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = [];
@@ -215,7 +269,7 @@ export async function generateVisitorPlanPdf(plan: VisitorPlan): Promise<Buffer>
       bufferPages: true,
       info: {
         Title: `${plan.roomName} plan`,
-        Subject: `${plan.roomName}, ${plan.venueName}. ${VISITOR_PLAN_PROVENANCE}`,
+        Subject: `${plan.roomName}, ${plan.venueName}. ${standing}`,
         Creator: "Venviewer",
       },
     });
@@ -243,7 +297,7 @@ export async function generateVisitorPlanPdf(plan: VisitorPlan): Promise<Buffer>
       doc.rect(MARGIN, y, CONTENT_W, provenanceH).lineWidth(0.6).strokeColor(RULE).stroke();
       doc.rect(MARGIN, y, 3, provenanceH).fill(FOREST);
       doc.font("Helvetica-Bold").fontSize(11).fillColor(FOREST)
-        .text(VISITOR_PLAN_PROVENANCE, MARGIN + 14, y + 9, { width: CONTENT_W - 24, lineBreak: false });
+        .text(standing, MARGIN + 14, y + 9, { width: CONTENT_W - 24, lineBreak: false });
       doc.font("Helvetica").fontSize(9).fillColor(FOREST_SOFT)
         .text(`Last changed ${formatVisitorPlanTime(plan.lastChangedAt, plan.timezone)}.`, MARGIN + 14, y + 26, { width: CONTENT_W - 24, lineBreak: false });
       y += provenanceH + 16;

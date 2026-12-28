@@ -758,7 +758,9 @@ export function EnquiriesView({
     try {
       // Decided from what this screen showed: if the enquiry has moved on
       // since, nothing is done and it is read again.
-      const updated = await enquiriesApi.transitionEnquiry(enquiry.id, to, note, from);
+      const answered = await enquiriesApi.transitionEnquiry(enquiry.id, to, note, from);
+      // The answer to a move does not say which layout came with the enquiry, and a move changes nothing of it.
+      const updated = enquiry.planSent === undefined ? answered : { planSent: enquiry.planSent, ...answered };
       made(updated, ANNOUNCEMENTS[updated.state] ?? `${stageLabel(updated.state)}.`);
     } catch (error) {
       const unknown = answerUnknown(error);
