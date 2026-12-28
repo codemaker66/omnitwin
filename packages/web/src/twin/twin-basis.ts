@@ -99,7 +99,7 @@ export function threeDirToE57(d: readonly [number, number, number]): Vec3 {
 /**
  * Equirect horizontal calibration — the ONLY calibration surface for
  * equirect bundles (FACE_TO_CUBE plays no part in them). The extractor
- * (tools/twin-forge/e57-scripts/extract_equirect_v2.py) writes WORLD-frame
+ * (tools/twin-forge/e57-scripts/extract_equirect.py) writes WORLD-frame
  * panos with column u = az/2π where az = atan2(y_e, x_e) (E57 world, +X
  * toward +Y); PanoStage samples u = sign·az/2π + offset with
  * RepeatWrapping absorbing the winding, v = ½ + asin(z_e)/π (flipY texture
