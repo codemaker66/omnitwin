@@ -41,14 +41,16 @@ is closed, or is told that the deposit is paid or being paid.
 
 - Found in a browser by the reader of the first change. In that same tab the client pressed Pay, the server opened a page for the new deposit, and its
   answer was lost: the line dropped, or the client loaded the page again before it came. The tab still said "came back" and there now was an open page, so it
-  said "Waiting for Stripe to confirm your payment…" again, without Pay, for up to an hour. After a dropped line that stood beside "could not be opened. Nothing
-  was charged. Please try again." Nobody could be charged twice by it.
+  said "Waiting for Stripe to confirm your payment…" again, then that Stripe had not confirmed one, and had no Pay for up to an hour. After a dropped line that
+  stood beside "could not be opened. Nothing was charged. Please try again." Nobody could be charged twice by it.
 - The earlier return is now over as soon as Pay is pressed, whether or not an answer comes. Pay stays, and a second press opens the same page again.
 - "You left Stripe's page before paying" goes at the press too, so when a press fails the page gives the reason for that press alone.
 - Known: when Stripe says that the page was paid before it has reported the payment, the tab says "This deposit has been paid, or is being paid." and still shows
   Pay, as the link they were first given does. A press then gets the same answer again.
-- Checks: 5 more cases, all red without this change: the lost answer in that tab, and the words after four kinds of refusal. All 28 of the file are green, and the 4
+- Checks: 5 more cases, all red without this change: the lost answer in that tab, and the words after four ways a press can fail. All 28 of the file are green, and the 4
   of the page that brings the client back. Ten answers to a press, in nine states of the tab each, were compared before and after.
 - Looked at in a browser at 390 pixels with made-up answers, in a tab that came back and in one that had left: the page loaded again before the answer, the client gone
   and Back again, and the line dropped. Each time Pay is there, the address is clean, and a second press reaches Stripe. A client who has just paid still sees the page wait.
+- `scripts/check.sh` (lint, types and the tests related to the change) on one of GitHub's machines, green, and a reader who had not written it. Every other test and browser case: the
+  pull request's own run.
 - Not tried: a real Stripe page, a real phone.
