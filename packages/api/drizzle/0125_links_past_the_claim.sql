@@ -1,0 +1,34 @@
+-- A view-only link that goes on when its plan is saved to an account (28 December 2026).
+-- 0125 at journal idx 122, after 0124. A renumber changes this file's name,
+-- this line, and the journal entry's tag, idx and `when`, which must be
+-- strictly later than the entry before it: drizzle passes over a migration
+-- whose `when` is not.
+--
+-- Until now a link showed its plan for as long as the plan was nobody's, and
+-- the page that made it said so: it works until its day, "unless you stop it or
+-- save the plan to an account". A plan with an owner can have links from this
+-- release on (services/plan-share-links.ts), so what a link's maker was told is
+-- kept with the link:
+--
+--   configuration_view_tokens.outlives_claim
+--                                whether the link goes on when its plan is saved
+--                                to an account. False for each one there is, for
+--                                they were given out under those words, and one
+--                                whose plan has an owner by now must not show it
+--                                again; and false for each one that the public
+--                                route makes, whose page says them still.
+--
+-- Safe for the version before it, which goes on serving for some minutes beside
+-- it and after a return to it: it names the columns it writes, so its links are
+-- false by the default, and it shows a plan by a link only while the plan is
+-- nobody's.
+--
+-- Locks. ACCESS EXCLUSIVE on this one table, held until the whole batch of
+-- pending migrations commits. A constant default rewrites no row and reads
+-- none. The five seconds are for the wait; past them the release stops with
+-- nothing changed, and is run again.
+SET LOCAL lock_timeout = '5s';
+--> statement-breakpoint
+ALTER TABLE "configuration_view_tokens" ADD COLUMN "outlives_claim" boolean NOT NULL DEFAULT false;
+--> statement-breakpoint
+SET LOCAL lock_timeout TO DEFAULT;

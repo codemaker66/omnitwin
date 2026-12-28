@@ -24,7 +24,7 @@ const ENVELOPE: PlanEnvelopeV1 = {
     id: "00000000-0000-4000-8000-000000000003", slug: room.spaceSlug, name: "Grand Hall", widthM: 21.14, lengthM: 10.59, heightM: 6.7,
     floorPlanOutline: [{ x: -10.57, y: -5.295 }, { x: 10.57, y: -5.295 }, { x: 10.57, y: 5.295 }, { x: -10.57, y: 5.295 }],
   },
-  access: { as: "maker", mode: "view", viewReason: "saving-not-open", withheld: [], can: { claim: false, send: null, withdraw: false } },
+  access: { as: "maker", mode: "view", viewReason: "saving-not-open", withheld: [], can: { claim: false, send: null, withdraw: false, share: true } },
   review: { status: "draft", note: null, sentAt: null, savedSinceSent: null, sentVersion: null, approvedVersion: null },
   basis: "live",
   limits: { pieces: 1000, bodyBytes: 1_048_576, schemas: ["plan-document.v1"] },

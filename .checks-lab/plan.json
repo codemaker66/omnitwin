@@ -1,0 +1,167 @@
+{
+ "parts": {
+  "2": {
+   "steps": [
+    {
+     "name": "sharing",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh sharing 1 0 src/__tests__/plan-share-links-postgres.test.ts src/__tests__/plan-link-promise-migration-postgres.test.ts src/__tests__/plan-view-links-postgres.test.ts src/__tests__/visitor-plan-postgres.test.ts src/__tests__/plan-load-postgres.test.ts"
+    },
+    {
+     "name": "the-same-three-times-beside-three-busy",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh the-same-three-times-beside-three-busy 3 3 src/__tests__/plan-share-links-postgres.test.ts src/__tests__/plan-link-promise-migration-postgres.test.ts src/__tests__/plan-view-links-postgres.test.ts src/__tests__/visitor-plan-postgres.test.ts src/__tests__/plan-load-postgres.test.ts"
+    },
+    {
+     "name": "a-clean-database-for-the-faults",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "a-platform-administrator-may-share",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-platform-administrator-may-share same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-venue-gives-out-a-clients-plan",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-venue-gives-out-a-clients-plan same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-hallkeeper-gives-out-the-venues-plan",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-hallkeeper-gives-out-the-venues-plan same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "whoever-has-the-link-makes-another",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh whoever-has-the-link-makes-another same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-load-says-nobody-may",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-load-says-nobody-may same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-stopped-link-comes-back",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-stopped-link-comes-back same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "another-plans-link-is-taken-over",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh another-plans-link-is-taken-over same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "presses-are-not-counted-one-after-the-other",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh presses-are-not-counted-one-after-the-other same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-room-out-of-use-gives-a-link",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-room-out-of-use-gives-a-link same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "another-plans-link-is-stopped",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh another-plans-link-is-stopped same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-second-stop-moves-the-time",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-second-stop-moves-the-time same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-list-has-links-that-stopped",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-list-has-links-that-stopped same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-links-reader-learns-it-was-sent-back",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-links-reader-learns-it-was-sent-back same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-approval-has-no-day",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh an-approval-has-no-day same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "another-venues-staff-pass-for-this-one",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh another-venues-staff-pass-for-this-one same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-account-goes-and-its-links-stay",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh an-account-goes-and-its-links-stay same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "leaving-a-team-stops-nothing",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh leaving-a-team-stops-nothing same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "leaving-a-team-stops-them-everywhere",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh leaving-a-team-stops-them-everywhere same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "another-address-is-called-made",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh another-address-is-called-made same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-link-of-the-public-route-becomes-the-owners",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-link-of-the-public-route-becomes-the-owners same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-owner-is-shown-links-that-ended-at-the-claim",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-owner-is-shown-links-that-ended-at-the-claim same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-old-link-works-again-after-the-claim",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh an-old-link-works-again-after-the-claim same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-new-link-ends-at-the-claim",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-new-link-ends-at-the-claim same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "every-link-there-is-goes-on",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh every-link-there-is-goes-on fresh src/__tests__/plan-link-promise-migration-postgres.test.ts",
+     "expect": "fail"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "types-typecheck",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/services/plan-share-links.ts src/services/plan-view-links.ts src/services/plan-access.ts src/services/plan-load.ts src/services/offboarding.ts src/services/venue-team-removal.ts src/services/visitor-plan-pdf.ts src/routes/plan-link-routes.ts src/routes/plans.ts src/routes/public-plan-views.ts src/routes/webhooks.ts src/scripts/run-platform-postgres-tests.ts src/__tests__/helpers/plan-readers.ts src/__tests__/clerk-offboarding-persistence.test.ts src/__tests__/visitor-plan-pdf.test.ts src/__tests__/plan-share-links-postgres.test.ts src/__tests__/plan-view-links-postgres.test.ts src/__tests__/visitor-plan-postgres.test.ts src/__tests__/plan-load-postgres.test.ts src/db/schema.ts src/__tests__/venue-team-removal-persistence.test.ts src/__tests__/erasure-plan-document-postgres.test.ts src/__tests__/plan-link-promise-migration-postgres.test.ts"
+    },
+    {
+     "name": "platform-gate-3-of-3",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 3/3"
+    }
+   ]
+  }
+ }
+}

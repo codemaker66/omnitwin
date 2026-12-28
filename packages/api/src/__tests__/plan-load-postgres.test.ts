@@ -150,6 +150,10 @@ const CALLERS = {
 } as const satisfies Record<string, Caller>;
 type CallerName = keyof typeof CALLERS;
 const CALLER_NAMES = Object.keys(CALLERS) as CallerName[];
+/** Who may give out links that show a plan: whoever made one that is nobody's, its owner, and who looks after the plans at the venue for one of its own. */
+const MAY_SHARE: Readonly<Record<"preview" | "owned" | "venue", readonly CallerName[]>> = {
+  preview: ["its maker", "its maker, signed in"], owned: ["the owner"], venue: ["the venue's admin", "the venue's manager", "the venue's staff"],
+};
 
 /** What a caller is to a plan: a class of reader, 403 (signed in, not theirs) or 404. */
 type Verdict = PlanReader | 403 | 404;
@@ -558,7 +562,7 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
               as: verdict, mode: "view",
               viewReason: lockHolds ? kind.held : kind.room === "saloon" ? "room-not-furnished" : "saving-not-open",
               withheld: byLink ? ["notes", "brief"] : [],
-              can: { claim: false, send: null, withdraw: await mayWithdrawToday(stored.id, caller) },
+              can: { claim: false, send: null, withdraw: await mayWithdrawToday(stored.id, caller), share: MAY_SHARE[kind.class].includes(callerName) },
             },
             review: {
               status: kind.review, note: kind.answered === true && !byLink ? REVIEW_NOTE : null,

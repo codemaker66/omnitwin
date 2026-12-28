@@ -92,6 +92,8 @@ const ENVELOPE_FIELDS = {
       claim: z.boolean(),
       send: z.enum(["enquiry", "review"]).nullable(),
       withdraw: z.boolean(),
+      /** Whether they may give out links that only show this plan. */
+      share: z.boolean(),
     }),
   }),
   review: z.strictObject({
