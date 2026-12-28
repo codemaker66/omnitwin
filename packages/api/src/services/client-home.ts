@@ -1,12 +1,16 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, max, notInArray, or, sql } from "drizzle-orm";
 import {
   CLIENT_HOME_PLAN_LIMIT,
   ClientHomeSchema,
   EVENT_ENDED_STATUSES,
+  clientPlanStanding,
   type ClientHome,
+  type ClientPlanReview,
+  type ConfigurationReviewStatus,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import {
+  configurationReviewHistory,
   configurations,
   eventConfigurationLinks,
   events,
@@ -38,7 +42,7 @@ const LIVE_VARIANT_STATUSES = ["draft", "candidate", "approved"] as const;
 
 /** Both reads share one committed snapshot, so a plan never names an event
  *  the same answer leaves out. */
-export async function loadClientHome(db: Database, userId: string): Promise<ClientHome> {
+export async function loadClientHome(db: Database, userId: string, asked: { readonly review: boolean } = { review: false }): Promise<ClientHome> {
   return db.transaction(async (tx) => {
     const linkRows = await tx.select({
       configurationId: configurations.id,
@@ -108,6 +112,8 @@ export async function loadClientHome(db: Database, userId: string): Promise<Clie
       id: configurations.id,
       name: configurations.name,
       updatedAt: configurations.updatedAt,
+      status: configurations.reviewStatus,
+      submittedAt: configurations.submittedAt,
       space: { id: spaces.id, name: spaces.name },
       venue: { id: venues.id, name: venues.name },
     }).from(configurations)
@@ -116,6 +122,7 @@ export async function loadClientHome(db: Database, userId: string): Promise<Clie
       .where(ownPlans)
       .orderBy(desc(configurations.updatedAt), asc(configurations.id))
       .limit(CLIENT_HOME_PLAN_LIMIT);
+    const reviewOf = asked.review ? await reviewsOf(tx, planRows) : null;
 
     return ClientHomeSchema.parse({
       events: [...eventsById.values()].map(({ row, plans }) => ({
@@ -125,12 +132,39 @@ export async function loadClientHome(db: Database, userId: string): Promise<Clie
         venue: row.venue,
         layoutCount: plans.size,
       })),
-      plans: planRows.map((plan) => ({
-        ...plan,
-        updatedAt: plan.updatedAt.toISOString(),
-        eventId: eventOfPlan.get(plan.id) ?? null,
+      plans: planRows.map(({ id, name, updatedAt, space, venue }) => ({
+        id, name, space, venue,
+        updatedAt: updatedAt.toISOString(),
+        eventId: eventOfPlan.get(id) ?? null,
+        ...(reviewOf === null ? {} : { review: reviewOf.get(id) ?? null }),
       })),
       planTotal: count?.total ?? 0,
     });
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
+}
+
+/** How each of these plans stands with the venue, and since when: the time of the send while the venue has it, else the
+ *  last move into the state it is in. A move that nobody recorded has no time. */
+async function reviewsOf(
+  tx: Pick<Database, "select">,
+  plans: readonly { readonly id: string; readonly status: ConfigurationReviewStatus; readonly submittedAt: Date | null }[],
+): Promise<ReadonlyMap<string, ClientPlanReview>> {
+  const sent = plans.flatMap(({ status, ...plan }) => {
+    const stands = clientPlanStanding(status);
+    return stands === null ? [] : [{ ...plan, stands }];
+  });
+  if (sent.length === 0) return new Map();
+  const moves = await tx.select({ id: configurations.id, at: max(configurationReviewHistory.createdAt) })
+    .from(configurationReviewHistory)
+    .innerJoin(configurations, and(
+      eq(configurations.id, configurationReviewHistory.configurationId),
+      eq(configurations.reviewStatus, configurationReviewHistory.toStatus),
+    ))
+    .where(inArray(configurations.id, sent.map((plan) => plan.id)))
+    .groupBy(configurations.id);
+  const movedAt = new Map(moves.map((move) => [move.id, move.at?.toISOString() ?? null]));
+  return new Map(sent.map(({ id, stands, submittedAt }) => [id, {
+    stands,
+    since: stands === "with-the-venue" ? submittedAt?.toISOString() ?? null : movedAt.get(id) ?? null,
+  }]));
 }

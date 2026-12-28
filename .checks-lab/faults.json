@@ -1,0 +1,7 @@
+{
+  "another-plans-answer-counts": { "file": "packages/api/src/services/client-home.ts", "from": "      eq(configurations.reviewStatus, configurationReviewHistory.toStatus),\n", "to": "" },
+  "the-answers-day-is-the-sends": { "file": "packages/api/src/services/client-home.ts", "from": "stands === \"with-the-venue\" ? submittedAt?.toISOString() ?? null : movedAt.get(id) ?? null", "to": "submittedAt?.toISOString() ?? null" },
+  "the-sends-day-is-the-last-moves": { "file": "packages/api/src/services/client-home.ts", "from": "stands === \"with-the-venue\" ? submittedAt?.toISOString() ?? null : movedAt.get(id) ?? null", "to": "movedAt.get(id) ?? null" },
+  "every-page-is-told": { "file": "packages/api/src/routes/client-home.ts", "from": "{ review: query.success && query.data.review === \"true\" }", "to": "{ review: true }" },
+  "the-first-answer-counts": { "file": "packages/api/src/services/client-home.ts", "from": "at: max(configurationReviewHistory.createdAt)", "to": "at: min(configurationReviewHistory.createdAt)" }
+}

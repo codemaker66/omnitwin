@@ -85,7 +85,7 @@ describe.skipIf(testUrl === undefined)("the client's own home on isolated Postgr
   let server: FastifyInstance;
   const fixtureSchema = `client_home_${randomUUID().replaceAll("-", "")}`;
   const tables: PgTable[] = [
-    schema.users, schema.venues, schema.spaces, schema.configurations, schema.placedObjects,
+    schema.users, schema.venues, schema.spaces, schema.configurations, schema.configurationReviewHistory, schema.placedObjects,
     schema.events, schema.eventConfigurationLinks, schema.layoutVariants, schema.eventPhases, schema.bookings,
   ];
 
@@ -286,6 +286,48 @@ describe.skipIf(testUrl === undefined)("the client's own home on isolated Postgr
       }
     },
   );
+
+  it("says how each plan stands with the venue, and since when, to a page that asks", async () => {
+    const [sent, answered, before] = ["2026-12-20T09:00:00.000Z", "2026-12-24T11:00:00.000Z", "2026-12-01T09:00:00.000Z"];
+    const moved = (configurationId: string, toStatus: string, at: string) => ({ configurationId, fromStatus: "submitted", toStatus, changedBy: STAFF.id, note: "INTERNAL_NOTE", createdAt: new Date(at) });
+    const stands = async (status: string): Promise<unknown> => {
+      await db.update(schema.configurations).set({ reviewStatus: status, submittedAt: status === "draft" ? null : new Date(sent) }).where(eq(schema.configurations.id, PLAN_ALONE));
+      const response = await server.inject({ method: "GET", url: "/client-home?review=true", headers: headers(PLANNER) });
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.body).not.toMatch(/INTERNAL_|changes_requested|under_review|submitted/u);
+      const { plans } = ClientHomeSchema.parse(response.json<{ data: unknown }>().data);
+      // The others were never sent, and each says so.
+      expect(plans.filter((plan) => plan.id !== PLAN_ALONE).map((plan) => plan.review)).toEqual([null, null, null, null]);
+      return plans.find((plan) => plan.id === PLAN_ALONE)?.review;
+    };
+    // An answer nobody recorded has no time. The time of the send is not given as that of the answer.
+    expect(await stands("approved")).toEqual({ stands: "approved", since: null });
+    await db.insert(schema.configurationReviewHistory).values([
+      ...["changes_requested", "rejected", "approved", "withdrawn", "archived"].flatMap((status) => [moved(PLAN_ALONE, status, before), moved(PLAN_ALONE, status, answered)]),
+      // Another plan's answer is not this one's.
+      moved(PLAN_VARIANT, "approved", "2026-12-27T09:00:00.000Z"),
+      moved(PLAN_CLIENT, "approved", "2026-12-28T09:00:00.000Z"),
+    ]);
+    expect(await stands("draft")).toBeNull();
+    expect(await stands("submitted")).toEqual({ stands: "with-the-venue", since: sent });
+    expect(await stands("under_review")).toEqual({ stands: "with-the-venue", since: sent });
+    expect(await stands("changes_requested")).toEqual({ stands: "changes-asked", since: answered });
+    expect(await stands("rejected")).toEqual({ stands: "declined", since: answered });
+    expect(await stands("approved")).toEqual({ stands: "approved", since: answered });
+    expect(await stands("withdrawn")).toEqual({ stands: "taken-back", since: answered });
+    expect(await stands("archived")).toEqual({ stands: "put-away", since: answered });
+  });
+
+  it("leaves it out for a page from before it, whose reading of a plan is strict", async () => {
+    await db.update(schema.configurations).set({ reviewStatus: "approved" }).where(eq(schema.configurations.id, PLAN_ALONE));
+    for (const url of ["/client-home", "/client-home?review=yes", "/client-home?review=false"]) {
+      const response = await server.inject({ method: "GET", url, headers: headers(PLANNER) });
+      expect([url, response.statusCode]).toEqual([url, 200]);
+      for (const plan of response.json<{ data: { plans: object[] } }>().data.plans) {
+        expect(Object.keys(plan).sort(), url).toEqual(["eventId", "id", "name", "space", "updatedAt", "venue"]);
+      }
+    }
+  });
 
   it("answers a person with nothing yet with empty lists, not an error", async () => {
     const data = await home(NEWCOMER);
