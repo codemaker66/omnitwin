@@ -572,6 +572,32 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person and the plans t
     });
   });
 
+  it("takes a person's name out of what a plan is for, where nothing else of the plan names them, and leaves the day and the hours", async () => {
+    await withDocumentPlans(f.pool, async () => {
+      const name = "Ishbel Eventname";
+      const who = await person(name);
+      const activity = { room: "grand-hall", fold: 0, setup: "", finish: "", layout: "", guests: "", covers: "", coversReview: false } as const;
+      const brief = (title: string, use: string): StoredPlanDocumentV1["brief"] => ({
+        title, date: "2027-01-23", guests: "96", exclusive: false,
+        schedule: [{ ...activity, key: "4b0c6f0e-2a53-4a6e-9d11-6b7f1f6c2a01", use, time: "19:00" }, { ...activity, key: "4b0c6f0e-2a53-4a6e-9d11-6b7f1f6c2a02", use: "Dancing", time: "21:00" }],
+      });
+      const table = standing({ label: "Top table" });
+      const plan = await storedPlan(who, { ...documentOf(table), brief: brief(`${name}'s 60th birthday`, `Toast by ${name}`) });
+      const before = await planRow(plan);
+
+      const erased = await post(`/people/${who.id}/erase`, "admin");
+      expect(erased.statusCode, erased.body).toBe(200);
+
+      const expected = { ...documentOf(table), brief: brief("Erased's 60th birthday", "Toast by Erased") };
+      const after = await storedRow(plan);
+      expect(StoredPlanDocumentV1Schema.parse(after.document)).toEqual(expected);
+      expect(after.digest).toBe(planStoredContentDigest(expected));
+      expect(await everyCopy(plan)).not.toContain("Eventname");
+      expect(await planRow(plan)).toEqual({ ...before, removals: before.removals + 1 });
+      expect(await verifyPlanProjections(f.db)).toEqual({ checked: 1, mismatched: 0, unread: 0 });
+    });
+  });
+
   it("rewords the stored document a history entry holds, which can still be read, and the entry's rows with it", async () => {
     await withDocumentPlans(f.pool, async () => {
       const name = "Ty Oh";

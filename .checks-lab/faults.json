@@ -1,0 +1,19 @@
+{
+ "the-checker-excuses-a-tab-that-is-alone": {
+  "file": "packages/studio-bridge/src/model/protocol/account.ts",
+  "from": "one !== page && !one.asleep && one.saysReload",
+  "to": "!one.asleep",
+  "by": [
+   "protocol/event-details"
+  ]
+ },
+ "the-checker-excuses-what-the-device-knows": {
+  "file": "packages/studio-bridge/src/model/protocol/account.ts",
+  "from": "(couldBeShown(record) || !pages.some(",
+  "to": "(pages.length === 0 || !pages.some(",
+  "by": [
+   "protocol/event-details",
+   "protocol/judge"
+  ]
+ }
+}

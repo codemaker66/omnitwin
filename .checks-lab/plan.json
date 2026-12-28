@@ -1,0 +1,48 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-core",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.core.json"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/studio-bridge",
+     "run": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/"
+    },
+    {
+     "name": "every-case",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/vitest/vitest.mjs run --reporter=default"
+    },
+    {
+     "name": "sessions-with-an-event",
+     "run": "node .checks-lab/many.mjs 4 with-an-event src/__tests__/protocol/sessions.event.test.ts 16200001 12 1000 4"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "sessions-with-an-event-over-the-real-records",
+     "run": "node .checks-lab/many.mjs 4 with-an-event-real src/__tests__/records/machine.sessions.test.ts 16240001 20 1000 4 \"says what the event is\""
+    },
+    {
+     "name": "the-session-that-ended-wrong",
+     "run": "node .checks-lab/many.mjs 4 that-one src/__tests__/records/machine.sessions.test.ts 16000001 1 1000 4 \"says what the event is\""
+    },
+    {
+     "name": "planted-in-the-bridge",
+     "run": "node .checks-lab/planted.mjs 0 1 3"
+    }
+   ]
+  }
+ }
+}
