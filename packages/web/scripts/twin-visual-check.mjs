@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
 // twin-visual-check — screenshot pass for the Twin walkthrough.
-// Standalone Playwright, same pattern as rite-visual-check.mjs. Needs the web
+// Standalone Playwright, same pattern as visual-check.mjs. Needs the web
 // dev server on 5173 AND the forged bundle at public/twin/trades-hall
 // (skips gracefully when the bundle is absent — CI machines don't carry it).
 //
