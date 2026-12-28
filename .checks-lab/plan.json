@@ -1,0 +1,25 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "closed-saving-as-it-was",
+     "dir": "packages/api",
+     "old": { "commit": "50e9b0a90509f3d0be38b9af70d7eed6aa77c14d", "paths": ["packages/api/src/__tests__/plan-closed-postgres.test.ts"] },
+     "run": "bash ../../.checks-lab/closed-saving.sh closed-saving-as-it-was fail 1",
+     "expect": "fail"
+    },
+    {
+     "name": "closed-saving-with-the-sweep-standing-still",
+     "dir": "packages/api",
+     "run": "bash ../../.checks-lab/closed-saving.sh closed-saving-with-the-sweep-standing-still pass 3"
+    },
+    {
+     "name": "check-sh",
+     "dir": ".",
+     "run": "env -u CI -u GITHUB_ACTIONS -u LAB_PG $(env | grep -o '^VENVIEWER_[A-Z0-9_]*' | sed 's/^/-u /' | tr '\\n' ' ') CHECK_SECONDS=2000 bash scripts/check.sh"
+    }
+   ]
+  }
+ }
+}
