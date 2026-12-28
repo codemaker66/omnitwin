@@ -25,7 +25,7 @@ const ENVELOPE: PlanEnvelopeV1 = {
     floorPlanOutline: [{ x: -10.57, y: -5.295 }, { x: 10.57, y: -5.295 }, { x: 10.57, y: 5.295 }, { x: -10.57, y: 5.295 }],
   },
   access: { as: "maker", mode: "view", viewReason: "saving-not-open", withheld: [], can: { claim: false, send: null, withdraw: false } },
-  review: { status: "draft", note: null, sentAt: null, savedSinceSent: null, sentVersion: null, approvedVersion: null },
+  review: { status: "draft", note: null, answeredAt: null, sentAt: null, savedSinceSent: null, sentVersion: null, approvedVersion: null },
   basis: "live",
   limits: { pieces: 1000, bodyBytes: 1_048_576, schemas: ["plan-document.v1"] },
   document,
@@ -80,6 +80,17 @@ describe("the answer to opening a plan", () => {
       const data = { ...ENVELOPE, review: { ...review, ...one } };
       expect(PlanEnvelopeV1Schema.safeParse(data).success, JSON.stringify(one)).toBe(false);
       expect(() => readPlanLoadResponse(JSON.parse(JSON.stringify({ data }))), JSON.stringify(one)).toThrow();
+    }
+  });
+
+  it("says when the venue answered, or null, and is refused without a word on it", () => {
+    const { review } = ENVELOPE;
+    for (const status of ["changes_requested", "rejected"] as const) {
+      const sent: PlanEnvelopeV1 = { ...ENVELOPE, review: { ...review, status, note: "TEST ONLY nearer the door", answeredAt: "2026-12-19T09:30:00.123Z" } };
+      expect(readPlanLoadResponse(JSON.parse(JSON.stringify({ data: sent })))).toEqual({ kind: "whole", envelope: sent });
+    }
+    for (const answeredAt of [undefined, "", "19 December 2026", 1_797_000_000, false]) {
+      expect(PlanEnvelopeV1Schema.safeParse({ ...ENVELOPE, review: { ...review, answeredAt } }).success, String(answeredAt)).toBe(false);
     }
   });
 
