@@ -70,6 +70,27 @@ same way (`statusOfEmptiedEvent`): it may not stay confirmed with nothing on the
 Diary. A booking given to it later makes it live again, as `confirmed` or `draft`: a
 later step a person had recorded is not brought back.
 
+## The day a layout is for
+
+A client asks for a day (`enquiries.preferred_date`); the Diary books one. A
+layout is dated by the live booking that holds its room for its event, never by
+the day that was asked for: of several, the first not over yet, and the last one
+when all are over (`bookingForSheet` in `services/hallkeeper-sheet-v2-data.ts`).
+The setup sheet, the reviews desk and the email that tells the hallkeepers of an
+approval (`bookedDayOf` in `routes/configuration-reviews.ts`) all go by it. With
+no booking the desk and the email say "Not in the Diary", and give no day.
+
+The sheet and the email share one reading (`resolveTiming`). The desk has its own
+(`services/pending-review-facts.ts`), and it gives another answer in three cases:
+
+- The hire starts the evening before. Sheet and email give the day guests come
+  in; the desk gives the day the booking starts.
+- The event is cancelled, lost or deleted and its booking still stands. Sheet and
+  email leave it out (`eventsGoingAhead`); the desk still counts it.
+- The layout is tied to an event only by a phase it was frozen onto
+  (`linkedEventIds`). Sheet and email count that event; the desk does not, and
+  says "Not in the Diary" when there is no other.
+
 ## The event's numbers
 
 How many guests an event is for is asked three ways, and each is given once, on

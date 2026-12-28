@@ -90,7 +90,7 @@ async function letterheadEmails(): Promise<readonly { readonly name: string; rea
     }),
     configRejected({ ...review, rejectedByName: "Elaine", editorUrl: "https://example.test/plan/1", note: "Exits are blocked." }),
     configChangesRequested({ ...review, requestedByName: "Elaine", editorUrl: "https://example.test/plan/1", note: "Move the top table." }),
-    hallkeeperNotified({ ...review, eventDate: "2027-05-14", hallkeeperUrl: "https://example.test/h" }),
+    hallkeeperNotified({ ...review, bookedDay: "Friday 14 May 2027", hallkeeperUrl: "https://example.test/h" }),
     requestEscalation({
       adminName: "Elaine", kindLabel: "Chairs", quantity: 10, roomName: "Grand Hall", requestedByName: "Sam",
       detail: null, waitingMinutes: 12, dayBoardUrl: "https://example.test/day",
