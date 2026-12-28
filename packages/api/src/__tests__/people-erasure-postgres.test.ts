@@ -1596,6 +1596,45 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     await refused(person, "PERSON_HAS_BOOKING");
   });
 
+  it.each([
+    ["a layout is linked to her event", "event"],
+    ["her proposal's layout is linked to another event", "layout"],
+  ])("answers RETRY when %s between its reads and its locks, changes nothing, and leaves her name on neither when tried again", async (_what, hers) => {
+    const name = "Isla Latelink";
+    const email = `isla.latelink-${randomUUID().slice(0, 8)}@example.test`;
+    const person = await f.addPerson({ name, emails: [email] });
+    peopleIds.push(person);
+    leadEmails.push(email);
+    const asked = await enquiry({ email, contactId: person, name });
+    const released = await bound({ enquiryId: asked, kind: "hold", title: "TEST ONLY Isla's released hold" });
+    await f.pool.query("UPDATE bookings SET status = 'released' WHERE id = $1", [released.id]);
+    // Nothing leads from her to this layout, or to this event, until the link is made.
+    const plan = await layout("TEST ONLY round tables", { specialInstructions: "TEST ONLY quiet corner", dayOfContact: { name, role: "Client", phone: null, email } });
+    if (hers === "layout") await proposal({ enquiryId: asked, layoutId: plan, title: "TEST ONLY her quote" });
+    const eventId = hers === "event" ? released.eventId : await bookedEvent({ kind: "hold", status: "released", eventName: `TEST ONLY ${name} tasting` });
+    let link: LightMyRequestResponse | undefined;
+    const outcome = await beside({
+      // Something holds the hold it read, so it stops at the bookings...
+      first: async (writer) => { await writer.query("SELECT id FROM bookings WHERE id = $1 FOR UPDATE", [released.id]); },
+      erase: () => post(`/people/${person}/erase`, "admin"),
+      table: "bookings",
+      // ...while a colleague links the layout to the event, and is told it is done.
+      then: async () => { link = await post(`/events/${eventId}/configuration-links`, "admin", { configurationId: plan }); },
+    }) as LightMyRequestResponse;
+    expect(link?.statusCode, link?.body).toBe(201);
+    expect(outcome.statusCode, outcome.body).toBe(409);
+    expect(outcome.json<{ code: string }>().code).toBe("RETRY");
+    expect(await count("contacts WHERE id = $1 AND erased_at IS NULL", [person])).toBe(1);
+
+    const again = await post(`/people/${person}/erase`, "admin");
+    expect(again.statusCode, again.body).toBe(200);
+    expect(await count("configurations WHERE id = $1 AND metadata::text NOT ILIKE '%latelink%'", [plan])).toBe(1);
+    expect(await count("events WHERE id = $1 AND name NOT ILIKE '%latelink%'", [eventId])).toBe(1);
+    // The link itself, and the words that are not hers, stay.
+    expect(await count("event_configuration_links WHERE event_id = $1 AND configuration_id = $2", [eventId, plan])).toBe(1);
+    expect(await value("SELECT metadata->'instructions'->>'specialInstructions' AS value FROM configurations WHERE id = $1", [plan])).toBe("TEST ONLY quiet corner");
+  });
+
   it("leaves the reason of a decision prepared while the erasure waits: only the decisions it locked lose theirs", async () => {
     // Decisions are kept for good and restrict their venue, so this case
     // uses a venue of its own that stays in the disposable database.

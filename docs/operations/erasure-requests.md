@@ -241,8 +241,9 @@ written before the erasure takes the proposal is found by it. A client's answer 
 commits after the erasure's reads counts as made after the erasure.
 
 A booking written from one of their enquiries, or onto one of their events, or a deal or proposal made for them or
-given to someone else, or a layout made or taken over under an account of theirs, between the erasure's reads and its locks makes the erasure answer `RETRY` itself (nothing is
-half-done; try again).
+given to someone else, or a layout made or taken over under an account of theirs, or a layout linked to one of their
+events or one of theirs to another event, between the erasure's reads and its locks makes the erasure answer `RETRY`
+itself (nothing is half-done; try again).
 
 These can still meet the erasure in a circle, a real deadlock that PostgreSQL ends by rolling one side back: two
 erasures of one household's members at the same moment (erase household members one after the other); a call or a
