@@ -1,0 +1,43 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "shown-confirm",
+     "dir": ".",
+     "run": "cp .checks-lab/show-confirm.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LANGUAGE=en_GB LANG=en_GB.UTF-8 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/show-confirm.spec.ts --reporter=list --retries=0 -g \"the first screen: one-ready|the drawer: whose booking it is\"); c=$?; rm -f packages/web/e2e/show-confirm.spec.ts; exit $c"
+    },
+    {
+     "name": "shown-request",
+     "dir": ".",
+     "run": "cp .checks-lab/show-request.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LANGUAGE=en_GB LANG=en_GB.UTF-8 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/show-request.spec.ts --reporter=list --retries=0 -g \"(390|1440) (first-client-wrote|card-typed|client)$\"); c=$?; rm -f packages/web/e2e/show-request.spec.ts; exit $c"
+    },
+    {
+     "name": "shown-prices",
+     "dir": ".",
+     "run": "cp .checks-lab/show-prices.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LANGUAGE=en_GB LANG=en_GB.UTF-8 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/show-prices.spec.ts --reporter=list --retries=0 -g \"the desk writes the next quote|the client reads which number\"); c=$?; rm -f packages/web/e2e/show-prices.spec.ts; exit $c"
+    },
+    {
+     "name": "shown-sheet",
+     "dir": ".",
+     "run": "cp .checks-lab/show-sheet.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LANGUAGE=en_GB LANG=en_GB.UTF-8 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/show-sheet.spec.ts --reporter=list --retries=0 -g \"a changed number, a check cleared since\"); c=$?; rm -f packages/web/e2e/show-sheet.spec.ts; exit $c"
+    },
+    {
+     "name": "shown-night",
+     "dir": ".",
+     "run": "cp .checks-lab/show-night.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LANGUAGE=en_GB LANG=en_GB.UTF-8 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/show-night.spec.ts --reporter=list --retries=0 -g \"a: the line|b: at ten to midnight|h: \"); c=$?; rm -f packages/web/e2e/show-night.spec.ts; exit $c"
+    }
+   ]
+  }
+ }
+}

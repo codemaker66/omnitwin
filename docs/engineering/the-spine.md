@@ -85,9 +85,9 @@ enquiry first (the join's step 1), then the proposal (step 3).
   be anybody's, so each counts, but in an event made for this proposal. The event a proposal leaves is kept, though
   nothing may point at it any more, without the client name it was given from the
   proposal's enquiry (below).
-- Once an agreement or a deposit request in force stands on it, an edit that would
-  move its event is refused whole (409 `PROPOSAL_EVENT_FIXED`): both were given for
-  that event.
+- Once an agreement, a deposit request in force or a payment the venue recorded stands
+  on it, an edit that would move its event is refused whole (409
+  `PROPOSAL_EVENT_FIXED`): each was given for that event.
 - What is announced about a proposal is announced on its own event
   (`proposalEventContext`), never on one found through its plan. So a change staff
   make to a proposal with no plan now reaches the people who read its event, the
@@ -839,6 +839,9 @@ the status and the dates").
   `updateBookingCore` takes that booking again and reaches its event. A decision
   moves only a booking's times, never its event, so its path never reaches an
   enquiry, a deal or a proposal.
+- An address's own lock (`lockAuthEmail`: a sign-in, a team invitation, letting
+  somebody in to an event) comes before all of these
+  ([client event access](event-client-access.md)).
 - An enquiry row is locked `FOR NO KEY UPDATE`, never `FOR UPDATE`, before any row
   that references it is inserted in the same transaction.
 - New code takes an event only `FOR NO KEY UPDATE` (every row written onto an event

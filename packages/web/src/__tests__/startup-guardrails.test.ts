@@ -51,6 +51,7 @@ describe("web startup guardrails", () => {
       expect(source.split(module), file).toHaveLength(2);
       expect(source, file).toContain(`loadOptional(() => ${module})`);
     }
+    expect(await readFile(resolve("src/lib/send-kept-work.ts"), "utf-8")).toContain('loadOptional(() => import("./night-outbox.js"))');
   });
 
   it("keeps external @imports out of stylesheets", async () => {
