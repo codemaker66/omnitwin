@@ -93,6 +93,9 @@ import {
 // asks again every 30 seconds. That is the same question once more, so the
 // answer to any of them is taken: where each takes longer than 30 seconds, a
 // list still lands.
+//
+// While the live channel is down nobody hears of a new request, so the list
+// may be behind (`lineDown`) until it is read again on the next line.
 // ---------------------------------------------------------------------------
 
 const CLOCK_TICK_MS = 30_000;
@@ -169,6 +172,7 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
   const [requests, setRequests] = useState<readonly VenueRequest[]>([]);
   const [status, setStatus] = useState<SlotRequestsApi["status"]>("loading");
   const [asReadAtMs, setAsReadAtMs] = useState<number | null>(null);
+  const [lineDown, setLineDown] = useState(false);
   // The venue's clock, as the board reads it, never this device's own.
   const [nowMs, setNowMs] = useState(() => correctedNowMs());
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -193,6 +197,8 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
   const unreadRef = useRef(false);
   // When the last list that landed was asked for; null before one has.
   const landedAskedAtRef = useRef<number | null>(null);
+  // Whether the live line is up, and the first question asked since it was.
+  const lineRef = useRef({ up: true, from: 1 });
   // Runs from the first question still without an answer to its 25 seconds.
   const unansweredRef = useRef<number | null>(null);
   // Whether the board is still here: a replay or a press may outlive it and
@@ -225,6 +231,9 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     if (!again || landedSequenceRef.current >= countsFromRef.current) countsFromRef.current = sequence;
     readingRef.current = sequence;
     const askedAtMs = Date.now();
+    // Asked for on the line that is up now, the list is no longer behind for
+    // the line's sake once it has landed, or says itself that it could not.
+    const onThisLine = (): boolean => lineRef.current.up && sequence >= lineRef.current.from;
     // The list last read stands, from when it was asked for. It stays "error"
     // while it is tried again: the words, and a screen reader, would else
     // change every 30 seconds.
@@ -233,6 +242,7 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
       unreadRef.current = true;
       setAsReadAtMs(landedAskedAtRef.current);
       setStatus("error");
+      if (onThisLine()) setLineDown(false);
     };
     // Live words ask again every few seconds, so a new question never starts
     // the 25 seconds afresh. One that is only late is still being read: the
@@ -249,9 +259,10 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
         landedRef.current += 1;
         unreadRef.current = false;
         landedAskedAtRef.current = askedAtMs;
-        setAsReadAtMs(null);
+        setAsReadAtMs(onThisLine() ? null : askedAtMs);
         setRequests(snapshot);
         setStatus("ready");
+        if (onThisLine()) setLineDown(false);
         // The clock moves with the snapshot, so a request that has just
         // arrived is judged fresh and the slot pulses exactly once.
         setNowMs(correctedNowMs());
@@ -357,12 +368,21 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     };
     const unsubscribe = subscribeRequestsLive((event) => {
       if (event.kind === "request" && event.venueId === venueId) scheduleRefresh();
+      if (event.kind === "connection") {
+        lineRef.current = { up: event.connected, from: sequenceRef.current + 1 };
+        if (!event.connected) {
+          setLineDown(true);
+          setAsReadAtMs(landedAskedAtRef.current);
+        }
+      }
       // The channel opened, the first time or again: what happened before it
       // did was not heard, so the list is read again rather than trusted.
       if (event.kind === "reconnected") scheduleRefresh();
     });
     return () => {
       unsubscribe();
+      lineRef.current = { up: true, from: 1 };
+      setLineDown(false);
       if (debounceRef.current !== null) {
         window.clearTimeout(debounceRef.current);
         debounceRef.current = null;
@@ -639,12 +659,12 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
   const value = useMemo<SlotRequestsApi>(
     () => enabled
       ? {
-        status, asReadAtMs, nowMs, requests, requestsFor, retry: readAgain, ask, move, busyId, failure, handlers,
+        status, asReadAtMs, lineDown, nowMs, requests, requestsFor, retry: readAgain, ask, move, busyId, failure, handlers,
         waitingSteps, notices, replayNotices, dismissNotice,
       }
       : SLOT_REQUESTS_UNAVAILABLE,
     [
-      enabled, status, asReadAtMs, nowMs, requests, requestsFor, readAgain, ask, move, busyId, failure, handlers,
+      enabled, status, asReadAtMs, lineDown, nowMs, requests, requestsFor, readAgain, ask, move, busyId, failure, handlers,
       waitingSteps, notices, replayNotices, dismissNotice,
     ],
   );

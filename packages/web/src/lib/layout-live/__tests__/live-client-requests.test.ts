@@ -102,7 +102,10 @@ class ScriptedSocket implements LiveSocket {
   onmessage: ((event: { readonly data: unknown }) => void) | null = null;
   onclose: (() => void) | null = null;
   onerror: (() => void) | null = null;
-  send(): void { /* frames to the hub cost no request */ }
+  /** Frames to the hub cost no request; each ping is answered, as the API answers it. */
+  send(data: string): void {
+    if ((JSON.parse(data) as { readonly type: string }).type === "ping") this.receive({ type: "pong" });
+  }
   close(): void {
     if (this.readyState === 3) return;
     this.readyState = 3;

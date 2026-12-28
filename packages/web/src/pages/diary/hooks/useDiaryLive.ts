@@ -5,9 +5,11 @@ import { forgetAnswersAhead } from "../../../api/answers-ahead.js";
 import { getAuthToken } from "../../../api/client.js";
 import { observeServerNow } from "../../../lib/clock-offset.js";
 import {
+  CLIENT_PING_MS,
   COMMAND_ACK_TIMEOUT_MS,
   nextBackoffMs,
   parseLiveMessage,
+  watchLine,
   type LivePresenceUser,
 } from "../lib/live-protocol.js";
 import {
@@ -33,6 +35,9 @@ import {
 //                    returns a promise), `connected` waits for it, so the
 //                    board never says Live on the strength of an older read.
 //   - reconnect    → exponential backoff, then a hello as above.
+//   - silence      → a line that dies without a word is let go by the hook
+//                    itself (watchLine), so the board never goes on saying
+//                    Live on it, and then as any drop.
 //   - commands     → T-537: while authenticated, the hook registers a sender
 //                    with the command-channel registry; api/diary.ts routes
 //                    mutations through it. Acks settle in-flight promises by
@@ -43,8 +48,6 @@ import {
 //
 // Presence is advisory display, never a correctness mechanism (Canon §9).
 // ---------------------------------------------------------------------------
-
-const CLIENT_PING_MS = 15_000;
 
 export interface DiaryLive {
   readonly connected: boolean;
@@ -147,18 +150,43 @@ export function useDiaryLive(
       if (disposed) return;
       const ws = new WebSocket(wsUrl);
       socket = ws;
+      const line = watchLine();
+
+      /** The line is gone: nothing more is said over it, and a new one is made. */
+      const lost = (): void => {
+        if (socket !== ws) return;
+        socket = null;
+        stopPing();
+        // T-537: the channel died — unregister (identity-checked) and fail
+        // every in-flight command; the api layer rules on each per its
+        // retry policy (in-flight = sent, so creates refuse a blind retry).
+        releaseChannel();
+        rejectAllInFlight("command channel closed");
+        scheduleReconnect();
+      };
+      /** Looks at the line, and lets a dead one go without waiting for its close. */
+      const letGoIfDead = (): boolean => {
+        if (!line.isDead()) return false;
+        lost();
+        ws.close();
+        return true;
+      };
+      // Looked at from the first moment: a line nobody ever answers on is as dead.
+      stopPing();
+      pingTimer = window.setInterval(letGoIfDead, CLIENT_PING_MS);
 
       ws.onopen = () => {
+        line.heard();
         void (async () => {
           const token = await getAuthToken();
-          if (token === null || disposed) {
+          if (token === null || disposed || socket !== ws) {
             ws.close();
             return;
           }
           ws.send(JSON.stringify(device === undefined ? { type: "auth", token } : { type: "auth", token, device }));
           stopPing();
           pingTimer = window.setInterval(() => {
-            if (ws.readyState === WebSocket.OPEN) {
+            if (!letGoIfDead() && ws.readyState === WebSocket.OPEN) {
               ws.send(JSON.stringify({ type: "ping" }));
             }
           }, CLIENT_PING_MS);
@@ -169,6 +197,7 @@ export function useDiaryLive(
         // A frame can already be queued when cleanup runs — never let it
         // resurrect state on an unmounted hook (review P2).
         if (disposed || socket !== ws) return;
+        line.heard();
         const message = parseLiveMessage(frame.data);
         if (message === null) return;
         // D9: every hello and every frame carries the server's clock.
@@ -252,17 +281,7 @@ export function useDiaryLive(
         }
       };
 
-      ws.onclose = () => {
-        if (socket !== ws) return;
-        socket = null;
-        stopPing();
-        // T-537: the channel died — unregister (identity-checked) and fail
-        // every in-flight command; the api layer rules on each per its
-        // retry policy (in-flight = sent, so creates refuse a blind retry).
-        releaseChannel();
-        rejectAllInFlight("command channel closed");
-        scheduleReconnect();
-      };
+      ws.onclose = lost;
 
       ws.onerror = () => {
         ws.close();
