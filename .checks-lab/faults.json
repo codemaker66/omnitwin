@@ -1,0 +1,327 @@
+{
+ "a-line-shown-before-its-vat": {
+  "file": "packages/web/src/components/proposal/quote-vat.ts",
+  "from": "return money(linePaysMinor(quote, line), quote);",
+  "to": "return money(line.lineTotalMinor, quote);"
+ },
+ "one-of-them-shown-before-its-vat": {
+  "file": "packages/web/src/components/proposal/quote-vat.ts",
+  "from": "const pays = linePaysMinor(quote, line);",
+  "to": "const pays = line.lineTotalMinor;"
+ },
+ "a-share-said-as-if-exact": {
+  "file": "packages/web/src/components/proposal/quote-vat.ts",
+  "from": "`about ${money(each, quote)}`",
+  "to": "money(each, quote)"
+ },
+ "no-mark-for-what-carries-none": {
+  "file": "packages/web/src/components/proposal/quote-vat.ts",
+  "from": "if (!carriesVat(line.vat.treatment)) return \"no VAT\";",
+  "to": "if (!carriesVat(line.vat.treatment)) return null;"
+ },
+ "nought-per-cent": {
+  "file": "packages/web/src/components/proposal/quote-vat.ts",
+  "from": "if (!carriesVat(line.vat.treatment)) return \"no VAT\";",
+  "to": "if (!carriesVat(line.vat.treatment)) return \"0% VAT\";"
+ },
+ "a-free-line-marked": {
+  "file": "packages/web/src/components/proposal/quote-vat.ts",
+  "from": " || line.lineTotalMinor === 0) return null;",
+  "to": ") return null;"
+ },
+ "the-lower-rate-not-named": {
+  "file": "packages/web/src/components/proposal/quote-vat.ts",
+  "from": "return line.vat.rateBasisPoints === highest ? null : `${rateWords(line.vat.rateBasisPoints)} VAT`;",
+  "to": "return null;"
+ },
+ "every-line-marked-where-none-carries-any": {
+  "file": "packages/web/src/components/proposal/quote-vat.ts",
+  "from": "  if (highest === null) return null;\n",
+  "to": ""
+ },
+ "vat-said-of-a-quote-that-says-none": {
+  "file": "packages/web/src/components/proposal/quote-vat.ts",
+  "from": "  if (!statesVat(quote)) return null;\n  const rates",
+  "to": "  const rates"
+ },
+ "nought-pounds-of-vat": {
+  "file": "packages/web/src/components/proposal/quote-vat.ts",
+  "from": "if (rates.length === 0) return \"There is no VAT in this total.\";",
+  "to": "if (rates.length === 0) return \"VAT is included: £0.00 at 0%.\";"
+ },
+ "the-mark-never-explained": {
+  "file": "packages/web/src/components/proposal/quote-vat.ts",
+  "from": "? `${included} Items marked “no VAT” carry none.` : included",
+  "to": "? included : included"
+ },
+ "a-mark-explained-that-is-not-there": {
+  "file": "packages/web/src/components/proposal/quote-vat.ts",
+  "from": "return quote.lineItems.some((line) => lineVatMark(quote, line) === \"no VAT\") ?",
+  "to": "return quote.lineItems.length > 0 ?"
+ },
+ "yes-to-a-price-with-no-word-of-vat": {
+  "file": "packages/web/src/components/proposal/quote-vat.ts",
+  "from": "`${total}, with no VAT` : `${total}, VAT included`;",
+  "to": "`${total}, with no VAT` : total;"
+ },
+ "a-contract-price-with-no-word-of-vat": {
+  "file": "packages/web/src/components/proposal/quote-vat.ts",
+  "from": "`${total}, including ${money(vatMinor, quote)} VAT`",
+  "to": "total"
+ },
+ "a-contract-price-before-vat": {
+  "file": "packages/web/src/components/proposal/quote-vat.ts",
+  "from": "  const total = money(quote.totalMinor, quote);\n  if (!statesVat(quote)) return total;\n  const vatMinor",
+  "to": "  const total = money(quote.subtotalMinor, quote);\n  if (!statesVat(quote)) return total;\n  const vatMinor"
+ },
+ "a-contract-line-without-its-mark": {
+  "file": "packages/web/src/components/proposal/quote-vat.ts",
+  "from": "${mark === null ? \"\" : ` (${mark})`}`;",
+  "to": "`;"
+ },
+ "the-page-leaves-the-sentence-out": {
+  "file": "packages/web/src/components/proposal/ProposalDocument.tsx",
+  "from": "{vat !== null && <p className=\"pd-total__vat\" data-testid=\"proposal-vat\">{vat}</p>}",
+  "to": ""
+ },
+ "the-page-leaves-the-marks-out": {
+  "file": "packages/web/src/components/proposal/ProposalDocument.tsx",
+  "from": "{mark !== null && <> <span className=\"pd-vat-mark\">{mark}</span></>}",
+  "to": ""
+ },
+ "the-mark-runs-into-the-line": {
+  "file": "packages/web/src/components/proposal/ProposalDocument.tsx",
+  "from": "{mark !== null && <> <span className=\"pd-vat-mark\">",
+  "to": "{mark !== null && <><span className=\"pd-vat-mark\">"
+ },
+ "an-old-quote-drawn-anew": {
+  "file": "packages/web/src/components/proposal/ProposalDocument.tsx",
+  "from": "{vat === null ? \"pd-total ws-plane\" : \"pd-total pd-total--vat ws-plane\"}",
+  "to": "\"pd-total pd-total--vat ws-plane\""
+ },
+ "the-page-shows-the-lines-sum": {
+  "file": "packages/web/src/components/proposal/ProposalDocument.tsx",
+  "from": "documentMoney(quote.totalMinor, quote.currency)",
+  "to": "documentMoney(quote.subtotalMinor, quote.currency)"
+ },
+ "her-decision-says-nothing-of-vat": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "null : comesToWords(proposal.quote);",
+  "to": "null : comesToWords({ ...proposal.quote, vat: undefined });"
+ },
+ "the-preview-says-nothing-of-vat": {
+  "file": "packages/web/src/pages/ProposalPreviewPage.tsx",
+  "from": "null : comesToWords(proposal.quote);",
+  "to": "null : comesToWords({ ...proposal.quote, vat: undefined });"
+ },
+ "her-agreement-says-nothing-of-vat": {
+  "file": "packages/web/src/components/proposal/ClientContract.tsx",
+  "from": "{priceWords(quote)}, as quoted",
+  "to": "{priceWords({ ...quote, vat: undefined })}, as quoted"
+ },
+ "her-agreement-lines-before-vat": {
+  "file": "packages/web/src/components/proposal/ClientContract.tsx",
+  "from": "{contractLineWords(quote, line)}",
+  "to": "{contractLineWords({ ...quote, vat: undefined }, line)}"
+ },
+ "the-desks-agreement-says-nothing": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "{priceWords(quote)}, as quoted",
+  "to": "{priceWords({ ...quote, vat: undefined })}, as quoted"
+ },
+ "the-desks-agreement-lines-before-vat": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "{contractLineWords(quote, line)}",
+  "to": "{contractLineWords({ ...quote, vat: undefined }, line)}"
+ },
+ "the-desk-leaves-the-sentence-out": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "{vat !== null && <p className=\"enq-next__hint\" data-testid=\"latest-quote-vat\">{vat}</p>}",
+  "to": ""
+ },
+ "the-desk-shows-a-line-before-its-vat": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "<td className=\"pr-num\">{lineAmount(quote, item)}</td>",
+  "to": "<td className=\"pr-num\">{formatMinorAsCurrency(item.lineTotalMinor, quote.currency)}</td>"
+ },
+ "the-desk-leaves-the-marks-out": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "{mark !== null && <> <span className=\"pr-vat-mark\">{mark}</span></>}",
+  "to": ""
+ },
+ "a-new-version-drops-it-unsaid": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "  const vat = vatNotCarried(from);\n  if (vat !== null) dropped.push(",
+  "to": "  const vat = vatNotCarried(from);\n  if (vat === undefined) dropped.push("
+ },
+ "not-carried-over-unsaid": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "  const vat = vatNotCarried(from);\n  if (vat !== null) sentences.push(",
+  "to": "  const vat = vatNotCarried(from);\n  if (vat === undefined) sentences.push("
+ },
+ "less-to-pay-not-said": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "added: vat.basis === \"added\" };",
+  "to": "added: false };"
+ },
+ "nought-of-vat-not-carried": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "if (from.quote === null || vat === undefined || vat.vatMinor === 0) return null;",
+  "to": "if (from.quote === null || vat === undefined) return null;"
+ },
+ "inside-worked-out-as-if-added": {
+  "file": "packages/types/src/vat.ts",
+  "from": "return Math.floor((2 * amountMinor * rateBasisPoints + withVat) / (2 * withVat));",
+  "to": "return vatAddedTo(amountMinor, rateBasisPoints);"
+ },
+ "inside-rounded-down": {
+  "file": "packages/types/src/vat.ts",
+  "from": "(2 * amountMinor * rateBasisPoints + withVat) / (2 * withVat)",
+  "to": "(2 * amountMinor * rateBasisPoints) / (2 * withVat)"
+ },
+ "inside-half-goes-down": {
+  "file": "packages/types/src/vat.ts",
+  "from": "(2 * amountMinor * rateBasisPoints + withVat) / (2 * withVat)",
+  "to": "(2 * amountMinor * rateBasisPoints + withVat - 1) / (2 * withVat)"
+ },
+ "added-rounded-down": {
+  "file": "packages/types/src/vat.ts",
+  "from": "(amountMinor * rateBasisPoints + VAT_RATE_WHOLE / 2) / VAT_RATE_WHOLE",
+  "to": "(amountMinor * rateBasisPoints) / VAT_RATE_WHOLE"
+ },
+ "added-half-to-even": {
+  "file": "packages/types/src/vat.ts",
+  "from": "return Math.floor((amountMinor * rateBasisPoints + VAT_RATE_WHOLE / 2) / VAT_RATE_WHOLE);",
+  "to": "const exact = amountMinor * rateBasisPoints; const down = Math.floor(exact / VAT_RATE_WHOLE); const rest = exact - down * VAT_RATE_WHOLE; return rest * 2 === VAT_RATE_WHOLE ? down + (down % 2) : Math.floor((exact + VAT_RATE_WHOLE / 2) / VAT_RATE_WHOLE);"
+ },
+ "a-zero-rate-carries-vat": {
+  "file": "packages/types/src/vat.ts",
+  "from": "const RATED: readonly VatTreatment[] = [\"standard\", \"reduced\"];",
+  "to": "const RATED: readonly VatTreatment[] = [\"standard\", \"reduced\", \"zero\"];"
+ },
+ "one-word-for-no-vat": {
+  "file": "packages/types/src/vat.ts",
+  "from": "[\"standard\", \"reduced\", \"zero\", \"exempt\", \"outside\"]",
+  "to": "[\"standard\", \"reduced\", \"none\"]"
+ },
+ "not-registered-states-vat": {
+  "file": "packages/types/src/vat.ts",
+  "from": "return quote.vat !== undefined && quote.vat.basis !== \"not_registered\";",
+  "to": "return quote.vat !== undefined;"
+ },
+ "a-line-before-vat-is-what-she-pays": {
+  "file": "packages/types/src/vat.ts",
+  "from": "return quote.vat?.basis === \"added\" ? line.lineTotalMinor + (line.vat?.vatMinor ?? 0) : line.lineTotalMinor;",
+  "to": "return line.lineTotalMinor;"
+ },
+ "vat-put-on-prices-that-hold-it": {
+  "file": "packages/types/src/vat.ts",
+  "from": "return quote.vat?.basis === \"added\" ? line",
+  "to": "return quote.vat !== undefined ? line"
+ },
+ "the-lowest-rate-first": {
+  "file": "packages/types/src/vat.ts",
+  "from": "b.rateBasisPoints - a.rateBasisPoints",
+  "to": "a.rateBasisPoints - b.rateBasisPoints"
+ },
+ "a-rate-that-comes-to-nothing": {
+  "file": "packages/types/src/vat.ts",
+  "from": "if (vat === undefined || vat.vatMinor === 0) continue;",
+  "to": "if (vat === undefined) continue;"
+ },
+ "the-rates-overwrite-each-other": {
+  "file": "packages/types/src/vat.ts",
+  "from": "(byRate.get(vat.rateBasisPoints) ?? 0) + vat.vatMinor",
+  "to": "vat.vatMinor"
+ },
+ "an-old-quote-gets-an-empty-vat": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "vat: z.object({ basis: z.enum(VAT_BASES), vatMinor: MinorUnitAmountSchema }).optional(),",
+  "to": "vat: z.object({ basis: z.enum(VAT_BASES), vatMinor: MinorUnitAmountSchema }).nullable().default(null),"
+ },
+ "an-old-line-gets-an-empty-vat": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "    vat: LineVatSchema.optional(),",
+  "to": "    vat: LineVatSchema.nullable().default(null),"
+ },
+ "a-word-nobody-knows-is-dropped": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "vat: z.object({ basis: z.enum(VAT_BASES), vatMinor: MinorUnitAmountSchema }).optional(),",
+  "to": "vat: z.object({ basis: z.enum(VAT_BASES), vatMinor: MinorUnitAmountSchema }).optional().catch(undefined),"
+ },
+ "on-some-lines-only": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "if ((line.vat !== undefined) !== onEachLine) {",
+  "to": "if (line.vat !== undefined && !onEachLine) {"
+ },
+ "on-a-line-of-a-quote-that-says-none": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "if ((line.vat !== undefined) !== onEachLine) {",
+  "to": "if (line.vat === undefined && onEachLine) {"
+ },
+ "more-vat-than-the-line": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "if (basis === \"included\" && (line.vat?.vatMinor ?? 0) > line.lineTotalMinor) {",
+  "to": "if (basis === null) {"
+ },
+ "a-vat-that-is-not-its-lines": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "if (quote.vat.vatMinor !== vatMinor) refuse(",
+  "to": "if (quote.vat.vatMinor < vatMinor) refuse("
+ },
+ "a-total-without-the-vat-on-top": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "if (quote.totalMinor !== quote.subtotalMinor + (basis === \"added\" ? vatMinor : 0)) {",
+  "to": "if (quote.totalMinor !== quote.subtotalMinor) {"
+ },
+ "a-total-nobody-holds-to-its-lines": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "if (quote.totalMinor !== quote.subtotalMinor + (basis === \"added\" ? vatMinor : 0)) {",
+  "to": "if (quote.totalMinor < quote.subtotalMinor) {"
+ },
+ "a-standard-line-with-no-rate": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "      if (vat.rateBasisPoints === 0) {",
+  "to": "      if (vat.rateBasisPoints < 0) {"
+ },
+ "an-exempt-line-with-vat": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "if (vat.rateBasisPoints !== 0 || vat.vatMinor !== 0) {",
+  "to": "if (vat.rateBasisPoints !== 0) {"
+ },
+ "an-exempt-line-with-a-rate": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "if (vat.rateBasisPoints !== 0 || vat.vatMinor !== 0) {",
+  "to": "if (vat.vatMinor !== 0) {"
+ },
+ "an-accepted-penny-worked-out-again": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "    vatMinor += line.vat?.vatMinor ?? 0;\n  }\n  if (quote.vat === undefined) return;",
+  "to": "    vatMinor += line.vat?.vatMinor ?? 0;\n    const rate = (line.vat as { rateBasisPoints?: number } | undefined)?.rateBasisPoints ?? 0;\n    if (basis === \"included\" && line.vat?.vatMinor !== Math.round((line.lineTotalMinor * rate) / (10_000 + rate))) refuse([\"vat\"], \"rounded another way\");\n  }\n  if (quote.vat === undefined) return;"
+ },
+ "an-old-loose-total-refused": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "  if (quote.vat === undefined) return;\n",
+  "to": "  if (quote.vat === undefined) { if (quote.totalMinor !== quote.subtotalMinor) refuse([\"totalMinor\"], \"loose\"); return; }\n"
+ },
+ "a-version-brings-its-own-vat": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "    if (parsed.data.quote?.vat !== undefined) return reply.status(422).send(QUOTE_VAT_REFUSED);\n",
+  "to": ""
+ },
+ "saved-with-its-vat-left-out": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "    if (parsed.data.quote?.vat !== undefined) return reply.status(422).send(QUOTE_VAT_REFUSED);\n",
+  "to": "    if (parsed.data.quote?.vat !== undefined) { delete parsed.data.quote.vat; for (const line of parsed.data.quote.lineItems) delete line.vat; }\n"
+ },
+ "a-venue-with-none-let-through": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "if (parsed.data.quote?.vat !== undefined) return",
+  "to": "if ((parsed.data.quote?.vat?.vatMinor ?? 0) > 0) return"
+ },
+ "a-deposit-of-the-lines-sum": {
+  "file": "packages/api/src/routes/deposits.ts",
+  "from": "          quoteTotalMinor: quote.totalMinor,",
+  "to": "          quoteTotalMinor: quote.subtotalMinor,"
+ }
+}

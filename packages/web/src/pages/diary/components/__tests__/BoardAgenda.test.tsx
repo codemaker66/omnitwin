@@ -119,6 +119,12 @@ describe("BoardAgenda", () => {
     expect(dinner.querySelector(".diary-option, .diary-agenda-age")).toBeNull();
   });
 
+  it("says in words that a hold can be confirmed by the venue's rule (T-1116)", () => {
+    renderAgenda([DINNER, CEILIDH], { readyIds: new Set([CEILIDH.id, DINNER.id]) });
+    expect(screen.getByRole("button", { name: /^Robertson ceilidh — .*, Ready to confirm$/u }).textContent).toContain("Ready to confirm");
+    expect(screen.getByRole("button", { name: /^Hammermen dinner — Confirmed/u }).textContent).not.toContain("Ready to confirm");
+  });
+
   it("offers no Add to a role that cannot write", () => {
     renderAgenda([DINNER]);
     expect(screen.queryByRole("button", { name: /^Add a booking on/u })).toBeNull();

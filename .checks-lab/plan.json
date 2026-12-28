@@ -1,0 +1,218 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/ProposalPage.test.tsx src/__tests__/ProposalPreviewPage.test.tsx src/components/dashboard/__tests__/ProposalsDesk.test.tsx src/components/dashboard/proposals/ContractPanel.tsx src/components/dashboard/proposals/ProposalPanel.tsx src/components/dashboard/proposals/__tests__/ContractPanel.test.tsx src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts src/components/dashboard/proposals/proposals-desk-format.ts src/components/proposal/ClientContract.tsx src/components/proposal/ProposalDocument.tsx src/components/proposal/__tests__/ClientContract.test.tsx src/components/proposal/__tests__/proposal-document-format.test.ts src/components/proposal/__tests__/quote-vat.test.ts src/components/proposal/proposal-document-format.ts src/components/proposal/quote-vat.ts src/pages/ProposalPage.tsx src/pages/ProposalPreviewPage.tsx src/test/quote-with-vat.ts"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/contract-signatures-postgres.test.ts src/__tests__/deposits-postgres.test.ts src/__tests__/helpers/payments-db.ts src/__tests__/helpers/quote-with-vat.ts src/__tests__/people-erasure-documents.test.ts src/__tests__/proposal-client-page-postgres.test.ts src/__tests__/quote-permissions-postgres.test.ts src/routes/proposals.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/vat-on-a-quote.test.ts src/__tests__/vat.test.ts src/index.ts src/proposal.ts src/vat.ts"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-m",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs m"
+        },
+        {
+          "name": "planted-faults-n",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs n"
+        },
+        {
+          "name": "planted-faults-k",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs k"
+        },
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-vat.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-vat.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-vat.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/proposal-contract.spec.ts e2e/proposal-deposit.spec.ts e2e/proposal-share-link.spec.ts e2e/proposals-desk.spec.ts --reporter=list --retries=0"
+        },
+        {
+          "name": "planted-faults-z",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs z"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "m": {
+      "steps": [],
+      "faults": {
+        "against": "against-m.txt",
+        "pkg": "types",
+        "names": [
+          "inside-worked-out-as-if-added",
+          "inside-rounded-down",
+          "inside-half-goes-down",
+          "added-rounded-down",
+          "added-half-to-even",
+          "a-zero-rate-carries-vat",
+          "one-word-for-no-vat",
+          "not-registered-states-vat",
+          "a-line-before-vat-is-what-she-pays",
+          "vat-put-on-prices-that-hold-it",
+          "the-lowest-rate-first",
+          "a-rate-that-comes-to-nothing",
+          "the-rates-overwrite-each-other",
+          "an-old-quote-gets-an-empty-vat",
+          "an-old-line-gets-an-empty-vat",
+          "a-word-nobody-knows-is-dropped",
+          "on-some-lines-only",
+          "on-a-line-of-a-quote-that-says-none",
+          "more-vat-than-the-line",
+          "a-vat-that-is-not-its-lines",
+          "a-total-without-the-vat-on-top",
+          "a-total-nobody-holds-to-its-lines",
+          "a-standard-line-with-no-rate",
+          "an-exempt-line-with-vat",
+          "an-exempt-line-with-a-rate",
+          "an-accepted-penny-worked-out-again",
+          "an-old-loose-total-refused"
+        ]
+      }
+    },
+    "n": {
+      "steps": [],
+      "faults": {
+        "against": "against-n.txt",
+        "pkg": "api",
+        "names": [
+          "a-version-brings-its-own-vat",
+          "saved-with-its-vat-left-out",
+          "a-venue-with-none-let-through"
+        ]
+      }
+    },
+    "k": {
+      "steps": [],
+      "faults": {
+        "against": "against-k.txt",
+        "pkg": "api",
+        "names": [
+          "a-deposit-of-the-lines-sum"
+        ]
+      }
+    },
+    "z": {
+      "steps": [],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "web",
+        "names": [
+          "a-line-shown-before-its-vat",
+          "one-of-them-shown-before-its-vat",
+          "a-share-said-as-if-exact",
+          "no-mark-for-what-carries-none",
+          "nought-per-cent",
+          "a-free-line-marked",
+          "the-lower-rate-not-named",
+          "every-line-marked-where-none-carries-any",
+          "vat-said-of-a-quote-that-says-none",
+          "nought-pounds-of-vat",
+          "the-mark-never-explained",
+          "a-mark-explained-that-is-not-there",
+          "yes-to-a-price-with-no-word-of-vat",
+          "a-contract-price-with-no-word-of-vat",
+          "a-contract-price-before-vat",
+          "a-contract-line-without-its-mark",
+          "the-page-leaves-the-sentence-out",
+          "the-page-leaves-the-marks-out",
+          "the-mark-runs-into-the-line",
+          "an-old-quote-drawn-anew",
+          "the-page-shows-the-lines-sum",
+          "her-decision-says-nothing-of-vat",
+          "the-preview-says-nothing-of-vat",
+          "her-agreement-says-nothing-of-vat",
+          "her-agreement-lines-before-vat",
+          "the-desks-agreement-says-nothing",
+          "the-desks-agreement-lines-before-vat",
+          "the-desk-leaves-the-sentence-out",
+          "the-desk-shows-a-line-before-its-vat",
+          "the-desk-leaves-the-marks-out",
+          "a-new-version-drops-it-unsaid",
+          "not-carried-over-unsaid",
+          "less-to-pay-not-said",
+          "nought-of-vat-not-carried"
+        ]
+      }
+    }
+  }
+}

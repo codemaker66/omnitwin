@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ApiError } from "../api/client.js";
 import type { PublicProposal } from "../api/proposals.js";
 import { ProposalPreviewPage, previewStanding } from "../pages/ProposalPreviewPage.js";
+import { VAT_ADDED } from "../test/quote-with-vat.js";
 
 const mocks = vi.hoisted(() => ({
   getProposalPreview: vi.fn(),
@@ -69,6 +70,13 @@ afterEach(() => {
 });
 
 describe("Preview as the client", () => {
+  it("says of the quote's VAT what the client will read, in the quote and where they decide", async () => {
+    mocks.getProposalPreview.mockResolvedValue(preview({ quote: VAT_ADDED }));
+    renderPreview();
+    expect((await screen.findByTestId("proposal-vat")).textContent).toBe("VAT is included: £176.00 at 20%. Items marked “no VAT” carry none.");
+    expect(within(screen.getByTestId("preview-decision")).getByText("Version 3 comes to £1,506.00, VAT included.")).toBeDefined();
+  });
+
   it("draws the latest version as the client's page does, says the link still shows the one sent, and asks nothing", async () => {
     mocks.getProposalPreview.mockResolvedValue(preview());
     renderPreview();
