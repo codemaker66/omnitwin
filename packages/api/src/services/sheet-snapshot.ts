@@ -253,8 +253,9 @@ export async function loadExtractionInputs(
 // only when its document is the same too.
 //
 // Two callers can both read version N as the latest and both write N+1. The
-// submit route, the only one in the product, holds the layout's row before it
-// calls, so its submissions come one after another and never meet here. For a
+// two in the product, a send for review and one with an enquiry, each hold the
+// layout's row before they call, so they come one after another and never meet
+// here. For a
 // caller that does not, UNIQUE(configuration_id, version) refuses the second
 // write, and it is answered SnapshotConflictError.
 // ---------------------------------------------------------------------------

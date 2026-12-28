@@ -4,6 +4,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Database } from "../db/client.js";
+import { planSends } from "../db/plan-schema.js";
 import * as schema from "../db/schema.js";
 import { cleanupPreviewConfigurations, PLAN_KEPT_BY } from "../services/cleanup.js";
 
@@ -40,9 +41,10 @@ describe.skipIf(testUrl === undefined)("the preview sweep on isolated PostgreSQL
   let db: Database;
   const fixtureSchema = `preview_sweep_${randomUUID().replaceAll("-", "")}`;
   // Every table the sweep reads: the plan, its links and pieces, and each
-  // table whose rows keep a plan (enquiries and handoff_packs among them).
+  // table whose rows keep a plan (enquiries and handoff_packs among them), and
+  // the sends, which say whether a version came only with an enquiry.
   const tables: PgTable[] = [...new Set<PgTable>([
-    schema.configurations, schema.configurationViewTokens, schema.placedObjects,
+    schema.configurations, schema.configurationViewTokens, schema.placedObjects, planSends,
     ...PLAN_KEPT_BY.map((key) => key.table),
   ])];
   const venueId = randomUUID();

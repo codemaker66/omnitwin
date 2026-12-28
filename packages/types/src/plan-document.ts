@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { sha256Hex, stableCanonicalJson, type CanonicalJsonValue } from "./canonical-layout-snapshot.js";
+import { sha256Hex, stableCanonicalJson, type CanonicalJsonValue } from "./canonical-json.js";
+import { PlanBriefSchema, isEmptyPlanBrief } from "./plan-brief.js";
 import { TableSettingTokenSchema } from "./plan-table-service.js";
 
 // ---------------------------------------------------------------------------
@@ -7,7 +8,8 @@ import { TableSettingTokenSchema } from "./plan-table-service.js";
 //
 // One room's layout as one typed record: its pieces in order, stacks inside
 // their base, table services, labels, table sets, rigid groups and planned
-// guests. It is what travels to and from a device (PlanDocumentV1). What the
+// guests, and what somebody said of the event it is for (plan-brief.ts). It is
+// what travels to and from a device (PlanDocumentV1). What the
 // server keeps of it (StoredPlanDocumentV1) has no note on any piece, because
 // a note has to be removable and stays on the piece's own row, and may carry
 // keys that other services put on a piece, which never leave the server.
@@ -181,10 +183,9 @@ export type PlanRigidGroups = z.infer<typeof PlanRigidGroupsSchema>;
 const BESIDE_THE_ROOM = {
   rigidGroups: PlanRigidGroupsSchema.nullable(),
   counts: z.strictObject({ plannedGuests: z.number().int().min(1).max(999_999).nullable() }),
-  /** The event, its schedule and its guest flow, once a document can hold
-   *  them. A reader of this version that is given one has met a document it
-   *  cannot read. */
-  brief: z.null(),
+  /** The event, its running order and its guest flow (plan-brief.ts). Null when
+   *  nobody has given any of it, and in no other way: one plan has one digest. */
+  brief: PlanBriefSchema.refine((brief) => !isEmptyPlanBrief(brief), "A brief with nothing in it is no brief").nullable(),
 } as const;
 
 interface StandingPiece {
@@ -260,6 +261,15 @@ export function withNotesWithheld(document: PlanDocumentV1): PlanDocumentV1 {
   return { ...document, room: { ...document.room, pieces } };
 }
 
+/**
+ * The document as a reader receives it from whom `withheld` is kept back: a mark in place of each note, and no brief,
+ * whether or not the plan has one. The same for the copy a device was given before, whoever reads it now.
+ */
+export function planDocumentShown(document: PlanDocumentV1, withheld: readonly ("notes" | "brief")[]): PlanDocumentV1 {
+  const noted = withheld.includes("notes") ? withNotesWithheld(document) : document;
+  return withheld.includes("brief") && noted.brief !== null ? { ...noted, brief: null } : noted;
+}
+
 // --- Digests --------------------------------------------------------------
 
 type NotesInDigest = "as-read" | "none";
@@ -287,7 +297,7 @@ export function planDocumentDigest(document: PlanDocumentV1): string {
   return digestOf(document, "as-read");
 }
 
-/** The digest of what stands in the room, whoever reads it: less every note. */
+/** The digest of what the plan holds, less every note: what stands in the room, and the event it is for. */
 export function planContentDigest(document: PlanDocumentV1): string {
   return digestOf(document, "none");
 }

@@ -1,0 +1,285 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-typecheck",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-lint",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/__tests__/enquiry-module-imports.test.ts src/__tests__/enquiry.test.ts src/__tests__/plan-envelope.test.ts src/__tests__/plan-send.test.ts src/enquiry.ts src/plan-envelope.ts src/plan-send.ts src/plan-send-request.ts"
+    },
+    {
+     "name": "every-types-test",
+     "dir": "packages/types",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/__tests__/enquiry-venue-slug.test.ts src/__tests__/plan-view-links-postgres.test.ts src/__tests__/preview-sweep-kept-postgres.test.ts src/__tests__/preview-sweep-postgres.test.ts src/__tests__/plan-enquiry-postgres.test.ts src/db/plan-schema.ts src/routes/configuration-reviews.ts src/routes/enquiries.ts src/routes/public-enquiries.ts src/scripts/run-platform-postgres-tests.ts src/services/cleanup.ts src/services/enquiry-send-key.ts src/services/enquiry-venues.ts src/services/plan-enquiry.ts src/services/plan-load.ts src/services/plan-send-refusals.ts src/services/plan-send-verdict.ts src/services/plan-send.ts src/services/plan-sent.ts src/services/sheet-snapshot.ts"
+    },
+    {
+     "name": "web-typecheck",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "web-lint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/api/enquiries.ts src/components/dashboard/EnquiriesView.tsx src/components/dashboard/__tests__/EnquiriesCommercialGate.test.tsx src/components/dashboard/enquiries/EnquiryPanel.tsx"
+    },
+    {
+     "name": "the-enquiries-desk",
+     "dir": "packages/web",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default src/components/dashboard/__tests__/EnquiriesCommercialGate.test.tsx src/components/dashboard/__tests__/EnquiriesKeptWork.test.tsx src/components/dashboard/__tests__/EnquiriesReplyAlarm.test.tsx src/components/dashboard/__tests__/EnquiriesView.test.tsx src/components/dashboard/__tests__/enquiry-list-paging.test.ts src/components/dashboard/enquiries src/api src/__tests__/twin-chunk-budget.test.ts"
+    },
+    {
+     "name": "bridge-typecheck",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-every-test-without-a-database",
+     "tests": "api-unit-all.txt",
+     "pkg": "api",
+     "workers": 2
+    },
+    {
+     "name": "the-desk-forgets-it-with-a-move",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh the-desk-forgets-it-with-a-move same src/components/dashboard/__tests__/EnquiriesCommercialGate.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "the-desk-says-it-the-wrong-way-round",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh the-desk-says-it-the-wrong-way-round same src/components/dashboard/__tests__/EnquiriesCommercialGate.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "as-it-was-is-said-from-an-old-list",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh as-it-was-is-said-from-an-old-list same src/components/dashboard/__tests__/EnquiriesCommercialGate.test.tsx",
+     "expect": "fail"
+    },
+    {
+     "name": "a-layout-that-was-removed-is-as-it-was",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh a-layout-that-was-removed-is-as-it-was same src/components/dashboard/__tests__/EnquiriesCommercialGate.test.tsx",
+     "expect": "fail"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "the-new-suite-once",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh the-new-suite-once 1 0 src/__tests__/plan-enquiry-postgres.test.ts"
+    },
+    {
+     "name": "the-same-three-times-beside-three-busy",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh the-same-three-times-beside-three-busy 3 3 src/__tests__/plan-enquiry-postgres.test.ts src/__tests__/plan-send-postgres.test.ts src/__tests__/plan-send-races-postgres.test.ts src/__tests__/plan-sent-reads-postgres.test.ts src/__tests__/plan-load-postgres.test.ts src/__tests__/public-enquiry-trap-postgres.test.ts"
+    },
+    {
+     "name": "the-sweep",
+     "run": "bash .checks-lab/sweep.sh"
+    },
+    {
+     "name": "a-clean-database-for-the-faults",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "whoever-has-the-link-sends-it",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh whoever-has-the-link-sends-it same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "another-version-under-the-key-is-taken-for-it",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh another-version-under-the-key-is-taken-for-it same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-enquirys-key-answers-a-review",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh an-enquirys-key-answers-a-review same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-switch-is-not-asked",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-switch-is-not-asked same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-plan-in-review-goes",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-plan-in-review-goes same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-plan-is-not-held-to-what-they-saw",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-plan-is-not-held-to-what-they-saw same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-name-they-typed-is-lost",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-name-they-typed-is-lost same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-version-names-a-review",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-version-names-a-review same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-enquiry-is-kept-alone",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-enquiry-is-kept-alone same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-refusal-counts",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-refusal-counts same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "other-words-are-answered-as-sent",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh other-words-are-answered-as-sent same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "where-it-was-filed-decides",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh where-it-was-filed-decides same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-plans-enquiry-without-its-key",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-plans-enquiry-without-its-key same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-plain-enquirys-key-is-taken-over",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-plain-enquirys-key-is-taken-over same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-venue-that-takes-none-is-offered",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-venue-that-takes-none-is-offered same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-link-is-told-of-the-enquiry",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-link-is-told-of-the-enquiry same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-desk-is-told-of-another-enquirys",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-desk-is-told-of-another-enquirys same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-desk-never-hears-of-a-change",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-desk-never-hears-of-a-change same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-version-keeps-the-plan-for-good",
+     "run": "bash .checks-lab/sweep.sh the-version-keeps-the-plan-for-good",
+     "expect": "fail"
+    },
+    {
+     "name": "the-sweep-takes-what-was-asked-about",
+     "run": "bash .checks-lab/sweep.sh the-sweep-takes-what-was-asked-about",
+     "expect": "fail"
+    },
+    {
+     "name": "the-sweep-takes-what-was-approved",
+     "run": "bash .checks-lab/sweep.sh the-sweep-takes-what-was-approved",
+     "expect": "fail"
+    },
+    {
+     "name": "the-sweep-takes-what-no-send-names",
+     "run": "bash .checks-lab/sweep.sh the-sweep-takes-what-no-send-names",
+     "expect": "fail"
+    },
+    {
+     "name": "the-first-enquiry-is-told-of",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-first-enquiry-is-told-of same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-review-is-called-an-enquiry",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-review-is-called-an-enquiry same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-venue-that-is-gone-is-offered",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-venue-that-is-gone-is-offered same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-way-back-from-the-sheet-leads-nowhere",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-way-back-from-the-sheet-leads-nowhere same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "taken-in-between-it-is-kept-without-its-key",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh taken-in-between-it-is-kept-without-its-key same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-removed-layout-is-as-it-was",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-removed-layout-is-as-it-was same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-list-falls-with-the-note",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-list-falls-with-the-note same src/__tests__/plan-enquiry-postgres.test.ts",
+     "expect": "fail"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "platform-gate-1-of-3",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 1/3"
+    },
+    {
+     "name": "platform-gate-2-of-3",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 2/3"
+    },
+    {
+     "name": "platform-gate-3-of-3",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 3/3"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "integration-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-integration-postgres-tests.ts venviewer_integration_test VENVIEWER_INTEGRATION_TEST_DATABASE_URL"
+    },
+    {
+     "name": "event-access-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-event-access-postgres-tests.ts venviewer_event_access_test VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL"
+    },
+    {
+     "name": "every-bridge-case",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/vitest/vitest.mjs run --reporter=default"
+    }
+   ]
+  }
+ }
+}

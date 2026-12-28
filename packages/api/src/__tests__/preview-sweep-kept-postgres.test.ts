@@ -6,6 +6,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Database } from "../db/client.js";
+import { planSends } from "../db/plan-schema.js";
 import * as schema from "../db/schema.js";
 import { cleanupPreviewConfigurations } from "../services/cleanup.js";
 
@@ -76,6 +77,7 @@ const KEYS: Readonly<Record<string, Meaning>> = {
   "event_plan_changes.configuration_id": KEEPS,
   "proposals.configuration_id": KEEPS,
   "revenue_scenarios.configuration_id": KEEPS,
+  // But for the one an enquiry brought and nothing else asked for (its own case below).
   "configuration_sheet_snapshots.configuration_id": KEEPS,
   "configuration_review_history.configuration_id": KEEPS,
   "hallkeeper_progress.config_id": KEEPS,
@@ -369,6 +371,37 @@ describe.skipIf(explicitUrl === undefined)("the preview sweep keeps what a plan 
         (SELECT count(*)::int FROM configuration_review_history WHERE configuration_id = $1) AS review_moves,
         (SELECT count(*)::int FROM hallkeeper_progress WHERE config_id = $1) AS ticks`, [plan]);
     expect(kept.rows[0]).toEqual({ event_links: 1, approved_sheets: 1, review_moves: 2, ticks: 1 });
+  });
+
+  it("keeps a plan for a version that came with an enquiry only as long as the enquiry, unless the venue was also asked about it", async () => {
+    const versionOf = async (plan: string, version: number, approved = false): Promise<string> => {
+      const [row] = await db.insert(schema.configurationSheetSnapshots).values({ configurationId: plan, version,
+        payload: { fixture: "preview sweep" }, sourceHash: String(version).repeat(64).slice(0, 64), createdBy: null,
+        ...(approved ? { approvedAt: before(HOUR_MS), approvedBy: staffId } : {}) }).returning({ id: schema.configurationSheetSnapshots.id });
+      if (row === undefined) throw new Error("The version was not made");
+      return row.id;
+    };
+    const wentWith = async (plan: string, snapshotId: string, kind: "review" | "enquiry"): Promise<void> => {
+      await db.insert(planSends).values({ configurationId: plan, sendKey: randomUUID(), kind, revision: 1, snapshotId, versionCreated: true, sentBy: null, sentAt: before(80 * HOUR_MS) });
+    };
+    const made: Record<string, string> = {};
+    for (const name of ["only with an enquiry", "with two", "also for review", "approved", "beside one of the venue's own", "with its enquiry still there"]) made[name] = await visitorPlan(db, 73 * HOUR_MS);
+    const of = (name: string): string => made[name] ?? "";
+    for (const [name, plan] of Object.entries(made)) {
+      const version = await versionOf(plan, 1, name === "approved");
+      await wentWith(plan, version, "enquiry");
+      if (name === "with two") await wentWith(plan, await versionOf(plan, 2), "enquiry");
+      if (name === "also for review") await wentWith(plan, version, "review");
+      // Frozen for no send at all, as the older planner's submit freezes one.
+      if (name === "beside one of the venue's own") await versionOf(plan, 2);
+    }
+    await db.insert(schema.enquiries).values({ venueId, spaceId: roomId, name: "TEST ONLY sweep guest", guestName: "TEST ONLY sweep guest",
+      email: "sweep-guest@example.test", guestEmail: "sweep-guest@example.test", configurationId: of("with its enquiry still there") });
+
+    await cleanupPreviewConfigurations(db, NOW);
+
+    const left = await plansLeft(db, Object.values(made));
+    expect(Object.keys(made).filter((name) => left.has(of(name)))).toEqual(["also for review", "approved", "beside one of the venue's own", "with its enquiry still there"]);
   });
 
   it("leaves a plan alone while the venue is linking it to an event", async () => {

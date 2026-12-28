@@ -42,6 +42,7 @@ const PLAN: VisitorPlan = {
   timezone: "Europe/London",
   roomName: "Grand Hall",
   planName: null,
+  standing: { kind: "visitor", approvedAt: null },
   // 13:02 UTC on 17 October 2026 is 14:02 in Glasgow (BST).
   lastChangedAt: new Date("2026-10-17T13:02:00.000Z"),
   floorPlan: {
@@ -60,6 +61,20 @@ describe("visitor plan PDF", () => {
     expect(pages[0]).toContain("Grand Hall");
     expect(pages[0]).toContain("TRADES HALL GLASGOW");
     expect(pages[0]).toContain("85 Glassford Street, Glasgow G1 1UH");
+  });
+
+  it.each([
+    [{ kind: "organiser", approvedAt: null }, "Drawn by the organiser; not approved by the venue."],
+    [{ kind: "venue", approvedAt: null }, "Drawn by the venue."],
+    // Half past midnight in Glasgow on the 18th, and still the 17th in UTC.
+    [{ kind: "approved", approvedAt: "2026-10-17T23:30:00.000Z" }, "Approved by the venue on 18 October 2026."],
+    [{ kind: "approved", approvedAt: null }, "Approved by the venue."],
+    [{ kind: "put-away", approvedAt: null }, "The venue has put this plan away."],
+  ] as const)("says of a plan that is somebody's or the venue's how it stands: %j", async (standing, line) => {
+    const pages = pdfPages(await generateVisitorPlanPdf({ ...PLAN, standing }));
+    expect(pages).toHaveLength(1);
+    expect(pages[0]).toContain(line);
+    expect(pages[0]).not.toContain("Drawn by a visitor");
   });
 
   it("says who drew it and when it last changed, in the venue's clock", async () => {

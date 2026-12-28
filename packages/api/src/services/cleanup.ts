@@ -8,6 +8,7 @@ import {
   navmeshVersions, phaseLayoutSnapshots, photoReferences, placedObjects, proposals, referencePhotos,
   revenueScenarios, reviewGates, staleEvidenceEvents, venueNightItemPhotos,
 } from "../db/schema.js";
+import { planSends } from "../db/plan-schema.js";
 import type { Database } from "../db/client.js";
 import { NIGHT_PHOTO_CONTEXT, releaseLapsedNightPhotos } from "./night-photos.js";
 
@@ -51,7 +52,7 @@ export const PLAN_KEPT_BY: readonly AnyPgColumn[] = [
   eventPlanChanges.configurationId,
   proposals.configurationId,
   revenueScenarios.configurationId,
-  // Reviewed or approved: the sheet versions, the review trail, the ticks.
+  // Reviewed or approved: the sheet versions (but for an enquiry's own, below), the review trail, the ticks.
   configurationSheetSnapshots.configurationId,
   configurationReviewHistory.configurationId,
   hallkeeperProgress.configId,
@@ -74,6 +75,15 @@ export const PLAN_KEPT_BY: readonly AnyPgColumn[] = [
   // Nothing writes this table now; its key refuses the delete.
   photoReferences.configurationId,
 ];
+
+/**
+ * A version of the sheet that went to the venue with an enquiry and for nothing else (services/plan-enquiry.ts). It is a
+ * part of that enquiry, which keeps the plan by its own key as long as it is kept itself: once the enquiry is removed,
+ * after its 24 months or at the guest's wish, what they drew must not be what stays.
+ */
+const onlyAnEnquirys = sql`(${configurationSheetSnapshots.approvedAt} IS NULL
+  AND EXISTS (SELECT 1 FROM ${planSends} WHERE ${planSends.snapshotId} = ${configurationSheetSnapshots.id})
+  AND NOT EXISTS (SELECT 1 FROM ${planSends} WHERE ${planSends.snapshotId} = ${configurationSheetSnapshots.id} AND ${planSends.kind} <> 'enquiry'))`;
 
 /**
  * Deletes public preview configurations (and their placed objects) that are:
@@ -110,7 +120,7 @@ export const PLAN_KEPT_BY: readonly AnyPgColumn[] = [
 export async function cleanupPreviewConfigurations(db: Database, now: Date = new Date()): Promise<number> {
   const cutoff = new Date(now.getTime() - 72 * 60 * 60 * 1000);
   const inNobodysWork = and(...PLAN_KEPT_BY.map((key) => (
-    sql`NOT EXISTS (SELECT 1 FROM ${key.table} WHERE ${key} = ${configurations.id})`
+    sql`NOT EXISTS (SELECT 1 FROM ${key.table} WHERE ${key} = ${configurations.id}${key === configurationSheetSnapshots.configurationId ? sql` AND NOT ${onlyAnEnquirys}` : sql.empty()})`
   )));
   const noLiveViewLink = notExists(
     db.select({ one: sql`1` })

@@ -24,8 +24,9 @@ const ENVELOPE: PlanEnvelopeV1 = {
     id: "00000000-0000-4000-8000-000000000003", slug: room.spaceSlug, name: "Grand Hall", widthM: 21.14, lengthM: 10.59, heightM: 6.7,
     floorPlanOutline: [{ x: -10.57, y: -5.295 }, { x: 10.57, y: -5.295 }, { x: 10.57, y: 5.295 }, { x: -10.57, y: 5.295 }],
   },
-  access: { as: "maker", mode: "view", viewReason: "saving-not-open", withheld: [], can: { claim: false, send: null, withdraw: false } },
-  review: { status: "draft", note: null, sentAt: null, savedSinceSent: null, sentVersion: null, approvedVersion: null },
+  access: { as: "maker", mode: "view", viewReason: "saving-not-open", withheld: [], can: { claim: false, send: null, withdraw: false, share: true, changeUnderReview: false } },
+  review: { status: "draft", note: null, answeredAt: null, sentAt: null, savedSinceSent: null, sentVersion: null, approvedVersion: null },
+  enquiry: null,
   basis: "live",
   limits: { pieces: 1000, bodyBytes: 1_048_576, schemas: ["plan-document.v1"] },
   document,
@@ -83,6 +84,17 @@ describe("the answer to opening a plan", () => {
     }
   });
 
+  it("says when the venue answered, or null, and is refused without a word on it", () => {
+    const { review } = ENVELOPE;
+    for (const status of ["changes_requested", "rejected"] as const) {
+      const sent: PlanEnvelopeV1 = { ...ENVELOPE, review: { ...review, status, note: "TEST ONLY nearer the door", answeredAt: "2026-12-19T09:30:00.123Z" } };
+      expect(readPlanLoadResponse(JSON.parse(JSON.stringify({ data: sent })))).toEqual({ kind: "whole", envelope: sent });
+    }
+    for (const answeredAt of [undefined, "", "19 December 2026", 1_797_000_000, false]) {
+      expect(PlanEnvelopeV1Schema.safeParse({ ...ENVELOPE, review: { ...review, answeredAt } }).success, String(answeredAt)).toBe(false);
+    }
+  });
+
   it("reads the document as it was sent: a key that a copy of it would leave out is still one nobody named", () => {
     const text = JSON.stringify({ data: ENVELOPE });
     expect(text.split('"document":{').length).toBe(2);
@@ -91,9 +103,45 @@ describe("the answer to opening a plan", () => {
     expect(readPlanLoadResponse(sent)).toEqual({ kind: "document-unreadable", envelope, schema: document.schema });
   });
 
+  it("from an API that does not know links that show a plan offers none, and the platform may not leave the word out", () => {
+    const { share: _share, ...can } = ENVELOPE.access.can;
+    const older = { ...ENVELOPE, access: { ...ENVELOPE.access, can } };
+    expect(PlanEnvelopeV1Schema.safeParse(older).success).toBe(false);
+    expect(readPlanLoadResponse(JSON.parse(JSON.stringify({ data: older })))).toEqual({ kind: "whole", envelope: { ...ENVELOPE, access: { ...ENVELOPE.access, can: { ...can, share: false } } } });
+  });
+
+  it("says what went to the venue with an enquiry, and from an API that does not know of it, that none did", () => {
+    const enquiry = { sentAt: "2026-12-28T17:00:00.000Z", version: 2, savedSince: true };
+    expect(readPlanLoadResponse(JSON.parse(JSON.stringify({ data: { ...ENVELOPE, enquiry } })))).toEqual({ kind: "whole", envelope: { ...ENVELOPE, enquiry } });
+    for (const wrong of [{ ...enquiry, version: 0 }, { ...enquiry, savedSince: null }, { ...enquiry, sentAt: "today" }, { version: 2, savedSince: true }]) {
+      expect(PlanEnvelopeV1Schema.safeParse({ ...ENVELOPE, enquiry: wrong }).success, JSON.stringify(wrong)).toBe(false);
+    }
+    const { enquiry: _enquiry, ...older } = ENVELOPE;
+    expect(PlanEnvelopeV1Schema.safeParse(older).success).toBe(false);
+    expect(readPlanLoadResponse(JSON.parse(JSON.stringify({ data: older })))).toEqual({ kind: "whole", envelope: ENVELOPE });
+  });
+
+  it("from a later release is read without what that has added, wherever it stands; but a document with more in it is not", () => {
+    const more = { addedLater: { seats: 10 } };
+    const [{ plan: about, venue, space, access, review, limits }, decision] = [ENVELOPE, { id: ENVELOPE.plan.id, kind: "group-opaque", field: "groupId" } as const];
+    const envelope: PlanEnvelopeV1 = { ...ENVELOPE, decisions: [decision] };
+    const grown = {
+      ...envelope, ...more, plan: { ...about, ...more }, venue: { ...venue, ...more }, space: { ...space, ...more }, review: { ...review, ...more }, limits: { ...limits, ...more },
+      access: { ...access, ...more, can: { ...access.can, ...more } }, decisions: [{ ...decision, ...more }],
+    };
+    const read = (data: unknown): ReturnType<typeof readPlanLoadResponse> => readPlanLoadResponse(JSON.parse(JSON.stringify({ data, ...more })));
+    expect(PlanEnvelopeV1Schema.safeParse(grown).success).toBe(false);
+    expect(read(grown)).toEqual({ kind: "whole", envelope });
+    const { document: _whole, ...head } = envelope;
+    expect(read({ ...grown, document: { ...document, ...more } })).toEqual({ kind: "document-unreadable", envelope: head, schema: document.schema });
+    // What a copy would leave out of the document is seen in an answer that has grown as well.
+    const text = JSON.stringify({ data: grown, ...more }).replace('"document":{', '"document":{"__proto__":{"seats":10},');
+    expect(readPlanLoadResponse(JSON.parse(text)).kind).toBe("document-unreadable");
+  });
+
   it.each<[string, unknown]>([
     ["of a later name", { ...ENVELOPE, envelope: "plan-envelope.v2" }],
-    ["with a key nobody named", { ...ENVELOPE, owner: "someone" }],
+    ["with a part withheld that this version does not know", { ...ENVELOPE, access: { ...ENVELOPE.access, withheld: ["requests"] } }],
     ["with a document that has no name", { ...ENVELOPE, document: { ...document, schema: undefined } }],
     ["with no document", { ...ENVELOPE, document: undefined }],
   ])("is refused whole as an envelope %s", (_what, wrong) => {
