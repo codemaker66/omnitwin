@@ -8,6 +8,7 @@ import {
   FOUNDRY_QUALITY_CONTRACT_V0,
   FOUNDRY_QUALITY_REPORT_V0,
   FOUNDRY_RIGHTS_POLICY_DEFINITION_V0,
+  FOUNDRY_EVIDENCE_KINDS,
   FOUNDRY_INPUT_TYPES,
   FoundryCanonicalVenuePackageV0Schema,
   FoundryComputeApprovalSchema,
@@ -18,6 +19,7 @@ import {
   FoundryQualityReportV0Schema,
   FoundryRightsApprovalSchema,
   FoundryRightsPolicyDefinitionV0Schema,
+  FoundryRightsSchema,
   computeFoundryIngestManifestSha256,
   computeFoundryJobApprovalSubjectSha256,
   computeFoundryJobSpecSha256,
@@ -330,6 +332,34 @@ describe("OmniTwin Foundry control-plane contracts", () => {
     const portableInputTypes = PortableInputTypeEnumSchema.parse(portableSchema)
       .$defs.asset.properties.inputType.enum;
     expect(portableInputTypes).toEqual([...FOUNDRY_INPUT_TYPES]);
+  });
+
+  it("keeps the words for a file's rights and evidence as the portable paper has them", () => {
+    const words = z.object({ enum: z.array(z.string()) });
+    const { $defs } = z.object({
+      $defs: z.object({
+        evidenceKind: words,
+        rights: z.object({
+          properties: z.object({
+            basis: words,
+            commercialUse: words,
+            modelTrainingUse: words,
+            redistribution: words,
+          }),
+        }),
+      }),
+    }).parse(JSON.parse(readFileSync(
+      new URL(
+        "../../../../docs/specs/omnitwin-universal-ingest-manifest-v0.schema.json",
+        import.meta.url,
+      ),
+      "utf8",
+    )));
+
+    expect($defs.evidenceKind.enum).toEqual([...FOUNDRY_EVIDENCE_KINDS]);
+    for (const name of ["basis", "commercialUse", "modelTrainingUse", "redistribution"] as const) {
+      expect($defs.rights.properties[name].enum).toEqual(FoundryRightsSchema.shape[name].options);
+    }
   });
 
   it("detects bounded signatures and keeps ambiguous imagery ambiguous", () => {
@@ -925,6 +955,41 @@ describe("OmniTwin Foundry control-plane contracts", () => {
     );
   });
 
+  it("refuses two stages of one name, because the rights check looks a stage up by its name", () => {
+    const { stages } = jobSpec();
+    const twice = FoundryJobSpecV0Schema.safeParse({
+      ...jobSpec(),
+      stages: [...stages, ...stages],
+    });
+    expect(twice.error?.issues.map((issue) => issue.message)).toEqual([
+      "stages IDs must be unique",
+    ]);
+  });
+
+  it("takes every kind of step, network access and checkpoint that a recipe may name", () => {
+    const [step] = jobSpec().stages;
+    const kinds = [
+      "inspect",
+      "register",
+      "align",
+      "geometry",
+      "appearance",
+      "semantics",
+      "enhance",
+      "qa",
+      "package",
+    ];
+    const stages = kinds.map((kind, index) => ({
+      ...step,
+      id: kind,
+      kind,
+      networkAccess: ["none", "object_storage_only", "restricted"][index % 3],
+      checkpoint: ["none", "stage_boundary", "periodic"][index % 3],
+      resumable: index % 3 > 0,
+    }));
+    expect(FoundryJobSpecV0Schema.parse({ ...jobSpec(), stages }).stages).toEqual(stages);
+  });
+
   it("evaluates input rights for each declared stage purpose", () => {
     expect(validateFoundryJobRights(jobSpec(), ingestManifest())).toEqual({ allowed: true });
     const manifest = ingestManifest();
@@ -958,6 +1023,30 @@ describe("OmniTwin Foundry control-plane contracts", () => {
     ).toMatchObject({
       allowed: false,
       blockers: ["inspect:e57-main:model_training_not_allowed"],
+    });
+  });
+
+  it.each([
+    ["commercial_use_not_allowed", { commercialUse: "restricted" }, "commercial_internal_use"],
+    ["redistribution_not_allowed", { redistribution: "prohibited" }, "redistribution"],
+    ["redistribution_not_allowed", { redistribution: "prohibited" }, "public_release"],
+  ] as const)("names %s when a file's rights do not cover a stage (%j, %s)", (blocker, rights, purpose) => {
+    const allowed = FoundryIngestManifestV0Schema.parse(ingestManifest());
+    const limited = FoundryIngestManifestV0Schema.parse({
+      ...allowed,
+      legalReviewState: "requires_review",
+      assets: allowed.assets.map((asset) => ({ ...asset, rights: { ...asset.rights, ...rights } })),
+    });
+    const decide = (manifest: typeof allowed) => validateFoundryJobRights({
+      ...jobSpec(),
+      ingestManifestSha256: computeFoundryIngestManifestSha256(manifest),
+      stages: jobSpec().stages.map((stage) => ({ ...stage, rightsPurposes: [purpose] })),
+    }, manifest);
+
+    expect(decide(allowed)).toEqual({ allowed: true });
+    expect(decide(limited)).toEqual({
+      allowed: false,
+      blockers: [`inspect:e57-main:${blocker}`],
     });
   });
 
