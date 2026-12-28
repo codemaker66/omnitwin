@@ -2119,7 +2119,6 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
                 }
               : undefined
           }
-          onWalkTo={usherTo}
         />
       )}
 

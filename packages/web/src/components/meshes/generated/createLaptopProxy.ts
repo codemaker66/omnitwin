@@ -349,7 +349,7 @@ function createKeyboard(
   registry: RuntimeRegistry,
   materials: LaptopMaterials,
   options: LaptopProxyOptions,
-): { readonly system: Group; readonly keys: readonly Group[] } {
+): { readonly system: Group } {
   const bed = createRoundedPart(
     base,
     registry,
@@ -370,12 +370,11 @@ function createKeyboard(
   const keyDepth = 0.013;
   const rowPitch = 0.016;
   const firstRowZ = 0.040;
-  const keys: Group[] = [];
   KEY_ROWS.forEach((row, rowIndex) => {
     let cursor = -rowWidth(row, gap) / 2;
     for (const key of row) {
       const centreX = cursor + key.width / 2;
-      const keyPart = createRoundedPart(
+      createRoundedPart(
         system,
         registry,
         key.id,
@@ -387,11 +386,10 @@ function createKeyboard(
         true,
         1,
       );
-      keys.push(keyPart);
       cursor += key.width + gap;
     }
   });
-  return { system, keys };
+  return { system };
 }
 
 function createFeet(
@@ -454,7 +452,7 @@ function createBase(
   registry: RuntimeRegistry,
   materials: LaptopMaterials,
   options: LaptopProxyOptions,
-): { readonly assembly: Group; readonly parts: readonly Object3D[]; readonly input: readonly Object3D[] } {
+): { readonly parts: readonly Object3D[]; readonly input: readonly Object3D[] } {
   const assembly = createContainer(root, registry, "base-assembly", boxCollider([0.36, 0.029, 0.25]));
   const shell = createRoundedPart(
     assembly,
@@ -502,7 +500,6 @@ function createBase(
   const feet = createFeet(assembly, registry, materials.rubber, options);
   const ports = createPorts(assembly, registry, materials.polymer, options);
   return {
-    assembly,
     parts: [shell, deck, seam, feet.system, ports.system],
     input: [trackpad, keyboard.system],
   };
@@ -659,7 +656,6 @@ export function createLaptopProxy(options: LaptopProxyOptions = {}): Group {
   });
 
   root.userData.canonicalDimensionsMetres = [WIDTH_METRES, HEIGHT_METRES, DEPTH_METRES];
-  root.userData.fixedHingeAngleRadians = DISPLAY_ANGLE_RADIANS;
   root.userData.evidenceSource =
     "packages/web/src/assets/generated-furniture/provenance-manifest-v1.json#laptop";
   root.userData.evidenceImage =
@@ -667,8 +663,6 @@ export function createLaptopProxy(options: LaptopProxyOptions = {}): Group {
   root.userData.provenance = "generated";
   root.userData.authority = "presentation-only";
   root.userData.measuredGeometry = false;
-  root.userData.operational = false;
-  root.userData.colliderAuthority = "metadata-only";
   root.userData.sculptRuntime = registry satisfies Img2ThreeSculptRuntime;
   return root;
 }

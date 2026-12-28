@@ -167,7 +167,6 @@ export function wallFrame(outline: readonly PlanPoint[], index: number): WallFra
   const start = vertex(outline, index);
   const end = vertex(outline, index + 1);
   const length = segmentLength(outline, index);
-  if (!(length > 0)) throw new Error(`Surveyed room outline: segment ${String(index)} has no length`);
   const dx = (end[0] - start[0]) / length;
   const dz = (end[1] - start[1]) / length;
   return {

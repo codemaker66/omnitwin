@@ -563,7 +563,6 @@ export function createProjectorScreenProxy(
   root.userData.provenance = "generated";
   root.userData.authority = "presentation-only";
   root.userData.measuredGeometry = false;
-  root.userData.colliderAuthority = "metadata-only";
   root.userData.sculptRuntime = registry satisfies Img2ThreeSculptRuntime;
   return root;
 }

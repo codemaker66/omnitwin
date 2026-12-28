@@ -652,15 +652,10 @@ function assignProvenance(root: Group, variant: ClothVariant): void {
   root.userData.evidenceImage = variant.evidenceImage;
   root.userData.referenceImageSha256 = variant.referenceImageSha256;
   root.userData.geometryEvidenceImage = variant.geometryEvidenceImage;
-  root.userData.geometryEvidenceAdmission = "admitted-black-reference";
   root.userData.referenceAdmission = variant.referenceAdmission;
   root.userData.provenance = "generated";
   root.userData.authority = "presentation-only";
   root.userData.measuredGeometry = false;
-  root.userData.operational = false;
-  root.userData.colliderAuthority = "metadata-only";
-  root.userData.rootScalePolicy = "unit-root";
-  root.userData.intrinsicClothVariant = true;
   root.userData.approximationNotes = variant.slug === "poseur-table-white"
     ? "Not measured. The white reference failed low-contrast geometry admission and supplies material evidence only; the admitted black reference supplies the shared fitted-cover geometry."
     : "Not measured. One admitted ImageGen view establishes an approximate visible fitted-cover silhouette; hidden structure, rear seams, textile specification, and physics are not authoritative.";

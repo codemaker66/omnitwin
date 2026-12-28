@@ -65,11 +65,9 @@ export interface AssemblyCaptureApi {
   load(): number;
   /** Sets the hall's mood and hour (ISO time). */
   scene(mood: HallMoodName, at: string): void;
-  /** A show over the layout as placed, at its first tick, driven by setTime. */
+  /** A show over the layout as placed, at its first tick. */
   prepare(seed: number, options?: { readonly reducedMotion?: boolean; readonly portrait?: boolean }): AssemblyStateReport;
-  setTime(seconds: number): void;
   skip(): void;
-  cancel(): void;
   state(): AssemblyStateReport;
   /** Frame loop "never": only frame() draws. */
   freeze(on: boolean): void;
@@ -86,8 +84,6 @@ export interface AssemblyCaptureApi {
   /** Places the camera (position, target). */
   look(position: readonly [number, number, number], target: readonly [number, number, number]): void;
   camera(): { readonly position: [number, number, number]; readonly target: [number, number, number] | null };
-  /** Ends any show and returns the frame loop to demand. */
-  release(): void;
 }
 
 declare global {
@@ -263,9 +259,7 @@ export function installAssemblyBridge(director: AssemblyDirector, get: () => Roo
       director.play({ seed, manual: true, reducedMotion: options.reducedMotion, portrait: options.portrait });
       return report();
     },
-    setTime: (seconds) => { director.setTime(seconds); },
     skip: () => { director.skip(); },
-    cancel: () => { director.cancel(); },
     state: report,
     freeze: (on) => {
       get().setFrameloop(on ? "never" : "demand");
@@ -355,11 +349,6 @@ export function installAssemblyBridge(director: AssemblyDirector, get: () => Roo
         position: [state.camera.position.x, state.camera.position.y, state.camera.position.z],
         target: target === null ? null : [target.x, target.y, target.z],
       };
-    },
-    release: () => {
-      director.cancel();
-      get().setFrameloop("demand");
-      get().invalidate();
     },
   };
   window.__assembly = api;

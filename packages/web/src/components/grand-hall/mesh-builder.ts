@@ -334,62 +334,6 @@ export class MeshBuilder {
   }
 
   /**
-   * Sweeps a 2D profile along a straight segment. Profile points are
-   * (out, up) offsets: `out` along `outAxis`, `up` along +Y. Each consecutive
-   * profile pair becomes one strip; normals are flat per strip. End caps are
-   * optional so mitred runs can meet.
-   */
-  sweep(start: V3, end: V3, outAxis: V3, profile: readonly V2[], caps = false, uvPerMetre = 1): void {
-    const along = subV(end, start);
-    const runLength = Math.hypot(along[0], along[1], along[2]);
-    if (runLength < 1e-6) return;
-    const alongUnit = scaleV(along, 1 / runLength);
-    let travelled = 0;
-    for (let i = 0; i < profile.length - 1; i++) {
-      const a = profile[i];
-      const b = profile[i + 1];
-      if (a === undefined || b === undefined) continue;
-      const offsetA = addV(scaleV(outAxis, a[0]), [0, a[1], 0]);
-      const offsetB = addV(scaleV(outAxis, b[0]), [0, b[1], 0]);
-      const segment = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      const p0 = addV(start, offsetA);
-      const p1 = addV(end, offsetA);
-      const p2 = addV(end, offsetB);
-      const p3 = addV(start, offsetB);
-      // Orient so the strip faces outward (away from the wall, or upward).
-      const normal = normalize(crossV(alongUnit, subV(offsetB, offsetA)));
-      const outward = normal[0] * outAxis[0] + normal[2] * outAxis[2] + normal[1] * 0.5 >= 0;
-      const u0 = 0;
-      const u1 = runLength * uvPerMetre;
-      const v0 = travelled * uvPerMetre;
-      const v1 = (travelled + segment) * uvPerMetre;
-      if (outward) this.quad(p0, p1, p2, p3, [u0, v0], [u1, v0], [u1, v1], [u0, v1], 0, normal);
-      else this.quad(p0, p3, p2, p1, [u0, v0], [u0, v1], [u1, v1], [u1, v0], 0, scaleV(normal, -1));
-      travelled += segment;
-    }
-    if (!caps) return;
-    for (const [point, direction] of [[start, scaleV(alongUnit, -1)], [end, alongUnit]] as const) {
-      const ring = profile.map((p) => addV(point, addV(scaleV(outAxis, p[0]), [0, p[1], 0])));
-      const back = addV(point, [0, 0, 0]);
-      const capPoints: V3[] = [back, ...ring];
-      const uvs: V2[] = capPoints.map((p) => [p[0] + p[2], p[1]]);
-      // Fan from the wall-side point; flip to face along the run's direction.
-      const normal = normalize(direction);
-      const indices = capPoints.map((p, index) => this.vertex(p, normal, uvs[index] ?? [0, 0]));
-      for (let i = 1; i < indices.length - 1; i++) {
-        const a = indices[0];
-        const b = indices[i];
-        const c = indices[i + 1];
-        if (a === undefined || b === undefined || c === undefined) continue;
-        const check = normalize(crossV(subV(capPoints[i] ?? back, back), subV(capPoints[i + 1] ?? back, back)));
-        const facing = check[0] * normal[0] + check[1] * normal[1] + check[2] * normal[2];
-        if (facing >= 0) this.triangle(a, b, c);
-        else this.triangle(a, c, b);
-      }
-    }
-  }
-
-  /**
    * A surface of revolution about the Y axis through `centre`. `profile` is a
    * list of (radius, height) pairs, faced outward as it climbs: a profile
    * drawn from the top down is turned round first. Smooth normals, except
