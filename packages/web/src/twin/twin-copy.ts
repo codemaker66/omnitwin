@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 // twin-copy — every line of copy on the public twin route, as data.
 //
-// Single source of truth for the page's words (mirrors rite-copy.ts) so tests
+// Single source of truth for the page's words so tests
 // can hold the whole script to the claim guard (findUnsupportedProposalClaim)
 // and no copy is ever buried inside JSX. Measurement language stays
 // planning-grade — the twin never claims survey certainty.

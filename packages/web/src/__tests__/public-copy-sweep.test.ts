@@ -104,7 +104,6 @@ const PUBLIC_COPY_SOURCES: readonly string[] = [
   "src/pages/fresh/enquiry-fit.ts",
   "src/pages/TradesHouseLeafletPage.tsx",
   "src/pages/TradesHouseCraftQuizPage.tsx",
-  "src/pages/RoomShowcasePage.tsx",
   "src/lib/room-card-copy.ts",
   // The venue truth moved to the shared types package (T-649).
   "../types/src/trades-hall-venue-truth.ts",
@@ -121,9 +120,6 @@ const NO_MAILTO_SOURCES: readonly string[] = [
   "src/pages/fresh/enquiry-fit.ts",
   "src/pages/fresh/fresh-copy.ts",
   "src/pages/landing/rite-copy.ts",
-  "src/pages/landing/ReturnAct.tsx",
-  "src/pages/landing/ContemplationAct.tsx",
-  "src/pages/living-hall/LivingHallPage.tsx",
   "src/features/trades-house/craft-quiz-model.ts",
   "src/pages/TradesHouseCraftQuizPage.tsx",
 ];

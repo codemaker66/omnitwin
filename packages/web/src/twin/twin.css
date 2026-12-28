@@ -2,7 +2,7 @@
  * twin.css — The Twin. Scoped to `.vv-twin` so the walkthrough's lighting
  * never leaks into the planner, dashboard, or marketing surfaces.
  *
- * Same lighting design family as The Rite (rite.css): black hall, parchment
+ * Lighting design: black hall, parchment
  * ink, flame gold. Phase 1 dresses the route states; the viewer canvas
  * (PanoStage, Task 7+) mounts inside `.vv-twin-main` and inherits the same
  * palette. The 2026-07-05 polish pass sets the HUD chrome: hairline gold
@@ -14,7 +14,7 @@
  * -------------------------------------------------------------------------- */
 
 .vv-twin {
-  /* — palette (shared with The Rite) — */
+  /* — palette — */
   --black: #030707;
   --black-2: #07100f;
   --ink: #fbf2df;

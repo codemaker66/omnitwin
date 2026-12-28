@@ -9,8 +9,8 @@ import { TRADES_HALL_ENQUIRY_VENUE_SLUG } from "./enquiry.js";
 // a price must import from here — never restate the numbers. The web pages,
 // the page's schema.org description and the API's public discovery endpoint
 // (T-649) all read this one module, so they cannot disagree. Tests here pin
-// the figures to the client message verbatim; the web package pins its own
-// surfaces (the Rite's chapters, the room cards) to these exports.
+// the figures to the client message verbatim; the web package pins the
+// enquiry form's room names to these exports.
 // -----------------------------------------------------------------------------
 
 export interface RoomCapacity {

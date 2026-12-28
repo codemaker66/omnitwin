@@ -29,7 +29,7 @@ import "../twin/twin.css";
 // claim-safe copy (all strings live in twin-copy.ts) are the contract here.
 // -----------------------------------------------------------------------------
 
-/** Title-only document chrome (mirrors LandingPage's useRiteDocumentChrome). */
+/** Title-only document chrome. */
 function useTwinDocumentTitle(): void {
   useEffect(() => {
     const previousTitle = document.title;

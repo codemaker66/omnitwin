@@ -1,0 +1,132 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "check-sh",
+     "dir": ".",
+     "run": "env -u CI -u GITHUB_ACTIONS -u LAB_PG $(env | grep -o '^VENVIEWER_[A-Z0-9_]*' | sed 's/^/-u /' | tr '\\n' ' ') CHECK_SECONDS=2000 bash scripts/check.sh"
+    },
+    {
+     "name": "every-type",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "site-built-now",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build && cd packages/web && rm -rf dist && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && rm -rf /tmp/site-now && cp -r dist /tmp/site-now && echo \"the site's files: $(find /tmp/site-now -type f | wc -l)\""
+    },
+    {
+     "name": "built-site-tests",
+     "dir": "packages/web",
+     "run": "REQUIRE_WEB_DIST=1 node node_modules/vitest/vitest.mjs run src/__tests__/twin-chunk-budget.test.ts src/__tests__/public-copy-sweep.test.ts src/__tests__/hud-chunk-isolation.test.ts src/__tests__/bundle-splitting.test.ts"
+    },
+    {
+     "name": "site-built-with-the-first-commit",
+     "dir": ".",
+     "run": "test ! -e packages/web/src/pages/spotlight && test -f packages/web/src/pages/landing/__tests__/rite-copy.test.ts && pnpm --filter @omnitwin/types build && cd packages/web && rm -rf dist && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && rm -rf /tmp/site-first && cp -r dist /tmp/site-first && echo \"the site's files: $(find /tmp/site-first -type f | wc -l)\"",
+     "old": {
+      "commit": "0e673c0af27c005383ecb3abd6c4ff4eaa21e67b",
+      "paths": [
+       "packages/api/src/__tests__/assets.test.ts",
+       "packages/api/src/__tests__/legacy-public-runtime-boundary.test.ts",
+       "packages/api/src/routes/assets.ts",
+       "packages/types/src/__tests__/asset-version.test.ts",
+       "packages/types/src/asset-version.ts",
+       "packages/types/src/index.ts",
+       "packages/types/src/trades-hall-venue-truth.ts",
+       "packages/web/public/images/venue/walk-poster-1120.webp",
+       "packages/web/public/images/venue/walk-poster-560.webp",
+       "packages/web/scripts/frame-budget-pass.mjs",
+       "packages/web/src/lib/__tests__/proposal-capacity-note.test.ts",
+       "packages/web/src/lib/__tests__/trades-hall-venue-truth.test.ts",
+       "packages/web/src/lib/proposal-capacity-note.ts",
+       "packages/web/src/lib/sound-registry.ts",
+       "packages/web/src/lib/trades-hall-room-showcase.ts",
+       "packages/web/src/pages/fresh/fresh.css",
+       "packages/web/src/pages/landing/__tests__/rite-copy.test.ts",
+       "packages/web/src/pages/landing/rite-copy.ts",
+       "packages/web/src/twin/shell/__tests__/compose-link.test.ts",
+       "packages/web/src/twin/twin-copy.ts"
+      ]
+     }
+    },
+    {
+     "name": "site-built-before",
+     "dir": ".",
+     "run": "test -f packages/web/src/pages/spotlight/SpotlightLandingPage.tsx && pnpm --filter @omnitwin/types build && cd packages/web && rm -rf dist && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && rm -rf /tmp/site-before && cp -r dist /tmp/site-before && echo \"the site's files: $(find /tmp/site-before -type f | wc -l)\"",
+     "old": {
+      "commit": "0e673c0af27c005383ecb3abd6c4ff4eaa21e67b",
+      "paths": [
+       "packages/web/src",
+       "packages/web/public",
+       "packages/web/scripts",
+       "packages/types/src"
+      ]
+     }
+    },
+    {
+     "name": "first-commit-changes-no-byte",
+     "dir": ".",
+     "run": "node .checks-lab/compare.mjs /tmp/site-before /tmp/site-first same"
+    },
+    {
+     "name": "what-the-others-change",
+     "dir": ".",
+     "run": "node .checks-lab/compare.mjs /tmp/site-before /tmp/site-now"
+    },
+    {
+     "name": "a-browser",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "live-pages-before-and-now",
+     "dir": ".",
+     "run": "node .checks-lab/look.mjs /tmp/site-before /tmp/site-now \"$LAB_OUT/pics\""
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "addresses-now",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build && pnpm --filter @omnitwin/reconstruction-foundry build && cd packages/api && node node_modules/tsx/dist/cli.mjs ../../.checks-lab/addresses.mts /tmp/now.txt"
+    },
+    {
+     "name": "api-build",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/api build"
+    },
+    {
+     "name": "api-tests-beside-it",
+     "dir": "packages/api",
+     "run": "node node_modules/vitest/vitest.mjs run src/__tests__/assets.test.ts src/__tests__/legacy-public-runtime-boundary.test.ts"
+    },
+    {
+     "name": "addresses-before",
+     "dir": ".",
+     "run": "grep -q public-room-visual packages/api/src/routes/assets.ts && pnpm --filter @omnitwin/types build && cd packages/api && node node_modules/tsx/dist/cli.mjs ../../.checks-lab/addresses.mts /tmp/before.txt",
+     "old": {
+      "commit": "0e673c0af27c005383ecb3abd6c4ff4eaa21e67b",
+      "paths": [
+       "packages/api/src",
+       "packages/types/src"
+      ]
+     }
+    },
+    {
+     "name": "which-addresses-went",
+     "dir": ".",
+     "run": "diff /tmp/before.txt /tmp/now.txt; test -s /tmp/before.txt && test -s /tmp/now.txt"
+    }
+   ]
+  }
+ }
+}

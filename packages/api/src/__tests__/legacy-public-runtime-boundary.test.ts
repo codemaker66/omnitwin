@@ -229,19 +229,11 @@ describe("legacy public runtime boundary", () => {
         path: "/assets/runtime-packages/latest?venue=trades-hall&room=reception-room",
         db: databaseReturning([{ pkg: internalPackage, primaryVisualAssetVersion: internalAsset }]),
         expected: { data: null },
-        authenticated: true,
-      },
-      {
-        path: "/assets/runtime-packages/public-room-visual?venue=trades-hall&room=reception-room",
-        db: databaseReturning([{ pkg: internalPackage, primaryVisualAssetVersion: internalAsset }]),
-        expected: { data: { runtimeVisualAvailable: false, visualUrl: null } },
-        authenticated: false,
       },
       {
         path: `/assets/runtime-assets/${INTERNAL_ASSET_ID}/${internalAsset.fileName}`,
         db: databaseReturning([internalAsset], [internalPackage]),
         expected: { code: "RUNTIME_ASSET_NOT_AVAILABLE" },
-        authenticated: true,
       },
     ] as const;
 
@@ -252,9 +244,7 @@ describe("legacy public runtime boundary", () => {
         const response = await server.inject({
           method: "GET",
           url: testCase.path,
-          headers: testCase.authenticated
-            ? { authorization: `Bearer ${ADMIN_TOKEN}` }
-            : undefined,
+          headers: { authorization: `Bearer ${ADMIN_TOKEN}` },
         });
         expect(response.statusCode).toBe(testCase.path.includes("runtime-assets") ? 404 : 200);
         expect(response.json()).toMatchObject(testCase.expected);

@@ -19,7 +19,7 @@ import {
 //      every src/twin module Rollup folds into it) stays ≤ 250 KB gzip. The
 //      shared three/react vendor chunks are excluded by construction: vite
 //      config manualChunks routes them elsewhere.
-//   2. The LandingPage chunk carries no twin module markers — marketing
+//   2. The front door's chunk carries no twin module markers — marketing
 //      routes never pay for the twin (plan Global Constraints).
 //
 // dist/ may be absent locally, or stale from a build that predates the twin
