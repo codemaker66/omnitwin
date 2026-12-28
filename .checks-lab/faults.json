@@ -1,0 +1,1153 @@
+{
+ "taken-back-judge-keeps-the-choice": {
+  "file": "packages/studio-bridge/src/core/protocol/judge.ts",
+  "from": "notesOnly: false }, record: { ...record, choice: null } };\n",
+  "to": "notesOnly: false }, record };\n",
+  "by": [
+   "protocol/taken-back"
+  ]
+ },
+ "taken-back-nobody-ends-the-choice": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "  choosesNoMore(turn, !other",
+  "to": "  if (Date.now() < 0) choosesNoMore(turn, !other",
+  "by": [
+   "protocol/taken-back"
+  ]
+ },
+ "taken-back-it-comes-by-itself": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "&& !(state.reload === \"newer\" && state.tookBack)",
+  "to": "",
+  "by": [
+   "protocol/taken-back"
+  ]
+ },
+ "taken-back-a-reload-beside-the-question": {
+  "file": "packages/studio-bridge/src/core/protocol/judging.ts",
+  "from": "  if (turn.state.reload === \"newer\") turn.set({ reload: null });\n  turn.set({ theirs: read });",
+  "to": "  turn.set({ theirs: read });",
+  "by": [
+   "protocol/taken-back"
+  ]
+ },
+ "taken-back-the-other-tab-is-not-told": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "} else if (!isSettled) return;",
+  "to": "} else return;",
+  "by": [
+   "protocol/taken-back"
+  ]
+ },
+ "taken-back-the-other-tab-offers-a-reload-beside-the-question": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "if (record.choice !== null && reload === \"newer\") turn.set({ reload: null });",
+  "to": "",
+  "by": [
+   "protocol/taken-back"
+  ]
+ },
+ "taken-back-the-look-goes-by-the-older-record": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "look.bridge.kind === \"record\" ? turn.state.record : null, spareId, null);",
+  "to": "look.bridge.kind === \"record\" ? look.bridge.record : null, spareId, null);",
+  "by": [
+   "protocol/taken-back"
+  ]
+ },
+ "taken-back-never-again-by-itself": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "goOnHere: true, tookBack: false,",
+  "to": "goOnHere: true,",
+  "by": [
+   "protocol/taken-back"
+  ]
+ },
+ "taken-back-ended-with-work-unsent": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "  if (hasUnsent(turn.state)) {\n",
+  "to": "  if (hasUnsent(turn.state) && Date.now() < 0) {\n",
+  "by": [
+   "protocol/taken-back"
+  ]
+ },
+ "taken-back-ended-by-a-tab-that-does-not-send": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "    if (!sends(turn)) return;\n    const kept",
+  "to": "    const kept",
+  "by": [
+   "protocol/taken-back"
+  ]
+ },
+ "taken-back-a-newer-one-where-the-question-was-whose-it-is": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "!isWhoseItIs({ record: before }) && now.choice",
+  "to": " now.choice",
+  "by": [
+   "protocol/only-what-they-saw"
+  ]
+ },
+ "it-can-be-pressed-while-it-is-under-way": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "isNow || !mayTakeIt || look.ask !== null || look.isBack ? null",
+  "to": "isNow || !mayTakeIt || look.isBack ? null",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "the-plan-now-can-be-brought-back": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "over !== null && over === version.over && revision !== over;",
+  "to": "over !== null && over === version.over;",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "the-page-loads-itself-again-while-they-look": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": " && !this.lookedBack.isOpen && this.isAtRest()",
+  "to": " && this.isAtRest()",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "the-page-does-not-load-itself-again-once-it-is-shut": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "this.hear({ type: \"timer\", id: \"state\" });\n      if (event.type === \"shut\") this.reloadsAtRest();\n",
+  "to": "this.hear({ type: \"timer\", id: \"state\" });\n",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "the-list-is-not-read-again-for-a-newer-version": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (newer === null ? isStale && trouble === null : newer !== this.listReadFor) {",
+  "to": "if (newer === null && isStale && trouble === null) {",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "the-next-page-is-told-nothing": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "      this.ports.device.set(\"tab\", BROUGHT_BACK, JSON.stringify(broughtBack));\n",
+  "to": "      JSON.stringify(broughtBack);\n",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "it-is-told-at-every-opening": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "      device.remove(\"tab\", BROUGHT_BACK);\n",
+  "to": "",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "nothing-is-said-of-a-press-once-the-sheet-is-shut": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "else if (wasBringing && !isOpen && ask === null && trouble !== null)",
+  "to": "else if (wasBringing && isOpen && ask === null && trouble !== null)",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "what-they-have-read-in-the-sheet-stays-at-the-line": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (event.type === \"opened\") this.hear({ type: \"not-brought-back\", known: null });\n      else if",
+  "to": "if",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "a-list-outlives-the-reader-who-may-see-it": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (!may) this.lookedBack = {",
+  "to": "if (!may && trouble !== null) this.lookedBack = {",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "what-may-have-been-done-is-forgotten-while-they-may-not-look": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "unsure: state.ask === null ? state.unsure : doubted(state, state.ask) });",
+  "to": "unsure: null });",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "the-press-does-not-look-whether-it-may": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "          if (over !== null) this.looksBack({ type: \"bring-back\", over, online",
+  "to": "          this.looksBack({ type: \"bring-back\", over: over ?? this.state?.record?.base?.revision ?? 0, online",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "unsent-work-is-left-behind": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "      if (hasUnsent(turn.state) || turn.state.pressing !== null || isUnderWay(turn.state.send)) timerRang(turn, \"state\");\n      // They have",
+  "to": "      if (turn.state.phase === \"opening\") timerRang(turn, \"state\");\n      // They have",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "the-next-page-calls-it-a-newer-version": {
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": "broughtBack.revision === record.base?.revision && (notice",
+  "to": "broughtBack.revision !== record.base?.revision && (notice",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "another-version-passes-for-the-one-brought-back": {
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": "broughtBack.plan === record?.about.id && broughtBack.revision === record.base?.revision && (notice",
+  "to": "broughtBack.plan === record?.about.id && (notice",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "an-unknown-end-is-called-a-no": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "notice.known ? says.notBroughtBack : says.broughtBackUnknown",
+  "to": "says.notBroughtBack",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "reader-the-list-read-again-loses-how-far-back-it-was": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "entries: [...page.entries, ...older], before: was.before }",
+  "to": "entries: [...page.entries, ...older], before: page.before }",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "reader-only-the-last-lost-asking-is-remembered": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "from: [...new Set([...unsure?.from ?? [], version?.savedAt ?? \"\"])]",
+  "to": "from: [version?.savedAt ?? \"\"]",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "reader-shutting-the-sheet-forgets-the-lost-asking": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "{ ...NOT_LOOKING_BACK, unsure: state.unsure, requests: state.requests }",
+  "to": "{ ...NOT_LOOKING_BACK, requests: state.requests }",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "reader-a-weekday-for-a-day-of-last-week": {
+  "file": "packages/studio-bridge/src/core/protocol/words.ts",
+  "from": "  days < 6 ? { weekday: \"long\" }",
+  "to": "  days < 8 ? { weekday: \"long\" }",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history",
+   "protocol/words"
+  ]
+ },
+ "reader-no-year-for-another-year": {
+  "file": "packages/studio-bridge/src/core/protocol/words.ts",
+  "from": "...(then.getFullYear() === new Date(wallNow).getFullYear() ? {} : { year: \"numeric\" })",
+  "to": "...{}",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history",
+   "protocol/words"
+  ]
+ },
+ "reader-an-administrator-reads-the-venue-as-a-client-does": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "reader === \"venue\" || reader === \"platform\" ? HISTORY_WORDS.who.colleague",
+  "to": "reader === \"venue\" ? HISTORY_WORDS.who.colleague",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "reader-brought-back-while-another-press-is-under-way": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "if (hasUnsent(turn.state) || turn.state.pressing !== null || isUnderWay(turn.state.send)) timerRang(turn, \"state\");\n      // They",
+  "to": "if (hasUnsent(turn.state)) timerRang(turn, \"state\");\n      // They",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "reader-the-news-of-another-tab-takes-the-line-away": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "[\"brought-in\", \"brought-back\", \"not-brought-back\", \"loaded-again\", \"words-changed\"]",
+  "to": "[\"brought-in\", \"loaded-again\", \"words-changed\"]",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "reader-a-list-is-as-new-as-the-page-that-waits-for-a-newer-one": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "(list.current < here || (reload === \"newer\" && list.current === here))",
+  "to": "(list.current < here)",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "notes-written-since-go-without-a-word": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "over !== null && over === version.over && revision !== over;",
+  "to": "over !== null && revision !== over;",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "the-notes-are-not-counted-again": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "      this.looksBack({ type: \"count-again\" });\n",
+  "to": "",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "the-notes-are-counted-again-and-again": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": " && trouble === null && this.countedFor !== over)",
+  "to": " && trouble === null)",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "torn-out-of-what-they-are-at": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "      else if (!event.atRest) turn.set({ reload: turn.state.reload ?? \"newer\" });\n",
+  "to": "",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "with-the-sheet-open-it-waits-for-ever": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "atRest: this.lookedBack.isOpen || this.isAtRest() });",
+  "to": "atRest: this.isAtRest() });",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "another-plan-of-this-tab-is-told-of-it": {
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": "broughtBack.plan === record?.about.id && broughtBack.revision === record.base?.revision",
+  "to": "broughtBack.revision === record?.base?.revision",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "what-the-page-has-no-words-for-counts-as-lost": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "return what === \"bring-back\" ? trouble({ why: \"refused\" }) : { kind: \"lost\" };",
+  "to": "return { kind: \"lost\" };",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "words-taken-out-meanwhile-count-as-a-no": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "    case \"RETRY\":\n    case \"WORDS_REMOVED\": return { kind: \"lost\" };",
+  "to": "    case \"RETRY\": return { kind: \"lost\" };\n    case \"WORDS_REMOVED\": return trouble({ why: \"refused\" });",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "a-held-note-is-a-no-though-nobody-knows": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "case \"held-note\": return isSure ? HISTORY_WORDS.heldNote : HISTORY_WORDS.heldNoteNow;",
+  "to": "case \"held-note\": return HISTORY_WORDS.heldNote;",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "an-unfit-room-is-a-no-though-nobody-knows": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "case \"unfit\": return isSure ? HISTORY_WORDS.unfit : HISTORY_WORDS.unfitNow;",
+  "to": "case \"unfit\": return HISTORY_WORDS.unfit;",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "a-refusal-is-a-no-though-nobody-knows": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "case \"refused\": return isSure ? HISTORY_WORDS.refused : HISTORY_WORDS.refusedNow;",
+  "to": "case \"refused\": return HISTORY_WORDS.refused;",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "at-the-line-it-is-a-no-though-nobody-knows": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "known: trouble.why !== \"no-answer\" && unsure === null",
+  "to": "known: trouble.why !== \"no-answer\"",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "try-again-asks-only-for-the-list": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "(state.missed === null ? rests(state) : asks(state, state.missed.what, state.missed.does));",
+  "to": "(rests(state));",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "the-plan-is-not-told-of-a-newer-version": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (event.type === \"answered\" && ask === null && isNews)",
+  "to": "if (event.type === \"answered\" && ask !== null && isNews)",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "the-other-tab-does-not-read-its-list-again": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "        if (id === \"state\") this.readsForItself();\n",
+  "to": "",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "every-tab-reads-its-list-again-each-minute": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (this.state?.sender === \"waiting\" && this.state.visible &&",
+  "to": "if (this.state !== null && this.state.visible &&",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "after-a-sleep-the-old-list-is-the-plan-now": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "list === null || look.hasSlept || !hearsOfNewer",
+  "to": "list === null || !hearsOfNewer",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "after-a-sleep-it-is-in-doubt-for-ever": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "list: now, hasSlept: false, sitting",
+  "to": "list: now, sitting",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "the-version-that-is-open-has-no-word": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "revision === over ? [HISTORY_WORDS.isHere]",
+  "to": "revision === over ? []",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "what-they-took-back-is-still-asked-about": {
+  "file": "packages/studio-bridge/src/core/protocol/judge.ts",
+  "from": "    if (record.personDecides === false && digest === record.base.digest) record = { ...record, choice: null };\n",
+  "to": "",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history",
+   "protocol/undone-while-closed"
+  ]
+ },
+ "a-lost-press-is-not-asked-again-once-the-sheet-is-shut": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "  if (event.type === \"waited\") return state.ask === null || !state.waits ? still(state) : asks(state, state.ask.what, state.ask.does, state.ask.tries + 1);\n  if (!state.isOpen) return still(state);",
+  "to": "  if (!state.isOpen) return still(state);\n  if (event.type === \"waited\") return state.ask === null || !state.waits ? still(state) : asks(state, state.ask.what, state.ask.does, state.ask.tries + 1);",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "shutting-the-sheet-forgets-the-press": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "still(isBringing(state) ? { ...state, isOpen: false } : {",
+  "to": "still(isBringing(state) && state.unsure !== null ? { ...state, isOpen: false } : {",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "a-press-of-theirs-gives-way-to-the-next": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "  if (isBringing(state)) return still(state);\n  switch",
+  "to": "  if (state.isBack) return still(state);\n  switch",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "it-goes-without-a-connection": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "if (!event.online) return still(",
+  "to": "if (!event.online && state.list === null) return still(",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "what-may-have-been-done-over-an-older-version-still-counts": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "state.unsure?.over === event.over ? state.unsure : null;",
+  "to": "state.unsure;",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "an-answer-to-an-older-question-is-taken": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "state.ask?.request === event.request ? answered",
+  "to": "state.ask !== null ? answered",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "any-version-will-do": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "if (!read.success || read.data.data.revision !== does.revision)",
+  "to": "if (!read.success)",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "a-refused-version-says-nothing-changed-and-does-not-ask-the-plan": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "[\"changed\", \"locked\", \"not-open\"].includes(trouble.why) ? {",
+  "to": "[\"locked\", \"not-open\"].includes(trouble.why) ? {",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "who-may-not-see-it-keeps-the-list": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "return { state: { ...forgotten({ ...state, ask: null }), trouble }",
+  "to": "return { state: { ...state, ask: null, waits: false, trouble }",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "no-new-token-is-asked-for": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "if (trouble.why === \"signed-out\" && !ask.fresh)",
+  "to": "if (trouble.why === \"signed-out\" && ask.tries > 9)",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "a-lost-press-is-over-at-once": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "if (wait !== undefined) return { state",
+  "to": "if (wait !== undefined && ask.does.what !== \"bring-back\") return { state",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "the-list-is-not-asked-what-became-of-it": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "trouble: { why: \"no-answer\", what: \"bring-back\" }, isStale: true });",
+  "to": "trouble: { why: \"no-answer\", what: \"bring-back\" } });",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "the-plan-is-not-asked-what-became-of-it": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "      const now = rests({ ...state, unsure, trouble: { why: \"no-answer\", what: \"bring-back\" }, isStale: true });\n      return { ...now, effects: [{ type: \"check-plan\" }, ...now.effects] };",
+  "to": "      const now = rests({ ...state, unsure, trouble: { why: \"no-answer\", what: \"bring-back\" }, isStale: true });\n      return now;",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "somebody-elses-version-passes-for-theirs": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "const isIt = from !== null && unsure.from.includes(from);",
+  "to": "const isIt = next !== undefined;",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "one-that-somebody-went-on-from-is-opened": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "if (isIt && current === unsure.over + 1)",
+  "to": "if (isIt)",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "it-is-sure-too-soon": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "const maySay = !isIt && (entries",
+  "to": "const maySay = (entries",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "it-is-sure-though-the-list-does-not-reach-that-far": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "const maySay = !isIt && (entries.at(-1)?.revision ?? 0) <= unsure.over + 1;",
+  "to": "const maySay = !isIt;",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "the-list-loses-what-was-read-further-back": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "return older.length === 0 ? page :",
+  "to": "return older.length >= 0 ? page :",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "two-lists-that-do-not-meet-are-joined": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": " || !was.entries.some(({ revision }) => revision === last)) return page;",
+  "to": ") return page;",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "the-saves-of-the-sitting-before-are-shown-too": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "revision >= sitting.first && revision <= sitting.of",
+  "to": "revision <= sitting.of",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "there-are-always-more-saves": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "before: isAll ? null : page.before",
+  "to": "before: page.before",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "a-sitting-that-went-on-keeps-its-old-saves": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "sitting: now.entries.some(({ revision, first }) => revision === sitting?.of && first === sitting.first) ? sitting : null",
+  "to": "sitting",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "a-failed-list-wipes-what-became-of-a-press": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "trouble: stands ?? { why: \"no-answer\", what: ask.what }",
+  "to": "trouble: { why: \"no-answer\", what: ask.what }",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "reading-the-list-wipes-what-became-of-a-press": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "const trouble = what === \"list\" && !wasReading(state.trouble) ? state.trouble : null;",
+  "to": "const trouble = null;",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "a-list-that-gave-way-is-not-read": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "isStale: state.isStale || state.ask?.what === \"list\", trouble: null, missed: null });",
+  "to": "isStale: state.isStale, trouble: null, missed: null });",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "any-line-can-be-looked-at": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "return inTheList(state, event.revision) === undefined ? still(state) :",
+  "to": "return state.list === null ? still(state) :",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "a-list-that-failed-stays-failed-when-they-come-back": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "return state.ask === null && !state.isBack ? readsWhatWasMissed(awake) : still(awake);",
+  "to": "return still(awake);",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "a-reader-by-a-link-has-the-button": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "record.base !== null && record.base.withheld.length === 0\n    && record.about.reader !== \"link\" && ",
+  "to": "record.base !== null\n    && ",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "a-plan-of-the-earlier-planner-has-the-button": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": " && record.about.format === 2 && ",
+  "to": " && ",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "it-takes-the-place-of-unsaved-work": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "phase === \"saved\" && readOnly === null",
+  "to": "(phase === \"saved\" || phase === \"saving\") && readOnly === null",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "it-takes-the-place-of-a-plan-that-is-being-sent": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": " && reload === null && !isUnderWay(send);",
+  "to": " && reload === null;",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "it-can-be-brought-back-over-an-older-page": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "pressing === null && reload === null && !isUnderWay",
+  "to": "pressing === null && !isUnderWay",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "an-old-list-calls-its-first-line-the-plan-now": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "!hearsOfNewer(state) || isListOld(state, look) ? null",
+  "to": "!hearsOfNewer(state) ? null",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "a-page-that-hears-nothing-calls-it-the-plan-now": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "!hearsOfNewer(state) || isListOld(state, look) ? null",
+  "to": "isListOld(state, look) ? null",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "it-does-not-say-that-the-plan-has-moved": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "...(moved === null ? [] : [moved])",
+  "to": "...[]",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "the-clash-is-called-a-newer-version": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "  if (phase === \"changed-elsewhere\" && cause === \"newer\") return HISTORY_WORDS.choose;\n",
+  "to": "  if (phase === \"changed-elsewhere\" && cause === \"newer\") return HISTORY_WORDS.moved;\n",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "it-says-nothing-was-done-when-nobody-knows": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "=> unsure === null && trouble !== null &&",
+  "to": "=> trouble !== null &&",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "a-client-reads-a-colleague": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "return reader === \"venue\" || reader === \"platform\" ? HISTORY_WORDS.who.colleague :",
+  "to": "return reader !== \"maker\" ? HISTORY_WORDS.who.colleague :",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "the-notes-that-go-are-not-told": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "...(notesThatGo > 0 ? [HISTORY_WORDS.notesGo(notesThatGo)] : [])",
+  "to": "...(notesThatGo > 99 ? [HISTORY_WORDS.notesGo(notesThatGo)] : [])",
+  "by": [
+   "protocol/history",
+   "protocol/explore.history",
+   "protocol/sessions.history"
+  ]
+ },
+ "a-link-is-shown-the-list": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "    if (withheldFor(reader).length > 0) return { kind: \"not-shown\" };\n\n    const from",
+  "to": "    const from"
+ },
+ "a-link-is-shown-a-version": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "    if (withheldFor(reader).length > 0) return { kind: \"not-shown\" };\n    const from",
+  "to": "    const from"
+ },
+ "the-venue-is-shown-what-came-before": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "  return first?.revision ?? null;\n",
+  "to": "  return first?.revision == null ? null : 1;\n"
+ },
+ "the-venue-is-shown-what-was-never-sent": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "  return first?.revision ?? null;\n",
+  "to": "  return first?.revision ?? 1;\n"
+ },
+ "a-version-from-before-is-had-by-its-number": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "if (from === null || revision < from) return",
+  "to": "if (from === null) return"
+ },
+ "a-colleagues-plan-is-taken-for-a-clients": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "  return owner !== undefined && canManageVenue({ ...owner, platformRole: \"none\" }, plan.venue.id);",
+  "to": "  return false;"
+ },
+ "the-venues-own-plan-is-taken-for-a-clients": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "  if (planClass(plan) === \"venue\") return true;\n",
+  "to": ""
+ },
+ "a-client-is-told-who-at-the-venue": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "name: named && isOfTheVenue && name !== \"\" ? name : null",
+  "to": "name: isOfTheVenue && name !== \"\" ? name : null"
+ },
+ "nobody-is-named": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "name: named && isOfTheVenue && name !== \"\" ? name : null",
+  "to": "name: null"
+ },
+ "no-pause-ends-a-sitting": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "        OR created_at - at_before > make_interval(mins => ${SITTING_PAUSE_MINUTES}::int)\n",
+  "to": ""
+ },
+ "an-evening-is-one-sitting": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "        OR floor(extract(epoch FROM created_at) / ${SITTING_PART_MINUTES * 60}::int) <> floor(extract(epoch FROM at_before) / ${SITTING_PART_MINUTES * 60}::int)\n",
+  "to": ""
+ },
+ "somebody-else-goes-on-in-it": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "        OR actor IS DISTINCT FROM actor_before\n",
+  "to": ""
+ },
+ "what-was-sent-does-not-end-it": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "        OR EXISTS (SELECT 1 FROM plan_sends WHERE configuration_id = ${planId} AND plan_sends.revision = revision_before)) AS begins",
+  "to": ") AS begins"
+ },
+ "what-is-missing-goes-unsaid": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "bool_or(coalesce(revision <> revision_before + 1, false)) AS missing",
+  "to": "false AS missing"
+ },
+ "the-older-planners-are-counted-in": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "AND ${ofADocument} AND revision >= ${from}",
+  "to": "AND revision >= ${from}"
+ },
+ "a-sitting-is-cut-by-the-page": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "OR max(revision) < ${before}::int",
+  "to": "OR min(revision) < ${before}::int"
+ },
+ "a-full-page-is-never-the-end": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "before: found.length > PLAN_HISTORY_PAGE",
+  "to": "before: found.length >= PLAN_HISTORY_PAGE"
+ },
+ "a-stack-counts-as-chairs-that-stood": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "FILTER (WHERE standing.above = 0 AND asset_definitions.category = 'chair')",
+  "to": "FILTER (WHERE asset_definitions.category = 'chair')"
+ },
+ "the-first-time-it-was-sent-counts": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "  return new Map(sends.map(",
+  "to": "  return new Map([...sends].reverse().map("
+ },
+ "the-end-is-taken-for-the-beginning": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "  return kept === 1 ? \"with-the-plan\" : \"after-the-older-planner\";",
+  "to": "  return \"with-the-plan\";"
+ },
+ "nobody-says-that-it-begins-with-the-send": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "  if (from === null || (kept !== null && from > kept)) return \"when-first-sent\";\n",
+  "to": ""
+ },
+ "what-the-server-keeps-for-itself-travels": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "({ ...travelFromStored(document, () => undefined), brief: null });",
+  "to": "({ ...(document as unknown as PlanDocumentV1), brief: null });"
+ },
+ "an-unreadable-version-is-a-failure": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "      if (error instanceof StoredPlanUnreadable) return { kind: \"unreadable\", why: error.message };\n",
+  "to": ""
+ },
+ "an-unreadable-version-takes-the-list": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "CASE WHEN jsonb_typeof(version.payload #> '{document,room,pieces}') = 'array'\n        THEN version.payload #> '{document,room,pieces}' ELSE '[]' END",
+  "to": "version.payload #> '{document,room,pieces}'"
+ },
+ "older-is-not-asked-for": {
+  "file": "packages/api/src/routes/plan-history-routes.ts",
+  "from": "query.data.before ?? null",
+  "to": "null"
+ },
+ "an-unknown-question-is-passed-over": {
+  "file": "packages/api/src/routes/plan-history-routes.ts",
+  "from": "z.strictObject({ before:",
+  "to": "z.object({ before:"
+ },
+ "a-sign-in-that-ended-is-nobody": {
+  "file": "packages/api/src/routes/plan-history-routes.ts",
+  "from": "  if (signIn.kind === \"refused\") {",
+  "to": "  if (signIn.kind === \"refused\" && request.url === \"\") {"
+ },
+ "an-answer-may-be-kept-on-the-way": {
+  "file": "packages/api/src/routes/plan-history-routes.ts",
+  "from": "  reply.header(\"Cache-Control\", \"private, no-store\");\n",
+  "to": ""
+ },
+ "what-was-brought-back-is-one-of-the-sitting": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "(${each}::boolean OR revision_before IS NULL OR back OR back_before\n",
+  "to": "(${each}::boolean OR revision_before IS NULL\n"
+ },
+ "what-comes-after-it-is-one-with-it": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "OR back OR back_before\n",
+  "to": "OR back\n"
+ },
+ "each-save-is-not-given": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "(${each}::boolean OR revision_before",
+  "to": "(revision_before"
+ },
+ "the-venue-is-told-of-a-version-it-is-not-shown": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "::int AND origin.revision >= ${from}",
+  "to": "::int"
+ },
+ "todays-notes-are-lost": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "return note === undefined ? piece : { ...piece, notes: note };",
+  "to": "return note === undefined || note !== \"\" ? piece : { ...piece, notes: note };"
+ },
+ "the-number-of-guests-of-then-comes-back": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "      rigidGroups: then.rigidGroups,\n",
+  "to": "      rigidGroups: then.rigidGroups, counts: then.counts,\n"
+ },
+ "what-stood-in-the-stack-loses-its-note": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "{ stacked: piece.stacked.map(noted) }",
+  "to": "{ stacked: piece.stacked }"
+ },
+ "whatever-stands-now-is-replaced": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "          expectedRevision, removals: plan.removals",
+  "to": "          expectedRevision: plan.revision, removals: plan.removals"
+ },
+ "asked-again-it-is-done-again": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "saveId: planSaveId({ planId: plan.id, expectedRevision, digest, withheld: [] })",
+  "to": "saveId: crypto.randomUUID()"
+ },
+ "what-the-server-keeps-for-a-piece-is-lost": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "...(back === undefined ? [] : everyPiece(back.document)), ",
+  "to": ""
+ },
+ "it-is-called-a-save-like-another": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "back === undefined ? DOCUMENT_VERSION.saved : DOCUMENT_VERSION.broughtBack",
+  "to": "DOCUMENT_VERSION.saved"
+ },
+ "nobody-knows-which-it-was": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "      ...(back === undefined ? {} : { broughtBack: back.revision }),\n",
+  "to": ""
+ },
+ "nobody-is-told-that-a-note-goes": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "notes !== undefined && notes !== \"\" && !there.has(id)",
+  "to": "notes !== undefined && notes !== \"\" && there.has(id)"
+ },
+ "the-client-is-named-to-the-venue": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "name: named && isOfTheVenue && name !== \"\" ? name : null",
+  "to": "name: named && name !== \"\" ? name : null"
+ },
+ "the-notes-are-counted-at-no-version": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "withheld: [\"notes\", \"brief\"], current: plan.revision, notesThatGo }",
+  "to": "withheld: [\"notes\", \"brief\"], current: revision, notesThatGo }"
+ },
+ "the-database-refuses-one-that-was-brought-back": {
+  "file": "packages/api/drizzle/0126_earlier_versions_brought_back.sql",
+  "from": ", 'plan_document', 'plan_document_back'));",
+  "to": ", 'plan_document'));"
+ }
+}

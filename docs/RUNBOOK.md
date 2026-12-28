@@ -71,12 +71,15 @@ Do not mark T-060, T-061, or T-062 complete from documentation alone. They close
 ### Web
 
 Vercel → Deployments → find the last green build → "Promote to production".
-~10 seconds.
+~10 seconds. First read the standing rules in
+[the deploy flow](operations/deploy-flow-current.md): some releases are never
+gone back past.
 
 ### API
 
 Railway → Deployments → find the last green deployment → "..." menu →
-"Redeploy". Re-pulls the old image; no new build. ~90 seconds.
+"Redeploy". Re-pulls the old image; no new build. ~90 seconds. The same
+standing rules come first, and most of them are about the API.
 
 ---
 
