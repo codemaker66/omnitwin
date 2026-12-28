@@ -274,6 +274,8 @@ interface PendingCommit {
   /** The one of them that says a second time ("7 for 7:30") is left out: the
    *  question says it aloud too. */
   readonly leftOut?: string;
+  /** The assumptions as they are true once it is sent, where that differs. */
+  readonly onceSent?: readonly string[];
   /** The pointer carried the whole bar there: answered no, it slides home from
    *  there. A time from the keys, a typed one or an Undo is put back at once. */
   readonly carried?: boolean;
@@ -2086,20 +2088,22 @@ function RibbonBody({
       const drop = dropRibbonDrag(attempt.drag, day);
       setTyped("");
       setKeyboardDrag(null);
-      const leftOut = parsed.liveMs === null
-        ? undefined
-        : (variant.kind === "client" ? RIBBON_COPY.secondTimeClient : RIBBON_COPY.secondTimeOffice)(formatWallTime(parsed.liveMs, timeZone));
+      const second = parsed.liveMs === null ? undefined : formatWallTime(parsed.liveMs, timeZone);
+      const toClient = variant.kind === "client";
+      const leftOut = second === undefined ? undefined : (toClient ? RIBBON_COPY.secondTimeClient : RIBBON_COPY.secondTimeOffice)(second);
       if (drop.effect === "noop") {
-        setNotice(leftOut === undefined ? null : { kind: "hint", text: `${leftOut}.` });
+        const unasked = toClient && second !== undefined ? RIBBON_COPY.secondTimeUnasked(second, self.id !== CLIENT_DRAFT_SLOT_ID) : leftOut;
+        setNotice(unasked === undefined ? null : { kind: "hint", text: `${unasked}.` });
         return;
       }
       const assumptions = leftOut === undefined ? parsed.assumptions : [leftOut, ...parsed.assumptions];
+      const onceSent = toClient && second !== undefined ? [RIBBON_COPY.secondTimeSent(second), ...parsed.assumptions] : undefined;
       if (needsConfirm(drop)) {
         // Sent with "Set" from the keys, the question takes them: the button
         // that has them is disabled as the field empties. Otherwise they stay
         // in the field, or wherever the person went while an Enter was kept.
         const onSet = lastInputWasKeys() && document.activeElement === setButtonRef.current;
-        askMove({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions, leftOut }, onSet ? "keys" : "time field");
+        askMove({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions, leftOut, onceSent }, onSet ? "keys" : "time field");
       } else {
         commitSpan(drop.startsAt, drop.endsAt, drop.warning, assumptions);
       }
@@ -3020,7 +3024,7 @@ function RibbonBody({
                 className="when-ribbon__button when-ribbon__button--primary"
                 disabled={work !== null || held}
                 onClick={(event) => {
-                  if (pressOnLine(event) !== null) commitSpan(pending.startsAt, pending.endsAt, pending.warning, pending.assumptions);
+                  if (pressOnLine(event) !== null) commitSpan(pending.startsAt, pending.endsAt, pending.warning, pending.onceSent ?? pending.assumptions);
                 }}
               >
                 {confirmCopy.yes}

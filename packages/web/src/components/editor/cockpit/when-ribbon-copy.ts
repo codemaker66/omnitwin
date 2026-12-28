@@ -136,6 +136,12 @@ export const RIBBON_COPY = {
    *  a time the house holds, which a proposal is from the moment it is sent. */
   secondTimeOffice: (time: string): string => `${time} is not set here: Doors and Live have their own markers`,
   secondTimeClient: (time: string): string => `${time} is not part of your proposal: once that is sent, tell the office under Requests in Event details`,
+  /** The same once it has been sent. */
+  secondTimeSent: (time: string): string => `${time} is not part of it: tell the office under Requests in Event details`,
+  /** The same when the typed hours are the bar's own, so nothing is asked: a
+   *  client who has never proposed has no time with the office yet. */
+  secondTimeUnasked: (time: string, held: boolean): string =>
+    `${time} is not set here: ${held ? "" : "once you have proposed a time, "}tell the office under Requests in Event details`,
   typedSet: "Set",
   typedBlocked: "That time is already booked in this room. Try another.",
   /** An Enter (or Set) pressed while a write was out, the bar was held or the
