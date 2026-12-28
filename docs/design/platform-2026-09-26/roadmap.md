@@ -113,7 +113,7 @@ Where two audits scored the same surface differently, both scores are shown (for
 | Admin: registry, rooms, pricing (`AdminPanel.tsx`) | Platform admin | Bursts during onboarding | 1 | (1) Delete copy is untrue: it claims a cascade, but the API soft-deletes one row (`:755,770`; `venues.ts:136-150`). (2) "Tiered" pricing silently adds £0 (`api/services/price-calculator.ts:153-166`). (3) A backdrop click discards a drawn room outline (`:63-74`). |
 | Clients & access onboarding (`OnboardingView.tsx`) | Platform admin | Per new client | 3 | (1) Raw enums in selects (`OnboardingSetupControls.tsx:7,43-59`). (2) 10.4–11.2 px chips and meta (`OnboardingView.css:75,77`). (3) No invitation email and no way to remove a leaver (`api/routes/onboarding.ts:295-337`). |
 | Room outline editor (`PolygonEditor.tsx`) | Platform or venue admin | Rare | 1 | (1) Not operable by keyboard, which fails WCAG 2.1.1 (`:208-216`). (2) Mouse-only, freehand, no grid (`:70-77`). (3) Clear and Reset cannot be undone (`:183-191`). |
-| Foundry release review | Platform operators | None; not mounted | 0 | Unstyled; the router comment is stale (`router.tsx:571-572`). |
+| Foundry release review | Platform operators | None; it stood on no page and was taken out in December 2026 (T-1136) | 0 | Unstyled. |
 
 ### 1.6 Diary
 
@@ -231,7 +231,7 @@ Four inputs decide the order: the hours each audience spends on the surface per 
 | Settings, admin, onboarding, room editor | Admins, platform | Rare | 1–3 | — | Capability decisions | **Later** |
 | Reference loadouts | Staff, hallkeepers | Weekly | 1 | — | Naming decision | **Later** |
 | Pricing and marketing pages | Venue buyers | Once | 0–1 | Own voice | Commercial decisions | **Later** (honesty fixes Now) |
-| Twin extras, captures, asset registry, Foundry | Public, platform | Rare | 0–2 | Splat hold (`docs/sessions/2026-09-19.md`) | Hold lifted | **Later** |
+| Twin extras, captures, asset registry | Public, platform | Rare | 1–2 | Splat hold (`docs/sessions/2026-09-19.md`) | Hold lifted | **Later** |
 
 **Sequence.** N1 starts first and unlocks N2, N3, N4 and N6, which can run in parallel. N5 runs alongside everything from day one. Next items begin as their Blake decisions arrive.
 
@@ -1124,7 +1124,7 @@ All four are held by `e2e/reviews-desk.spec.ts` (27 September).
 - The room walk and showcase once the splat hold lifts.
 - Keyboard support in the captures console.
 - The asset registry as a desk.
-- A decision on the Foundry review tool.
+- The Foundry review tool: decided on 27 December 2026, taken out (T-1136).
 
 ---
 
@@ -1242,7 +1242,7 @@ Evidence and sources: [research/completeness.md](research/completeness.md), [res
 | Button family (primary, quiet, destructive trigger) | Desk CTA and quiet buttons | About 15 inline JS button constants, 16 CSS button classes, `.vv-button` | All |
 | StatusChip and vocabulary module | `EnquiryStages.tsx:18-22`, `enquiry-desk-format.ts:25-33` | `StatusBadge`, `ProposalsView` `STATUS_COLORS`, Reviews `STATUS_VISUALS`, 17 `replace(/_/g,' ')` sites | N3, N5, X1, X2 |
 | Sheet, StatPlane, DecisionPanel, LedgerRow, DateTile, KeyLegend, Timeline | Desk components | Card walls and bespoke panels | N3, N4, X1–X9 |
-| ConsequenceConfirm | `EnquiryPanel.tsx:323-387` | `ConfirmModal`, Reviews NoteModal, the floating InkConfirm card, inventory and Foundry dialogs | N3, N5 |
+| ConsequenceConfirm | `EnquiryPanel.tsx:323-387` | `ConfirmModal`, Reviews NoteModal, the floating InkConfirm card, inventory dialogs | N3, N5 |
 | Notice and UndoToast | Diary UndoToast (`BoardPanels.tsx:195-212`) | `ToastContainer`, SaveErrorToast, Blueprint Toast | N1 |
 | EmptyState / StateMessage (first run, filtered-empty, caught up, error, denied) | Desk closure in `EnquiryOverview.tsx` | `.vv-state-panel`, error boundary UI, one-off empty states | N1, N2 |
 | Field and form wrapper (Enter submits; `aria-describedby`; errors on blur and submit) | `VenueSettings.tsx` validation pattern | Ad hoc inputs | N5, X1 |
@@ -1409,7 +1409,7 @@ Grouped by theme, with the themes that block the most work first. Every question
 | G7 | Are the prices, add-ons, scan tiers and 14-day trial approved? Should Pricing stay public before self-serve billing exists? Keep the competitor table? Is there a Venviewer legal entity with customer terms? | Keep Pricing public but make every call to action "Book a walkthrough"; remove unsourced competitor figures; publish terms before any trial | N5; L3 |
 | G8 | Should `/demo` (with the venue admin's name and the PDF) stay public? | A private share link | N5 |
 | G9 | Are the Trades House leaflet and quiz the charity's own brand, separate from Venviewer? Should the fictional hallkeeper walkthrough stay in the product? | Separate brand; walkthrough under Help | L3; X4 |
-| G10 | Who is Event Architect for (sales from an enquiry, or operations after booking)? Should selection stay final? Should the Foundry review tool ship at all? | Sales, opened from the enquiry; final per comparison, with "Start a new comparison"; Foundry stays off the product | X9; L4 |
+| G10 | Who is Event Architect for (sales from an enquiry, or operations after booking)? Should selection stay final? The Foundry review tool: **answered 27 December 2026**, taken out (T-1136). | Sales, opened from the enquiry; final per comparison, with "Start a new comparison" | X9; L4 |
 
 ### H. Trades Hall facts we need from you or your team
 

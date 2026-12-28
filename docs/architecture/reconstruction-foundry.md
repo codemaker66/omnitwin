@@ -185,8 +185,8 @@ flowchart LR
 ## Discoverable surfaces
 
 - Operator API: `/admin/reconstruction-foundry/…` (platform-admin only).
-- Operator page: not connected yet. The dashboard has no Foundry view and the
-  capture intake page has no link to one.
+- Operator page: none. The dashboard has no Foundry view. A review screen that
+  was begun for one stood on no page and was taken out (T-1136).
 - Legacy room diagnostics: `/dev/assets/rooms`.
 - Public runtime: `/venues/:venueSlug/twin`.
 - Operator CLI: `pnpm reconstruction:foundry --help`.
