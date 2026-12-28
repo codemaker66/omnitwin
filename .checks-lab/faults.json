@@ -1,0 +1,222 @@
+{
+ "expected-before-set-for": {
+  "file": "packages/types/src/sheet-guests.ts",
+  "from": "setFor !== null ? drawn !== setFor : expected !== null && expected > drawn",
+  "to": "expected !== null ? drawn !== expected : setFor !== null && setFor !== drawn"
+ },
+ "beside-always": {
+  "file": "packages/types/src/sheet-guests.ts",
+  "from": "expected === null || expected === setFor ? null",
+  "to": "expected === null ? null"
+ },
+ "layout-said-as-the-events": {
+  "file": "packages/types/src/sheet-guests.ts",
+  "from": "words: `Layout for ${guestFigures(drawn)}`",
+  "to": "words: `Set for ${guestFigures(drawn)}`"
+ },
+ "nought-is-a-number": {
+  "file": "packages/types/src/sheet-guests.ts",
+  "from": "count > 0 ? count : null);",
+  "to": "count >= 0 ? count : null);"
+ },
+ "no-comma-in-a-long-number": {
+  "file": "packages/types/src/sheet-guests.ts",
+  "from": "return count.toLocaleString(\"en-GB\");",
+  "to": "return String(count);"
+ },
+ "a-draft-was-approved-with": {
+  "file": "packages/types/src/sheet-guests.ts",
+  "from": "const approvedWith = approved && another",
+  "to": "const approvedWith = another"
+ },
+ "agrees-and-still-said": {
+  "file": "packages/types/src/sheet-guests.ts",
+  "from": "setFor !== null ? drawn !== setFor :",
+  "to": "setFor !== null ? true :"
+ },
+ "older-api-said-as-the-layouts": {
+  "file": "packages/types/src/sheet-guests.ts",
+  "from": "return numbers === undefined\n    ? {",
+  "to": "return numbers === null\n    ? {"
+ },
+ "what-to-do-left-out": {
+  "file": "packages/types/src/sheet-guests.ts",
+  "from": "`${words} ${SET_WHAT_IS_DRAWN}`",
+  "to": "words"
+ },
+ "largest-is-the-first": {
+  "file": "packages/types/src/sheet-guests.ts",
+  "from": "most === null || one.count > most.count ? one : most",
+  "to": "most === null ? one : most"
+ },
+ "guaranteed-is-sent-as-set-for": {
+  "file": "packages/types/src/sheet-guests.ts",
+  "from": "const { headcountSetFor, headcountExpected } = eventNumbersOf(row);\n  return { setFor: headcountSetFor,",
+  "to": "const { headcountGuaranteed, headcountExpected } = eventNumbersOf(row);\n  return { setFor: headcountGuaranteed,"
+ },
+ "whose-the-largest-is-left-out": {
+  "file": "packages/types/src/protected-premises.ts",
+  "from": ", ${LARGEST_IS[largest.source]}.`",
+  "to": ".`"
+ },
+ "premises-by-the-layout-alone": {
+  "file": "packages/types/src/protected-premises.ts",
+  "from": "const largest = largestGuests(guests);",
+  "to": "const largest = largestGuests({ numbers: null, layout: guests.layout });"
+ },
+ "the-pack-digest-forgets-the-guests": {
+  "file": "packages/types/src/ops-compiler.ts",
+  "from": "${stableCanonicalJson(payload)}`);\n}",
+  "to": "${stableCanonicalJson({ ...payload, guests: \"\" })}`);\n}"
+ },
+ "year-never": {
+  "file": "packages/types/src/paper-day.ts",
+  "from": "return year === printed.get(\"year\") ? words",
+  "to": "return year !== \"\" ? words"
+ },
+ "year-always": {
+  "file": "packages/types/src/paper-day.ts",
+  "from": "return year === printed.get(\"year\") ? words",
+  "to": "return year === \"\" ? words"
+ },
+ "year-by-utc": {
+  "file": "packages/types/src/paper-day.ts",
+  "from": "const printed = partsOf(typeof printedAt === \"number\" ? printedAt : Date.parse(printedAt), timeZone, form);",
+  "to": "const printed = partsOf(typeof printedAt === \"number\" ? printedAt : Date.parse(printedAt), \"UTC\", form);"
+ },
+ "the-new-key-is-required": {
+  "file": "packages/types/src/hallkeeper-v2.ts",
+  "from": "eventNumbers: SheetEventNumbersSchema.nullable().optional()",
+  "to": "eventNumbers: SheetEventNumbersSchema.nullable()"
+ },
+ "a-few-more-drawn-is-asked-about": {
+  "file": "packages/types/src/sheet-guests.ts",
+  "from": "expected > drawn);",
+  "to": "expected !== drawn);"
+ },
+ "set-for-fewer-is-not-asked-about": {
+  "file": "packages/types/src/sheet-guests.ts",
+  "from": "? drawn !== setFor :",
+  "to": "? drawn < setFor :"
+ },
+ "a-gap-claimed-for-a-reader-who-is-not-told": {
+  "file": "packages/types/src/sheet-guests.ts",
+  "from": "numbers === null ? [NO_NUMBER_ON_LAYOUT",
+  "to": "numbers === undefined ? [NO_NUMBER_ON_LAYOUT"
+ },
+ "the-prompts-speak-of-the-event": {
+  "file": "packages/types/src/protected-premises.ts",
+  "from": "`Largest guest count on this sheet: ",
+  "to": "`Largest guest count known for this event: "
+ },
+ "numeral-over-the-rule": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "const wants = all.map((fact) => Math.max(overline(fact), numeral(fact), fact",
+  "to": "const wants = all.map((fact) => Math.max(overline(fact), fact"
+ },
+ "note-left-out-on-page-1": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "flow.y = (another === null ? bottom + 8",
+  "to": "flow.y = (another !== null ? bottom + 8"
+ },
+ "lede-by-the-layout": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "const guests = withGuests ? guestsInOneLine(sheetGuests(sheet)) : null;",
+  "to": "const guests = withGuests ? guestsInOneLine(sheetGuests({ ...sheet, eventNumbers: null })) : null;"
+ },
+ "fact-by-the-layout": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "const guests = sheetGuests(sheet).figure;",
+  "to": "const guests = sheetGuests({ ...sheet, eventNumbers: null }).figure;"
+ },
+ "premises-by-the-layout": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "guests: { numbers: sheet.eventNumbers, layout:",
+  "to": "guests: { numbers: null, layout:"
+ },
+ "footer-without-its-year": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "` · ${paperDay(sheet.timing.eventStart, sheet.venue.timezone, sheet.generatedAt)}`;",
+  "to": "` · ${paperDay(sheet.timing.eventStart, sheet.venue.timezone, sheet.timing.eventStart)}`;"
+ },
+ "header-without-its-year": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "sheet.generatedAt, \"long\");",
+  "to": "sheet.timing.eventStart, \"long\");"
+ },
+ "code-says-copy": {
+  "file": "packages/api/src/services/hallkeeper-pdf-v2.ts",
+  "from": "Scan to check this layout is current. No sign-in; the check",
+  "to": "Scan to check this copy is current. No sign-in; the check"
+ },
+ "note-left-out-on-the-setups-own-page": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "if (another !== null) y = drawBlock(",
+  "to": "if (another === \"\") y = drawBlock("
+ },
+ "note-left-out-where-the-setup-starts-overleaf": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "EVENT_NOT_GOING_AHEAD : null, another]) {",
+  "to": "EVENT_NOT_GOING_AHEAD : null]) {"
+ },
+ "card-by-the-layout": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "guests: guestsOnSheet({ numbers, layout: Math.max",
+  "to": "guests: guestsOnSheet({ numbers: null, layout: Math.max"
+ },
+ "layouts-added-up": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "layout: Math.max(0, ...printed.map((sheet) => sheet.config.guestCount)), approved: false",
+  "to": "layout: printed.reduce((sum, sheet) => sum + sheet.config.guestCount, 0), approved: false"
+ },
+ "event-counted-for-each-room": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "Math.max(guestsByEvent.get(key) ?? 0, event.guests.count ?? 0)",
+  "to": "(guestsByEvent.get(key) ?? 0) + (event.guests.count ?? 0)"
+ },
+ "another-number-not-said-on-the-card": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "approvedWith: approvedWithOf(event),",
+  "to": "approvedWith: null,"
+ },
+ "another-number-not-in-the-state": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "return another === undefined ? {",
+  "to": "return true ? {"
+ },
+ "a-draft-is-approved-with": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "const guests = guestsOnSheet({ numbers, layout: config.guestCount, approved: approval !== null });",
+  "to": "const guests = guestsOnSheet({ numbers, layout: config.guestCount, approved: true });"
+ },
+ "one-of-two-layouts-not-named": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "printed.length < 2\n",
+  "to": "printed.length < 9\n"
+ },
+ "largest-not-said": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "guests.source === \"layout\" && drawn.size > 1",
+  "to": "guests.source === \"layout\" && drawn.size > 9"
+ },
+ "board-tail-unsaid-as-the-layouts": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "source === \"layout\" ? words.toLocaleLowerCase(\"en-GB\")",
+  "to": "source === \"nobody\" ? words"
+ },
+ "board-year-of-the-booking-lost": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "${paperDay(booking.endsAt, timeZone, range.startMs)}",
+  "to": "${paperDay(booking.endsAt, timeZone, booking.endsAt)}"
+ },
+ "card-year-lost": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "${paperDay(event.guestsIn, timeZone, printedAt)}",
+  "to": "${paperDay(event.guestsIn, timeZone, event.guestsIn)}"
+ },
+ "a-layouts-name-without-the-word-layout": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "`The layout ${name} was",
+  "to": "`${name} was"
+ }
+}

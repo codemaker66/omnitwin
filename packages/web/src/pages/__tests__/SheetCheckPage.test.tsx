@@ -36,7 +36,7 @@ describe("SheetCheckPage answers one question", () => {
     expect(document.querySelector("[data-activity-indicator]")).not.toBeNull();
     expect(screen.getByText("Hallkeeper sheet check").closest("article")?.querySelector("[aria-busy='true']")).not.toBeNull();
     await act(async () => { resolve({ state: "current", version: 7 }); await Promise.resolve(); });
-    expect(await screen.findByRole("heading", { name: "This is the current sheet." })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "This is the current layout." })).toBeTruthy();
     expect(screen.getByText("v7")).toBeTruthy();
     expect(screen.getByText("Your copy is v7, printed 17 Oct 06:02.")).toBeTruthy();
     expect(document.querySelector("[data-activity-indicator]")).toBeNull();
@@ -55,7 +55,7 @@ describe("SheetCheckPage answers one question", () => {
     // A large "v7" would read as a yes, and so would the headline of one.
     expect(document.querySelector(".sheet-check__numeral")).toBeNull();
     expect(screen.queryByText("v7")).toBeNull();
-    expect(sheet?.textContent).not.toContain("This is the current sheet.");
+    expect(sheet?.textContent).not.toContain("This is the current layout.");
     expect(sheet?.textContent).not.toContain("In force");
     // What the paper says of itself still tells which copy was scanned.
     expect(screen.getByText("Your copy is v7, printed 17 Oct 06:02.")).toBeTruthy();
@@ -63,13 +63,13 @@ describe("SheetCheckPage answers one question", () => {
 
   it.each<[string, SheetPaperCheckResult, string]>([
     ["the hours still stand", { state: "current", version: 7, hours: "as_printed" },
-      "No newer version has been issued for this room, and the hours on this copy still stand."],
+      "No newer version has been issued for this room, and the hours on this copy still stand. This check did not compare the number of guests: ask the duty manager whether it still stands."],
     ["nobody compared them", { state: "current", version: 7 },
-      "No newer version has been issued for this room. This check did not compare the hours: ask the duty manager whether they still stand."],
-  ])("says so when the hours still stand, and when nobody compared them: %s", async (_when, result, lede) => {
+      "No newer version has been issued for this room. This check did not compare the hours or the number of guests: ask the duty manager whether they still stand."],
+  ])("says so when the hours still stand, and when nobody compared them, and never vouches for the number of guests: %s", async (_when, result, lede) => {
     answer(result);
     mount(ISSUED);
-    expect(await screen.findByRole("heading", { name: "This is the current sheet." })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "This is the current layout." })).toBeTruthy();
     expect(screen.getByText(lede)).toBeTruthy();
     expect(screen.getByText("v7")).toBeTruthy();
     expect(screen.getByText("In force")).toBeTruthy();
@@ -155,7 +155,7 @@ describe("what the check is asked", () => {
 });
 
 describe("SheetCheckPage left open", () => {
-  const CURRENT = "This is the current sheet.";
+  const CURRENT = "This is the current layout.";
   let shown = "visible";
 
   beforeEach(() => {
@@ -183,7 +183,7 @@ describe("SheetCheckPage left open", () => {
     expect(await screen.findByRole("heading", { name: CURRENT })).toBeTruthy();
     const checkedAt = (): string => screen.getByText(/Checked at/u).textContent ?? "";
     const first = checkedAt();
-    expect(first).toMatch(/^Checked at \d\d:40\. This check says only/u);
+    expect(first).toMatch(/^Checked at \d\d:40\. This check is only of the layout and the hours on a printed copy\. /u);
 
     // Version 8 is issued while the phone is away.
     await putAwayFor(9 * 60_000);
@@ -261,7 +261,7 @@ describe("SheetCheckPage without signal", () => {
     expect(await screen.findByRole("heading", { name: "Can't check: no signal." })).toBeTruthy();
     expect(screen.getByText("Your copy is v7, printed 17 Oct 06:02.")).toBeTruthy();
     await act(async () => { window.dispatchEvent(new Event("online")); await Promise.resolve(); });
-    expect(await screen.findByRole("heading", { name: "This is the current sheet." })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "This is the current layout." })).toBeTruthy();
     expect(checkSheetPaper).toHaveBeenCalledTimes(2);
   });
 
@@ -286,7 +286,7 @@ describe("SheetCheckPage without signal", () => {
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
     try {
       mount(ISSUED);
-      expect(await screen.findByRole("heading", { name: "This is the current sheet." })).toBeTruthy();
+      expect(await screen.findByRole("heading", { name: "This is the current layout." })).toBeTruthy();
     } finally {
       observer.disconnect();
       clock.mockRestore();

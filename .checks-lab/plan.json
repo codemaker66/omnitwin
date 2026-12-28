@@ -1,0 +1,178 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/hallkeeper/HallkeeperWorkspace.tsx src/pages/__tests__/HallkeeperPage.test.tsx"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/hallkeeper-day-facts.test.ts src/__tests__/hallkeeper-pdf-v2.test.ts src/__tests__/sheet-set-for-postgres.test.ts src/services/hallkeeper-day-facts.ts src/services/sheet-pdf/blocks.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/protected-premises.test.ts src/__tests__/sheet-guests.test.ts src/protected-premises.ts src/sheet-guests.ts"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "event-access-gate",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/event-access.sh --unmigrated pnpm --filter @omnitwin/api test:event-access-db"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-set-for.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-set-for.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-set-for.spec.ts; exit $c"
+        },
+        {
+          "name": "planted-faults-s",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs s"
+        },
+        {
+          "name": "planted-faults-v",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs v"
+        },
+        {
+          "name": "planted-faults-z",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs z"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "s": {
+      "steps": [],
+      "faults": {
+        "against": "against-s.txt",
+        "pkg": "api",
+        "names": [
+          "numeral-over-the-rule",
+          "note-left-out-on-page-1",
+          "lede-by-the-layout",
+          "fact-by-the-layout",
+          "premises-by-the-layout",
+          "footer-without-its-year",
+          "header-without-its-year",
+          "code-says-copy",
+          "note-left-out-on-the-setups-own-page",
+          "note-left-out-where-the-setup-starts-overleaf"
+        ]
+      }
+    },
+    "v": {
+      "steps": [],
+      "faults": {
+        "against": "against-v.txt",
+        "pkg": "api",
+        "names": [
+          "card-by-the-layout",
+          "layouts-added-up",
+          "event-counted-for-each-room",
+          "another-number-not-said-on-the-card",
+          "another-number-not-in-the-state",
+          "a-draft-is-approved-with",
+          "one-of-two-layouts-not-named",
+          "largest-not-said",
+          "board-tail-unsaid-as-the-layouts",
+          "board-year-of-the-booking-lost",
+          "card-year-lost",
+          "a-layouts-name-without-the-word-layout"
+        ]
+      }
+    },
+    "z": {
+      "steps": [],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "types",
+        "names": [
+          "expected-before-set-for",
+          "beside-always",
+          "layout-said-as-the-events",
+          "nought-is-a-number",
+          "no-comma-in-a-long-number",
+          "a-draft-was-approved-with",
+          "agrees-and-still-said",
+          "older-api-said-as-the-layouts",
+          "what-to-do-left-out",
+          "largest-is-the-first",
+          "guaranteed-is-sent-as-set-for",
+          "whose-the-largest-is-left-out",
+          "premises-by-the-layout-alone",
+          "the-pack-digest-forgets-the-guests",
+          "year-never",
+          "year-always",
+          "year-by-utc",
+          "the-new-key-is-required",
+          "a-few-more-drawn-is-asked-about",
+          "set-for-fewer-is-not-asked-about",
+          "a-gap-claimed-for-a-reader-who-is-not-told",
+          "the-prompts-speak-of-the-event"
+        ]
+      }
+    }
+  }
+}

@@ -20,7 +20,9 @@ import "./SheetCheckPage.css";
 // question in one sentence and offers the next step, and it shows nothing
 // from the sheet itself — only the version the paper claims (from its own
 // link), the version state the server returns, and whether the hours printed
-// on a current copy still stand, never which hours.
+// on a current copy still stand, never which hours. How many the room is set
+// for is not compared: the page says "layout" where it says "current", and
+// that the number is to be asked for.
 //
 // With no signal it says so and repeats what the paper says about itself.
 // A small service worker (public/sheet-check-sw.js), registered on the first
@@ -52,11 +54,11 @@ export function describeSheetCheck(result: SheetPaperCheckResult, claim: PaperCo
       }
       return {
         tone: "current",
-        headline: "This is the current sheet.",
+        headline: "This is the current layout.",
         // Left out, nobody compared them: an older print, a sheet that had no hours, or a server older than this page.
         lede: result.hours === "as_printed"
-          ? "No newer version has been issued for this room, and the hours on this copy still stand."
-          : "No newer version has been issued for this room. This check did not compare the hours: ask the duty manager whether they still stand.",
+          ? "No newer version has been issued for this room, and the hours on this copy still stand. This check did not compare the number of guests: ask the duty manager whether it still stands."
+          : "No newer version has been issued for this room. This check did not compare the hours or the number of guests: ask the duty manager whether they still stand.",
         numeral: { value: `v${String(result.version)}`, caption: "In force" },
       };
     case "superseded": {
@@ -253,7 +255,7 @@ function SheetCheckFrame({ tone, busy = false, checkedAt = null, children }: {
       aria-labelledby="sheet-check-overline">
       <p id="sheet-check-overline" className="sheet-check__overline">Hallkeeper sheet check</p>
       <div className="sheet-check__answer" aria-live="polite" aria-busy={busy}>{children}</div>
-      <p className="sheet-check__note">{checkedAt === null ? "" : `Checked at ${CLOCK.format(checkedAt)}. `}This check says only whether a printed copy is current. It shows nothing from the sheet itself.</p>
+      <p className="sheet-check__note">{checkedAt === null ? "" : `Checked at ${CLOCK.format(checkedAt)}. `}This check is only of the layout and the hours on a printed copy. It shows nothing from the sheet itself.</p>
     </article>
   </main>;
 }

@@ -31,6 +31,9 @@ export interface EventConversation {
   readonly closed: boolean;
   /** Ask now, regardless of the timer. */
   readonly refresh: () => void;
+  /** A message this page has just sent: shown at once. The cursor stays where
+   *  the last read left it, so what others wrote before it is still read. */
+  readonly merge: (message: Message) => void;
 }
 
 /** Messages already shown with the ones just read: each once (by id), in
@@ -63,6 +66,8 @@ export function useEventConversation(
   const [error, setError] = useState<string | null>(null);
   const [closed, setClosed] = useState(false);
   const cursorRef = useRef(0);
+  /** The event whose conversation is held here now. */
+  const eventRef = useRef(eventId);
   const closedRef = useRef(false);
   const inFlight = useRef<AbortController | null>(null);
   /** When the read on its way was sent; null while there is none. */
@@ -113,6 +118,7 @@ export function useEventConversation(
 
   // A new event starts from nothing.
   useEffect(() => {
+    eventRef.current = eventId;
     cursorRef.current = 0;
     closedRef.current = false;
     setCursor(0);
@@ -142,5 +148,10 @@ export function useEventConversation(
     };
   }, [eventId, pollMs, ask]);
 
-  return { status, threads, messages, cursor, error, closed, refresh: ask };
+  const merge = useCallback((message: Message): void => {
+    // Sent from another event's page, it answers late: it is not this one's.
+    if (eventRef.current === eventId) setMessages((current) => mergeByCursor(current, [message]));
+  }, [eventId]);
+
+  return { status, threads, messages, cursor, error, closed, refresh: ask, merge };
 }

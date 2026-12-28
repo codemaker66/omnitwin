@@ -149,7 +149,7 @@ const h2Style = (): CSSProperties => ({
   color: HOUSE["ink-1"],
 });
 
-const paragraphStyle: CSSProperties = {
+export const paragraphStyle: CSSProperties = {
   fontSize: 15,
   color: HOUSE["ink-1"],
   lineHeight: 1.55,
@@ -472,7 +472,7 @@ export function formatEnGbDate(isoDate: string): string {
 /** The venue's own letterhead. Same tested primitives as `Layout`, but the
  *  venue's name leads and the footer is the venue's sign-off — a client
  *  reading this should see their venue writing to them. */
-function VenueLayout({
+export function VenueLayout({
   venueName,
   label,
   preview,

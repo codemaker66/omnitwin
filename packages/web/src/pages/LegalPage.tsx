@@ -49,6 +49,8 @@ interface LegalPageProps {
 interface LegalDefinition {
   readonly term: string;
   readonly detail: string;
+  /** A second paragraph, where the entry has two things to say. */
+  readonly more?: string;
 }
 
 interface LegalLink {
@@ -100,15 +102,20 @@ const FIRST_WRITTEN = "15 August 2026";
 /** The terms' own date: it changed on 11 November, when the Grand Hall's
  *  dimensions became the ones measured from its laser scan, so "Capacities,
  *  dimensions and rates" stopped calling every room dimension the venue's own
- *  published figure (Blake's decision, 11 November 2026: the measured size). */
-const TERMS_UPDATED = { text: "11 November 2026", iso: "2026-11-11" } as const;
+ *  published figure (Blake's decision, 11 November 2026: the measured size).
+ *  And on 27 December, when "An enquiry is not a booking" stopped saying that
+ *  the date a visitor asks about is free until the venue confirms it: it may be
+ *  taken or closed already. */
+const TERMS_UPDATED = { text: "27 December 2026", iso: "2026-12-27" } as const;
 
 /** The accessibility statement's own date: it changed on 8 November, when it
  *  listed the planner's single-key shortcuts and the hints cut off in its
  *  "More planner tools" panel (v1.0 final review), and on 18 November, when
  *  those hints were drawn outside the panel, read in full, and left the list
- *  (planner lane E, E23). */
-const ACCESSIBILITY_UPDATED = { text: "18 November 2026", iso: "2026-11-18" } as const;
+ *  (planner lane E, E23); and on 27 December, when it said that a single piece
+ *  of furniture cannot be added to a plan with a keyboard, and on which pages a
+ *  theme can be chosen. */
+const ACCESSIBILITY_UPDATED = { text: "27 December 2026", iso: "2026-12-27" } as const;
 
 /** The privacy policy's own date: it changed when the dietary note gained its
  *  retention rule (fix-first item 18) and, the same day, the choice to have
@@ -133,10 +140,19 @@ const ACCESSIBILITY_UPDATED = { text: "18 November 2026", iso: "2026-11-18" } as
  *  and what the opening and lock-up checks keep of the staff who tick them,
  *  on what basis and for how long (T-693; Blake, 12 November 2026).
  *  And on 23 December, when it gave the enquiry form's limits as they are
- *  now, one for a sender and one for an internet address (T-963).
+ *  now, one for a sender and one for an internet address (T-963). And on 27
+ *  December, when it said what the venue's team writes down of a call or a
+ *  conversation, and how long that is kept (T-1024), of a payment made
+ *  another way than by card on Stripe's page (T-943), and at the end of a
+ *  night, with photographs of damage (T-1087; agreed by the owner on
+ *  26 December 2026); and, the same day, that a booked person's contact record
+ *  is kept with the booking, that Stripe also acts on its own account, on what
+ *  basis clients and planners have an account, and who writes the enquiry's
+ *  message; and listed what the browser keeps of an enquiry, a plan, a
+ *  deposit's payment and the venue's own work.
  *  Re-date it, and the sitemap's /privacy date, to the day a change goes
  *  live. */
-const PRIVACY_UPDATED = { text: "23 December 2026", iso: "2026-12-23" } as const;
+const PRIVACY_UPDATED = { text: "27 December 2026", iso: "2026-12-27" } as const;
 
 /** The allergy note's keeping period, from the one definition the API's
  *  retention pass and the planner also read. */
@@ -259,7 +275,7 @@ const PRIVACY: LegalDocument = {
             {
               term: "Message (optional)",
               detail:
-                "A free-text note, up to 2,000 characters, in your own words. Whatever you write here is stored and read by the events team.",
+                "The enquiry form on the home page writes the message for you, from what you choose there, and you read it before it is sent. In the planner and the virtual walkthrough you can add a note of your own, up to 2,000 characters. Whatever you write here is stored and read by the events team.",
             },
             {
               term: "What you were looking at",
@@ -279,7 +295,34 @@ const PRIVACY: LegalDocument = {
         },
         {
           kind: "p",
-          text: "Please do not put health information, financial details, or other sensitive personal information into the message field. It is there for event details, and we do not need anything more than that to answer you. If your event has requirements you would rather discuss privately, say so in the message and the team will call you.",
+          text: "Please do not put health information, financial details, or other sensitive personal information into the message field. It is there for event details, and we do not need anything more than that to answer you. If your event has requirements you would rather discuss privately, say so in the message, or by phone or email, and the team will call you.",
+        },
+      ],
+    },
+    {
+      // The Enquiries desk's "Log a call" (T-1024) and the notes on an enquiry,
+      // a deal, an event and a booking (T-1023): table activities. What goes
+      // after 24 months and what stays with the event: people-erasure.ts.
+      id: "what-we-write-down",
+      heading: "What we write down when you ring us or speak to us",
+      blocks: [
+        {
+          kind: "p",
+          text: "When you phone or speak to us about an event, the member of staff who talks to you may write down your name, your phone number or email address, the date, how many guests you expect, the kind of event, the room you asked about, and a short note of what was said. We keep the name of the member of staff who wrote each note, and when.",
+        },
+        {
+          kind: "p",
+          text: "Notes about you or your enquiry are deleted on the same 24-month rule as the enquiry itself. Notes about an event stay with the venue's record of it, with your full name and email address taken out.",
+        },
+      ],
+    },
+    {
+      id: "the-end-of-a-night",
+      heading: "The end of a night",
+      blocks: [
+        {
+          kind: "p",
+          text: "When the building is shut after an event, the venue's staff may write down when the last guest left, what was used, anything that was damaged, with photographs of it, and notes about the building. Photographs are of the damage and not of people, but somebody may be seen in one. Before a photograph is sent, the place and the camera's details that a phone writes into the file are taken out; the rare file that the browser cannot open is sent as it was taken. We keep the name of the member of staff who wrote each thing, and who closed and who looked through the night.",
         },
       ],
     },
@@ -350,6 +393,8 @@ const PRIVACY: LegalDocument = {
               term: "Deposit payments",
               detail:
                 "If the venue asks for a deposit, you pay it on Stripe's own payment page, not on ours. Your card or bank details go to Stripe and never reach us. From Stripe we keep the amount, Stripe's reference for the payment, and what Stripe reports: paid, still settling, declined (with Stripe's own words for why), refunded, or not the amount asked for. While the venue uses Stripe's test mode, no real money is taken.",
+              more:
+                "If you pay the venue another way, by bank transfer, by card over the phone or at the desk, in cash or by cheque, its office writes down the amount, the day and the way, and where it needs to a reference and a short note, with the name of the member of staff who wrote it. Money given back to you is written down the same way. We do not ask for or keep whole card numbers.",
             },
             {
               // Who signs in: /login and /register are public (router.tsx), a
@@ -418,6 +463,11 @@ const PRIVACY: LegalDocument = {
                 "Article 6(1)(f), legitimate interests: keeping the building safe and secure, and keeping the venue's record of who did each opening and lock-up check, and when. We have weighed this against the interests of the staff concerned: the record holds their name, their staff account and the time, and it is kept after their account is deleted because it must still show who did each check.",
             },
             {
+              term: "Client and planner accounts",
+              detail:
+                "Article 6(1)(b) where the account is used to plan an event with the venue or to read what it sent, and Article 6(1)(f), legitimate interests, where somebody only tries the planning tools.",
+            },
+            {
               term: "Venue staff accounts",
               detail:
                 "Article 6(1)(b) where an account is part of someone's contract with the venue, and Article 6(1)(f) — our legitimate interest in controlling who can see enquiry records — otherwise.",
@@ -447,7 +497,7 @@ const PRIVACY: LegalDocument = {
       blocks: [
         {
           kind: "p",
-          text: "There is no cookie consent banner on this site, because there is nothing here to consent to: we set no analytics cookies and no advertising cookies. Under the Privacy and Electronic Communications Regulations, consent is not required for storage that is strictly necessary to provide the service you asked for. Nor is consent required for measuring how fast our pages are: the same Regulations allow it when it is done only to collect statistics about how the site is used so that we can improve it, the information is shared with no one except to help us improve the site, you are given clear and comprehensive information about its purpose, and you have a simple, free way to object and have not used it, such as the \"Don't measure my visits\" switch (see \"How fast our pages are\"). What the site does use is listed below.",
+          text: "There is no cookie consent banner on this site, because there is nothing here to consent to: we set no analytics cookies and no advertising cookies. Under the Privacy and Electronic Communications Regulations, consent is not required for storage that is strictly necessary to provide the service you asked for. Nor is consent required for measuring how fast our pages are: the same Regulations allow it when it is done only to collect statistics about how the site is used so that we can improve it, the information is shared with no one except to help us improve the site, you are given clear and comprehensive information about its purpose, and you have a simple, free way to object and have not used it, such as the \"Don't measure my visits\" switch (see \"How fast our pages are\"). The main things that it does use are listed below.",
         },
         {
           kind: "defs",
@@ -466,6 +516,51 @@ const PRIVACY: LegalDocument = {
               term: "Your page-speed choice",
               detail:
                 "If you use the \"Don't measure my visits\" switch, your browser keeps that choice on your device so we can respect it on later visits (see \"How fast our pages are\"). It is never sent to us.",
+            },
+            // What the browser keeps of a person's own work, each read from the
+            // code that keeps it, with where it goes. An entry changes with
+            // its code; the case that holds this list names every entry.
+            {
+              // sessionStorage: api/enquiry-send-key.ts (a key and a digest of
+              // the words), and the planner form's own record of its Sends
+              // (GuestEnquiryModal.tsx).
+              term: "An enquiry you sent",
+              detail:
+                "If the connection drops after you press Send, your browser remembers, until you close the tab, that this enquiry was sent, so that sending it again does not make two. It keeps a code made from your words, not the words themselves. The planner's enquiry form also remembers, for as long, whether an enquiry about your plan has arrived.",
+            },
+            {
+              // localStorage: lib/tracked-claim-secret.ts (the key),
+              // lib/planner-draft-storage.ts (changes not saved),
+              // components/MarkupPersistence.tsx (notes drawn on the floor).
+              // sessionStorage: the half-written enquiry (GuestEnquiryModal.tsx).
+              term: "Your plan and what you were typing",
+              detail:
+                "A room plan you draw without an account is tied to your browser by a key kept on your device until the plan is taken into an account or you clear our site's data. An enquiry you have begun to write in the planner is kept until you send it or close the tab. "
+                + "Changes to a plan that are not saved yet are kept on your device, with or without an account, until they are saved. If the plan has not been opened for 30 days, they are removed soon after you next open our site, and signing out of an account removes the changes made in it. "
+                + "Notes you draw on the floor of a plan stay on your device until you clear them, or our site's data.",
+            },
+            {
+              // localStorage: lib/event-layout-starts.ts.
+              term: "A layout you start for an event",
+              detail:
+                "When you start a layout for one of the venue's events, your browser keeps which event and room it is for, and its name, until the layout is made, so that pressing again does not make two. Signing out removes it. Otherwise, once a day has passed, it goes soon after you next open our site.",
+            },
+            {
+              // sessionStorage: components/proposal/deposit-return.ts.
+              term: "Your way back from the payment page",
+              detail:
+                "While you pay a deposit on Stripe's page, the key of your own proposal link is kept in that tab, to bring you back to your proposal. It is removed when Stripe's page brings you back here, or when you close the tab.",
+            },
+            {
+              // IndexedDB: the queues (lib/event-day-offline-queue.ts, a setup
+              // sheet's ticks in lib/progress-sync-queue.ts, and what is pressed on
+              // a night in lib/night-kept.ts), what the server
+              // refused (lib/refused-work.ts), what a colleague logged for
+              // somebody (lib/taken-issues.ts), and whose each is and who may
+              // remove it (lib/kept-work.ts). No setup sheet itself is kept.
+              term: "Work on the venue's own devices",
+              detail:
+                "When a member of the venue's staff records something where there is no signal, the device keeps it, with their name, until it can be sent or until somebody removes it. A colleague who uses the same device next is told whose work waits there. Work that is a day old can be removed by whoever is signed in, after a question.",
             },
             {
               // Self-hosted since 777e3985 (index.html, src/styles/fonts). The
@@ -486,7 +581,7 @@ const PRIVACY: LegalDocument = {
       blocks: [
         {
           kind: "p",
-          text: "We use a small number of service providers to run the site. Each acts on our instructions under a contract, and none of them is permitted to use your information for its own purposes. These are the ones actually in use:",
+          text: "We use a small number of service providers to run the site. Each acts on our instructions under a contract, and, apart from Stripe, none of them is permitted to use your information for its own purposes. What Stripe does on its own account is said beside its name. These are the ones actually in use:",
         },
         {
           kind: "defs",
@@ -579,9 +674,11 @@ const PRIVACY: LegalDocument = {
                 "Kept for the life of the booking and for six years after the end of the financial year in which the event took place, so that the venue can meet its accounting obligations and answer any claim arising from the event.",
             },
             {
+              // The nightly pass keeps a person with a booking or a contract
+              // (api services/people-retention.ts).
               term: "The contact record",
               detail:
-                "Your email address, name and phone number held as a single contact record: deleted on the same 24-month rule, counted from our last contact with you.",
+                "Your email address, name and phone number, held as a single contact record: deleted on the same 24-month rule, counted from our last contact with you. If you have a booking or a contract with the venue, the record is kept with it, for as long as the booking's own records (see \"Enquiries that become bookings\").",
             },
             {
               term: "The allergy note on an event's layout",
@@ -605,7 +702,12 @@ const PRIVACY: LegalDocument = {
                 "Each tick, and each tick taken back, is kept with the name and staff account of the member of staff who made it and the time, for as long as the venue keeps its records on this service: it is the venue's record of who did each check, so it is kept after a member of staff's account is deleted.",
             },
             {
-              term: "Signed contracts and deposit records",
+              term: "The end of a night",
+              detail:
+                "Photographs are deleted twelve months after the night. What was written stays with the venue's records, with the names of the staff who wrote it.",
+            },
+            {
+              term: "Signed contracts, deposits and payments",
               detail:
                 "Kept with the booking's records: for the life of the booking and for six years after the end of the financial year in which the event took place, the same period as a booking, because they are the record of what was agreed and paid. A contract you did not sign is kept on the same rule.",
             },
@@ -817,7 +919,7 @@ const TERMS: LegalDocument = {
         },
         {
           kind: "p",
-          text: "A booking exists only when the Trades House confirms it to you in writing, under its own hire terms. Until that happens the date remains available to anyone else, however far your plan has progressed on this site.",
+          text: "A booking exists only when the Trades House confirms it to you in writing, under its own hire terms. Until that happens nothing is kept for you: the venue may give the date to somebody else, however far your plan has progressed on this site, and it may already be taken or closed when you ask.",
         },
         {
           kind: "p",
@@ -978,8 +1080,8 @@ const TERMS: LegalDocument = {
 // ---------------------------------------------------------------------------
 // Accessibility Statement
 //
-// Honest by construction: it names the two measured contrast failures, and it
-// makes NO conformance claim, because no third-party audit has been done.
+// Honest by construction: it lists the problems we know of, and it makes NO
+// conformance claim, because no third-party audit has been done.
 // ---------------------------------------------------------------------------
 
 const ACCESSIBILITY: LegalDocument = {
@@ -1019,10 +1121,11 @@ const ACCESSIBILITY: LegalDocument = {
         {
           kind: "list",
           items: [
-            "The site can be operated with a keyboard, and a skip link takes you straight to the main content of a page.",
+            "Most of the site can be operated with a keyboard, and a skip link takes you straight to the main content of a page. Adding furniture to a room plan is the exception (see Known problems).",
             "Headings and landmarks are used in order, so that a screen reader can navigate the structure of a page rather than reading it as one block.",
             "Images that carry meaning have text alternatives; images that are purely decorative are hidden from assistive technology.",
-            "There is a light theme and a dark theme, and the site follows the setting your device already uses. You can override it.",
+            // The control is on /fresh alone (pages/fresh/FreshPage.tsx).
+            "The page \"About the venue\", linked at the foot of the home page, has a light theme and a dark theme. It follows the setting your device already uses, and you can choose either one there. The privacy policy, the terms and this statement follow your choice, or your device's setting where you have made none. The home page and the other pages look the same whichever you use.",
             "Motion is functional rather than decorative, and animated reveals are switched off entirely when your device asks for reduced motion.",
             "Pages are laid out to work at phone widths, and text can be enlarged with your browser's own zoom.",
             "Room dimensions, capacities, prices and contact details are given as text on the page, not only inside the 3D view.",
@@ -1042,21 +1145,16 @@ const ACCESSIBILITY: LegalDocument = {
           kind: "defs",
           items: [
             {
-              term: "Low-contrast text on the home page",
-              detail:
-                "Two pieces of text in the walkthrough section of the home page fail the contrast requirement. They measure 1.92:1 and 2.12:1, where 4.5:1 is required for text at normal size. Work to correct them is under way.",
-            },
-            {
               term: "The 3D walkthrough and the planner",
               detail:
-                "These are visual by nature. There is no equivalent non-visual experience of the 3D view itself, and the planner's drag-and-drop arrangement has not been tested with assistive technology. Everything those views convey — room sizes, capacities, layouts, photographs and prices — is available as text and photography elsewhere on the site, and the events team will talk any of it through with you.",
+                "These are visual by nature. There is no equivalent non-visual experience of the 3D view itself, and the planner's drag-and-drop arrangement has not been tested with assistive technology. A piece of furniture can be chosen with a keyboard, but it can be put into the room only with a mouse, a pen or a finger. Drawing on the floor and measuring need one of these too. Tables and chairs, or rows of chairs, for a number of guests can be laid out in an empty room with a keyboard, with \"Lay out\". Everything those views convey — room sizes, capacities, layouts, photographs and prices — is available as text and photography elsewhere on the site, and the events team will talk any of it through with you.",
             },
             // lib/planner-keymap.ts binds bare letters (A, F, M, D, V, Q, E, R)
             // and nothing turns them off.
             {
               term: "Single-key shortcuts in the planner",
               detail:
-                "With a keyboard, the planner acts on single letter keys pressed on their own, such as V to select and A to add furniture. There is no way to turn these shortcuts off, which fails WCAG success criterion 2.1.4, Character Key Shortcuts. That can get in the way of people who use speech input, or who press keys by accident.",
+                "With a keyboard, the planner acts on single letter keys pressed on their own, such as V to select and A to open the furniture list. There is no way to turn these shortcuts off, which fails WCAG success criterion 2.1.4, Character Key Shortcuts. That can get in the way of people who use speech input, or who press keys by accident.",
             },
             {
               term: "Untested areas",
@@ -1147,9 +1245,9 @@ const SIBLING_ORDER: readonly LegalPageProps["type"][] = ["privacy", "terms", "a
 
 // ---------------------------------------------------------------------------
 // Theme — these pages carry no toggle of their own, but they honour the choice
-// made on the home page, so a reader who chose dark there is not handed a sheet
-// of white paper here. Read once at render: the preference can only change on a
-// page that owns the control.
+// made on "About the venue" (/fresh), so a reader who chose dark there is not
+// handed a sheet of white paper here. Read once at render: the preference can
+// only change on a page that owns the control.
 // ---------------------------------------------------------------------------
 
 const THEME_KEY = "fresh-theme.v1";
@@ -1169,6 +1267,7 @@ function storedTheme(): "dark" | "light" | undefined {
 
 /** The switch's status line for each state of the choice. */
 const MEASUREMENT_CHOICE_STATUS: Readonly<Record<MeasurementChoiceState, string>> = {
+  "browser-asks": "Your browser asks sites not to measure you, so your visits are not measured.",
   measured: "Your visits may be measured, as described above.",
   declined: "Your visits in this browser are not measured.",
   "declined-this-tab": "This browser would not let us keep your choice, so it holds only in this tab, until you close it.",
@@ -1190,13 +1289,15 @@ const MEASUREMENT_SWITCH_NAME = "\"Don't measure my visits\" switch";
 function MeasurementChoice(): ReactElement {
   const state = useSyncExternalStore(subscribeMeasurementChoice, measurementChoiceState);
   const declined = state !== "measured";
-  // Where the browser refuses its storage the visitor stays declined whatever
-  // they press, so the switch says it is unavailable and why, the status line
-  // being its description: a press that changed nothing said nothing to a
-  // screen reader (#355's review, WZ9).
-  const refused = state === "storage-refused";
+  // Where the browser asks sites not to measure, or refuses its storage, the
+  // visitor is not measured whatever they press, so the switch says it is
+  // unavailable and why, the status line being its description: a press that
+  // changed nothing said nothing to a screen reader. Nor does a press then
+  // touch the choice kept from before, which holds again once the browser no
+  // longer asks.
+  const unavailable = state === "browser-asks" || state === "storage-refused";
   const toggle = (): void => {
-    if (!refused) setMeasurementDeclined(!declined);
+    if (!unavailable) setMeasurementDeclined(!declined);
   };
   return (
     <p className="lg-p lg-choice">
@@ -1205,8 +1306,8 @@ function MeasurementChoice(): ReactElement {
         id={MEASUREMENT_SWITCH_ID}
         className="lg-choice-button"
         aria-pressed={declined}
-        aria-disabled={refused ? true : undefined}
-        aria-describedby={refused ? MEASUREMENT_STATUS_ID : undefined}
+        aria-disabled={unavailable ? true : undefined}
+        aria-describedby={unavailable ? MEASUREMENT_STATUS_ID : undefined}
         onClick={toggle}
       >
         {"Don't measure my visits"}
@@ -1255,6 +1356,7 @@ function LegalBlockView({ block }: { readonly block: LegalBlock }): ReactElement
             <div className="lg-def" key={item.term}>
               <dt>{item.term}</dt>
               <dd><LegalText text={item.detail} /></dd>
+              {item.more !== undefined && <dd><LegalText text={item.more} /></dd>}
             </div>
           ))}
         </dl>

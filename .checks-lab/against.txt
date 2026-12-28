@@ -1,0 +1,4 @@
+src/__tests__/sheet-guests.test.ts
+src/__tests__/paper-day.test.ts
+src/__tests__/protected-premises.test.ts
+src/__tests__/ops-compiler.test.ts
