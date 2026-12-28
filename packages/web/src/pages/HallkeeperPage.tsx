@@ -51,7 +51,7 @@ import { ProtectedPremisesBlock } from "../components/hallkeeper/ProtectedPremis
 import { SheetStandingMark, describeSheetStanding } from "../components/hallkeeper/SheetStandingMark.js";
 import { useSheetStanding } from "../components/hallkeeper/useSheetStanding.js";
 import { PaperCopyStamp, paperCopyLine, usePrintedAt } from "../components/hallkeeper/PaperCopyStamp.js";
-import { deadlineWhen, formatSheetTimes, venueDay } from "../components/hallkeeper/sheet-facts.js";
+import { dateUnlessOn, deadlineWhen, formatSheetTimes, venueDay } from "../components/hallkeeper/sheet-facts.js";
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
 import { RefusedWorkLines, type RefusedLine } from "../components/shared/RefusedWorkLines.js";
 import { answeredWithin, DEVICE_WAIT_AFTER_FAILED_SEND_MS, DEVICE_WAIT_BEFORE_SENDING_MS, heardByNow, SEND_HOLDS_SYNC_MS } from "../lib/device-answer.js";
@@ -1586,6 +1586,8 @@ export function HallkeeperPage(): React.ReactElement {
   const instructions = parsedInstructions.success ? parsedInstructions.data : null;
   const approval = data.approval ?? null;
   const doorSummary = instructions === null ? null : buildDoorScheduleSummary(instructions.doorSchedule);
+  // The day guests come in, as the PDF counts it: the notes and the doors date a time on any other.
+  const eventDay = data.timing === null ? null : venueDay(Date.parse(data.timing.eventStart), data.venue.timezone);
   // From when the shared checks are, on the venue's clock, while they cannot be read again.
   const checksReadAt = sharedChecksAsOf === null ? null
     : deadlineWhen(new Date(sharedChecksAsOf).toISOString(), data.venue.timezone, venueDay(Date.now(), data.venue.timezone));
@@ -1623,10 +1625,10 @@ export function HallkeeperPage(): React.ReactElement {
         {downloadNotice !== null && <div className={`hk-notice hk-notice-${downloadNotice.kind}`} role={downloadNotice.kind === "error" ? "alert" : "status"}>{downloadNotice.message}</div>}
       </>}
       details={<>
-        {instructions !== null && hasPlannerBrief(instructions) ? <InstructionsBanner instructions={instructions} timezone={data.venue.timezone} /> : <p>No planner instructions or day-of contact supplied on this sheet.</p>}
+        {instructions !== null && hasPlannerBrief(instructions) ? <InstructionsBanner instructions={instructions} timezone={data.venue.timezone} eventDay={eventDay} /> : <p>No planner instructions or day-of contact supplied on this sheet.</p>}
         {instructions !== null && <AccessibilityCallouts callouts={buildAccessibilityCallouts(instructions.accessibility)} />}
         {instructions !== null && instructions.dietary !== null && hasDietaryContent(instructions.dietary) && <DietarySummaryBlock dietary={instructions.dietary} />}
-        {doorSummary !== null && <DoorScheduleBlock summary={doorSummary} timezone={data.venue.timezone} />}
+        {doorSummary !== null && <DoorScheduleBlock summary={doorSummary} timezone={data.venue.timezone} eventDay={eventDay} />}
         {/* T-648: always shown, with "Not set" lines when nothing was entered. */}
         <ProtectedPremisesBlock record={instructions?.protectedPremises} guestCount={data.config.guestCount} timeZone={data.venue.timezone} />
       </>} />
@@ -1642,10 +1644,10 @@ export function HallkeeperPage(): React.ReactElement {
       <InteractiveFloorPlan floorPlan={data.floorPlan} room={data.space} phases={data.phases} highlightedRowKey={null} onMarkerClick={() => undefined} />
       {data.phases.map((phase) => <PhaseBlock key={phase.phase} phase={phase} checks={checks} onToggle={handleToggle}
         highlightedRowKey={null} onHighlightRow={() => undefined} isCollapsed={false} onToggleCollapse={() => undefined} disabled={progressUnavailable || checksReadOnly} />)}
-      {instructions !== null && <InstructionsBanner instructions={instructions} timezone={data.venue.timezone} />}
+      {instructions !== null && <InstructionsBanner instructions={instructions} timezone={data.venue.timezone} eventDay={eventDay} />}
       {instructions !== null && <AccessibilityCallouts callouts={buildAccessibilityCallouts(instructions.accessibility)} />}
       {instructions !== null && instructions.dietary !== null && hasDietaryContent(instructions.dietary) && <DietarySummaryBlock dietary={instructions.dietary} />}
-      {doorSummary !== null && <DoorScheduleBlock summary={doorSummary} timezone={data.venue.timezone} />}
+      {doorSummary !== null && <DoorScheduleBlock summary={doorSummary} timezone={data.venue.timezone} eventDay={eventDay} />}
       <ProtectedPremisesBlock record={instructions?.protectedPremises} guestCount={data.config.guestCount} timeZone={data.venue.timezone} />
       <PaperCopyStamp data={data} printedAt={printedAt} />
     </div>
@@ -1895,11 +1897,12 @@ function DietarySummaryBlock(
 //
 // Each door renders a label + ordered list of {time} {open|lock} {note}
 // rows. Events already sorted by buildDoorScheduleSummary. Open events
-// get a green dot; lock events a muted dot — fast visual parsing.
+// get a green dot; lock events a muted dot — fast visual parsing. A time that
+// is not on the event's day has its date before the note.
 // ---------------------------------------------------------------------------
 
 function DoorScheduleBlock(
-  { summary, timezone }: { summary: DoorScheduleSummary; timezone: string },
+  { summary, timezone, eventDay }: { summary: DoorScheduleSummary; timezone: string; eventDay: string | null },
 ): React.ReactElement {
   const fmtTime = (iso: string): string => {
     try {
@@ -1967,7 +1970,7 @@ function DoorScheduleBlock(
                     <span style={{ textTransform: "uppercase", letterSpacing: 0.3, fontSize: 12, fontWeight: 700, color: ev.kind === "open" ? GREEN : TEXT_MUT }}>
                       {ev.kind}
                     </span>
-                    <span>{ev.note}</span>
+                    <span>{[dateUnlessOn(eventDay, ev.at, timezone), ev.note].filter((words) => words !== null && words.length > 0).join(" · ")}</span>
                   </div>
                 ))}
               </div>
