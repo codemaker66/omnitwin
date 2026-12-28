@@ -1,0 +1,42 @@
+{
+ "no-vat-goes-unsaid": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "if (vatMinor === 0) return { dropped:",
+  "to": "if (vatMinor === 0) return null; if (vatMinor < 0) return { dropped:"
+ },
+ "the-contracts-mark-breaks": {
+  "file": "packages/web/src/components/proposal/quote-vat.ts",
+  "from": "mark.replace(\" \", \"\\u00a0\")",
+  "to": "mark"
+ },
+ "a-contract-line-without-its-mark": {
+  "file": "packages/web/src/components/proposal/quote-vat.ts",
+  "from": "${mark === null ? \"\" : ` (${mark.replace(\" \", \"\\u00a0\")})`}`;",
+  "to": "`;"
+ },
+ "less-to-pay-not-said": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "return basis === \"added\"\n    ?",
+  "to": "return basis === null\n    ?"
+ },
+ "nought-of-vat-not-carried": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "from.quote.vat === undefined || !statesVat(from.quote)) return null;",
+  "to": "from.quote.vat === undefined) return null;"
+ },
+ "vat-on-top-has-no-limit": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "if ((line.vat?.vatMinor ?? 0) > line.lineTotalMinor) refuse",
+  "to": "if (basis === \"included\" && (line.vat?.vatMinor ?? 0) > line.lineTotalMinor) refuse"
+ },
+ "more-vat-than-the-line": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "if ((line.vat?.vatMinor ?? 0) > line.lineTotalMinor) refuse(",
+  "to": "if (basis === null) refuse("
+ },
+ "payments-are-held-against-the-lines": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "? accepted.quote.totalMinor : null",
+  "to": "? accepted.quote.subtotalMinor : null"
+ }
+}
