@@ -176,10 +176,11 @@ super-app intake path.
 ## What is already complete locally
 
 - Operator API: `/admin/reconstruction-foundry/…` (platform-admin only).
-- Operator page: not connected yet. The dashboard has no Foundry view and
-  `/dev/capture-intake` has no link to one; the parts written for it, in
-  `packages/web/src/components/dashboard/foundry/`, are on no page. Every step
-  below that opens **Dashboard → Runtime Foundry** waits for that page.
+- Operator page: none. The review screen that was begun for it stood on no page
+  and was taken out (T-1136); to see it again: `git show
+  68a0307b6897ef250fe29f77978b5adb0bf9cf80:packages/web/src/components/dashboard/foundry/FoundryReleaseDetail.tsx`.
+  Every step below that opens **Dashboard → Runtime Foundry** would need such a
+  page first; until then the operator API is the only way.
 - Legacy room registry, for compatibility diagnostics: `/dev/assets/rooms`.
 - Local CLI: `pnpm reconstruction:foundry --help`.
 - Verified Trades Hall evidence:

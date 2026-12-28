@@ -1,0 +1,58 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "check-sh",
+     "dir": ".",
+     "run": "env -u CI -u GITHUB_ACTIONS -u LAB_PG $(env | grep -o '^VENVIEWER_[A-Z0-9_]*' | sed 's/^/-u /' | tr '\\n' ' ') CHECK_SECONDS=2000 bash scripts/check.sh"
+    },
+    {
+     "name": "every-type",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "site-built-now",
+     "dir": ".",
+     "run": "test ! -e packages/web/src/api/reconstruction-foundry.ts && test ! -e packages/web/src/components/dashboard/foundry && pnpm --filter @omnitwin/types build && cd packages/web && rm -rf dist && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && rm -rf /tmp/site-now && cp -r dist /tmp/site-now && echo \"the site's files: $(find /tmp/site-now -type f | wc -l)\""
+    },
+    {
+     "name": "built-site-tests",
+     "dir": "packages/web",
+     "run": "REQUIRE_WEB_DIST=1 node node_modules/vitest/vitest.mjs run src/__tests__/twin-chunk-budget.test.ts src/__tests__/public-copy-sweep.test.ts src/__tests__/hud-chunk-isolation.test.ts"
+    },
+    {
+     "name": "site-built-before",
+     "dir": ".",
+     "run": "test -f packages/web/src/api/reconstruction-foundry.ts && test -f packages/web/src/components/dashboard/foundry/FoundryReleaseDetail.tsx && pnpm --filter @omnitwin/types build && cd packages/web && rm -rf dist && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && rm -rf /tmp/site-before && cp -r dist /tmp/site-before && echo \"the site's files: $(find /tmp/site-before -type f | wc -l)\"",
+     "old": {
+      "commit": "9d2b8a65f4d3e723a41746e91b3067da1b3d8905",
+      "paths": [
+       "packages/web/src"
+      ]
+     }
+    },
+    {
+     "name": "not-one-byte-differs",
+     "dir": ".",
+     "run": "node .checks-lab/compare.mjs /tmp/site-before /tmp/site-now same"
+    },
+    {
+     "name": "small-app-suites",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build && pnpm --filter @omnitwin/reconstruction-foundry build && pnpm --filter @omnitwin/reconstruction-foundry-cli build && pnpm --filter @omnitwin/reconstruction-foundry test && pnpm --filter @omnitwin/reconstruction-foundry-cli test"
+    },
+    {
+     "name": "small-app-starts-and-works",
+     "dir": ".",
+     "run": "node .checks-lab/small-app.mjs /tmp/small-app-source"
+    }
+   ]
+  }
+ }
+}

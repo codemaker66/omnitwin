@@ -723,8 +723,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
         <InternalEventRoute><EventArchitectPage /></InternalEventRoute>),
       staffPage("/dev/capture-intake", CaptureIntakePage,
         <ProtectedRoute allowedRoles={["admin"]} requiredPlatformRole="admin"><CaptureIntakePage /></ProtectedRoute>),
-      // Legacy room-level registry remains available during Foundry migration;
-      // the Runtime Foundry dashboard links to it as a named compatibility tool.
+      // The older, room-level register of scans. Kept to look things up.
       staffPage("/dev/assets/rooms", TradesHallAssetStatusPage,
         <ProtectedRoute allowedRoles={["admin"]} requiredPlatformRole="admin"><TradesHallAssetStatusPage /></ProtectedRoute>),
     ],
