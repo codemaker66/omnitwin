@@ -5,8 +5,10 @@ import { TRADES_HALL_ENQUIRY_VENUE_SLUG, VENUE_ACCESS_ENQUIRY_TYPE } from "@omni
 import { useAuthStore } from "../../stores/auth-store.js";
 import { submitGuestEnquiry } from "../../api/configurations.js";
 import { EARLIER_MAY_HAVE_ARRIVED, ENQUIRY_ANSWER_LIMIT_MS, enquiryWasRefused, enquiryLimitRefusal, enquiryLimitWords, type EnquiryLimitRefusal } from "../../api/enquiry-limit-words.js";
-import { getAuthReturnTo } from "../../lib/auth-return.js";
+import { authRouteWithReturnTo, getAuthReturnTo } from "../../lib/auth-return.js";
 import { letPageGo } from "../../lib/page-leave.js";
+import { CLIENT_HOME_ROUTE } from "../../lib/role-routing.js";
+import { NOT_THIS_ACCOUNT } from "../../lib/take-up-first.js";
 import { isTradesHallVenueSlug } from "../../lib/trades-hall-slugs.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { ArrivalCurtainLift } from "../shared/ArrivalCurtainLift.js";
@@ -81,6 +83,26 @@ function addressVenueSlug(routeVenueSlug: string | undefined): string | undefine
   if (returnTo === null) return undefined;
   const returnPath = returnTo.split(/[?#]/u, 1)[0] ?? "/";
   return matchPath("/v/:venueSlug/plan", returnPath)?.params.venueSlug;
+}
+
+/** An event's own page or "Your events", which a venue lets a client in to by their address. */
+interface EventsPlace {
+  /** The page as it is headed. */
+  readonly title: "Your event" | "Your events";
+  /** Its whole address, to come back to under another account. */
+  readonly address: string;
+}
+
+/** Which of the two the card stands in front of, or, on the sign-in pages, which the person returns to once signed
+ *  in; null for any other page. Read from the window, as the venue above is. */
+function eventsPlace(): EventsPlace | null {
+  if (typeof window === "undefined") return null;
+  const { pathname, search, hash } = window.location;
+  const address = SIGN_IN_PATH.test(pathname) ? getAuthReturnTo(search) : `${pathname}${search}${hash}`;
+  const path = address?.split(/[?#]/u, 1)[0];
+  if (address === null || path === undefined) return null;
+  if (matchPath(CLIENT_HOME_ROUTE, path) !== null) return { title: "Your events", address };
+  return matchPath(`${CLIENT_HOME_ROUTE}/:eventId`, path) === null ? null : { title: "Your event", address };
 }
 
 type RequestState = "idle" | "sending" | "sent" | "error" | "unconfirmed" | "unreachable";
@@ -286,6 +308,7 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
 
   const checking = accessStatus === "checking";
   const pending = accessStatus === "pending";
+  const events = eventsPlace();
   const primaryEmail = user?.primaryEmailAddress;
   const needsVerification = !letIn && isLoaded && isSignedIn && primaryEmail !== undefined && primaryEmail !== null
     && primaryEmail.verification.status !== "verified";
@@ -299,7 +322,8 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
   };
   const finishSignOut = async (): Promise<void> => {
     // The card stands in front of the page until the next one is there, so there is nobody to forget on it.
-    const out = await signOutHere({ provider: clerk, next: "/login" });
+    // An event's address goes with them: whoever signs in next, or makes an account, comes back to it.
+    const out = await signOutHere({ provider: clerk, next: events === null ? "/login" : authRouteWithReturnTo("/login", events.address) });
     if (!out) setWayOut({ signIn: accessIdentity, state: "unfinished" });
     // Gone, or somebody else has signed in meanwhile: this sign-out has nothing left to say.
     else if (useAuthStore.getState().accessIdentity !== accessIdentity) setWayOut(null);
@@ -337,16 +361,15 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
       {!checking && <ArrivalCurtainLift />}
       <section className="workspace-access__card">
         <a className="workspace-access__brand" href="/">Venviewer</a>
-        <h1>{checking || letIn ? "Venue access" : needsVerification ? "Verify your email" : pending ? "Venue access pending" : "Connection unavailable"}</h1>
+        <h1>{checking || letIn ? "Venue access" : needsVerification ? "Verify your email" : pending ? events?.title ?? "Venue access pending" : "Connection unavailable"}</h1>
         {accessEmail !== null && accessEmail !== "" && <p className="workspace-access__email"><strong>{accessEmail}</strong></p>}
         {checking && <ActivityStatus variant="panel">Checking access…</ActivityStatus>}
         {!checking && !letIn && (
           <>
             {needsVerification ? <p role="status">In account settings, open your email menu under Email addresses and choose Complete verification. Then return here and choose Check my access.</p> : <>
-              <p role={pending ? "status" : "alert"}>{pending
-                ? "Ask your Venviewer contact to grant this email venue access."
-                : error}</p>
-              {pending && <p>Invited? Sign in with your invitation email.</p>}
+              <p role={pending ? "status" : "alert"}>{!pending ? error
+                : events === null ? "Ask your Venviewer contact to grant this email venue access." : NOT_THIS_ACCOUNT}</p>
+              {pending && events === null && <p>Invited? Sign in with your invitation email.</p>}
             </>}
           </>
         )}

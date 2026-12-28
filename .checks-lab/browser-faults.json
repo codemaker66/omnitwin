@@ -1,0 +1,14 @@
+[
+ {
+  "name": "the-nights-place-lower-than-its-line",
+  "file": "packages/web/src/pages/hallkeeper/night/night-line.css",
+  "from": ".night-lines-place { height: var(--db-kept, 53px); }",
+  "to": ".night-lines-place { height: var(--db-kept, 49px); }"
+ },
+ {
+  "name": "no-room-is-kept-for-the-buttons",
+  "file": "packages/web/src/pages/diary/diary-board.css",
+  "from": "padding-bottom: 0; scroll-padding-bottom: 140px; }",
+  "to": "padding-bottom: 0; }"
+ }
+]

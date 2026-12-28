@@ -1,0 +1,57 @@
+{
+ "the-page-arriving-shuts-the-menu": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "if (before !== undefined && before !== activeView) setOpenMenu(null);",
+  "to": "if (before !== activeView) setOpenMenu(null);"
+ },
+ "another-view-leaves-the-menu-open": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "if (before !== undefined && before !== activeView) setOpenMenu(null);",
+  "to": "if (before !== undefined && before === null) setOpenMenu(null);"
+ },
+ "a-client-taken-off-counts-as-the-venue": {
+  "file": "packages/api/src/services/unheard-words.ts",
+  "from": "where let_in.event_id = ${outerColumn(requests.eventId)} and let_in.user_id = reader.id)",
+  "to": "where let_in.event_id = ${outerColumn(requests.eventId)} and let_in.user_id = reader.id and let_in.removed_at is null and false)"
+ },
+ "a-client-who-wrote-here-counts-as-the-venue": {
+  "file": "packages/api/src/services/unheard-words.ts",
+  "from": "own.author_user_id = reader.id and",
+  "to": "own.author_user_id = reader.id and false and"
+ },
+ "the-list-says-everybody-can-read": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "clientCanRead: letIn.has(`${row.request.eventId}:${row.request.requestedByUserId ?? \"\"}`)",
+  "to": "clientCanRead: letIn.size >= 0"
+ },
+ "the-list-counts-whoever-was-taken-off": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": ".where(and(inArray(eventParticipants.eventId, [...new Set(eventIds)]), letsIn()));",
+  "to": ".where(inArray(eventParticipants.eventId, [...new Set(eventIds)]));"
+ },
+ "a-sent-version-tells-its-owner-the-hours": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "if (version.payload.timing === null || canManageVenue(user, venueId)) return version;",
+  "to": "if (version.payload.timing === null || canAccessResource(user, user.id, venueId)) return version;"
+ },
+ "it-says-that-there-are-no-hours": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "payload: { ...version.payload, timing: null, hoursWithVenue: true }",
+  "to": "payload: { ...version.payload, timing: null }"
+ },
+ "the-venue-is-kept-from-them-too": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "if (version.payload.timing === null || canManageVenue(user, venueId)) return version;",
+  "to": "if (version.payload.timing === null) return version;"
+ },
+ "the-latest-as-it-is-stored": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "return { data: versionFor(request.user, config.venueId, snapshot) };",
+  "to": "return { data: snapshot };"
+ },
+ "an-unchanged-draft-answers-with-them": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "return { data: { created: false, snapshot: versionFor(request.user, config.venueId, snapshot), reviewStatus: config.reviewStatus,",
+  "to": "return { data: { created: false, snapshot, reviewStatus: config.reviewStatus,"
+ }
+}
