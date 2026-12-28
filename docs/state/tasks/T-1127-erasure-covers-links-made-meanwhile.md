@@ -8,14 +8,16 @@
 
 An erasure reads what belongs to a person, takes its locks, and then looks again at what may have been written in between. That second look had bookings,
 enquiries, deals, proposals and layouts made under their account in it. It now has the links between events and layouts in it too: when a layout was linked to one of
-the person's events meanwhile, or one of their layouts to another event, the erasure changes nothing and answers `RETRY`, as it does for a booking. Tried
-again, it covers both. The nightly pass for records past their time uses the same code, and tries again the next night.
+the person's events meanwhile, or the layout of one of their enquiries or proposals to another event, the erasure changes nothing and answers `RETRY`, as it
+does for a booking. Tried again, it covers both. The nightly pass for records past their time uses the same code, and tries again the next night.
 
 The operator's note says so too (`docs/operations/erasure-requests.md`).
 
 ## Left as it is, and known
 
-- The frozen copies of a layout that stand beside a phase stay on that note's list of what is done by hand.
+- The frozen copies of a layout that stand beside a phase stay on that note's list of what is done by hand. A layout that stands on an event only through a
+  phase, with no link, is not followed, as before: it is on the list now.
+- A link that waits for the erasure is written after it. What it leads to is read by hand, and the note says so.
 
 ## Checks
 

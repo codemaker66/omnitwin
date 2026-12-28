@@ -242,8 +242,9 @@ commits after the erasure's reads counts as made after the erasure.
 
 A booking written from one of their enquiries, or onto one of their events, or a deal or proposal made for them or
 given to someone else, or a layout made or taken over under an account of theirs, or a layout linked to one of their
-events or one of theirs to another event, between the erasure's reads and its locks makes the erasure answer `RETRY`
-itself (nothing is half-done; try again).
+events, or the layout of one of their enquiries or proposals linked to another event, between the erasure's reads and
+its locks makes the erasure answer `RETRY` itself (nothing is half-done; try again). A link that waited for the erasure
+is written after it, and what it leads to keeps its words: read that by hand (below).
 
 These can still meet the erasure in a circle, a real deadlock that PostgreSQL ends by rolling one side back: two
 erasures of one household's members at the same moment (erase household members one after the other); a call or a
@@ -280,7 +281,10 @@ not about one of their enquiries (`email_sends` by recipient: a planner account'
 person, or on an organisation they belong to and do not lead): search `activities.body`; a call or a note on a thing
 of theirs that the venue keeps (a deal, an event, a booking, their household, an organisation they lead) that waited
 for the erasure and was written after it, with the name as it was typed: read the calls and notes made on those in
-those minutes;
+those minutes; a layout linked to one of their events, or an event that the layout of one of their enquiries or proposals
+was linked to, when the link waited for the erasure: look at the links made in those minutes
+(`event_configuration_links.created_at`); a layout that stands on one of their events only through a phase
+(`phase_layout_snapshots.configuration_id`, with no row in `event_configuration_links`), which the route does not follow;
 a saved layout that is tied to
 no enquiry, proposal or event, and that no account of theirs owns: one started from an event's link that was never linked to
 the event (T-960), one made by somebody who was not signed in, one that another account has taken over, a
