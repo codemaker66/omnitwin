@@ -9,6 +9,7 @@ import { eventDateParts, eventLead, eventWeekday, relativeAge, venueMoment } fro
 import {
   claimLine, eventCalendarDate, hallkeepersEmailed, reviewStage, STATUS_IN_WORDS, timelineSentence, venueShown, waitingSince,
 } from "./review-desk-format.js";
+import { PlannedDay, PlannedEvent } from "./PlannedEvent.js";
 import { ReviewStageChip } from "./ReviewStages.js";
 
 // ---------------------------------------------------------------------------
@@ -133,6 +134,8 @@ export function ReviewPanel(props: ReviewPanelProps): ReactElement {
           <NextStep {...props} />
         </section>
 
+        <PlannedEvent entry={entry} />
+
         <SubmittedPlan entry={entry} snapshot={props.snapshot} onRetry={props.onRetrySnapshot} />
 
         <section className="enq-section">
@@ -209,6 +212,7 @@ function ReviewFacts({ entry, nowMs }: { readonly entry: PendingReviewEntry; rea
         {date === null
           ? <dd className="enq-facts__muted">Not in the Diary</dd>
           : <dd>{`${date.day} ${date.month} ${date.year}`}</dd>}
+        <PlannedDay entry={entry} />
       </div>
       <div>
         <dt>{entry.guestCount === 1 ? "guest" : "guests"}</dt>
