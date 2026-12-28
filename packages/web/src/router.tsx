@@ -370,6 +370,8 @@ export function PlannerAuthBoundary({ children, page }: {
   readonly page?: Preloadable;
 }): ReactElement {
   const hasHydratedSession = useAuthStore((state) => state.isAuthenticated || state.user !== null || state.accessStatus !== "signed_out");
+  // Looked at again when somebody signed out here comes back from signing in in another tab (lib/sign-in-elsewhere.ts).
+  useAuthStore((state) => state.accessRetry);
   const needsClerk = hasHydratedSession || hasLikelyClerkSession();
   if (page !== undefined) {
     // Provider first, as the nested imports used to order it for signed-in

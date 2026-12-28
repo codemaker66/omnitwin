@@ -124,6 +124,18 @@ catches a change made by hand in the database, or on another copy of the API, wh
 bus this one does not hear. A new route that takes access away must emit
 `access.changed`.
 
+The page judges its line as well (`watchLine`, `pages/diary/lib/live-protocol.ts`), since
+no browser says in time that one has died without a goodbye: the socket goes on reading as
+open, and `close()` on it is answered minutes later. Every frame counts as a sign of life,
+and so a line that works is never silent for more than about 20 seconds. The page looks
+every 15 seconds, by the clock; a line that has brought nothing for 45 is let go there and
+then, as if it had closed: the page says that it is reconnecting, opens another after the
+usual wait, and reads everything again. The looking sends nothing. The Diary's line
+(`useDiaryLive`), the requests' (`lib/requests-live.ts`) and a layout's live room
+(`live-client.ts`) all do this; a new one must too, and the server must go on pinging
+more often than that. The Day Board says Live only while both of its lines are up, and
+after the requests' was down, only once the list has been read again.
+
 ## Checks
 
 - `packages/api/src/__tests__/hold-ladder-moves-postgres.test.ts` and

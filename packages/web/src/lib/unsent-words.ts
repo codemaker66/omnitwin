@@ -70,14 +70,15 @@ export function unsentWords<T>(written: (kept: T) => number, named: (count: numb
   };
 }
 
-function subscribe(listener: () => void): () => void {
+/** Calls back each time anything kept here changes, until the function it gives is called. */
+export function onUnsentWordsChange(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
 
 /** What this person has not yet sent here, and again each time it changes. */
 export function useUnsentWords<T>(words: UnsentWords<T>, person: string, place: string): T | null {
-  return useSyncExternalStore(subscribe, useCallback(() => words.recall(person, place), [words, person, place]));
+  return useSyncExternalStore(onUnsentWordsChange, useCallback(() => words.recall(person, place), [words, person, place]));
 }
 
 /** What this person has written and not sent, each kind named with how many there are. */

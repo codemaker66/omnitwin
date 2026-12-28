@@ -316,6 +316,7 @@ export async function calendarRoutes(
         .select({
           id: eventPhases.id,
           spaceId: eventPhases.spaceId,
+          templateKey: eventPhases.templateKey,
           name: eventPhases.name,
           sortOrder: eventPhases.sortOrder,
           startsAt: eventPhases.startsAt,
@@ -476,6 +477,8 @@ export async function calendarRoutes(
         endsAt: endsAt.toISOString(),
         sortOrder: row.sortOrder,
         eventBooking: phaseEventBooking(row.eventBooking),
+        // The day board reads a clear-down as one by this, never by its name.
+        templateKey: row.templateKey,
       });
     }
 

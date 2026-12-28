@@ -34,7 +34,11 @@ swept away unnoticed.
   mono-printer safe): venue, room, "Drawn by a visitor; not reviewed by the
   venue.", when it last changed in the venue's clock, the vector plan from
   catalogue footprints with a scale bar (`renderHallkeeperFloorPlan`), and counts
-  by the name the planner shows (below). It has no prices, no capacity verdict,
+  by the name the planner shows (below). Staging and floor panels are painted
+  first, whatever their ids: every fill is solid, and one painted later would
+  hide the table or lectern standing on it. That order is the renderer's alone.
+  `buildHallkeeperFloorPlan` keeps the pieces by id, because its order is part of
+  the hallkeeper sheet's fingerprint. The PDF has no prices, no capacity verdict,
   no id, no short code and no URL. The footer gives the way forward: the venue's
   events team confirms prices, availability and what the room can hold.
 - `hooks/use-visitor-plan-pdf.ts` first calls `lib/saved-as-drawn`, then fetches

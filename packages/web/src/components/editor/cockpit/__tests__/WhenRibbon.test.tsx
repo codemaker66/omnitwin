@@ -648,6 +648,34 @@ describe("WhenRibbon", () => {
     expect(screen.queryByTestId("when-ribbon-confirm")).toBeNull();
   });
 
+  it("a second time typed (\"2 for 2:30\") is not dropped without a word: the move says it was not set, and where it belongs", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture([
+      booking(SELF, NOON, NOON + 120 * MIN, { eventId: EVENT, kind: "hold", state: "hold" }),
+    ]));
+    moveBookingMock.mockImplementation(() => {
+      getCalendarMock.mockResolvedValue(calendarFixture([
+        booking(SELF, NOON + 60 * MIN, NOON + 210 * MIN, { eventId: EVENT, kind: "hold", state: "hold" }),
+      ]));
+      return Promise.resolve({});
+    });
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    const entry = screen.getByTestId("when-ribbon-entry");
+    expect(entry.getAttribute("placeholder")).not.toMatch(/\d for \d/u);
+    fireEvent.change(entry, { target: { value: "2 for 2:30 till 4:30" } });
+    fireEvent.submit(entry.closest("form") as HTMLFormElement);
+    await waitFor(() => {
+      expect(moveBookingMock).toHaveBeenCalledWith(SELF, {
+        startsAt: new Date(NOON + 60 * MIN).toISOString(),
+        endsAt: new Date(NOON + 210 * MIN).toISOString(),
+        seen: seenOf(NOON, NOON + 120 * MIN),
+      }, { restTimeoutMs: 10_000 });
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("status").textContent).toContain("Moved to 14:00 – 16:30. 14:30 is not set here: Doors and Live have their own markers");
+    });
+  });
+
   it("goal 19 S6: the office confirms a provisional time from the ribbon, after the question", async () => {
     getCalendarMock.mockResolvedValue(calendarFixture([
       booking(SELF, NOON, NOON + 120 * MIN, { eventId: EVENT, kind: "hold", state: "hold" }),

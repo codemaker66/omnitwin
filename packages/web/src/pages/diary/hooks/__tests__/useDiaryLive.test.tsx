@@ -284,3 +284,93 @@ describe("useDiaryLive says whether it is being made or being made again, and wh
     expect(result.current).toMatchObject({ connected: true, dropped: false });
   });
 });
+
+// The router behind the Wi-Fi stops passing anything on, or the device slept
+// through the server's goodbye: no close reaches the browser, and close()
+// itself is answered only much later. The board must not go on saying Live.
+describe("useDiaryLive on a line that goes dead without a word", () => {
+  const SECOND = 1_000;
+  const MINUTE = 60 * SECOND;
+  const MORAG = { userId: "00000000-0000-4000-8000-00000000000a", name: "Morag", role: "staff", devices: ["desk"] };
+
+  /** A socket whose line can die: what is sent goes nowhere, and close() has no answer. */
+  class DeadableSocket extends FakeSocket {
+    override close(): void { this.closedByHook = true; this.readyState = 2; }
+  }
+  const socketAt = (index: number): FakeSocket => {
+    const socket = FakeSocket.instances[index];
+    if (socket === undefined) throw new Error(`no socket ${String(index)}`);
+    return socket;
+  };
+  const up = async (socket: FakeSocket): Promise<void> => {
+    act(() => { socket.open(); });
+    await flush();
+    act(() => { socket.receive({ ...HELLO, presence: [MORAG] }); });
+    await flush();
+  };
+  /** Time passes on a line that works: the server's ping comes every 20 seconds. */
+  const works = (socket: FakeSocket, forMs: number): void => {
+    for (let passed = 0; passed < forMs; passed += 20 * SECOND) {
+      act(() => { vi.advanceTimersByTime(20 * SECOND); socket.receive({ type: "ping" }); });
+    }
+  };
+
+  beforeEach(() => {
+    vi.stubGlobal("WebSocket", DeadableSocket);
+    setTokenGetter(() => Promise.resolve("t1"));
+  });
+
+  it("stops saying it is up within a minute, says nobody is here, and reads again on the line it makes", async () => {
+    const onEvent = vi.fn();
+    const { result } = renderHook(() => useDiaryLive(true, onEvent));
+    await up(socketAt(0));
+    works(socketAt(0), 10 * MINUTE);
+    // Ten good minutes: one line, one read, and no more pings than before
+    // (its own every 15 seconds, and one for each of the server's).
+    expect(FakeSocket.instances).toHaveLength(1);
+    expect(onEvent).toHaveBeenCalledTimes(1);
+    expect(socketAt(0).sent).toHaveLength(1 + 40 + 30);
+    expect(result.current.connected).toBe(true);
+
+    act(() => { vi.advanceTimersByTime(MINUTE); });
+    expect(result.current).toEqual({ connected: false, dropped: true, presence: [] });
+    expect(socketAt(0).closedByHook).toBe(true);
+
+    act(() => { vi.advanceTimersByTime(nextBackoffMs(0) + 1); });
+    await up(socketAt(1));
+    expect(onEvent.mock.calls).toEqual([["joined"], ["rejoined"]]);
+    expect(result.current).toMatchObject({ connected: true, dropped: false });
+
+    // The browser gives the dead one up at last: the new one stands.
+    act(() => { socketAt(0).drop(); });
+    works(socketAt(1), 2 * MINUTE);
+    expect(result.current.connected).toBe(true);
+    expect(FakeSocket.instances).toHaveLength(2);
+  });
+
+  it("lets go of a line nobody ever answers on, and a token that comes too late signs nothing in", async () => {
+    const answers: ((token: string) => void)[] = [];
+    setTokenGetter(() => new Promise((resolve) => { answers.push(resolve); }));
+    const { result } = renderHook(() => useDiaryLive(true, () => undefined));
+    act(() => { socketAt(0).open(); });
+    act(() => { vi.advanceTimersByTime(MINUTE + nextBackoffMs(0) + 1); });
+    expect(FakeSocket.instances).toHaveLength(2);
+    act(() => { socketAt(1).open(); });
+    await act(async () => { answers[0]?.("late"); await Promise.resolve(); });
+    expect(socketAt(0).sent).toEqual([]);
+    await act(async () => { answers[1]?.("t2"); await Promise.resolve(); });
+    act(() => { socketAt(1).receive(HELLO); });
+    // The new line is the one that is pinged.
+    act(() => { vi.advanceTimersByTime(15 * SECOND); });
+    expect(socketAt(0).sent).toEqual([]);
+    expect(socketAt(1).sent.map((raw) => (JSON.parse(raw) as { type: string }).type)).toEqual(["auth", "ping"]);
+    expect(result.current.connected).toBe(true);
+  });
+
+  it("leaves no timer behind when the page is left", async () => {
+    const { unmount } = renderHook(() => useDiaryLive(true, () => undefined));
+    await up(socketAt(0));
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

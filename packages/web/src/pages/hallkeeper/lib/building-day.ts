@@ -2,6 +2,7 @@ import type { CalendarPhaseEntry, SupplierArrival } from "@omnitwin/types";
 import { wallInputToMs } from "../../diary/lib/board-time.js";
 import type { DayBoardLane, DayBoardSlot } from "./day-board-state.js";
 import { loosePhases } from "./loose-phases.js";
+import { clearsVisitBefore } from "./setup-from.js";
 
 // ---------------------------------------------------------------------------
 // The building's day (pure, T-693): when it must be open and when it can be
@@ -163,6 +164,17 @@ function phaseNeed(phase: CalendarPhaseEntry, title: string, provisional: boolea
 }
 
 /**
+ * A phase of a booking on the board. The clear-down of its event's visit
+ * before is not this booking's setup: it is named for what it is, under the
+ * event's own name, which covers both visits.
+ */
+function ownPhaseNeed(phase: CalendarPhaseEntry, slot: DayBoardSlot): Need {
+  const provisional = slot.kind === "hold";
+  if (!clearsVisitBefore(phase, slot.startsAtMs)) return phaseNeed(phase, slot.title, provisional, slot.startsAtMs);
+  return phaseNeed(phase, phase.eventName === "" ? slot.title : phase.eventName, provisional, null);
+}
+
+/**
  * A phase of a booking running for days. It opens the building as any phase
  * does: the Diary holds the building from then at least, whatever the
  * booking's own hours. Whether it closes it is for lockUpOf, night by night.
@@ -189,7 +201,7 @@ function slotNeeds(slot: DayBoardSlot): readonly Need[] {
       { fromMs: hold.fromMs, toMs: hold.fromMs, opens, closes: null, long: null, atEnd: false, hold },
       // Its last clear-down runs from its end, as an ordinary booking's tail does.
       { fromMs: slot.endsAtMs, toMs: hold.toMs, opens: null, closes, long: null, atEnd: true, hold: { ...hold, fromMs: slot.endsAtMs, setsUp: false } },
-      ...slot.phases.map((phase) => inLongBooking(phaseNeed(phase, slot.title, provisional, slot.startsAtMs), slot)),
+      ...slot.phases.map((phase) => inLongBooking(ownPhaseNeed(phase, slot), slot)),
     ];
   }
   const own: Need = {
@@ -201,7 +213,7 @@ function slotNeeds(slot: DayBoardSlot): readonly Need[] {
     atEnd: false,
     hold: { ...hold, fromMs: slot.startsAtMs, setsUp: false },
   };
-  return [own, ...slot.phases.map((phase) => phaseNeed(phase, slot.title, provisional, slot.startsAtMs))];
+  return [own, ...slot.phases.map((phase) => ownPhaseNeed(phase, slot))];
 }
 
 /**

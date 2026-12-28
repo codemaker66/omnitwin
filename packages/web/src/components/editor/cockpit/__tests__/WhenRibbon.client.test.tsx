@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import type { ClientEventSchedule, RoomDay } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
@@ -230,5 +230,177 @@ describe("the client's When ribbon", () => {
     fireEvent.click(await screen.findByText("Propose this time"));
     expect((await screen.findByRole("alert")).textContent).toContain("only they can change it now");
     await waitFor(() => { expect(getRoomDayMock.mock.calls.length).toBeGreaterThan(calls); });
+  });
+});
+
+// What the ribbon does not know must never look free. The client's time moves
+// to another day (their own proposal past midnight, or the office's move) and
+// that day's bookings cannot be read; or the same day cannot be read again.
+describe("the client's When ribbon and a second time (\"7 for 7:30\")", () => {
+  const LEFT_OUT = "19:30 is not part of your proposal: tell the office about it";
+
+  it("suggests only what a proposal can hold", async () => {
+    loaded({ kind: "hold" });
+    renderRibbon();
+    const entry = await screen.findByTestId("when-ribbon-entry");
+    expect(entry.getAttribute("placeholder")).toBe("Type a time, like 12-4pm or 7 till 11");
+  });
+
+  it("says before it is sent, on the screen and aloud, that the second time is left out, and again once it is", async () => {
+    loaded({ kind: "hold" });
+    proposeWindowMock.mockResolvedValue({});
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    typeEntry("7 for 7:30 till 11");
+    const question = await screen.findByRole("alertdialog", { name: `Propose 19:00 – 23:00 to the office? ${LEFT_OUT}.` });
+    expect(screen.getByTestId("when-ribbon-assumptions").textContent).toBe(`${LEFT_OUT} · Took 7 as 7pm · Took 11 as 11pm`);
+    // The keys stay in the field, so the question is said by the live region.
+    expect(screen.getByText(`Propose 19:00 – 23:00 to the office? ${LEFT_OUT}. Propose this time, or Leave it.`)).toBeTruthy();
+    fireEvent.click(within(question).getByText("Propose this time"));
+    await waitFor(() => { expect(proposeWindowMock).toHaveBeenCalledTimes(1); });
+    const [, sent] = proposeWindowMock.mock.calls[0] as [string, Readonly<Record<string, string>>];
+    expect(sent).toMatchObject({ spaceId: ROOM, startsAt: "2030-05-10T18:00:00.000Z", endsAt: "2030-05-10T22:00:00.000Z" });
+    expect(Object.keys(sent).sort()).toEqual(["endsAt", "idempotencyKey", "spaceId", "startsAt"]);
+    await waitFor(() => { expect(screen.getByRole("status").textContent).toContain(`Proposed 19:00 – 23:00 · waiting for the office. ${LEFT_OUT}`); });
+  });
+
+  it("says so when the bar already stands at the other times, so nothing is asked or sent", async () => {
+    loaded({ kind: "hold" });
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    typeEntry("6 for 6:30 till 11");
+    expect((await screen.findByRole("status")).textContent).toBe("18:30 is not part of your proposal: tell the office about it.");
+    expect(screen.queryByTestId("when-ribbon-confirm")).toBeNull();
+    expect(proposeWindowMock).not.toHaveBeenCalled();
+    // The same times with no second one are taken in silence, as before.
+    typeEntry("6 till 11");
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+});
+
+describe("the client's When ribbon when the room's day cannot be read", () => {
+  /** Glasgow's midnight at the end of 10 May 2030, and four hours after it. */
+  const MIDNIGHT = SIX + 360 * MIN;
+  const FOUR = MIDNIGHT + 240 * MIN;
+  const SATURDAY = { kind: "busy" as const, startsAt: "2030-05-11T09:00:00.000Z", endsAt: "2030-05-11T13:00:00.000Z" };
+  const refresh = vi.fn();
+
+  /** The schedule as the next refresh reads it: the client's time at these hours. */
+  function refreshPuts(kind: "hold" | "ink", startMs: number, endMs: number): void {
+    refresh.mockImplementation(() => {
+      const data = schedule({ kind });
+      scheduleState.current = { status: "loaded", data: { ...data, slots: data.slots.map((slot) => ({ ...slot, startsAt: iso(startMs), endsAt: iso(endMs) })) }, refresh };
+    });
+  }
+
+  function friday(): void {
+    loaded({ kind: "hold" });
+    scheduleState.current = { status: "loaded", data: schedule({ kind: "hold" }), refresh };
+    proposeWindowMock.mockResolvedValue({});
+  }
+
+  function saturdayFails(): void {
+    getRoomDayMock.mockImplementation((_event: string, query: { day: string }) =>
+      (query.day === "2030-05-11" ? Promise.reject(new Error("offline")) : Promise.resolve(roomDay(query.day, []))));
+  }
+
+  function saturdayReads(): void {
+    getRoomDayMock.mockImplementation((_event: string, query: { day: string }) =>
+      Promise.resolve(roomDay(query.day, query.day === "2030-05-11" ? [SATURDAY] : [])));
+  }
+
+  /** On Friday with its bookings read, the client proposes midnight till 4am, which is Saturday. */
+  async function proposeSaturday(readsNext: () => void): Promise<void> {
+    friday();
+    refreshPuts("hold", MIDNIGHT, FOUR);
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    typeEntry("midnight till 4am");
+    readsNext();
+    fireEvent.click(await screen.findByText("Propose this time"));
+  }
+
+  it("never draws the new day as free: it says the day could not be read, keeps what became of the proposal, and Try again reads it", async () => {
+    await proposeSaturday(saturdayFails);
+    const failed = await screen.findByRole("alert");
+    expect(failed.textContent).toContain("The room's day could not be reached");
+    // Nothing to place a time on, and nowhere to type one, while Saturday is not known.
+    expect(screen.queryByTestId("when-ribbon-strip")).toBeNull();
+    expect(screen.queryByTestId("when-ribbon-entry")).toBeNull();
+    expect(screen.getByTestId("when-ribbon-say").textContent).toContain("Proposed 00:00 – 04:00 · waiting for the office.");
+
+    saturdayReads();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByTestId("when-ribbon-ingot");
+    expect(screen.getAllByTestId("when-ribbon-ghost").map((ghost) => ghost.textContent)).toEqual(["Booked"]);
+    expect(screen.getByTestId("when-ribbon-say").textContent).toContain("Proposed 00:00 – 04:00 · waiting for the office.");
+    typeEntry("10am-2pm");
+    expect((await screen.findByRole("alert")).textContent).toContain("already booked");
+    expect(proposeWindowMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("says it is loading, and draws no strip, while the new day is read", async () => {
+    await proposeSaturday(() => { getRoomDayMock.mockImplementation(() => new Promise<RoomDay>(() => undefined)); });
+    expect(await screen.findByText("Loading the room's day…")).toBeTruthy();
+    expect(screen.queryByTestId("when-ribbon-strip")).toBeNull();
+    expect(screen.getByTestId("when-ribbon-say").textContent).toContain("Proposed 00:00 – 04:00");
+  });
+
+  it("gives the keys to the sentence, not to the room, when the bar they were on goes, and back to the bar when it returns", async () => {
+    friday();
+    refreshPuts("hold", MIDNIGHT, FOUR + 60 * MIN);
+    renderRibbon();
+    const bar = await screen.findByTestId("when-ribbon-ingot");
+    act(() => { bar.focus(); });
+    for (let quarter = 0; quarter < 24; quarter += 1) fireEvent.keyDown(bar, { key: "ArrowRight" });
+    fireEvent.keyDown(bar, { key: "Enter" });
+    saturdayFails();
+    const propose = await screen.findByRole("button", { name: "Propose this time" });
+    act(() => { propose.focus(); });
+    fireEvent.click(propose, { detail: 0 });
+    const failed = await screen.findByRole("alert");
+    expect(document.activeElement).toBe(failed);
+    expect(failed.getAttribute("data-keys-own-arrows")).toBe("true");
+    saturdayReads();
+    const again = screen.getByRole("button", { name: "Try again" });
+    act(() => { again.focus(); });
+    fireEvent.click(again, { detail: 0 });
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    expect(document.activeElement).toBe(ingot);
+  });
+
+  it("keeps the same day's bookings when they cannot be read again, and says they may have changed", async () => {
+    friday();
+    refreshPuts("hold", SIX + 15 * MIN, SIX + 315 * MIN);
+    renderRibbon();
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(ingot, { key: "Enter" });
+    getRoomDayMock.mockRejectedValue(new Error("offline"));
+    fireEvent.click(await screen.findByText("Propose this time"), { detail: 0 });
+    const stale = await screen.findByRole("alert");
+    expect(stale.textContent).toContain("The room's bookings could not be read again, so newer ones may be missing.");
+    expect(screen.getAllByTestId("when-ribbon-ghost").map((ghost) => ghost.textContent)).toEqual(["Booked", "Held"]);
+    expect(screen.getByTestId("when-ribbon-say").textContent).toContain("Proposed 18:15 – 23:15");
+    getRoomDayMock.mockImplementation((_event: string, query: { day: string }) => Promise.resolve(roomDay(query.day, query.day === "2030-05-10" ? [HELD_AFTERNOON] : [])));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }), { detail: 0 });
+    await waitFor(() => { expect(screen.getAllByTestId("when-ribbon-ghost").map((ghost) => ghost.textContent)).toEqual(["Held"]); });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("does not claim a refresh it has not made when the office has confirmed the time on another day", async () => {
+    friday();
+    refreshPuts("ink", MIDNIGHT, FOUR);
+    proposeWindowMock.mockRejectedValue(new ApiError(409, "decided", "WINDOW_DECIDED"));
+    renderRibbon();
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(ingot, { key: "Enter" });
+    saturdayFails();
+    fireEvent.click(await screen.findByText("Propose this time"));
+    expect((await screen.findByText(/could not be reached/u)).getAttribute("role")).toBe("alert");
+    const said = screen.getByTestId("when-ribbon-say").textContent;
+    expect(said).toContain("only they can change it now");
+    expect(said).not.toContain("refreshed");
   });
 });

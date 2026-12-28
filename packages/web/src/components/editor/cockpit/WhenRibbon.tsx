@@ -91,8 +91,8 @@ import "./when-ribbon.css";
 // event's booking in the plan's own room, and no other room's. Goal 19 S6
 // adds the client's side of the same law: their ribbon is built from the
 // anonymised room day and writes ONE proposed-window PUT, which the house
-// holds and the office confirms; typed natural entry ("12-4pm", "7 for
-// 7:30") lands on the same drop path as a drag; the office's phase handles
+// holds and the office confirms; typed natural entry ("12-4pm", "7 till
+// 11") lands on the same drop path as a drag; the office's phase handles
 // write event phases; the
 // price line is the venue's own estimate, recomputed as the window moves.
 //
@@ -271,6 +271,9 @@ interface PendingCommit {
   readonly warning: string | null;
   /** What a typed entry had to assume, echoed beside the question. */
   readonly assumptions: readonly string[];
+  /** The one of them that says a second time ("7 for 7:30") is left out: the
+   *  question says it aloud too. */
+  readonly leftOut?: string;
   /** The pointer carried the whole bar there: answered no, it slides home from
    *  there. A time from the keys, a typed one or an Undo is put back at once. */
   readonly carried?: boolean;
@@ -409,6 +412,17 @@ function moveQuestionCopy(kind: RibbonVariant["kind"]): { readonly question: (ra
   return kind === "client"
     ? { question: RIBBON_COPY.proposeConfirm, yes: RIBBON_COPY.proposeYes, no: RIBBON_COPY.proposeNo }
     : { question: RIBBON_COPY.inkConfirm, yes: RIBBON_COPY.inkConfirmYes, no: RIBBON_COPY.inkConfirmNo };
+}
+
+/** That question as a screen reader is given it: with what a typed time leaves out. */
+function moveQuestionSaid(kind: RibbonVariant["kind"], asked: PendingCommit, timeZone: string): string {
+  const question = moveQuestionCopy(kind).question(rangeLabel(Date.parse(asked.startsAt), Date.parse(asked.endsAt), timeZone));
+  return asked.leftOut === undefined ? question : `${question} ${asked.leftOut}.`;
+}
+
+/** The note that took the keys leaves the tab order once they have left it. */
+function leaveNote(event: React.FocusEvent<HTMLElement>): void {
+  event.currentTarget.removeAttribute("tabindex");
 }
 
 /** Whether a button's click came from the keys. A click Enter or Space gives
@@ -791,7 +805,7 @@ function ClientWhenRibbon(): ReactElement | null {
           {schedule.status === "loading" ? (
             <ActivityStatus>{RIBBON_COPY.roomDayLoading}</ActivityStatus>
           ) : (
-            <span className="when-ribbon__note" role="note">
+            <span className="when-ribbon__note when-ribbon__note--alone" role="alert">
               {RIBBON_COPY.roomDayFailed}{" "}
               <button type="button" className="when-ribbon__link" onClick={schedule.refresh}>
                 {RIBBON_COPY.tryAgain}
@@ -903,7 +917,7 @@ function RibbonBody({
     const keysLost = lastInputWasKeys() && (active === null || active === document.body || active === control);
     const home = ingotRef.current ?? noteRef.current;
     // The bar has gone and its note is not up yet (a read is out): still owed.
-    if (keysLost && home === null && office !== null) return;
+    if (keysLost && home === null) return;
     focusedControlRef.current = null;
     // A question opened from the keys takes them in this same commit (Undo
     // goes as it asks, and "Set" is disabled as its field empties): the bar is
@@ -1314,14 +1328,17 @@ function RibbonBody({
   // tied to a booking goes, that one included: none comes back with a bar, to
   // speak of a moment long past. Once a bar has stood here, a plan with none
   // is not "not in the Diary yet".
+  // (The office's rule. The client's bar goes only while another day of the
+  // room is read, or could not be: what became of their proposal stands
+  // beside that, and stays when the bar is back.)
   const hadDayRef = useRef(hasDay);
   const [hadBar, setHadBar] = useState(hasDay);
   useLayoutEffect(() => {
     const barBack = hasDay && !hadDayRef.current;
     hadDayRef.current = hasDay;
     if (hasDay) setHadBar(true);
-    if (barBack) setNotice((current) => (current !== null && current.about === undefined ? null : current));
-  }, [hasDay]);
+    if (barBack && variant.kind === "office") setNotice((current) => (current !== null && current.about === undefined ? null : current));
+  }, [hasDay, variant.kind]);
   // While the search for the bar's booking waits for its own read (widened,
   // or back to the week), or the calendar is read after a refusal because the
   // booking moved or was changed since it was read here, the bar, the typed
@@ -1534,7 +1551,7 @@ function RibbonBody({
       setAnnouncement("");
     } else if (opened === "time field") {
       const ask = moveQuestionCopy(variant.kind);
-      setAnnouncement(RIBBON_COPY.askAloud(ask.question(rangeLabel(Date.parse(asked.startsAt), Date.parse(asked.endsAt), timeZone)), ask.yes, ask.no));
+      setAnnouncement(RIBBON_COPY.askAloud(moveQuestionSaid(variant.kind, asked, timeZone), ask.yes, ask.no));
     }
     setQuestion(asked);
   }, [askForKeys, setQuestion, timeZone, variant.kind]);
@@ -1586,7 +1603,7 @@ function RibbonBody({
             setOverride(null);
             const code = error instanceof ApiError ? error.code : null;
             if (code === "INK_SLOT_TAKEN" || code === "BOOKING_STATE_CHANGED") {
-              setNotice({ kind: "error", text: RIBBON_COPY.slotTaken });
+              setNotice({ kind: "error", text: RIBBON_COPY.proposeSlotTaken });
               refetch();
               return;
             }
@@ -2075,21 +2092,25 @@ function RibbonBody({
       const drop = dropRibbonDrag(attempt.drag, day);
       setTyped("");
       setKeyboardDrag(null);
+      const leftOut = parsed.liveMs === null
+        ? undefined
+        : (variant.kind === "client" ? RIBBON_COPY.secondTimeClient : RIBBON_COPY.secondTimeOffice)(formatWallTime(parsed.liveMs, timeZone));
       if (drop.effect === "noop") {
-        setNotice(null);
+        setNotice(leftOut === undefined ? null : { kind: "hint", text: `${leftOut}.` });
         return;
       }
+      const assumptions = leftOut === undefined ? parsed.assumptions : [leftOut, ...parsed.assumptions];
       if (needsConfirm(drop)) {
         // Sent with "Set" from the keys, the question takes them: the button
         // that has them is disabled as the field empties. Otherwise they stay
         // in the field, or wherever the person went while an Enter was kept.
         const onSet = lastInputWasKeys() && document.activeElement === setButtonRef.current;
-        askMove({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions: parsed.assumptions }, onSet ? "keys" : "time field");
+        askMove({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions, leftOut }, onSet ? "keys" : "time field");
       } else {
-        commitSpan(drop.startsAt, drop.endsAt, drop.warning, parsed.assumptions);
+        commitSpan(drop.startsAt, drop.endsAt, drop.warning, assumptions);
       }
     },
-    [askMove, commitSpan, day, needsConfirm, self, timeZone, writable],
+    [askMove, commitSpan, day, needsConfirm, self, timeZone, variant.kind, writable],
   );
   // Enter in the time field, which takes every key whatever is out. While
   // another write holds the lock, the bar is held, or the bar's own move is
@@ -2655,6 +2676,9 @@ function RibbonBody({
       if (hold.timer !== null) clearTimeout(hold.timer);
     };
   }, []);
+  // The client's day is on screen but could not be read again: what it shows
+  // is the last read, and the line says so.
+  const dayStale = office === null && day !== null && calendarStatus === "error";
   // What the line says, part by part: new words, or a new part, are what a
   // pointer has not read yet. The same words set again (a read that tells what
   // was already said) and anything outside the line (a price) leave it as it is.
@@ -2663,6 +2687,7 @@ function RibbonBody({
     confirming === null || pending !== null ? "" : `confirm ${String(confirming.startMs)} ${String(confirming.endMs)}`,
     doorsQuestion === null || pending !== null ? "" : `doors ${String(doorsQuestion.doorsMs)}`,
     notice === null || pending !== null ? "" : `${notice.kind} ${notice.text}${notice.kind === "moved" && notice.undo !== null ? " undo" : ""}`,
+    dayStale ? "stale" : "",
   ].filter((part) => part !== "").join("\n");
   const sayDeafRef = useRef(false);
   useLayoutEffect(() => {
@@ -2859,13 +2884,13 @@ function RibbonBody({
   );
 
   if (day === null) {
-    const goneSaid = notice !== null && notice.kind !== "moved" && notice.gone === true;
+    const noticeStands = notice !== null && (office === null || (notice.kind !== "moved" && notice.gone === true));
     return (
       <aside className="when-ribbon" data-testid="when-ribbon" data-variant={variant.kind} aria-label="When" onFocus={onRibbonFocus} onBlur={onRibbonBlur}>
-        {goneSaid || typedSay !== null ? (
+        {noticeStands || typedSay !== null ? (
           <div className="when-ribbon__say" data-testid="when-ribbon-say">
-            {/* Said aloud when the Diary refused; here it stands to be read. */}
-            {goneSaid ? <span className="when-ribbon__notice when-ribbon__notice--error">{noticeText}</span> : null}
+            {/* Said aloud when the answer came; here it stands to be read. */}
+            {noticeStands ? <span className={`when-ribbon__notice when-ribbon__notice--${notice.kind}`}>{noticeText}</span> : null}
             {typedSay}
           </div>
         ) : null}
@@ -2873,9 +2898,17 @@ function RibbonBody({
           <span className="when-ribbon__eyebrow">{RIBBON_COPY.heading}</span>
           {calendarStatus === "loading" || calendarRefreshing ? (
             <ActivityStatus>{office !== null ? "Loading event times…" : RIBBON_COPY.roomDayLoading}</ActivityStatus>
+          ) : calendarStatus === "error" && office === null ? (
+            // It may take the place of a bar that had the keys: they go to it.
+            <span ref={noteRef} className="when-ribbon__note when-ribbon__note--alone" role="alert" data-keys-own-arrows="true" onBlur={leaveNote}>
+              {RIBBON_COPY.roomDayFailed}{" "}
+              <button type="button" className="when-ribbon__link" onClick={refetch}>
+                {RIBBON_COPY.tryAgain}
+              </button>
+            </span>
           ) : calendarStatus === "error" ? (
             <span className="when-ribbon__note" role="note">
-              {office !== null ? RIBBON_COPY.loadFailed : RIBBON_COPY.roomDayFailed}{" "}
+              {RIBBON_COPY.loadFailed}{" "}
               <button type="button" className="when-ribbon__link" onClick={refetch}>
                 {RIBBON_COPY.tryAgain}
               </button>
@@ -2886,7 +2919,7 @@ function RibbonBody({
               className="when-ribbon__note when-ribbon__note--alone"
               role="note"
               data-keys-own-arrows="true"
-              onBlur={(event) => { event.currentTarget.removeAttribute("tabindex"); }}
+              onBlur={leaveNote}
             >
               {bookedElsewhere !== null ? RIBBON_COPY.notInThisRoom(bookedElsewhere) : hadBar ? RIBBON_COPY.noBookingNow : RIBBON_COPY.notInDiary}{" "}
               <a className="when-ribbon__link" href="/diary?view=day">
@@ -2930,7 +2963,7 @@ function RibbonBody({
   const offeredUndo = notice?.kind === "moved" ? notice.undo : null;
   const pendingRange = pending === null ? "" : rangeLabel(Date.parse(pending.startsAt), Date.parse(pending.endsAt), timeZone);
   // A question or a sentence stands: the line at the ribbon's free edge holds it.
-  const saying = pending !== null || confirming !== null || doorsQuestion !== null || notice !== null || typedSay !== null;
+  const saying = pending !== null || confirming !== null || doorsQuestion !== null || notice !== null || typedSay !== null || dayStale;
   const legendText = office !== null && writable && handles !== null ? handleLegend(handles, timeZone) : null;
   return (
     <aside className="when-ribbon" data-testid="when-ribbon" data-variant={variant.kind} aria-label="When" onFocus={onRibbonFocus} onBlur={onRibbonBlur}>
@@ -2959,7 +2992,7 @@ function RibbonBody({
               className="when-ribbon__confirm"
               data-testid="when-ribbon-confirm"
               role="alertdialog"
-              aria-label={confirmCopy.question(pendingRange)}
+              aria-label={moveQuestionSaid(variant.kind, pending, timeZone)}
             >
               {confirmCopy.question(pendingRange)}
               {pending.assumptions.length > 0 ? (
@@ -3051,6 +3084,14 @@ function RibbonBody({
             </span>
           ) : null}
           {pending === null ? typedSay : null}
+          {dayStale ? (
+            <span className="when-ribbon__notice when-ribbon__notice--error when-ribbon__aside" data-testid="when-ribbon-stale" role="alert">
+              {RIBBON_COPY.roomDayStale}
+              <button type="button" className="when-ribbon__button" onClick={(event) => { if (pressOnLine(event) !== null) refetch(); }}>
+                {RIBBON_COPY.tryAgain}
+              </button>
+            </span>
+          ) : null}
         </div>
       ) : null}
       <div className="when-ribbon__row">

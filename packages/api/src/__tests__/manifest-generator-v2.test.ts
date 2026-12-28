@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { formatTableLabels } from "@omnitwin/types";
 import {
   generateManifestV2,
   manifestKey,
@@ -466,6 +467,45 @@ describe("generateManifestV2 — a laid dance floor", () => {
   it("leaves loose panels as they were", () => {
     const rows = generateManifestV2([panel(0, 0, null), panel(9, 0, null)], ROOM, ACC).phases.flatMap((p) => p.zones.flatMap((z) => z.rows));
     expect(rows.every((row) => row.labels === undefined)).toBe(true);
+  });
+
+  // Two floors of one size had the same words, said once: "50 panels, laid as one floor, 5 × 5 panels".
+  describe("beside another", () => {
+    /** A floor of 5 × 5 panels with its middle at `x`, on the room's middle line unless `z` says. */
+    const floorAt = (x: number, groupId: string, z = 0): ManifestObjectV2[] => Array.from({ length: 25 }, (_, n) => obj({
+      id: `${groupId}-${String(n)}`, assetName: "Parquet Dance Floor Panel", assetCategory: "stage", groupId,
+      positionX: x + (n % 5 - 2) * 0.91, positionZ: z + (Math.floor(n / 5) - 2) * 0.91, widthM: 0.91, depthM: 0.91, scale: 1,
+    }));
+    const rowsOf = (objects: readonly ManifestObjectV2[]) => generateManifestV2(objects, ROOM, ACC).phases.flatMap((p) => p.zones.flatMap((z) => z.rows.map((row) => ({ zone: z.zone, ...row }))));
+    const FIRST = "Floor 1 of 2 (5 × 5 panels, 4.55 × 4.55 m)";
+    const SECOND = "Floor 2 of 2 (5 × 5 panels, 4.55 × 4.55 m)";
+
+    it("of the same size is two floors on the one row they share, under the key its ticks are stored by", () => {
+      const rows = rowsOf([...floorAt(-2.5, "b"), ...floorAt(2.5, "a")]);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ zone: "Centre", qty: 50, key: manifestKey({ phase: "structure", zone: "Centre", name: "Parquet Dance Floor Panel", afterDepth: 0 }), labels: [FIRST, SECOND] });
+      expect(formatTableLabels(rows[0]?.labels ?? [])).toBe(`${FIRST}, ${SECOND}`);
+    });
+
+    it("of the same size in another part of the room is told apart where a line gathers both", () => {
+      const rows = rowsOf([...floorAt(8.2, "a"), ...floorAt(-1, "b")]);
+      expect(rows.map((row) => [row.zone, row.qty, row.labels])).toEqual([["East wall", 25, [SECOND]], ["Centre", 25, [FIRST]]]);
+      expect(formatTableLabels(rows.flatMap((row) => row.labels ?? []))).toBe(`${FIRST}, ${SECOND}`);
+    });
+
+    it("keeps its number however the pieces are listed", () => {
+      const pieces = [...floorAt(-2.5, "b"), ...floorAt(2.5, "a").slice(1)];
+      const words = [FIRST, "Floor 2 of 2 (24 panels)"];
+      expect([...rowsOf(pieces)[0]?.labels ?? []].sort()).toEqual(words);
+      expect([...rowsOf([...pieces].reverse())[0]?.labels ?? []].sort()).toEqual(words);
+    });
+
+    it("numbers the far floor first when one lies behind the other, whatever the last digits of their middles", () => {
+      const inLine = [...floorAt(-0.9, "b", -2.4), ...floorAt(-0.9, "a", 2.4).slice(5)];
+      for (const pieces of [inLine, [...inLine].reverse()]) {
+        expect(rowsOf(pieces).flatMap((row) => row.labels ?? []).sort()).toEqual([FIRST, "Floor 2 of 2 (5 × 4 panels, 4.55 × 3.64 m)"]);
+      }
+    });
   });
 });
 
