@@ -233,6 +233,16 @@ describe("SupplierPortalPage", () => {
     await waitFor(() => { expect(screen.queryByRole("button", { name: /Sending/u })).toBeNull(); });
   });
 
+  it.each([
+    ["+44 (0)7700 900123", "tel:+447700900123"],
+    ["0141 496 0100 ext 12", "tel:01414960100"],
+    ["07700 900123 / 0141 496 0100", "tel:07700900123"],
+  ])("rings the venue's contact on %s, as the venue typed it, by dialling %s", async (typed, dialled) => {
+    mockGetSupplierShare.mockResolvedValue(fixturePack({ passDetails: details({ venueContact: { name: "Kerry Mackay", phone: typed } }) }));
+    renderSupplierPortal();
+    expect((await screen.findByRole("link", { name: `Call Kerry Mackay, ${typed}` })).getAttribute("href")).toBe(dialled);
+  });
+
   it("asks a question in their own words and says who to ring if it is urgent", async () => {
     mockGetSupplierShare.mockResolvedValue(fixturePack());
     mockAcknowledgeSupplierShare.mockResolvedValue(fixtureAcknowledgement("needs_clarification"));

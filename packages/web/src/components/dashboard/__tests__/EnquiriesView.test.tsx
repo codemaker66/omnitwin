@@ -753,6 +753,18 @@ describe("EnquiriesView decisions", () => {
     expect(await screen.findByText("Approved.")).toBeDefined();
   });
 
+  // The enquiry form keeps a phone number as it was typed. What is shown stays as typed; what is dialled is a number.
+  it.each([
+    ["+44 (0)7700 900123", "tel:+447700900123"],
+    ["0141 496 0142 ext 12", "tel:01414960142"],
+    ["07700 900123 / 0141 496 0142", "tel:07700900123"],
+  ])("dials %s, as a guest typed it, as %s", async (typed, dialled) => {
+    mocks.listEnquiryPage.mockResolvedValue(page([{ ...reviewing(), guestPhone: typed }], {}));
+    render(<EnquiriesView />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 5,/u }));
+    expect(screen.getByRole("link", { name: typed }).getAttribute("href")).toBe(dialled);
+  });
+
   it("writes to a caller who did leave an address, whose words are still a colleague's note", async () => {
     mocks.listEnquiryPage.mockResolvedValue(page([{ ...reviewing(), userId: null, source: "phone", message: "Rang about a launch." }], {}));
     render(<EnquiriesView />);

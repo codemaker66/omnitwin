@@ -6,6 +6,7 @@ import { LEFT_BLANK, closedAlreadyWords, closingPutAwayWords, savedElsewhereWord
 import type { Activity, DealContact, DealQuote, FollowUpTask, Opportunity, StageMove } from "../../../api/crm.js";
 import { getCompetitorNames, type CompetitorNames } from "../../../api/competitor-watch.js";
 import type { StaffProposal } from "../../../api/proposals.js";
+import { telHref } from "../../hallkeeper/sheet-facts.js";
 import { useFigureFault } from "../../../hooks/use-figure-fault.js";
 import { formatMinorAsCurrency, parsePoundsToMinor, poundsRefusal } from "../../../lib/money-input.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
@@ -942,7 +943,7 @@ function WithWhom({ contact, onOpenClient }: {
       {contact.accountName !== null && <p className="pl-contact__account">{contact.accountName}</p>}
       <div className="enq-contact">
         {contact.email !== null && <a href={`mailto:${contact.email}`}>{contact.email}</a>}
-        {contact.phone !== null && contact.phone.trim() !== "" && <a href={`tel:${contact.phone.replace(/[^\d+]/gu, "")}`}>{contact.phone}</a>}
+        {contact.phone !== null && contact.phone.trim() !== "" && <a href={telHref(contact.phone)}>{contact.phone}</a>}
       </div>
       {onOpenClient !== undefined && (
         <div className="enq-actions">

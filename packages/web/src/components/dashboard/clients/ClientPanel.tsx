@@ -7,6 +7,7 @@ import * as clientsApi from "../../../api/clients.js";
 import { canReadInternalEventData } from "../../../lib/event-access.js";
 import { COMMERCIAL_ROLES, opensDiary } from "../../../lib/role-capabilities.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
+import { telHref } from "../../hallkeeper/sheet-facts.js";
 import { ActivityStatus } from "../../shared/Activity.js";
 import { venueDate } from "../enquiries/enquiry-desk-format.js";
 import {
@@ -209,7 +210,7 @@ function ClientFileBody(props: ClientPanelProps & { readonly file: LiveClientFil
       {(person.emails.length > 0 || person.phones.length > 0) ? (
         <div className="enq-contact cl-reach">
           {person.emails.map((email) => <a key={email} href={`mailto:${email}`}>{email}</a>)}
-          {person.phones.map((phone) => <a key={phone} href={`tel:${phone.replace(/[^\d+]/gu, "")}`}>{phone}</a>)}
+          {person.phones.map((phone) => <a key={phone} href={telHref(phone)}>{phone}</a>)}
         </div>
       ) : <p className="enq-next__hint">No email address or phone number is recorded.</p>}
       {records !== "" && <p className="cl-records">{records}</p>}

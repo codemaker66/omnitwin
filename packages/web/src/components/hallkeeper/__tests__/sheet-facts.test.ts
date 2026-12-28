@@ -184,6 +184,15 @@ describe("a number to call", () => {
     ["(+44) (0)141 552 2418", "tel:+441415522418"],
     ["(0044) (0)141 552 2418", "tel:00441415522418"],
     ["Mobile: +44 (0)7700 900123 (Catherine)", "tel:+447700900123"],
+    // A slash or a comma can stand inside one number.
+    ["0141/552 2418", "tel:01415522418"],
+    ["0141, 552 2418", "tel:01415522418"],
+    ["0141 552/2418", "tel:01415522418"],
+    ["0044 141/552 2418", "tel:00441415522418"],
+    ["+32 475/12 34 56", "tel:+32475123456"],
+    ["+49 30/1234567 / 0141 552 2418", "tel:+49301234567"],
+    // A short local number is whole sooner: this is its extension.
+    ["552418, 12", "tel:552418"],
     // A plus between two names is no number's.
     ["Catherine + Sam 07700 900123", "tel:07700900123"],
   ])("dials %s as %s", (typed, dialled) => {
