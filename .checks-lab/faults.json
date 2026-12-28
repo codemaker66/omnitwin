@@ -1,0 +1,337 @@
+{
+ "expected-before-set-for": {
+  "file": "packages/types/src/sheet-guests.ts",
+  "from": "const stands = setFor ?? expected;",
+  "to": "const stands = expected ?? setFor;"
+ },
+ "beside-always": {
+  "file": "packages/types/src/sheet-guests.ts",
+  "from": "expected === null || expected === setFor ? null",
+  "to": "expected === null ? null"
+ },
+ "layout-said-as-the-events": {
+  "file": "packages/types/src/sheet-guests.ts",
+  "from": "words: `Layout for ${guestFigures(drawn)}`",
+  "to": "words: `Set for ${guestFigures(drawn)}`"
+ },
+ "nought-is-a-number": {
+  "file": "packages/types/src/sheet-guests.ts",
+  "from": "count > 0 ? count : null);",
+  "to": "count >= 0 ? count : null);"
+ },
+ "no-comma-in-a-long-number": {
+  "file": "packages/types/src/sheet-guests.ts",
+  "from": "return count.toLocaleString(\"en-GB\");",
+  "to": "return String(count);"
+ },
+ "a-draft-was-approved-with": {
+  "file": "packages/types/src/sheet-guests.ts",
+  "from": "const approvedWith = approved && drawn",
+  "to": "const approvedWith = drawn"
+ },
+ "agrees-and-still-said": {
+  "file": "packages/types/src/sheet-guests.ts",
+  "from": "&& drawn !== stands ? drawn",
+  "to": "? drawn"
+ },
+ "older-api-said-as-the-layouts": {
+  "file": "packages/types/src/sheet-guests.ts",
+  "from": "return numbers === undefined\n    ? {",
+  "to": "return numbers === null\n    ? {"
+ },
+ "what-to-do-left-out": {
+  "file": "packages/types/src/sheet-guests.ts",
+  "from": "`${words} ${SET_WHAT_IS_DRAWN}`",
+  "to": "words"
+ },
+ "largest-is-the-first": {
+  "file": "packages/types/src/sheet-guests.ts",
+  "from": "most === null || one.count > most.count ? one : most",
+  "to": "most === null ? one : most"
+ },
+ "guaranteed-is-sent-as-set-for": {
+  "file": "packages/types/src/sheet-guests.ts",
+  "from": "const { headcountSetFor, headcountExpected } = eventNumbersOf(row);\n  return { setFor: headcountSetFor,",
+  "to": "const { headcountGuaranteed, headcountExpected } = eventNumbersOf(row);\n  return { setFor: headcountGuaranteed,"
+ },
+ "whose-the-largest-is-left-out": {
+  "file": "packages/types/src/protected-premises.ts",
+  "from": ", ${LARGEST_IS[largest.source]}.`",
+  "to": ".`"
+ },
+ "premises-by-the-layout-alone": {
+  "file": "packages/types/src/protected-premises.ts",
+  "from": "const largest = largestGuests(guests);",
+  "to": "const largest = largestGuests({ numbers: null, layout: guests.layout });"
+ },
+ "the-pack-digest-forgets-the-guests": {
+  "file": "packages/types/src/ops-compiler.ts",
+  "from": "${stableCanonicalJson(payload)}`);\n}",
+  "to": "${stableCanonicalJson({ ...payload, guests: \"\" })}`);\n}"
+ },
+ "year-never": {
+  "file": "packages/types/src/paper-day.ts",
+  "from": "return year === printed.get(\"year\") ? words",
+  "to": "return year !== \"\" ? words"
+ },
+ "year-always": {
+  "file": "packages/types/src/paper-day.ts",
+  "from": "return year === printed.get(\"year\") ? words",
+  "to": "return year === \"\" ? words"
+ },
+ "year-by-utc": {
+  "file": "packages/types/src/paper-day.ts",
+  "from": "const printed = partsOf(typeof printedAt === \"number\" ? printedAt : Date.parse(printedAt), timeZone, form);",
+  "to": "const printed = partsOf(typeof printedAt === \"number\" ? printedAt : Date.parse(printedAt), \"UTC\", form);"
+ },
+ "the-new-key-is-required": {
+  "file": "packages/types/src/hallkeeper-v2.ts",
+  "from": "eventNumbers: SheetEventNumbersSchema.nullable().optional()",
+  "to": "eventNumbers: SheetEventNumbersSchema.nullable()"
+ },
+ "words-broken-where-the-facts-are-wide": {
+  "file": "packages/api/src/services/sheet-pdf/day-cover.ts",
+  "from": "if (gap >= FACT_GAP_LEAST || size <= FACT_NUMERAL_LEAST)",
+  "to": "if (size <= FACT_NUMERAL)"
+ },
+ "comma-on-the-words": {
+  "file": "packages/api/src/services/sheet-pdf/day-cover.ts",
+  "from": "const COMMA_HANGS = 2.5;",
+  "to": "const COMMA_HANGS = 0;"
+ },
+ "smaller-figures-float": {
+  "file": "packages/api/src/services/sheet-pdf/day-cover.ts",
+  "from": "numeral.baseline - capBand(doc, guestsNumeral(size)).baseline;",
+  "to": "numeral.baseline - capBand(doc, guestsNumeral(size)).baseline + (size < FACT_NUMERAL ? 1 : 0) * 0 + (size < FACT_NUMERAL ? -3 : 0);"
+ },
+ "label-left-out": {
+  "file": "packages/api/src/services/sheet-pdf/day-cover.ts",
+  "from": "    drawLine(doc, TYPE.overline, card.guests.label, guestsX, top);\n",
+  "to": ""
+ },
+ "note-left-out": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "const another = drawnForAnotherWords(sheetGuests(sheet));",
+  "to": "const another = drawnForAnotherWords({ approvedWith: null });"
+ },
+ "row-says-the-number-bare": {
+  "file": "packages/api/src/services/sheet-pdf/day-cover.ts",
+  "from": "guestsSaid.source === \"set_for\" ? guests.value : guestsSaid.words",
+  "to": "guests.value"
+ },
+ "rows-head-always-guests": {
+  "file": "packages/api/src/services/sheet-pdf/day-cover.ts",
+  "from": "card.guestsSaid.source === \"set_for\") ? \"Set for\" : \"Guests\")",
+  "to": "card.guestsSaid.source === \"nobody\") ? \"Set for\" : \"Guests\")"
+ },
+ "cover-without-its-year": {
+  "file": "packages/api/src/services/sheet-pdf/day-cover.ts",
+  "from": "paperDay(dayStart(day), day.venue.timeZone, day.printedAt, form);",
+  "to": "paperDay(dayStart(day), day.venue.timeZone, day.window.startMs, form);"
+ },
+ "card-by-the-layout": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "guests: guestsOnSheet({ numbers, layout: Math.max",
+  "to": "guests: guestsOnSheet({ numbers: null, layout: Math.max"
+ },
+ "layouts-added-up": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "layout: Math.max(0, ...printed.map((sheet) => sheet.config.guestCount)), approved: false",
+  "to": "layout: printed.reduce((sum, sheet) => sum + sheet.config.guestCount, 0), approved: false"
+ },
+ "event-counted-for-each-room": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "Math.max(guestsByEvent.get(key) ?? 0, event.guests.count ?? 0)",
+  "to": "(guestsByEvent.get(key) ?? 0) + (event.guests.count ?? 0)"
+ },
+ "another-number-not-said-on-the-card": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "approvedWith: approvedWithOf(event),",
+  "to": "approvedWith: null,"
+ },
+ "another-number-not-in-the-state": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "return another === undefined ? {",
+  "to": "return true ? {"
+ },
+ "a-draft-is-approved-with": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "const guests = guestsOnSheet({ numbers, layout: config.guestCount, approved: approval !== null });",
+  "to": "const guests = guestsOnSheet({ numbers, layout: config.guestCount, approved: true });"
+ },
+ "one-of-two-layouts-not-named": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "printed.length < 2\n",
+  "to": "printed.length < 9\n"
+ },
+ "largest-not-said": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "guests.source === \"layout\" && drawn.size > 1",
+  "to": "guests.source === \"layout\" && drawn.size > 9"
+ },
+ "board-tail-unsaid-as-the-layouts": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "source === \"layout\" ? words.toLocaleLowerCase(\"en-GB\")",
+  "to": "source === \"nobody\" ? words"
+ },
+ "board-year-of-the-booking-lost": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "${paperDay(booking.endsAt, timeZone, range.startMs)}",
+  "to": "${paperDay(booking.endsAt, timeZone, booking.endsAt)}"
+ },
+ "card-year-lost": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "${paperDay(event.guestsIn, timeZone, printedAt)}",
+  "to": "${paperDay(event.guestsIn, timeZone, event.guestsIn)}"
+ },
+ "numeral-over-the-rule": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "const wants = all.map((fact) => Math.max(overline(fact), numeral(fact), fact",
+  "to": "const wants = all.map((fact) => Math.max(overline(fact), fact"
+ },
+ "lede-by-the-layout": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "const guests = withGuests ? guestsInOneLine(sheetGuests(sheet)) : null;",
+  "to": "const guests = withGuests ? guestsInOneLine(sheetGuests({ ...sheet, eventNumbers: null })) : null;"
+ },
+ "fact-by-the-layout": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "const guests = sheetGuests(sheet).figure;",
+  "to": "const guests = sheetGuests({ ...sheet, eventNumbers: null }).figure;"
+ },
+ "premises-by-the-layout": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "guests: { numbers: sheet.eventNumbers, layout:",
+  "to": "guests: { numbers: null, layout:"
+ },
+ "footer-without-its-year": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "` · ${paperDay(sheet.timing.eventStart, sheet.venue.timezone, sheet.generatedAt)}`;",
+  "to": "` · ${paperDay(sheet.timing.eventStart, sheet.venue.timezone, sheet.timing.eventStart)}`;"
+ },
+ "header-without-its-year": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "sheet.generatedAt, \"long\");",
+  "to": "sheet.timing.eventStart, \"long\");"
+ },
+ "code-says-copy": {
+  "file": "packages/api/src/services/hallkeeper-pdf-v2.ts",
+  "from": "Scan to check this layout is current. No sign-in; the check",
+  "to": "Scan to check this copy is current. No sign-in; the check"
+ },
+ "pack-by-the-layout": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "guestsOnSheet({ numbers: eventNumbers, layout: snapshot",
+  "to": "guestsOnSheet({ numbers: null, layout: snapshot"
+ },
+ "pack-silent-on-the-approved-number": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "[`${guestsInOneLine(guests)}.`, approvedWithWords(guests)]",
+  "to": "[`${guestsInOneLine(guests)}.`]"
+ },
+ "pack-does-not-say-when": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "`Guests when this pack was made: ${input.guests}`",
+  "to": "`Guests: ${input.guests}`"
+ },
+ "page-screen-by-the-layout": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "const guests = sheetGuests(data);",
+  "to": "const guests = sheetGuests({ ...data, eventNumbers: null });"
+ },
+ "page-screen-note-left-out": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "{drawnForAnother !== null && <p className=\"hkf-drawn-for\">{drawnForAnother}</p>}",
+  "to": ""
+ },
+ "page-paper-by-the-layout": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "const guests = sheetGuests(data);",
+  "to": "const guests = sheetGuests({ ...data, eventNumbers: null });"
+ },
+ "page-paper-note-left-out": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "      {drawnForAnother !== null && <p className=\"hk-print-drawn-for\">{drawnForAnother}</p>}\n",
+  "to": ""
+ },
+ "page-code-says-copy": {
+  "file": "packages/web/src/components/hallkeeper/PaperCopyStamp.tsx",
+  "from": "Scan to check this layout is current.",
+  "to": "Scan to check this copy is current."
+ },
+ "check-calls-the-sheet-current": {
+  "file": "packages/web/src/pages/SheetCheckPage.tsx",
+  "from": "This is the current layout.",
+  "to": "This is the current sheet."
+ },
+ "check-silent-on-the-number": {
+  "file": "packages/web/src/pages/SheetCheckPage.tsx",
+  "from": " This check did not compare the number of guests: ask the duty manager whether it still stands.",
+  "to": ""
+ },
+ "print-line-without-its-year": {
+  "file": "packages/web/src/components/hallkeeper/sheet-facts.ts",
+  "from": "paperDay(sheet.timing.eventStart, timeZone, printedAt)",
+  "to": "paperDay(sheet.timing.eventStart, timeZone, sheet.timing.eventStart)"
+ },
+ "another-venues-event": {
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "from": "      eq(events.venueId, venueId),\n      isNull(events.deletedAt),\n      notInArray(events.status, [...EVENT_ENDED_STATUSES]),\n    ))\n    .limit(1);\n  return row",
+  "to": "      isNull(events.deletedAt),\n      notInArray(events.status, [...EVENT_ENDED_STATUSES]),\n    ))\n    .limit(1);\n  return row"
+ },
+ "deleted-event": {
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "from": "      eq(events.venueId, venueId),\n      isNull(events.deletedAt),\n      notInArray(",
+  "to": "      eq(events.venueId, venueId),\n      notInArray("
+ },
+ "ended-event": {
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "from": "      isNull(events.deletedAt),\n      notInArray(events.status, [...EVENT_ENDED_STATUSES]),\n    ))\n    .limit(1);\n  return row",
+  "to": "      isNull(events.deletedAt),\n    ))\n    .limit(1);\n  return row"
+ },
+ "sheet-serves-no-number": {
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "from": "{ ...result.payload, eventNumbers: result.eventNumbers }",
+  "to": "{ ...result.payload, eventNumbers: null }"
+ },
+ "first-event-of-the-layout": {
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "from": "eventNumbersNow(db, chosen.booking.eventId, config.venueId)",
+  "to": "eventNumbersNow(db, chosen.eventIds[0] ?? chosen.booking.eventId, config.venueId)"
+ },
+ "days-print-by-the-layout": {
+  "file": "packages/api/src/services/hallkeeper-day-data.ts",
+  "from": "...withEventNumbers({ payload, eventNumbers: numbers }),",
+  "to": "...withEventNumbers({ payload, eventNumbers: null }),"
+ },
+ "days-cover-by-the-layout": {
+  "file": "packages/api/src/services/hallkeeper-day-data.ts",
+  "from": "row.guestCount === null ? null : sheetEventNumbersOf({",
+  "to": "row.guestCount !== null ? null : sheetEventNumbersOf({"
+ },
+ "pack-reads-no-event": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "input.eventId === null ? null : await eventNumbersNow(",
+  "to": "input.eventId !== null ? null : await eventNumbersNow("
+ },
+ "an-outside-planner-is-told-the-venues-number": {
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "from": "? { timing, hoursWithVenue: true } : { timing }, eventNumbers: null };",
+  "to": "? { timing, hoursWithVenue: true } : { timing }, eventNumbers: chosen === null || chosen.booking.eventId === null ? null : await eventNumbersNow(db, chosen.booking.eventId, config.venueId) };"
+ },
+ "an-outside-planner-reads-the-sheet-as-the-venue-does": {
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "from": "    if (outsider === null) return resolveSheetDiary(db, config, requestedEventId);",
+  "to": "    if (outsider !== undefined) return resolveSheetDiary(db, config, requestedEventId);"
+ },
+ "an-owner-not-let-in-reads-not-provided": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "  const asksTheVenue = data.timing === null && plannedAt === null && context?.notGoingAhead !== true && data.hoursWithVenue === true;",
+  "to": "  const asksTheVenue = false;"
+ },
+ "the-card-says-no-day-is-supplied": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": " : asksTheVenue ? null : \"Date not supplied\";",
+  "to": " : \"Date not supplied\";"
+ }
+}

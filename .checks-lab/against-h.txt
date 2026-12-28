@@ -1,0 +1,2 @@
+src/pages/__tests__/HallkeeperPage.test.tsx
+src/pages/__tests__/HallkeeperPage.release.test.tsx

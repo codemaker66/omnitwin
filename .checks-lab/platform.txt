@@ -1,0 +1,8 @@
+src/__tests__/event-day-staff-words-postgres.test.ts
+src/__tests__/sheet-set-for-postgres.test.ts
+src/__tests__/hallkeeper-day-postgres.test.ts
+src/__tests__/configuration-review-loop-postgres.test.ts
+src/__tests__/sheet-paper-check-postgres.test.ts
+src/__tests__/booking-event-bind-postgres.test.ts
+src/__tests__/diary-move-reaches-event-postgres.test.ts
+src/__tests__/placement-floor-postgres.test.ts

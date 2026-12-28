@@ -1,0 +1,339 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/day-board-rooms-in-place.spec.ts e2e/hallkeeper.spec.ts src/api/event-day-ops.ts src/components/hallkeeper/HallkeeperWorkspace.tsx src/components/hallkeeper/PaperCopyStamp.tsx src/components/hallkeeper/ProtectedPremisesBlock.tsx src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx src/components/hallkeeper/__tests__/sheet-facts.test.ts src/components/hallkeeper/sheet-facts.ts src/pages/HallkeeperPage.tsx src/pages/SheetCheckPage.tsx src/pages/__tests__/HallkeeperPage.release.test.tsx src/pages/__tests__/HallkeeperPage.test.tsx src/pages/__tests__/SheetCheckPage.test.tsx"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/event-authority-routes.test.ts src/__tests__/event-day-ops.test.ts src/__tests__/event-day-staff-words-postgres.test.ts src/__tests__/fixtures/hallkeeper-day-fixtures.ts src/__tests__/hallkeeper-day-cover.test.ts src/__tests__/hallkeeper-day-facts.test.ts src/__tests__/hallkeeper-pdf-v2.test.ts src/__tests__/ops-compiler.test.ts src/__tests__/sheet-paper-check-encoder.test.ts src/__tests__/sheet-pdf-privacy.test.ts src/__tests__/sheet-release-identity.test.ts src/__tests__/sheet-set-for-postgres.test.ts src/observability/redact.ts src/routes/event-day-ops.ts src/routes/hallkeeper-sheet.ts src/scripts/run-platform-postgres-tests.ts src/services/hallkeeper-day-data.ts src/services/hallkeeper-day-facts.ts src/services/hallkeeper-pdf-v2.ts src/services/hallkeeper-sheet-v2-data.ts src/services/ops-compiler.ts src/services/sheet-pdf/blocks.ts src/services/sheet-pdf/day-cover.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/ops-compiler.test.ts src/__tests__/paper-day.test.ts src/__tests__/protected-premises.test.ts src/__tests__/sheet-guests.test.ts src/hallkeeper-v2.ts src/index.ts src/ops-compiler.ts src/paper-day.ts src/protected-premises.ts src/sheet-guests.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "event-access-gate",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/event-access.sh --unmigrated pnpm --filter @omnitwin/api test:event-access-db"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-v",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs v"
+        },
+        {
+          "name": "planted-faults-s",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs s"
+        },
+        {
+          "name": "planted-faults-n",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs n"
+        },
+        {
+          "name": "planted-faults-k",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs k"
+        },
+        {
+          "name": "planted-faults-m",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs m"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-set-for.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-set-for.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-set-for.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/hallkeeper.spec.ts e2e/day-board.spec.ts e2e/day-board-rooms-in-place.spec.ts --reporter=list --retries=0"
+        },
+        {
+          "name": "every-journey-against-the-real-api",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs h"
+        },
+        {
+          "name": "planted-faults-j",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs j"
+        },
+        {
+          "name": "planted-faults-o",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs o"
+        },
+        {
+          "name": "planted-in-the-browser",
+          "dir": ".",
+          "run": "node .checks-lab/plant-browser.mjs"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        }
+      ],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "types",
+        "names": [
+          "expected-before-set-for",
+          "beside-always",
+          "layout-said-as-the-events",
+          "nought-is-a-number",
+          "no-comma-in-a-long-number",
+          "a-draft-was-approved-with",
+          "agrees-and-still-said",
+          "older-api-said-as-the-layouts",
+          "what-to-do-left-out",
+          "largest-is-the-first",
+          "guaranteed-is-sent-as-set-for",
+          "whose-the-largest-is-left-out",
+          "premises-by-the-layout-alone",
+          "the-pack-digest-forgets-the-guests",
+          "year-never",
+          "year-always",
+          "year-by-utc",
+          "the-new-key-is-required"
+        ]
+      }
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "words-broken-where-the-facts-are-wide",
+          "comma-on-the-words",
+          "smaller-figures-float",
+          "label-left-out",
+          "note-left-out",
+          "row-says-the-number-bare",
+          "rows-head-always-guests",
+          "cover-without-its-year"
+        ]
+      }
+    },
+    "v": {
+      "steps": [],
+      "faults": {
+        "against": "against-v.txt",
+        "pkg": "api",
+        "names": [
+          "card-by-the-layout",
+          "layouts-added-up",
+          "event-counted-for-each-room",
+          "another-number-not-said-on-the-card",
+          "another-number-not-in-the-state",
+          "a-draft-is-approved-with",
+          "one-of-two-layouts-not-named",
+          "largest-not-said",
+          "board-tail-unsaid-as-the-layouts",
+          "board-year-of-the-booking-lost",
+          "card-year-lost"
+        ]
+      }
+    },
+    "s": {
+      "steps": [],
+      "faults": {
+        "against": "against-s.txt",
+        "pkg": "api",
+        "names": [
+          "numeral-over-the-rule",
+          "note-left-out",
+          "lede-by-the-layout",
+          "fact-by-the-layout",
+          "premises-by-the-layout",
+          "footer-without-its-year",
+          "header-without-its-year",
+          "code-says-copy"
+        ]
+      }
+    },
+    "n": {
+      "steps": [],
+      "faults": {
+        "against": "against-n.txt",
+        "pkg": "api",
+        "names": [
+          "pack-by-the-layout",
+          "pack-silent-on-the-approved-number",
+          "pack-does-not-say-when"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "web",
+        "names": [
+          "page-screen-by-the-layout",
+          "page-screen-note-left-out",
+          "page-paper-by-the-layout",
+          "page-paper-note-left-out",
+          "page-code-says-copy"
+        ]
+      }
+    },
+    "j": {
+      "steps": [],
+      "faults": {
+        "against": "against-j.txt",
+        "pkg": "web",
+        "names": [
+          "check-calls-the-sheet-current",
+          "check-silent-on-the-number",
+          "print-line-without-its-year"
+        ]
+      }
+    },
+    "k": {
+      "steps": [],
+      "faults": {
+        "against": "against-k.txt",
+        "pkg": "api",
+        "names": [
+          "another-venues-event",
+          "deleted-event",
+          "ended-event",
+          "sheet-serves-no-number",
+          "first-event-of-the-layout",
+          "days-print-by-the-layout",
+          "days-cover-by-the-layout",
+          "pack-reads-no-event"
+        ]
+      }
+    },
+    "m": {
+      "steps": [],
+      "faults": {
+        "against": "against-m.txt",
+        "pkg": "api",
+        "names": [
+          "an-outside-planner-is-told-the-venues-number",
+          "an-outside-planner-reads-the-sheet-as-the-venue-does"
+        ]
+      }
+    },
+    "o": {
+      "steps": [],
+      "faults": {
+        "against": "against-o.txt",
+        "pkg": "web",
+        "names": [
+          "an-owner-not-let-in-reads-not-provided",
+          "the-card-says-no-day-is-supplied"
+        ]
+      }
+    }
+  }
+}
