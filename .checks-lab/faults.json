@@ -1,0 +1,34 @@
+{
+ "the-day-hoped-for": {
+  "edits": [
+   {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": "  const timing = await resolveTiming(db, config);\n",
+    "to": "  const [hoped] = await db.select({ day: enquiries.preferredDate }).from(enquiries).where(eq(enquiries.configurationId, config.id)).limit(1);\n  if (hoped?.day) return new Date(hoped.day).toLocaleDateString(\"en-GB\", { weekday: \"long\", day: \"numeric\", month: \"long\", year: \"numeric\", timeZone: \"UTC\" });\n  const timing = await resolveTiming(db, config);\n"
+   },
+   {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": "  venues,\n} from \"../db/schema.js\";",
+    "to": "  venues,\n  enquiries,\n} from \"../db/schema.js\";"
+   }
+  ]
+ },
+ "the-day-in-another-place": {
+  "edits": [
+   {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": "    timeZone,\n  });\n}",
+    "to": "    timeZone: \"UTC\",\n  });\n}"
+   }
+  ]
+ },
+ "characters-not-bytes": {
+  "edits": [
+   {
+    "file": "packages/types/src/canonical-layout-snapshot.ts",
+    "from": "utf8ByteLength(serialized) > maxBytes",
+    "to": "serialized.length > maxBytes"
+   }
+  ]
+ }
+}

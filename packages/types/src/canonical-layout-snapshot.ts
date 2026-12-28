@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ACTION_MAX_DEPTH, jsonDepth } from "./action-log-batch.js";
+import { ACTION_MAX_DEPTH, jsonDepth, utf8ByteLength } from "./action-log-batch.js";
 import {
   AssetDefinitionIdSchema,
   ConfigurationIdSchema,
@@ -60,7 +60,7 @@ export function boundedJsonObjectSchema(maxBytes: number) {
     } catch {
       serialized = undefined;
     }
-    if (serialized === undefined || serialized.length > maxBytes) {
+    if (serialized === undefined || utf8ByteLength(serialized) > maxBytes) {
       ctx.addIssue({ code: "too_big", origin: "string", maximum: maxBytes, inclusive: true, input, message: `must be at most ${String(maxBytes)} bytes as JSON` });
       return z.NEVER;
     }

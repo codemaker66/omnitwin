@@ -90,6 +90,17 @@ describe("free-form JSON in a request is refused by size before it is read", () 
     expect(result.error.issues.length).toBeLessThan(50);
   });
 
+  it("counts bytes, as it says: letters of three bytes each pass up to the limit and not one byte beyond", () => {
+    const weighs = (bytes: number): Record<string, unknown> => {
+      const room = bytes - JSON.stringify({ items: "" }).length;
+      return { items: "\u4f1a".repeat(Math.floor(room / 3)) + "x".repeat(room % 3) };
+    };
+    const takes = (context: Record<string, unknown>): boolean => CreateAIDraftRequestSchema.safeParse({ useCase: "enquiry_summary", context }).success;
+    expect(takes(weighs(AI_DRAFT_CONTEXT_MAX_BYTES))).toBe(true);
+    expect(JSON.stringify(weighs(AI_DRAFT_CONTEXT_MAX_BYTES + 1)).length).toBeLessThan(AI_DRAFT_CONTEXT_MAX_BYTES / 2);
+    expect(takes(weighs(AI_DRAFT_CONTEXT_MAX_BYTES + 1))).toBe(false);
+  });
+
   it("still takes a context of an ordinary size", () => {
     const parsed = CreateAIDraftRequestSchema.safeParse({
       useCase: "enquiry_summary",

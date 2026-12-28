@@ -1,0 +1,69 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-typecheck",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-lint",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/canonical-layout-snapshot.ts src/__tests__/request-array-bounds.test.ts"
+    },
+    {
+     "name": "types-every-test",
+     "dir": "packages/types",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/routes/configuration-reviews.ts src/__tests__/approval-email-day-postgres.test.ts"
+    },
+    {
+     "name": "the-day-in-the-email",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh the-day-in-the-email 3 1 src/__tests__/approval-email-day-postgres.test.ts"
+    },
+    {
+     "name": "the-review-suites",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh the-review-suites 1 0 src/__tests__/configuration-review-email-failure-postgres.test.ts src/__tests__/configuration-review-loop-postgres.test.ts src/__tests__/erasure-frozen-plan-postgres.test.ts src/__tests__/hallkeeper-long-notes-postgres.test.ts src/__tests__/internal-demo-review-postgres.test.ts src/__tests__/notices-after-a-move-postgres.test.ts src/__tests__/placed-object-batch-postgres.test.ts src/__tests__/plan-save-races-postgres.test.ts src/__tests__/plan-send-races-postgres.test.ts src/__tests__/plan-sends-migration-postgres.test.ts"
+    },
+    {
+     "name": "api-every-test-without-a-database",
+     "tests": "api-unit-all.txt",
+     "pkg": "api",
+     "workers": 2
+    },
+    {
+     "name": "a-clean-database-for-the-faults",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "the-day-hoped-for",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-day-hoped-for same src/__tests__/approval-email-day-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-day-in-another-place",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-day-in-another-place same src/__tests__/approval-email-day-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "characters-not-bytes",
+     "run": "FAULT_PKG=types bash .checks-lab/fault.sh characters-not-bytes same src/__tests__/request-array-bounds.test.ts",
+     "expect": "fail"
+    }
+   ]
+  }
+ }
+}
