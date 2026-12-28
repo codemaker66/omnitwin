@@ -427,8 +427,6 @@ export interface OrnamentBatch {
 
 export interface OrnamentBatchSet {
   readonly batches: readonly OrnamentBatch[];
-  /** Number of draws the per-mesh tree issues for the same content. */
-  readonly sourceDrawCount: number;
 }
 
 function bakeOrnamentBatches(draws: readonly OrnamentDraw[], plans: readonly OrnamentBatchPlan[]): OrnamentBatchSet {
@@ -456,7 +454,7 @@ function bakeOrnamentBatches(draws: readonly OrnamentDraw[], plans: readonly Orn
       sourceDraws: plan.draws,
     };
   });
-  return { batches, sourceDrawCount: draws.length };
+  return { batches };
 }
 
 /** Plans and bakes the merged batches for a subtree. */

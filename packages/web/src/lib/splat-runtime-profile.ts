@@ -26,8 +26,6 @@ export interface SplatRuntimeSettings {
   readonly motionLodSplatCount: number;
   /** Highest spherical-harmonic degree evaluated per Gaussian, 0 to 3. */
   readonly maxSh: number;
-  /** Legacy query field retained for compatibility; native delivery always uses source captures. */
-  readonly preferTrees: boolean;
   /** Pixel ratio while the view is moving. */
   readonly motionDpr: number;
   /** Pixel ratio cap once the view is still (the device's own ratio if lower). */
@@ -92,7 +90,6 @@ export const SPLAT_RUNTIME_PROFILES: Readonly<Record<DeviceTier, SplatRuntimeSet
     lodSplatCount: 600_000,
     motionLodSplatCount: 150_000,
     maxSh: 3,
-    preferTrees: false,
     motionDpr: 1,
     settledDpr: 1,
   },
@@ -104,7 +101,6 @@ export const SPLAT_RUNTIME_PROFILES: Readonly<Record<DeviceTier, SplatRuntimeSet
     lodSplatCount: 1_500_000,
     motionLodSplatCount: 300_000,
     maxSh: 3,
-    preferTrees: false,
     motionDpr: 1,
     settledDpr: 1.5,
   },
@@ -116,7 +112,6 @@ export const SPLAT_RUNTIME_PROFILES: Readonly<Record<DeviceTier, SplatRuntimeSet
     lodSplatCount: 3_000_000,
     motionLodSplatCount: 500_000,
     maxSh: 3,
-    preferTrees: false,
     motionDpr: 1,
     settledDpr: 2,
   },
@@ -128,7 +123,6 @@ export const SPLAT_RUNTIME_PROFILES: Readonly<Record<DeviceTier, SplatRuntimeSet
     lodSplatCount: 8_000_000,
     motionLodSplatCount: 2_500_000,
     maxSh: 3,
-    preferTrees: false,
     motionDpr: 1,
     settledDpr: 2,
   },
@@ -183,8 +177,8 @@ const NUMERIC_KEYS: Readonly<Record<string, NumericField>> = {
  * The grammar is one parameter, `splat`, holding comma-separated `key:value`
  * pairs: `?splat=sort:50,std:2.236,dpr:0.5,rest:1.5,lod:1500000,motion:750000,sh:1,tier:medium`.
  * `lod` takes the resting budget, or `on` for the tier's budget, or `off`;
- * `motion` is the budget while the view moves; `sh` caps the harmonic degree;
- * `trees` is `on` or `off` for the prebuilt trees. Unknown keys
+ * `motion` is the budget while the view moves; `sh` caps the harmonic degree.
+ * Unknown keys
  * and malformed or out-of-domain values are ignored individually; a later
  * valid value for the same key wins. Numbers are clamped to sane ranges so a
  * typo cannot allocate sixteen gigabytes of paged splats.
@@ -207,11 +201,6 @@ export function parseSplatOverrides(search: string): SplatRuntimeOverrides {
 
     if (key === "tier") {
       if (isDeviceTier(raw)) overrides.tier = raw;
-      continue;
-    }
-    if (key === "trees") {
-      if (raw === "on") overrides.preferTrees = true;
-      else if (raw === "off") overrides.preferTrees = false;
       continue;
     }
     if (key === "lod") {

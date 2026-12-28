@@ -85,7 +85,6 @@ const PROFILE: SplatRuntimeProfile = {
   lodSplatCount: 1_500_000,
   motionLodSplatCount: 600_000,
   maxSh: 3,
-  preferTrees: true,
   motionDpr: 0.5,
   settledDpr: 1.5,
 };
@@ -256,7 +255,7 @@ describe("RoomSplatScene runtime wiring", () => {
     expect(recorded.layers.every((layer) => layer["includeRendererHost"] === false)).toBe(true);
   });
 
-  it("loads canonical captures even when a legacy tree preference is set", () => {
+  it("loads canonical captures", () => {
     render(<RoomSplatScene room={ROOM} />);
 
     const coarse = mountedLayers().find((layer) => String(layer["url"]).endsWith("/0_0.sog"));

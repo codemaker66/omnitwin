@@ -222,8 +222,6 @@ export async function decodeSogArchive(buffer: ArrayBuffer, decodeWebp: SplatWeb
                 if (label >= paletteCount)
                     throw new Error("SOG SH label is outside the palette.");
                 const paletteOffset = (Math.floor(label / 64) * centersImage.width + (label % 64) * coeffs) * 4;
-                if (paletteOffset + coeffs * 4 > centersImage.data.length)
-                    throw new Error("SOG SH label is outside the palette.");
                 for (let band = 1; band <= degree; band++) {
                     const start = nativeValue(SH_COEFFICIENTS[band - 1]), end = nativeValue(SH_COEFFICIENTS[band]);
                     const target = nativeValue(shBytes[band - 1]);
