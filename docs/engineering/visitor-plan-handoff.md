@@ -20,7 +20,9 @@ enquiry, an event link, a proposal, a review, an approved sheet and the rest of
 `PLAN_KEPT_BY`. `preview-sweep-kept-postgres.test.ts` reads every foreign key
 into `configurations` from the migrated catalogue and fails when a new one has
 not been given a meaning, so a new table that points at a plan cannot be
-swept away unnoticed.
+swept away unnoticed. A version that only an enquiry brought keeps no plan by
+itself: the enquiry does, and once it is removed the plan and that version go
+with the next sweep.
 
 ## The PDF (round 1)
 
@@ -102,7 +104,41 @@ swept away unnoticed.
   placed objects and links go with their plan by cascade. Because every link
   expires, no anonymous plan is kept indefinitely by a forgotten link. The link
   is live: it shows the plan as saved, including later changes. Claiming the
-  plan into an account ends the link (it reads public previews only).
+  plan into an account ends a link that these routes made, as their page says
+  beside it.
+- **A plan that belongs to somebody.** Its owner makes, lists and stops links
+  signed in, and the maker of a plan that is nobody's by the plan's secret,
+  through `routes/plan-link-routes.ts` and `services/plan-share-links.ts` (`GET`
+  and `POST /plans/:id/links`, `POST /plans/:id/links/:linkId/stop`). A link made
+  so goes on when the plan is saved to an account. What a link's maker was told is
+  kept with the link (`outlives_claim`): one of the public routes made before the
+  claim is not shown to the owner, does not count, and never works again. While
+  the plan is nobody's, a list of its links says of each which it is
+  (`outlivesClaim`), because links of both kinds can stand in it. The answer to the
+  list also says whether the venue uses the room (`roomInUse`): a link to a room
+  that is out of use opens nothing, and none can be made for it.
+  `canShare` (`services/plan-access.ts`) is the one rule of who may: the maker of
+  a plan that is nobody's, its owner, and the venue's staff, managers and
+  administrators for a plan that is the venue's own. The venue may not give out a
+  client's plan, and a platform administrator none. The load says the same in
+  `access.can.share`. The page chooses a link's id and its token, so an ask whose
+  answer was lost can be sent again and is still one link with one address, and
+  nothing changes the address of a link that somebody may have been sent. The
+  page and its PDF say how the plan stands (`planViewStandingLine`): a visitor's,
+  the organiser's, the venue's own, approved and on which day, or put away; never
+  that it was sent, answered or turned down. An approval is said as it was given:
+  an administrator may change an approved plan, and the line then goes on naming
+  the day of the approval. "Last changed" is when the plan was last saved, not when
+  it was sent or renamed. A link and its plan are read at one moment, so nobody is
+  shown a plan as a visitor's in the instant in which it is saved to an account.
+- **When the person goes.** Deleting an account stops every link to its plans, a
+  customer's too, because nobody would be left to stop them; leaving a venue's
+  team stops those to the plans that become the venue's, and the ones that the
+  person made for plans that were the venue's own already
+  (`stopLinksLeftBehind`, `services/offboarding.ts`). For that, and for nothing
+  else, a link to the venue's own plan keeps who made it (`made_by`); a visitor's
+  or a client's never does. Making a link reads the account again, and holds it
+  until the link is made, so none appears behind a person who is leaving.
 - **Web.** `api/plan-view.ts`; `hooks/use-visitor-plan-links.ts` (saved first by
   `lib/saved-as-drawn`, as the PDF is; make, copy, list, stop; the list is read
   again after any failed make, so a link whose answer was lost is listed with its

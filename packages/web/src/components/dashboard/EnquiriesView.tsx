@@ -702,7 +702,10 @@ export function EnquiriesView({
     if (target !== undefined) open(target);
   };
 
-  const applyUpdated = (updated: Enquiry): void => {
+  const applyUpdated = (answered: Enquiry): void => {
+    // The answer to a move does not say which layout came with the enquiry, and a move changes nothing of it.
+    const planSent = answered.planSent ?? knownRef.current.get(answered.id)?.planSent;
+    const updated = planSent === undefined ? answered : { ...answered, planSent };
     knownRef.current.set(updated.id, updated);
     // A stage-filtered list drops an enquiry that no longer matches, and its
     // later pages shift up one; "all" keeps it with its new status.

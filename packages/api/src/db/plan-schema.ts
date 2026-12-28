@@ -72,7 +72,7 @@ export const planDocumentSaves = pgTable("plan_document_saves", {
 export const planSends = pgTable("plan_sends", {
   configurationId: uuid("configuration_id").notNull().references(() => configurations.id, { onDelete: "cascade" }),
   sendKey: uuid("send_key").notNull(),
-  /** What the send was: for the venue to review, or with an enquiry. Only the first is written yet. */
+  /** What the send was: for the venue to review, or with an enquiry, which has the same key (enquiries.idempotency_key). */
   kind: text("kind").$type<"review" | "enquiry">().notNull(),
   /** The plan's revision that was sent. The same key with another one is another send. */
   revision: integer("revision").notNull(),
@@ -83,9 +83,9 @@ export const planSends = pgTable("plan_sends", {
   snapshotId: uuid("snapshot_id").notNull().references(() => configurationSheetSnapshots.id),
   /** Whether this send made that version, so that an answer given again says what the first one said. */
   versionCreated: boolean("version_created").notNull(),
-  /** Who sent it; a plain reference, as plan_documents.updated_by. */
+  /** Who sent it; a plain reference, as plan_documents.updated_by. Null for an enquiry, which a visitor sends. */
   sentBy: uuid("sent_by").references(() => users.id),
-  /** The plan's submitted_at as this send set it. No default: whoever writes it says when. */
+  /** When it went; for a review, the plan's submitted_at as this send set it. No default: whoever writes it says when. */
   sentAt: timestamp("sent_at", { withTimezone: true }).notNull(),
 }, (table) => [
   primaryKey({ name: "plan_sends_pkey", columns: [table.configurationId, table.sendKey] }),

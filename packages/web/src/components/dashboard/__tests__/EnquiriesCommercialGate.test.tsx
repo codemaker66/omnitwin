@@ -149,6 +149,27 @@ describe("Create opportunity is offered only to the commercial team", () => {
     expect(screen.queryByTestId("create-opportunity-from-enquiry")).toBeNull();
   });
 
+  it.each([
+    [false, "Their layout is as it was when they sent this enquiry."],
+    [true, "Their layout has been changed since they sent this enquiry."],
+  ])("says beside the layout whether it is still what came with the enquiry, also once it is in review: %s", async (savedSince, words) => {
+    const planSent = { version: 1, sentAt: "2026-09-20T10:00:00.000Z", savedSince };
+    await openAlice("submitted", { canCreateOpportunity: false }, { configurationId: "layout-1", planSent });
+    const link = screen.getByRole("link", { name: /^Open their layout/u });
+    expect(document.getElementById(link.getAttribute("aria-describedby") ?? "")?.textContent).toBe(words);
+    // The answer to a move leaves it out.
+    mocks.transitionEnquiry.mockResolvedValue({ ...enquiry("under_review"), configurationId: "layout-1" });
+    fireEvent.click(screen.getByRole("button", { name: "Start review" }));
+    await waitFor(() => { expect(screen.queryByRole("button", { name: "Start review" })).toBeNull(); });
+    expect(screen.getByText(words)).toBeTruthy();
+  });
+
+  it("says nothing of a layout that no version came of", async () => {
+    await openAlice("submitted", { canCreateOpportunity: false }, { configurationId: "layout-1" });
+    expect(screen.getByRole("link", { name: /^Open their layout/u }).hasAttribute("aria-describedby")).toBe(false);
+    expect(screen.queryByText(/^Their layout/u)).toBeNull();
+  });
+
   it.each(["rejected", "withdrawn"])("still offers it on a %s enquiry", async (state) => {
     await openAlice(state, { canCreateOpportunity: true });
     expect(screen.getAllByTestId("create-opportunity-from-enquiry")).toHaveLength(1);

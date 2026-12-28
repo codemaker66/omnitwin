@@ -1,0 +1,439 @@
+import { randomUUID } from "node:crypto";
+import { planDocumentDigest } from "@omnitwin/types";
+import { PLAN_SEND_KEY_HEADER, PlanEnquiryAnswerSchema, type PlanEnquiryAnswer } from "@omnitwin/types/plan-send";
+import { PlanSnapshotV1Schema } from "@omnitwin/types/plan-snapshot";
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import * as schema from "../db/schema.js";
+import { cleanupPreviewConfigurations } from "../services/cleanup.js";
+import type * as SheetSnapshot from "../services/sheet-snapshot.js";
+import { createSnapshot } from "../services/sheet-snapshot.js";
+import { PLAN_ASKERS, disposablePlatformDatabase, type PlanAsker, type PlantedPlan } from "./helpers/plan-readers.js";
+import { composeSave, copyOf, nudged, savingBench, type Answered, type DeviceCopy, type PlantOptions, type SavingBench } from "./helpers/plan-saving.js";
+import { composeSend, everythingHeldOf, movesOf, sendPlan, sendsOf, sentAnswer, setSending, versionsOf, whileSending, type ComposedSend } from "./helpers/plan-sending.js";
+import { STORED_EVENT, STORED_NOTE, storedPlan, type StoredPlan } from "./helpers/stored-plans.js";
+
+// ---------------------------------------------------------------------------
+// A visitor with no account sends the plan on their screen with their enquiry,
+// through the whole app on the migrated database: POST /public/enquiries with
+// `plan` (docs/engineering/studio-bridge.md, 6.1 and 6.2).
+//
+// Two things are kept by one press, and what is held here is that they are
+// never apart: the venue has the enquiry and the very version its sender saw,
+// or it has neither and the sender is told why. One press is one enquiry and
+// one version, however often it arrives. The plan stays its maker's to change,
+// its review is not touched, and what the venue was given does not change with
+// it. And it is a part of the enquiry: once that is gone, it is gone too.
+//
+// Opt-in, disposable PostgreSQL only.
+// ---------------------------------------------------------------------------
+
+process.env["NODE_ENV"] = "test";
+const target = disposablePlatformDatabase("Plan enquiry tests");
+
+// Written as ever, unless a case has the database fail between the enquiry and its version.
+vi.mock("../services/sheet-snapshot.js", async (importOriginal) => {
+  const real = await importOriginal<typeof SheetSnapshot>();
+  return { ...real, createSnapshot: vi.fn<typeof real.createSnapshot>(real.createSnapshot) };
+});
+// No sign-in library is asked anything: a token that is no test user is refused here.
+vi.mock("@clerk/backend", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  verifyToken: () => Promise.reject(new Error("not a token of this suite")),
+}));
+
+const { "its maker": MAKER, "a link": BY_LINK, "the maker of another plan": ANOTHER_MAKER, "the owner": OWNER, "the venue's admin": ADMIN } = PLAN_ASKERS;
+
+// Each refusal, written out here and not read from the code under test.
+const KEY_REUSED = { error: "This key was already used for another send.", code: "IDEMPOTENCY_KEY_REUSED" };
+const NOT_OPEN = { error: "This plan is saved. Sending it to the venue from here is not open yet.", code: "SENDING_NOT_OPEN" };
+const FORBIDDEN = { error: "Insufficient permissions", code: "FORBIDDEN" };
+const RETRY = expect.objectContaining({ code: "RETRY" }) as unknown;
+const moved = (expectedRevision: number, currentRevision: number) =>
+  ({ error: "The plan changed after you opened it, so it was not sent.", code: "PLAN_MOVED", details: { expectedRevision, currentRevision } });
+const KEPT = "Your enquiry has been sent to the events team";
+/** What one guest may send in an hour. */
+const AN_HOUR = 10;
+
+describe.skipIf(target === undefined)("an enquiry that brings the plan on the visitor's screen, on the migrated database", { timeout: 60_000 }, () => {
+  let bench: SavingBench;
+  const run = randomUUID().slice(0, 8);
+  beforeAll(async () => {
+    if (target === undefined) throw new Error("Explicit test database required");
+    bench = await savingBench(target, "plan_enquiry");
+  }, 180_000);
+  beforeEach(() => { bench.nextHour(); });
+  afterAll(async () => {
+    if (bench === undefined) return;
+    // Children first; a guest's lead names no venue, so it goes by the enquiry that made it.
+    for (const statement of [
+      "DELETE FROM guest_leads WHERE first_enquiry_id IN (SELECT id FROM enquiries WHERE venue_id = $1)",
+      "DELETE FROM event_plan_notifications WHERE venue_id = $1",
+      "DELETE FROM enquiries WHERE venue_id = $1",
+      "UPDATE contacts SET merged_into_id = NULL, client_account_id = NULL WHERE venue_id = $1",
+      "UPDATE client_accounts SET merged_into_id = NULL, primary_contact_id = NULL WHERE venue_id = $1",
+      "DELETE FROM contacts WHERE venue_id = $1",
+      "DELETE FROM client_accounts WHERE venue_id = $1",
+    ]) await bench.pool.query(statement, [bench.them.venueId]);
+    await bench.close();
+  });
+
+  const as = (asker: PlanAsker, plan: PlantedPlan): Record<string, string> => bench.them.headersFor(asker, plan);
+  const drawn = (description: StoredPlan = storedPlan("rigid-groups"), options: PlantOptions = {}): Promise<PlantedPlan> => bench.plant(description, { preview: true, ...options });
+  const seenBy = async (plan: PlantedPlan, asker: PlanAsker = MAKER): Promise<DeviceCopy> => copyOf(await bench.open(plan.id, as(asker, plan)));
+  const asked = (name: string): Record<string, unknown> => ({
+    name: `TEST ONLY ${name}`, email: `test-only-${name.toLowerCase().replaceAll(" ", "-")}-${run}@example.test`, phone: "0141 000 0000",
+    eventDate: "2027-06-12", guestCount: 80, message: `TEST ONLY ${name}: a Saturday in June`,
+  });
+  /** One press of Send with these words, by whoever this is. */
+  const press = (plan: PlantedPlan, { key, body }: ComposedSend, words: Record<string, unknown>, asker: PlanAsker = MAKER, more: Record<string, unknown> = {}): Promise<Answered> =>
+    bench.server.inject({
+      method: "POST", url: "/public/enquiries", headers: { ...as(asker, plan), [PLAN_SEND_KEY_HEADER]: key }, payload: { configurationId: plan.id, ...words, plan: body, ...more },
+    });
+  const went = (answer: Answered): PlanEnquiryAnswer["data"] => {
+    expect(answer.statusCode, answer.body.slice(0, 500)).toBe(201);
+    const { data } = PlanEnquiryAnswerSchema.parse(answer.json());
+    expect(data.message).toBe(KEPT);
+    return data;
+  };
+  const saved = async (plan: PlantedPlan, copy: DeviceCopy): Promise<Answered> => bench.send(plan.id, composeSave(copy, nudged(copy.document)), as(MAKER, plan));
+  const ofThisPlan = async (plan: PlantedPlan) =>
+    (await bench.pool.query<{ id: string; key: string | null; guest_name: string; space_id: string; contact_id: string | null; state: string; source: string }>(
+      "SELECT id, idempotency_key AS key, guest_name, space_id, contact_id, state, source FROM enquiries WHERE configuration_id = $1 ORDER BY created_at, id", [plan.id])).rows;
+  /** Everything an enquiry can leave behind at this venue. */
+  const atTheVenue = async (): Promise<unknown> => (await bench.pool.query(
+    `SELECT (SELECT count(*)::int FROM enquiries WHERE venue_id = $1) AS enquiries, (SELECT count(*)::int FROM contacts WHERE venue_id = $1) AS people,
+      (SELECT count(*)::int FROM enquiry_status_history h JOIN enquiries e ON e.id = h.enquiry_id WHERE e.venue_id = $1) AS moves,
+      (SELECT count(*)::int FROM guest_leads WHERE email LIKE '%-' || $2 || '@example.test') AS leads`, [bench.them.venueId, run])).rows[0];
+  /** Holds what a press was answered to one refusal, after which nothing at all was written. */
+  const refusedWith = async (plan: PlantedPlan, sends: () => Promise<Answered>, status: number, body: unknown): Promise<void> => {
+    const before = [await everythingHeldOf(bench.pool, plan.id), await atTheVenue()];
+    const answer = await sends();
+    expect({ status: answer.statusCode, body: answer.json<unknown>() }).toEqual({ status, body });
+    expect([await everythingHeldOf(bench.pool, plan.id), await atTheVenue()]).toEqual(before);
+  };
+
+  // --- What goes -------------------------------------------------------------
+
+  it.each(["rigid-groups", "carried-keys", "event-details", "empty-document"] as const)("the venue has the enquiry and the version on screen, and the plan stays its maker's to change: %s", async (name) => whileSending(bench, async () => {
+    const plan = await drawn(storedPlan(name));
+    const envelope = await bench.open(plan.id, as(MAKER, plan));
+    expect([envelope.access.can.send, envelope.enquiry]).toEqual(["enquiry", null]);
+    const copy = copyOf(envelope);
+    const send = composeSend(copy, { name: "Autumn supper" });
+    const answer = await press(plan, send, asked("Una Kilbride"));
+    const data = went(answer);
+    const now = new Date().toISOString();
+    expect(answer.headers["idempotency-replay"]).toBe("false");
+    expect(data.plan).toEqual({
+      snapshot: { version: 1, revision: copy.revision, contentDigest: expect.stringMatching(/^[0-9a-f]{64}$/) as unknown, frozenAt: now, created: true },
+      sentAt: now, name: "Autumn supper", reviewStatus: "draft", replayed: false,
+    });
+
+    expect(await ofThisPlan(plan)).toMatchObject([{ id: data.enquiryId, key: send.key, guest_name: "TEST ONLY Una Kilbride", space_id: bench.them.hallId, state: "submitted", source: "planner" }]);
+    const [version, ...others] = await versionsOf(bench.pool, plan.id);
+    expect(others).toEqual([]);
+    expect(version).toMatchObject({ version: 1, created_by: null });
+    expect(version?.payload.config.name).toBe("Autumn supper");
+    const frozen = PlanSnapshotV1Schema.parse(version?.payload["plan"]);
+    expect(frozen).toMatchObject({ cause: "enquiry", frozenBy: { userId: null, role: "visitor" }, contentDigest: data.plan.snapshot.contentDigest });
+    // The document as they were given it, but for the notes, which no version holds.
+    expect(JSON.stringify(version?.payload)).not.toContain(STORED_NOTE);
+    expect(frozen.document.room.pieces.map(({ id, positionX, positionY }) => [id, positionX, positionY])).toEqual(copy.document.room.pieces.map(({ id, positionX, positionY }) => [id, positionX, positionY]));
+    expect(frozen.document.brief).toEqual(copy.document.brief);
+    if (name === "event-details") expect(JSON.stringify(frozen)).toContain(STORED_EVENT);
+    expect(await sendsOf(bench.pool, plan.id)).toMatchObject([{ send_key: send.key, kind: "enquiry", revision: copy.revision, snapshot_id: version?.id, version_created: true, sent_by: null }]);
+
+    // Nobody was asked to decide anything, and the plan is open as before.
+    expect(await movesOf(bench.pool, plan.id)).toEqual([]);
+    const after = await bench.open(plan.id, as(MAKER, plan));
+    expect(after).toMatchObject({ access: { mode: "edit", can: { send: "enquiry", withdraw: false } }, review: { status: "draft", sentAt: null, sentVersion: null }, enquiry: { sentAt: now, version: 1, savedSince: false } });
+    expect(after.digest).toBe(copy.digest);
+    if (name === "empty-document") return;
+    expect((await saved(plan, copyOf(after))).statusCode).toBe(200);
+    expect((await bench.open(plan.id, as(MAKER, plan))).enquiry).toEqual({ sentAt: now, version: 1, savedSince: true });
+    // What they drew since is not in what the venue has, and a link says nothing of an enquiry.
+    expect((await versionsOf(bench.pool, plan.id)).map(({ payload }) => payload["plan"])).toEqual([version?.payload["plan"]]);
+    expect((await bench.open(plan.id, as(BY_LINK, plan)))).toMatchObject({ enquiry: null, access: { can: { send: null } } });
+  }));
+
+  it("a second enquiry is a second one: with a plan nothing was changed in, of the version there is, and else of the next", async () => whileSending(bench, async () => {
+    const plan = await drawn();
+    const first = went(await press(plan, composeSend(await seenBy(plan)), asked("Bram Lochty")));
+    const same = went(await press(plan, composeSend(await seenBy(plan)), asked("Bram Lochty")));
+    expect(same.enquiryId).not.toBe(first.enquiryId);
+    expect(same.plan.snapshot).toEqual({ ...first.plan.snapshot, created: false });
+    expect((await saved(plan, await seenBy(plan))).statusCode).toBe(200);
+    const next = went(await press(plan, composeSend(await seenBy(plan)), asked("Bram Lochty")));
+    expect(next.plan.snapshot).toMatchObject({ version: 2, revision: 2, created: true });
+    expect((await versionsOf(bench.pool, plan.id)).map(({ version }) => version)).toEqual([1, 2]);
+    expect((await ofThisPlan(plan)).map(({ id }) => id).sort()).toEqual([first, same, next].map(({ enquiryId }) => enquiryId).sort());
+  }));
+
+  it("an enquiry that brings no version is kept as ever, and says nothing of one", async () => whileSending(bench, async () => {
+    const plan = await drawn();
+    const answer = await bench.server.inject({ method: "POST", url: "/public/enquiries", headers: { ...as(MAKER, plan), [PLAN_SEND_KEY_HEADER]: randomUUID() }, payload: { configurationId: plan.id, ...asked("Plain Words") } });
+    expect(answer.statusCode, answer.body).toBe(201);
+    expect(answer.json<{ data: object }>().data).toEqual({ enquiryId: expect.any(String) as unknown, message: KEPT });
+    expect([await versionsOf(bench.pool, plan.id), await sendsOf(bench.pool, plan.id)]).toEqual([[], []]);
+    expect((await bench.open(plan.id, as(MAKER, plan))).enquiry).toBeNull();
+  }));
+
+  it("once the plan has an account it is sent for review as any other, and the venue still has what came with the enquiry", async () => whileSending(bench, async () => {
+    const plan = await drawn();
+    went(await press(plan, composeSend(await seenBy(plan)), asked("Orla Fenwick")));
+    await bench.db.update(schema.configurations).set({ userId: bench.them.readers.owner.id, isPublicPreview: false }).where(eq(schema.configurations.id, plan.id));
+    expect(await bench.open(plan.id, as(OWNER, plan))).toMatchObject({ access: { can: { send: "review" } }, enquiry: { version: 1, savedSince: false }, review: { sentVersion: null } });
+    const review = sentAnswer(await sendPlan(bench.server, plan.id, composeSend(await seenBy(plan, OWNER)), as(OWNER, plan)));
+    expect(review).toMatchObject({ snapshot: { version: 1, created: false }, reviewStatus: "submitted" });
+    expect((await sendsOf(bench.pool, plan.id)).map(({ kind }) => kind)).toEqual(["enquiry", "review"]);
+    expect(await bench.open(plan.id, as(OWNER, plan))).toMatchObject({ enquiry: { version: 1 }, review: { status: "submitted", sentVersion: 1 } });
+  }));
+
+  // --- The same press, again -------------------------------------------------
+
+  it("a press whose answer was lost is answered with what it made, whatever has happened since", async () => whileSending(bench, async () => {
+    const plan = await drawn(storedPlan("rigid-groups"), { spaceId: bench.them.hallId });
+    const send = composeSend(await seenBy(plan), { name: "Autumn supper" });
+    const words = asked("Isla Corran");
+    const first = went(await press(plan, send, words));
+    expect((await saved(plan, await seenBy(plan))).statusCode).toBe(200);
+    // Its ten for this hour are taken by others of its own, and the room is taken out of use.
+    for (let n = 1; n < AN_HOUR; n += 1) {
+      bench.nextMinute();
+      went(await press(plan, composeSend(await seenBy(plan)), words));
+    }
+    bench.nextMinute();
+    expect((await press(plan, composeSend(await seenBy(plan)), words)).statusCode).toBe(429);
+    await bench.db.update(schema.spaces).set({ deletedAt: new Date() }).where(eq(schema.spaces.id, bench.them.hallId));
+    try {
+      const before = [await everythingHeldOf(bench.pool, plan.id), await atTheVenue()];
+      const again = await press(plan, send, words);
+      expect(again.headers["idempotency-replay"]).toBe("true");
+      expect(went(again)).toEqual({ ...first, plan: { ...first.plan, replayed: true } });
+      expect([await everythingHeldOf(bench.pool, plan.id), await atTheVenue()]).toEqual(before);
+    } finally {
+      await bench.db.update(schema.spaces).set({ deletedAt: null }).where(eq(schema.spaces.id, bench.them.hallId));
+    }
+  }));
+
+  it("two of one press at the same moment are one enquiry and one version, and both are told so", async () => whileSending(bench, async () => {
+    for (let turn = 0; turn < 4; turn += 1) {
+      const plan = await drawn();
+      const send = composeSend(await seenBy(plan)), words = asked(`Twice ${String(turn)}`);
+      const both = (await Promise.all([press(plan, send, words), press(plan, send, words)])).map(went);
+      expect(both.map(({ plan: { replayed } }) => replayed).sort()).toEqual([false, true]);
+      expect(new Set(both.map(({ enquiryId }) => enquiryId)).size).toBe(1);
+      expect([(await ofThisPlan(plan)).length, (await versionsOf(bench.pool, plan.id)).length, (await sendsOf(bench.pool, plan.id)).length]).toEqual([1, 1, 1]);
+      // Whoever answers enquiries is told once.
+      const { rows: told } = await bench.pool.query<{ times: number }>(
+        "SELECT count(*)::int AS times FROM event_plan_notifications WHERE venue_id = $1 AND body LIKE $2 GROUP BY recipient_user_id, audience_role", [bench.them.venueId, `%${String(words["name"])} %`]);
+      expect(told.length).toBeGreaterThan(0);
+      expect(told.every(({ times }) => times === 1)).toBe(true);
+    }
+  }));
+
+  it("beside a save, what goes is one version whole: the one they saw, or none and no enquiry", async () => whileSending(bench, async () => {
+    for (let turn = 0; turn < 4; turn += 1) {
+      const plan = await drawn();
+      const copy = await seenBy(plan), send = composeSend(copy);
+      const [sent, save] = await Promise.all([press(plan, send, asked(`Beside ${String(turn)}`)), saved(plan, copy)]);
+      expect(save.statusCode).toBe(200);
+      const versions = await versionsOf(bench.pool, plan.id);
+      if (sent.statusCode === 201) {
+        const frozen = PlanSnapshotV1Schema.parse(versions[0]?.payload["plan"]);
+        expect(frozen.document.room.pieces.map(({ positionX }) => positionX)).toEqual(copy.document.room.pieces.map(({ positionX }) => positionX));
+        expect([versions.length, (await ofThisPlan(plan)).length]).toEqual([1, 1]);
+      } else {
+        expect([sent.statusCode, sent.json()]).toEqual([409, moved(1, 2)]);
+        expect([versions, await ofThisPlan(plan)]).toEqual([[], []]);
+      }
+    }
+  }));
+
+  // --- What does not go -----------------------------------------------------
+
+  it("a key is one press: with other words, of another version, of another plan or of an enquiry without one, it sends nothing", async () => whileSending(bench, async () => {
+    const plan = await drawn(), other = await drawn(), plain = await drawn();
+    const send = composeSend(await seenBy(plan)), words = asked("Ewan Strone");
+    went(await press(plan, send, words));
+    await refusedWith(plan, () => press(plan, send, { ...words, message: "TEST ONLY for 120 people" }), 409, KEY_REUSED);
+    expect((await saved(plan, await seenBy(plan))).statusCode).toBe(200);
+    const next = composeSend(await seenBy(plan));
+    await refusedWith(plan, () => press(plan, { ...next, key: send.key }, words), 409, KEY_REUSED);
+    await refusedWith(other, async () => press(other, { ...composeSend(await seenBy(other)), key: send.key }, words), 409, KEY_REUSED);
+    const key = randomUUID();
+    const kept = await bench.server.inject({ method: "POST", url: "/public/enquiries", headers: { ...as(MAKER, plain), [PLAN_SEND_KEY_HEADER]: key }, payload: { configurationId: plain.id, ...words } });
+    expect(kept.statusCode, kept.body).toBe(201);
+    await refusedWith(plain, async () => press(plain, { ...composeSend(await seenBy(plain)), key }, words), 409, KEY_REUSED);
+  }));
+
+  it("without a key, or without the plan, a version is not taken for one that went", async () => whileSending(bench, async () => {
+    const plan = await drawn();
+    const { body } = composeSend(await seenBy(plan));
+    const without = (headers: Record<string, string>, payload: object): Promise<Answered> => bench.server.inject({ method: "POST", url: "/public/enquiries", headers: { ...as(MAKER, plan), ...headers }, payload });
+    for (const headers of [{}, { [PLAN_SEND_KEY_HEADER]: "the first one" }]) {
+      await refusedWith(plan, () => without(headers, { configurationId: plan.id, ...asked("No Key"), plan: body }), 400,
+        { error: "Validation failed", code: "VALIDATION_ERROR", details: [{ path: ["idempotency-key"], message: "Idempotency-Key must be a uuid" }] });
+    }
+    await refusedWith(plan, () => without({ [PLAN_SEND_KEY_HEADER]: randomUUID() }, { venueSlug: "trades-hall-glasgow", ...asked("No Plan"), plan: body }), 400,
+      expect.objectContaining({ code: "VALIDATION_ERROR" }));
+  }));
+
+  it("only the browser that drew the plan sends it, and a plan that is somebody's takes no enquiry", async () => whileSending(bench, async () => {
+    const plan = await drawn();
+    const send = composeSend(await seenBy(plan));
+    for (const asker of [BY_LINK, ANOTHER_MAKER, OWNER, ADMIN]) await refusedWith(plan, () => press(plan, send, asked("Not Theirs"), asker), 403, FORBIDDEN);
+    const owned = await bench.plant(storedPlan("rigid-groups"), { ownerId: bench.them.readers.owner.id });
+    await refusedWith(owned, async () => press(owned, composeSend(await seenBy(owned, OWNER)), asked("Not Theirs"), OWNER), 404, { error: "Configuration not found", code: "NOT_FOUND" });
+  }));
+
+  it("a plan that is no longer what they saw does not go, and neither does the enquiry; none of it counts against them", async () => whileSending(bench, async () => {
+    const plan = await drawn(storedPlan("carried-keys"));
+    const copy = await seenBy(plan), send = composeSend(copy), words = asked("Rhona Skelbo");
+    await refusedWith(plan, () => press(plan, composeSend(copy, { digest: "0".repeat(64) }), words), 409, moved(1, 1));
+    // The plan as a link shows it, without its notes, is not the one its maker has on screen.
+    await refusedWith(plan, async () => press(plan, composeSend(await seenBy(plan, BY_LINK)), words), 409, moved(1, 1));
+    await refusedWith(plan, () => press(plan, composeSend(copy, { removals: 0 }), words), 409,
+      { error: "Words were removed from this plan for privacy, so it was not sent.", code: "WORDS_REMOVED", details: { removals: 1, notesRemovedAt: expect.any(Number) as unknown } });
+    expect((await saved(plan, copy)).statusCode).toBe(200);
+    for (let n = 0; n < AN_HOUR; n += 1) {
+      bench.nextMinute();
+      await refusedWith(plan, () => press(plan, send, words), 409, moved(1, 2));
+    }
+    went(await press(plan, composeSend(await seenBy(plan)), words));
+  }));
+
+  it("while sending is shut nothing goes and the plan says so, and a press that went before is still answered", async () => whileSending(bench, async () => {
+    const plan = await drawn();
+    const before = composeSend(await seenBy(plan)), words = asked("Struan Alder");
+    const first = went(await press(plan, before, words));
+    await setSending(bench.pool, "closed");
+    try {
+      expect((await bench.open(plan.id, as(MAKER, plan))).access.can.send).toBeNull();
+      await refusedWith(plan, async () => press(plan, composeSend(await seenBy(plan)), words), 409, NOT_OPEN);
+      expect(went(await press(plan, before, words)).plan).toEqual({ ...first.plan, replayed: true });
+    } finally {
+      await setSending(bench.pool, "open");
+    }
+  }));
+
+  it("a venue that takes no enquiries is offered none: the plan says so, and the route the same", async () => whileSending(bench, async () => {
+    const plan = await drawn();
+    const send = composeSend(await seenBy(plan));
+    const asItWas = process.env["TWIN_PUBLIC_VENUE_SLUGS"];
+    process.env["TWIN_PUBLIC_VENUE_SLUGS"] = "another-hall";
+    try {
+      expect((await bench.open(plan.id, as(MAKER, plan))).access.can.send).toBeNull();
+      await refusedWith(plan, () => press(plan, send, asked("Closed Door")), 404, { error: "Venue not found", code: "NOT_FOUND" });
+    } finally {
+      if (asItWas === undefined) delete process.env["TWIN_PUBLIC_VENUE_SLUGS"];
+      else process.env["TWIN_PUBLIC_VENUE_SLUGS"] = asItWas;
+    }
+    went(await press(plan, send, asked("Closed Door")));
+  }));
+
+  it("the venue's desk is told of each enquiry which version came with it and whether the layout was changed since, and the guest's own reading is not", async () => whileSending(bench, async () => {
+    const plan = await drawn(), plain = await drawn();
+    const first = went(await press(plan, composeSend(await seenBy(plan)), asked("Desk Guest")));
+    expect((await saved(plan, await seenBy(plan))).statusCode).toBe(200);
+    bench.nextMinute();
+    const second = went(await press(plan, composeSend(await seenBy(plan)), asked("Desk Guest")));
+    const kept = await bench.server.inject({ method: "POST", url: "/public/enquiries", headers: { ...as(MAKER, plain), [PLAN_SEND_KEY_HEADER]: randomUUID() }, payload: { configurationId: plain.id, ...asked("Desk Guest") } });
+    const third = kept.json<{ data: { enquiryId: string } }>().data.enquiryId;
+    const read = async (id: string, headers: Record<string, string>): Promise<unknown> => {
+      const answer = await bench.server.inject({ method: "GET", url: `/enquiries/${id}`, headers });
+      expect(answer.statusCode, answer.body.slice(0, 300)).toBe(200);
+      return answer.json<{ data: { planSent?: unknown } }>().data.planSent;
+    };
+    const desk = as(ADMIN, plan);
+    expect(await read(first.enquiryId, desk)).toEqual({ version: 1, sentAt: first.plan.sentAt, savedSince: true });
+    expect(await read(second.enquiryId, desk)).toEqual({ version: 2, sentAt: second.plan.sentAt, savedSince: false });
+    expect(await read(third, desk)).toBeUndefined();
+    const list = await bench.server.inject({ method: "GET", url: "/enquiries?order=created_desc&limit=100", headers: desk });
+    const rows = list.json<{ data: { id: string; planSent?: { version: number }; idempotencyKey?: unknown }[] }>().data;
+    expect([first.enquiryId, second.enquiryId, third].map((id) => rows.find((row) => row.id === id)?.planSent?.version)).toEqual([1, 2, undefined]);
+    expect(rows.some((row) => "idempotencyKey" in row)).toBe(false);
+    // Somebody whose own enquiry it is by now reads it as before.
+    await bench.pool.query("UPDATE enquiries SET user_id = $2 WHERE id = $1", [first.enquiryId, bench.them.readers.owner.id]);
+    expect(await read(first.enquiryId, as(OWNER, plan))).toBeUndefined();
+  }));
+
+  it.each(["submitted", "under_review", "approved", "archived"])("a plan that the venue has for review takes no other version: %s", async (review) => whileSending(bench, async () => {
+    const plan = await drawn(storedPlan("rigid-groups"), { review });
+    const at = "2026-12-20T10:00:00.000Z";
+    await bench.pool.query("UPDATE configurations SET submitted_at = $2 WHERE id = $1", [plan.id, at]);
+    const envelope = await bench.open(plan.id, as(MAKER, plan));
+    expect(envelope.access.can.send).toBeNull();
+    await refusedWith(plan, () => press(plan, composeSend(copyOf(envelope)), asked("With Them")), 409,
+      { error: `Cannot submit from state '${review}'`, code: "INVALID_TRANSITION", currentStatus: review, details: { sentAt: at } });
+  }));
+
+  it("where the version cannot be written the enquiry is not kept either, and the same press goes once it can", async () => whileSending(bench, async () => {
+    const plan = await drawn();
+    const send = composeSend(await seenBy(plan), { name: "Autumn supper" }), words = asked("Half Way");
+    for (const [error, status, body] of [
+      [new Error("TEST ONLY the disk is full"), 500, expect.anything() as unknown],
+      [Object.assign(new Error("TEST ONLY deadlock detected"), { code: "40P01" }), 409, RETRY],
+    ] as const) {
+      for (let n = 0; n < AN_HOUR; n += 1) {
+        bench.nextMinute();
+        vi.mocked(createSnapshot).mockRejectedValueOnce(error);
+        await refusedWith(plan, () => press(plan, send, words), status, body);
+      }
+    }
+    expect(went(await press(plan, send, words)).plan).toMatchObject({ name: "Autumn supper", replayed: false });
+    // What was wrong is in the log, and whose plan it was is not.
+    const lines = bench.lines.filter((line) => line.includes("enquiry.plan_retry"));
+    expect(lines).toHaveLength(AN_HOUR);
+    for (const line of lines) for (const word of [plan.id, "Half Way", String(words["email"])]) expect(line).not.toContain(word);
+  }));
+
+  // --- What is kept of people -----------------------------------------------
+
+  it("whoever sent it and is erased is taken out of the version too, wherever they are named in it", async () => whileSending(bench, async () => {
+    const name = "Catriona Balgray";
+    const table = storedPlan("event-details");
+    const pieces = table.stored.room.pieces.map((piece, n) => (n === 0 ? { ...piece, label: `Table for ${name}` } : piece));
+    const brief = table.stored.brief === null ? null : { ...table.stored.brief, title: `${name} at forty` };
+    const plan = await drawn({ ...table, stored: { ...table.stored, brief, room: { ...table.stored.room, pieces } } });
+    went(await press(plan, composeSend(await seenBy(plan), { name: `Dinner for ${name}` }), { ...asked("x"), name, email: `test-only-balgray-${run}@example.test` }));
+    expect(JSON.stringify((await versionsOf(bench.pool, plan.id))[0]?.payload["plan"])).toContain("Balgray");
+    const [enquiry] = await ofThisPlan(plan);
+    const erased = await bench.server.inject({ method: "POST", url: `/people/${enquiry?.contact_id ?? ""}/erase`, headers: as(ADMIN, plan), payload: {} });
+    expect(erased.statusCode, erased.body.slice(0, 500)).toBe(200);
+    expect(await everythingHeldOf(bench.pool, plan.id)).not.toContain("Balgray");
+    // The version is still that version, and the screen that holds the name can send nothing back.
+    const frozen = PlanSnapshotV1Schema.parse((await versionsOf(bench.pool, plan.id))[0]?.payload["plan"]);
+    expect(frozen.document.brief?.title).toBe("Erased at forty");
+    expect((await bench.open(plan.id, as(MAKER, plan))).plan.removals).toBe(2);
+  }));
+
+  it("the version keeps nothing once the enquiry is gone: the plan goes with the next night's sweep, and not before", async () => whileSending(bench, async () => {
+    const plan = await drawn(), alsoSent = await drawn(), untouched = await drawn();
+    for (const each of [plan, alsoSent]) went(await press(each, composeSend(await seenBy(each)), asked("Gone Later")));
+    // A version that the venue was also asked to decide on is the venue's own record.
+    const [version] = await versionsOf(bench.pool, alsoSent.id);
+    await bench.pool.query(
+      "INSERT INTO plan_sends (configuration_id, send_key, kind, revision, snapshot_id, version_created, sent_by, sent_at) VALUES ($1, $2, 'review', 1, $3, false, $4, now())",
+      [alsoSent.id, randomUUID(), version?.id, bench.them.readers.owner.id]);
+    const left = async (): Promise<readonly boolean[]> => {
+      await cleanupPreviewConfigurations(bench.db as never, new Date(Date.now() + 73 * 3_600_000));
+      const { rows } = await bench.pool.query<{ id: string }>("SELECT id FROM configurations WHERE id = ANY($1)", [[plan.id, alsoSent.id, untouched.id]]);
+      return [plan, alsoSent, untouched].map(({ id }) => rows.some((row) => row.id === id));
+    };
+    expect(await left()).toEqual([true, true, false]);
+    await bench.pool.query("DELETE FROM guest_leads WHERE first_enquiry_id IN (SELECT id FROM enquiries WHERE configuration_id = ANY($1))", [[plan.id, alsoSent.id]]);
+    await bench.pool.query("DELETE FROM enquiries WHERE configuration_id = ANY($1)", [[plan.id, alsoSent.id]]);
+    expect(await left()).toEqual([false, true, false]);
+    expect([await versionsOf(bench.pool, plan.id), await sendsOf(bench.pool, plan.id)]).toEqual([[], []]);
+  }));
+
+  it("the digest it is judged by is the plan's as its maker was given it", async () => whileSending(bench, async () => {
+    const plan = await drawn(storedPlan("carried-keys"));
+    const copy = await seenBy(plan);
+    expect(planDocumentDigest(copy.document)).toBe(copy.digest);
+    expect(JSON.stringify(copy.document)).toContain(STORED_NOTE);
+    went(await press(plan, composeSend(copy), asked("With Notes")));
+  }));
+});

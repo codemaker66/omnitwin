@@ -830,13 +830,18 @@ function EnquiryTools({ enquiry, canCreateOpportunity, creatingOpportunity, oppo
   // only the commercial team is offered it at all. Holding a date lives with
   // the Diary's answer, In the Diary.
   const offersOpportunity = canCreateOpportunity && enquiry.state !== "approved" && enquiry.state !== "draft";
+  const layoutNoteId = useId();
   if (!offersOpportunity && enquiry.configurationId === null) return null;
+  // "Open their layout" opens it as it is saved now, which need not be what came with this enquiry.
+  const layoutNote = enquiry.configurationId === null || enquiry.planSent === undefined ? null
+    : enquiry.planSent.savedSince ? "Their layout has been changed since they sent this enquiry." : "Their layout is as it was when they sent this enquiry.";
   return (
     <section className="enq-section">
       <h3>Tools</h3>
       <div className="enq-actions">
         {enquiry.configurationId !== null && (
-          <a className="enq-quiet" href={`/plan/${enquiry.configurationId}`} target="_blank" rel="noreferrer">
+          <a className="enq-quiet" href={`/plan/${enquiry.configurationId}`} target="_blank" rel="noreferrer"
+            aria-describedby={layoutNote === null ? undefined : layoutNoteId}>
             Open their layout <ArrowUpRight size={16} aria-hidden="true" />
             <span className="vv-sr-only"> (opens in a new tab)</span>
           </a>
@@ -849,6 +854,7 @@ function EnquiryTools({ enquiry, canCreateOpportunity, creatingOpportunity, oppo
           </button>
         )}
       </div>
+      {layoutNote !== null && <p className="enq-tools__note" id={layoutNoteId}>{layoutNote}</p>}
       {offersOpportunity && opportunityFailure !== null && <p className="enq-confirm__error" role="alert">{opportunityFailure}</p>}
     </section>
   );
