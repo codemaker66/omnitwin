@@ -1,0 +1,47 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "check-sh",
+          "dir": ".",
+          "run": "env -u CI -u GITHUB_ACTIONS -u LAB_PG $(env | grep -o '^VENVIEWER_[A-Z0-9_]*' | sed 's/^/-u /' | tr '\\n' ' ') CHECK_SECONDS=2000 bash scripts/check.sh"
+        },
+        {
+          "name": "every-type",
+          "dir": ".",
+          "run": "pnpm -r typecheck"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "the-files-are-gone",
+          "dir": ".",
+          "run": "for f in tools/reconstruction-foundry/src/local-offline-normalization-preview-container-preflight.ts tools/reconstruction-foundry/src/local-offline-normalization-preview-sandbox-contract.ts tools/reconstruction-foundry/src/offline-normalization-preview-container-entry.ts packages/reconstruction-foundry/src/offline-normalize-mesh-glb-preview-sandbox-wire.ts packages/reconstruction-foundry/src/offline-normalize-mesh-glb-preview-sandbox-worker.ts packages/reconstruction-foundry/src/activation-v1-authenticated-evidence-bytes.ts packages/reconstruction-foundry/src/activation-v1-runner-transcript-frame-order.ts packages/reconstruction-foundry/src/derivative-normalization-output-bundle.ts packages/reconstruction-foundry/src/derivative-normalization-output-contract.ts packages/reconstruction-foundry/src/execution-control.ts packages/reconstruction-foundry/src/execution-dispatch.ts packages/reconstruction-foundry/src/execution-replay.ts packages/reconstruction-foundry/src/inspect-sources-worker.ts packages/reconstruction-foundry/src/ply-point-cloud-source-facts.ts packages/reconstruction-foundry/src/provider-recommendation.ts; do test ! -e $f || { echo still there: $f; exit 1; }; done; echo all gone"
+        },
+        {
+          "name": "builds",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build && pnpm --filter @omnitwin/reconstruction-foundry build && pnpm --filter @omnitwin/reconstruction-foundry-cli build && pnpm --filter @omnitwin/api build"
+        },
+        {
+          "name": "small-app-suites",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/reconstruction-foundry test && pnpm --filter @omnitwin/reconstruction-foundry-cli test"
+        },
+        {
+          "name": "small-app-starts-and-works",
+          "dir": ".",
+          "run": "node .checks-lab/small-app.mjs /tmp/small-app-source"
+        },
+        {
+          "name": "other-commands",
+          "dir": ".",
+          "run": "node .checks-lab/other-commands.mjs"
+        }
+      ]
+    }
+  }
+}

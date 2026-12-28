@@ -25,7 +25,6 @@
   "src/__tests__/sheet-release-identity.test.ts": 5,
   "src/__tests__/hallkeeper-long-notes-postgres.test.ts": 4,
   "src/__tests__/page-check.test.ts": 4,
-  "src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts": 4,
   "src/__tests__/competitor-watch-postgres.test.ts": 3,
   "src/__tests__/hallkeeper-progress-postgres.test.ts": 3,
   "src/__tests__/hallkeeper-timing-postgres.test.ts": 3,
