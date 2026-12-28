@@ -1,0 +1,83 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-core",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.core.json"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/studio-bridge",
+     "run": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/"
+    },
+    {
+     "name": "build",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.build.json && node -e \"import('./dist/index.js').then((made) => { if (typeof made.createBridge !== 'function') process.exit(1); })\""
+    },
+    {
+     "name": "the-one-file",
+     "dir": "packages/studio-bridge",
+     "run": "VITE_API_URL=https://api.example.test VITE_CLERK_PUBLISHABLE_KEY=\"pk_test_$(printf 'made-up.example.test$' | base64)\" node scripts/build.mjs"
+    },
+    {
+     "name": "the-kit-is-packed",
+     "dir": "packages/studio-bridge",
+     "run": "node scripts/pack-kit.mjs \"$LAB_OUT/kit\" && ls -l \"$LAB_OUT/kit\" \"$LAB_OUT/kit/fixtures\""
+    },
+    {
+     "name": "every-types-test",
+     "dir": "packages/types",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default"
+    },
+    {
+     "name": "every-case",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/vitest/vitest.mjs run --reporter=default"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "the-new-cases-under-load",
+     "tests": "load.txt",
+     "pkg": "studio-bridge",
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "sessions-with-earlier-versions",
+     "run": "node .checks-lab/many.mjs 2 with-earlier-versions src/__tests__/protocol/sessions.history.test.ts 16460001 12 1000 4"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "sessions-with-earlier-versions-on-devices-that-fail",
+     "run": "node .checks-lab/many.mjs 3 with-earlier-versions-failing src/__tests__/records/bad-device.history.test.ts 16480001 10 1000 4"
+    },
+    {
+     "name": "sessions-with-earlier-versions-over-the-real-records",
+     "run": "node .checks-lab/many.mjs 3 with-earlier-versions-real src/__tests__/records/machine.sessions.test.ts 16490001 6 1000 4 \"looks at the plan's earlier versions\""
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "planted-in-the-bridge",
+     "run": "node .checks-lab/planted.mjs 0 1 4"
+    }
+   ]
+  }
+ }
+}

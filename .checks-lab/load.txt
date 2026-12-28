@@ -1,0 +1,12 @@
+src/__tests__/protocol/history.test.ts
+src/__tests__/protocol/explore.history.test.ts
+src/__tests__/protocol/sharing.test.ts
+src/__tests__/protocol/timing.test.ts
+src/__tests__/protocol/sending.test.ts
+src/__tests__/protocol/tabs.test.ts
+src/__tests__/protocol/before-sign-in.test.ts
+src/__tests__/protocol/later-release.test.ts
+src/__tests__/browser/network.test.ts
+src/__tests__/browser/bridge-in-a-page.test.ts
+src/__tests__/browser/parts.test.ts
+src/__tests__/records/bridge-record.test.ts

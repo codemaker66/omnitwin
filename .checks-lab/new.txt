@@ -1,0 +1,5 @@
+src/__tests__/protocol/history.test.ts
+src/__tests__/protocol/explore.history.test.ts
+src/__tests__/browser/network.test.ts
+src/__tests__/protocol/sessions.history.test.ts
+src/__tests__/protocol/sharing.test.ts

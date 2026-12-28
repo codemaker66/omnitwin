@@ -1,0 +1,466 @@
+{
+ "a-lost-press-is-not-asked-again-once-the-sheet-is-shut": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "  if (event.type === \"waited\") return state.ask === null || !state.waits ? still(state) : asks(state, state.ask.what, state.ask.does, state.ask.tries + 1);\n  if (!state.isOpen) return still(state);",
+  "to": "  if (!state.isOpen) return still(state);\n  if (event.type === \"waited\") return state.ask === null || !state.waits ? still(state) : asks(state, state.ask.what, state.ask.does, state.ask.tries + 1);",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "shutting-the-sheet-forgets-the-press": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "still(isBringing(state) ? { ...state, isOpen: false } : {",
+  "to": "still(isBringing(state) && state.unsure !== null ? { ...state, isOpen: false } : {",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "a-press-of-theirs-gives-way-to-the-next": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "  if (isBringing(state)) return still(state);\n  switch",
+  "to": "  if (state.isBack) return still(state);\n  switch",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "it-goes-without-a-connection": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "if (!event.online) return still(",
+  "to": "if (!event.online && state.list === null) return still(",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "what-may-have-been-done-over-an-older-version-still-counts": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "state.unsure?.over === event.over ? state.unsure : null;",
+  "to": "state.unsure;",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "an-answer-to-an-older-question-is-taken": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "state.ask?.request === event.request ? answered",
+  "to": "state.ask !== null ? answered",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "any-version-will-do": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "if (!read.success || read.data.data.revision !== does.revision)",
+  "to": "if (!read.success)",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "a-refused-version-says-nothing-changed-and-does-not-ask-the-plan": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "[\"changed\", \"locked\", \"not-open\"].includes(trouble.why) ? {",
+  "to": "[\"locked\", \"not-open\"].includes(trouble.why) ? {",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "who-may-not-see-it-keeps-the-list": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "return { state: { ...NOT_LOOKING_BACK, isOpen: state.isOpen, requests: state.requests, trouble }",
+  "to": "return { state: { ...state, ask: null, waits: false, trouble }",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "no-new-token-is-asked-for": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "if (trouble.why === \"signed-out\" && !ask.fresh)",
+  "to": "if (trouble.why === \"signed-out\" && ask.tries > 9)",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "a-lost-press-is-over-at-once": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "if (wait !== undefined) return {",
+  "to": "if (wait !== undefined && does.what !== \"bring-back\") return {",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "the-list-is-not-asked-what-became-of-it": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "trouble: { why: \"no-answer\", what: \"bring-back\" }, isStale: true });",
+  "to": "trouble: { why: \"no-answer\", what: \"bring-back\" } });",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "the-plan-is-not-asked-what-became-of-it": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "      const now = rests({ ...state, unsure, trouble: { why: \"no-answer\", what: \"bring-back\" }, isStale: true });\n      return { ...now, effects: [{ type: \"check-plan\" }, ...now.effects] };",
+  "to": "      const now = rests({ ...state, unsure, trouble: { why: \"no-answer\", what: \"bring-back\" }, isStale: true });\n      return now;",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "somebody-elses-version-passes-for-theirs": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "const isIt = from !== null && unsure.from.includes(from);",
+  "to": "const isIt = next !== undefined;",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "one-that-somebody-went-on-from-is-opened": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "if (isIt && current === unsure.over + 1)",
+  "to": "if (isIt)",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "it-is-sure-too-soon": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "const maySay = !isIt && (entries",
+  "to": "const maySay = (entries",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "it-is-sure-though-the-list-does-not-reach-that-far": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "const maySay = !isIt && (entries.at(-1)?.revision ?? 0) <= unsure.over + 1;",
+  "to": "const maySay = !isIt;",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "the-list-loses-what-was-read-further-back": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "return older.length === 0 ? page :",
+  "to": "return older.length >= 0 ? page :",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "two-lists-that-do-not-meet-are-joined": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": " || !was.entries.some(({ revision }) => revision === last)) return page;",
+  "to": ") return page;",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "the-saves-of-the-sitting-before-are-shown-too": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "revision >= sitting.first && revision <= sitting.of",
+  "to": "revision <= sitting.of",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "there-are-always-more-saves": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "before: isAll ? null : page.before",
+  "to": "before: page.before",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "a-sitting-that-went-on-keeps-its-old-saves": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "sitting: now.entries.some(({ revision, first }) => revision === sitting?.of && first === sitting.first) ? sitting : null",
+  "to": "sitting",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "a-failed-list-wipes-what-became-of-a-press": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "trouble: stands ?? { why: \"no-answer\", what: ask.what }",
+  "to": "trouble: { why: \"no-answer\", what: ask.what }",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "reading-the-list-wipes-what-became-of-a-press": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "const trouble = what === \"list\" && !wasReading(state.trouble) ? state.trouble : null;",
+  "to": "const trouble = null;",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "a-list-that-gave-way-is-not-read": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "isStale: state.isStale || state.ask?.what === \"list\", trouble: null });",
+  "to": "isStale: state.isStale, trouble: null });",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "any-line-can-be-looked-at": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "return inTheList(state, event.revision) === undefined ? still(state) :",
+  "to": "return state.list === null ? still(state) :",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "a-list-that-failed-stays-failed-when-they-come-back": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "(state.list === null || state.unsure !== null || wasReading(state.trouble)) ?",
+  "to": "state.unsure !== null ?",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "a-reader-by-a-link-has-the-button": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "record.base !== null && record.base.withheld.length === 0\n    && record.about.reader !== \"link\" && ",
+  "to": "record.base !== null\n    && ",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "a-plan-of-the-earlier-planner-has-the-button": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": " && record.about.format === 2 && ",
+  "to": " && ",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "it-takes-the-place-of-unsaved-work": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "phase === \"saved\" && readOnly === null",
+  "to": "(phase === \"saved\" || phase === \"saving\") && readOnly === null",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "it-takes-the-place-of-a-plan-that-is-being-sent": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": " && reload === null && !isUnderWay(send);",
+  "to": " && reload === null;",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "it-can-be-brought-back-over-an-older-page": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "pressing === null && reload === null && !isUnderWay",
+  "to": "pressing === null && !isUnderWay",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "an-old-list-calls-its-first-line-the-plan-now": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "!hearsOfNewer(state) || isListOld(state, look) ? null",
+  "to": "!hearsOfNewer(state) ? null",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "a-page-that-hears-nothing-calls-it-the-plan-now": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "!hearsOfNewer(state) || isListOld(state, look) ? null",
+  "to": "isListOld(state, look) ? null",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "it-does-not-say-that-the-plan-has-moved": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "...(moved === null ? [] : [moved])",
+  "to": "...[]",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "the-clash-is-called-a-newer-version": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "  if (phase === \"changed-elsewhere\" && cause === \"newer\") return HISTORY_WORDS.choose;\n",
+  "to": "  if (phase === \"changed-elsewhere\" && cause === \"newer\") return HISTORY_WORDS.moved;\n",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "it-says-nothing-was-done-when-nobody-knows": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "=> unsure === null && trouble !== null &&",
+  "to": "=> trouble !== null &&",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "a-client-reads-a-colleague": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "return reader === \"venue\" || reader === \"platform\" ? HISTORY_WORDS.who.colleague :",
+  "to": "return reader !== \"maker\" ? HISTORY_WORDS.who.colleague :",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "the-notes-that-go-are-not-told": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "...(notesThatGo > 0 ? [HISTORY_WORDS.notesGo(notesThatGo)] : [])",
+  "to": "...(notesThatGo > 99 ? [HISTORY_WORDS.notesGo(notesThatGo)] : [])",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "it-can-be-pressed-while-it-is-under-way": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "isNow || over === null || look.ask !== null || look.isBack ? null",
+  "to": "isNow || over === null || look.isBack ? null",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "the-plan-now-can-be-brought-back": {
+  "file": "packages/studio-bridge/src/core/protocol/history-sheet.ts",
+  "from": "bringWords: isNow || over === null",
+  "to": "bringWords: over === null",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "the-page-loads-itself-again-while-they-look": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": " && !this.lookedBack.isOpen && this.isAtRest()",
+  "to": " && this.isAtRest()",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "the-page-does-not-load-itself-again-once-it-is-shut": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "        else this.opensOn({ revision: effect.revision, from: effect.from });\n      }\n      if (event.type === \"shut\") this.reloadsAtRest();",
+  "to": "        else this.opensOn({ revision: effect.revision, from: effect.from });\n      }",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "the-list-is-not-read-again-for-a-newer-version": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (newer === null ? isStale && trouble === null : newer !== this.listReadFor) {",
+  "to": "if (newer === null && isStale && trouble === null) {",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "the-next-page-is-told-nothing": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "      this.ports.device.set(\"tab\", BROUGHT_BACK, JSON.stringify(broughtBack));\n",
+  "to": "      JSON.stringify(broughtBack);\n",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "it-is-told-at-every-opening": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "      device.remove(\"tab\", BROUGHT_BACK);\n",
+  "to": "",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "nothing-is-said-of-a-press-once-the-sheet-is-shut": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "else if (wasBringing && !isOpen && ask === null && trouble !== null)",
+  "to": "else if (wasBringing && isOpen && ask === null && trouble !== null)",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "what-they-have-read-in-the-sheet-stays-at-the-line": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (event.type === \"opened\") this.hear({ type: \"not-brought-back\", known: null });\n      else if",
+  "to": "if",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "a-list-outlives-the-reader-who-may-see-it": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (!may) this.lookedBack = {",
+  "to": "if (!may && trouble !== null) this.lookedBack = {",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "what-may-have-been-done-is-forgotten-while-they-may-not-look": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "{ ...NOT_LOOKING_BACK, unsure, isOpen, isStale: isOpen,",
+  "to": "{ ...NOT_LOOKING_BACK, isOpen, isStale: isOpen,",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "the-press-does-not-look-whether-it-may": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "          if (over !== null) this.looksBack({ type: \"bring-back\", over, online",
+  "to": "          this.looksBack({ type: \"bring-back\", over: over ?? this.state?.record?.base?.revision ?? 0, online",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "unsent-work-is-left-behind": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "      if (hasUnsent(turn.state) || turn.state.pressing !== null || isUnderWay(turn.state.send)) timerRang(turn, \"state\");\n      else pressReload(turn);",
+  "to": "      pressReload(turn);",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "the-next-page-calls-it-a-newer-version": {
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": "broughtBack.revision === record?.base?.revision && (notice",
+  "to": "broughtBack.revision !== record?.base?.revision && (notice",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "another-version-passes-for-the-one-brought-back": {
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": "broughtBack !== null && broughtBack.revision === record?.base?.revision && (notice",
+  "to": "broughtBack !== null && (notice",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "an-unknown-end-is-called-a-no": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "notice.known ? says.notBroughtBack : says.broughtBackUnknown",
+  "to": "says.notBroughtBack",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "a-page-of-the-list-is-asked-for-from-the-top": {
+  "file": "packages/studio-bridge/src/browser/network.ts",
+  "from": "[`before=${String(does.before)}`]",
+  "to": "[]",
+  "by": [
+   "browser/network"
+  ]
+ },
+ "each-save-is-asked-for-as-the-sittings": {
+  "file": "packages/studio-bridge/src/browser/network.ts",
+  "from": "...(does.each ? [\"each=save\"] : [])",
+  "to": "...[]",
+  "by": [
+   "browser/network"
+  ]
+ },
+ "it-is-brought-back-over-the-version-itself": {
+  "file": "packages/studio-bridge/src/browser/network.ts",
+  "from": "body: { expectedRevision: does.expectedRevision }",
+  "to": "body: { expectedRevision: does.revision }",
+  "by": [
+   "browser/network"
+  ]
+ }
+}
