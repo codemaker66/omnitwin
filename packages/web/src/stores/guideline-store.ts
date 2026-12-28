@@ -13,8 +13,6 @@ export interface GuidelineState {
   readonly toggle: () => void;
   readonly placeGuideline: (wallHit: WallHit) => void;
   readonly removeGuideline: (id: number) => void;
-  /** Clear all guidelines. */
-  readonly clearAll: () => void;
 }
 
 export const useGuidelineStore = create<GuidelineState>()((set, get) => ({
@@ -51,9 +49,5 @@ export const useGuidelineStore = create<GuidelineState>()((set, get) => ({
     set({
       guidelines: state.guidelines.filter((g) => g.id !== id),
     });
-  },
-
-  clearAll: () => {
-    set({ guidelines: [] });
   },
 }));

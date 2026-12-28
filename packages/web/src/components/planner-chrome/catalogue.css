@@ -220,7 +220,6 @@
 .pc-catalogue.has-store .pc-ccard__choices { bottom: 22px; }
 
 .pc-ccard__store.is-empty { color: var(--house-amber-mark); }
-.pc-ccard.is-disabled .pc-ccard__store { opacity: 1; }
 
 /* Seat chip, top left, on dining pieces: Inter 12/600 on a forest pill. */
 .pc-ccard__seats {

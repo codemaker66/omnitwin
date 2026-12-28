@@ -137,26 +137,4 @@ describe("guideline-store", () => {
       expect(useGuidelineStore.getState().guidelines).toHaveLength(1);
     });
   });
-
-  // -----------------------------------------------------------------------
-  // clearAll
-  // -----------------------------------------------------------------------
-
-  describe("clearAll", () => {
-    it("removes all guidelines", () => {
-      useGuidelineStore.getState().activate();
-      useGuidelineStore.getState().placeGuideline({ axis: "x", position: 0, wallCoord: 1 });
-      useGuidelineStore.getState().placeGuideline({ axis: "z", position: 0, wallCoord: 2 });
-      useGuidelineStore.getState().placeGuideline({ axis: "x", position: 0, wallCoord: 3 });
-
-      useGuidelineStore.getState().clearAll();
-      expect(useGuidelineStore.getState().guidelines).toEqual([]);
-    });
-
-    it("does not affect active state", () => {
-      useGuidelineStore.getState().activate();
-      useGuidelineStore.getState().clearAll();
-      expect(useGuidelineStore.getState().active).toBe(true);
-    });
-  });
 });

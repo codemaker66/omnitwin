@@ -5,7 +5,6 @@ import { useCockpitStore } from "../../../stores/cockpit-store.js";
 import { useBookmarkStore } from "../../../stores/bookmark-store.js";
 import { usePlannerCaptureRoom } from "../../../hooks/use-room-runtime-splat.js";
 import { roomSplatBundle } from "../../../data/room-splat-bundles.js";
-import { TRADES_HALL_RUNTIME_ROOMS } from "../../../lib/runtime-package-resolution.js";
 import { FloatingWidgetFrame, type FloatingWidgetPlacement } from "../../shared/FloatingWidgetFrame.js";
 import "./CanvasLayerControls.css";
 import { recordPlannerArrivalChoice } from "../../../lib/planner-room-arrival.js";
@@ -67,8 +66,6 @@ const LAYER_CONTROLS_AVOID_SELECTORS = [
  */
 function walkAvailableForSlug(captureRoom: string | null): boolean {
   if (captureRoom === null) return false;
-  const known = TRADES_HALL_RUNTIME_ROOMS.some((room) => room.slug === captureRoom);
-  if (!known) return false;
   const bundle = roomSplatBundle(captureRoom);
   return bundle !== null && bundle.spawn !== null && bundle.bounds !== null;
 }

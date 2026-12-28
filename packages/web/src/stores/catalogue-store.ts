@@ -1,6 +1,6 @@
 import { create } from "zustand";
-import { seatBaseSlug, type FurnitureCategory } from "@omnitwin/types";
-import { CATALOGUE_CATEGORIES, getCatalogueItem } from "../lib/catalogue.js";
+import { seatBaseSlug } from "@omnitwin/types";
+import { getCatalogueItem } from "../lib/catalogue.js";
 import {
   cardIdOf,
   cardMainItem,
@@ -37,8 +37,6 @@ export interface CatalogueState {
   readonly drawerOpen: boolean;
   /** Currently selected catalogue item ID (ready for placement). Null if none. */
   readonly selectedItemId: string | null;
-  /** Active category tab in the drawer. */
-  readonly activeCategory: FurnitureCategory;
   /** Whether user is actively dragging an item from the shop bar. */
   readonly dragActive: boolean;
   /** The card in hand, or null. */
@@ -62,8 +60,6 @@ export interface CatalogueState {
   readonly endDrag: () => void;
   /** Clear the current selection (cancel placement). */
   readonly clearSelection: () => void;
-  /** Switch the active category tab. */
-  readonly setCategory: (category: FurnitureCategory) => void;
 
   /** Put a card in hand; it stays armed until cancelled. False when the card names nothing the catalogue holds. */
   readonly armCard: (cardId: CardId, params?: CardParamsRequest) => boolean;
@@ -117,7 +113,6 @@ export const useCatalogueStore = create<CatalogueState>()((set, get) => {
   return {
     drawerOpen: false,
     ...EMPTY_HAND,
-    activeCategory: CATALOGUE_CATEGORIES[0] ?? "table",
     rememberedSeats: {},
 
     openDrawer: () => {
@@ -151,10 +146,6 @@ export const useCatalogueStore = create<CatalogueState>()((set, get) => {
 
     clearSelection: () => {
       set(EMPTY_HAND);
-    },
-
-    setCategory: (category: FurnitureCategory) => {
-      set({ activeCategory: category });
     },
 
     armCard: (cardId, params) => arm(cardId, params, false),

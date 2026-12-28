@@ -14,7 +14,6 @@ import { useCardsStore } from "../../../stores/cards-store.js";
 import { useCatalogueStore } from "../../../stores/catalogue-store.js";
 import { useCockpitStore } from "../../../stores/cockpit-store.js";
 import { usePlacementStore } from "../../../stores/placement-store.js";
-import { useRailDropStore } from "../../../stores/rail-drop-store.js";
 import { useSelectionStore } from "../../../stores/selection-store.js";
 import { getCatalogueItemBySlug } from "../../../lib/catalogue.js";
 
@@ -32,7 +31,6 @@ beforeEach(() => {
   useCatalogueStore.getState().disarm();
   useCockpitStore.getState().setWalkMode(false);
   usePlacementStore.getState().clearAll();
-  useRailDropStore.getState().reset();
   useSelectionStore.getState().clearSelection();
 });
 afterEach(() => {
@@ -172,13 +170,6 @@ describe("where it shows", () => {
     render(<Rail />);
     act(() => { useCockpitStore.getState().setWalkMode(true); });
     expect(screen.queryByRole("toolbar", { name: "Furniture cards" })).toBeNull();
-  });
-
-  it("publishes its place for putting a piece back, and forgets it when it goes", () => {
-    const { unmount } = render(<Rail />);
-    expect(useRailDropStore.getState().rect).not.toBeNull();
-    unmount();
-    expect(useRailDropStore.getState().rect).toBeNull();
   });
 });
 

@@ -77,19 +77,6 @@ describe("TapeMeasure store integration", () => {
     expect(wallHit).toBeNull();
   });
 
-  it("clearAll removes every guideline", () => {
-    useGuidelineStore.getState().activate();
-
-    const hit1 = detectWallHit([-halfWidth, 3, 2], "wall-left");
-    const hit2 = detectWallHit([5, 3, -halfLength], "wall-back");
-    if (hit1) useGuidelineStore.getState().placeGuideline(hit1);
-    if (hit2) useGuidelineStore.getState().placeGuideline(hit2);
-
-    expect(useGuidelineStore.getState().guidelines).toHaveLength(2);
-    useGuidelineStore.getState().clearAll();
-    expect(useGuidelineStore.getState().guidelines).toHaveLength(0);
-  });
-
   it("dismiss removes individual guideline", () => {
     useGuidelineStore.getState().activate();
 

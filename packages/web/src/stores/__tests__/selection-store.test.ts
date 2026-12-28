@@ -96,21 +96,6 @@ describe("clearSelection", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// isSelected
-// ---------------------------------------------------------------------------
-
-describe("isSelected", () => {
-  it("returns true for selected item", () => {
-    useSelectionStore.getState().select("item-1");
-    expect(useSelectionStore.getState().isSelected("item-1")).toBe(true);
-  });
-
-  it("returns false for unselected item", () => {
-    expect(useSelectionStore.getState().isSelected("item-1")).toBe(false);
-  });
-});
-
 describe("marquee", () => {
   it("starts inactive", () => {
     expect(useSelectionStore.getState().marqueeActive).toBe(false);

@@ -65,8 +65,6 @@
   margin: 10px 0 0;
 }
 
-.pc-caption__fact { margin: 0; }
-
 .pc-caption__fact dt {
   color: var(--house-forest-ink-3);
   font: 400 12px/16px var(--house-sans);

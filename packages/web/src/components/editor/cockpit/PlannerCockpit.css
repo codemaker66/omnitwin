@@ -64,7 +64,6 @@
    stays visible at all four screen edges (02 §5 — the scene is never
    letterboxed by chrome). The grid's rows/columns still size the cards; they
    just no longer wall the scene in. */
-.cockpit-topbar { grid-area: topbar; z-index: 2; }
 .cockpit-rail { grid-area: rail; z-index: 2; }
 /* transform makes the stage the containing block for the editor's fixed
    chrome (toolbox, HUD, command deck) so it stays scoped to the stage. */
@@ -82,7 +81,6 @@
    the panel radius from §5. Translucency (not blur): the shell's blanket
    backdrop-filter kill above is a GPU guard, and a live splat canvas behind
    eight blurred panels is exactly what it guards against. */
-.cockpit-topbar,
 .cockpit-rail,
 .cockpit-panel,
 .cockpit-bottom {
@@ -90,7 +88,6 @@
   border: 1px solid var(--cockpit-hairline);
   border-radius: 12px;
 }
-.cockpit-topbar { margin: var(--cockpit-inset) var(--cockpit-inset) 0; }
 /* The rail spans rows 2-3, so it needs its own bottom inset. */
 .cockpit-rail { margin: var(--cockpit-inset) 0 var(--cockpit-inset) var(--cockpit-inset); }
 .cockpit-panel { margin: var(--cockpit-inset) var(--cockpit-inset) 0 0; }
@@ -124,13 +121,6 @@
   inset-inline-start: 10px;
   bottom: calc(var(--cockpit-bottom-height, 56px) + 10px);
   max-width: min(72vw, 320px);
-}
-
-.cockpit-topbar {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 0 18px;
 }
 
 .cockpit-rail {
@@ -199,18 +189,6 @@
   text-transform: uppercase;
 }
 
-/* Phase 1 placeholder chrome — replaced with real regions in Phase 2. */
-.cockpit-placeholder {
-  display: grid;
-  align-content: center;
-  gap: 4px;
-  padding: 0 18px;
-  color: rgba(244, 239, 230, 0.5);
-  font-size: 11px;
-  letter-spacing: 0.04em;
-}
-.cockpit-topbar.cockpit-placeholder { grid-auto-flow: column; justify-content: start; align-items: center; }
-
 /* The stage establishes its own containing context. The existing fixed
    VerticalToolbox is re-anchored to the stage's left edge, and the canvas
    fills the stage regardless of the legacy --toolbox-offset CSS var. */
@@ -226,10 +204,6 @@
   left: calc(var(--cockpit-rail-width) + var(--cockpit-inset) + 12px);
 }
 
-.cockpit-stage .planner-command-deck {
-  bottom: calc(var(--cockpit-bottom-height) + var(--cockpit-inset) + 14px);
-}
-
 /* The editing toolbar belongs to the Design lens only; other lenses hide it. */
 .cockpit-stage:not([data-cockpit-mode="design"]) [data-testid="planner-toolbar"] {
   display: none;
@@ -240,18 +214,6 @@
 }
 .cockpit-stage:not([data-cockpit-mode="design"]) .planner-canvas-stage {
   padding-left: 0;
-}
-
-/* Timeline playback is a read-only presentation lens. Keep the editor mounted
-   (its saved plan and undo state stay warm), while making mutation controls
-   visibly unavailable until the preview is closed. Camera navigation remains
-   available on the canvas. */
-.cockpit-stage[data-layout-timeline-preview="true"] [data-testid="planner-toolbar"],
-.cockpit-stage[data-layout-timeline-preview="true"] .planner-command-deck,
-.cockpit-stage[data-layout-timeline-preview="true"] .planner-section-slider-dock,
-.cockpit-stage[data-layout-timeline-preview="true"] .camera-reference-composer,
-.cockpit-stage[data-layout-timeline-preview="true"] .placement-coach-widget {
-  display: none !important;
 }
 
 .layout-timeline-preview-caption {
@@ -377,12 +339,6 @@
     bottom: 10px;
     max-width: min(72vw, 320px);
   }
-}
-/* Numbers are instruments (02 §4): the top bar's stated values render in the
-   data mono with tabular figures, so a changing count never shimmies. */
-.cockpit-topbar__value {
-  font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-variant-numeric: tabular-nums;
 }
 
 @media (prefers-reduced-motion: reduce) {

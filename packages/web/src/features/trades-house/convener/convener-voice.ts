@@ -183,16 +183,6 @@ export class ConvenerVoicePlayer {
       });
   }
 
-  /** Warms the browser cache for a line we are about to need. */
-  preload(line: ConvenerVoiceLine): void {
-    if (this.audio === null) return;
-    const link = document.createElement("link");
-    link.rel = "prefetch";
-    link.as = "audio";
-    link.href = AUDIO_BASE + line.file;
-    document.head.append(link);
-  }
-
   /**
    * Starts a line. Resolves the element so the caller can read `currentTime` as
    * the typewriter clock; returns null when audio is unavailable or refused, in

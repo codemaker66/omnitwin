@@ -21,14 +21,10 @@ export interface MeasurementState {
   readonly activate: () => void;
   /** Deactivate the measurement tool and clear pending point. */
   readonly deactivate: () => void;
-  /** Toggle tool active/inactive. */
-  readonly toggle: () => void;
   /** Place a point. If pending exists, completes a measurement. */
   readonly placePoint: (point: Point3) => void;
   /** Cancel the current pending point (Escape). */
   readonly cancelPending: () => void;
-  /** Remove a measurement by ID. */
-  readonly removeMeasurement: (id: number) => void;
   /** Clear all measurements. */
   readonly clearAll: () => void;
 }
@@ -45,15 +41,6 @@ export const useMeasurementStore = create<MeasurementState>()((set, get) => ({
 
   deactivate: () => {
     set({ active: false, pendingPoint: null });
-  },
-
-  toggle: () => {
-    const state = get();
-    if (state.active) {
-      set({ active: false, pendingPoint: null });
-    } else {
-      set({ active: true });
-    }
   },
 
   placePoint: (point: Point3) => {
@@ -80,13 +67,6 @@ export const useMeasurementStore = create<MeasurementState>()((set, get) => ({
 
   cancelPending: () => {
     set({ pendingPoint: null });
-  },
-
-  removeMeasurement: (id: number) => {
-    const state = get();
-    set({
-      measurements: state.measurements.filter((m) => m.id !== id),
-    });
   },
 
   clearAll: () => {

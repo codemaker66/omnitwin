@@ -656,7 +656,6 @@
 @media (prefers-reduced-motion: reduce) {
   .vv-arrival {
     transform: none;
-    transition: opacity 160ms ease;
   }
   .vv-arrival[data-revealing="true"] {
     transform: none;
@@ -664,7 +663,6 @@
   .vv-arrival__media {
     animation: none;
     transform: none;
-    transition: opacity 160ms ease;
   }
   .vv-arrival__plate--end {
     animation: none;
@@ -677,7 +675,6 @@
   .vv-filigree,
   .vv-arrival__header,
   .vv-arrival__bottom {
-    transition: opacity 140ms ease;
     transform: none;
   }
   .vv-filigree[data-revealing="true"],
