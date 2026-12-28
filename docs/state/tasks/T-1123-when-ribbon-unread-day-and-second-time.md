@@ -27,10 +27,14 @@ Somebody who still types a second time is told that it is left out, and where it
 office, under Requests in Event details. The client's words are true before the proposal is sent, after it, and where nothing is asked. No more is stored
 than before; [the decisions](../../engineering/decisions.md) say why.
 
-## 3. A proposal past midnight does not name its day (the third change)
+## 3. A proposal past midnight did not name its day (the third change)
 
-It will name the day, and say that the bookings of that day are not shown. The third change also keeps the ribbon when the event's own schedule cannot be read: until then
-a connection that fails for both reads still takes the field, its words and the sentence away, as before.
+- The question, what is read aloud of it and "Proposed …" name the day of a time that does not lie wholly on the day drawn. The question also says that the
+  other day's bookings are not shown. For the office a move that starts on another day names it.
+- Bookings that have been read for the hours round the day stop such a move or warn of it. They used to be dropped.
+- "Proposed …" stays when the time was sent with a warning, and when the event's schedule cannot be read again: then the last known bookings stay too, under a
+  sentence that newer ones may be missing, only for the same event and the same person.
+- A client whose sign-in has ended is told so, and not that the room could not be reached.
 
 ## Left as it is, and known
 
@@ -38,6 +42,10 @@ a connection that fails for both reads still takes the field, its words and the 
 - When the office confirms the time while the client is typing, the field goes, and a Backspace then removes the furniture that is selected in the
   plan, as before.
 - New with the first change: in one rare case the office hears a refusal twice. An Enter was kept while a move was out, and the booking went to another room.
+- While a time is held with the arrow keys, the spoken line gives its hours without the day. The question names it.
+- Until the event's schedule has been read again after a proposal, a booking that the room's day has brought meanwhile is not drawn and does not stop a second
+  proposal. That read has no time limit of its own.
+- The link "Sign in" leads to the sign-in page, which sends a page that still counts the person as signed in straight back to the plan.
 - The ribbon is not offered on a phone.
 
 ## Checks
@@ -45,6 +53,8 @@ a connection that fails for both reads still takes the field, its words and the 
 - 17 new cases for the first change. With the old source put back 7 of the 13 cases in the hook's file fail, and 8 of the 18 in the client's. The two
   other new ones hold what already worked.
 - 6 new cases for the second change; each fails with the source of the first put back.
+- 12 new cases for the third change; each fails with the source of the second put back. The office's cases, recorded again: the same words, but for a move past
+  midnight and the booking that the keyboard names when it stops.
 - The office's own 327 cases, recorded before and after the first change: the same words, pictures and places for the keys, but for what is named above.
 - Looked at in a browser at 1280, 1024 and 390 pixels while the day loads, fails and comes back.
 - A second reader read and ran the first form, and read this one before it went live.

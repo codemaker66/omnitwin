@@ -247,7 +247,7 @@ describe("buildRibbonDay", () => {
     expect(fallen?.otherBookings).toEqual([{ spaceId: OTHER_ROOM, startMs: NOON, endMs: NOON + 120 * MIN }]);
   });
 
-  it("ghosts are same-room, same-day bookings; other rooms and self are excluded", () => {
+  it("ghosts are the same room's bookings; other rooms and self are excluded", () => {
     const day = buildRibbonDay(
       response(
         [
@@ -261,6 +261,19 @@ describe("buildRibbonDay", () => {
       ROOM,
     );
     expect(day?.ghosts.map((ghost) => ghost.id)).toEqual([GHOST]);
+  });
+
+  it("a booking read for another day is a ghost too: a move past midnight can land on it", () => {
+    const day = buildRibbonDay(
+      response([selfBooking(NOON, NOON + 60 * MIN), booking(GHOST, NOON + 780 * MIN, NOON + 900 * MIN)], HOUSE_RULES),
+      EVENT,
+      ROOM,
+    );
+    if (day === null) throw new Error("fixture day");
+    expect(day.range.toMs).toBeLessThan(NOON + 780 * MIN);
+    expect(typedRibbonDrag(day, day.self, NOON + 720 * MIN, NOON + 840 * MIN).ok).toBe(false);
+    // Moved there an hour at a time, it stops at that booking.
+    expect(moveRibbonDrag(beginRibbonDrag("move", day.self), day, 750 * MIN, false).proposedEndMs).toBe(NOON + 780 * MIN);
   });
 
   it("ink ghosts are HARD exclusions for an ink self, warnings for a pencil self", () => {
@@ -1137,7 +1150,7 @@ describe("the client's day (goal 19 S6)", () => {
   const own = { bookingId: OWN_ID, kind: "hold" as const, title: "Our dinner", startMs: T("17:00"), endMs: T("22:00") };
   const base = { spans, space: ROOM_S6, timeZone: "Europe/London", turnaroundMinutes: 90, eventName: "Our dinner", own, draft: null };
 
-  it("places the client's own slot, shows the rest of the room anonymously, and drops what is not on the day", () => {
+  it("places the client's own slot, shows the rest of the room anonymously, and keeps what was read for another day", () => {
     const day = buildClientRibbonDay(base);
     expect(day).not.toBeNull();
     if (day === null) return;
@@ -1149,6 +1162,7 @@ describe("the client's day (goal 19 S6)", () => {
       ["Our rehearsal", "hold", "none", T("06:00")],
       ["Booked", "ink", "hard", T("08:00")],
       ["Held", "hold", "none", T("14:00")],
+      ["Booked", "ink", "hard", T("12:00", "2030-05-12")],
     ]);
     expect(JSON.stringify(day)).not.toContain("not a date");
   });
@@ -1173,6 +1187,8 @@ describe("the client's day (goal 19 S6)", () => {
     expect(day?.buffers.map((buffer) => [buffer.side, buffer.startMs, buffer.endMs, buffer.minutes, buffer.ruleName])).toEqual([
       ["before", T("06:30"), T("08:00"), 90, "venue's"],
       ["after", T("13:00"), T("14:30"), 90, "venue's"],
+      ["before", T("10:30", "2030-05-12"), T("12:00", "2030-05-12"), 90, "venue's"],
+      ["after", T("14:00", "2030-05-12"), T("15:30", "2030-05-12"), 90, "venue's"],
     ]);
     const bare = buildClientRibbonDay({ ...base, turnaroundMinutes: 0 });
     expect(bare?.guidelinesAvailable).toBe(false);
