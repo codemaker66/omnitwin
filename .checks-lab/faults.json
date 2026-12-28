@@ -1,0 +1,471 @@
+{
+  "a-link-is-given-the-event": {
+    "file": "packages/api/src/services/plan-load.ts",
+    "from": "planDocumentShown(read.document, access.withheld);",
+    "to": "planDocumentShown(read.document, access.withheld.filter((one) => one !== \"brief\"));"
+  },
+  "an-event-beside-a-copy-without-it-is-taken": {
+    "file": "packages/api/src/services/plan-document-write.ts",
+    "from": "  if (document.brief !== null && withheldFrom(save).includes(\"brief\")) return BRIEF_HELD;\n",
+    "to": ""
+  },
+  "a-copy-without-it-takes-the-event-away": {
+    "file": "packages/api/src/services/plan-document-write.ts",
+    "from": "withheldFrom(save).includes(\"brief\") ? before.brief : request.document.brief;",
+    "to": "request.document.brief;"
+  },
+  "the-guests-of-the-event-are-not-counted": {
+    "file": "packages/api/src/services/plan-document-write.ts",
+    "from": "after.counts.plannedGuests ?? planBriefGuests(after.brief);",
+    "to": "after.counts.plannedGuests;"
+  },
+  "the-event-goes-before-the-room": {
+    "file": "packages/api/src/services/plan-document-write.ts",
+    "from": "after.counts.plannedGuests ?? planBriefGuests(after.brief);",
+    "to": "planBriefGuests(after.brief) ?? after.counts.plannedGuests;"
+  },
+  "the-saves-id-tells-of-the-event": {
+    "file": "packages/api/src/services/plan-save-admit.ts",
+    "from": "  return document.brief !== null || planCarriesNote(document);",
+    "to": "  return planCarriesNote(document);"
+  },
+  "the-digest-tells-of-the-event": {
+    "file": "packages/api/src/services/plan-document-write.ts",
+    "from": "planDocumentShown(document, withheldFrom(save))",
+    "to": "planDocumentShown(document, withheldFrom(save).filter((one) => one !== \"brief\"))"
+  },
+  "what-the-request-says-is-not-heeded": {
+    "file": "packages/api/src/services/plan-document-write.ts",
+    "from": "  return [...withheldFor(reader), ...request.withheld];",
+    "to": "  return request.withheld.length > 9 ? [] : withheldFor(reader);"
+  },
+  "the-title-is-not-reworded": {
+    "file": "packages/types/src/plan-texts.ts",
+    "from": "const title = clipListedText(\"title\", rewrite(brief.title));",
+    "to": "const title = brief.title;"
+  },
+  "an-activity-is-not-reworded": {
+    "file": "packages/types/src/plan-texts.ts",
+    "from": "const use = clipListedText(\"use\", rewrite(activity.use)) || PLAN_ERASED_WORD;",
+    "to": "const use = activity.use || PLAN_ERASED_WORD;"
+  },
+  "an-event-with-nothing-in-it-is-one": {
+    "file": "packages/types/src/plan-document.ts",
+    "from": "PlanBriefSchema.refine((brief) => !isEmptyPlanBrief(brief), \"A brief with nothing in it is no brief\").nullable()",
+    "to": "PlanBriefSchema.nullable()"
+  },
+  "a-reader-without-it-is-shown-it": {
+    "file": "packages/types/src/plan-document.ts",
+    "from": "return withheld.includes(\"brief\") && noted.brief !== null ? { ...noted, brief: null } : noted;",
+    "to": "return noted;"
+  },
+  "form-unnamed-goes-as-it-is": {
+    "file": "packages/studio-bridge/src/core/protocol/send-form.ts",
+    "from": "record.about.name === UNNAMED ? state.copy?.brief?.title ?? \"\" : record.about.name",
+    "to": "record.about.name",
+    "by": [
+      "protocol/sending"
+    ]
+  },
+  "form-unnamed-has-the-old-label": {
+    "file": "packages/studio-bridge/src/core/protocol/send-form.ts",
+    "from": "label: name === \"\" ? SEND_WORDS.nameIt : SEND_WORDS.name",
+    "to": "label: SEND_WORDS.name",
+    "by": [
+      "protocol/sending"
+    ]
+  },
+  "form-away-looks-unsent": {
+    "file": "packages/studio-bridge/src/core/protocol/send-form.ts",
+    "from": "isAway ? SEND_WORDS.goesOn(venueOf(record))",
+    "to": "isAway ? SEND_WORDS.button(venueOf(record))",
+    "by": [
+      "protocol/sending"
+    ]
+  },
+  "form-cannot-be-closed-is-not-said": {
+    "file": "packages/studio-bridge/src/core/protocol/send-form.ts",
+    "from": "...(isUnderWay(send) ? [SEND_WORDS.carriesOn] : [])",
+    "to": "...[]",
+    "by": [
+      "protocol/sending"
+    ]
+  },
+  "form-unknown-says-not-sent": {
+    "file": "packages/studio-bridge/src/core/protocol/send-form.ts",
+    "from": "if (unsaid) return SEND_WORDS.whether(venue);",
+    "to": "if (unsaid) return SEND_WORDS.notSent(venue);",
+    "by": [
+      "protocol/sending"
+    ]
+  },
+  "form-there-already-is-a-fault": {
+    "file": "packages/studio-bridge/src/core/protocol/send-form.ts",
+    "from": "first: !stopped || isThere ? null",
+    "to": "first: !stopped ? null",
+    "by": [
+      "kit/stand-in"
+    ]
+  },
+  "form-news-is-a-fault": {
+    "file": "packages/studio-bridge/src/core/protocol/send-form.ts",
+    "from": "? \"news\" : \"stopped\",",
+    "to": "? \"stopped\" : \"stopped\",",
+    "by": [
+      "kit/stand-in"
+    ]
+  },
+  "form-approved-is-not-told": {
+    "file": "packages/studio-bridge/src/core/protocol/send-form.ts",
+    "from": "approved: reviewStatus === \"approved\" }",
+    "to": "approved: false }",
+    "by": [
+      "protocol/sending"
+    ]
+  },
+  "form-email-for-everybody": {
+    "file": "packages/studio-bridge/src/core/protocol/send-form.ts",
+    "from": "reader === \"owner\" || reader === \"venue\" ? SEND_NEXT_WORDS[reader] : SEND_NEXT_WORDS.other",
+    "to": "SEND_NEXT_WORDS.owner",
+    "by": [
+      "kit/stand-in"
+    ]
+  },
+  "form-email-for-everybody-after": {
+    "file": "packages/studio-bridge/src/core/protocol/send-form.ts",
+    "from": "about.reader === \"owner\" ? SEND_NEXT_WORDS.ownerSent : SEND_NEXT_WORDS.otherSent",
+    "to": "SEND_NEXT_WORDS.ownerSent",
+    "by": [
+      "kit/stand-in"
+    ]
+  },
+  "form-what-stays-is-not-said": {
+    "file": "packages/studio-bridge/src/core/protocol/send-form.ts",
+    "from": "...staysWords(state.names), ",
+    "to": "",
+    "by": [
+      "protocol/sending"
+    ]
+  },
+  "form-answer-after-the-approval": {
+    "file": "packages/studio-bridge/src/core/protocol/send-form.ts",
+    "from": "...(isOver ? [] : [about.reader",
+    "to": "...([about.reader",
+    "by": [
+      "protocol/sending"
+    ]
+  },
+  "a-number-taken-out-of-the-event-stays": {
+    "file": "packages/api/src/services/plan-document-write.ts",
+    "from": "const guests = isTakenOut ? 0 : said;",
+    "to": "const guests = said;"
+  },
+  "a-cleared-room-takes-the-number-away": {
+    "file": "packages/api/src/services/plan-document-write.ts",
+    "from": "said === null && before.counts.plannedGuests === null && planBriefGuests(before.brief) !== null;",
+    "to": "said === null;"
+  },
+  "the-running-order-as-it-was-added": {
+    "file": "packages/api/src/services/planned-event.ts",
+    "from": "[...brief.schedule].sort(inOrder).map(",
+    "to": "[...brief.schedule].map("
+  },
+  "the-mail-leaves-the-day-out": {
+    "file": "packages/api/src/services/email-templates.tsx",
+    "from": "props.plannedDay === null ? []",
+    "to": "props.plannedDay !== \"\" ? []"
+  },
+  "the-event-of-the-first-version-is-shown": {
+    "file": "packages/api/src/services/planned-event.ts",
+    "from": "desc(configurationSheetSnapshots.version)",
+    "to": "sql`${configurationSheetSnapshots.version} ASC`"
+  },
+  "an-event-nobody-can-read-stops-the-queue": {
+    "file": "packages/api/src/services/planned-event.ts",
+    "from": "planned: read.success ? plannedEventOf(read.data) : null",
+    "to": "planned: plannedEventOf(PlanBriefSchema.parse(brief))"
+  },
+  "the-mail-is-given-no-day": {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": "plannedDay: plannedDate === null ? null :",
+    "to": "plannedDay: plannedDate !== \"\" ? null :"
+  },
+  "the-desk-is-told-of-no-event": {
+    "file": "packages/api/src/services/pending-review-facts.ts",
+    "from": "...sent.get(row.id),",
+    "to": ""
+  },
+  "form-the-date-is-not-said": {
+    "file": "packages/studio-bridge/src/core/protocol/send-form.ts",
+    "from": "base?.withheld.includes(\"brief\") === true ? SEND_WORDS.details : eventWords(state.copy?.brief ?? null)",
+    "to": "SEND_WORDS.details",
+    "by": [
+      "protocol/sending"
+    ]
+  },
+  "form-a-missing-date-is-told-to-a-stranger": {
+    "file": "packages/studio-bridge/src/core/protocol/send-form.ts",
+    "from": "base?.withheld.includes(\"brief\") === true ? SEND_WORDS.details : eventWords(state.copy?.brief ?? null)",
+    "to": "eventWords(state.copy?.brief ?? null)",
+    "by": [
+      "kit/stand-in"
+    ]
+  },
+  "form-the-events-name-is-not-offered": {
+    "file": "packages/studio-bridge/src/core/protocol/send-form.ts",
+    "from": "state.copy?.brief?.title ?? \"\" : record.about.name",
+    "to": "\"\" : record.about.name",
+    "by": [
+      "protocol/sending"
+    ]
+  },
+  "form-the-events-name-over-the-plans-own": {
+    "file": "packages/studio-bridge/src/core/protocol/send-form.ts",
+    "from": "record.about.name === UNNAMED ? state.copy?.brief?.title ?? \"\" : record.about.name",
+    "to": "state.copy?.brief?.title ?? record.about.name",
+    "by": [
+      "protocol/sending"
+    ]
+  },
+  "a-request-is-spoken-of": {
+    "file": "packages/studio-bridge/src/core/records/names.ts",
+    "from": "row(\"request\", \"device-only\", null,",
+    "to": "row(\"request\", \"device-only\", \"Room requests stay on this device\",",
+    "by": [
+      "protocol/sending"
+    ]
+  },
+  "a-sent-version-keeps-the-name-of-its-event": {
+    "file": "packages/api/src/services/people-erasure-plan.ts",
+    "from": "return [part, planDocumentWithoutNames(value, names)?.document ?? value];",
+    "to": "return [part, { ...((planDocumentWithoutNames(value, names)?.document ?? value) as object), brief: (value as { brief: unknown }).brief }];"
+  },
+  "form-the-running-order-is-not-said": {
+    "file": "packages/studio-bridge/src/core/protocol/send-form.ts",
+    "from": "schedule.length === 0 ? []",
+    "to": "schedule.length >= 0 ? []",
+    "by": [
+      "protocol/sending"
+    ]
+  },
+  "form-the-guests-are-not-said": {
+    "file": "packages/studio-bridge/src/core/protocol/send-form.ts",
+    "from": "guests === \"\" ? []",
+    "to": "guests !== null ? []",
+    "by": [
+      "protocol/sending"
+    ]
+  },
+  "form-exclusive-hire-is-not-said": {
+    "file": "packages/studio-bridge/src/core/protocol/send-form.ts",
+    "from": "exclusive ? [SEND_WORDS.exclusive] : []",
+    "to": "exclusive ? [] : []",
+    "by": [
+      "protocol/sending"
+    ]
+  },
+  "form-no-date-reads-as-one": {
+    "file": "packages/studio-bridge/src/core/protocol/send-form.ts",
+    "from": "return date === \"\" ? SEND_WORDS.noDate(more)",
+    "to": "return date === \"?\" ? SEND_WORDS.noDate(more)",
+    "by": [
+      "protocol/sending"
+    ]
+  },
+  "a-note-goes-with-an-activity-somebody-else-took-out": {
+    "file": "packages/studio-bridge/src/core/records/event.ts",
+    "from": "keys.has(key) || all.includes(note) ? all",
+    "to": "keys.size >= 0 ? all",
+    "by": [
+      "records/event-details"
+    ]
+  },
+  "a-note-is-written-down-twice": {
+    "file": "packages/studio-bridge/src/core/records/event.ts",
+    "from": "keys.has(key) || all.includes(note) ? all",
+    "to": "keys.has(key) ? all",
+    "by": [
+      "records/event"
+    ]
+  },
+  "a-note-is-copied-while-its-activity-stands": {
+    "file": "packages/studio-bridge/src/core/records/event.ts",
+    "from": "keys.has(key) || all.includes(note) ? all",
+    "to": "all.includes(note) ? all",
+    "by": [
+      "records/event"
+    ]
+  },
+  "a-note-does-not-say-which-activity": {
+    "file": "packages/studio-bridge/src/core/records/event.ts",
+    "from": "texts(time) ? `Activity at ${time}`",
+    "to": "texts(null) ? `Activity at ${String(time)}`",
+    "by": [
+      "records/event"
+    ]
+  },
+  "a-question-is-told-as-a-note": {
+    "file": "packages/studio-bridge/src/core/records/names.ts",
+    "from": "row(\"event/questions\", \"device-only\", QUESTIONS,",
+    "to": "row(\"event/questions\", \"device-only\", EVENT_NOTES,",
+    "by": [
+      "records/event-details"
+    ]
+  },
+  "a-question-is-not-told": {
+    "file": "packages/studio-bridge/src/core/records/event.ts",
+    "from": "...(texts(plan[\"questions\"]) ? [\"event/questions\" as const] : [])",
+    "to": "...[]",
+    "by": [
+      "records/event"
+    ]
+  },
+  "ten-versions-is-not-said": {
+    "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+    "from": "full: aside === null }",
+    "to": "full: false }",
+    "by": [
+      "protocol/event-details"
+    ]
+  },
+  "a-link-is-told-the-events-number": {
+    "file": "packages/api/src/services/plan-load.ts",
+    "from": "planBriefGuests(brief) !== null ? 0 : guestCount",
+    "to": "planBriefGuests(brief) !== null ? guestCount : guestCount"
+  },
+  "a-link-loses-the-rooms-own-number": {
+    "file": "packages/api/src/services/plan-load.ts",
+    "from": "return counts.plannedGuests === null && planBriefGuests(brief) !== null",
+    "to": "return planBriefGuests(brief) !== null"
+  },
+  "the-older-read-tells-the-number": {
+    "file": "packages/api/src/routes/public-configs.ts",
+    "from": "guestCount: await guestsByLink(db, config.id), objects",
+    "to": "objects"
+  },
+  "the-older-picture-tells-the-number": {
+    "file": "packages/api/src/routes/public-configs.ts",
+    "from": "{ ...withoutVenueNotes(answered), guestCount: await guestsByLink(db, updated.id) }",
+    "to": "withoutVenueNotes(answered)"
+  },
+  "the-desk-says-the-number-of-now": {
+    "file": "packages/api/src/services/planned-event.ts",
+    "from": "...(typeof guestCount === \"number\" ? { guestCount } : {})",
+    "to": "...{}"
+  },
+  "work-of-nobodys-that-is-only-an-event-is-saved-unasked": {
+    "file": "packages/studio-bridge/src/core/records/device-records.ts",
+    "from": "...(opens && !isEventHeld(mine) ? { personDecides: \"opened\" } : {})",
+    "to": "...({})",
+    "by": [
+      "protocol/event-details",
+      "records/event-details"
+    ]
+  },
+  "nobody-is-warned-of-a-note-that-only-the-tab-has": {
+    "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+    "from": "...(event.names.includes(\"event\") ? event.present.filter(isOfTheEvent) : [])",
+    "to": "",
+    "by": [
+      "records/event-details"
+    ]
+  },
+  "an-event-given-by-the-link-is-saved-unasked": {
+    "file": "packages/studio-bridge/src/core/protocol/judge.ts",
+    "from": "copy.kind === \"fault\" ? \"none\" : copy.event)",
+    "to": "\"none\")",
+    "by": [
+      "protocol/event-details",
+      "records/event-details"
+    ]
+  },
+  "a-note-of-then-comes-back-over-one-of-now": {
+    "file": "packages/studio-bridge/src/core/records/versions-aside.ts",
+    "from": "[before.event, kept.event]",
+    "to": "[kept.event, before.event]",
+    "by": [
+      "records/event-details"
+    ]
+  },
+  "a-version-set-aside-keeps-the-name-of-its-event": {
+    "file": "packages/studio-bridge/src/core/records/versions-aside.ts",
+    "from": "rewordEvent(kept.event, edits)",
+    "to": "kept.event",
+    "by": [
+      "protocol/event-details",
+      "records/event-details"
+    ]
+  },
+  "a-change-of-the-event-is-written-over": {
+    "file": "packages/studio-bridge/src/core/records/device-records.ts",
+    "from": "[ROOM, GROUPS, COUNT, EVENT, BASE].map",
+    "to": "[ROOM, GROUPS, COUNT, BASE].map",
+    "by": [
+      "records/device-records"
+    ]
+  },
+  "work-is-offered-that-a-press-would-not-bring": {
+    "file": "packages/studio-bridge/src/core/protocol/perform.ts",
+    "from": " && !(name === \"event\" && hasEvent)",
+    "to": "",
+    "by": [
+      "records/event-details"
+    ]
+  },
+  "an-event-of-theirs-goes-where-the-record-of-the-plan-is-gone": {
+    "file": "packages/studio-bridge/src/core/records/device-records.ts",
+    "from": "(was === null || isEventHeld(was))",
+    "to": "(was !== null && isEventHeld(was))",
+    "by": [
+      "records/device-records"
+    ]
+  },
+  "a-note-goes-while-they-are-not-given-the-event": {
+    "file": "packages/studio-bridge/src/core/records/event.ts",
+    "from": "(keys.has(key) || all.includes(note) ? all",
+    "to": "(keys.has(key) || details === null || all.includes(note) ? all",
+    "by": [
+      "records/event-details"
+    ]
+  },
+  "their-own-event-passes-for-a-change-once-words-go": {
+    "file": "packages/studio-bridge/src/core/protocol/perform.ts",
+    "from": "copy.kind === \"fault\" ? \"none\" : copy.event))",
+    "to": "\"none\"))",
+    "by": [
+      "protocol/event-details"
+    ]
+  },
+  "the-venue-reads-the-planners-words": {
+    "file": "packages/studio-bridge/src/core/protocol/status.ts",
+    "from": "if (readOnly === \"sent\" && isAtTheVenue(state)) return FOR_THE_VENUE.sent;",
+    "to": "",
+    "by": [
+      "protocol/sending"
+    ]
+  },
+  "the-venue-is-offered-the-planners-press": {
+    "file": "packages/studio-bridge/src/core/protocol/status.ts",
+    "from": "id === \"withdraw\" && state !== null && isAtTheVenue(state)",
+    "to": "false",
+    "by": [
+      "protocol/sending"
+    ]
+  },
+  "the-venue-is-told-that-an-answered-plan-waits": {
+    "file": "packages/studio-bridge/src/core/protocol/status.ts",
+    "from": "readOnly !== \"sent\" && readOnly !== \"in-review\"",
+    "to": "false",
+    "by": [
+      "protocol/sending"
+    ]
+  },
+  "everybody-reads-the-venues-words": {
+    "file": "packages/studio-bridge/src/core/protocol/status.ts",
+    "from": "record?.about.reader === \"venue\"",
+    "to": "record !== null",
+    "by": [
+      "protocol/sending"
+    ]
+  }
+}

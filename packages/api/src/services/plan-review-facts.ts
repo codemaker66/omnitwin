@@ -15,10 +15,13 @@ import { isPlannerEditable, type ConfigurationReviewStatus } from "@omnitwin/typ
 //     it is still there once the plan has come back to its planner.
 // ---------------------------------------------------------------------------
 
+/** The states in which the plan is its planner's again because the venue has answered: it asked for a change, or said no. */
+export const isVenuesAnswer = (status: ConfigurationReviewStatus): boolean => status === "changes_requested" || status === "rejected";
+
 /** The venue's note with a review: what it asked to change, or why it said no. Null in every other state, whatever
  *  the row holds: the one an approval may carry is kept in the review's history and not on the row. */
 export function venueNoteOf(status: ConfigurationReviewStatus, note: string | null): string | null {
-  return status === "changes_requested" || status === "rejected" ? note : null;
+  return isVenuesAnswer(status) ? note : null;
 }
 
 /** When the plan last went to the venue, while its review holds it (sent, under review, approved or archived). Null
