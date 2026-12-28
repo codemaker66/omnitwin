@@ -1,4 +1,4 @@
-import { stableCanonicalJson } from "./canonical-layout-snapshot.js";
+import { stableCanonicalJson } from "./canonical-json.js";
 import type { PlanWithheldSection } from "./plan-envelope.js";
 
 // ---------------------------------------------------------------------------

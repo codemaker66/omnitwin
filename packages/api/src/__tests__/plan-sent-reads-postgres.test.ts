@@ -86,10 +86,11 @@ describe.skipIf(target === undefined)("what a planner is told of sending, on the
   const stateOf = async (plan: PlantedPlan, asker: PlanAsker = OWNER, on = bench.server): Promise<State> =>
     PlanStateAnswerSchema.parse(well(await get(`/plans/${plan.id}/state`, as(asker, plan), on)).json()).data;
   /** What the load says of the plan's sending, once the state read has been seen to say the same of all it says. */
-  const told = async (plan: PlantedPlan, asker: PlanAsker = OWNER): Promise<Omit<Review, "note">> => {
-    const { review: { note: _note, ...review } } = await loaded(plan, asker);
-    const { reviewStatus, sentAt, savedSinceSent } = await stateOf(plan, asker);
-    expect({ reviewStatus, sentAt, savedSinceSent }).toEqual({ reviewStatus: review.status, sentAt: review.sentAt, savedSinceSent: review.savedSinceSent });
+  const told = async (plan: PlantedPlan, asker: PlanAsker = OWNER): Promise<Omit<Review, "note" | "answeredAt">> => {
+    const { review: { note: _note, answeredAt, ...review } } = await loaded(plan, asker);
+    const state = await stateOf(plan, asker);
+    expect({ reviewStatus: state.reviewStatus, answeredAt: state.answeredAt, sentAt: state.sentAt, savedSinceSent: state.savedSinceSent })
+      .toEqual({ reviewStatus: review.status, answeredAt, sentAt: review.sentAt, savedSinceSent: review.savedSinceSent });
     return review;
   };
   const post = async (asker: PlanAsker, url: string, payload: object = {}): Promise<Answered> => well(await bench.server.inject({ method: "POST", url, headers: as(asker), payload }));
@@ -303,6 +304,76 @@ describe.skipIf(target === undefined)("what a planner is told of sending, on the
     expect(byLink).toHaveLength(PLAN_ASKER_NAMES.length - TOLD.length);
   }));
 
+  // --- What the venue answered ------------------------------------------------
+
+  it("the venue's answer has its own time in each round, though the words are the same, and none once the plan is sent again", async () => whileSending(bench, async () => {
+    const plan = await ofTheOwner();
+    const answerOf = async (asker: PlanAsker = OWNER): Promise<Pick<Review, "note" | "answeredAt">> => {
+      await told(plan, asker);
+      const { review: { note, answeredAt } } = await loaded(plan, asker);
+      return { note, answeredAt };
+    };
+    const recorded = async (): Promise<string[]> => (await bench.pool.query<{ created_at: Date }>(
+      "SELECT created_at FROM configuration_review_history WHERE configuration_id = $1 AND to_status IN ('changes_requested', 'rejected') ORDER BY created_at", [plan.id],
+    )).rows.map(({ created_at }) => created_at.toISOString());
+    const NONE = { note: null, answeredAt: null };
+    const note = "TEST ONLY nearer the door";
+    expect(await answerOf()).toEqual(NONE);
+    const times = new Set<string | null>();
+    for (const [round, to] of (["request-changes", "request-changes", "reject", "request-changes"] as const).entries()) {
+      bench.nextMinute();
+      await sentBy(plan);
+      expect(await answerOf(), `sent, round ${String(round + 1)}`).toEqual(NONE);
+      await move(plan, MANAGER, "start-review");
+      expect(await answerOf(), `under review, round ${String(round + 1)}`).toEqual(NONE);
+      await move(plan, MANAGER, to, note);
+      const answer = { note, answeredAt: (await recorded())[round] };
+      for (const asker of ["the owner", "the venue's staff", "the venue's admin", "a platform administrator"] as const) expect(await answerOf(PLAN_ASKERS[asker]), `${asker}, round ${String(round + 1)}`).toEqual(answer);
+      times.add((await answerOf()).answeredAt);
+      // A change of the planner's own is no answer of the venue's.
+      await savedBy(plan, OWNER);
+      expect(await answerOf()).toEqual(answer);
+    }
+    expect(times.size).toBe(4);
+    // Taken back after it went again, it is with nobody, and no answer stands.
+    bench.nextMinute();
+    await sentBy(plan);
+    await move(plan, OWNER, "withdraw", "TEST ONLY my own words");
+    expect(await answerOf()).toEqual(NONE);
+  }));
+
+  it("only the move into the state that the plan is in is its answer: no other plan's, and no other move of its own", async () => whileSending(bench, async () => {
+    const [plan, other] = [await ofTheOwner(), await ofTheOwner()];
+    const answers = async (one: PlantedPlan, to: "request-changes" | "reject"): Promise<void> => {
+      await sentBy(one);
+      await move(one, MANAGER, "start-review");
+      await move(one, MANAGER, to, "TEST ONLY nearer the door");
+    };
+    await answers(plan, "request-changes");
+    const { review: { answeredAt } } = await loaded(plan);
+    bench.nextMinute();
+    await answers(other, "request-changes");
+    expect((await loaded(other)).review.answeredAt).not.toBe(answeredAt);
+    expect((await loaded(plan)).review.answeredAt).toBe(answeredAt);
+    // A state that was set with nobody recording it: the moves before it say nothing of when.
+    await bench.pool.query("UPDATE configurations SET review_status = 'rejected' WHERE id = $1", [plan.id]);
+    expect((await loaded(plan)).review).toMatchObject({ status: "rejected", answeredAt: null });
+    expect((await stateOf(plan)).answeredAt).toBeNull();
+  }));
+
+  it("a reader by link is told neither what the venue answered nor when", async () => whileSending(bench, async () => {
+    const plan = await bench.plant(storedPlan("rigid-groups"), { preview: true });
+    await sentBy(plan, STAFF);
+    await move(plan, MANAGER, "start-review");
+    await move(plan, MANAGER, "request-changes", "TEST ONLY nearer the door");
+    for (const name of PLAN_ASKER_NAMES) {
+      const { review } = await loaded(plan, PLAN_ASKERS[name]);
+      const state = await stateOf(plan, PLAN_ASKERS[name]);
+      expect([review.status, state.reviewStatus, state.answeredAt], name).toEqual(["changes_requested", "changes_requested", review.answeredAt]);
+      expect([review.note === null, review.answeredAt === null], name).toEqual(TOLD.includes(name) ? [false, false] : [true, true]);
+    }
+  }));
+
   // --- In the middle of a read ------------------------------------------------
 
   /** What each read says that a send, an approval or a save changes. */
@@ -312,8 +383,8 @@ describe.skipIf(target === undefined)("what a planner is told of sending, on the
       return { revision, send: can.send, withdraw: can.withdraw, ...review };
     },
     "a state read": async (plan: PlantedPlan, on: FastifyInstance): Promise<unknown> => {
-      const { revision, reviewStatus, sentAt, savedSinceSent } = await stateOf(plan, OWNER, on);
-      return { revision, reviewStatus, sentAt, savedSinceSent };
+      const { revision, reviewStatus, answeredAt, sentAt, savedSinceSent } = await stateOf(plan, OWNER, on);
+      return { revision, reviewStatus, answeredAt, sentAt, savedSinceSent };
     },
   } as const;
 
@@ -325,10 +396,24 @@ describe.skipIf(target === undefined)("what a planner is told of sending, on the
       first: async (plan: PlantedPlan): Promise<unknown> => { await sentBy(plan); return move(plan, MANAGER, "start-review"); },
       lands: (plan: PlantedPlan): Promise<unknown> => move(plan, MANAGER, "approve"),
     },
+    // Answered once before in the same words: only the time tells the two answers apart.
+    "a second answer": {
+      first: async (plan: PlantedPlan): Promise<unknown> => {
+        await sentBy(plan);
+        await move(plan, MANAGER, "start-review");
+        return move(plan, MANAGER, "request-changes", "TEST ONLY nearer the door");
+      },
+      lands: async (plan: PlantedPlan): Promise<unknown> => {
+        await sentBy(plan);
+        await move(plan, MANAGER, "start-review");
+        return move(plan, MANAGER, "request-changes", "TEST ONLY nearer the door");
+      },
+    },
   } as const;
 
   it.each([
     ["a send", "a load"], ["a send", "a state read"], ["an administrator's save after the send", "a load"], ["an administrator's save after the send", "a state read"], ["an approval", "a load"],
+    ["a second answer", "a load"], ["a second answer", "a state read"],
   ] as const)("%s landing in the middle of %s is wholly in or wholly out", async (what, read) => whileSending(bench, async () => {
     const said = SAID[read];
     const { first, lands } = LANDS[what];
