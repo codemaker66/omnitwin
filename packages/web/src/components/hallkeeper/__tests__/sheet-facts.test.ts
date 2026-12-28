@@ -77,6 +77,18 @@ describe("the printed sheet's times", () => {
     expect(formatSheetTimes({ timing: null, instructions: null }, LONDON)).toBe("No booking holds this room yet");
   });
 
+  // A client whose own floor plan serves an event they are not let in to: the
+  // hours are left out of their sheet, and it never says there are none.
+  it("sends a client who is not given the hours to the venue for them, and keeps the planner's own time", () => {
+    expect(formatSheetTimes({ timing: null, hoursWithVenue: true, instructions: null }, LONDON)).toBe("Ask the venue for the hours");
+    expect(formatSheetTimes({ timing: null, hoursWithVenue: true, instructions: final("2026-10-03T16:30:00.000Z") }, LONDON))
+      .toBe("Ready by 17:30 · Ask the venue for the hours");
+    // Another event of the plan is theirs to read: its hours stand.
+    const timing = { eventStart: "2026-10-03T17:30:00.000Z", setupBy: "2026-10-03T15:00:00.000Z", bufferMinutes: 150 };
+    expect(formatSheetTimes({ timing, hoursWithVenue: true, instructions: null }, LONDON))
+      .toBe("Setup from 16:00 · Ready by 18:30 · Guests in 18:30 · Sat, 3 Oct 2026");
+  });
+
   // T-1041: opened for an event since cancelled or lost, a sheet with no hours
   // of its own never reads as a room waiting for its booking.
   it("says an event is no longer going ahead only where it would say no booking holds the room", () => {

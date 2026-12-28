@@ -1,0 +1,142 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/button-action-audit.spec.ts e2e/enquiries-hand-offs.spec.ts e2e/journeys/job-04-place-a-hold.journey.ts e2e/journeys/support/stack.ts e2e/ready-to-confirm.spec.ts src/api/hold-rule.ts src/components/dashboard/VenueSettings.tsx src/components/dashboard/__tests__/VenueSettings.test.tsx src/components/dashboard/__tests__/desk-words.test.ts src/components/dashboard/confirm-rule/ConfirmRuleSettings.tsx src/components/dashboard/confirm-rule/__tests__/ConfirmRuleSettings.test.tsx src/components/dashboard/confirm-rule/confirm-rule-format.ts src/components/dashboard/desk-words.ts src/components/dashboard/hold-rule/HoldRuleSettings.tsx src/components/dashboard/hold-rule/__tests__/HoldRuleSettings.test.tsx src/components/dashboard/hold-rule/__tests__/hold-rule-format.test.ts src/components/dashboard/hold-rule/hold-rule-format.ts src/components/dashboard/venue-rule/VenueRule.tsx src/components/dashboard/venue-rule/venue-rule-format.ts src/pages/diary/DiaryBoardPage.tsx src/pages/diary/__tests__/DiaryBoardPage.render.test.tsx src/pages/diary/__tests__/DiaryBoardPage.test.tsx src/pages/diary/board-copy.ts src/pages/diary/components/BookingDrawer.tsx src/pages/diary/components/__tests__/BookingDrawer.hold-rule.test.tsx src/pages/diary/hooks/__tests__/useHoldRule.test.tsx src/pages/diary/hooks/useHoldRule.ts src/pages/diary/lib/__tests__/hold-rule.test.ts src/pages/diary/lib/hold-rule.ts"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/helpers/confirm-rule-db.ts src/__tests__/hold-rule-migration.test.ts src/__tests__/hold-rule-postgres.test.ts src/__tests__/hold-rule-table-postgres.test.ts src/db/schema.ts src/index.ts src/routes/hold-rule.ts src/scripts/check-required-postgres-suites.ts src/scripts/journeys-seed.ts src/scripts/journeys-stack.ts src/services/hold-rule.ts src/utils/query.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/hold-rule.test.ts src/hold-rule.ts src/index.ts"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs h"
+        },
+        {
+          "name": "planted-faults-j",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs j"
+        },
+        {
+          "name": "planted-faults-i",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs i"
+        },
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/enquiries-hand-offs.spec.ts e2e/ready-to-confirm.spec.ts e2e/button-action-audit.spec.ts e2e/diary-timetable.spec.ts e2e/find-anything.spec.ts e2e/guest-numbers.spec.ts e2e/write-down.spec.ts e2e/enquiries-reply-from-here.spec.ts --reporter=list --retries=0"
+        },
+        {
+          "name": "every-journey-against-the-real-api",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+        },
+        {
+          "name": "planted-in-the-browser",
+          "dir": ".",
+          "run": "node .checks-lab/plant-browser.mjs"
+        }
+      ]
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "web",
+        "names": [
+          "another-persons-typing-is-picked-up"
+        ]
+      }
+    },
+    "j": {
+      "steps": [],
+      "faults": {
+        "against": "against-j.txt",
+        "pkg": "api",
+        "names": [
+          "the-migration-gives-every-venue-a-rule",
+          "the-migration-waits-for-ever",
+          "the-database-takes-ten-years",
+          "a-column-can-be-empty-that-the-code-reads"
+        ]
+      }
+    },
+    "i": {
+      "steps": [],
+      "faults": {
+        "against": "against-i.txt",
+        "pkg": "api",
+        "names": [
+          "a-save-over-an-older-rule-is-kept",
+          "the-second-of-two-first-saves-writes-over-the-first",
+          "every-venue-is-on-our-clock",
+          "a-seller-sets-the-rule",
+          "another-venues-administrator-sets-it",
+          "another-venue-reads-it",
+          "a-hold-waits-while-the-rule-is-changed"
+        ]
+      }
+    }
+  }
+}

@@ -3,7 +3,8 @@ import { useParams } from "react-router-dom";
 import { ApiError } from "../api/client.js";
 import { getProposalPreview, type PublicProposal } from "../api/proposals.js";
 import { ProposalDocument } from "../components/proposal/ProposalDocument.js";
-import { documentMoney, documentTitle } from "../components/proposal/proposal-document-format.js";
+import { documentTitle } from "../components/proposal/proposal-document-format.js";
+import { comesToWords } from "../components/proposal/quote-vat.js";
 import { ActivityStatus } from "../components/shared/Activity.js";
 import { useLatestRequest } from "../hooks/use-latest-request.js";
 
@@ -51,7 +52,7 @@ function answerable(proposal: PublicProposal): boolean {
 
 function PreviewDecision({ proposal }: { readonly proposal: PublicProposal }): ReactElement {
   const headingId = useId();
-  const total = proposal.quote === null ? null : documentMoney(proposal.quote.totalMinor, proposal.quote.currency);
+  const total = proposal.quote === null ? null : comesToWords(proposal.quote);
   return (
     <section className="pd-decision" data-register="forest" aria-labelledby={headingId} data-testid="preview-decision">
       <h2 id={headingId}>Your decision</h2>

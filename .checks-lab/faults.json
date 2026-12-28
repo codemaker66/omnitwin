@@ -1,0 +1,62 @@
+{
+ "another-persons-typing-is-picked-up": {
+  "file": "packages/web/src/components/dashboard/hold-rule/HoldRuleSettings.tsx",
+  "from": "const person = useAuthStore((state) => state.user?.id ?? \"\");",
+  "to": "const person = useAuthStore((state) => (state.user === null ? \"\" : \"whoever\"));"
+ },
+ "the-migration-gives-every-venue-a-rule": {
+  "file": "packages/api/drizzle/0131_hold_rule.sql",
+  "from": "--> statement-breakpoint\nSET LOCAL lock_timeout TO DEFAULT;",
+  "to": "--> statement-breakpoint\nINSERT INTO \"venue_hold_rules\" SELECT \"id\", 14, '12:00', 'Ring the client', 2, true, 1, \"id\" FROM \"venues\";\n--> statement-breakpoint\nSET LOCAL lock_timeout TO DEFAULT;"
+ },
+ "the-migration-waits-for-ever": {
+  "file": "packages/api/drizzle/0131_hold_rule.sql",
+  "from": "SET LOCAL lock_timeout = '5s';\n--> statement-breakpoint\n",
+  "to": ""
+ },
+ "the-database-takes-ten-years": {
+  "file": "packages/api/drizzle/0131_hold_rule.sql",
+  "from": "BETWEEN 1 AND 365",
+  "to": "BETWEEN 1 AND 3650"
+ },
+ "a-column-can-be-empty-that-the-code-reads": {
+  "file": "packages/api/drizzle/0131_hold_rule.sql",
+  "from": "\"changed_by\" uuid NOT NULL,",
+  "to": "\"changed_by\" uuid,"
+ },
+ "a-save-over-an-older-rule-is-kept": {
+  "file": "packages/api/src/services/hold-rule.ts",
+  "from": ".where(and(eq(venueHoldRules.venueId, venueId), eq(venueHoldRules.revision, sent.seen)))",
+  "to": ".where(eq(venueHoldRules.venueId, venueId))"
+ },
+ "the-second-of-two-first-saves-writes-over-the-first": {
+  "file": "packages/api/src/services/hold-rule.ts",
+  "from": ".onConflictDoNothing()",
+  "to": ".onConflictDoUpdate({ target: venueHoldRules.venueId, set: values })"
+ },
+ "every-venue-is-on-our-clock": {
+  "file": "packages/api/src/services/hold-rule.ts",
+  "from": "resolveRotaTimeZone(found?.timeZone)",
+  "to": "resolveRotaTimeZone(null)"
+ },
+ "a-seller-sets-the-rule": {
+  "file": "packages/api/src/routes/hold-rule.ts",
+  "from": "if (!canSetHoldRule(request.user, venueId))",
+  "to": "if (!canReadDiary(request.user, venueId))"
+ },
+ "another-venues-administrator-sets-it": {
+  "file": "packages/api/src/utils/query.ts",
+  "from": "return HOLD_RULE_ROLE_SET.has(user.role) && user.venueId === venueId;",
+  "to": "return HOLD_RULE_ROLE_SET.has(user.role) && venueId !== \"\";"
+ },
+ "another-venue-reads-it": {
+  "file": "packages/api/src/routes/hold-rule.ts",
+  "from": "if (!canReadDiary(request.user, params.data.venueId))",
+  "to": "if (!canReadDiary(request.user, request.user.venueId ?? \"\"))"
+ },
+ "a-hold-waits-while-the-rule-is-changed": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "      // Written as confirmed at once, it is held to the venue's rule as a\n",
+  "to": "      if (input.kind === \"hold\") await tx.execute(`SELECT 1 FROM venue_hold_rules WHERE venue_id = '${input.venueId}' FOR SHARE`);\n      // Written as confirmed at once, it is held to the venue's rule as a\n"
+ }
+}

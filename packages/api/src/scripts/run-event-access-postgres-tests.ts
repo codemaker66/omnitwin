@@ -12,9 +12,16 @@ import { startedWithThisFile } from "../lib/operator-script.js";
 
 const apiRoot = resolve(import.meta.dirname, "../..");
 const migrationsFolder = join(apiRoot, "drizzle");
+// They run one after another, in any order, on one database: a suite takes away the notices it made, because
+// event-capability-coherence reads as a platform administrator, who is shown those of every venue.
 export const EVENT_ACCESS_POSTGRES_TEST_FILES = [
+  "src/__tests__/client-doors-postgres.test.ts",
   "src/__tests__/client-event-schedule-postgres.test.ts",
+  "src/__tests__/client-first-sign-in-postgres.test.ts",
+  "src/__tests__/client-home-postgres.test.ts",
+  "src/__tests__/conversations-postgres.test.ts",
   "src/__tests__/event-capability-coherence-postgres.test.ts",
+  "src/__tests__/event-participation-postgres.test.ts",
   "src/__tests__/event-planning-context-postgres.test.ts",
 ] as const;
 

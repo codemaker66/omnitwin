@@ -1,0 +1,14 @@
+[
+ {
+  "name": "no-room-is-kept-for-the-buttons",
+  "file": "packages/web/src/pages/diary/diary-board.css",
+  "from": "padding-bottom: 0; scroll-padding-bottom: 140px; }",
+  "to": "padding-bottom: 0; }"
+ },
+ {
+  "name": "a-refusal-lies-over-the-field-it-is-about",
+  "file": "packages/web/src/pages/diary/diary-board.css",
+  "from": ".diary-drawer.is-new:has(.diary-drawer-foot [role='alert']) { scroll-padding-bottom: 270px; }",
+  "to": ""
+ }
+]

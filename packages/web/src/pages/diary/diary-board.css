@@ -177,6 +177,9 @@
 .diary-option, .diary-overview-age, .diary-agenda-age { color: var(--house-copper-text); font-weight: 600; }
 /* Under the hold's option, on a line of its own, before any warning. */
 .diary-overview-age { flex-basis: 100%; font-size: 12px; line-height: 1.3; }
+/* It can be confirmed (T-1116): its own words, in the sage of what is settled. */
+.diary-overview-ready { flex-basis: 100%; font-size: 12px; line-height: 1.3; }
+.diary-overview-ready, .diary-agenda-ready, .diary-block-ready { color: var(--house-sage-text); font-weight: 600; }
 .diary-overview-phase { background: #f2f5ee; border: 1px dashed #bdcbb4; border-radius: 5px; padding: 8px; display: flex; flex-direction: column; gap: 5px; color: var(--house-ink-3); font-size: 12px; overflow-wrap: anywhere; }
 .diary-overview-phase > span { text-transform: uppercase; letter-spacing: .035em; font-size: 12px; }
 .diary-overview-phase strong, .diary-overview-phase small, .diary-overview-phase time { font-size: 12px; }
@@ -340,14 +343,14 @@ button.diary-slip-date:active { transform: scale(0.97); }
 .diary-block-title { font-size: 12px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 .diary-block-time { font-size: 12px; font-variant-numeric: tabular-nums; }
 .diary-block-face { display: flex; flex-direction: column; gap: 3px; }
-.diary-block-chip, .diary-block-countdown, .diary-block-client, .diary-block-decision { font-size: 12px; }
+.diary-block-chip, .diary-block-countdown, .diary-block-client, .diary-block-decision, .diary-block-ready { font-size: 12px; }
 /* The option never wraps: a narrow block shows its numeral alone. The time
    keeps to one line, into the card's padding if it must. */
 .diary-block-chip, .diary-block-time { flex: none; white-space: nowrap; }
 /* The face's second line: the client, or a near decision, and the conflict's
    word at its end. */
 .diary-block-note { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.diary-block-client, .diary-block-decision { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diary-block-client, .diary-block-decision, .diary-block-ready { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .diary-block-segments { position: relative; display: block; height: 8px; margin-top: auto; background: #aabf9a; }
 .diary-block-segment { position: absolute; height: 8px; overflow: hidden; font-size: 0; background: #c5d4b8; }
 .diary-block-segment.is-live { background: #6f8d5d; }
@@ -422,6 +425,24 @@ button.diary-gap-chip:hover .diary-gap-label { background: #edf2e6; color: var(-
 .diary-field-row.is-times { grid-template-columns: minmax(0,1fr); }
 .diary-field-checkbox { display: flex; align-items: center; gap: 8px; color: var(--house-ink-3); font-size: 12px; }
 .diary-field-checkbox input { width: 16px; height: 16px; accent-color: #376047; }
+/* A new booking's buttons stand at the drawer's bottom edge whatever is above
+   them (T-NNN): with its details filled in, nothing is left to scroll for. The
+   drawer gives its bottom padding to them, or fields would show below. */
+.diary-drawer.is-new { padding-bottom: 0; scroll-padding-bottom: 140px; }
+/* A refusal makes them taller, and sends focus to a field above. */
+.diary-drawer.is-new:has(.diary-drawer-foot [role='alert']) { scroll-padding-bottom: 270px; }
+.diary-drawer-foot { position: sticky; bottom: 0; z-index: 1; display: flex; flex-direction: column; gap: 12px; margin: 3px -26px 0; padding: 14px 26px calc(18px + env(safe-area-inset-bottom)); border-top: 1px solid #dde4d2; background: #fcfcf5; box-shadow: 0 2px 0 #fcfcf5; }
+.diary-drawer-foot > p { margin: 0; }
+.diary-hold-says { color: var(--house-ink-1); font-size: 13px; line-height: 1.5; }
+/* Where the details come from: two lines high from the start, so that nothing
+   below it moves when the rule is read. */
+.diary-hold-from { min-height: 3.1em; }
+.diary-hold-from .vv-activity-indicator { vertical-align: -3px; }
+.diary-hold-rule-offer a { display: inline-block; padding: 6px 0; color: var(--diary-brass-bright); font-weight: 600; text-underline-offset: 3px; }
+@media (max-height: 460px) {
+  .diary-drawer-foot { position: static; }
+  .diary-drawer.is-new, .diary-drawer.is-new:has(.diary-drawer-foot [role='alert']) { scroll-padding-bottom: 0; }
+}
 .diary-hygiene, .diary-drawer-plan { border: 1px solid #dce3d1; border-radius: 8px; padding: 15px; background: #f3f6eb; display: flex; flex-direction: column; gap: 12px; }
 .diary-hygiene legend { font: 500 20px var(--diary-hand); padding: 0 7px; }
 /* The enquiry drawer's one choice (migration 0100): hold its date, or book it
@@ -486,6 +507,21 @@ button.diary-gap-chip:hover .diary-gap-label { background: #edf2e6; color: var(-
 .diary-consequence[data-tone="sage"] { border-left-color: #4d7a5a; }
 .diary-consequence-question { margin: 0; color: #183c30; font: 500 21px/1.3 var(--diary-hand); }
 .diary-consequence-line { margin: 0; color: #3f5a47; font-size: 14px; line-height: 1.5; }
+/* Confirming by the venue's rule (T-1116): what is on record, under the next
+   step, so that its buttons stay where they are when the answer arrives. A
+   fact's mark and colour only repeat its words. */
+.diary-confirm-facts { flex: none; min-height: 96px; display: grid; gap: 8px; align-content: start; justify-items: start; padding-top: 4px; }
+.diary-confirm-facts .diary-checks-title { margin: 8px 0 2px; }
+.diary-confirm-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.diary-confirm-list li { display: grid; grid-template-columns: 14px minmax(0,1fr); gap: 8px; color: var(--house-ink-1); font-size: 13px; line-height: 1.5; }
+.diary-confirm-list svg { margin-top: 3px; }
+.diary-confirm-list li.is-met svg { color: var(--house-sage-text); }
+.diary-confirm-list li.is-missing { color: var(--house-copper-text); font-weight: 600; }
+.diary-confirm-line { margin: 0; color: var(--house-ink-2); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.diary-confirm-line.is-standing { color: var(--house-ink-1); font-weight: 600; }
+.diary-confirm-facts > a { display: inline-flex; align-items: center; min-height: 32px; }
+/* Confirm, while the rule does not allow it: it still answers why. */
+.diary-drawer-transitions [data-transition="ink"][aria-disabled="true"] { background: transparent; color: var(--house-ink-2); border: 1px dashed var(--house-rule-strong); }
 .diary-welcome-overlay { position: fixed; inset: 0; z-index: 115; display: grid; place-items: center; background: #1b342b55; padding: 20px; }
 .diary-welcome { width: min(660px,100%); max-height: calc(100dvh - 40px); overflow: auto; background: #fffdf4; color: #284431; border: 1px solid #d9dfca; border-radius: 15px; box-shadow: 0 20px 60px #152d3330; padding: 30px; }
 .diary-welcome-body { font-size: 14px; line-height: 1.65; }
@@ -520,6 +556,7 @@ button.diary-gap-chip:hover .diary-gap-label { background: #edf2e6; color: var(-
   .diary-title { font-size: 36px; }
   .diary-controls { gap: 8px; margin-top: 16px; }
   .diary-button { min-height: 44px; padding: 8px 11px; font-size: 12px; }
+  .diary-confirm-facts > a { min-height: 44px; }
   /* The row wraps here, so View may stand at either end of it: the panel
      opens from the row's own edge, never past the side of the screen. */
   .diary-controls-how { position: relative; }
@@ -540,6 +577,8 @@ button.diary-gap-chip:hover .diary-gap-label { background: #edf2e6; color: var(-
   .diary-rail-photo { width: 42px; height: 62px; }
   .diary-rail-name { font-size: 15px; }
   .diary-drawer { width: 100%; padding: 20px; }
+  .diary-drawer-foot { margin-inline: -20px; padding-inline: 20px; }
+  .diary-hold-rule-offer a { padding: 13px 0; }
   .diary-toast { bottom: 12px; padding: 12px 15px; }
   .diary-welcome { padding: 22px; }
   .diary-welcome-entries { grid-template-columns: 1fr; gap: 5px; }

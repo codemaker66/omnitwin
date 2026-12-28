@@ -7,6 +7,7 @@ import * as schema from "../db/schema.js";
 import { apiLoggerOptions } from "../observability/health-redaction.js";
 import { initSentry } from "../observability/sentry.js";
 import { enquiryRoutes } from "../routes/enquiries.js";
+import { enquiryRepliesRoutes } from "../routes/enquiry-replies.js";
 import { publicEnquiryRoutes } from "../routes/public-enquiries.js";
 import { __resetResendClientForTests } from "../services/email.js";
 
@@ -188,6 +189,7 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
     server = Fastify({ logger: { ...options, stream: { write: (line: string) => { logged.push(line); } } } });
     await server.register(publicEnquiryRoutes, { db: withFailingVenueNameRead(db), prefix: "/public" });
     await server.register(enquiryRoutes, { db, prefix: "/enquiries" });
+    await server.register(enquiryRepliesRoutes, { db, prefix: "/enquiries" });
     await server.ready();
   }, 120_000);
 
@@ -383,13 +385,15 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
     });
 
     expect(response.statusCode, response.body).toBe(200);
-    expect(response.json<{ data: { state: string } }>().data.state).toBe(status);
+    expect(response.json<{ data: { state: string } }>().data).toMatchObject({ state: status, firstResponseAt: null });
+    expect(response.json<{ email: unknown }>().email).toEqual({ state: "not_sent", sentAt: null, why: null, canSendAgain: true });
     const { rows: history } = await pool.query<{ from_status: string; to_status: string }>(
       "SELECT from_status, to_status FROM enquiry_status_history WHERE enquiry_id = $1", [enquiryId],
     );
     expect(history).toEqual([{ from_status: "under_review", to_status: status }]);
 
-    await expectEmailsOf(enquiryId, {});
+    // Kept as an email that did not go, so that the next person to look is told so.
+    await expectEmailsOf(enquiryId, { [`enquiry-${status}:(id)`]: "failed" });
     expect(errorsAbout(enquiryId).map((line) => ({ event: line.event, error: line.err?.message }))).toEqual([
       { event: "enquiry.decision_email_failed", error: `TEST ONLY: the ${template} email could not be rendered` },
     ]);
@@ -401,6 +405,23 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
     const everything = logged.join("\n").toLowerCase();
     expect(everything).not.toContain(guest);
     expect(everything).not.toContain("test only decision note");
+
+    // Sent again once it can be written: the same decision's email, its client's first reply, and no second decision.
+    failing.named.clear();
+    const again = await server.inject({
+      method: "POST", url: `/enquiries/${enquiryId}/decision-email`,
+      headers: { authorization: `Bearer ${JSON.stringify({ id: staff, email: `test-only-email-failure-staff-${run}@example.test`,
+        role: "staff", platformRole: "none", venueId: venue })}` },
+    });
+    expect(again.statusCode, again.body).toBe(200);
+    expect(again.json<{ data: unknown }>().data).toMatchObject({ enquiryId, decision: status, email: { state: "sent" } });
+    await expectEmailsOf(enquiryId, { [`enquiry-${status}:(id)`]: "sent" });
+    const { rows: [answered] } = await pool.query<{ state: string; channel: string | null; by: string | null; moves: number }>(
+      `SELECT state, first_response_channel AS channel, first_response_by AS by,
+         (SELECT count(*)::int FROM enquiry_status_history h WHERE h.enquiry_id = e.id) AS moves
+       FROM enquiries e WHERE id = $1`, [enquiryId],
+    );
+    expect(answered).toEqual({ state: status, channel: "decision", by: staff, moves: 1 });
   }, 60_000);
 
   // The venue's name is read after the enquiry is stored, for the notice and
