@@ -134,8 +134,8 @@ export const EventNumbersReadingSchema = z.object({
   keeps: z.object({
     /** Parts of the day with a number of their own. */
     phases: z.array(HeldNumberSchema),
-    /** Proposals in the client's hands, by the version they were sent. */
-    proposals: z.array(HeldNumberSchema.extend({ version: z.number().int().positive() })),
+    /** Proposals in the client's hands, by the version they were sent. The number guaranteed, which its price goes by, is absent from one sent without. */
+    proposals: z.array(HeldNumberSchema.extend({ version: z.number().int().positive(), guestsGuaranteed: z.number().int().positive().optional() })),
     /** Approved layouts, by the version that was approved. */
     layouts: z.array(HeldNumberSchema.extend({ version: z.number().int().positive() })),
   }),

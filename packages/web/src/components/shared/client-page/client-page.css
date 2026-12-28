@@ -1,0 +1,204 @@
+/* "The client's own page" on an event's day (ClientPage.tsx): an ivory sheet
+   that says who can open it, and a forest one for the decision to let somebody
+   in, with the letter on paper beside it. */
+
+.client-page {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+  margin: 0 0 22px;
+  padding: 24px;
+  border: 1px solid var(--house-rule-strong);
+  border-radius: 12px;
+  background: var(--house-sheet);
+  color: var(--house-ink-1);
+  font-family: var(--house-sans);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.client-page :is(p, ul, dl, dd) { margin: 0; }
+.client-page ul { padding: 0; list-style: none; }
+.client-page > * { max-width: 100%; }
+.client-page [tabindex="-1"]:focus { outline: none; }
+
+/* What takes the keyboard comes to rest below the staff header, which stays at
+   the top of the screen. */
+.client-page,
+.client-page :is(input, button, summary, [tabindex="-1"]) { scroll-margin-block: 190px 120px; }
+
+.event-day-page .client-page__title {
+  margin: 0;
+  font: 400 24px/1.2 var(--house-serif);
+}
+
+.client-page__says { max-width: 62ch; text-wrap: pretty; }
+.client-page__hint { max-width: 62ch; color: var(--house-ink-2); font-size: 13px; }
+.client-page :is(.client-page__came, .client-page__stopped, .client-page__hint):empty { display: none; }
+.client-page__came { color: var(--house-sage-text); font-weight: 600; }
+.client-page__stopped { max-width: 62ch; color: var(--house-brick-text); font-weight: 600; text-wrap: pretty; }
+
+/* -- The presses ---------------------------------------------------------- */
+
+.client-page__actions { display: flex; flex-wrap: wrap; gap: 10px; }
+
+.client-page__cta,
+.client-page__quiet {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 9px 18px;
+  border: 1px solid var(--house-edge);
+  border-radius: var(--house-radius-key);
+  background: transparent;
+  color: var(--house-ink-1);
+  font: 600 15px/1.3 var(--house-sans);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.client-page__cta { border-color: var(--house-forest); background: var(--house-forest); color: var(--house-forest-ink-1); }
+.client-page__cta:hover { background: var(--house-forest-deep); }
+.client-page__quiet:hover { background: var(--house-sheet-hover); }
+.client-page :is(button, input, summary):focus-visible { outline: 3px solid var(--house-ink-1); outline-offset: 3px; }
+.client-page button[aria-disabled="true"] { cursor: default; opacity: 0.74; }
+
+/* -- The people ----------------------------------------------------------- */
+
+.client-page__people { display: grid; width: 100%; border-top: 1px solid var(--house-rule); }
+
+.client-person {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  padding: 16px 0 18px;
+  border-bottom: 1px solid var(--house-rule);
+}
+
+.client-person__name { font: 500 20px/1.25 var(--house-serif); overflow-wrap: anywhere; }
+.client-person__from { color: var(--house-ink-2); font-size: 14px; overflow-wrap: anywhere; }
+.client-person__stands { max-width: 62ch; overflow-wrap: anywhere; text-wrap: pretty; }
+.client-person__stands strong { color: var(--house-brick-text); font-weight: 600; }
+.client-person .client-page__actions { margin-top: 8px; }
+
+.client-person__asks {
+  display: grid;
+  gap: 8px;
+  max-width: 62ch;
+  margin-top: 6px;
+  padding: 16px 18px 18px;
+  border: 1px solid var(--house-edge);
+  border-radius: 8px;
+  background: var(--house-paper);
+}
+.client-person__question { font-weight: 600; overflow-wrap: anywhere; }
+
+.client-page__next { display: grid; gap: 14px; justify-items: start; width: 100%; }
+.client-page__known { display: grid; width: 100%; border-top: 1px solid var(--house-rule); }
+.client-page__known li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--house-rule);
+}
+.client-page__known li > div { min-width: 0; }
+
+.client-page__address { display: grid; gap: 8px; justify-items: start; max-width: 62ch; }
+.client-page__url { overflow-wrap: anywhere; font-weight: 600; user-select: all; }
+
+.client-page__outside { width: 100%; color: var(--house-ink-2); font-size: 14px; }
+.client-page__outside summary { display: flex; align-items: center; min-height: 44px; width: fit-content; cursor: pointer; }
+.client-page__outside summary::before { content: "+"; width: 1.2em; font-weight: 600; }
+.client-page__outside[open] summary::before { content: "–"; }
+.client-page__outside summary::-webkit-details-marker { display: none; }
+.client-page__outside ul { display: grid; gap: 6px; overflow-wrap: anywhere; }
+.client-page__outside strong { color: var(--house-ink-1); font-weight: 600; }
+
+/* -- Letting somebody in --------------------------------------------------- */
+
+.client-let-in {
+  display: grid;
+  gap: 22px 32px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 24px;
+  border-radius: 8px;
+  background: var(--house-forest);
+  color: var(--house-forest-ink-1);
+}
+
+.client-let-in__who { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.client-let-in__title { margin: 0; font: 400 22px/1.25 var(--house-serif); overflow-wrap: anywhere; }
+.client-let-in__box { display: grid; gap: 6px; }
+.client-let-in__box label { font-size: 14px; font-weight: 600; }
+.client-let-in__box input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--house-forest-edge);
+  border-radius: var(--house-radius-key);
+  background: var(--house-forest-field);
+  color: var(--house-forest-ink-1);
+  font: 400 16px/1.4 var(--house-sans);
+}
+.client-let-in__box input[aria-invalid="true"] { border-width: 2px; border-color: var(--house-brick-lit); }
+.client-let-in__hint { color: var(--house-forest-ink-2); font-size: 13px; }
+.client-let-in :is(.client-let-in__fault, .client-let-in__said) { color: var(--house-brick-lit); font-size: 14px; font-weight: 600; text-wrap: pretty; }
+.client-let-in__said:empty { display: none; }
+.client-let-in__note { color: var(--house-forest-ink-2); font-size: 14px; overflow-wrap: anywhere; }
+
+.client-let-in__opens { display: grid; gap: 8px; padding-top: 14px; border-top: 1px solid var(--house-forest-rule); font-size: 14px; }
+.client-let-in__opens dt { font-weight: 600; }
+.client-let-in__opens dd { color: var(--house-forest-ink-2); text-wrap: pretty; }
+
+.client-let-in__letter { min-width: 0; }
+.client-let-in__none { max-width: 52ch; text-wrap: pretty; }
+.client-let-in__press { display: grid; gap: 12px; }
+
+.client-let-in .client-page__cta { min-height: 48px; border-color: var(--house-cream); background: var(--house-cream); color: var(--house-ink-1); }
+.client-let-in .client-page__cta:hover { background: var(--house-cream-hover); }
+.client-let-in .client-page__quiet { min-height: 48px; border-color: var(--house-forest-edge); color: var(--house-forest-ink-1); }
+.client-let-in .client-page__quiet:hover { background: var(--house-forest-field); }
+.client-let-in :is(button, input):focus-visible { outline-color: var(--house-cream); }
+
+/* The letter, on paper: read, not pressed. */
+.client-letter {
+  display: grid;
+  gap: 18px;
+  padding: 22px 24px 26px;
+  border-radius: var(--house-radius-control);
+  background: var(--house-paper);
+  color: var(--house-ink-1);
+}
+.client-letter__head { display: grid; gap: 4px; padding-bottom: 14px; border-bottom: 1px solid var(--house-rule); font-size: 13px; }
+.client-letter__head > div { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; }
+.client-letter__head dt { color: var(--house-ink-2); }
+.client-letter__head dd { overflow-wrap: anywhere; }
+.client-letter__words { display: grid; gap: 14px; font: 400 17px/1.5 var(--house-serif); }
+.client-letter__words p { max-width: 56ch; overflow-wrap: anywhere; white-space: pre-line; text-wrap: pretty; }
+.client-letter__button { display: inline-block; padding: 7px 14px; border: 1px solid var(--house-ink-2); border-radius: var(--house-radius-control); font: 600 14px/1.3 var(--house-sans); }
+.client-letter__mark { margin-left: 6px; color: var(--house-ink-2); font: 400 13px/1.3 var(--house-sans); }
+
+/* Whom and what beside the letter; the press stands under whom it is for. */
+@media (min-width: 900px) {
+  .client-let-in { grid-template-columns: minmax(280px, 5fr) minmax(0, 7fr); grid-template-rows: auto 1fr; }
+  .client-let-in__letter { grid-column: 2; grid-row: 1 / span 2; }
+}
+
+@media (max-width: 520px) {
+  .client-page { padding: 18px 16px; }
+  .client-let-in { margin-inline: -8px; width: calc(100% + 16px); max-width: none; padding: 20px 16px; }
+  .client-letter { padding: 18px 16px 20px; }
+  .client-page__known li .client-page__cta,
+  .client-page__known li .client-page__quiet,
+  .client-let-in .client-page__actions > button { flex: 1 1 100%; }
+}
+
+@media print { .client-page { display: none; } }

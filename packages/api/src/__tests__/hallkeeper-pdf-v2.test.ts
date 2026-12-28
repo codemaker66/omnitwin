@@ -605,6 +605,80 @@ describe("Setup from, then Ready by (T-696)", () => {
       }
     });
 
+    describe("how many the room is set for", () => {
+      const APPROVED = { version: 3, approvedAt: "2026-06-01T10:00:00.000Z", approverName: "Fiona Grant" };
+      const sheetFor = (eventNumbers: HallkeeperSheetV2["eventNumbers"], guestCount = 120): HallkeeperSheetV2 =>
+        ({ ...BASE_SHEET, config: { ...BASE_SHEET.config, guestCount }, approval: APPROVED, eventNumbers });
+      const NOTE = "This layout was approved with 120. Set what is drawn, and ask the duty manager.";
+
+      it.each([
+        ["set for, beside those expected", { setFor: 130, expected: 126 }, 120, "SET FOR", "130", "126 expected · Dinner rounds", "Grand Hall · Set for 130 · 126 expected · Dinner rounds"],
+        ["only expected", { setFor: null, expected: 120 }, 120, "GUESTS", "120", "expected · Dinner rounds", "Grand Hall · 120 expected · Dinner rounds"],
+        ["only the layout's", { setFor: null, expected: null }, 120, "LAYOUT FOR", "120", "Dinner rounds", "Grand Hall · Layout for 120 · Dinner rounds"],
+        ["only the layout's, with no event", null, 120, "LAYOUT FOR", "120", "Dinner rounds", "Grand Hall · Layout for 120 · Dinner rounds"],
+        ["nobody's", { setFor: null, expected: null }, 0, "GUESTS", "—", "not set · Dinner rounds", "Grand Hall · Guests not set · Dinner rounds"],
+      ] as const)("prints %s, on page 1 and at the head of the setup's own page", async (_, numbers, drawn, label, value, caption, lede) => {
+        // The wedding's sheet is long enough to have a page of its own for the setup.
+        const wedding = weddingSheet();
+        const pages = pdfPages(await generateSheetPdfV2({ ...wedding, config: { ...wedding.config, guestCount: drawn }, eventNumbers: numbers }));
+        const lines = pages[0] ?? [];
+        const head = lines.find((line) => line.text === label && line.size === 6.6);
+        expect(lines.filter((line) => line.size === 30 && Math.abs(line.x + 1 - (head?.x ?? Number.NaN)) < 1).map((line) => line.text)).toEqual([value]);
+        expect(words(captionOf(lines, label))).toBe(caption);
+        expect(textOf(pages[1] ?? [])).toContain(`Saturday 24 October · ${lede}`);
+        expect(textOf(lines).includes("approved with")).toBe(numbers?.setFor === 130);
+      });
+
+      it("says under the facts, in brick, that the layout was approved with another number", async () => {
+        const lines = await page1(sheetFor({ setFor: 130, expected: 126 }));
+        const note = lines.find((line) => plainSpaces(line.text) === NOTE);
+        expect(note).toMatchObject({ x: MARGIN, color: INK.alert });
+        const room = lines.find((line) => line.text === "ROOM")?.y ?? Number.NaN;
+        expect(note?.y).toBeLessThan(room);
+        expect(note?.y).toBeGreaterThan(lines.find((line) => line.text === "THE DAY, IN ORDER")?.y ?? Number.NaN);
+        // A layout nobody approved has a number of its own to be asked about when it is approved.
+        expect(textOf(await page1({ ...sheetFor({ setFor: 130, expected: 126 }), approval: null }))).not.toContain("approved with");
+      });
+
+      it.each([
+        ["with a long caption under it", { setFor: 1250, expected: 1200 }, "dinner-rounds"],
+        // Nothing but the number asks for more room than its cell has.
+        ["with a short one", { setFor: 1250, expected: null }, "theatre"],
+      ] as const)("never lets a number of four figures run over the rule beside it, in every room, %s", async (_, numbers, layoutStyle) => {
+        for (const space of ROOMS) {
+          const sheet = sheetFor(numbers, 1100);
+          const pdf = await generateSheetPdfV2({ ...sheet, config: { ...sheet.config, layoutStyle }, space });
+          const lines = pdfPages(pdf)[0] ?? [];
+          const figure = lines.find((line) => line.text === "1,250" && line.size === 30);
+          const beside = lines.find((line) => line.text === "ROOM" && line.size === 6.6);
+          if (figure === undefined || beside === undefined) throw new Error("no number or no room on page 1");
+          // The room's words start 8 pt right of the rule.
+          expect(figure.x2, space.name).toBeLessThan(beside.x - 8);
+          expectInsideMargins([lines]);
+        }
+      });
+
+      it("reads a sheet from before the event's numbers were served as it always has", async () => {
+        const text = pdfText(await generateSheetPdfV2(weddingSheet()));
+        expect(text).toContain("Grand Hall · 120 guests · Dinner rounds");
+        expect(text).toContain("GUESTS 120 Dinner rounds");
+        expect(text).not.toMatch(/Set for|Layout for|approved with/iu);
+      });
+
+      it("takes the largest number known for the building's lines, and says which it is", async () => {
+        expect(await textOfSheet(sheetFor({ setFor: 130, expected: 126 }))).toContain("Largest guest count known for this event: 130, what the room is set for.");
+        expect(await textOfSheet(sheetFor({ setFor: 130, expected: 126 }, 140))).toContain("Largest guest count known for this event: 140, what the layout was drawn for.");
+      });
+      const textOfSheet = async (sheet: HallkeeperSheetV2): Promise<string> => pdfText(await generateSheetPdfV2(sheet));
+
+      it("says the day's year in the header, on the setup's own page and in the footer when it is printed in another", async () => {
+        const texts = async (generatedAt: string): Promise<string> => plainSpaces(await textOfSheet({ ...sheetFor({ setFor: 130, expected: null }), generatedAt }));
+        const early = await texts("2025-12-30T09:00:00.000Z");
+        for (const words of ["Monday 15 June 2026 · Grand Hall", "Mon 15 Jun 2026 · UK time", "Anderson Wedding Reception · Grand Hall · Mon 15 Jun 2026"]) expect(early).toContain(words);
+        expect(await texts("2026-06-15T06:00:00.000Z")).not.toMatch(/June 2026|Jun 2026/u);
+      });
+    });
+
     it("keeps the header's height when every caption fits one line: page 1 goes on where a June dinner's does (YB1)", async () => {
       const dayHead = (lines: readonly PdfLine[]): number => lines.find((line) => line.text === "THE DAY, IN ORDER")?.y ?? Number.NaN;
       expect(dayHead(await page1(SEPT))).toBeCloseTo(dayHead(await page1(BASE_SHEET)), 3);
@@ -808,7 +882,7 @@ describe("paper that knows its version", () => {
     const target = sheetQrTarget(issued);
     expect(target?.url).toBe(`${CHECK_URL}&p=2026-10-17T06:02`);
     expect(target?.url).not.toContain("/hallkeeper/");
-    expect(target?.caption).toBe("Scan to check this copy is current. No sign-in; the check shows nothing from this sheet.");
+    expect(target?.caption).toBe("Scan to check this layout is current. No sign-in; the check shows nothing from this sheet.");
   });
 
   // The sheet's own address names the layout by its id (sheet-paper-check-encoder.test.ts).
@@ -820,7 +894,7 @@ describe("paper that knows its version", () => {
 
   it("prints the check caption beside the code on page 1", async () => {
     const page = pdfPages(await generateSheetPdfV2(issued))[0] ?? [];
-    expect(textOf(page)).toContain("Scan to check this copy is current. No sign-in; the check shows nothing from this sheet.");
+    expect(textOf(page)).toContain("Scan to check this layout is current. No sign-in; the check shows nothing from this sheet.");
     expect(textOf(page)).not.toContain("Generated by Venviewer");
   });
 });

@@ -1,0 +1,296 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/button-action-audit.spec.ts e2e/journeys/instrument/scoreboard.check.ts e2e/journeys/job-21-let-a-client-in.journey.ts e2e/journeys/support/scoreboard.ts e2e/journeys/support/stack.ts e2e/journeys/support/targets.ts e2e/keyboard-focus-performance.spec.ts e2e/operational-state-visual-performance.spec.ts e2e/sspp-hardening.spec.ts src/__tests__/EventDayOpsPage.test.tsx src/__tests__/EventDayOpsPage.work-kept.test.tsx src/api/event-clients.ts src/api/proposals.ts src/components/auth/ClerkExitButton.tsx src/components/auth/ProtectedRoute.tsx src/components/dashboard/enquiries/letters-said.ts src/components/dashboard/proposals/ClientPageLine.tsx src/components/dashboard/proposals/ProposalPanel.tsx src/components/dashboard/proposals/__tests__/ClientPageLine.test.tsx src/components/shared/client-page/ClientPage.tsx src/components/shared/client-page/LetInForm.tsx src/components/shared/client-page/__tests__/ClientPage.test.tsx src/components/shared/client-page/client-page-link.ts src/components/shared/client-page/client-page-words.ts src/components/shared/client-page/let-in-draft.ts src/pages/ClientEventPage.tsx src/pages/EventDayOpsPage.tsx src/pages/__tests__/ClientEventPage.invitations.test.tsx"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/clerk-offboarding-persistence.test.ts src/__tests__/client-doors-postgres.test.ts src/__tests__/email-palette.test.ts src/__tests__/event-invitation-email.test.ts src/__tests__/event-invitations-postgres.test.ts src/__tests__/event-participation-postgres.test.ts src/__tests__/journeys-seed.test.ts src/__tests__/people-erasure-postgres.test.ts src/__tests__/test-venue-messages.test.ts src/__tests__/venue-team-removal-persistence.test.ts src/routes/event-participation.ts src/scripts/journeys-seed.ts src/scripts/journeys-stack.ts src/scripts/run-event-access-postgres-tests.ts src/services/email-templates.tsx src/services/email-venue.ts src/services/enquiry-replies.ts src/services/enquiry-reply-email.tsx src/services/event-invitation-email.tsx src/services/event-invitations.ts src/services/event-participation.ts src/services/people-erasure.ts src/services/people-retention.ts src/services/proposal-client.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/event-invitation-letter.test.ts src/__tests__/event-participation.test.ts src/event-invitation-letter.ts src/event-participation.ts src/index.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "event-access-gate",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/event-access.sh --unmigrated pnpm --filter @omnitwin/api test:event-access-db"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh bash .checks-lab/event-access.sh node .checks-lab/run.mjs g"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-office.spec.ts .checks-lab/look-office-letters.ts .checks-lab/look-set-for.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-office.spec.ts e2e/look-office-letters.ts e2e/look-set-for.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-office.spec.ts packages/web/e2e/look-office-letters.ts packages/web/e2e/look-set-for.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/button-action-audit.spec.ts e2e/keyboard-focus-performance.spec.ts e2e/sspp-hardening.spec.ts e2e/living-timetable-three-identities.spec.ts e2e/proposals-desk.spec.ts --reporter=list --retries=0"
+        },
+        {
+          "name": "every-journey-against-the-real-api",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-e",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs e"
+        },
+        {
+          "name": "planted-faults-m",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs m"
+        },
+        {
+          "name": "planted-faults-t",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs t"
+        },
+        {
+          "name": "planted-faults-w",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs w"
+        },
+        {
+          "name": "planted-faults-c",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs c"
+        }
+      ],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "web",
+        "names": [
+          "nothing-says-it-could-not-be-read",
+          "a-letter-on-its-way-is-not-asked-again",
+          "the-form-does-not-open-for-the-one-client",
+          "two-presses-are-two",
+          "a-bad-address-goes-out",
+          "what-the-letter-said-is-not-sent-along",
+          "the-old-address-is-not-named",
+          "no-answer-is-taken-for-a-refusal",
+          "not-there-is-said-where-nobody-can-tell",
+          "the-form-stays-when-the-event-is-called-off",
+          "taken-off-at-the-first-press",
+          "nothing-is-said-to-whoever-went-on",
+          "a-filled-form-waits-as-if-typed",
+          "a-colleague-was-first-is-not-said",
+          "a-late-press-goes-on-after-the-list-was-read",
+          "names-show-what-they-may-not-change",
+          "escape-throws-away-what-was-typed",
+          "the-letter-shown-has-another-address",
+          "a-test-venue-says-it-goes-to-the-client",
+          "no-word-that-no-letter-goes",
+          "from-the-proposal-for-any-address",
+          "a-letter-that-went-is-called-read",
+          "send-again-where-it-could-make-two",
+          "they-came-and-the-letter-is-still-the-news",
+          "an-expired-sign-in-is-not-named",
+          "changed-letter-is-not-pointed-at",
+          "typed-words-do-not-wait",
+          "taken-off-and-not-read-again",
+          "no-address-is-known-once-they-are-off"
+        ]
+      }
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "no-letter-goes",
+          "a-new-key-for-every-press",
+          "it-goes-to-somebody-taken-off",
+          "it-goes-for-an-event-called-off",
+          "nothing-is-held-as-it-goes",
+          "sent-again-to-somebody-who-came",
+          "not-set-up-is-not-said",
+          "on-its-way-for-ever",
+          "a-draft-enquiry-is-offered",
+          "one-person-twice",
+          "what-is-kept-of-the-letter-stays-with-the-account",
+          "the-wrong-address-stays-in",
+          "somebody-who-came-is-put-off",
+          "two-addresses-in-any-order",
+          "a-changed-event-does-not-matter",
+          "an-ended-event-writes-again",
+          "taken-off-and-written-to",
+          "a-hallkeeper-reads-addresses",
+          "whoever-is-in-is-offered-again",
+          "the-test-venue-is-not-known",
+          "what-cannot-be-read-back-did-not-go"
+        ]
+      }
+    },
+    "e": {
+      "steps": [],
+      "faults": {
+        "against": "against-e.txt",
+        "pkg": "api",
+        "names": [
+          "the-letters-record-stays-after-an-erasure",
+          "their-name-stays-on-anothers-letter",
+          "the-letters-record-outlives-24-months"
+        ]
+      }
+    },
+    "m": {
+      "steps": [],
+      "faults": {
+        "against": "against-m.txt",
+        "pkg": "api",
+        "names": [
+          "the-button-leads-nowhere",
+          "the-address-is-not-written-out",
+          "no-closing",
+          "no-preview"
+        ]
+      }
+    },
+    "t": {
+      "steps": [],
+      "faults": {
+        "against": "against-t.txt",
+        "pkg": "types",
+        "names": [
+          "no-day",
+          "the-day-twice",
+          "the-address-is-not-said",
+          "signed-by-an-address",
+          "a-line-break-in-a-subject",
+          "a-subject-of-any-length",
+          "half-a-character"
+        ]
+      }
+    },
+    "w": {
+      "steps": [],
+      "faults": {
+        "against": "against-w.txt",
+        "pkg": "web",
+        "names": [
+          "on-every-proposal",
+          "for-sales-too",
+          "for-another-venue",
+          "to-the-top-of-the-day",
+          "another-account-and-no-way-back",
+          "no-other-account-offered",
+          "the-plain-link-forgets-the-event"
+        ]
+      }
+    },
+    "c": {
+      "steps": [],
+      "faults": {
+        "against": "against-c.txt",
+        "pkg": "api",
+        "names": [
+          "a-cards-note-left-out"
+        ]
+      }
+    }
+  }
+}

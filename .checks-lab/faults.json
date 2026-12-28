@@ -1,0 +1,362 @@
+{
+ "nothing-says-it-could-not-be-read": {
+  "file": "packages/web/src/components/shared/client-page/ClientPage.tsx",
+  "from": "read.status === \"failed\" ? <Unread",
+  "to": "read.status === \"never\" ? <Unread"
+ },
+ "a-letter-on-its-way-is-not-asked-again": {
+  "file": "packages/web/src/components/shared/client-page/ClientPage.tsx",
+  "from": "who.letter?.state === \"going\") === true;",
+  "to": "who.letter?.state === \"sent\") === true;"
+ },
+ "the-form-does-not-open-for-the-one-client": {
+  "file": "packages/web/src/components/shared/client-page/ClientPage.tsx",
+  "from": "if (only !== undefined && inside.length === 0",
+  "to": "if (only === undefined && inside.length === 0"
+ },
+ "two-presses-are-two": {
+  "file": "packages/web/src/components/shared/client-page/ClientPage.tsx",
+  "from": "    if (draft === null || busy) return;\n",
+  "to": "    if (draft === null) return;\n"
+ },
+ "a-bad-address-goes-out": {
+  "file": "packages/web/src/components/shared/client-page/ClientPage.tsx",
+  "from": "    if (email === null) {\n      setJudged(true);",
+  "to": "    if (email === \"\") {\n      setJudged(true);"
+ },
+ "what-the-letter-said-is-not-sent-along": {
+  "file": "packages/web/src/components/shared/client-page/ClientPage.tsx",
+  "from": "shown: { eventName: shownName, day }, ",
+  "to": ""
+ },
+ "the-old-address-is-not-named": {
+  "file": "packages/web/src/components/shared/client-page/ClientPage.tsx",
+  "from": "...(gone === null ? {} : { insteadOf: gone }),",
+  "to": "...(gone === null ? {} : {}),"
+ },
+ "no-answer-is-taken-for-a-refusal": {
+  "file": "packages/web/src/components/shared/client-page/ClientPage.tsx",
+  "from": "      if (saveMayHaveLanded(failure)) {\n        // The list says",
+  "to": "      if (failure === null) {\n        // The list says"
+ },
+ "not-there-is-said-where-nobody-can-tell": {
+  "file": "packages/web/src/components/shared/client-page/ClientPage.tsx",
+  "from": "stays(now === null ? LET_IN_UNANSWERED : LET_IN_NOT_THERE)",
+  "to": "stays(LET_IN_NOT_THERE)"
+ },
+ "the-form-stays-when-the-event-is-called-off": {
+  "file": "packages/web/src/components/shared/client-page/ClientPage.tsx",
+  "from": "useEffect(() => { if (!goingAhead && draft !== null && !draft.sending) letInDrafts",
+  "to": "useEffect(() => { if (goingAhead && draft === undefined) letInDrafts"
+ },
+ "taken-off-at-the-first-press": {
+  "file": "packages/web/src/components/shared/client-page/ClientPage.tsx",
+  "from": "onOff={() => { void press(who, \"off\"); }} onAsk={(open) => { ask(open ? who.id : null); }}",
+  "to": "onOff={() => { void press(who, \"off\"); }} onAsk={() => { void press(who, \"off\"); }}"
+ },
+ "nothing-is-said-to-whoever-went-on": {
+  "file": "packages/web/src/components/shared/client-page/ClientPage.tsx",
+  "from": "      if (!here.current) away(words, \"error\");\n    };\n    setSaid(null);",
+  "to": "    };\n    setSaid(null);"
+ },
+ "a-filled-form-waits-as-if-typed": {
+  "file": "packages/web/src/components/shared/client-page/ClientPage.tsx",
+  "from": "(current !== null && waits(current) ? current : null)",
+  "to": "current"
+ },
+ "a-colleague-was-first-is-not-said": {
+  "file": "packages/web/src/components/shared/client-page/ClientPage.tsx",
+  "from": "setSaid(was ? alreadySaid(who)",
+  "to": "setSaid(false ? alreadySaid(who)"
+ },
+ "a-late-press-goes-on-after-the-list-was-read": {
+  "file": "packages/web/src/components/shared/client-page/ClientPage.tsx",
+  "from": "  givenUp.abort();\n",
+  "to": ""
+ },
+ "names-show-what-they-may-not-change": {
+  "file": "packages/web/src/components/shared/client-page/ClientPage.tsx",
+  "from": "<p className=\"client-page__hint\">{OFFICE_LETS_IN}</p>",
+  "to": "<p className=\"client-page__hint\" />"
+ },
+ "escape-throws-away-what-was-typed": {
+  "file": "packages/web/src/components/shared/client-page/LetInForm.tsx",
+  "from": "    if (!waits(draft)) onPutAway();",
+  "to": "    onPutAway();"
+ },
+ "the-letter-shown-has-another-address": {
+  "file": "packages/web/src/components/shared/client-page/LetInForm.tsx",
+  "from": "name, email: email ?? \"their address\" });",
+  "to": "name, email: \"their address\" });"
+ },
+ "a-test-venue-says-it-goes-to-the-client": {
+  "file": "packages/web/src/components/shared/client-page/LetInForm.tsx",
+  "from": "<dd>{testVenue ? ",
+  "to": "<dd>{false ? "
+ },
+ "no-word-that-no-letter-goes": {
+  "file": "packages/web/src/components/shared/client-page/LetInForm.tsx",
+  "from": "{NO_LETTER_FROM_HERE[refusal]} {TELL_THEM_YOURSELF}",
+  "to": "{TELL_THEM_YOURSELF}"
+ },
+ "from-the-proposal-for-any-address": {
+  "file": "packages/web/src/components/shared/client-page/LetInForm.tsx",
+  "from": "known !== null && email === known.email ?",
+  "to": "known !== null ?"
+ },
+ "a-letter-that-went-is-called-read": {
+  "file": "packages/web/src/components/shared/client-page/client-page-words.ts",
+  "from": "They have not opened the page yet.`",
+  "to": "They have it.`"
+ },
+ "send-again-where-it-could-make-two": {
+  "file": "packages/web/src/components/shared/client-page/client-page-words.ts",
+  "from": "says: letter.canSendAgain\n        ?",
+  "to": "says: !letter.canSendAgain\n        ?"
+ },
+ "they-came-and-the-letter-is-still-the-news": {
+  "file": "packages/web/src/components/shared/client-page/client-page-words.ts",
+  "from": "  if (who.takenUp) return { calls: false,",
+  "to": "  if (who.takenUp && who.letter === null) return { calls: false,"
+ },
+ "an-expired-sign-in-is-not-named": {
+  "file": "packages/web/src/components/shared/client-page/client-page-words.ts",
+  "from": "  if (failure.status === 401) return",
+  "to": "  if (failure.status === 499) return"
+ },
+ "changed-letter-is-not-pointed-at": {
+  "file": "packages/web/src/components/shared/client-page/client-page-words.ts",
+  "from": "  if (failure.code === \"EVENT_CHANGED\") return `",
+  "to": "  if (failure.code === \"EVENT_NEVER\") return `"
+ },
+ "typed-words-do-not-wait": {
+  "file": "packages/web/src/components/shared/client-page/let-in-draft.ts",
+  "from": "draft.name !== draft.filled.name || draft.email !== draft.filled.email;",
+  "to": "false;"
+ },
+ "taken-off-and-not-read-again": {
+  "file": "packages/web/src/components/shared/client-page/ClientPage.tsx",
+  "from": "        off();\n        // Whom the venue's records name is offered again, and only the list knows whom they do.\n        onAgain();\n",
+  "to": "        off();\n"
+ },
+ "no-address-is-known-once-they-are-off": {
+  "file": "packages/web/src/components/shared/client-page/ClientPage.tsx",
+  "from": "outside.length > 0 ? NOBODY_NOW : candidates.length",
+  "to": "candidates.length"
+ },
+ "no-letter-goes": {
+  "file": "packages/api/src/routes/event-participation.ts",
+  "from": "      return await sendInvitation(db, log, eventId, participant, readEventClient);\n",
+  "to": ""
+ },
+ "a-new-key-for-every-press": {
+  "file": "packages/api/src/services/event-invitations.ts",
+  "from": "  return `event-invitation:${participantId}`;",
+  "to": "  return `event-invitation:${participantId}:${String(Math.random())}`;"
+ },
+ "it-goes-to-somebody-taken-off": {
+  "file": "packages/api/src/services/event-invitations.ts",
+  "from": "eq(eventParticipants.eventId, eventId), isNull(eventParticipants.removedAt)))\n    .limit(1).for(\"share\");",
+  "to": "eq(eventParticipants.eventId, eventId)))\n    .limit(1).for(\"share\");"
+ },
+ "it-goes-for-an-event-called-off": {
+  "file": "packages/api/src/services/event-invitations.ts",
+  "from": "if (event === undefined || notGoingAhead(event.status)) return false;",
+  "to": "if (event === undefined) return false;"
+ },
+ "nothing-is-held-as-it-goes": {
+  "file": "packages/api/src/services/event-invitations.ts",
+  "from": "    .limit(1).for(\"share\");\n  return row !== undefined;",
+  "to": "    .limit(1);\n  return row !== undefined;"
+ },
+ "sent-again-to-somebody-who-came": {
+  "file": "packages/api/src/services/event-invitations.ts",
+  "from": "canSendAgain: standing.canSendAgain && wanted && !refused };",
+  "to": "canSendAgain: standing.canSendAgain && !refused };"
+ },
+ "not-set-up-is-not-said": {
+  "file": "packages/api/src/services/event-invitations.ts",
+  "from": "  if (record === undefined && refused) return { state: \"not_sent\", sentAt: null, why: \"not_set_up\", canSendAgain: false };\n",
+  "to": ""
+ },
+ "on-its-way-for-ever": {
+  "file": "packages/api/src/services/event-invitations.ts",
+  "from": "now() - make_interval(secs => ${ONCE_QUIET_SECONDS})",
+  "to": "now() - make_interval(days => ${ONCE_QUIET_SECONDS})"
+ },
+ "a-draft-enquiry-is-offered": {
+  "file": "packages/api/src/services/event-invitations.ts",
+  "from": ", ne(enquiries.state, \"draft\")))",
+  "to": "))"
+ },
+ "one-person-twice": {
+  "file": "packages/api/src/services/event-invitations.ts",
+  "from": "      if (before === undefined) clients.set(email.data,",
+  "to": "      if (before === undefined || from === \"enquiry\") clients.set(email.data,"
+ },
+ "what-is-kept-of-the-letter-stays-with-the-account": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": "  await forgetInvitations(tx, ids);\n  return ids;",
+  "to": "  return ids;"
+ },
+ "the-wrong-address-stays-in": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": "        await tx.update(eventParticipants).set({ removedAt: sql`now()`, removedBy: colleague.id }).where(eq(eventParticipants.id, person.insteadOf));\n",
+  "to": ""
+ },
+ "somebody-who-came-is-put-off": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": "        if (before.takenUpAt !== null) {",
+  "to": "        if (before.takenUpAt === undefined) {"
+ },
+ "two-addresses-in-any-order": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": "...(wrong === undefined ? [] : [wrong])])].sort()) await",
+  "to": "...(wrong === undefined ? [] : [wrong])])]) await"
+ },
+ "a-changed-event-does-not-matter": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": "if (standing === undefined && person.shown !== undefined) {",
+  "to": "if (standing === undefined && person.shown === null) {"
+ },
+ "an-ended-event-writes-again": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": "  if (notGoingAhead(event.status)) return { ok: false, status: 409, code: \"EVENT_ENDED\", error: \"This event is not going ahead, so no letter has gone.\" };\n",
+  "to": ""
+ },
+ "taken-off-and-written-to": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": "  if (participant.removedAt !== null) {\n    return { ok: false, status: 409, code: \"PARTICIPANT_REMOVED\"",
+  "to": "  if (participant.removedAt === \"\") {\n    return { ok: false, status: 409, code: \"PARTICIPANT_REMOVED\""
+ },
+ "a-hallkeeper-reads-addresses": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": "people: inNow.map(({ id, name, takenUp }) => ({ id, name, takenUp }))",
+  "to": "people: inNow.map(({ id, name, email, takenUp }) => ({ id, name: name ?? email, takenUp }))"
+ },
+ "whoever-is-in-is-offered-again": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": ".filter((client) => !addresses.has(client.email))",
+  "to": ""
+ },
+ "the-test-venue-is-not-known": {
+  "file": "packages/api/src/services/email-venue.ts",
+  "from": "  [\"event-invitation\", participantVenue],\n",
+  "to": ""
+ },
+ "what-cannot-be-read-back-did-not-go": {
+  "file": "packages/api/src/services/event-invitations.ts",
+  "from": "let answer: EventParticipant = { ...participant, letter: { state: \"going\", sentAt: null, why: null, canSendAgain: false } };",
+  "to": "let answer: EventParticipant = participant;"
+ },
+ "the-letters-record-stays-after-an-erasure": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "  const letters = await forgetInvitations(tx, going);",
+  "to": "  const letters = 0;"
+ },
+ "their-name-stays-on-anothers-letter": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "  if (naming.length > 0) await tx.update(emailSends).set({ subject: \"\" })",
+  "to": "  if (naming.length < 0) await tx.update(emailSends).set({ subject: \"\" })"
+ },
+ "the-letters-record-outlives-24-months": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "      await forgetInvitations(tx, held.map((row) => row.id));\n",
+  "to": ""
+ },
+ "the-button-leads-nowhere": {
+  "file": "packages/api/src/services/event-invitation-email.tsx",
+  "from": "<Button href={link} style={buttonStyle}>",
+  "to": "<Button href=\"#\" style={buttonStyle}>"
+ },
+ "the-address-is-not-written-out": {
+  "file": "packages/api/src/services/event-invitation-email.tsx",
+  "from": "<Link href={link} style={linkStyle}>{link}</Link>",
+  "to": "<Link href={link} style={linkStyle}>here</Link>"
+ },
+ "no-closing": {
+  "file": "packages/api/src/services/event-invitation-email.tsx",
+  "from": "      <Paragraphs paragraphs={paragraphsOf(closing)} />\n",
+  "to": ""
+ },
+ "no-preview": {
+  "file": "packages/api/src/services/event-invitation-email.tsx",
+  "from": "preview={previewOf(paragraphs)}",
+  "to": "preview=\"\""
+ },
+ "no-day": {
+  "file": "packages/types/src/event-invitation-letter.ts",
+  "from": "return eventName.endsWith(date) ? \"\" :",
+  "to": "return true ? \"\" :"
+ },
+ "the-day-twice": {
+  "file": "packages/types/src/event-invitation-letter.ts",
+  "from": "return eventName.endsWith(date) ? \"\" :",
+  "to": "return false ? \"\" :"
+ },
+ "the-address-is-not-said": {
+  "file": "packages/types/src/event-invitation-letter.ts",
+  "from": "when you sign in with this address: ${facts.email}.",
+  "to": "when you sign in."
+ },
+ "signed-by-an-address": {
+  "file": "packages/types/src/event-invitation-letter.ts",
+  "from": "signedBy === \"\" || signedBy.includes(\"@\") ?",
+  "to": "signedBy === \"\" ?"
+ },
+ "a-line-break-in-a-subject": {
+  "file": "packages/types/src/event-invitation-letter.ts",
+  "from": "return text.replace(/[\\p{Cc}\\p{Zl}\\p{Zp}]+/gu, \" \").trim();",
+  "to": "return text.trim();"
+ },
+ "a-subject-of-any-length": {
+  "file": "packages/types/src/event-invitation-letter.ts",
+  "from": "subject: cutTo(`Your event at ${venue}: ${eventName}`, SUBJECT_LENGTH)",
+  "to": "subject: `Your event at ${venue}: ${eventName}`"
+ },
+ "half-a-character": {
+  "file": "packages/types/src/event-invitation-letter.ts",
+  "from": ".replace(/[\\uD800-\\uDBFF]$/u, \"\")",
+  "to": ""
+ },
+ "on-every-proposal": {
+  "file": "packages/web/src/components/dashboard/proposals/ClientPageLine.tsx",
+  "from": "proposal.status !== \"accepted\" || ",
+  "to": ""
+ },
+ "for-sales-too": {
+  "file": "packages/web/src/components/dashboard/proposals/ClientPageLine.tsx",
+  "from": "hasRole(EVENT_WRITE_ROLES, user.role)",
+  "to": "user.role !== \"\""
+ },
+ "for-another-venue": {
+  "file": "packages/web/src/components/dashboard/proposals/ClientPageLine.tsx",
+  "from": "user.venueId === proposal.venueId && ",
+  "to": ""
+ },
+ "to-the-top-of-the-day": {
+  "file": "packages/web/src/components/shared/client-page/client-page-link.ts",
+  "from": "${encodeURIComponent(eventId)}${CLIENT_PAGE_HASH}`",
+  "to": "${encodeURIComponent(eventId)}`"
+ },
+ "another-account-and-no-way-back": {
+  "file": "packages/web/src/pages/ClientEventPage.tsx",
+  "from": "<UseAnotherAccount next={authRouteWithReturnTo(\"/login\", `/events/${encodeURIComponent(eventId)}`)} className",
+  "to": "<UseAnotherAccount className"
+ },
+ "no-other-account-offered": {
+  "file": "packages/web/src/pages/ClientEventPage.tsx",
+  "from": "{taking !== \"not known\" && eventId !== null && <UseAnotherAccount",
+  "to": "{taking === \"not known\" && eventId !== null && <UseAnotherAccount"
+ },
+ "the-plain-link-forgets-the-event": {
+  "file": "packages/web/src/components/auth/ProtectedRoute.tsx",
+  "from": "to={this.props.next}>",
+  "to": "to=\"/login\">"
+ },
+ "a-cards-note-left-out": {
+  "file": "packages/api/src/services/sheet-pdf/day-cover.ts",
+  "from": "if (card.approvedWith !== null) y = stack(",
+  "to": "if (card.approvedWith === \"\") y = stack("
+ }
+}

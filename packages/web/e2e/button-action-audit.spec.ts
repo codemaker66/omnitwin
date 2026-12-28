@@ -1158,6 +1158,18 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
   await page.route(`${API}/venues/${VENUE_ID}/turnaround-rules`, (route) => {
     void route.fulfill({ json: { data: { rules: [], rooms: [], eventTypes: [] } } });
   });
+  // ...the terms every new agreement is prepared from,
+  await page.route(`${API}/venues/${VENUE_ID}/contract-terms`, (route) => {
+    void route.fulfill({ json: { data: { terms: null, revision: 0, updatedAt: null, updatedBy: null } } });
+  });
+  // ...what must be on record before a booking is confirmed (T-1116),
+  await page.route(`${API}/venues/${VENUE_ID}/confirm-rule`, (route) => {
+    void route.fulfill({ json: { data: { rule: null, revision: 0, changedBy: null, changedAt: null } } });
+  });
+  // ...what a new hold says of its decision and its next step (T-NNN),
+  await page.route(`${API}/venues/${VENUE_ID}/hold-rule`, (route) => {
+    void route.fulfill({ json: { data: { rule: null, revision: 0, changedBy: null, changedAt: null, timeZone: "Europe/London" } } });
+  });
   // ...and which rooms' dates assistants and the website may show.
   await page.route(`${API}/venues/${VENUE_ID}/forward-book`, (route) => {
     void route.fulfill({ json: { data: { rooms: [] } } });
@@ -1686,6 +1698,10 @@ async function mockEventDayRoutes(page: Page): Promise<{
   const issueTitles: string[] = [];
   await page.route(`${API}/events/${EVENT_ID}/ops-board`, (route) => {
     void route.fulfill({ json: { data: eventDayBoardFixture() } });
+  });
+  // Who on the client's side can open the event's page: nobody here, as a colleague on the floor reads it.
+  await page.route(`${API}/events/${EVENT_ID}/participants`, (route) => {
+    void route.fulfill({ json: { data: { mayChange: false, eventId: EVENT_ID, people: [] } } });
   });
   await page.route(`${API}/events/${EVENT_ID}/change-feed**`, (route) => {
     void route.fulfill({ json: { data: [changeFeedFixture()] } });
@@ -2351,6 +2367,8 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await expect(page.getByRole("button", { name: "Admin", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Pending reviews" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Executive analytics" })).toHaveCount(0);
+    // A hallkeeper closes the night on the Day Board; looking it through, with what is charged, is the office's.
+    await expect(page.getByRole("button", { name: /^Nights/u })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Venue settings" })).toBeVisible();
   });
 
@@ -2379,6 +2397,7 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await expect(page.getByRole("button", { name: "Executive analytics" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Pipeline" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Proposals" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Nights/u })).toBeVisible();
     await expect(page.getByRole("button", { name: "Clients & access" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Admin", exact: true })).toHaveCount(0);
 
@@ -2574,6 +2593,9 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
         return;
       }
       void route.fulfill({ json: { data: missingHandoffEventDayBoardFixture() } });
+    });
+    await page.route(`${API}/events/${EVENT_ID}/participants`, (route) => {
+      void route.fulfill({ json: { data: { mayChange: false, eventId: EVENT_ID, people: [] } } });
     });
     await page.route(`${API}/events/${EVENT_ID}/change-feed**`, (route) => {
       void route.fulfill({ json: { data: [] } });

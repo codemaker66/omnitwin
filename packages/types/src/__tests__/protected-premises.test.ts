@@ -122,7 +122,9 @@ describe("normalizeProtectedPremises", () => {
 });
 
 describe("buildProtectedPremisesSummary", () => {
-  const options = { guestCount: 0, timeZone: "Europe/London" };
+  /** Nobody's numbers but the layout's own. */
+  const drawnFor = (layout: number) => ({ numbers: null, layout });
+  const options = { guests: drawnFor(0), timeZone: "Europe/London" };
 
   it("prints Not set / Not checked on every line when nothing was entered", () => {
     for (const record of [null, undefined, {}]) {
@@ -149,7 +151,7 @@ describe("buildProtectedPremisesSummary", () => {
   });
 
   it("prints exactly what the operator entered", () => {
-    const summary = buildProtectedPremisesSummary(FILLED, { guestCount: 240, timeZone: "Europe/London" });
+    const summary = buildProtectedPremisesSummary(FILLED, { guests: drawnFor(240), timeZone: "Europe/London" });
     expect(summary.people.map((line) => line.value)).toEqual(["The Trades House of Glasgow", "Sarah Kerr · Duty manager"]);
     expect(summary.procedures.map((line) => [line.value, line.note])).toEqual([
       ["Briefed", "Evacuation plan v3, section 2"],
@@ -165,7 +167,7 @@ describe("buildProtectedPremisesSummary", () => {
   });
 
   it("prints the briefing time on the venue's clock, not the reader's", () => {
-    const summary = buildProtectedPremisesSummary({ briefingAt: "2026-06-15T16:30:00.000Z" }, { guestCount: 0, timeZone: "America/New_York" });
+    const summary = buildProtectedPremisesSummary({ briefingAt: "2026-06-15T16:30:00.000Z" }, { guests: drawnFor(0), timeZone: "America/New_York" });
     expect(summary.arrangements[0]?.value).toBe("Mon 15 Jun, 12:30");
   });
 
@@ -173,9 +175,22 @@ describe("buildProtectedPremisesSummary", () => {
     expect(buildProtectedPremisesSummary({ dutyLead: { role: "Duty manager" } }, options).people[1]?.value).toBe("Duty manager");
   });
 
-  it("states the entered guest count as information and reads 0 as not set", () => {
-    expect(buildProtectedPremisesSummary(null, { ...options, guestCount: 0 }).guestLine).toBe("Guest count for this event: not set.");
-    expect(buildProtectedPremisesSummary(null, { ...options, guestCount: 950 }).guestLine).toBe("Guest count entered for this event: 950.");
+  it("states the largest guest count known, and whose it is, and reads 0 as not set", () => {
+    const line = (numbers: { setFor: number | null; expected: number | null } | null | undefined, layout: number): string =>
+      buildProtectedPremisesSummary(null, { ...options, guests: { numbers, layout } }).guestLine;
+    expect(line(null, 0)).toBe("Guest count for this event: not set.");
+    expect(line({ setFor: null, expected: null }, 0)).toBe("Guest count for this event: not set.");
+    expect(line({ setFor: 130, expected: 126 }, 120)).toBe("Largest guest count known for this event: 130, what the room is set for.");
+    expect(line({ setFor: 130, expected: 1250 }, 120)).toBe("Largest guest count known for this event: 1,250, how many are expected.");
+    expect(line({ setFor: 130, expected: null }, 140)).toBe("Largest guest count known for this event: 140, what the layout was drawn for.");
+    expect(line(null, 950)).toBe("Largest guest count known for this event: 950, what the layout was drawn for.");
+    // Two alike: the event's own number is named, not the layout's.
+    expect(line({ setFor: null, expected: 120 }, 120)).toBe("Largest guest count known for this event: 120, how many are expected.");
+  });
+
+  it("reads as it did before for a sheet from a server that says nothing of the event's numbers", () => {
+    expect(buildProtectedPremisesSummary(null, { ...options, guests: { numbers: undefined, layout: 0 } }).guestLine).toBe("Guest count for this event: not set.");
+    expect(buildProtectedPremisesSummary(null, { ...options, guests: { numbers: undefined, layout: 950 } }).guestLine).toBe("Guest count entered for this event: 950.");
   });
 
   it("names the Act's thresholds as premises tests and leaves the decision to the responsible person", () => {
@@ -190,12 +205,15 @@ describe("buildProtectedPremisesSummary", () => {
   it("never claims or implies compliance, approval, certification, safety or a triggered tier", () => {
     const forbidden = /\b(?:complian(?:t|ce)|approv(?:ed|al)|certif(?:ied|icate|y)|safe|safety|secure[ds]?|guarantee[ds]?|triggers?|in scope|you must|you are)\b/iu;
     for (const record of [null, {}, FILLED]) {
-      for (const guestCount of [0, 150, 200, 450, 799, 800, 2500]) {
-        const text = allText(buildProtectedPremisesSummary(record, { guestCount, timeZone: "Europe/London" }));
-        expect(text).not.toMatch(forbidden);
-        // The guest count is never paired with a tier verdict.
-        expect(text).not.toMatch(/\b(?:this|the) event (?:is|falls|sits|qualifies)\b/iu);
-        expect(text).not.toMatch(/\b(?:standard|enhanced) tier (?:applies|duties apply)\b/iu);
+      for (const count of [0, 150, 200, 450, 799, 800, 2500]) {
+        const known = count === 0 ? null : count;
+        for (const guests of [drawnFor(count), { numbers: undefined, layout: count }, { numbers: { setFor: known, expected: null }, layout: 0 }, { numbers: { setFor: null, expected: known }, layout: 0 }]) {
+          const text = allText(buildProtectedPremisesSummary(record, { guests, timeZone: "Europe/London" }));
+          expect(text).not.toMatch(forbidden);
+          // The guest count is never paired with a tier verdict.
+          expect(text).not.toMatch(/\b(?:this|the) event (?:is|falls|sits|qualifies)\b/iu);
+          expect(text).not.toMatch(/\b(?:standard|enhanced) tier (?:applies|duties apply)\b/iu);
+        }
       }
     }
   });

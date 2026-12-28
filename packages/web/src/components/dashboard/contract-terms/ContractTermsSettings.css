@@ -1,0 +1,109 @@
+/* The venue's own terms (T-1115): an ivory sheet beside Changeovers, in the
+   workspace register's --reg-* colours; its buttons are Venue settings' own. */
+
+.agreement-terms {
+  display: grid;
+  gap: 18px;
+  padding: 24px 26px 26px;
+  border: 1px solid var(--reg-rule);
+  border-radius: 8px;
+  background: var(--reg-surface);
+  color: var(--reg-text-1);
+  font-family: var(--house-sans);
+}
+
+.agreement-terms__head h3 {
+  margin: 0 0 6px;
+  font: 400 28px/1.1 var(--house-serif);
+  letter-spacing: -0.01em;
+}
+
+.agreement-terms__head p,
+.agreement-terms__hint,
+.agreement-terms__does {
+  margin: 0;
+  max-width: 68ch;
+  color: var(--reg-text-2);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.agreement-terms__hint {
+  font-size: 14px;
+}
+
+.agreement-terms__does {
+  color: var(--reg-text-1);
+}
+
+.agreement-terms__notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+.agreement-terms__notice p {
+  margin: 0;
+}
+
+.agreement-terms__form {
+  display: grid;
+  gap: 14px;
+}
+
+.agreement-terms__field {
+  display: grid;
+  gap: 4px;
+  color: var(--reg-text-2);
+  font-size: 13px;
+}
+
+.agreement-terms__field textarea {
+  min-height: 12em;
+  padding: 12px;
+  border: 1px solid var(--reg-edge);
+  border-radius: 6px;
+  background: var(--reg-raised);
+  color: var(--reg-text-1);
+  font: 400 15px/1.55 var(--house-sans);
+  resize: vertical;
+}
+
+/* In full, as they were written: what matters may be the last line. */
+.agreement-terms__text {
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--reg-rule);
+  border-radius: 6px;
+  background: var(--reg-raised);
+  font-size: 15px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Nothing to save, or a save on its way: quieter by ground and edge, while the
+   words stay as readable as any (Venue settings' own are seen through). */
+.agreement-terms .venue-settings__actions button:is(:disabled, [aria-disabled="true"]) {
+  border-color: var(--reg-rule);
+  background: transparent;
+  color: var(--reg-text-2);
+  cursor: default;
+  opacity: 1;
+}
+
+.agreement-terms .venue-settings__actions .venue-settings__primary[aria-disabled="true"] {
+  background: var(--reg-surface-hover);
+}
+
+@media (max-width: 720px) {
+  .agreement-terms {
+    padding: 20px 16px 22px;
+  }
+
+  /* 16 px keeps a phone's browser from zooming in on the box. */
+  .agreement-terms__field textarea {
+    font-size: 16px;
+  }
+}

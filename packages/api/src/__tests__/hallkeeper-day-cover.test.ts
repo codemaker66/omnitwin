@@ -460,7 +460,7 @@ describe("the day's cover", () => {
       const setUp = card.setupFromAt === null ? "—" : new Date(card.setupFromAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: day.venue.timeZone });
       expect(words.slice(-6), card.title).toEqual([setUp, card.readyBy.value, card.guestsIn.value, untilOf(day, card).split(" ").at(-1), card.guests.value, card.state.text]);
     }
-    expect(pageText(pdf, 0)).toMatch(/EVENTS TODAY, A LINE FOR EACH ROOM SET UP READY IN UNTIL GUESTS SHEET/u);
+    expect(pageText(pdf, 0)).toMatch(/EVENTS TODAY, A LINE FOR EACH ROOM SET UP READY IN UNTIL SET FOR SHEET/u);
     // A day as full as this still lists every event on the page its board is on.
     expect(eventsPages(pdf)).toEqual([0]);
     const pages = pdfPages(pdf).length;
@@ -793,5 +793,129 @@ describe("the day's cover", () => {
     if (heading === undefined) throw new Error("no Call on the day heading");
     const column = page.filter((other) => other.x < X + W * 0.62 && other.y < heading.y && other.y > run.y - 4);
     expect(column.map((other) => plainSpaces(other.text).trim())).toEqual([line?.prefix, phone]);
+  });
+});
+
+describe("how many each room is set for, on the cover", () => {
+  type Numbers = { readonly setFor: number | null; readonly expected: number | null };
+  /** One wedding on the day, with its event's numbers, its approved layout drawn for `drawn`. */
+  function weddingFor(numbers: Numbers, drawn = 120, printedAt = STUDY_PRINTED_AT): HallkeeperDay {
+    const sheet = copyOf(weddingSheet(), 80);
+    sheet.config = { ...sheet.config, guestCount: drawn };
+    return dayOf(STUDY_DATE, printedAt, [useOf({
+      booking: 80, event: 80, numbers, room: room("grand-hall"), title: STUDY_WEDDING_TITLE, startsAt: bst(14, 30), endsAt: bst(0, 30, 1), printed: [sheet],
+    })]);
+  }
+  /** The runs of the one card, in the page's left column under the board. */
+  async function cardRuns(day: HallkeeperDay): Promise<PdfLine[]> {
+    const pdf = await cover(day);
+    const { bottom } = boardSpan(pdf);
+    return (pdfPages(pdf)[0] ?? []).filter((line) => line.y < bottom && line.x < X + CARD_W);
+  }
+
+  it.each([
+    ["set for, beside those expected", { setFor: 1250, expected: 1200 }, 1100, "SET FOR", "1,250", "1,200 expected"],
+    ["only expected", { setFor: null, expected: 1250 }, 1250, "GUESTS", "1,250", "expected"],
+    ["only the layout's", { setFor: null, expected: null }, 1250, "LAYOUT FOR", "1,250", null],
+    ["nobody's", { setFor: null, expected: null }, 0, "GUESTS", "—", "not set"],
+  ] as const)("gives %s under its label, whole and clear of the layout's words beside it, at four figures too", async (_, numbers, drawn, label, value, caption) => {
+    const runs = await cardRuns(weddingFor(numbers, drawn));
+    const find = (words: string): PdfLine => {
+      const found = runs.find((line) => plainSpaces(line.text) === words);
+      if (found === undefined) throw new Error(`no "${words}" on the card`);
+      return found;
+    };
+    const head = find(label);
+    const figure = find(value);
+    const next = find("LAYOUT");
+    expect(Math.abs(figure.x - head.x)).toBeLessThan(1);
+    // 7 pt either side of the rule between two facts.
+    for (const run of [head, figure, ...(caption === null ? [] : caption.split(" ").length > 1 ? [] : [find(caption)])]) expect(run.x2, where(run)).toBeLessThan(next.x - 7);
+    if (caption !== null) expect(textOf(runs)).toContain(caption);
+  });
+
+  it("breaks no word of a card's facts and lets none reach the next, with the widest number beside the longest layout words", async () => {
+    const sheet = copyOf(weddingSheet(), 80);
+    sheet.config = { ...sheet.config, guestCount: 1100, layoutStyle: "boardroom" };
+    const day = dayOf(STUDY_DATE, STUDY_PRINTED_AT, [useOf({
+      booking: 80, event: 80, numbers: { setFor: 1250, expected: 1200 }, room: room("grand-hall"), title: STUDY_WEDDING_TITLE, startsAt: bst(14, 30), endsAt: bst(0, 30, 1), printed: [sheet],
+    })]);
+    const runs = await cardRuns(day);
+    const at = (words: string): PdfLine | undefined => runs.find((line) => plainSpaces(line.text) === words);
+    const facts = [["READY BY", "13:30"], ["GUESTS IN", "14:30"], ["SET FOR", "1,250"], ["LAYOUT", "Boardroom"]] as const;
+    for (const [index, [label, value]] of facts.entries()) {
+      expect([label, at(label), value, at(value)].includes(undefined), `${label} ${value}`).toBe(false);
+      const next = facts[index + 1];
+      const end = next === undefined ? X + CARD_W - CARD_PAD + 0.5 : (at(next[0])?.x ?? 0) - 8;
+      for (const words of [label, value]) expect(at(words)?.x2, words).toBeLessThanOrEqual(end);
+    }
+    // The figures of one card are of one size, on one line; the comma's tail is clear of the words under it.
+    expect(new Set(["13:30", "14:30", "1,250"].map((words) => `${String(at(words)?.size)} ${(at(words)?.y ?? 0).toFixed(2)}`)).size).toBe(1);
+    const caption = runs.find((line) => plainSpaces(line.text).startsWith("1,200"));
+    expect((at("1,250")?.y ?? 0) - (caption?.y ?? 0)).toBeGreaterThan(11.5);
+    // The study day's own board meeting, at three figures and less, is set at full size.
+    const study = pdfPages(await cover(studyDay()))[0] ?? [];
+    expect(study.find((line) => plainSpaces(line.text) === "Boardroom")).toBeDefined();
+    expect(study.find((line) => line.text === "10" && line.size > 12)?.size).toBe(22);
+  });
+
+  it("stands a card's smaller figures on the line of a full-sized card's beside it", async () => {
+    const wide = copyOf(weddingSheet(), 80);
+    wide.config = { ...wide.config, guestCount: 1250, layoutStyle: "boardroom" };
+    const day = dayOf(STUDY_DATE, STUDY_PRINTED_AT, [
+      useOf({ booking: 80, event: 80, numbers: { setFor: 1250, expected: 1200 }, room: room("grand-hall"), title: STUDY_WEDDING_TITLE, startsAt: bst(14, 30), endsAt: bst(0, 30, 1), printed: [wide] }),
+      useOf({ booking: 81, event: 81, numbers: { setFor: 130, expected: null }, room: room("saloon"), title: "Harbour Trust dinner", startsAt: bst(18), endsAt: bst(23), printed: [copyOf(weddingSheet(), 81)] }),
+    ]);
+    const page = pdfPages(await cover(day))[0] ?? [];
+    const figure = (words: string): PdfLine => {
+      const found = page.find((line) => line.text === words && line.size >= 17);
+      if (found === undefined) throw new Error(`no figure ${words}`);
+      return found;
+    };
+    const [smaller, full] = [figure("1,250"), figure("130")];
+    expect(full.size).toBe(22);
+    expect(smaller.size).toBeLessThan(full.size);
+    expect(smaller.y).toBeCloseTo(full.y, 1);
+  });
+
+  it("says under the facts, in brick, that the layout was approved with another number, inside the card", async () => {
+    const note = "This layout was approved with 1,100. Set what is drawn, and ask the duty manager.";
+    const runs = await cardRuns(weddingFor({ setFor: 1250, expected: 1200 }, 1100));
+    expect(textOf(runs)).toContain(note);
+    const lines = runs.filter((line) => note.includes(plainSpaces(line.text)) && runIs(line, "Medium", 7.8));
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) {
+      expect(line.color).toBe(INK.alert);
+      expect(line.x2, where(line)).toBeLessThanOrEqual(X + CARD_W - CARD_PAD + 0.5);
+    }
+    expect(textOf(await cardRuns(weddingFor({ setFor: 1250, expected: 1200 }, 1250)))).not.toContain("approved with");
+  });
+
+  it("gives each row of a busy day its number under the head it goes by, says in words what is another's, and marks a layout approved with another", async () => {
+    const day = crowdedDay();
+    const [first, second, third, fourth] = cardsOf(day).map((card) => card.bookingId);
+    const numbers = new Map<string | undefined, Numbers>([[first, { setFor: 1250, expected: 1200 }], [second, { setFor: null, expected: 1250 }], [third, { setFor: null, expected: null }], [fourth, { setFor: 77, expected: null }]]);
+    const changed: HallkeeperDay = { ...day, uses: day.uses.map((use) => ({ ...use, numbers: numbers.get(use.booking.bookingId) ?? use.numbers })) };
+    const pdf = await cover(changed);
+    const rows = eventRows(pdf);
+    const cards = cardsOf(changed);
+    expect(rows.slice(0, 4).map((row) => row.at(-2))).toEqual(["1,250", "1,250 expected", cards[2]?.guestsSaid.words, "77"]);
+    expect(cards[2]?.guestsSaid.words).toMatch(/^Layout for \d+$/u);
+    expect(rows[0]?.at(-1)).toBe(cards[0]?.state.text);
+    expect(rows.map((row) => row.at(-1)).filter((state) => /^Approved with [\d,]+$/u.test(state ?? "")).length).toBeGreaterThan(0);
+    // Every row still ends inside the page.
+    for (const line of (pdfPages(pdf)[0] ?? [])) expect(line.x2, where(line)).toBeLessThanOrEqual(X + W + 1);
+    // With no room set for a number, the column is of guests.
+    const none: HallkeeperDay = { ...day, uses: day.uses.map((use) => (use.numbers === null ? use : { ...use, numbers: { setFor: null, expected: null } })) };
+    expect(pageText(await cover(none), 0)).toMatch(/SET UP READY IN UNTIL GUESTS SHEET/u);
+  });
+
+  it("says the day's year at its head and foot when it is printed in another, and keeps a card's caption for until when", async () => {
+    const early = allText(await cover(weddingFor({ setFor: 130, expected: null }, 130, "2025-12-30T09:00:00.000Z")));
+    expect(early).toContain("Saturday 24 October 2026");
+    expect(early).toContain("The day at Trades Hall Glasgow · Sat 24 Oct 2026");
+    expect(early).toContain("booked until Sun 00:30");
+    expect(early).not.toContain("Sat 24 Oct 2026 · UK time");
+    expect(allText(await cover(weddingFor({ setFor: 130, expected: null }, 130)))).not.toMatch(/October 2026|Oct 2026/u);
   });
 });
