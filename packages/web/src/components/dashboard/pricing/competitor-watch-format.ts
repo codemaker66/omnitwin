@@ -112,10 +112,6 @@ export function latestFigure(competitor: Pick<Competitor, "captures">): Competit
   return splitCaptures(competitor.captures).standing[0] ?? null;
 }
 
-// ---------------------------------------------------------------------------
-// The set
-// ---------------------------------------------------------------------------
-
 export function tierWords(tier: Competitor["tier"]): string {
   return tier === "primary" ? "Primary" : "Secondary";
 }
@@ -166,10 +162,6 @@ export function watchSummary(competitors: readonly Competitor[]): string {
   return `${listWords(parts)}.`;
 }
 
-// ---------------------------------------------------------------------------
-// The page check
-// ---------------------------------------------------------------------------
-
 function statusSuffix(status: number | null): string {
   return status === null ? "" : ` (HTTP ${String(status)})`;
 }
@@ -215,10 +207,6 @@ export function runWords(run: PageCheckRun): string {
   ].join(" ");
 }
 
-// ---------------------------------------------------------------------------
-// Beside a suggestion
-// ---------------------------------------------------------------------------
-
 /** One line of the market context card, every fact with its figure. */
 export function contextLineWords(line: MarketContextLine): { readonly title: string; readonly figure: string; readonly terms: string; readonly provenance: string } {
   return {
@@ -228,10 +216,6 @@ export function contextLineWords(line: MarketContextLine): { readonly title: str
     provenance: `${seenWords(line.seenOn, line.capturedByName)} · ${sourceWords(line.sourceKind, line.sourceUrl)}`,
   };
 }
-
-// ---------------------------------------------------------------------------
-// Who won a lost deal
-// ---------------------------------------------------------------------------
 
 /** "Lost to voco Grand Central. Client's figure, unverified: £11,500 in total." */
 export function lostToWords(lostTo: DealLostTo): string {

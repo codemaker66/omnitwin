@@ -36,10 +36,6 @@ describe("guideline-store", () => {
     });
   });
 
-  // -----------------------------------------------------------------------
-  // activate / deactivate / toggle
-  // -----------------------------------------------------------------------
-
   describe("activate / deactivate / toggle", () => {
     it("activate sets active to true", () => {
       useGuidelineStore.getState().activate();
@@ -59,10 +55,6 @@ describe("guideline-store", () => {
       expect(useGuidelineStore.getState().active).toBe(false);
     });
   });
-
-  // -----------------------------------------------------------------------
-  // placeGuideline
-  // -----------------------------------------------------------------------
 
   describe("placeGuideline", () => {
     const wallHit: WallHit = { axis: "x", position: 0, wallCoord: 5 };
@@ -124,10 +116,6 @@ describe("guideline-store", () => {
       expect(useGuidelineStore.getState().nextId).toBe(3);
     });
   });
-
-  // -----------------------------------------------------------------------
-  // removeGuideline
-  // -----------------------------------------------------------------------
 
   describe("removeGuideline", () => {
     it("removes a guideline by ID", () => {

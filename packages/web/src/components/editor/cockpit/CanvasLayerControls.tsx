@@ -61,11 +61,6 @@ const LAYER_CONTROLS_AVOID_SELECTORS = [
 ] as const;
 
 /**
- * Model / Capture / Combined view toggle, docked over the stage. Drives the
- * cockpit store's layer mode, which the scene reads to choose between the
- * procedural mesh and the measured Gaussian-splat capture.
- */
-/**
  * Whether the loaded space's capture (usePlannerCaptureRoom) can be walked:
  * it must exist and carry walk data (where the scanner stood). Static
  * manifest data — no fetch.

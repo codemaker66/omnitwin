@@ -126,13 +126,6 @@ export function loadConvenerVoice(): Promise<ReadonlyMap<string, ConvenerVoiceLi
   return manifestPromise;
 }
 
-/** Test seam — lets a suite install a known index without a network round trip. */
-export function __setConvenerVoiceIndexForTests(
-  index: ReadonlyMap<string, ConvenerVoiceLine> | null,
-): void {
-  manifestPromise = index === null ? null : Promise.resolve(index);
-}
-
 export function isConvenerVoiceMuted(): boolean {
   try {
     return window.localStorage.getItem(MUTE_KEY) === "1";

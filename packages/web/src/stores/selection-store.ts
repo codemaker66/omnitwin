@@ -10,10 +10,6 @@ function sameGuides(a: readonly SnapGuide[], b: readonly SnapGuide[]): boolean {
   });
 }
 
-// ---------------------------------------------------------------------------
-// Selection store — manages selected furniture items
-// ---------------------------------------------------------------------------
-
 export interface SelectionState {
   /** IDs of currently selected placed items. */
   readonly selectedIds: ReadonlySet<string>;

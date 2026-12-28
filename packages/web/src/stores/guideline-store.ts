@@ -3,34 +3,19 @@ import type { GuidelineData, WallHit } from "../lib/guideline.js";
 import { computeGuideline } from "../lib/guideline.js";
 import { useRoomDimensionsStore } from "./room-dimensions-store.js";
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
 export interface GuidelineState {
   /** Whether the tape measure tool is active (listening for wall clicks). */
   readonly active: boolean;
-  /** All placed guidelines. */
   readonly guidelines: readonly GuidelineData[];
-  /** Auto-increment ID counter. */
   readonly nextId: number;
-  /** Activate the tape measure tool. */
   readonly activate: () => void;
-  /** Deactivate the tape measure tool. */
   readonly deactivate: () => void;
-  /** Toggle tool active/inactive. */
   readonly toggle: () => void;
-  /** Place a guideline from a wall hit. */
   readonly placeGuideline: (wallHit: WallHit) => void;
-  /** Remove a guideline by ID. */
   readonly removeGuideline: (id: number) => void;
   /** Clear all guidelines. */
   readonly clearAll: () => void;
 }
-
-// ---------------------------------------------------------------------------
-// Store
-// ---------------------------------------------------------------------------
 
 export const useGuidelineStore = create<GuidelineState>()((set, get) => ({
   active: false,

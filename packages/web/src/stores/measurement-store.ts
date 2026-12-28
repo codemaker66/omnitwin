@@ -2,10 +2,6 @@ import { create } from "zustand";
 import type { Point3 } from "../lib/measurement.js";
 import { computeRealDistance } from "../lib/measurement.js";
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
 /** A completed measurement between two points. */
 export interface Measurement {
   readonly id: number;
@@ -20,11 +16,8 @@ export interface MeasurementState {
   readonly active: boolean;
   /** First point placed (waiting for second click). Null if not started. */
   readonly pendingPoint: Point3 | null;
-  /** All completed measurements. */
   readonly measurements: readonly Measurement[];
-  /** Auto-increment ID counter. */
   readonly nextId: number;
-  /** Activate the measurement tool. */
   readonly activate: () => void;
   /** Deactivate the measurement tool and clear pending point. */
   readonly deactivate: () => void;
@@ -39,10 +32,6 @@ export interface MeasurementState {
   /** Clear all measurements. */
   readonly clearAll: () => void;
 }
-
-// ---------------------------------------------------------------------------
-// Store
-// ---------------------------------------------------------------------------
 
 export const useMeasurementStore = create<MeasurementState>()((set, get) => ({
   active: false,
@@ -72,10 +61,8 @@ export const useMeasurementStore = create<MeasurementState>()((set, get) => ({
     if (!state.active) return;
 
     if (state.pendingPoint === null) {
-      // First click — set pending
       set({ pendingPoint: point });
     } else {
-      // Second click — complete measurement
       const distance = computeRealDistance(state.pendingPoint, point);
       const measurement: Measurement = {
         id: state.nextId,
