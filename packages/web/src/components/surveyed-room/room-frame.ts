@@ -13,8 +13,7 @@
 // wall is origin + tangent·u + up·v + normal·depth, as the Grand Hall's walls
 // are (HallWall in components/grand-hall/hall-spec.ts).
 //
-// data/room-geometries.ts winds its polygons the other way, so an outline is
-// reversed for the planner (outlineForPlanner).
+// data/room-geometries.ts winds its polygons the other way.
 // ---------------------------------------------------------------------------
 
 /** A point in the planner's floor plane, (x, z) in metres. */
@@ -203,9 +202,4 @@ export function pointOnWall(wall: WallFrame, u: number, v: number, depth = 0): [
     v,
     wall.origin[2] + wall.tangent[2] * u + wall.normal[2] * depth,
   ];
-}
-
-/** The outline wound as data/room-geometries.ts winds its polygons (reversed). */
-export function outlineForPlanner(outline: readonly PlanPoint[]): [number, number][] {
-  return outline.map(([x, z]): [number, number] => [x, z]).reverse();
 }

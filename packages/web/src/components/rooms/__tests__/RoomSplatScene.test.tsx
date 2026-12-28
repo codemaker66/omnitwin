@@ -261,9 +261,6 @@ describe("RoomSplatScene runtime wiring", () => {
     const coarse = mountedLayers().find((layer) => String(layer["url"]).endsWith("/0_0.sog"));
     expect(coarse).toBeDefined();
     expect(mountedUrls().some((url) => url.endsWith(".rad"))).toBe(false);
-    expect(coarse?.["paged"]).toBeUndefined();
-    const sky = mountedLayers().find((layer) => String(layer["url"]).endsWith("env.sog"));
-    expect(sky?.["paged"]).toBeUndefined();
   });
 
   it("scales the renderer's budget down to the motion budget while the camera reports motion", () => {

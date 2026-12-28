@@ -30,8 +30,6 @@ export interface NativeSplatLayerProps {
   readonly runtime?: NativeSplatRuntime;
   /** Whole capture levels are selected by the room controller; native never thins individual splats. */
   readonly lodScaleFn?: () => number;
-  /** Legacy route flag. RAD is resolved to canonical SOG by the source controller. */
-  readonly paged?: boolean;
   /** Complete level cache for immediate motion/detail switching, bounded to two snapshots. */
   readonly residencyGroup?: string;
   readonly onFirstFrame?: () => void;

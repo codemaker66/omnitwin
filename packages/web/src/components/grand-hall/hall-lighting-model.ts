@@ -29,7 +29,6 @@ import {
   HALL_OPENINGS,
   hallWall,
   isWindow,
-  openingHeadAt,
   openingTop,
   wallPoint,
   type HallChandelier,
@@ -59,21 +58,9 @@ const CHANDELIER_UPWARD_FRACTION = 0.7;
 const DAYLIGHT_RADIANCE = 0.62;
 const UPLIGHT_POWER = 0.42;
 
-function dot(a: Vec3, b: Vec3): number {
-  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-
-function sub(a: Vec3, b: Vec3): [number, number, number] {
-  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-}
-
 function clamp01(value: number): number {
   return value < 0 ? 0 : value > 1 ? 1 : value;
 }
-
-// ---------------------------------------------------------------------------
-// Ambient occlusion from concave edges
-// ---------------------------------------------------------------------------
 
 /** Occlusion from one concave edge at distance `d`: 1 far away, darker near. */
 function edgeOcclusion(distance: number, strength: number, reach: number): number {
@@ -141,10 +128,6 @@ export function hallAmbientOcclusion(point: Vec3, normal: Vec3, role: HallSurfac
   return clamp01(ao);
 }
 
-// ---------------------------------------------------------------------------
-// Chandeliers as soft point lights
-// ---------------------------------------------------------------------------
-
 /** Relative output of a chandelier: the great gilt one carries about twice the lamps. */
 export function chandelierScale(chandelier: HallChandelier): number {
   return chandelier.style === "gilt-leaf" ? 1.45 : 1.0;
@@ -208,33 +191,6 @@ export function openingApertures(opening: HallOpening, segments = 8): Vec3[][] {
     sash.push(wallPoint(wall, opening.centre + Math.cos(angle) * sashHalf, springing + Math.sin(angle) * sashHalf));
   }
   return [sash];
-}
-
-/**
- * Clips a polygon to the half-space in front of a receiving surface, so an
- * emitter that straddles the receiver's horizon contributes only the part the
- * receiver can see (Sutherland–Hodgman against one plane).
- */
-export function clipPolygonToHemisphere(polygon: readonly Vec3[], point: Vec3, normal: Vec3): Vec3[] {
-  const result: Vec3[] = [];
-  const epsilon = 1e-5;
-  for (let i = 0; i < polygon.length; i++) {
-    const current = polygon[i];
-    const next = polygon[(i + 1) % polygon.length];
-    if (current === undefined || next === undefined) continue;
-    const dc = dot(sub(current, point), normal) - epsilon;
-    const dn = dot(sub(next, point), normal) - epsilon;
-    if (dc >= 0) result.push(current);
-    if ((dc >= 0) !== (dn >= 0)) {
-      const t = dc / (dc - dn);
-      result.push([
-        current[0] + (next[0] - current[0]) * t,
-        current[1] + (next[1] - current[1]) * t,
-        current[2] + (next[2] - current[2]) * t,
-      ]);
-    }
-  }
-  return result;
 }
 
 /**
@@ -326,10 +282,6 @@ export function hallDaylightIrradiance(point: Vec3, normal: Vec3): number {
   return total * DAYLIGHT_GAIN;
 }
 
-// ---------------------------------------------------------------------------
-// The frieze's concealed uplight
-// ---------------------------------------------------------------------------
-
 /**
  * A warm LED strip hidden on the ledge under the frieze washes the frieze
  * and its lettered band, falling off with height and spilling a little onto
@@ -352,10 +304,6 @@ export function hallUplightIrradiance(point: Vec3, normal: Vec3, role: HallSurfa
   return UPLIGHT_POWER * 4 * proximity * falloff * facing;
 }
 
-// ---------------------------------------------------------------------------
-// Combined sample
-// ---------------------------------------------------------------------------
-
 export function sampleHallLight(point: Vec3, normal: Vec3, role: HallSurfaceRole): HallLightSample {
   return {
     ao: hallAmbientOcclusion(point, normal, role),
@@ -363,11 +311,4 @@ export function sampleHallLight(point: Vec3, normal: Vec3, role: HallSurfaceRole
     daylight: Math.max(0, hallDaylightIrradiance(point, normal)),
     uplight: Math.max(0, hallUplightIrradiance(point, normal, role)),
   };
-}
-
-/** Whether a wall-local point lies inside an opening's clear outline. */
-export function isInsideOpening(opening: HallOpening, u: number, v: number): boolean {
-  if (v < opening.sill) return false;
-  const head = openingHeadAt(opening, u);
-  return head !== null && v <= head;
 }

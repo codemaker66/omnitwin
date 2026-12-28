@@ -32,7 +32,7 @@ import {
 // bundle's imagery mode.
 //
 // EQUIRECT (the current pipeline): one seamless WORLD-frame equirectangular
-// pano per node (extract_equirect.py). The fragment shader maps each three
+// pano per node (extract_equirect_v2.py). The fragment shader maps each three
 // sampling direction into the E57 world (the inverse of the twin-basis point
 // map — threeDirToE57, pinned by test) and reads the pano at
 // u = az/2π, v = ½ + asin(z_e)/π. Because the pano is world-aligned the mesh

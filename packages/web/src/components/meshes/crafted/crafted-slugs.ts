@@ -2,7 +2,6 @@
 // Which catalogue items are drawn by the crafted models, and the folder of
 // their current previews: data only, no 3D code, so the catalogue and the
 // dashboard read it (through lib/crafted-furniture) without loading three.
-// The furniture rebuild adds slugs here as each crafted model lands.
 // ---------------------------------------------------------------------------
 
 export const CRAFTED_FURNITURE_SLUGS = [
