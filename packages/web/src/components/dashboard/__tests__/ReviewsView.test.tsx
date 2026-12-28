@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { StrictMode } from "react";
-import type { ActiveReviewer, PendingReviewEntry, ReviewHistoryEntry, SnapshotEnvelope } from "../../../api/configuration-reviews.js";
+import type { ActiveReviewer, PendingReviewEntry, PlannedEvent, ReviewHistoryEntry, SnapshotEnvelope } from "../../../api/configuration-reviews.js";
 import { ApiError } from "../../../api/client.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { ReviewsView } from "../ReviewsView.js";
@@ -81,9 +81,20 @@ function pendingReview(overrides: Partial<PendingReviewEntry> = {}): PendingRevi
     eventStartsAt: "2026-10-03T17:00:00.000Z",
     stageSince: "2026-06-19T07:00:00.000Z",
     stageByName: null,
+    planned: null,
     ...overrides,
   };
 }
+
+const UNSAID = { startsAt: null, endsAt: null, setUpFrom: null, layout: null, guests: null, covers: null, coversToConfirm: false } as const;
+const PLANNED: PlannedEvent = {
+  title: "Harvest supper of the Incorporation", date: "2027-10-02", guests: 180, exclusive: true,
+  activities: [
+    { ...UNSAID, room: "Entrance foyer", use: "Arrivals", guests: 1 },
+    { room: "Grand Hall", use: "Dinner", startsAt: "18:00", endsAt: "22:00", setUpFrom: "16:30", layout: "dinner", guests: 180, covers: 180, coversToConfirm: true },
+    { ...UNSAID, room: "Saloon", use: "Dancing", startsAt: "22:00", endsAt: "01:00" },
+  ],
+};
 
 function historyEntry(overrides: Partial<ReviewHistoryEntry> = {}): ReviewHistoryEntry {
   return {
@@ -533,6 +544,48 @@ describe("the decision panel", () => {
     });
     expect(timeline?.textContent).toContain("Fiona Grant submitted it for review.Fri 19 Jun, 08:00");
     expect(timeline?.textContent).toContain("Fiona Grant submitted it again for review.Fri 19 Jun, 12:00");
+  });
+
+  it("shows what the plan says of its event beside what the Diary says, and says nothing twice", async () => {
+    mocks.listPendingReviews.mockResolvedValue([pendingReview({ eventStartsAt: null, planned: PLANNED })]);
+    render(<ReviewsView />);
+    expect((await findRow("Reception Room review pack")).getAttribute("aria-label"))
+      .toBe("Reception Room review pack, To start, no event date yet, Planned for Sat 2 Oct 2027, Reception Room, 120 guests, submitted 3 hours ago");
+    await openReview();
+    // No day of theirs takes the Diary's place.
+    expect(document.querySelector(".enq-facts > div")?.textContent).toBe("Event dateNot in the DiaryPlanned for Saturday 2 October 2027");
+    const event = within(screen.getByTestId("review-planned-event"));
+    expect(event.getByText("Harvest supper of the Incorporation · 180 guests in all")).toBeDefined();
+    expect(event.getByText("They ask about exclusive hire.")).toBeDefined();
+    expect(event.getAllByRole("listitem").map((item) => [...item.children].map((part) => part.textContent))).toEqual([
+      ["Not set", "ArrivalsEntrance foyer · 1 guest"],
+      ["18:00", "DinnerUntil 22:00 · Grand Hall · 180 guests · set up from 16:30 · dinner layout · 180 covers, to be confirmed"],
+      ["22:00", "DancingUntil 01:00 the next day · Saloon"],
+    ]);
+  });
+
+  it("shows no part of an event that the plan does not say, nor what stands on the review already", async () => {
+    const same = { ...PLANNED, title: "Reception Room review pack", date: "2026-10-03", guests: 120, exclusive: false, activities: [] };
+    mocks.listPendingReviews.mockResolvedValue([pendingReview({ planned: same }), pendingReview({ id: SECOND_ID, name: "Late submission", planned: { ...same, date: "2026-10-04" } })]);
+    render(<ReviewsView />);
+    await openReview();
+    expect(screen.queryByTestId("review-planned-event")).toBeNull();
+    expect(document.querySelector(".enq-facts > div")?.textContent).toBe("Saturday, in 3 months3 Oct 2026");
+    // Another day than the Diary's is told beside it.
+    await openReview("Late submission");
+    expect(document.querySelector(".enq-facts > div")?.textContent).toBe("Saturday, in 3 months3 Oct 2026Planned for Sunday 4 October 2026");
+    expect(screen.getByTestId("review-planned-event").textContent).toContain("Reception Room review pack");
+  });
+
+  it("reads the event from the API's answer, and a queue from an API that does not give it yet", async () => {
+    const { listPendingReviews } = await vi.importActual<typeof import("../../../api/configuration-reviews.js")>("../../../api/configuration-reviews.js");
+    const { planned: _none, ...before } = pendingReview({ id: SECOND_ID });
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(Response.json({ data: { entries: [pendingReview({ planned: PLANNED }), before] } })));
+    try {
+      expect((await listPendingReviews()).map((entry) => entry.planned)).toEqual([PLANNED, null]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("shows the plan as it was submitted: its version, its largest items and a drawing", async () => {

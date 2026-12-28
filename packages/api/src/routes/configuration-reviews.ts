@@ -42,6 +42,7 @@ import {
   SnapshotNotFoundError,
 } from "../services/sheet-snapshot.js";
 import { pendingReviewFacts } from "../services/pending-review-facts.js";
+import { plannedDayWords, plannedEvents } from "../services/planned-event.js";
 import { writeOrRefuse } from "../services/people-records.js";
 import { goingByTheSwitches, openPlanFor, storedValue, type ReadPlanSwitches, type Transaction } from "../services/plan-access.js";
 import { StoredPlanUnreadable } from "../services/plan-load.js";
@@ -724,6 +725,7 @@ export async function configurationReviewRoutes(
     const baseFeUrl = frontendUrl ?? `${request.protocol}://${request.hostname}`;
     await noticesAfterMove(request.log, "submit", config.id, async () => {
       const ctx = await loadReviewEmailContext(db, config, request.user);
+      const plannedDate = (await plannedEvents(db, [config.id])).get(config.id)?.date ?? null;
       // The dashboard has never had a `/dashboard/reviews/:id` route — that URL
       // fell through to the router's catch-all, so every "Open Review" button in
       // every submission email led nowhere. `?view=` is the dashboard's real
@@ -745,6 +747,7 @@ export async function configurationReviewRoutes(
             spaceName: ctx.spaceName,
             snapshotVersion: submitted.version,
             submittedByName: ctx.actor.displayName,
+            plannedDay: plannedDate === null ? null : plannedDayWords(plannedDate),
             reviewUrl,
           }),
         );

@@ -63,7 +63,7 @@ function review(id: string, name: string, status: ConfigurationReviewStatus, sub
     entry: {
       id, name, venueId: VENUE_ID, spaceId: ROOM_ID, userId: PLANNER_ID, reviewStatus: status,
       submittedAt, updatedAt: submittedAt, guestCount: 160, spaceName: "Grand Hall", plannerName: "Fiona Grant",
-      eventStartsAt, stageSince: history.at(-1)?.createdAt ?? submittedAt, stageByName: history.at(-1)?.changedByName ?? null,
+      eventStartsAt, stageSince: history.at(-1)?.createdAt ?? submittedAt, stageByName: history.at(-1)?.changedByName ?? null, planned: null,
     },
     history,
   };

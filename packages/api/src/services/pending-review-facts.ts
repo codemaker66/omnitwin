@@ -10,6 +10,7 @@ import {
   venues,
 } from "../db/schema.js";
 import { bookingForSheet } from "./hallkeeper-sheet-v2-data.js";
+import { plannedEvents, type PlannedEvent } from "./planned-event.js";
 
 // ---------------------------------------------------------------------------
 // What the Layout reviews desk shows on each row of its queue (roadmap X2):
@@ -51,10 +52,13 @@ export interface PendingReviewFacts {
   readonly stageSince: string | null;
   /** Who moved it there, or null for a system move or a removed account. */
   readonly stageByName: string | null;
+  /** What the plan itself says of its event, or null when it says nothing. No word of the Diary's. */
+  readonly planned: PlannedEvent | null;
 }
 
 const NO_FACTS: PendingReviewFacts = {
   venueName: null, spaceName: null, plannerName: null, eventStartsAt: null, stageSince: null, stageByName: null,
+  planned: null,
 };
 
 export async function pendingReviewFacts(
@@ -68,7 +72,7 @@ export async function pendingReviewFacts(
   const spaceIds = [...new Set(rows.map((row) => row.spaceId))];
   const plannerIds = [...new Set(rows.flatMap((row) => row.userId === null ? [] : [row.userId]))];
 
-  const [venueRows, roomRows, plannerRows, linkRows, variantRows, historyRows] = await Promise.all([
+  const [venueRows, roomRows, plannerRows, linkRows, variantRows, historyRows, planned] = await Promise.all([
     db.select({ id: venues.id, name: venues.name }).from(venues).where(inArray(venues.id, venueIds)),
     db.select({ id: spaces.id, name: spaces.name }).from(spaces).where(inArray(spaces.id, spaceIds)),
     plannerIds.length === 0 ? [] : db.select({ id: users.id, name: users.name, displayName: users.displayName })
@@ -91,6 +95,7 @@ export async function pendingReviewFacts(
       .leftJoin(users, eq(configurationReviewHistory.changedBy, users.id))
       .where(inArray(configurationReviewHistory.configurationId, configIds))
       .orderBy(desc(configurationReviewHistory.createdAt)),
+    plannedEvents(db, configIds),
   ]);
 
   const eventIdsByConfig = new Map<string, Set<string>>();
@@ -137,6 +142,7 @@ export async function pendingReviewFacts(
       eventStartsAt: booking === null ? null : booking.startsAt.toISOString(),
       stageSince: move === undefined ? null : move.createdAt.toISOString(),
       stageByName: move === undefined ? null : move.changedByDisplayName ?? move.changedByName,
+      planned: planned.get(row.id) ?? null,
     });
   }
   return facts;

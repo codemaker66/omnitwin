@@ -1,6 +1,6 @@
 import type { ConfigurationReviewStatus } from "@omnitwin/types";
 import type { PendingReviewEntry, ReviewHistoryEntry } from "../../../api/configuration-reviews.js";
-import { relativeAge, venueCalendarDate, venueSince, type StageTone, type SummaryPart } from "../enquiries/enquiry-desk-format.js";
+import { eventDateParts, relativeAge, venueCalendarDate, venueSince, type StageTone, type SummaryPart } from "../enquiries/enquiry-desk-format.js";
 
 // ---------------------------------------------------------------------------
 // Words and orderings for the Layout reviews desk (roadmap X2).
@@ -118,6 +118,16 @@ export function eventCalendarDate(entry: PendingReviewEntry): string | null {
   return entry.eventStartsAt === null ? null : venueCalendarDate(entry.eventStartsAt);
 }
 
+/** The day that the plan itself gives for its event, where the Diary says none or another. Null where they agree. */
+export function plannedDayBesideDiary(entry: PendingReviewEntry): string | null {
+  const day = entry.planned?.date ?? null;
+  return day === eventCalendarDate(entry) ? null : day;
+}
+
+export function countOf(count: number, one: string, more: string): string {
+  return `${count.toLocaleString("en-GB")} ${count === 1 ? one : more}`;
+}
+
 /** The name of the venue a layout is for, to show to somebody who sees every
  *  venue's. Null for a venue's own reviewers, who have only their own, and null
  *  where the name is not known: then nothing is said of it. */
@@ -141,6 +151,8 @@ export function queueDetails(entry: PendingReviewEntry, acrossVenues: boolean): 
   const details: string[] = [];
   const venue = venueShown(entry, acrossVenues);
   if (venue !== null) details.push(venue);
+  const planned = eventDateParts(plannedDayBesideDiary(entry));
+  if (planned !== null) details.push(`Planned for ${planned.full}`);
   if (entry.spaceName !== null) details.push(entry.spaceName);
   details.push(`${entry.guestCount.toLocaleString("en-GB")} ${entry.guestCount === 1 ? "guest" : "guests"}`);
   if (entry.plannerName !== null) details.push(`Planned by ${entry.plannerName}`);

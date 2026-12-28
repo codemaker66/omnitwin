@@ -791,6 +791,8 @@ function EventMetaTable({
 
 export interface ConfigSubmittedData extends ConfigReviewCommon {
   readonly submittedByName: string;
+  /** The day that the plan itself gives for its event, written out, or null when it gives none. The Diary's is another. */
+  readonly plannedDay: string | null;
   readonly reviewUrl: string;
 }
 
@@ -804,7 +806,10 @@ export function ConfigSubmittedEmail(props: ConfigSubmittedData): ReactElement {
       <Text style={paragraphStyle}>
         <strong>{props.submittedByName}</strong> has submitted a layout for approval.
       </Text>
-      <EventMetaTable data={props} />
+      <EventMetaTable
+        data={props}
+        extra={props.plannedDay === null ? [] : [{ label: "Planned for", value: props.plannedDay }]}
+      />
       <Section style={{ marginTop: 20 }}>
         <Button href={props.reviewUrl} style={buttonStyle}>
           Open Review

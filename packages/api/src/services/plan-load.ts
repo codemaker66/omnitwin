@@ -9,7 +9,7 @@ import {
   StoredPlanDocumentV1Schema,
   documentFromRows,
   planDocumentDigest,
-  withNotesWithheld,
+  planDocumentShown,
   type ConfigurationReviewStatus,
   type PlanDecision,
   type PlanDocumentV1,
@@ -25,6 +25,7 @@ import { planDocuments } from "../db/plan-schema.js";
 import { placedObjects } from "../db/schema.js";
 import {
   canWithdraw,
+  changesUnderReview,
   openPlanFor,
   planAccessOf,
   planClass,
@@ -41,7 +42,7 @@ import {
 } from "./plan-access.js";
 import { venueNoteOf } from "./plan-review-facts.js";
 import { planSendFactsOf, planSendVerdict } from "./plan-send-verdict.js";
-import { approvedVersionOf, planSentOf, type PlanSent } from "./plan-sent.js";
+import { answeredAtOf, approvedVersionOf, planSentOf, type PlanSent } from "./plan-sent.js";
 
 // ---------------------------------------------------------------------------
 // Opening a plan (T-925)
@@ -87,6 +88,7 @@ interface PlanRead {
   readonly reviewStatus: ConfigurationReviewStatus;
   /** Whether a send from this caller would be taken now: the rule the send itself refuses by. */
   readonly maySend: boolean;
+  readonly answeredAt: string | null;
   readonly sent: PlanSent;
   readonly approvedVersion: number | null;
 }
@@ -179,10 +181,10 @@ function documentOf(plan: PlanRecord, held: HeldPlan): PlanDocumentRead {
   };
 }
 
-function envelopeFor({ plan, reader, held, access, reviewStatus, maySend, sent, approvedVersion }: PlanRead, caller: PlanCaller): Extract<PlanLoad, { kind: "opened" }> {
+function envelopeFor({ plan, reader, held, access, reviewStatus, maySend, answeredAt, sent, approvedVersion }: PlanRead, caller: PlanCaller): Extract<PlanLoad, { kind: "opened" }> {
   const byLink = reader === "link";
   const read = documentOf(plan, held);
-  const document = byLink ? withNotesWithheld(read.document) : read.document;
+  const document = planDocumentShown(read.document, access.withheld);
   // A reader who is not shown notes is not told that a note could not be read either: to them it is withheld.
   const decisions = read.decisions.filter(({ kind }) => !byLink || kind !== "note-unreadable");
   return {
@@ -211,11 +213,15 @@ function envelopeFor({ plan, reader, held, access, reviewStatus, maySend, sent, 
         // Claiming from the Studio planner comes with its own release, and so
         // does sending a public preview with an enquiry; until then neither
         // is offered.
-        can: { claim: false, send: maySend ? "review" : null, withdraw: canWithdraw(reviewStatus, caller.user, reader) },
+        can: {
+          claim: false, send: maySend ? "review" : null, withdraw: canWithdraw(reviewStatus, caller.user, reader),
+          changeUnderReview: changesUnderReview(plan, caller.user),
+        },
       },
       review: {
         status: reviewStatus,
         note: byLink ? null : venueNoteOf(reviewStatus, plan.reviewNote),
+        answeredAt,
         ...sent,
         approvedVersion,
       },
@@ -246,6 +252,7 @@ export async function loadPlan(db: Database, ref: PlanRef, caller: PlanCaller, r
     return {
       kind: "open", plan, reader, held, ...now,
       maySend: planSendVerdict(planSendFactsOf(plan, caller.user, switches, now.reviewStatus)).accept,
+      answeredAt: await answeredAtOf(tx, plan, reader, now.reviewStatus),
       sent: await planSentOf(tx, plan, reader, now.reviewStatus),
       approvedVersion: await approvedVersionOf(tx, plan, reader),
     };
