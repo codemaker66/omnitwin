@@ -291,7 +291,7 @@ describe("the client's When ribbon when the room's day cannot be read", () => {
       for (const change of changes) {
         const around = change.target instanceof Element ? change.target.closest(live) : change.target.parentElement?.closest(live);
         const inside = [...change.addedNodes].flatMap((node) => (node instanceof Element ? [...(node.matches(live) ? [node] : []), ...node.querySelectorAll(live)] : []));
-        for (const region of [...(around === null || around === undefined ? [] : [around]), ...inside]) heard.push(region.textContent);
+        for (const region of [...(around === null || around === undefined ? [] : [around]), ...inside]) heard.push(region.textContent ?? "");
       }
     });
     observer.observe(document.body, { childList: true, characterData: true, subtree: true });
