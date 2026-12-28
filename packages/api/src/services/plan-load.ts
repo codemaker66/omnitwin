@@ -41,7 +41,7 @@ import {
 } from "./plan-access.js";
 import { venueNoteOf } from "./plan-review-facts.js";
 import { planSendFactsOf, planSendVerdict } from "./plan-send-verdict.js";
-import { approvedVersionOf, planSentOf, type PlanSent } from "./plan-sent.js";
+import { answeredAtOf, approvedVersionOf, planSentOf, type PlanSent } from "./plan-sent.js";
 
 // ---------------------------------------------------------------------------
 // Opening a plan (T-925)
@@ -87,6 +87,7 @@ interface PlanRead {
   readonly reviewStatus: ConfigurationReviewStatus;
   /** Whether a send from this caller would be taken now: the rule the send itself refuses by. */
   readonly maySend: boolean;
+  readonly answeredAt: string | null;
   readonly sent: PlanSent;
   readonly approvedVersion: number | null;
 }
@@ -179,7 +180,7 @@ function documentOf(plan: PlanRecord, held: HeldPlan): PlanDocumentRead {
   };
 }
 
-function envelopeFor({ plan, reader, held, access, reviewStatus, maySend, sent, approvedVersion }: PlanRead, caller: PlanCaller): Extract<PlanLoad, { kind: "opened" }> {
+function envelopeFor({ plan, reader, held, access, reviewStatus, maySend, answeredAt, sent, approvedVersion }: PlanRead, caller: PlanCaller): Extract<PlanLoad, { kind: "opened" }> {
   const byLink = reader === "link";
   const read = documentOf(plan, held);
   const document = byLink ? withNotesWithheld(read.document) : read.document;
@@ -216,6 +217,7 @@ function envelopeFor({ plan, reader, held, access, reviewStatus, maySend, sent, 
       review: {
         status: reviewStatus,
         note: byLink ? null : venueNoteOf(reviewStatus, plan.reviewNote),
+        answeredAt,
         ...sent,
         approvedVersion,
       },
@@ -246,6 +248,7 @@ export async function loadPlan(db: Database, ref: PlanRef, caller: PlanCaller, r
     return {
       kind: "open", plan, reader, held, ...now,
       maySend: planSendVerdict(planSendFactsOf(plan, caller.user, switches, now.reviewStatus)).accept,
+      answeredAt: await answeredAtOf(tx, plan, reader, now.reviewStatus),
       sent: await planSentOf(tx, plan, reader, now.reviewStatus),
       approvedVersion: await approvedVersionOf(tx, plan, reader),
     };

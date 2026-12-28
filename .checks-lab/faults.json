@@ -1,0 +1,46 @@
+{
+ "the-first-answer-is-told-for-the-last": {
+  "file": "packages/api/src/services/plan-sent.ts",
+  "from": ".orderBy(desc(configurationReviewHistory.createdAt))",
+  "to": ".orderBy(configurationReviewHistory.createdAt)"
+ },
+ "another-plans-answer": {
+  "file": "packages/api/src/services/plan-sent.ts",
+  "from": "and(eq(configurationReviewHistory.configurationId, plan.id), eq(configurationReviewHistory.toStatus, reviewStatus))",
+  "to": "eq(configurationReviewHistory.toStatus, reviewStatus)"
+ },
+ "any-move-counts-as-the-answer": {
+  "file": "packages/api/src/services/plan-sent.ts",
+  "from": "and(eq(configurationReviewHistory.configurationId, plan.id), eq(configurationReviewHistory.toStatus, reviewStatus))",
+  "to": "eq(configurationReviewHistory.configurationId, plan.id)"
+ },
+ "a-link-is-told-when": {
+  "file": "packages/api/src/services/plan-sent.ts",
+  "from": "if (reader === \"link\" || !isVenuesAnswer(reviewStatus)) return null;",
+  "to": "if (!isVenuesAnswer(reviewStatus)) return null;"
+ },
+ "the-state-does-not-say-it": {
+  "file": "packages/api/src/routes/plan-save-routes.ts",
+  "from": "        answeredAt,\n",
+  "to": "        answeredAt: null,\n"
+ },
+ "the-load-does-not-say-it": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "        answeredAt,\n",
+  "to": "        answeredAt: null,\n"
+ },
+ "a-sent-plan-still-has-its-answer": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-sent.ts",
+    "from": "!isVenuesAnswer(reviewStatus)",
+    "to": "false"
+   },
+   {
+    "file": "packages/api/src/services/plan-sent.ts",
+    "from": "eq(configurationReviewHistory.toStatus, reviewStatus)",
+    "to": "eq(configurationReviewHistory.toStatus, \"changes_requested\")"
+   }
+  ]
+ }
+}

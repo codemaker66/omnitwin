@@ -108,6 +108,19 @@ It can go live at any time, and it goes before the first page of the new planner
 
 **Going live, and back.** Before sending is first opened it can be taken back by a revert that goes forward, which keeps the migration's file and its journal entry. **After that the API is never rolled back past this release**, by the provider's own rollback or otherwise, and closing the switch first does not make it safe: an earlier API reads no such switch and sends whatever stands. Sending is taken back by the switch. The rule stands in [the deploy flow](../../operations/deploy-flow-current.md).
 
+## When the venue answered (28 December 2026)
+
+A plan that the venue sends back, or turns down, says why in `review.note`. Both reads of a plan now also say when that answer was given, as `answeredAt`: the load beside the note, and the state read, which has no note. It is the time of the review's last move into the state the plan is in, from the review's own history.
+
+**Why.** The venue can send a plan back twice, and in the same words. The state and the note are then the same, so a page that has read the first answer cannot know that there is a second one, and would go on showing the older words as if they were of today. The time tells the two apart.
+
+- It is given in the same two states as the note and is null in every other, and where nobody recorded the move. Nothing is worked out in its place.
+- A reader who holds only a plan's link is not told, as they are not told the note.
+- No migration, and no new query for a plan in any other state.
+- It is added while no page reads these answers: their shape is strict, so a page built before a field refuses the whole answer that carries it. The new planner's bridge has to know the field before it is served.
+
+**How it is held.** `plan-sent-reads-postgres.test.ts`: four rounds, three of them answered in the same words, each with its own time and none left once the plan has gone again; every asker by link; a second answer that lands in the middle of either read. `plan-save-routes.test.ts`, with no database: every state.
+
 ## Open
 
 - Nobody can send from the new planner yet: the bridge's half, Studio's button and the opening of the switch come after this.

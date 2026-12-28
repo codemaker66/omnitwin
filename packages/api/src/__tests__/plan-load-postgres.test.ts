@@ -562,6 +562,8 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
             },
             review: {
               status: kind.review, note: kind.answered === true && !byLink ? REVIEW_NOTE : null,
+              // Nobody recorded how these came to stand so.
+              answeredAt: null,
               sentAt: kind.held === null || byLink ? null : SENT_AT, savedSinceSent: null, sentVersion: null, approvedVersion: null,
             },
             basis: "live",
