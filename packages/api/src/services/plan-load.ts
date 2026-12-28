@@ -24,6 +24,7 @@ import type { Database } from "../db/client.js";
 import { planDocuments } from "../db/plan-schema.js";
 import { placedObjects } from "../db/schema.js";
 import {
+  canShare,
   canWithdraw,
   openPlanFor,
   planAccessOf,
@@ -211,7 +212,7 @@ function envelopeFor({ plan, reader, held, access, reviewStatus, maySend, sent, 
         // Claiming from the Studio planner comes with its own release, and so
         // does sending a public preview with an enquiry; until then neither
         // is offered.
-        can: { claim: false, send: maySend ? "review" : null, withdraw: canWithdraw(reviewStatus, caller.user, reader) },
+        can: { claim: false, send: maySend ? "review" : null, withdraw: canWithdraw(reviewStatus, caller.user, reader), share: canShare(plan, caller.user, reader) },
       },
       review: {
         status: reviewStatus,

@@ -1,0 +1,122 @@
+{
+ "a-platform-administrator-may-share": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "plan.ownerId === user.id;\n  return planClass",
+  "to": "plan.ownerId === user.id || reader === \"platform\";\n  return planClass"
+ },
+ "the-venue-gives-out-a-clients-plan": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "if (plan.ownerId !== null) return plan.ownerId === user.id;\n  return planClass",
+  "to": "if (plan.ownerId !== null) return plan.ownerId === user.id || reader === \"venue\";\n  return planClass"
+ },
+ "a-hallkeeper-gives-out-the-venues-plan": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "reader === \"venue\" && isVenueReviewRole(user.role);\n}\n\n",
+  "to": "reader === \"venue\";\n}\n\n"
+ },
+ "whoever-has-the-link-makes-another": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "if (reader === \"maker\") return true;\n  if (user === null || reader === \"link\") return false;",
+  "to": "if (reader === \"maker\" || reader === \"link\") return true;\n  if (user === null) return false;"
+ },
+ "the-load-says-nobody-may": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "share: canShare(plan, caller.user, reader)",
+  "to": "share: false"
+ },
+ "a-stopped-link-comes-back": {
+  "file": "packages/api/src/services/plan-share-links.ts",
+  "from": "return isThis && before.revokedAt === null && before.expiresAt > now ?",
+  "to": "return isThis && before.expiresAt > now ?"
+ },
+ "another-plans-link-is-taken-over": {
+  "file": "packages/api/src/services/plan-share-links.ts",
+  "from": "const isThis = before.configurationId === planId && ",
+  "to": "const isThis = "
+ },
+ "presses-are-not-counted-one-after-the-other": {
+  "file": "packages/api/src/services/plan-share-links.ts",
+  "from": "const found = await planToShare(tx, planId, caller, { forUpdate: true });\n    if (found.kind !== \"open\") return found;\n    // A link never",
+  "to": "const found = await planToShare(tx, planId, caller, { forUpdate: false });\n    if (found.kind !== \"open\") return found;\n    // A link never"
+ },
+ "a-room-out-of-use-gives-a-link": {
+  "file": "packages/api/src/services/plan-share-links.ts",
+  "from": "if (shown === null) return { kind: \"room-gone\" };",
+  "to": "if (shown === null) return { kind: \"limit\" };"
+ },
+ "another-plans-link-is-stopped": {
+  "file": "packages/api/src/services/plan-share-links.ts",
+  "from": ".where(and(eq(configurationViewTokens.id, linkId), eq(configurationViewTokens.configurationId, planId)))\n      .returning({",
+  "to": ".where(eq(configurationViewTokens.id, linkId))\n      .returning({"
+ },
+ "the-second-stop-moves-the-time": {
+  "file": "packages/api/src/services/plan-share-links.ts",
+  "from": "sql`coalesce(${configurationViewTokens.revokedAt}, ${now.toISOString()}::timestamptz)`",
+  "to": "now"
+ },
+ "the-list-has-links-that-stopped": {
+  "file": "packages/api/src/services/plan-view-links.ts",
+  "from": "eq(configurationViewTokens.configurationId, plan.id), working(now),\n",
+  "to": "eq(configurationViewTokens.configurationId, plan.id),\n"
+ },
+ "a-links-reader-learns-it-was-sent-back": {
+  "file": "packages/api/src/services/visitor-plan-pdf.ts",
+  "from": "if (plan.reviewStatus === \"archived\") return drawnBy(\"put-away\");",
+  "to": "if (plan.reviewStatus === \"archived\" || plan.reviewStatus === \"rejected\") return drawnBy(\"put-away\");"
+ },
+ "an-approval-has-no-day": {
+  "file": "packages/api/src/services/visitor-plan-pdf.ts",
+  "from": "approvedAt: plan.approvedAt?.toISOString() ?? null };",
+  "to": "approvedAt: null };"
+ },
+ "another-venues-staff-pass-for-this-one": {
+  "file": "packages/api/src/services/visitor-plan-pdf.ts",
+  "from": "canManageVenue({ role: plan.ownerRole, venueId: plan.ownerVenueId, platformRole: \"none\" }, plan.venueId)",
+  "to": "canManageVenue({ role: plan.ownerRole, venueId: plan.venueId, platformRole: \"none\" }, plan.venueId)"
+ },
+ "an-account-goes-and-its-links-stay": {
+  "file": "packages/api/src/routes/webhooks.ts",
+  "from": "  await stopLinksToOwnedPlans(tx, row.id, updatedAt);\n",
+  "to": ""
+ },
+ "leaving-a-team-stops-nothing": {
+  "file": "packages/api/src/services/venue-team-removal.ts",
+  "from": "  await stopLinksToOwnedPlans(tx, row.id, now, venueId);\n",
+  "to": ""
+ },
+ "leaving-a-team-stops-them-everywhere": {
+  "file": "packages/api/src/services/venue-team-removal.ts",
+  "from": "stopLinksToOwnedPlans(tx, row.id, now, venueId)",
+  "to": "stopLinksToOwnedPlans(tx, row.id, now)"
+ },
+ "another-address-is-called-made": {
+  "file": "packages/api/src/services/plan-share-links.ts",
+  "from": "before.tokenHash === stored.tokenHash && ",
+  "to": ""
+ },
+ "a-link-of-the-public-route-becomes-the-owners": {
+  "file": "packages/api/src/services/plan-share-links.ts",
+  "from": " && before.outlivesClaim;",
+  "to": ";"
+ },
+ "the-owner-is-shown-links-that-ended-at-the-claim": {
+  "file": "packages/api/src/services/plan-view-links.ts",
+  "from": "plan.isPublicPreview ? undefined : eq(configurationViewTokens.outlivesClaim, true),",
+  "to": "undefined,"
+ },
+ "an-old-link-works-again-after-the-claim": {
+  "file": "packages/api/src/services/plan-view-links.ts",
+  "from": "      or(eq(configurations.isPublicPreview, true), eq(configurationViewTokens.outlivesClaim, true)),\n",
+  "to": ""
+ },
+ "a-new-link-ends-at-the-claim": {
+  "file": "packages/api/src/services/plan-share-links.ts",
+  "from": ", outlivesClaim: true,",
+  "to": ","
+ },
+ "every-link-there-is-goes-on": {
+  "file": "packages/api/drizzle/0125_links_past_the_claim.sql",
+  "from": "boolean NOT NULL DEFAULT false;",
+  "to": "boolean NOT NULL DEFAULT true;"
+ }
+}

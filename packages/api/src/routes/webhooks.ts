@@ -10,7 +10,9 @@ import {
 import { evictClerkEmailCacheEntry } from "../middleware/clerk-email.js";
 import { emit } from "../observability/event-bus.js";
 import { endRememberedNotesWithAccount } from "../services/dietary-memory.js";
-import { emailKey, releaseOwnedWork, removeMemberships, revokePendingInvitations } from "../services/offboarding.js";
+import {
+  emailKey, releaseOwnedWork, removeMemberships, revokePendingInvitations, stopLinksToOwnedPlans,
+} from "../services/offboarding.js";
 import { isClientSideRole } from "../utils/query.js";
 
 const ClerkEmailAddressSchema = z.object({
@@ -219,7 +221,8 @@ const NOTHING_TAKEN: TakenAway = { layoutIds: [], enquiryIds: [], membershipIds:
  * end with it: they are kept with the account, and with the account gone
  * nobody could see or remove them. A row that held a venue or platform role
  * gives up the layouts and enquiries it owns (releaseOwnedWork says why);
- * a customer's own layouts and enquiries stay theirs. The email's pending
+ * a customer's own layouts and enquiries stay theirs. Links that show a plan
+ * of the row's stop, whoever it was: nobody is left to stop them. The email's pending
  * invitations are revoked and the row's active and invited memberships, and
  * the email's invited ones that never connected, removed, so no invitation
  * sent before the deletion is accepted by a new account with the same email.
@@ -230,6 +233,7 @@ async function takeAccessAway(tx: WebhookTransaction, row: DeletedAccountRow, up
   const email = emailKey(row.email);
   await tx.update(users).set({ clerkId: null, ...OFFBOARDED_ACCESS, updatedAt }).where(eq(users.id, row.id));
   const heldAccess = !(isClientSideRole(row.role) && row.platformRole === "none");
+  await stopLinksToOwnedPlans(tx, row.id, updatedAt);
   const work = heldAccess ? await releaseOwnedWork(tx, row.id) : { layoutIds: [], enquiryIds: [] };
   const invitationIds = await revokePendingInvitations(tx, email, updatedAt);
   const membershipIds = await removeMemberships(tx, row.id, email, updatedAt);

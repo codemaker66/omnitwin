@@ -21,7 +21,7 @@ import { configurationClaimSecrets, configurations, placedObjects, spaces, venue
 import { isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
 import { lockHolds } from "../middleware/require-editable-config.js";
 import { captureBackgroundError } from "../observability/sentry.js";
-import { canTransition } from "../state-machines/config-review.js";
+import { canTransition, isVenueReviewRole } from "../state-machines/config-review.js";
 import { outerColumn } from "../utils/outer-column.js";
 import { canManageVenue } from "../utils/query.js";
 import { claimSecretMatches, couldBeClaimSecret } from "./configuration-claim-secrets.js";
@@ -287,6 +287,19 @@ export function withheldFor(reader: PlanReader): readonly PlanWithheldSection[] 
 export function canWithdraw(status: ConfigurationReviewStatus, user: JwtUser | null, reader: PlanReader): boolean {
   if (user === null || reader === "maker" || reader === "link") return false;
   return canTransition(status, "withdrawn", reader === "owner" ? "client" : user.role);
+}
+
+/**
+ * Whether this caller may give out links that only show this plan, and see and stop the ones there are: whoever made it
+ * while it is nobody's, its owner, and the venue's team for a plan that is the venue's own. The venue reads a client's
+ * plan and does not hand it on, a hallkeeper reads, and so does a platform administrator. Whoever has a plan only by its
+ * link has nothing to give out.
+ */
+export function canShare(plan: Pick<PlanRecord, "isPublicPreview" | "ownerId">, user: JwtUser | null, reader: PlanReader): boolean {
+  if (reader === "maker") return true;
+  if (user === null || reader === "link") return false;
+  if (plan.ownerId !== null) return plan.ownerId === user.id;
+  return planClass(plan) === "venue" && reader === "venue" && isVenueReviewRole(user.role);
 }
 
 // --- Whether a save would be accepted --------------------------------------

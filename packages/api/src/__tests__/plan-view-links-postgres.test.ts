@@ -33,7 +33,8 @@ import { pdfPageTexts } from "./support/pdf-text.js";
 //     the provenance line, and names furniture as the planner does;
 //   * cannot write, and cannot reach another plan;
 //   * stops working when stopped, when it expires, or when its plan is claimed
-//     or deleted;
+//     or deleted (one that whoever the plan belongs to made goes on when it is
+//     claimed: plan-share-links-postgres.test.ts);
 // and that a working link keeps its plan out of the 72-hour sweep while a
 // stopped or expired one does not.
 //
@@ -82,7 +83,7 @@ describe.skipIf(testUrl === undefined)("view-only links on isolated PostgreSQL",
   // that is in anybody's work, so it reads each table that can say so:
   // enquiries, handoff_packs and the rest of PLAN_KEPT_BY).
   const tables: PgTable[] = [...new Set<PgTable>([
-    schema.venues, schema.spaces, schema.assetDefinitions, schema.configurations, schema.placedObjects,
+    schema.venues, schema.spaces, schema.assetDefinitions, schema.configurations, schema.placedObjects, schema.users,
     ...PLAN_KEPT_BY.map((key) => key.table),
   ])];
 
@@ -99,6 +100,8 @@ describe.skipIf(testUrl === undefined)("view-only links on isolated PostgreSQL",
         if (column.name === "id") defaultSql = " primary key default gen_random_uuid()";
         else if (column.name === "created_at" || column.name === "updated_at") defaultSql = " default now()";
         else if (column.name === "revision") defaultSql = " default 1";
+        else if (column.name === "review_status") defaultSql = " default 'draft'";
+        else if (column.name === "outlives_claim") defaultSql = " not null default false";
         return `"${column.name}" ${column.getSQLType()}${defaultSql}`;
       });
       await pool.query(`CREATE TABLE "${config.name}" (${columns.join(", ")})`);
@@ -222,6 +225,7 @@ describe.skipIf(testUrl === undefined)("view-only links on isolated PostgreSQL",
       roomName: "Grand Hall",
       planName: null,
       provenance: "Drawn by a visitor; not reviewed by the venue.",
+      standing: { kind: "visitor", approvedAt: null },
       linkExpiresAt: link.expiresAt,
     });
     expect(plan.items).toEqual([

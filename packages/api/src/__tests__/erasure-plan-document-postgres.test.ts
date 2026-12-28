@@ -16,6 +16,8 @@ import { peopleRoutes } from "../routes/people.js";
 import { guestLeadLockKey } from "../services/guest-lead-lock.js";
 import { eraseFoundPerson, findPersonRecords } from "../services/people-erasure.js";
 import { lockPerson } from "../services/people-records.js";
+import { makePlanLink } from "../services/plan-share-links.js";
+import { generatePlanViewToken, resolvePlanViewToken } from "../services/plan-view-links.js";
 import { verifyPlanProjections } from "../services/plan-verify.js";
 import { plantDocumentPlan, withDocumentPlans } from "./helpers/document-plan.js";
 import { openPeopleFixture, PLATFORM_TARGET, type PeopleFixture, type PeopleFixtureUser } from "./support/people-platform-fixture.js";
@@ -766,6 +768,23 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person and the plans t
       expect(await value("SELECT email AS value FROM users WHERE id = $1", [owner])).toBe(who.email);
       expect(await verifyPlanProjections(f.db)).toEqual({ checked: 1, mismatched: 0, unread: 0 });
     });
+  });
+
+  it("takes it off a link to their plan that somebody was sent, and the link goes on showing the plan", async () => {
+    const name = "Mairi Sharedplan";
+    const who = await person(name);
+    const owner = await account(who.email);
+    const plan = await planOf(owner, name);
+    const token = generatePlanViewToken();
+    const made = await makePlanLink(f.db, plan, { id: randomUUID(), token }, { user: { id: owner, email: who.email, name: "TEST ONLY account", role: "client", platformRole: "none", venueId: null }, claimSecret: null });
+    if (made.kind !== "made") throw new Error(`No link: ${made.kind}`);
+    expect((await resolvePlanViewToken(f.db, token))?.plan.planName).toBe(`TEST ONLY dinner for ${name}`);
+
+    expect((await post(`/people/${who.id}/erase`, "admin")).statusCode).toBe(200);
+
+    const shown = await resolvePlanViewToken(f.db, token);
+    expect(shown?.plan.planName).toContain("TEST ONLY dinner for ");
+    expect(JSON.stringify(shown)).not.toContain("Sharedplan");
   });
 
   it("takes it out of every saved version of their plan, more of them than are read together, and counts one removal", async () => {

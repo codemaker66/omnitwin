@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
 import {
   PLAN_VIEW_LINK_DAYS,
   PLAN_VIEW_LINK_LIMIT,
@@ -11,7 +11,7 @@ import {
 } from "@omnitwin/types";
 import { configurations, configurationViewTokens, venues } from "../db/schema.js";
 import type { Database } from "../db/client.js";
-import { loadVisitorPlan, summariseVisitorPlanItems, type VisitorPlan } from "./visitor-plan-pdf.js";
+import { loadSharedPlan, loadVisitorPlan, summariseVisitorPlanItems, type VisitorPlan } from "./visitor-plan-pdf.js";
 
 // ---------------------------------------------------------------------------
 // View-only links to a visitor's plan (fix-first item 11, 16 Oct 2026 brief).
@@ -22,12 +22,17 @@ import { loadVisitorPlan, summariseVisitorPlanItems, type VisitorPlan } from "./
 // token; the recipient only ever holds the token, and the token only ever
 // reads.
 //
-//   * The token is 32 random bytes (256 bits), base64url. It is returned once,
-//     when it is made, and stored only as its SHA-256. Its first eight
+//   * The token is 32 random bytes (256 bits), base64url. It is made here and
+//     returned once, or chosen by the page of whoever the plan belongs to
+//     (services/plan-share-links.ts), and stored only as its SHA-256. Its first eight
 //     characters are kept so a link can be recognised, never rebuilt.
-//   * A token resolves to one configuration, under the same read rule as the
-//     plan's PDF (a live public preview whose room belongs to its venue). A
-//     claimed, deleted or swept plan answers nothing, whatever the token.
+//   * A token resolves to one configuration, while that is live and its room
+//     belongs to its venue. Whether it goes on when its plan is saved to an
+//     account is what its maker was told: a link made here stops then, and one
+//     made by whoever the plan belongs to (services/plan-share-links.ts) goes
+//     on, where the plan's owner sees it and can stop it, and stops with the
+//     account (services/offboarding.ts). A deleted or swept plan answers
+//     nothing, whatever the token.
 //   * Every link expires PLAN_VIEW_LINK_DAYS after it is made, and its
 //     organiser can stop it sooner. A working link keeps its plan out of the
 //     72-hour sweep (services/cleanup.ts); an expired or stopped one does not.
@@ -49,11 +54,29 @@ export function hashPlanViewToken(token: string): string {
 }
 
 /** A link works until its organiser stops it or its time runs out. */
-function working(now: Date) {
+export function working(now: Date) {
   return and(isNull(configurationViewTokens.revokedAt), gt(configurationViewTokens.expiresAt, now));
 }
 
-function linkOf(row: {
+/** The links that work of a plan: of one that has been saved to an account or is a venue's own, only those whose maker was told that they go on. */
+export function workingLinksOf(plan: { readonly id: string; readonly isPublicPreview: boolean }, now: Date) {
+  return and(
+    eq(configurationViewTokens.configurationId, plan.id), working(now),
+    plan.isPublicPreview ? undefined : eq(configurationViewTokens.outlivesClaim, true),
+  );
+}
+
+/** The day a link made now stops working by itself. */
+export function linkExpiry(now: Date): Date {
+  return new Date(now.getTime() + PLAN_VIEW_LINK_DAYS * DAY_MS);
+}
+
+/** What is stored of a link's token. */
+export function storedToken(token: string): { readonly tokenPrefix: string; readonly tokenHash: string } {
+  return { tokenPrefix: token.slice(0, PLAN_VIEW_TOKEN_PREFIX_LENGTH), tokenHash: hashPlanViewToken(token) };
+}
+
+export function linkOf(row: {
   readonly id: string;
   readonly tokenPrefix: string;
   readonly createdAt: Date;
@@ -106,7 +129,6 @@ export async function issuePlanViewLink(
   if (visitorPlan === null) return { kind: "not_found" };
 
   const token = generatePlanViewToken();
-  const expiresAt = new Date(now.getTime() + PLAN_VIEW_LINK_DAYS * DAY_MS);
 
   return db.transaction(async (tx): Promise<IssuePlanViewLinkResult> => {
     // Holding the plan's row makes two requests at once count one after the
@@ -129,10 +151,9 @@ export async function issuePlanViewLink(
 
     const [row] = await tx.insert(configurationViewTokens).values({
       configurationId: configId,
-      tokenPrefix: token.slice(0, PLAN_VIEW_TOKEN_PREFIX_LENGTH),
-      tokenHash: hashPlanViewToken(token),
+      ...storedToken(token),
       createdAt: now,
-      expiresAt,
+      expiresAt: linkExpiry(now),
     }).returning();
     if (row === undefined) throw new Error("configuration_view_tokens insert returned no row");
     return { kind: "issued", link: { ...linkOf(row, visitorPlan.timezone), token } };
@@ -197,10 +218,14 @@ export async function resolvePlanViewToken(
     expiresAt: configurationViewTokens.expiresAt,
   })
     .from(configurationViewTokens)
-    .where(and(eq(configurationViewTokens.tokenHash, hashPlanViewToken(token)), working(now)))
+    .innerJoin(configurations, eq(configurations.id, configurationViewTokens.configurationId))
+    .where(and(
+      eq(configurationViewTokens.tokenHash, hashPlanViewToken(token)), working(now),
+      or(eq(configurations.isPublicPreview, true), eq(configurationViewTokens.outlivesClaim, true)),
+    ))
     .limit(1);
   if (link === undefined) return null;
-  const plan = await loadVisitorPlan(db, link.configurationId);
+  const plan = await loadSharedPlan(db, link.configurationId);
   return plan === null ? null : { plan, expiresAt: link.expiresAt };
 }
 
@@ -213,6 +238,7 @@ export function planViewOf(plan: VisitorPlan, linkExpiresAt: Date): PlanView {
     roomName: plan.roomName,
     planName: plan.planName,
     provenance: VISITOR_PLAN_PROVENANCE,
+    standing: plan.standing,
     lastChangedAt: plan.lastChangedAt.toISOString(),
     linkExpiresAt: linkExpiresAt.toISOString(),
     outline: plan.floorPlan.outline.map(({ x, z }) => ({ x, z })),
