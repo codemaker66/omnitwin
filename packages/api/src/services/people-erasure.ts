@@ -108,7 +108,8 @@ import { recordsGivenOnBy } from "./records-given-on.js";
 // answer on someone else's proposal written after the reads counts as written
 // after the erasure; a booking written, a deal or proposal made for them, a
 // layout made or taken over under their account, one
-// of their records linked to an event, or one of their enquiries edited (its name, an address, its guest's
+// of their records linked to an event, a layout linked to one of their events or one of theirs to
+// another event, or one of their enquiries edited (its name, an address, its guest's
 // details, whose it is), between the reads and the locks makes the erasure
 // answer RETRY itself (ErasureMovedOn, not a deadlock); and these
 // can still meet it in a circle, which PostgreSQL ends by rolling one side
@@ -821,7 +822,8 @@ export async function eventsTheyPointAt(conn: PeopleConn, venueId: string, recor
 }
 
 /** A booking was written, a layout came under their account, one of their records
- *  was linked to an event, or one of their enquiries was edited, between the erasure's reads and its locks:
+ *  was linked to an event, a layout was linked to one of their events or one of theirs to another,
+ *  or one of their enquiries was edited, between the erasure's reads and its locks:
  *  it would be locked out of order, or its text missed, so the erasure is
  *  rolled back and answered RETRY (SQLSTATE 40001, as lockConflictOf reads
  *  it), or tried again the next night. */
@@ -1002,7 +1004,9 @@ function sameRows(before: readonly Readonly<Record<string, string | null>>[], no
  * erasure with its words as typed, as any later note is. A booking written
  * meanwhile from one of their enquiries, or onto one of their events, waits
  * on those locks; one written between the reads and the locks would be
- * locked out of order, so the erasure answers RETRY (ErasureMovedOn).
+ * locked out of order, so the erasure answers RETRY (ErasureMovedOn). So does
+ * one that finds a layout linked meanwhile to an event it holds, or a layout
+ * of theirs to an event it does not.
  */
 async function around(
   tx: PeopleTx,
@@ -1181,6 +1185,17 @@ async function around(
     }
     await lockRows(tx, "events", [...eventIds, ...nearEventIds]);
     await lockRows(tx, "configurations", layoutIds);
+    // Held now, neither these events nor these layouts can be linked anew. A
+    // link made between the reads and these locks can lead to a layout, or to
+    // an event, that is not among them and may name them: tried again too.
+    const linksNow = await tx.select({ eventId: eventConfigurationLinks.eventId, layoutId: eventConfigurationLinks.configurationId })
+      .from(eventConfigurationLinks)
+      .innerJoin(events, eq(events.id, eventConfigurationLinks.eventId))
+      .where(allOf(eq(events.venueId, base.venueId), or(
+        among(eventConfigurationLinks.eventId, [...lockedEvents]),
+        among(eventConfigurationLinks.configurationId, [...proposalLayoutIds, ...once.layoutIds]),
+      ) ?? sql`false`));
+    if (linksNow.some((link) => !lockedEvents.has(link.eventId) || !layoutIds.includes(link.layoutId))) throw new ErasureMovedOn();
     // A plan they made, or took over, between the reads and these locks holds
     // their name and is not among them: the erasure is tried again (RETRY).
     if ((await readAccountLayouts()).some((id) => !layoutIds.includes(id))) throw new ErasureMovedOn();
