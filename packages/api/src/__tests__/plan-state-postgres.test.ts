@@ -128,7 +128,7 @@ describe.skipIf(target === undefined)("where a plan stands, on the migrated data
         const sentAt = HELD.includes(PLAN_KINDS[name].review) && envelope.access.as !== "link" ? PLAN_SENT_AT : null;
         expect({ status: state.status, cacheControl: state.cacheControl, data: stateIn(state.body) }, where).toEqual({
           status: 200, cacheControl: NO_STORE, data: {
-            revision, removals, notesRemovedAt, reviewStatus: PLAN_KINDS[name].review, sentAt, savedSinceSent: null, access: accessOf(envelope),
+            revision, removals, notesRemovedAt, reviewStatus: PLAN_KINDS[name].review, answeredAt: null, sentAt, savedSinceSent: null, access: accessOf(envelope),
             savedAt: new Date(NOON - 3 * MINUTE_MS).toISOString(), guests: null, serverNow: new Date(clock).toISOString(),
           },
         });

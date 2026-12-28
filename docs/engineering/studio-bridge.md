@@ -357,8 +357,9 @@ Who may change it: a plan is editable in the review states it is editable in tod
              viewReason: null | "sent" | "in-review" | "approved" | "archived"
                          | "snapshot" | "saving-not-open" | "room-not-furnished",
              withheld: ("notes" | "brief")[],
-             can: { claim: boolean, send: "enquiry" | "review" | null, withdraw: boolean } },
-  review:  { status, note | null, sentAt | null, savedSinceSent | null,
+             can: { claim: boolean, send: "enquiry" | "review" | null, withdraw: boolean,
+                    changeUnderReview: boolean } },
+  review:  { status, note | null, answeredAt | null, sentAt | null, savedSinceSent | null,
              sentVersion | null, approvedVersion | null },
   basis:   "live" | "snapshot",
   limits:  { pieces: 1000, bodyBytes, schemas: ["plan-document.v1"] },
@@ -385,13 +386,15 @@ Who may change it: a plan is editable in the review states it is editable in tod
 **The build's note (T-1052, 24 and 25 December 2026).** What `review` and `savedAt` say, where the lines above say nothing:
 
 - **`review.note` is the venue's.** It is given in `changes_requested` and in `rejected`, and is null in every other state. The plan's row keeps one note for the whole of a review, written over by every move but an approval, whoever makes it: what an organiser writes as they send the plan, or take it back, stands where the venue's answer does. A note given with an approval is kept in the review's history and not on the row, so it is not in this answer.
+- **`can.changeUnderReview` says whether a review leaves this reader free to change the plan.** It does so for the venue's own admin and for the platform's, and for nobody else: the venue's managers, staff and hallkeeper are held by it as the planner is. It is said in every state, because it has to be known before the plan is sent, and it is the lock's own rule (`canOverrideReviewLock`), not a second one.
+- **`review.answeredAt` is when the venue gave the answer that stands,** in the same two states as the note, and null in every other. It is the time of the review's last move into the state the plan is in, from the review's own history; null when nobody recorded that move. The venue can send a plan back twice in the same words, and the state and the note are then the same: only this says that the second answer is another one, so whoever shows the note goes by it.
 - **`review.sentAt` is when the plan last went to the venue,** given while its review holds it: `submitted`, `under_review`, `approved` or `archived`. It is null once the plan is its planner's to change again (taken back, sent back for a change, turned down), and when no time was kept. The row keeps the time of the last send through all of those states, so the state decides.
 - **`review.sentVersion` is the version that went then.** It is null when `sentAt` is, and for a plan that went without a record of what was sent, as every row plan does. The send is the one whose time the plan's row keeps, and not the latest of the plan's sends by time: the clocks of two servers differ, so an earlier send can carry a later time.
 - **`review.savedSinceSent`** says whether the plan was saved again after that send: whether its revision is another than the one that was sent. A new name, a step of the review and an erasure move no revision, so none of them is told as a change. It goes by the saves and compares no content: a change that was made and put back still counts. It is null whenever `sentVersion` is.
 - **`review.approvedVersion`** is the highest version the venue has approved, of a plan of either kind, whatever its review has come to since.
-- All four are null for a `link` reader, as the note is: not even that a version exists is said to them.
+- All five are null for a `link` reader, as the note is: not even that a version exists is said to them.
 - **`plan.savedAt` is when the plan was last saved.** For a document plan that is when its stored document was: sending the plan, asking for a change to it or giving it another name moves the plan's own time and is no save. A row plan has no other time than that, so one that has just been sent says that it was saved then.
-- `sentAt` and `savedSinceSent` were added before any page read this answer. Its schema is strict, so a page built before a field would refuse the whole answer that carries it: a field added once pages read it needs a new envelope name.
+- `answeredAt`, `sentAt` and `savedSinceSent` were added before any page read this answer. Its schema is strict, so a page built before a field would refuse the whole answer that carries it: a field added once pages read it needs a new envelope name.
 
 Every refusal is `{ error, code }`. The bridge reports a failed load as `{ kind, code, message }` with `kind` one of `offline`, `not-found`, `sign-in-or-not-found`, `not-yours`, `signed-out`, `server`, `unsupported`.
 
@@ -481,12 +484,12 @@ A plan in a room Studio does not furnish opens in the older planner (ruling 6), 
 
 ```
 GET /plans/:id/state  ->  { revision, removals, notesRemovedAt, reviewStatus,
-                            sentAt | null, savedSinceSent | null,
+                            answeredAt | null, sentAt | null, savedSinceSent | null,
                             access: { mode, viewReason, withheld }, savedAt,
                             guests: { revision, removals } | null }
 ```
 
-**The build's note (T-1052, 24 December 2026).** `sentAt`, `savedSinceSent` and `savedAt` say here what the load says of them to the same reader (3.4), worked out by the same functions. The venue's note is not in this answer, so a page that learns here that the venue has answered reads the plan again for its words.
+**The build's note (T-1052, 24 December 2026).** `answeredAt`, `sentAt`, `savedSinceSent` and `savedAt` say here what the load says of them to the same reader (3.4), worked out by the same functions. The venue's note is not in this answer, so a page that learns here that the venue has answered, or has answered again, reads the plan again for its words.
 
 Read when the page becomes visible, when the connection returns, and once a minute while the page is visible and Saved. Not before a send, which names the version it means and is refused when the plan is another (6.1). It is the one mechanism for all four users. The layout socket can be added later as a faster signal for staff.
 

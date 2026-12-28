@@ -1,0 +1,128 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-typecheck",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-lint",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/plan-envelope.ts src/plan-save.ts src/__tests__/plan-envelope.test.ts src/__tests__/plan-save.test.ts"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/services/plan-sent.ts src/services/plan-review-facts.ts src/services/plan-load.ts src/services/plan-access.ts src/routes/plan-save-routes.ts src/__tests__/plan-sent-reads-postgres.test.ts src/__tests__/plan-load-postgres.test.ts src/__tests__/plan-state-postgres.test.ts src/__tests__/plan-save-routes.test.ts"
+    },
+    {
+     "name": "types-every-test",
+     "dir": "packages/types",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default"
+    },
+    {
+     "name": "api-every-test-without-a-database",
+     "tests": "api-unit-all.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "the-state-does-not-say-it",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-state-does-not-say-it same src/__tests__/plan-save-routes.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-link-is-told-when",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-link-is-told-when same src/__tests__/plan-save-routes.test.ts",
+     "expect": "fail"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "plan-sent-reads-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh plan-sent-reads-postgres 1 0 src/__tests__/plan-sent-reads-postgres.test.ts"
+    },
+    {
+     "name": "plan-load-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh plan-load-postgres 1 0 src/__tests__/plan-load-postgres.test.ts"
+    },
+    {
+     "name": "plan-state-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh plan-state-postgres 1 0 src/__tests__/plan-state-postgres.test.ts"
+    },
+    {
+     "name": "sent-reads-five-times",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh sent-reads-five-times 5 0 src/__tests__/plan-sent-reads-postgres.test.ts"
+    },
+    {
+     "name": "sent-reads-three-times-beside-three-busy",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh sent-reads-three-times-beside-three-busy 3 3 src/__tests__/plan-sent-reads-postgres.test.ts"
+    },
+    {
+     "name": "the-plan-suites-together",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh the-plan-suites-together 1 0 src/__tests__/plan-send-postgres.test.ts src/__tests__/plan-send-races-postgres.test.ts src/__tests__/plan-new-postgres.test.ts"
+    },
+    {
+     "name": "a-clean-database-for-the-faults",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "the-first-answer-is-told-for-the-last",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-first-answer-is-told-for-the-last same src/__tests__/plan-sent-reads-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "another-plans-answer",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh another-plans-answer same src/__tests__/plan-sent-reads-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "any-move-counts-as-the-answer",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh any-move-counts-as-the-answer same src/__tests__/plan-sent-reads-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-sent-plan-still-has-its-answer",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh a-sent-plan-still-has-its-answer same src/__tests__/plan-sent-reads-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-load-does-not-say-it",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-load-does-not-say-it same src/__tests__/plan-sent-reads-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "every-admin-is-left-free",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh every-admin-is-left-free same src/__tests__/plan-load-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-venues-managers-are-left-free",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh the-venues-managers-are-left-free same src/__tests__/plan-load-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "nobody-is-left-free",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh nobody-is-left-free same src/__tests__/plan-load-postgres.test.ts",
+     "expect": "fail"
+    }
+   ]
+  }
+ }
+}
