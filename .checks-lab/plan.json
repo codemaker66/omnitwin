@@ -1,0 +1,18 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "check-sh",
+          "dir": ".",
+          "run": "env -u CI -u GITHUB_ACTIONS -u LAB_PG $(env | grep -o '^VENVIEWER_[A-Z0-9_]*' | sed 's/^/-u /' | tr '\\n' ' ') CHECK_SECONDS=2000 bash scripts/check.sh"
+        },
+        {
+          "name": "every-type",
+          "dir": ".",
+          "run": "pnpm -r typecheck"
+        }
+      ]
+    }
+  }
+}
