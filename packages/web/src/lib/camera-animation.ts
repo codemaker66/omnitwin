@@ -181,8 +181,6 @@ export function resolveCameraEyeHeight(
         Math.max(MIN_CUSTOM_EYE_HEIGHT_M, customEyeHeightM),
       );
   }
-  const exhaustive: never = mode;
-  return exhaustive;
 }
 
 function computeReferenceTarget(

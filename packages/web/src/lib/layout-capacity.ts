@@ -41,17 +41,9 @@ export function spacePerGuestStandard(style: LayoutStyle): SpacePerGuestStandard
 export type ComfortBand = "open" | "spacious" | "comfortable" | "tight" | "over-capacity";
 
 export interface CapacityIntelligence {
-  readonly floorAreaM2: number;
-  readonly layoutStyle: LayoutStyle;
   readonly plannedSeats: number;
   /** Guests the room comfortably seats in this style (floor area ÷ comfortable allowance). */
   readonly comfortableCapacity: number;
-  /** Tightest planning capacity (floor area ÷ minimum allowance). Beyond this is over-capacity. */
-  readonly tightCapacity: number;
-  /** Floor area actually allocated per planned seat, or null when no seats are placed. */
-  readonly spacePerGuestM2: number | null;
-  /** Planned seats as a percentage of comfortable capacity (0 when capacity is 0). */
-  readonly utilizationPercent: number;
   readonly band: ComfortBand;
 }
 
@@ -92,20 +84,11 @@ export function computeCapacityIntelligence(
   const standard = spacePerGuestStandard(layoutStyle);
 
   const comfortableCapacity = area > 0 ? Math.floor(area / standard.comfortableM2) : 0;
-  const tightCapacity = area > 0 ? Math.floor(area / standard.minimumM2) : 0;
   const spacePerGuestM2 = seats > 0 && area > 0 ? area / seats : null;
-  const utilizationPercent = comfortableCapacity > 0
-    ? Math.round((seats / comfortableCapacity) * 100)
-    : 0;
 
   return {
-    floorAreaM2: area,
-    layoutStyle,
     plannedSeats: seats,
     comfortableCapacity,
-    tightCapacity,
-    spacePerGuestM2,
-    utilizationPercent,
     band: comfortBand(spacePerGuestM2, standard),
   };
 }

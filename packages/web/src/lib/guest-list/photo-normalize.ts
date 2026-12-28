@@ -24,8 +24,6 @@ export type PhotoRefusalReason = "too-large" | "not-an-image" | "decode-failed" 
 export interface NormalizedPhoto {
   readonly bytes: Uint8Array;
   readonly contentType: NormalizedPhotoType;
-  readonly width: number;
-  readonly height: number;
 }
 
 export type NormalizePhotoResult =
@@ -180,7 +178,7 @@ async function encodeCompact(canvas: OffscreenCanvas | HTMLCanvasElement): Promi
         const buffer = await blob.arrayBuffer();
         const bytes = new Uint8Array(buffer);
         if (bytes.byteLength > 0 && bytes.byteLength <= MAX_NORMALIZED_PHOTO_BYTES) {
-          return { bytes, contentType: actualType, width: PORTRAIT_PX, height: PORTRAIT_PX };
+          return { bytes, contentType: actualType };
         }
       }
     }

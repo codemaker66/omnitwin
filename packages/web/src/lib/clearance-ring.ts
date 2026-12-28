@@ -39,8 +39,6 @@ export type ClearanceVerdict = "pass" | "fail";
 
 export interface ClearanceRingModel {
   readonly itemId: string;
-  /** Table label, for the reason text ("Trestle table"). */
-  readonly label: string;
   /** Ring centre on the floor, metres (same space as footprints). */
   readonly centreX: number;
   readonly centreZ: number;
@@ -49,7 +47,6 @@ export interface ClearanceRingModel {
   readonly verdict: ClearanceVerdict;
   /** Exact clear gap to the nearest neighbour footprint, or null if alone. */
   readonly nearestGapM: number | null;
-  readonly nearestLabel: string | null;
   /** Circulation band of the nearest gap — drives styling severity. */
   readonly band: CirculationBand;
   /** One-line reason, only when the verdict is fail. */
@@ -91,7 +88,6 @@ export function clearanceRingsForSelection(
   if (selectedIds.size === 0) return [];
 
   const footprints = placedCirculationFootprints(placedItems);
-  if (footprints.length === 0) return [];
 
   const byId = new Map<string, FurnitureFootprint>();
   for (const f of footprints) byId.set(f.id, f);
@@ -126,13 +122,11 @@ export function clearanceRingsForSelection(
 
     rings.push({
       itemId: id,
-      label: footprint.label,
       centreX: footprint.cx,
       centreZ: footprint.cz,
       radiusM: halfDiagonal + clearM,
       verdict: failing ? "fail" : "pass",
       nearestGapM,
-      nearestLabel,
       band,
       reason: failing && nearestGapM !== null && nearestLabel !== null
         ? reasonForGap(nearestGapM, nearestLabel, band)

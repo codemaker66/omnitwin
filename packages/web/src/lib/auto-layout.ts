@@ -109,17 +109,6 @@ export interface BanquetLayoutPlan {
   /** Grid dimensions the room can hold (before target/keep-out trimming). */
   readonly cols: number;
   readonly rows: number;
-  /** The aisle and clearance actually applied (after defaulting), metres;
-   *  `wallClearanceM` is the narrowest of the walls' bands. */
-  readonly aisleM: number;
-  readonly wallClearanceM: number;
-  readonly wallClearances: WallClearances;
-  /** Per-table grid cell footprint (table + one aisle), metres. */
-  readonly cellWidthM: number;
-  readonly cellDepthM: number;
-  /** Usable interior after wall clearance, metres. */
-  readonly usableWidthM: number;
-  readonly usableDepthM: number;
   /** True when no `targetGuests` was set, or the plan reaches it. */
   readonly meetsTarget: boolean;
   /** The arrangement the tables were set in. */
@@ -259,7 +248,6 @@ function centreOutCompare(at: { readonly xM: number; readonly zM: number }): (a:
 export function planBanquetLayout(options: BanquetLayoutOptions): BanquetLayoutPlan {
   const aisleM = options.aisleM ?? CIRCULATION_AISLE.comfortableM;
   const walls = wallClearancesOf(options.wallClearanceM);
-  const wallClearanceM = Math.min(walls.xMin, walls.xMax, walls.zMin, walls.zMax);
   const seatsPerTable = Math.max(0, Math.floor(options.seatsPerTable));
   const radiusM = options.tableRadiusM !== undefined && options.tableRadiusM > 0 ? options.tableRadiusM : null;
 
@@ -276,19 +264,9 @@ export function planBanquetLayout(options: BanquetLayoutOptions): BanquetLayoutP
   const cols = axisCount(usableWidthM, sizeX, aisleM);
   const rows = axisCount(usableDepthM, sizeZ, aisleM);
 
-  const cellWidthM = sizeX + aisleM;
-  const cellDepthM = sizeZ + aisleM;
-
   const base = {
     cols,
     rows,
-    aisleM,
-    wallClearanceM,
-    wallClearances: walls,
-    cellWidthM,
-    cellDepthM,
-    usableWidthM,
-    usableDepthM,
   } as const;
 
   if (cols === 0 || rows === 0 || seatsPerTable === 0) {

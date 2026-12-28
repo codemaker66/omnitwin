@@ -3,41 +3,26 @@ import type { DeviceTier } from "./device-tier.js";
 export type PerfRating = "good" | "warning" | "critical";
 
 export interface PerfBudget {
-  readonly targetFrameTimeMs: number;
   readonly warningThresholdMs: number;
   readonly criticalThresholdMs: number;
-  readonly maxDrawCalls: number;
-  readonly maxTriangles: number;
 }
 
 const PERF_BUDGETS: Record<DeviceTier, PerfBudget> = {
   poster: {
-    targetFrameTimeMs: 33.33,
     warningThresholdMs: 50,
     criticalThresholdMs: 100,
-    maxDrawCalls: 10,
-    maxTriangles: 0,
   },
   low: {
-    targetFrameTimeMs: 33.33,
     warningThresholdMs: 50,
     criticalThresholdMs: 100,
-    maxDrawCalls: 50,
-    maxTriangles: 20_000,
   },
   medium: {
-    targetFrameTimeMs: 16.67,
     warningThresholdMs: 33.33,
     criticalThresholdMs: 66.67,
-    maxDrawCalls: 100,
-    maxTriangles: 80_000,
   },
   high: {
-    targetFrameTimeMs: 16.67,
     warningThresholdMs: 33.33,
     criticalThresholdMs: 66.67,
-    maxDrawCalls: 200,
-    maxTriangles: 250_000,
   },
 };
 

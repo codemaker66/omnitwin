@@ -15,9 +15,9 @@ import { type LightingFixtureFamily } from "./photometrics.js";
 // the REAL DMX footprint (and, best-effort, weight) of an actual manufacturer
 // fixture, so an imported device can replace the guess in the rig.
 //
-// IN scope: fixture identity (manufacturer / model / id), revisions, and each DMX
-// mode's channel footprint (the contiguous block of DMX channels to reserve) +
-// raw channel list. Best-effort physical weight. A heuristic mapping from a GDTF
+// IN scope: fixture identity (manufacturer / model), and each DMX
+// mode's channel footprint (the contiguous block of DMX channels to reserve).
+// Best-effort physical weight. A heuristic mapping from a GDTF
 // fixture to our LightingFixtureFamily taxonomy.
 //
 // OUT of scope (later slices, see the epic plan): ZIP extraction (zip.js), 3D
@@ -32,28 +32,12 @@ import { type LightingFixtureFamily } from "./photometrics.js";
 // DMX/Power/Rigging lenses, which carry their own planning disclaimers.
 // ---------------------------------------------------------------------------
 
-/** One DMX channel within a mode — kept raw enough to inspect / round-trip later. */
-export interface GdtfDmxChannel {
-  /** The channel's host geometry (@Geometry), if named. */
-  readonly geometry: string | null;
-  /** Parsed @Offset DMX addresses (e.g. "1,2" → [1, 2]); empty for virtual channels. */
-  readonly offsets: readonly number[];
-}
-
 export interface GdtfDmxMode {
   readonly name: string;
-  readonly geometry: string | null;
-  readonly channels: readonly GdtfDmxChannel[];
   /** Highest DMX offset used — the size of the contiguous block to patch. */
   readonly channelFootprint: number;
   /** Distinct DMX offsets actually occupied (≤ footprint when there are gaps). */
   readonly usedChannels: number;
-}
-
-export interface GdtfRevision {
-  readonly text: string;
-  /** ISO date string from @Date, or null when absent. */
-  readonly date: string | null;
 }
 
 /** Best-effort physical data — validate against a real corpus before relying on it. */
@@ -66,8 +50,6 @@ export interface GdtfFixture {
   /** Model name — prefers @LongName, falling back to @Name. */
   readonly name: string;
   readonly shortName: string | null;
-  readonly fixtureTypeId: string | null;
-  readonly revisions: readonly GdtfRevision[];
   readonly modes: readonly GdtfDmxMode[];
   readonly physical: GdtfPhysical;
 }
@@ -103,7 +85,6 @@ function parseOffsets(raw: string | null): number[] {
 
 function parseMode(modeEl: Element): GdtfDmxMode {
   const channelEls = Array.from(modeEl.getElementsByTagName("DMXChannel"));
-  const channels: GdtfDmxChannel[] = [];
   const occupied = new Set<number>();
   let footprint = 0;
   for (const channelEl of channelEls) {
@@ -112,12 +93,9 @@ function parseMode(modeEl: Element): GdtfDmxMode {
       occupied.add(offset);
       if (offset > footprint) footprint = offset;
     }
-    channels.push({ geometry: attr(channelEl, "Geometry"), offsets });
   }
   return {
     name: attr(modeEl, "Name") ?? "Mode",
-    geometry: attr(modeEl, "Geometry"),
-    channels,
     channelFootprint: footprint,
     usedChannels: occupied.size,
   };
@@ -148,11 +126,6 @@ export function parseGdtfDescription(xml: string): GdtfParseResult {
   const name = attr(fixtureType, "LongName") ?? attr(fixtureType, "Name") ?? "Unnamed fixture";
   const manufacturer = attr(fixtureType, "Manufacturer") ?? "Unknown";
 
-  const revisions: GdtfRevision[] = Array.from(fixtureType.getElementsByTagName("Revision")).map((revEl) => ({
-    text: attr(revEl, "Text") ?? "",
-    date: attr(revEl, "Date"),
-  }));
-
   const modes: GdtfDmxMode[] = Array.from(fixtureType.getElementsByTagName("DMXMode")).map(parseMode);
 
   const weightEl = firstByTag(fixtureType, "Weight");
@@ -165,8 +138,6 @@ export function parseGdtfDescription(xml: string): GdtfParseResult {
       manufacturer,
       name,
       shortName: attr(fixtureType, "ShortName"),
-      fixtureTypeId: attr(fixtureType, "FixtureTypeID"),
-      revisions,
       modes,
       physical: { weightKg },
     },
