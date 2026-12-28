@@ -1,0 +1,2 @@
+src/pages/__tests__/ClientEventPage.ended.test.tsx
+src/pages/__tests__/ClientHomePage.test.tsx

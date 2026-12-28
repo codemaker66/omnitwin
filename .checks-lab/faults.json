@@ -1,0 +1,162 @@
+{
+ "an-ended-event-says-nothing-of-it": {
+  "file": "packages/web/src/pages/ClientEventPage.tsx",
+  "from": "{!hidden && ended && <p",
+  "to": "{!hidden && ended && false && <p"
+ },
+ "an-ended-event-keeps-its-working-plan": {
+  "file": "packages/web/src/pages/ClientEventPage.tsx",
+  "from": "{!hidden && !ended && <ClientEventPhases",
+  "to": "{!hidden && <ClientEventPhases"
+ },
+ "an-ended-event-still-takes-requests": {
+  "file": "packages/web/src/pages/ClientEventPage.tsx",
+  "from": " ended={ended} onWithdrawn={onWithdrawn} />",
+  "to": " onWithdrawn={onWithdrawn} />"
+ },
+ "a-colleague-is-told-to-ask-the-venue": {
+  "file": "packages/web/src/pages/ClientEventPage.tsx",
+  "from": "{clientSide && \" If that is not right",
+  "to": "{\" If that is not right"
+ },
+ "an-empty-list-of-requests-is-shown": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "  if (ended && !closed && draft?.open",
+  "to": "  if (false && ended && !closed && draft?.open"
+ },
+ "what-was-said-goes-with-the-event": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "requests.requests.length === 0 && others.length === 0\n",
+  "to": "requests.requests.length === 0\n"
+ },
+ "what-could-not-be-read-is-left-unsaid": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "\n    && requests.error === null && conversation.error === null) return null;",
+  "to": ") return null;"
+ },
+ "the-composer-stands-on-an-ended-event": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": ": !ended && slots.length > 0 && (",
+  "to": ": slots.length > 0 && ("
+ },
+ "an-ended-event-is-told-to-ask-the-house": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "{!ended && <p className=\"client-event-disclosure\">",
+  "to": "{<p className=\"client-event-disclosure\">"
+ },
+ "the-list-is-silent-on-events-that-left-it": {
+  "file": "packages/web/src/pages/ClientHomePage.tsx",
+  "from": "      <p>An event that is not going ahead is no longer listed here.</p>\n",
+  "to": ""
+ },
+ "nothing-was-ever-linked": {
+  "file": "packages/web/src/pages/ClientHomePage.tsx",
+  "from": "\"No event is listed for your account.\"",
+  "to": "\"Nothing is linked to your account yet.\""
+ },
+ "a-client-is-asked-to-request-access": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "!needsVerification && !wrongAccount && accessEmail",
+  "to": "!needsVerification && accessEmail"
+ },
+ "the-check-comes-first": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "{!checking && !wrongAccount && <button",
+  "to": "{!checking && <button"
+ },
+ "the-way-out-stays-quiet": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "leads={wrongAccount}",
+  "to": "leads={false}"
+ },
+ "your-events-speaks-of-one-event": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "notThisAccount: NO_EVENT_FOR_THIS_ACCOUNT",
+  "to": "notThisAccount: NOT_THIS_ACCOUNT"
+ },
+ "headed-venue-access-while-checking": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "checking || letIn ? events?.title ?? \"Venue access\"",
+  "to": "checking || letIn ? \"Venue access\""
+ },
+ "silent-on-what-to-do-next": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "\"If it has not, ask your contact there to invite this address.\"",
+  "to": "\"\""
+ },
+ "only-an-event-s-page": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "  if (matchPath(CLIENT_HOME_ROUTE, path) !== null) return { title: \"Your events\", address, notThisAccount: NO_EVENT_FOR_THIS_ACCOUNT };\n",
+  "to": ""
+ },
+ "only-your-events": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "return matchPath(`${CLIENT_HOME_ROUTE}/:eventId`, path) === null ? null : { title: \"Your event\", address, notThisAccount: NOT_THIS_ACCOUNT };",
+  "to": "return null;"
+ },
+ "every-page-below-an-event": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "matchPath(`${CLIENT_HOME_ROUTE}/:eventId`, path)",
+  "to": "matchPath(`${CLIENT_HOME_ROUTE}/:eventId/*`, path)"
+ },
+ "not-on-the-sign-in-pages": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "const address = SIGN_IN_PATH.test(pathname) ? getAuthReturnTo(search) : `${pathname}${search}${hash}`;",
+  "to": "const address = `${pathname}${search}${hash}`;"
+ },
+ "another-site-s-address-is-believed": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "SIGN_IN_PATH.test(pathname) ? getAuthReturnTo(search) :",
+  "to": "SIGN_IN_PATH.test(pathname) ? new URLSearchParams(search).get(\"returnTo\")?.replace(/^https?:\\/\\/[^/]+/u, \"\") ?? null :"
+ },
+ "the-place-in-the-page-is-lost": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "`${pathname}${search}${hash}`",
+  "to": "pathname"
+ },
+ "the-address-is-lost-on-the-way-out": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "next: events === null ? \"/login\" : authRouteWithReturnTo(\"/login\", events.address)",
+  "to": "next: \"/login\""
+ },
+ "every-page-s-address-is-kept": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "next: events === null ? \"/login\" : authRouteWithReturnTo(\"/login\", events.address)",
+  "to": "next: authRouteWithReturnTo(\"/login\", window.location.pathname)"
+ },
+ "a-team-s-sentence-in-front-of-an-event": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "events?.notThisAccount ?? \"Ask your Venviewer contact to grant this email venue access.\"",
+  "to": "\"Ask your Venviewer contact to grant this email venue access.\""
+ },
+ "the-event-s-sentence-everywhere": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "events?.notThisAccount ?? \"Ask your Venviewer contact to grant this email venue access.\"",
+  "to": "NOT_THIS_ACCOUNT"
+ },
+ "told-of-an-invitation-email-too": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "events === null ? \"Invited? Sign in with your invitation email.\" : \"If it has not, ask your contact there to invite this address.\"",
+  "to": "\"Invited? Sign in with your invitation email.\""
+ },
+ "venue-access-pending-over-an-event": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "pending ? events?.title ?? \"Venue access pending\"",
+  "to": "pending ? \"Venue access pending\""
+ },
+ "an-unanswered-check-reads-as-not-linked": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "{!pending ? error\n",
+  "to": "{!pending && events === null ? error\n"
+ },
+ "a-closed-account-is-let-in": {
+  "file": "packages/api/drizzle/0130_event_participants.sql",
+  "from": "  AND u.\"clerk_id\" IS NOT NULL\n",
+  "to": ""
+ },
+ "a-long-name-is-refused": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": "const called = clipName(colleague.name.trim()).trim();",
+  "to": "const called = colleague.name.trim();"
+ }
+}

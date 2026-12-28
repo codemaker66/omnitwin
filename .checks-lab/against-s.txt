@@ -1,0 +1,2 @@
+src/__tests__/event-participants-migration.test.ts
+src/__tests__/event-participants-migration-postgres.test.ts

@@ -21,6 +21,7 @@ import { roomFrameOf } from "./spatial-classifier-v2.js";
 import { parseHallkeeperSnapshotPayload } from "./layout-coordinate-space.js";
 import { buildHallkeeperFloorPlan, type FloorPlanAsset } from "./hallkeeper-floor-plan.js";
 import { resolveTurnaroundRule } from "./calendar-conflicts.js";
+import { eventsLetInTo } from "./event-participation.js";
 import type { SheetIssue } from "./sheet-paper-check.js";
 
 // ---------------------------------------------------------------------------
@@ -106,11 +107,27 @@ export async function assembleSheetDataV2(
    *  layout is linked to. */
   requestedEventId: string | null = null,
   /** `timing: false` skips the Diary reads for a caller that never shows the
-   *  sheet's hours (the changeover); its payload then carries no timing. */
-  options: { readonly timing?: boolean } = {},
+   *  sheet's hours (the changeover); its payload then carries no timing.
+   *  `outsider` names the reader where they are not one of the plan's venue's
+   *  own people: they get the hours of the events they are let in to
+   *  (event-participation.ts), and are told that the venue has the others. A
+   *  plan of one's own opens no event. */
+  options: { readonly timing?: boolean; readonly outsider?: (venueId: string) => string | null } = {},
 ): Promise<SheetDataV2Internal | null> {
-  const timingOf = (config: { readonly id: string; readonly spaceId: string; readonly venueId: string }): Promise<Timing | null> =>
-    options.timing === false ? Promise.resolve(null) : resolveTiming(db, config, requestedEventId);
+  const timingOf = async (config: { readonly id: string; readonly spaceId: string; readonly venueId: string }): Promise<Pick<HallkeeperSheetV2, "timing" | "hoursWithVenue">> => {
+    if (options.timing === false) return { timing: null };
+    const outsider = options.outsider?.(config.venueId) ?? null;
+    if (outsider === null) return { timing: await resolveTiming(db, config, requestedEventId) };
+    const served = await eventsGoingAhead(db, await linkedEventIds(db, config.id));
+    const theirs = await eventsLetInTo(db, outsider, served);
+    // Opened for an event of this plan that they are not let in to: another
+    // event's hours are no answer to that.
+    if (requestedEventId !== null && served.includes(requestedEventId) && !theirs.includes(requestedEventId)) {
+      return { timing: null, hoursWithVenue: true };
+    }
+    const timing = await timingAmong(db, config, theirs, requestedEventId);
+    return timing === null && theirs.length < served.length ? { timing, hoursWithVenue: true } : { timing };
+  };
   // Step 1: config is the root — every subsequent query either uses its
   // columns or needs it to exist to be meaningful.
   const [config] = await db.select().from(configurations)
@@ -137,7 +154,7 @@ export async function assembleSheetDataV2(
     });
     return {
       authPivot: { venueId: config.venueId, configUserId: config.userId },
-      payload: { ...frozen, timing, generatedAt: nowIso, webViewUrl },
+      payload: { ...frozen, ...timing, generatedAt: nowIso, webViewUrl },
       issue: snapshot === null
         ? null
         : { snapshotId: snapshot.id, version: snapshot.version, sourceHash: snapshot.sourceHash },
@@ -270,7 +287,7 @@ export async function assembleSheetDataV2(
       lengthM: Number(space.lengthM),
       heightM: Number(space.heightM),
     },
-    timing,
+    ...timing,
     instructions,
     gangwayReview,
     phases: manifest.phases,
@@ -684,7 +701,17 @@ export async function resolveTiming(
   // union: a cancelled or lost one gives the sheet neither its booking nor a
   // phase (eventsGoingAhead).
   const linkedIds = await linkedEventIds(db, config.id);
-  const servedIds = await eventsGoingAhead(db, linkedIds);
+  return timingAmong(db, config, await eventsGoingAhead(db, linkedIds), requestedEventId, now);
+}
+
+/** Those times, chosen among these events alone. */
+async function timingAmong(
+  db: Database,
+  config: { readonly id: string; readonly spaceId: string; readonly venueId: string },
+  servedIds: readonly string[],
+  requestedEventId: string | null,
+  now: Date = new Date(),
+): Promise<Timing | null> {
   const eventIds = requestedEventId !== null && servedIds.includes(requestedEventId)
     ? [requestedEventId]
     : servedIds;

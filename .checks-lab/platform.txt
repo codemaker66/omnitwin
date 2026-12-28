@@ -1,0 +1,1 @@
+src/__tests__/event-participants-migration-postgres.test.ts

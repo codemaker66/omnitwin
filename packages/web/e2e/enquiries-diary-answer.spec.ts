@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { CalendarBookingEntry } from "@omnitwin/types";
 import type { Enquiry } from "../src/api/enquiries.js";
+import { repliesAnswered } from "./support/enquiry-replies.js";
 
 // ---------------------------------------------------------------------------
 // E2E: the Enquiries desk says where an enquiry stands in the Diary (T-635,
@@ -82,6 +83,7 @@ async function openDesk(page: Page): Promise<DayReads> {
     },
   };
   await page.route(`${API}/**`, async (route) => {
+    if (repliesAnswered(route)) return;
     const request = route.request();
     const url = new URL(request.url());
     if (url.pathname === "/calendar") {

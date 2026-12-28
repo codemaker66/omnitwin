@@ -1,0 +1,204 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "which-files-a-job-reads",
+          "dir": ".",
+          "run": "node --test .github/scripts/package-scope.test.mjs"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/day-board-rooms-in-place.spec.ts e2e/diary-timetable.spec.ts src/components/auth/WorkspaceAccessGate.tsx src/components/auth/__tests__/WorkspaceAccess.test.tsx src/components/events/ClientRequests.tsx src/lib/take-up-first.ts src/pages/ClientEventPage.tsx src/pages/ClientHomePage.tsx src/pages/__tests__/ClientEventPage.ended.test.tsx src/pages/__tests__/ClientHomePage.test.tsx"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/event-participants-migration-postgres.test.ts src/__tests__/event-participants-migration.test.ts src/__tests__/event-participation-postgres.test.ts src/services/event-participation.ts"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "event-access-gate",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/event-access.sh --unmigrated pnpm --filter @omnitwin/api test:event-access-db"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-v",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs v"
+        },
+        {
+          "name": "planted-faults-s",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs s"
+        },
+        {
+          "name": "planted-faults-n",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh bash .checks-lab/event-access.sh node .checks-lab/run.mjs n"
+        },
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-letin.spec.ts .checks-lab/look-card.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-letin.spec.ts e2e/look-card.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-letin.spec.ts packages/web/e2e/look-card.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/day-board-rooms-in-place.spec.ts e2e/diary-timetable.spec.ts e2e/enquiries-hand-offs.spec.ts --reporter=list --retries=0"
+        },
+        {
+          "name": "every-journey-against-the-real-api",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+        },
+        {
+          "name": "planted-faults-z",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs z"
+        },
+        {
+          "name": "planted-in-the-browser",
+          "dir": ".",
+          "run": "node .checks-lab/plant-browser.mjs"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "web",
+        "names": [
+          "a-client-is-asked-to-request-access",
+          "the-check-comes-first",
+          "the-way-out-stays-quiet",
+          "your-events-speaks-of-one-event",
+          "headed-venue-access-while-checking",
+          "silent-on-what-to-do-next"
+        ]
+      }
+    },
+    "v": {
+      "steps": [],
+      "faults": {
+        "against": "against-v.txt",
+        "pkg": "web",
+        "names": [
+          "only-an-event-s-page",
+          "only-your-events",
+          "every-page-below-an-event",
+          "not-on-the-sign-in-pages",
+          "another-site-s-address-is-believed",
+          "the-place-in-the-page-is-lost",
+          "the-address-is-lost-on-the-way-out",
+          "every-page-s-address-is-kept",
+          "a-team-s-sentence-in-front-of-an-event",
+          "the-event-s-sentence-everywhere",
+          "told-of-an-invitation-email-too",
+          "venue-access-pending-over-an-event",
+          "an-unanswered-check-reads-as-not-linked"
+        ]
+      }
+    },
+    "s": {
+      "steps": [],
+      "faults": {
+        "against": "against-s.txt",
+        "pkg": "api",
+        "names": [
+          "a-closed-account-is-let-in"
+        ]
+      }
+    },
+    "n": {
+      "steps": [],
+      "faults": {
+        "against": "against-n.txt",
+        "pkg": "api",
+        "names": [
+          "a-long-name-is-refused"
+        ]
+      }
+    },
+    "z": {
+      "steps": [],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "web",
+        "names": [
+          "an-ended-event-says-nothing-of-it",
+          "an-ended-event-keeps-its-working-plan",
+          "an-ended-event-still-takes-requests",
+          "a-colleague-is-told-to-ask-the-venue",
+          "an-empty-list-of-requests-is-shown",
+          "what-was-said-goes-with-the-event",
+          "what-could-not-be-read-is-left-unsaid",
+          "the-composer-stands-on-an-ended-event",
+          "an-ended-event-is-told-to-ask-the-house",
+          "the-list-is-silent-on-events-that-left-it",
+          "nothing-was-ever-linked"
+        ]
+      }
+    }
+  }
+}
