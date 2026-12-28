@@ -1,0 +1,977 @@
+{
+ "escape-lets-go": {
+  "file": "packages/web/src/components/hallkeeper/ChangeLine.tsx",
+  "from": "    onLeave();\n",
+  "to": "    onCancel();\n"
+ },
+ "a-second-press-on-change-lets-go": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "work.state.kind !== \"going\") lines.leave(row.key)",
+  "to": "work.state.kind !== \"going\") lines.cancel(row.key)"
+ },
+ "an-untouched-form-is-kept-as-typed": {
+  "file": "packages/web/src/components/hallkeeper/line-work.ts",
+  "from": "typedOf(work) !== JSON.stringify([work.opened, null, \"\"]);",
+  "to": "true;"
+ },
+ "a-note-alone-is-not-kept": {
+  "file": "packages/web/src/components/hallkeeper/line-work.ts",
+  "from": "  return JSON.stringify([quantity === \"\" ? opened : quantity, note, draft.why.trim()]);",
+  "to": "  return JSON.stringify([quantity === \"\" ? opened : quantity, null, draft.why.trim()]);"
+ },
+ "a-reason-alone-is-not-kept": {
+  "file": "packages/web/src/components/hallkeeper/line-work.ts",
+  "from": "  return JSON.stringify([quantity === \"\" ? opened : quantity, note, draft.why.trim()]);",
+  "to": "  return JSON.stringify([quantity === \"\" ? opened : quantity, note, \"\"]);"
+ },
+ "the-line-says-nothing-of-what-waits": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "{waits !== undefined && <p id=",
+  "to": "{false && waits !== undefined && <p id="
+ },
+ "unheard-is-called-not-made": {
+  "file": "packages/web/src/components/hallkeeper/line-work.ts",
+  "from": "  if (doubt) return `Nobody can tell yet whether “${name}” was changed: what to do is said at the line.`;",
+  "to": "  if (doubt) return `Your change to “${name}” was not made: why is said at the line.`;"
+ },
+ "refused-is-called-unknown": {
+  "file": "packages/web/src/components/hallkeeper/line-work.ts",
+  "from": "  if (state.kind === \"refused\" && !doubt) return `Your change to “${name}” was not made: why is said at the line.`;",
+  "to": "  if (state.kind === \"refused\" && !doubt) return `Nobody can tell yet whether “${name}” was changed: what to do is said at the line.`;"
+ },
+ "not-said-while-out-of-view": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "lines.waiting.filter(({ rowKey, here }) => !mayChange || !here || !visibleRows.some((shown) => shown.key === rowKey))",
+  "to": "lines.waiting.filter(({ here }) => !mayChange || !here)"
+ },
+ "what-is-typed-lives-with-the-sheet-only": {
+  "file": "packages/web/src/components/hallkeeper/useLineWork.ts",
+  "from": "  const works = useUnsentWords(lineWorks, person, place) ?? NO_WORKS;\n",
+  "to": "  const works = useUnsentWords(lineWorks, person, place) ?? NO_WORKS;\n  useEffect(() => () => { lineWorks.change(person, place, () => null); }, [person, place]);\n"
+ },
+ "kept-for-whoever-comes-next": {
+  "file": "packages/web/src/components/hallkeeper/useLineWork.ts",
+  "from": "useAuthStore((store) => store.user?.id ?? \"\")",
+  "to": "useAuthStore(() => \"00000000-0000-4000-8000-0000000000e1\")"
+ },
+ "a-reload-takes-it-unasked": {
+  "file": "packages/web/src/components/hallkeeper/useLineWork.ts",
+  "from": "  (works) => [...works.values()].filter(isWritten).length,",
+  "to": "  () => 0,"
+ },
+ "asked-about-with-nothing-typed": {
+  "file": "packages/web/src/components/hallkeeper/useLineWork.ts",
+  "from": "  (works) => [...works.values()].filter(isWritten).length,",
+  "to": "  (works) => works.size,"
+ },
+ "not-held-against-the-sheet-on-return": {
+  "file": "packages/web/src/components/hallkeeper/useLineWork.ts",
+  "from": "    for (const id of kept().keys()) {\n      const { eventId, rowKey } = lineOf(id);",
+  "to": "    for (const id of kept().keys()) {\n      const { eventId, rowKey } = lineOf(id);\n      if (rowKey !== openKeyRef.current) continue;"
+ },
+ "a-line-that-is-gone-is-not-told": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "lines.waiting.filter(({ rowKey, here }) => !mayChange",
+  "to": "lines.waiting.filter(({ rowKey }) => allRows.some((row) => row.key === rowKey)).filter(({ rowKey, here }) => !mayChange"
+ },
+ "nothing-of-theirs-was-changed": {
+  "file": "packages/web/src/components/hallkeeper/line-work.ts",
+  "from": "This press changed nothing. Press again",
+  "to": "Nothing of yours was changed. Press again"
+ },
+ "a-reading-speaks-of-a-press": {
+  "file": "packages/web/src/components/hallkeeper/line-work.ts",
+  "from": "null, when(change.at), false);",
+  "to": "null, when(change.at), true);"
+ },
+ "another-number-after-a-lost-press-says-nothing-was-changed": {
+  "file": "packages/web/src/components/hallkeeper/useLineWork.ts",
+  "from": "askedAgain: work.doubt })",
+  "to": "askedAgain: work.doubt && sent.key === work.key })"
+ },
+ "what-was-typed-after-a-lost-press-goes-with-it": {
+  "file": "packages/web/src/components/hallkeeper/useLineWork.ts",
+  "from": "const typedSince = typedAfter(work, own, onSheet);",
+  "to": "const typedSince = typedAfter(work, own, onSheet) === undefined ? work : null;"
+ },
+ "the-keyboard-is-on-nothing-after-looked": {
+  "file": "packages/web/src/components/hallkeeper/SheetChanges.tsx",
+  "from": "    (summary.current ?? above?.current)?.focus({ preventScroll: true });\n",
+  "to": ""
+ },
+ "the-keyboard-goes-to-the-heading-though-there-is-a-list": {
+  "file": "packages/web/src/components/hallkeeper/SheetChanges.tsx",
+  "from": "(summary.current ?? above?.current)",
+  "to": "above?.current"
+ },
+ "the-keyboard-is-taken-from-elsewhere": {
+  "file": "packages/web/src/components/hallkeeper/SheetChanges.tsx",
+  "from": "if (there !== null && document.activeElement === there) onGone();",
+  "to": "onGone();"
+ },
+ "sales-are-asked-for": {
+  "file": "packages/web/src/lib/role-capabilities.ts",
+  "from": "user.platformRole === \"admin\" || hasRole(VENUE_DAY_ROLES, user.role) ? user.venueId : null",
+  "to": "user.platformRole === \"admin\" || hasRole([...VENUE_DAY_ROLES, \"sales\"], user.role) ? user.venueId : null"
+ },
+ "a-planner-is-asked-for": {
+  "file": "packages/web/src/lib/role-capabilities.ts",
+  "from": "user.platformRole === \"admin\" || hasRole(VENUE_DAY_ROLES, user.role) ? user.venueId : null",
+  "to": "user.platformRole === \"admin\" || hasRole(VENUE_ROOM_ROLES, user.role) ? user.venueId : null"
+ },
+ "the-desk-is-given-no-venue": {
+  "file": "packages/web/src/pages/DashboardPage.tsx",
+  "from": "            setupSheetsVenueId={setupSheetsVenueId}\n",
+  "to": ""
+ },
+ "asked-with-no-panel": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "useNextSheets(wide ? setupSheetsVenueId : null)",
+  "to": "useNextSheets(setupSheetsVenueId)"
+ },
+ "rows-that-move": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryOverview.tsx",
+  "from": "sheets !== null && nextMoveStands({ counts, uncounted, room }) &&",
+  "to": "sheets !== null &&"
+ },
+ "waits-for-ever-on-lost-counts": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryOverview.tsx",
+  "from": "if (counts === null) return uncounted;",
+  "to": "if (counts === null) return false;"
+ },
+ "waits-for-no-room": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryOverview.tsx",
+  "from": " || room(next) !== undefined;",
+  "to": " || next !== null;"
+ },
+ "one-that-is-over-stays": {
+  "file": "packages/web/src/components/dashboard/enquiries/NextSheets.tsx",
+  "from": "if (when === null || Date.parse(sheet.endsAt) <= nowMs) return [];",
+  "to": "if (when === null) return [];"
+ },
+ "days-by-the-hours": {
+  "file": "packages/web/src/components/dashboard/enquiries/enquiry-desk-format.ts",
+  "from": "NEAR_DAYS[String(at.dayNumber - calendarParts(nowMs, zone).dayNumber)]",
+  "to": "NEAR_DAYS[String(Math.floor((ms - nowMs) / 86_400_000))]"
+ },
+ "another-clock": {
+  "file": "packages/web/src/components/dashboard/enquiries/enquiry-desk-format.ts",
+  "from": "  const at = calendarParts(ms, zone);\n  const clock = `${pad(at.hour)}:${pad(at.minute)}`;\n  const near",
+  "to": "  const at = calendarParts(ms, VENUE_TIME_ZONE);\n  const clock = `${pad(at.hour)}:${pad(at.minute)}`;\n  const near"
+ },
+ "the-sheet-of-no-event": {
+  "file": "packages/web/src/components/dashboard/enquiries/NextSheets.tsx",
+  "from": "sheetHref(sheet.configurationId, sheet.eventId)",
+  "to": "`/hallkeeper/${sheet.configurationId}`"
+ },
+ "a-rest-that-is-not-there": {
+  "file": "packages/web/src/components/dashboard/enquiries/NextSheets.tsx",
+  "from": "  if (more === 0) return null;\n",
+  "to": ""
+ },
+ "a-guess-at-the-rest": {
+  "file": "packages/web/src/components/dashboard/enquiries/NextSheets.tsx",
+  "from": "return more === null ? \"The Day Board has the rest\" : `And ${more.",
+  "to": "return `And ${(more ?? 0)."
+ },
+ "two-layouts-that-read-alike": {
+  "file": "packages/web/src/components/dashboard/enquiries/NextSheets.tsx",
+  "from": "sheet.layout === null ? [sheet.room] : [sheet.room, sheet.layout]",
+  "to": "[sheet.room]"
+ },
+ "a-link-with-no-day-in-its-name": {
+  "file": "packages/web/src/components/dashboard/enquiries/NextSheets.tsx",
+  "from": "[sheet.title, when.spoken, ...place]",
+  "to": "[sheet.title, ...place]"
+ },
+ "a-changed-line-reads-as-another-version": {
+  "file": "packages/web/src/pages/SheetCheckPage.tsx",
+  "from": "if (result.lines !== undefined) {",
+  "to": "if (result.state !== \"superseded\") {"
+ },
+ "the-lines-mark-is-not-sent": {
+  "file": "packages/web/src/api/sheet-paper-check.ts",
+  "from": "...(query.l === undefined ? {} : { l: query.l })",
+  "to": ""
+ },
+ "may-have-changed-said-as-changed": {
+  "file": "packages/web/src/pages/SheetCheckPage.tsx",
+  "from": "lede: result.lines === \"changed\"",
+  "to": "lede: result.state === \"superseded\""
+ },
+ "the-events-are-not-sent": {
+  "file": "packages/web/src/api/changeover.ts",
+  "from": "...(typeof input.toEvent === \"string\" ? { toEvent: input.toEvent } : {}),",
+  "to": ""
+ },
+ "an-older-api-leaves-the-floor-without-a-changeover": {
+  "file": "packages/web/src/api/changeover.ts",
+  "from": "if (!(error instanceof ApiError) || error.status !== 400 || Object.keys(events).length === 0) throw error;",
+  "to": "if (error !== undefined) throw error;"
+ },
+ "the-line-as-somebody-else-left-it-is-overwritten": {
+  "file": "packages/api/src/services/change-sheet-line.ts",
+  "from": "if (says.last !== change.read) {",
+  "to": "if (says.last < change.read) {"
+ },
+ "any-version-of-the-page": {
+  "file": "packages/api/src/services/change-sheet-line.ts",
+  "from": "if (version.version !== change.version) {",
+  "to": "if (version.version < change.version) {"
+ },
+ "an-event-that-is-off": {
+  "file": "packages/api/src/services/change-sheet-line.ts",
+  "from": "if (event?.venueId !== venueId || !(await eventsGoingAhead(tx, await linkedEventIds(tx, configId))).includes(change.forEvent)) {",
+  "to": "if (event?.venueId !== venueId) {"
+ },
+ "the-same-press-is-a-second-change": {
+  "file": "packages/api/src/services/change-sheet-line.ts",
+  "from": "if (pressed !== undefined) {",
+  "to": "if (pressed !== undefined && pressed.number < 0) {"
+ },
+ "a-key-used-for-another-change-is-answered-as-made": {
+  "file": "packages/api/src/services/change-sheet-line.ts",
+  "from": "        && pressed.nowQuantity === change.quantity\n",
+  "to": ""
+ },
+ "changes-nothing-is-written": {
+  "file": "packages/api/src/services/change-sheet-line.ts",
+  "from": "if (!noteChanged && change.quantity === says.quantity) {",
+  "to": "if (!noteChanged && change.quantity < 0) {"
+ },
+ "every-change-is-told-by-itself": {
+  "file": "packages/api/src/services/change-sheet-line.ts",
+  "from": "  if (waiting.length > 0) {\n    await tx.update",
+  "to": "  if (waiting.length > 99) {\n    await tx.update"
+ },
+ "a-hallkeeper-may-change": {
+  "file": "packages/api/src/utils/query.ts",
+  "from": "return isVenueReviewRole(user.role) && user.venueId === venueId;",
+  "to": "return user.venueId === venueId;"
+ },
+ "another-venues-manager-may-change": {
+  "file": "packages/api/src/utils/query.ts",
+  "from": "return isVenueReviewRole(user.role) && user.venueId === venueId;",
+  "to": "return isVenueReviewRole(user.role);"
+ },
+ "a-new-version-has-the-old-ones-changes": {
+  "file": "packages/api/src/services/sheet-line-changes.ts",
+  "from": "    ne(sheetLineChanges.configurationId, configId),\n",
+  "to": "    eq(sheetLineChanges.configurationId, configId),\n"
+ },
+ "the-old-changes-are-not-spoken-of": {
+  "file": "packages/api/src/services/sheet-line-changes.ts",
+  "from": "if (made.length > 0) plans.push(",
+  "to": "if (made.length > 99) plans.push("
+ },
+ "the-summary-counts-the-old-check": {
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "from": "const standing = marks.filter((mark) => givenToThisNote(changes, mark.rowKey, mark.checkedAt));",
+  "to": "const standing = marks.filter(() => changes.made.length >= 0);"
+ },
+ "the-summary-counts-for-the-old-number": {
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "from": "data: summarizeSheet(params.data.configId, sheetAsServed(result, FOR_THE_VENUE), standing,",
+  "to": "data: summarizeSheet(params.data.configId, result.payload, standing,"
+ },
+ "a-check-of-an-unread-note-is-kept": {
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "from": "if (unread !== null) throw new TickNoteChangedError",
+  "to": "if (unread !== null && unread.number < 0) throw new TickNoteChangedError"
+ },
+ "the-days-print-leaves-the-change-out": {
+  "file": "packages/api/src/services/hallkeeper-day-data.ts",
+  "from": "const lineChanges = await lineChangesFor(db, layout.id, eventId, result.issue);",
+  "to": "const lineChanges = await lineChangesFor(db, layout.id, null, result.issue);"
+ },
+ "the-paper-has-no-mark-of-its-lines": {
+  "file": "packages/api/src/services/sheet-paper-check.ts",
+  "from": "lines: lines.eventId === null ? undefined : printedLinesMark(",
+  "to": "lines: lines.eventId !== undefined ? undefined : printedLinesMark("
+ },
+ "half-a-character-of-a-name": {
+  "file": "packages/api/src/services/change-sheet-line.ts",
+  "from": "clipName(input.actor.name.trim())",
+  "to": "input.actor.name.trim().slice(0, 160)"
+ },
+ "a-layout-taken-back-is-listed": {
+  "file": "packages/api/src/services/hallkeeper-day-data.ts",
+  "from": "    eq(configurations.reviewStatus, \"approved\"),\n",
+  "to": ""
+ },
+ "a-layout-with-no-version-is-listed": {
+  "file": "packages/api/src/services/hallkeeper-day-data.ts",
+  "from": ", isNotNull(configurationSheetSnapshots.approvedAt)",
+  "to": ", isNotNull(configurationSheetSnapshots.id)"
+ },
+ "any-layout-is-listed": {
+  "file": "packages/api/src/services/next-setup-sheets.ts",
+  "from": ", { approvedOnly: true });",
+  "to": ", {});"
+ },
+ "another-rooms-layout": {
+  "file": "packages/api/src/services/next-setup-sheets.ts",
+  "from": "layoutsFor(layouts, { eventId: row.eventId, room: { id: row.roomId } })",
+  "to": "layouts.filter((layout) => layout.eventId === row.eventId)"
+ },
+ "the-first-layout-only": {
+  "file": "packages/api/src/services/next-setup-sheets.ts",
+  "from": "for (const layout of own) {",
+  "to": "for (const layout of own.slice(0, 1)) {"
+ },
+ "a-sheet-for-each-booking": {
+  "file": "packages/api/src/services/next-setup-sheets.ts",
+  "from": "const key = `${layout.id}|${row.eventId}`;",
+  "to": "const key = `${layout.id}|${row.id}`;"
+ },
+ "a-sheet-for-one-event-only": {
+  "file": "packages/api/src/services/next-setup-sheets.ts",
+  "from": "const key = `${layout.id}|${row.eventId}`;",
+  "to": "const key = layout.id;"
+ },
+ "a-hold-is-listed": {
+  "file": "packages/api/src/services/next-setup-sheets.ts",
+  "from": "      eq(bookings.kind, \"ink\"),\n",
+  "to": ""
+ },
+ "a-cancelled-event-is-listed": {
+  "file": "packages/api/src/services/next-setup-sheets.ts",
+  "from": "      notInArray(events.status, [...EVENT_ENDED_STATUSES]),\n",
+  "to": ""
+ },
+ "one-that-is-over-is-listed": {
+  "file": "packages/api/src/services/next-setup-sheets.ts",
+  "from": "gt(bookings.endsAt, now)",
+  "to": "gt(bookings.endsAt, new Date(now.getTime() - 3_600_000))"
+ },
+ "one-that-has-begun-is-gone": {
+  "file": "packages/api/src/services/next-setup-sheets.ts",
+  "from": "gt(bookings.endsAt, now)",
+  "to": "gt(bookings.startsAt, now)"
+ },
+ "the-eighth-day-too": {
+  "file": "packages/api/src/services/next-setup-sheets.ts",
+  "from": "NEXT_SHEETS_DAYS - 1)",
+  "to": "NEXT_SHEETS_DAYS)"
+ },
+ "seven-times-24-hours": {
+  "file": "packages/api/src/services/next-setup-sheets.ts",
+  "from": "lt(bookings.startsAt, new Date(lastDay.endMs))",
+  "to": "lt(bookings.startsAt, new Date(now.getTime() + NEXT_SHEETS_DAYS * 86_400_000))"
+ },
+ "days-from-midnight": {
+  "file": "packages/api/src/services/next-setup-sheets.ts",
+  "from": "buildingBoardDay(now.getTime(), venue.dayBoundaryHour, venue.timeZone)",
+  "to": "buildingBoardDay(now.getTime(), 0, venue.timeZone)"
+ },
+ "the-eighth-days-whole-hire": {
+  "file": "packages/api/src/services/next-setup-sheets.ts",
+  "from": "row.startsAt.getTime() < lastDay.nextMidnightMs\n      ||",
+  "to": "row.startsAt.getTime() > 0\n      ||"
+ },
+ "another-venues-too": {
+  "file": "packages/api/src/services/next-setup-sheets.ts",
+  "from": "      eq(bookings.venueId, venue.id),\n",
+  "to": ""
+ },
+ "the-rest-uncounted": {
+  "file": "packages/api/src/services/next-setup-sheets.ts",
+  "from": "all.length - sheets.length",
+  "to": "0"
+ },
+ "a-count-that-is-not-one": {
+  "file": "packages/api/src/services/next-setup-sheets.ts",
+  "from": "rows.length > NEXT_SHEETS_BOOKING_CEILING ? null : ",
+  "to": ""
+ },
+ "a-title-of-any-length": {
+  "file": "packages/api/src/services/next-setup-sheets.ts",
+  "from": "clipWords(titleOf(row, venue.timeZone), NAME_MAX)",
+  "to": "titleOf(row, venue.timeZone)"
+ },
+ "anyone-signed-in-may-ask": {
+  "file": "packages/api/src/routes/next-setup-sheets.ts",
+  "from": "if (!canManageVenue(request.user, venueId)) return",
+  "to": "if (request.user.id === \"\") return"
+ },
+ "sales-may-ask": {
+  "file": "packages/api/src/routes/next-setup-sheets.ts",
+  "from": "if (!canManageVenue(request.user, venueId)) return",
+  "to": "if (!canManageVenue(request.user, venueId) && !(request.user.role === \"sales\" && request.user.venueId === venueId)) return"
+ },
+ "a-venue-is-found-out": {
+  "file": "packages/api/src/routes/next-setup-sheets.ts",
+  "from": "if (!canManageVenue(request.user, venueId)) return",
+  "to": "if (await loadDayVenue(db, venueId) === null) return reply.status(404).send({ error: \"Venue not found\", code: \"VENUE_NOT_FOUND\" });\n    if (!canManageVenue(request.user, venueId)) return"
+ },
+ "a-change-can-be-deleted": {
+  "file": "packages/api/drizzle/0132_sheet_line_changes.sql",
+  "from": "CREATE FUNCTION \"sheet_line_changes_deny_removal\"()",
+  "to": "CREATE FUNCTION \"sheet_line_changes_deny_nothing\"()"
+ },
+ "no-limit-on-the-wait": {
+  "file": "packages/api/drizzle/0132_sheet_line_changes.sql",
+  "from": "SET LOCAL lock_timeout = '5s';\n",
+  "to": "SELECT 1;\n"
+ },
+ "one-press-can-make-two": {
+  "file": "packages/api/drizzle/0132_sheet_line_changes.sql",
+  "from": "  CONSTRAINT \"sheet_line_changes_press_unique\" UNIQUE (\"venue_id\", \"press_key\"),\n",
+  "to": ""
+ },
+ "nought-is-a-number": {
+  "file": "packages/types/src/sheet-line-changes.ts",
+  "from": "return quantity === 0 ? \"not needed\" : String(quantity);",
+  "to": "return String(quantity);"
+ },
+ "the-plans-number-lost": {
+  "file": "packages/types/src/sheet-line-changes.ts",
+  "from": "return (row) => onPlan.get(row.key) ?? row.qty;",
+  "to": "return (row) => row.qty;"
+ },
+ "you-on-paper": {
+  "file": "packages/types/src/sheet-line-changes.ts",
+  "from": "const who = change.mine && now !== null ?",
+  "to": "const who = change.mine ?"
+ },
+ "two-lines-that-meet-again-read-as-approved": {
+  "file": "packages/types/src/sheet-line-changes.ts",
+  "from": "const differs = line.quantity !== line.onPlan || own.some((changed) => (saysNow(changed.rowKey) ?? changed.onPlan) !== changed.onPlan);",
+  "to": "const differs = line.quantity !== line.onPlan;"
+ },
+ "an-outsider-reads-as-the-venue": {
+  "file": "packages/types/src/sheet-line-changes.ts",
+  "from": "if (own.every((changed) => changed.last === undefined)) {",
+  "to": "if (own.length === 0) {"
+ },
+ "removed-words-not-said": {
+  "file": "packages/types/src/sheet-line-changes.ts",
+  "from": "if (noteChanged && note.note?.now === null) words.push(NOTE_WORDS_NOT_KEPT);",
+  "to": ""
+ },
+ "a-damaged-mark-is-dropped": {
+  "file": "packages/types/src/sheet-paper-check.ts",
+  "from": "if (lines !== undefined) raw[\"l\"] = moreLines.length === 0 ? lines : PAPER_MARK_UNREADABLE;",
+  "to": "if (lines !== undefined && moreLines.length === 0) raw[\"l\"] = lines;"
+ },
+ "chairs-follow-the-changed-tables": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "seatedTotal += approved(row) * (tableWithChairs(row)?.each ?? 0);",
+  "to": "seatedTotal += row.qty * (tableWithChairs(row)?.each ?? 0);"
+ },
+ "the-store-list-follows-a-change": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "if (row.isAccessory) add(row.category, row.name, approved(row));",
+  "to": "if (row.isAccessory) add(row.category, row.name, row.qty);"
+ },
+ "every-changed-lines-note-is-marked-on-the-plan": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": ".filter((line) => line.noteChanged).map((line) => line.rowKey));",
+  "to": ".map((line) => line.rowKey));"
+ },
+ "an-outsider-is-told-who": {
+  "file": "packages/api/src/lib/sheet-line-changes.ts",
+  "from": "if (reader.kind === \"outside\") {",
+  "to": "if (reader.kind !== \"venue\" && made.length === 0) {"
+ },
+ "everybody-gets-the-press": {
+  "file": "packages/api/src/lib/sheet-line-changes.ts",
+  "from": "...(mine ? { press: change.pressKey } : {}),",
+  "to": "press: change.pressKey,"
+ },
+ "the-linen-keeps-the-old-note": {
+  "file": "packages/api/src/lib/sheet-line-changes.ts",
+  "from": "if (sheet !== null && placed?.row.isAccessory === true && approvedPieces.length > 0) {",
+  "to": "if (sheet !== null && placed?.row.isAccessory === true && approvedPieces.length > 99) {"
+ },
+ "a-check-stands-for-any-note": {
+  "file": "packages/api/src/lib/sheet-line-changes.ts",
+  "from": "return noteNow(sheet, then, rowKey).which === noteNow(sheet, made, rowKey).which;",
+  "to": "return noteNow(sheet, then, rowKey).which !== \"\" && made.length >= 0;"
+ },
+ "a-note-changed-back-is-another": {
+  "file": "packages/api/src/lib/sheet-line-changes.ts",
+  "from": "if (note === lineOf(sheet, rowKey)?.row.notes && noteNow(sheet, others, rowKey).by === null) return 0;",
+  "to": "if (note === undefined && noteNow(sheet, others, rowKey).by === null) return 0;"
+ },
+ "last-change-of-the-sheet-not-of-the-line": {
+  "file": "packages/api/src/lib/sheet-line-changes.ts",
+  "from": "const last = made.filter((change) => change.rowKey === row.key).at(-1);",
+  "to": "const last = made.at(-1);"
+ },
+ "a-table-more-is-not-counted": {
+  "file": "packages/api/src/lib/changeover.ts",
+  "from": "if (more > 0) add(kind, phase, zoneOf(first), more, false);",
+  "to": "if (more > 0) add(kind, phase, zoneOf(first), 0, false);"
+ },
+ "the-chairs-follow-the-tables": {
+  "file": "packages/api/src/lib/changeover.ts",
+  "from": "null, onPlan(row) * Number(each), false);",
+  "to": "null, row.qty * Number(each), false);"
+ },
+ "said-to-a-page-that-did-not-ask": {
+  "file": "packages/api/src/lib/changeover.ts",
+  "from": "...(sayChangedLines ? { changedLines:",
+  "to": "...(sayChangedLines || linesChanged(after) > 0 ? { changedLines:"
+ },
+ "the-number-is-not-selected": {
+  "file": "packages/web/src/components/hallkeeper/ChangeLine.tsx",
+  "from": "    number.current?.select();\n",
+  "to": ""
+ },
+ "two-presses-make-two": {
+  "file": "packages/web/src/components/hallkeeper/useLineWork.ts",
+  "from": "if (changes === undefined || work === undefined || work.state.kind === \"going\") return;\n      if (draftFault",
+  "to": "if (changes === undefined || work === undefined) return;\n      if (draftFault"
+ },
+ "every-press-a-new-key": {
+  "file": "packages/web/src/components/hallkeeper/line-work.ts",
+  "from": "key: theSame ? work.key : newOperationId()",
+  "to": "key: newOperationId()"
+ },
+ "another-number-under-the-old-key": {
+  "file": "packages/web/src/components/hallkeeper/line-work.ts",
+  "from": "key: theSame ? work.key : newOperationId()",
+  "to": "key: work.key"
+ },
+ "offline-after-a-lost-answer-says-nothing-changed": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "return press.askedAgain ? stillUnheard(\"offline\") : NO_CONNECTION;",
+  "to": "return NO_CONNECTION;"
+ },
+ "a-refusal-after-a-lost-answer-settles-it": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "if (!leavesUnknown(error, press.askedAgain)) {",
+  "to": "if (!saveMayHaveLanded(error)) {"
+ },
+ "a-lost-answer-is-not-looked-for": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "const sheet = await sheetAgain();\n    if (sheet === null) return NOBODY_CAN_TELL;",
+  "to": "const sheet = null as HallkeeperSheetV2 | null;\n    if (sheet === null) return NOBODY_CAN_TELL;"
+ },
+ "the-colleagues-change-is-not-named": {
+  "file": "packages/web/src/components/hallkeeper/line-work.ts",
+  "from": "if (since.success) return refused(changedSinceWords(since.data, press.change, line.notes, when(since.data.at), true), { since: since.data });",
+  "to": "if (since.success) return refused(\"Nothing was changed.\", { since: since.data });"
+ },
+ "the-keyboard-is-lost": {
+  "file": "packages/web/src/components/hallkeeper/useLineWork.ts",
+  "from": "changeButtonOf(document, rowKey)?.focus({ preventScroll: true });",
+  "to": ""
+ },
+ "anybody-sees-change": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "const mayChangeHere = changes?.mayChange === true && changes.version !== null;",
+  "to": "const mayChangeHere = changes !== undefined && changes.version !== null;"
+ },
+ "the-check-is-not-spoken-of": {
+  "file": "packages/web/src/components/hallkeeper/ChangeLine.tsx",
+  "from": "{checked !== null && <p className=\"hkf-change__checked\">",
+  "to": "{checked === \"\" && <p className=\"hkf-change__checked\">"
+ },
+ "the-new-version-is-looked-at": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "{ snapshotId, forEvent, last: Math.max(...made.map((change) => change.number)) }",
+  "to": "{ snapshotId, forEvent, last: Math.min(...made.map((change) => change.number)) }"
+ },
+ "a-refused-tick-is-lost": {
+  "file": "packages/web/src/lib/sheet-tick-sender.ts",
+  "from": "if (noted.success) return { why: \"note\",",
+  "to": "if (noted.success && said === null) return { why: \"note\","
+ },
+ "m3-the-number-on-the-page-holds-a-doubted-press-back": {
+  "file": "packages/web/src/components/hallkeeper/line-work.ts",
+  "from": "if (!doubt && quantity === line.qty",
+  "to": "if (quantity === line.qty"
+ },
+ "m3-the-button-does-not-name-the-number": {
+  "file": "packages/web/src/components/hallkeeper/line-work.ts",
+  "from": "(quantity === line.qty && (note || !doubt))",
+  "to": "quantity === line.qty"
+ },
+ "m4-the-reset-does-not-say-it": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "above={sinceApproved.lines === 0 ? undefined :",
+  "to": "above={sinceApproved.lines >= 0 ? undefined :"
+ },
+ "m4-the-reset-says-it-of-every-sheet": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "above={sinceApproved.lines === 0 ? undefined :",
+  "to": "above={sinceApproved.lines < 0 ? undefined :"
+ },
+ "m5-the-other-plan-is-not-said": {
+  "file": "packages/web/src/components/hallkeeper/SheetChanges.tsx",
+  "from": "const missing = onLooked === undefined || !changes.mayChange ? [] :",
+  "to": "const missing = onLooked === undefined || changes.mayChange ? [] :"
+ },
+ "m5-the-floor-is-told-of-the-other-plan": {
+  "file": "packages/web/src/components/hallkeeper/SheetChanges.tsx",
+  "from": "const missing = onLooked === undefined || !changes.mayChange ? [] :",
+  "to": "const missing = onLooked === undefined ? [] :"
+ },
+ "m5-the-first-plan-is-looked-at-for-each": {
+  "file": "packages/web/src/components/hallkeeper/SheetChanges.tsx",
+  "from": "onLooked={() => looked(plan)}",
+  "to": "onLooked={() => looked(changes.otherPlans[0] ?? plan)}"
+ },
+ "m6-what-was-typed-after-has-read-the-colleagues-change": {
+  "file": "packages/web/src/components/hallkeeper/line-work.ts",
+  "from": "read: { version: changes.version, last: own.number }, draft: { ...draft, note },",
+  "to": "draft: { ...draft, note },"
+ },
+ "m6-the-news-gives-the-colleagues-number-as-ones-own": {
+  "file": "packages/web/src/components/hallkeeper/line-work.ts",
+  "from": "const number = own.wasQuantity === own.nowQuantity ? null : own.nowQuantity;",
+  "to": "const number = own.wasQuantity === own.nowQuantity ? null : changes.made.at(-1)?.nowQuantity ?? null;"
+ },
+ "m7-a-later-change-is-not-said": {
+  "file": "packages/web/src/components/hallkeeper/line-work.ts",
+  "from": "  if (last === undefined) return { words: `${madeWords",
+  "to": "  if (last !== null) return { words: `${madeWords"
+ },
+ "m7-not-in-sight": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "const newsInSight = news === null || news.kind === \"done\" ? null",
+  "to": "const newsInSight = news === null || news.kind !== \"unread\" ? null"
+ },
+ "m7-the-news-outlives-its-reading": {
+  "file": "packages/web/src/components/hallkeeper/useLineWork.ts",
+  "from": "news: news !== null && lastChangeOf(news.rowKey, changes) === news.last ? news : null,",
+  "to": "news,"
+ },
+ "m8-not-read-when-the-connection-is-back": {
+  "file": "packages/web/src/components/hallkeeper/useLineWork.ts",
+  "from": "    window.addEventListener(\"online\", read);\n",
+  "to": ""
+ },
+ "m8-not-read-when-looked-at-again": {
+  "file": "packages/web/src/components/hallkeeper/useLineWork.ts",
+  "from": "    document.addEventListener(\"visibilitychange\", read);\n    return",
+  "to": "    return"
+ },
+ "m8-not-read-once-a-minute": {
+  "file": "packages/web/src/components/hallkeeper/useLineWork.ts",
+  "from": "const timer = window.setInterval(read, LOOKS_AGAIN_MS);",
+  "to": "const timer = window.setInterval(() => undefined, LOOKS_AGAIN_MS);"
+ },
+ "m8-two-readings-at-a-time": {
+  "file": "packages/web/src/components/hallkeeper/useLineWork.ts",
+  "from": "if (looking.current !== null) return looking.current;",
+  "to": ""
+ },
+ "m8-the-doubt-stays-though-the-sheet-does-not-have-it": {
+  "file": "packages/web/src/components/hallkeeper/useLineWork.ts",
+  "from": "put(id, { ...now, state: NOT_ON_THE_SHEET });",
+  "to": "put(id, now);"
+ },
+ "m8-never-stops-reading": {
+  "file": "packages/web/src/components/hallkeeper/useLineWork.ts",
+  "from": "state.kind === \"unheard\" && !state.looked && lineOf(id).eventId",
+  "to": "state.kind === \"unheard\" && lineOf(id).eventId"
+ },
+ "m8-an-older-reading-ends-a-newer-doubt": {
+  "file": "packages/web/src/components/hallkeeper/useLineWork.ts",
+  "from": "now?.state !== state ||",
+  "to": "now === undefined ||"
+ },
+ "m9-kept-by-the-event-of-the-sheet": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "place: `${configId ?? \"\"}|${eventId ?? \"\"}`",
+  "to": "place: `${configId ?? \"\"}|${data?.lineChanges?.eventId ?? \"\"}`"
+ },
+ "m9-put-into-another-events-form": {
+  "file": "packages/web/src/components/hallkeeper/useLineWork.ts",
+  "from": "JSON.stringify([changes?.eventId ?? null, rowKey])",
+  "to": "JSON.stringify([changes === undefined ? null : \"\", rowKey])"
+ },
+ "m9-not-said-where-the-event-has-gone": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "lines.waiting.filter(({ rowKey, here }) => !mayChange || !here ||",
+  "to": "lines.waiting.filter(({ rowKey }) => !mayChange ||"
+ },
+ "m10-the-second-tap-is-taken": {
+  "file": "packages/web/src/components/hallkeeper/second-tap.ts",
+  "from": "performance.now() - movedAt.current >= PRESS_SETTLES_MS",
+  "to": "movedAt.current !== null"
+ },
+ "m10-a-key-held-down-presses": {
+  "file": "packages/web/src/components/hallkeeper/second-tap.ts",
+  "from": "held.current = event.repeat && event.key === \"Enter\";",
+  "to": "held.current = event.repeat && event.key === \"\";"
+ },
+ "m10-typing-does-not-end-the-wait": {
+  "file": "packages/web/src/components/hallkeeper/second-tap.ts",
+  "from": "        if (!held.current) movedAt.current = Number.NEGATIVE_INFINITY;\n",
+  "to": ""
+ },
+ "m10-closing-is-no-move": {
+  "file": "packages/web/src/components/hallkeeper/useLineWork.ts",
+  "from": "    onMoved();\n    setOpenKey(null);",
+  "to": "    setOpenKey(null);"
+ },
+ "m10-opening-is-no-move": {
+  "file": "packages/web/src/components/hallkeeper/useLineWork.ts",
+  "from": "      onMoved();\n      setOpenKey(line.key);",
+  "to": "      setOpenKey(line.key);"
+ },
+ "m11-a-note-alone-is-called-a-number": {
+  "file": "packages/web/src/components/hallkeeper/line-work.ts",
+  "from": "if (now === null) return `${name}: the note was changed.`;",
+  "to": ""
+ },
+ "m11-the-note-beside-the-number-is-not-said": {
+  "file": "packages/web/src/components/hallkeeper/line-work.ts",
+  "from": "${noteChanged ? \", and the note was changed\" : \"\"}",
+  "to": ""
+ },
+ "m12-a-press-on-its-way-is-called-not-sent": {
+  "file": "packages/web/src/components/hallkeeper/line-work.ts",
+  "from": "  if (state.kind === \"going\") return \"Your change to this line is on its way.\";\n",
+  "to": ""
+ },
+ "m12-its-end-is-not-heard": {
+  "file": "packages/web/src/components/hallkeeper/useLineWork.ts",
+  "from": "void onTheirWay.get(work.key)?.then(",
+  "to": "void onTheirWay.get(\"\")?.then("
+ },
+ "m12-made-and-not-said-where-the-sheet-cannot-be-read": {
+  "file": "packages/web/src/components/hallkeeper/useLineWork.ts",
+  "from": "} else if (answer.kind === \"made\" && work.sent !== null) {",
+  "to": "} else if (answer.kind !== \"made\" && work.sent !== null) {"
+ },
+ "m13-a-second-press-refused-says-nothing-was-changed": {
+  "file": "packages/web/src/components/hallkeeper/line-work.ts",
+  "from": "if (press.askedAgain && !LOOKED_FOR_THE_PRESS.includes(error.code)) return stillUnheard(error);",
+  "to": "if (press.askedAgain && (error.status === 401 || error.status === 403)) return stillUnheard(error);"
+ },
+ "m13-a-server-of-another-release-is-pressed-again": {
+  "file": "packages/web/src/components/hallkeeper/line-work.ts",
+  "from": "if (why.status === 400 || why.status === 404) return",
+  "to": "if (why.status === 0) return"
+ },
+ "m15-the-old-copies-say-it-themselves": {
+  "file": "packages/web/src/components/hallkeeper/ChangeLine.tsx",
+  "from": "A copy already printed says that it is out of date only when somebody scans it. Print the sheet again and swap the copies.",
+  "to": "Copies already printed will say that they are out of date."
+ },
+ "m15-the-note-does-not-say-who-reads-it": {
+  "file": "packages/web/src/components/hallkeeper/ChangeLine.tsx",
+  "from": "Read by the floor, and by whoever drew the plan if the event is open to them.",
+  "to": "Read by the floor."
+ },
+ "m15-the-reason-does-not-say-where-it-is-printed": {
+  "file": "packages/web/src/components/hallkeeper/ChangeLine.tsx",
+  "from": "Printed on the venue's own copies.",
+  "to": "For the venue."
+ },
+ "m2-the-owner-is-told-to-read-again": {
+  "file": "packages/web/src/components/hallkeeper/SheetStandingMark.tsx",
+  "from": "if (result.lines === \"changed_for_its_event\" || result.lines === \"changed_for_one_of_its_events\") return changedForItsEvent(changes);",
+  "to": ""
+ },
+ "m2-a-sheet-served-so-says-nothing-of-itself": {
+  "file": "packages/web/src/components/hallkeeper/SheetStandingMark.tsx",
+  "from": "const ofItself = changes?.changedForEvent === undefined ? null : changedForItsEvent(changes);",
+  "to": "const ofItself = null as SheetStanding | null;"
+ },
+ "m2-the-venue-is-told-to-ask-the-venue": {
+  "file": "packages/web/src/components/hallkeeper/SheetStandingMark.tsx",
+  "from": "(changes === undefined ? \"ask_the_venue\" : \"open_its_event\")",
+  "to": "(changes === undefined ? \"ask_the_venue\" : \"ask_the_venue\")"
+ },
+ "m2-the-paper-check-asks-for-a-new-copy": {
+  "file": "packages/web/src/pages/SheetCheckPage.tsx",
+  "from": "if (result.lines === \"changed_for_its_event\" || result.lines === \"changed_for_one_of_its_events\") {",
+  "to": "if (result.lines === undefined) {"
+ },
+ "m4-no-way-to-the-sheet": {
+  "file": "packages/web/src/components/hallkeeper/ChangedSincePack.tsx",
+  "from": "if (change.configurationId === null || !isSheetLineSource(change.sourceId)) return null;",
+  "to": "if (change.configurationId !== \"\") return null;"
+ },
+ "m4-a-way-from-every-change": {
+  "file": "packages/web/src/components/hallkeeper/ChangedSincePack.tsx",
+  "from": "if (change.configurationId === null || !isSheetLineSource(change.sourceId)) return null;",
+  "to": "if (change.configurationId === null) return null;"
+ },
+ "m4-the-way-names-no-event": {
+  "file": "packages/web/src/components/hallkeeper/ChangedSincePack.tsx",
+  "from": "`/hallkeeper/${configId}?eventId=${encodeURIComponent(eventId)}`",
+  "to": "`/hallkeeper/${configId}${eventId === \"\" ? \"?\" : \"\"}`"
+ },
+ "m4-said-where-no-line-differs": {
+  "file": "packages/web/src/components/hallkeeper/ChangedSincePack.tsx",
+  "from": " || read.since.lines === 0) return null;",
+  "to": ") return null;"
+ },
+ "m4-not-asked-again": {
+  "file": "packages/web/src/components/hallkeeper/ChangedSincePack.tsx",
+  "from": "    document.addEventListener(\"visibilitychange\", ask);\n",
+  "to": ""
+ },
+ "m4-the-event-page-does-not-say-it": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "taskList.length > 0 && readyBoard.handoffPack !== null && <ChangedSincePack",
+  "to": "taskList.length > 999 && readyBoard.handoffPack !== null && <ChangedSincePack"
+ },
+ "m4-the-pack-does-not-say-it": {
+  "file": "packages/web/src/pages/OpsHandoffPage.tsx",
+  "from": "{bundle.pack.eventId !== null && <ChangedSincePack configId={bundle.pack.configId} eventId={bundle.pack.eventId}",
+  "to": "{bundle.pack.eventId === \"\" && <ChangedSincePack configId={bundle.pack.configId} eventId={bundle.pack.eventId}"
+ },
+ "m4-the-link-is-printed": {
+  "file": "packages/web/src/pages/OpsHandoffPage.css",
+  "from": "  .ops-handoff-since a,\n",
+  "to": ""
+ },
+ "m8-somebody-at-the-venue-is-ones-self": {
+  "file": "packages/web/src/components/hallkeeper/SheetStandingMark.tsx",
+  "from": "\"A line of this sheet was changed after it was opened. Read it again before you go on.\"",
+  "to": "\"Somebody at the venue changed a line of this sheet after it was opened. Read it again before you go on.\""
+ },
+ "m1-the-page-does-not-ask-the-approved-sheet-for-a-check": {
+  "file": "packages/api/src/services/sheet-line-changes.ts",
+  "from": "sheet: made.some((row) => row.noteChanged) ? await approvedSheet(db, read.snapshotId) : null",
+  "to": "sheet: null"
+ },
+ "m2-a-sheet-of-no-event-is-served-as-the-one-that-holds": {
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "from": "changedForAnEvent: events.some((event) => event.served && differingLines(event.made).size > 0) };",
+  "to": "changedForAnEvent: events.length > 999 };"
+ },
+ "m2-paper-of-no-event-says-nothing": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "if (forEvent !== undefined) {",
+  "to": "if (forEvent !== undefined && title !== null) {"
+ },
+ "m2-the-check-drops-what-the-copy-has-to-say": {
+  "file": "packages/api/src/services/sheet-paper-check.ts",
+  "from": "if (lines !== null && lines !== \"as_printed\") return { state: \"superseded\", currentVersion: answer.version, lines };",
+  "to": "if (lines !== null && lines !== \"as_printed\") return { state: \"superseded\", currentVersion: answer.version, lines: \"changed\" };"
+ },
+ "m4-the-summary-counts-unasked": {
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "from": "changedLines: ChangedLinesQuery.safeParse(request.query).success",
+  "to": "changedLines: true"
+ },
+ "m5-another-events-changes-are-said": {
+  "file": "packages/api/src/services/sheet-line-changes.ts",
+  "from": "    eq(sheetLineChanges.eventId, eventId),\n    ne(",
+  "to": "    ne("
+ },
+ "m5-another-rooms-changes-are-said": {
+  "file": "packages/api/src/services/sheet-line-changes.ts",
+  "from": "    eq(configurations.spaceId, db.select({ id: configurations.spaceId }).from(configurations).where(eq(configurations.id, configId))),\n",
+  "to": ""
+ },
+ "m5-the-floor-is-served-another-plans-changes": {
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "from": "reader.kind === \"venue\" && reader.mayChange && eventId !== null",
+  "to": "reader.kind === \"venue\" && eventId !== null"
+ },
+ "m5-one-made-since-is-looked-at-too": {
+  "file": "packages/api/src/services/change-sheet-line.ts",
+  "from": "      lte(sheetLineChanges.number, input.last),\n",
+  "to": ""
+ },
+ "m5-anothers-venue-may-be-looked-at": {
+  "file": "packages/api/src/services/change-sheet-line.ts",
+  "from": "      eq(sheetLineChanges.venueId, input.venueId),\n      eq(sheetLineChanges.snapshotId, input.snapshotId),",
+  "to": "      eq(sheetLineChanges.snapshotId, input.snapshotId),"
+ },
+ "m14-another-reason-is-the-same-press": {
+  "file": "packages/api/src/services/change-sheet-line.ts",
+  "from": "(pressed.wordsRemovedAt !== null || noteWords(pressed.why ?? \"\") === noteWords(why ?? \"\"))",
+  "to": "(pressed.wordsRemovedAt !== null || pressed.why !== \"\")"
+ },
+ "m14-a-note-is-compared-uncleaned": {
+  "file": "packages/api/src/services/change-sheet-line.ts",
+  "from": "(pressed.note === null || noteWords(pressed.note) === note)",
+  "to": "(pressed.note === null || pressed.note === change.note)"
+ },
+ "m14-another-note-that-changed-nothing-is-the-same-press": {
+  "file": "packages/api/src/services/change-sheet-line.ts",
+  "from": "note === undefined || await wasItsNote(tx, pressed, note)",
+  "to": "note === undefined || pressed.number > 0"
+ },
+ "m4-counts-a-line-changed-back": {
+  "file": "packages/types/src/sheet-line-changes.ts",
+  "from": "const numbers = rows.filter((row) => approved(row) !== row.qty);",
+  "to": "const numbers = rows.filter((row) => approved(row) !== row.qty || (sheet.lineChanges?.lines ?? []).some((line) => line.rowKey === row.key));"
+ },
+ "m4-counts-the-cloths-with-the-tables": {
+  "file": "packages/types/src/sheet-line-changes.ts",
+  "from": "line.noteChanged && line.noteBy === undefined",
+  "to": "line.noteChanged"
+ },
+ "m5-counts-presses-and-not-lines": {
+  "file": "packages/types/src/sheet-line-changes.ts",
+  "from": "const lines = new Set(made.map((change) => change.rowKey)).size;",
+  "to": "const lines = made.length;"
+ },
+ "m1-the-cloths-do-not-say-the-tables-change": {
+  "file": "packages/types/src/sheet-line-changes.ts",
+  "from": " || own.some((changed) => changed.noteBy === change.number)",
+  "to": ""
+ },
+ "m1-a-changed-number-of-cloths-brings-the-old-note-back": {
+  "file": "packages/api/src/lib/sheet-line-changes.ts",
+  "from": "  const own = ownNote(made, rowKey);\n  if (own !== undefined) {",
+  "to": "  const own = ownNote(made, rowKey) ?? made.filter((change) => change.rowKey === rowKey).at(-1);\n  if (own !== undefined) {"
+ },
+ "m1-the-old-words-go-though-another-line-has-them": {
+  "file": "packages/api/src/lib/sheet-line-changes.ts",
+  "from": "changed.length === 0 || carried.has(piece) ? [piece] : []",
+  "to": "changed.length === 0 ? [piece] : []"
+ },
+ "m1-the-new-words-do-not-come": {
+  "file": "packages/api/src/lib/sheet-line-changes.ts",
+  "from": ", ...changed.flatMap((line) => line.says)];",
+  "to": ", ...changed.flatMap((line) => line.says).slice(0, 0)];"
+ },
+ "m1-tables-of-another-part-of-the-room-count": {
+  "file": "packages/api/src/lib/sheet-line-changes.ts",
+  "from": "other.zone === placed.zone && !other.row.isAccessory",
+  "to": "other.zone !== \"\" && !other.row.isAccessory"
+ },
+ "m1-a-new-note-is-guessed-onto-the-cloths": {
+  "file": "packages/api/src/lib/sheet-line-changes.ts",
+  "from": "const changed = now.filter((line) => line.changed && line.was.includes(piece));",
+  "to": "const changed = now.filter((line) => line.changed && (line.was.includes(piece) || line.was.length === 0));"
+ },
+ "m1-the-cloths-check-outlives-the-tables-note": {
+  "file": "packages/api/src/lib/sheet-line-changes.ts",
+  "from": "noteBy: by?.number ?? 0,\n    last: Math.max(last?.number ?? 0, by?.number ?? 0),",
+  "to": "noteBy: 0,\n    last: last?.number ?? 0,"
+ },
+ "m1-the-tables-change-is-not-named-for-the-cloths": {
+  "file": "packages/api/src/lib/sheet-line-changes.ts",
+  "from": "...(made.some((change) => change.number === state.noteBy && change.rowKey !== row.key) ? { noteBy: state.noteBy } : {}),",
+  "to": ""
+ },
+ "m2-an-owner-is-sent-to-an-event-they-cannot-open": {
+  "file": "packages/api/src/lib/sheet-line-changes.ts",
+  "from": "...(changedForAnEvent ? { changedForEvent: \"ask_the_venue\" } : {}),",
+  "to": "...(changedForAnEvent ? { changedForEvent: \"open_its_event\" } : {}),"
+ },
+ "m2-an-owner-not-let-in-is-told-nothing": {
+  "file": "packages/api/src/lib/sheet-line-changes.ts",
+  "from": "if (differ.length === 0 && !changedForAnEvent) return laid;",
+  "to": "if (differ.length === 0) return laid;"
+ },
+ "m5-one-looked-at-is-said-again": {
+  "file": "packages/api/src/lib/sheet-line-changes.ts",
+  "from": "change.lookedAt === null && differ.has(change.rowKey)",
+  "to": "differ.has(change.rowKey)"
+ },
+ "m5-one-changed-back-is-said": {
+  "file": "packages/api/src/lib/sheet-line-changes.ts",
+  "from": "change.lookedAt === null && differ.has(change.rowKey)",
+  "to": "change.lookedAt === null"
+ },
+ "m5-one-made-after-the-approval-is-said": {
+  "file": "packages/api/src/lib/sheet-line-changes.ts",
+  "from": "(approvedAt === null || change.at.getTime() < approvedAt.getTime())",
+  "to": "(approvedAt === null || change.at.getTime() > 0)"
+ }
+}

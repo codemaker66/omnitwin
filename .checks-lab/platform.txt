@@ -1,0 +1,12 @@
+src/__tests__/dietary-retention-postgres.test.ts
+src/__tests__/hallkeeper-day-postgres.test.ts
+src/__tests__/next-setup-sheets-postgres.test.ts
+src/__tests__/piece-note-removals-postgres.test.ts
+src/__tests__/sheet-line-changes-postgres.test.ts
+src/__tests__/sheet-line-changes-table-postgres.test.ts
+src/__tests__/sheet-paper-check-postgres.test.ts
+src/__tests__/changeover-postgres.test.ts
+src/__tests__/sheet-set-for-postgres.test.ts
+src/__tests__/people-erasure-postgres.test.ts
+src/__tests__/clerk-offboarding-postgres.test.ts
+src/__tests__/venue-team-removal-postgres.test.ts
