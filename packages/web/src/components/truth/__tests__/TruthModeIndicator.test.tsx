@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { TruthModeIndicator } from "../TruthModeIndicator.js";
 import {
@@ -137,6 +137,35 @@ describe("TruthModeIndicator", () => {
     expect(root.className).toContain("vv-floating-widget");
     expect(screen.getByRole("button", { name: /Move Truth Mode/i })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Minimize Truth Mode/i })).toBeTruthy();
+  });
+
+  it("keeps clear of the command deck, and still does when it is minimised", async () => {
+    const storageKey = "venviewer:floating-widget:truth-mode-indicator:planner-truth-mode-v1:v2";
+    window.localStorage.removeItem(storageKey);
+    const rects = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function getBoundingClientRect(this: HTMLElement): DOMRect {
+        if (this.className === "planner-command-deck") return new DOMRect(0, 60, window.innerWidth, 64);
+        if (this.dataset["floatingWidgetId"] === "truth-mode-indicator") {
+          return new DOMRect(0, 0, 342, this.classList.contains("is-minimized") ? 40 : 109);
+        }
+        return new DOMRect(0, 0, 0, 0);
+      },
+    );
+
+    try {
+      render(<div className="planner-command-deck" />);
+      renderProceduralIndicator();
+      const root = screen.getByTestId("truth-mode-indicator");
+      // The deck ends at 124; the panel keeps 12 px from it, and the frame adds 8.
+      await waitFor(() => { expect(root.style.transform).toMatch(/^translate3d\([^,]+, 144px,/u); });
+
+      fireEvent.click(screen.getByRole("button", { name: /Minimize Truth Mode/i }));
+      await waitFor(() => { expect(root.classList.contains("is-minimized")).toBe(true); });
+      expect(root.style.transform).toMatch(/^translate3d\([^,]+, 144px,/u);
+    } finally {
+      rects.mockRestore();
+      window.localStorage.removeItem(storageKey);
+    }
   });
 
   it("does not render disabled fake drawer actions", () => {
