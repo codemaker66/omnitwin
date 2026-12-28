@@ -67,6 +67,15 @@ upgrade brief (`final__judge.json`,
   when the PDF is made or the page is opened, so paper printed before the
   cancellation does not say it, and neither does the check behind the code.
 
+## A time on another day
+
+An hour alone is read as the hour on the event's day. The PDF therefore gives a
+deadline or a door's time its date when it falls on any day but the one guests
+come in, and so does the page: in the planner's notes, the door schedule and
+their print (`deadlineWhen` and `dateUnlessOn` in
+`components/hallkeeper/sheet-facts.ts`). With no booking nobody knows the
+event's day, so both date every time.
+
 ## How the sheet words a dance floor
 
 Panels that lie side against side are one floor, however the planner grouped

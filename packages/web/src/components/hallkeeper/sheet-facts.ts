@@ -71,15 +71,23 @@ export function nextPhaseDeadline(deadlines: readonly PhaseDeadline[], nowMs: nu
   return next;
 }
 
-/** A deadline's time on the venue's clock, with its day when that is not
- *  `day` (the event's day, or today's when the sheet has no event date); used
- *  too for when the sheet last read the shared checks, against today. */
-export function deadlineWhen(iso: string, timeZone: string, day: string): string {
+/** The date of a time on the venue's clock ("Fri 2 Oct"), or null when it is
+ *  `day`, where its hour alone is read right. With no `day` known (null) it is
+ *  always given: an hour alone would be read as the event's day. */
+export function dateUnlessOn(day: string | null, iso: string, timeZone: string): string | null {
   const ms = Date.parse(iso);
-  const time = new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone });
-  if (venueDay(ms, timeZone) === day) return time;
-  const date = new Date(ms).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone });
-  return `${date}, ${time}`;
+  if (venueDay(ms, timeZone) === day) return null;
+  return new Date(ms).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone });
+}
+
+/** A deadline's time on the venue's clock, with its day when that is not
+ *  `day` (the event's day; in "Keep in view", today's when the sheet has no
+ *  event date), or when `day` is null; used too for when the sheet last read
+ *  the shared checks, against today. */
+export function deadlineWhen(iso: string, timeZone: string, day: string | null): string {
+  const time = new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone });
+  const date = dateUnlessOn(day, iso, timeZone);
+  return date === null ? time : `${date}, ${time}`;
 }
 
 // Access needs and allergies are worded once, in @omnitwin/types, so the
