@@ -46,6 +46,51 @@ words are in `lib/editor-save-status.ts` (`restoreReceipt`, `leftBehindWords`,
 `heldLayoutChange`). The new chrome shows them under the slate's plane; today's
 chrome docks them where its save-error toast docks.
 
+## Event details, when the sign-in ends
+
+What is typed in the Event details sheet is saved by its own Save, not by the
+autosave, and never goes into the device copy: an allergy note may be in it.
+Closing the sheet or leaving the planner asks first (T-881, T-886). A sign-in
+that ends asks nobody: it ends by itself, or in another tab, and the planner's
+boundary (`router.tsx`) or the access card then puts the page up afresh, or the
+sheet reads its layout again.
+
+- **Kept** (`lib/event-details-kept.ts`): the sheet as it stands, under its
+  person and its layout, on the shelf of the house's unsent words
+  (`lib/unsent-words.ts`) and by its rules. It is in this page's memory only, is
+  given to that person only, and is named at Sign Out on the staff pages and the
+  client's. It goes once it is saved, discarded or put back as it was.
+- **With nobody signed in** the sheet says that something typed is not saved (or
+  may not be, where a save had no answer), and how to have it back; never what
+  it is, nor whose. The browser asks before a reload or a close for as long as
+  the words wait, with the sheet closed too (`signedOutToo` in
+  `lib/unsent-words.ts`; the other kinds of unsent words ask nobody then).
+- **Signed in again**, the person finds the sheet open with their words and the
+  line that they are not saved. It goes on from the copy the words were typed
+  over, so a colleague's save made meanwhile is kept, or asked about (T-935).
+  Anybody else finds the layout as it is saved.
+- **Signing in again is done in another tab** (`lib/sign-in-elsewhere.ts`). The
+  sign-in service loads the page whole once somebody has signed in on it, and
+  the page's memory goes. It tells other tabs of a sign-out and never of a
+  sign-in, so the page asks it: each time it is come back to, and once as the
+  waiting begins, for a tab that slept or was out of sight while the person
+  signed in again. It takes up only the sign-in the words were typed under, and
+  asks nothing where this browser holds no sign-in.
+- **While it looks** the sheet says so. Until the first look has its answer it
+  does not say that they are signed out, for they may not be. A look that takes
+  long, or that the service did not answer, is said to, with Try again.
+- **A save that was answered after all**, once the sign-in had ended and more
+  had been typed, is no longer said to have had no answer: what was typed since
+  stands on it, as on the open sheet (`settleKeptDetails`).
+- **The sheet has a component of its own** (`EventDetailsSheet.tsx`), so that the
+  first letter typed and each save draw the sheet again and not the planner.
+
+A page that is closed or reloaded, or that a phone drops while it is out of
+sight, loses them. The tests: `EventDetailsPanel.sign-in-ends.test.tsx` (the
+sheet), `EditorPage.event-details-kept.test.tsx` (the page put up afresh, and
+what is drawn again), `SignInElsewhere.test.tsx` (the other tab) and
+`unsent-words.test.ts` (what the browser asks about).
+
 ## The choice between two versions
 
 A save that meets a newer revision which is not this page's own raises

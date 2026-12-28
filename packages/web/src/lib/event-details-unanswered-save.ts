@@ -29,6 +29,15 @@ import { AS_FIRST_ADDED, isRecord, readsTheSame, readsTheSameAt, sameValue } fro
 /** How long after the sheet gave up on a save it may still land: the API's ten seconds, and two more for the write itself. */
 export const UNANSWERED_SAVE_MAY_LAND_MS = 12_000;
 
+/** A save that ended with no answer. */
+export interface UnansweredSave {
+  /** The instructions it sent, and the copy it was merged from. */
+  readonly sent: EventInstructions;
+  readonly base: EventInstructions;
+  /** Until when, on Date.now()'s scale, it may still land. */
+  readonly until: number;
+}
+
 /** The API's answer to a save it received too late to write: nothing was written. */
 export const SAVE_TOO_LATE = "INSTRUCTIONS_SAVE_TOO_LATE";
 

@@ -38,7 +38,7 @@ import { LayoutLiveLayer } from "../components/editor/LayoutLiveLayer.js";
 import { PlannerCockpit } from "../components/editor/cockpit/PlannerCockpit.js";
 import { EventKindPicker } from "../components/editor/event-kind/EventKindPicker.js";
 import { ObjectNotePanel } from "../components/editor/ObjectNotePanel.js";
-import { EventDetailsPanel } from "../components/editor/EventDetailsPanel.js";
+import { EventDetailsSheet } from "../components/editor/EventDetailsSheet.js";
 import { TruthModeIndicator } from "../components/truth/TruthModeIndicator.js";
 import { FloatingWidgetFrame } from "../components/shared/FloatingWidgetFrame.js";
 import { BlueprintPage } from "./BlueprintPage.js";
@@ -1085,7 +1085,7 @@ const PlannerChromeV2 = lazy(async () => {
  * Groups the 3D editor with the planner-authored comms layer:
  *   - ObjectNotePanel: floating input for per-object notes, appears
  *     when a single object is selected
- *   - EventDetailsPanel: modal for event-level instructions, opened
+ *   - EventDetailsSheet: modal for event-level instructions, opened
  *     via a top-right button. Only visible when a config is loaded
  *     (configId !== null).
  *
@@ -1232,7 +1232,7 @@ function PlannerCommsLayer(): React.ReactElement {
         </button>
       )}
       </div>
-      <EventDetailsPanel open={eventDetailsOpen} onClose={() => { setEventDetailsOpen(false); }} />
+      <EventDetailsSheet open={eventDetailsOpen} setOpen={setEventDetailsOpen} />
       <ObjectNotePanel embedded={viewMode === "3d" && !mobile} mobile={mobile} viewMode={viewMode} />
       <SaveSendPanel avoidRightDock={viewMode === "3d" && !mobile} embedded={viewMode === "3d" && !mobile} />
       <SubmitForReviewPanel />
