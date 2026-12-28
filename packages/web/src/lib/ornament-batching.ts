@@ -102,10 +102,6 @@ export interface OrnamentInstancesNode {
 
 export type OrnamentNode = OrnamentGroupNode | OrnamentMeshNode | OrnamentInstancesNode;
 
-// ---------------------------------------------------------------------------
-// Factories
-// ---------------------------------------------------------------------------
-
 export function createOrnamentGeometry(spec: OrnamentGeometry): BufferGeometry {
   switch (spec.kind) {
     case "box": return new BoxGeometry(...spec.args);
@@ -169,11 +165,6 @@ export function ornamentLocalMatrix(transform: OrnamentTransform): Matrix4 {
   _quaternion.setFromEuler(_euler.set(rx, ry, rz));
   return new Matrix4().compose(_position.set(px, py, pz), _quaternion, _scale.set(sx, sy, sz));
 }
-
-
-// ---------------------------------------------------------------------------
-// Draw collection and batching
-// ---------------------------------------------------------------------------
 
 /** One draw of the per-mesh tree (a mesh, or a whole instanced block). */
 export interface OrnamentDraw {

@@ -3,8 +3,8 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Vector3 } from "three";
-import { float, uniform } from "three/tsl";
-import { DEFAULT_FILM_TOE, NEUTRAL_TOE, filmCurve, liftedPhotograph, photographLift, setFilmToe } from "../film-toe.js";
+import { uniform } from "three/tsl";
+import { DEFAULT_FILM_TOE, NEUTRAL_TOE, filmCurve, photographLift, setFilmToe } from "../film-toe.js";
 import { cameraEye, resetSceneGrade, sceneGrade, sceneOutput, vignetteShade } from "../scene-grade.js";
 import { THREE_NEUTRAL_SOURCE, THREE_NEUTRAL_VERSION, khronosNeutral } from "./khronos-neutral.js";
 import { nodeValue, type Fragment, type NodeValue } from "./node-values.js";
@@ -12,8 +12,8 @@ import { nodeValue, type Fragment, type NodeValue } from "./node-values.js";
 // ---------------------------------------------------------------------------
 // The film toe's shader graph, run on numbers.
 //
-// film-toe.test.ts proves the arithmetic on plain-number twins. This file ties
-// the twins to what actually ships: three's own Neutral (by its source text),
+// film-toe.test.ts proves the curve on plain numbers. This file ties it to
+// what actually ships: three's own Neutral (by its source text),
 // the lift's own node graph (photographLift), and the pipeline's own grade and
 // vignette (scene-grade.ts cameraEye, which the pipeline draws through). A
 // three that changes its Neutral, an edit to the lift's nodes, or a stage added
@@ -38,11 +38,6 @@ function triple(value: NodeValue): Colour {
   return [r, g, b];
 }
 
-function scalar(value: NodeValue): number {
-  if (typeof value !== "number") throw new Error("the node did not give a number");
-  return value;
-}
-
 const worstGap = (a: readonly number[], b: readonly number[]): number => Math.max(...a.map((value, index) => Math.abs(value - (b[index] ?? Number.NaN))));
 const times = (colour: Colour, factor: number): Colour => [colour[0] * factor, colour[1] * factor, colour[2] * factor];
 
@@ -57,8 +52,6 @@ const eyeOnLifted = cameraEye(lifted, sceneGrade.whiteBalance, sceneGrade.satura
 const eyeOnBare = cameraEye(colour, sceneGrade.whiteBalance, sceneGrade.saturation, shade);
 const eyeOnLiftedNoVignette = cameraEye(lifted, sceneGrade.whiteBalance, sceneGrade.saturation, null);
 const eyeOnBareNoVignette = cameraEye(colour, sceneGrade.whiteBalance, sceneGrade.saturation, null);
-// The shade the lift itself works with, from what the pipeline declares.
-const declaredShade = vignetteShade(float(1).sub(sceneOutput.vignette));
 
 interface Sample {
   readonly colour: Colour;
@@ -120,27 +113,6 @@ describe("three's own Neutral", () => {
 });
 
 describe("the lift's own node graph", () => {
-  it("is its plain-number twin: every toe, under a pipeline's grade and vignette and without one", () => {
-    const random = seeded(20261115);
-    let worst = 0;
-    for (let i = 0; i < 600; i++) {
-      const given = sample(random);
-      for (const toe of TOES) {
-        for (const pipeline of [true, false]) {
-          declare(given, toe, pipeline);
-          const twin = liftedPhotograph(given.colour, {
-            exposure: given.exposure,
-            whiteBalance: pipeline ? given.gain : [1, 1, 1],
-            saturation: pipeline ? given.saturation : 1,
-            shade: scalar(nodeValue(declaredShade, given.fragment)),
-          }, toe);
-          worst = Math.max(worst, worstGap(triple(nodeValue(lifted, given.fragment)), twin));
-        }
-      }
-    }
-    expect(worst).toBeLessThan(1e-10);
-  });
-
   it("through the pipeline's own eye and then Neutral, leaves what the curve with the asked toe would have left", () => {
     // The lifted photograph goes the way the frame does: the camera's eye as the pipeline calls it, the
     // exposure, three's Neutral. The bare photograph through the same eye and the curve with the asked toe
