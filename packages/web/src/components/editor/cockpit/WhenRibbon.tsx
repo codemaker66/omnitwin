@@ -91,8 +91,8 @@ import "./when-ribbon.css";
 // event's booking in the plan's own room, and no other room's. Goal 19 S6
 // adds the client's side of the same law: their ribbon is built from the
 // anonymised room day and writes ONE proposed-window PUT, which the house
-// holds and the office confirms; typed natural entry ("12-4pm", "7 for
-// 7:30") lands on the same drop path as a drag; the office's phase handles
+// holds and the office confirms; typed natural entry ("12-4pm", "7 till
+// 11") lands on the same drop path as a drag; the office's phase handles
 // write event phases; the
 // price line is the venue's own estimate, recomputed as the window moves.
 //
@@ -271,6 +271,11 @@ interface PendingCommit {
   readonly warning: string | null;
   /** What a typed entry had to assume, echoed beside the question. */
   readonly assumptions: readonly string[];
+  /** The one of them that says a second time ("7 for 7:30") is left out: the
+   *  question says it aloud too. */
+  readonly leftOut?: string;
+  /** The assumptions as they are true once it is sent, where that differs. */
+  readonly onceSent?: readonly string[];
   /** The pointer carried the whole bar there: answered no, it slides home from
    *  there. A time from the keys, a typed one or an Undo is put back at once. */
   readonly carried?: boolean;
@@ -409,6 +414,12 @@ function moveQuestionCopy(kind: RibbonVariant["kind"]): { readonly question: (ra
   return kind === "client"
     ? { question: RIBBON_COPY.proposeConfirm, yes: RIBBON_COPY.proposeYes, no: RIBBON_COPY.proposeNo }
     : { question: RIBBON_COPY.inkConfirm, yes: RIBBON_COPY.inkConfirmYes, no: RIBBON_COPY.inkConfirmNo };
+}
+
+/** That question as a screen reader is given it: with what a typed time leaves out. */
+function moveQuestionSaid(kind: RibbonVariant["kind"], asked: PendingCommit, timeZone: string): string {
+  const question = moveQuestionCopy(kind).question(rangeLabel(Date.parse(asked.startsAt), Date.parse(asked.endsAt), timeZone));
+  return asked.leftOut === undefined ? question : `${question} ${asked.leftOut}.`;
 }
 
 /** Whether a button's click came from the keys. A click Enter or Space gives
@@ -1536,7 +1547,7 @@ function RibbonBody({
       setAnnouncement("");
     } else if (opened === "time field") {
       const ask = moveQuestionCopy(variant.kind);
-      setAnnouncement(RIBBON_COPY.askAloud(ask.question(rangeLabel(Date.parse(asked.startsAt), Date.parse(asked.endsAt), timeZone)), ask.yes, ask.no));
+      setAnnouncement(RIBBON_COPY.askAloud(moveQuestionSaid(variant.kind, asked, timeZone), ask.yes, ask.no));
     }
     setQuestion(asked);
   }, [askForKeys, setQuestion, timeZone, variant.kind]);
@@ -2077,21 +2088,27 @@ function RibbonBody({
       const drop = dropRibbonDrag(attempt.drag, day);
       setTyped("");
       setKeyboardDrag(null);
+      const second = parsed.liveMs === null ? undefined : formatWallTime(parsed.liveMs, timeZone);
+      const toClient = variant.kind === "client";
+      const leftOut = second === undefined ? undefined : (toClient ? RIBBON_COPY.secondTimeClient : RIBBON_COPY.secondTimeOffice)(second);
       if (drop.effect === "noop") {
-        setNotice(null);
+        const unasked = toClient && second !== undefined ? RIBBON_COPY.secondTimeUnasked(second, self.id !== CLIENT_DRAFT_SLOT_ID) : leftOut;
+        setNotice(unasked === undefined ? null : { kind: "hint", text: `${unasked}.` });
         return;
       }
+      const assumptions = leftOut === undefined ? parsed.assumptions : [leftOut, ...parsed.assumptions];
+      const onceSent = toClient && second !== undefined ? [RIBBON_COPY.secondTimeSent(second), ...parsed.assumptions] : undefined;
       if (needsConfirm(drop)) {
         // Sent with "Set" from the keys, the question takes them: the button
         // that has them is disabled as the field empties. Otherwise they stay
         // in the field, or wherever the person went while an Enter was kept.
         const onSet = lastInputWasKeys() && document.activeElement === setButtonRef.current;
-        askMove({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions: parsed.assumptions }, onSet ? "keys" : "time field");
+        askMove({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions, leftOut, onceSent }, onSet ? "keys" : "time field");
       } else {
-        commitSpan(drop.startsAt, drop.endsAt, drop.warning, parsed.assumptions);
+        commitSpan(drop.startsAt, drop.endsAt, drop.warning, assumptions);
       }
     },
-    [askMove, commitSpan, day, needsConfirm, self, timeZone, writable],
+    [askMove, commitSpan, day, needsConfirm, self, timeZone, variant.kind, writable],
   );
   // Enter in the time field, which takes every key whatever is out. While
   // another write holds the lock, the bar is held, or the bar's own move is
@@ -2993,7 +3010,7 @@ function RibbonBody({
               className="when-ribbon__confirm"
               data-testid="when-ribbon-confirm"
               role="alertdialog"
-              aria-label={confirmCopy.question(pendingRange)}
+              aria-label={moveQuestionSaid(variant.kind, pending, timeZone)}
             >
               {confirmCopy.question(pendingRange)}
               {pending.assumptions.length > 0 ? (
@@ -3007,7 +3024,7 @@ function RibbonBody({
                 className="when-ribbon__button when-ribbon__button--primary"
                 disabled={work !== null || held}
                 onClick={(event) => {
-                  if (pressOnLine(event) !== null) commitSpan(pending.startsAt, pending.endsAt, pending.warning, pending.assumptions);
+                  if (pressOnLine(event) !== null) commitSpan(pending.startsAt, pending.endsAt, pending.warning, pending.onceSent ?? pending.assumptions);
                 }}
               >
                 {confirmCopy.yes}

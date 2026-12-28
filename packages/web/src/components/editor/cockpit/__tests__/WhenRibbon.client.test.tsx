@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import type { ReactElement } from "react";
 import type { ClientEventSchedule, RoomDay } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
+import { ClientEventScheduleDock } from "../ClientEventScheduleDock.js";
 import { WhenRibbon } from "../WhenRibbon.js";
 import { useAuthStore } from "../../../../stores/auth-store.js";
 
@@ -234,6 +235,61 @@ describe("the client's When ribbon", () => {
     fireEvent.click(await screen.findByText("Propose this time"));
     expect((await screen.findByRole("alert")).textContent).toContain("only they can change it now");
     await waitFor(() => { expect(getRoomDayMock.mock.calls.length).toBeGreaterThan(calls); });
+  });
+});
+
+describe("the client's When ribbon and a second time (\"7 for 7:30\")", () => {
+  const LEFT_OUT = "19:30 is not part of your proposal: once that is sent, tell the office under Requests in Event details";
+
+  it("suggests only what a proposal can hold", async () => {
+    loaded({ kind: "hold" });
+    renderRibbon();
+    const entry = await screen.findByTestId("when-ribbon-entry");
+    expect(entry.getAttribute("placeholder")).toBe("Type a time, like 12-4pm or 7 till 11");
+  });
+
+  it("says before it is sent, on the screen and aloud, that the second time is left out, and once it is, that the office can be told now", async () => {
+    loaded({ kind: "hold" });
+    proposeWindowMock.mockResolvedValue({});
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    typeEntry("7 for 7:30 till 11");
+    const question = await screen.findByRole("alertdialog", { name: `Propose 19:00 – 23:00 to the office? ${LEFT_OUT}.` });
+    expect(screen.getByTestId("when-ribbon-assumptions").textContent).toBe(`${LEFT_OUT} · Took 7 as 7pm · Took 11 as 11pm`);
+    // The keys stay in the field, so the question is said by the live region.
+    expect(screen.getByText(`Propose 19:00 – 23:00 to the office? ${LEFT_OUT}. Propose this time, or Leave it.`)).toBeTruthy();
+    fireEvent.click(within(question).getByText("Propose this time"));
+    await waitFor(() => { expect(proposeWindowMock).toHaveBeenCalledTimes(1); });
+    const [, sent] = proposeWindowMock.mock.calls[0] as [string, Readonly<Record<string, string>>];
+    expect(sent).toMatchObject({ spaceId: ROOM, startsAt: "2030-05-10T18:00:00.000Z", endsAt: "2030-05-10T22:00:00.000Z" });
+    expect(Object.keys(sent).sort()).toEqual(["endsAt", "idempotencyKey", "spaceId", "startsAt"]);
+    await waitFor(() => { expect(screen.getByRole("status").textContent).toBe("Proposed 19:00 – 23:00 · waiting for the office. 19:30 is not part of it: tell the office under Requests in Event details · Took 7 as 7pm · Took 11 as 11pm."); });
+    // The place it names is one this client has: the planner's foot links to it.
+    render(<MemoryRouter initialEntries={[`/plan?eventId=${EVENT}`]}><ClientEventScheduleDock initiallyCollapsed /></MemoryRouter>);
+    expect(screen.getByRole("link", { name: "Event details" }).getAttribute("href")).toBe(`/events/${EVENT}`);
+  });
+
+  it("says so when the bar already stands at the other times, so nothing is asked or sent", async () => {
+    loaded({ kind: "hold" });
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    typeEntry("6 for 6:30 till 11");
+    expect((await screen.findByRole("status")).textContent).toBe("18:30 is not set here: tell the office under Requests in Event details.");
+    expect(screen.queryByTestId("when-ribbon-confirm")).toBeNull();
+    expect(proposeWindowMock).not.toHaveBeenCalled();
+    // The same times with no second one are taken in silence, as before.
+    typeEntry("6 till 11");
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("tells a client who has never proposed that a time comes first, when nothing is asked", async () => {
+    loaded(null);
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    typeEntry("6 for 6:30 till 11");
+    expect((await screen.findByRole("status")).textContent).toBe("18:30 is not set here: once you have proposed a time, tell the office under Requests in Event details.");
+    expect(screen.queryByTestId("when-ribbon-confirm")).toBeNull();
+    expect(proposeWindowMock).not.toHaveBeenCalled();
   });
 });
 

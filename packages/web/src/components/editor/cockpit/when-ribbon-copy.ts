@@ -127,7 +127,21 @@ export const RIBBON_COPY = {
   // --- goal 19 S6: typed entry, the client's proposal, the office's confirm,
   //     phase handles, the price line and the opt-in tick -------------------
   typedLabel: "Type a time",
-  typedPlaceholder: "Type a time, like 12-4pm or 7 for 7:30",
+  typedPlaceholder: "Type a time, like 12-4pm or 7 till 11",
+  /** "7 for 7:30": a booking and a proposal hold a start and an end, and the
+   *  start is the first time. What becomes of the second is said, never left
+   *  to be found out. (To the office, Doors too: the booking starts with its
+   *  set-up, so the first time is not when guests come.) No full stop: the
+   *  echo it stands in adds one. A client can write to the office only about
+   *  a time the house holds, which a proposal is from the moment it is sent. */
+  secondTimeOffice: (time: string): string => `${time} is not set here: Doors and Live have their own markers`,
+  secondTimeClient: (time: string): string => `${time} is not part of your proposal: once that is sent, tell the office under Requests in Event details`,
+  /** The same once it has been sent. */
+  secondTimeSent: (time: string): string => `${time} is not part of it: tell the office under Requests in Event details`,
+  /** The same when the typed hours are the bar's own, so nothing is asked: a
+   *  client who has never proposed has no time with the office yet. */
+  secondTimeUnasked: (time: string, held: boolean): string =>
+    `${time} is not set here: ${held ? "" : "once you have proposed a time, "}tell the office under Requests in Event details`,
   typedSet: "Set",
   typedBlocked: "That time is already booked in this room. Try another.",
   /** An Enter (or Set) pressed while a write was out, the bar was held or the

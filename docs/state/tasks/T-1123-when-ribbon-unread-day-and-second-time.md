@@ -1,12 +1,12 @@
 # T-1123: the client's "Your time" shows no unread day as free, and drops no time without a word
 
-- Status: In progress. Three small changes, one after another; this file comes with the first.
+- Status: In progress. Three small changes, one after another; this file came with the first.
 - Impact: 3. Effort: small. Dependencies: none. No migration, no setting and no new route.
 - Source: the reading of the whole code from 24 to 26 December 2026. Seen happen on the code of 26 December before it was mended.
 
 This is the planner's When ribbon: "Your time" for a client who has the plan of their own event open on a computer, "When" for the office.
 
-## 1. A day that could not be read looked free (this change)
+## 1. A day that could not be read looked free (the first change)
 
 A client proposed a time on another day. While that day's bookings were read, and when they could not be, the ribbon drew the day empty: a room that
 was taken looked free, and after a failure nothing said so. Now:
@@ -20,9 +20,12 @@ was taken looked free, and after a failure nothing said so. Now:
 
 The office's side draws and says what it did, but for one thing that was missing: a refusal that arrives after the bar has gone is now read aloud there too.
 
-## 2. The second time of "7 for 7:30" is dropped (the next change)
+## 2. The second time of "7 for 7:30" was dropped (the second change)
 
-The field itself suggests typing "7 for 7:30", reads it as doors at 7 and beginning at 7:30, and keeps only the 7. It will suggest "7 till 11", and say what becomes of a second time.
+The field itself suggested typing "7 for 7:30", read it as doors at 7 and beginning at 7:30, and kept only the 7. It now suggests "7 till 11".
+Somebody who still types a second time is told that it is left out, and where it goes: in the office, to the Doors and Live markers; for a client, to the
+office, under Requests in Event details. The client's words are true before the proposal is sent, after it, and where nothing is asked. No more is stored
+than before; [the decisions](../../engineering/decisions.md) say why.
 
 ## 3. A proposal past midnight does not name its day (the third change)
 
@@ -41,7 +44,8 @@ a connection that fails for both reads still takes the field, its words and the 
 
 - 17 new cases for the first change. With the old source put back 7 of the 13 cases in the hook's file fail, and 8 of the 18 in the client's. The two
   other new ones hold what already worked.
-- The office's own 327 cases, recorded on the old and the new code: the same words, pictures and places for the keys, but for what is named above.
+- 6 new cases for the second change; each fails with the source of the first put back.
+- The office's own 327 cases, recorded before and after the first change: the same words, pictures and places for the keys, but for what is named above.
 - Looked at in a browser at 1280, 1024 and 390 pixels while the day loads, fails and comes back.
 - A second reader read and ran the first form, and read this one before it went live.
 - Types, lint and every test and browser case: the pull request's own run on hosted machines.
