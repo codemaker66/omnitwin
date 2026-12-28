@@ -6,6 +6,7 @@ import { getCurrentAuthUser } from "../../api/auth.js";
 import { ApiError } from "../../api/client.js";
 import { limitReading, untilStopped } from "../../api/reading-limit.js";
 import { senderNotChecked } from "../../lib/may-have-landed.js";
+import { takeUpSignInElsewhere } from "../../lib/sign-in-elsewhere.js";
 
 /** Has Clerk make a new token. It may ask for that on a line that has died and
  *  wait for good, so this has the limit of a reading (api/reading-limit.ts). */
@@ -86,6 +87,13 @@ export function ClerkAuthBridge(): null {
       cancelled = true;
     };
   }, [getToken, isLoaded, isSignedIn, signInUnavailable, identityId, email, retry]);
+
+  // A page that something typed waits on looks for a sign-in made in another tab (sign-in-elsewhere.ts), once the
+  // provider's script is there. Only `status` tells of that where somebody signed in on this page and then cancelled
+  // the leaving: the script names nobody from then on, and `isLoaded` stays false.
+  useEffect(() => {
+    if (isSignedIn !== true) void takeUpSignInElsewhere(liveClerk.current);
+  }, [isLoaded, isSignedIn, clerk.status, retry]);
 
   return null;
 }
