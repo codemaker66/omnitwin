@@ -94,6 +94,11 @@ export interface SignInService {
   readonly setActive: (made: { readonly session: string }) => Promise<unknown>;
 }
 
+/** With no connection the service's script gives up without a word: its reload ends well, with whoever it knew of before. */
+function needConnection(): void {
+  if (!navigator.onLine) throw new Error("This browser has no connection.");
+}
+
 /** Makes the look that was called for, and takes up the sign-in if it has been made. */
 export async function takeUpSignInElsewhere(service: SignInService): Promise<void> {
   const look = toMake;
@@ -103,7 +108,9 @@ export async function takeUpSignInElsewhere(service: SignInService): Promise<voi
   const end = (as: SignInLook | null): void => { if (useLook.getState().look === look) useLook.setState({ look: as }); };
   try {
     if (service.client === undefined) throw new Error("The sign-in service has not loaded.");
+    needConnection();
     await service.client.reload();
+    needConnection();
     const made = service.client.signedInSessions.find((session) => session.user?.id === look.identity);
     // Taken up, the page goes until it is known whose it is: nothing more is said on it.
     if (made !== undefined && useAuthStore.getState().accessStatus === "signed_out") await service.setActive({ session: made.id });

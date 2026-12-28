@@ -23,6 +23,8 @@ const sdk = vi.hoisted(() => ({
   listeners: new Set<() => void>(),
   /** What the service's script says of itself: "error" once it has given up loading. */
   status: "ready",
+  /** Somebody signed in on this page and then cancelled its leaving: the script names neither a person nor nobody. */
+  undecided: false,
 }));
 const hint = vi.hoisted(() => vi.fn(() => false));
 vi.mock("../../../lib/clerk-session-hint.js", () => ({ hasLikelyClerkSession: hint, hasBeenToSignIn: () => true }));
@@ -39,10 +41,11 @@ vi.mock("@clerk/react", async () => {
   const getToken = (): Promise<string | null> => Promise.resolve(sdk.active === null ? null : "a-token");
   const clerk = {
     get status() { return sdk.status; },
-    get client() { return sdk.status === "error" ? undefined : { reload: sdk.reload, get signedInSessions() { return sdk.known; } }; },
+    get client() { return sdk.status !== "ready" ? undefined : { reload: sdk.reload, get signedInSessions() { return sdk.known; } }; },
     get user() { return sdk.active?.user ?? null; },
     setActive: ({ session }: { readonly session: string }) => {
       sdk.active = sdk.known.find(({ id }) => id === session) ?? null;
+      sdk.undecided = false;
       for (const listener of [...sdk.listeners]) listener();
       return Promise.resolve();
     },
@@ -52,12 +55,15 @@ vi.mock("@clerk/react", async () => {
     SignIn: () => null, SignUp: () => null,
     useUser: () => {
       const session = useSyncExternalStore(subscribe, () => sdk.active);
-      if (sdk.status === "error") return { isLoaded: false, isSignedIn: undefined, user: undefined };
+      if (sdk.status !== "ready" || sdk.undecided) return { isLoaded: false, isSignedIn: undefined, user: undefined };
       return session === null ? { isLoaded: true, isSignedIn: false, user: null }
         : { isLoaded: true, isSignedIn: true, user: { id: session.user.id, primaryEmailAddress: { emailAddress: "planner@example.test", verification: { status: "verified" } } } };
     },
     useAuth: () => ({ getToken }),
-    useClerk: () => clerk,
+    useClerk: () => {
+      useSyncExternalStore(subscribe, () => sdk.status);
+      return clerk;
+    },
   };
 });
 const asked = vi.hoisted(() => vi.fn(() => Promise.resolve({ id: "db-planner", email: "planner@example.test", name: "Fixture Planner", role: "staff", platformRole: "none", venueId: "venue-1" })));
@@ -120,7 +126,7 @@ const CHECKING = "Checking whether you are signed in…";
 const saidSignedOut = (): boolean => screen.queryAllByRole("alert").some((alert) => alert.textContent?.includes("You are signed out.") === true);
 
 beforeEach(() => {
-  sdk.active = null; sdk.known = []; sdk.atTheService = []; sdk.status = "ready";
+  sdk.active = null; sdk.known = []; sdk.atTheService = []; sdk.status = "ready"; sdk.undecided = false;
   sdk.reload.mockReset().mockImplementation(() => { sdk.known = sdk.atTheService; return Promise.resolve(); });
   hint.mockReset().mockReturnValue(false);
   asked.mockClear();
@@ -224,6 +230,40 @@ describe("a planner come back to", () => {
     await comeBack();
     expect(await screen.findByText(/^We could not check whether you have signed in again/u)).toBeTruthy();
     expect(sdk.reload).not.toHaveBeenCalled();
+  });
+
+  it("says that at once where there is no connection, and looks by itself when there is one", async () => {
+    openPlanner();
+    signInElsewhere(PLANNER);
+    const connection = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    await comeBack();
+    expect(await screen.findByText(/^We could not check whether you have signed in again/u)).toBeTruthy();
+    expect(sdk.reload).not.toHaveBeenCalled();
+    connection.mockRestore();
+    act(() => { window.dispatchEvent(new Event("online")); });
+    expect(await screen.findByText("The planner, for Fixture Planner")).toBeTruthy();
+  });
+
+  it("says that too where the connection goes while it looks, for the service's script says nothing of it", async () => {
+    openPlanner();
+    signInElsewhere(PLANNER);
+    const connection = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+    sdk.reload.mockImplementationOnce(() => { connection.mockReturnValue(false); return Promise.resolve(); });
+    await comeBack();
+    expect(await screen.findByText(/^We could not check whether you have signed in again/u)).toBeTruthy();
+    expect(sdk.reload).toHaveBeenCalledTimes(1);
+    connection.mockRestore();
+  });
+
+  it("takes up a sign-in made on this very page whose leaving was then cancelled, once the script is there", async () => {
+    signInElsewhere(PLANNER);
+    sdk.status = "loading"; sdk.undecided = true;
+    openPlanner();
+    expect((await screen.findByRole("status")).textContent).toBe(CHECKING);
+    expect(sdk.reload).not.toHaveBeenCalled();
+    sdk.status = "ready";
+    act(() => { for (const listener of [...sdk.listeners]) listener(); });
+    expect(await screen.findByText("The planner, for Fixture Planner")).toBeTruthy();
   });
 });
 

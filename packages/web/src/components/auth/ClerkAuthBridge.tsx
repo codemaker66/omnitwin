@@ -76,8 +76,6 @@ export function ClerkAuthBridge(): null {
       setTokenGetter(null);
       useAuthStore.getState().setUser(null);
     }
-    // A page that something typed waits on looks for a sign-in made in another tab (sign-in-elsewhere.ts).
-    if (isSignedIn !== true) void takeUpSignInElsewhere(liveClerk.current);
     // Leaving the getter in place as the bridge unmounts is deliberate. What a
     // page sends as it goes (the planner's last save, the action log behind
     // it) is built after every cleanup of that route change, and the next page
@@ -89,6 +87,13 @@ export function ClerkAuthBridge(): null {
       cancelled = true;
     };
   }, [getToken, isLoaded, isSignedIn, signInUnavailable, identityId, email, retry]);
+
+  // A page that something typed waits on looks for a sign-in made in another tab (sign-in-elsewhere.ts), once the
+  // provider's script is there. Only `status` tells of that where somebody signed in on this page and then cancelled
+  // the leaving: the script names nobody from then on, and `isLoaded` stays false.
+  useEffect(() => {
+    if (isSignedIn !== true) void takeUpSignInElsewhere(liveClerk.current);
+  }, [isLoaded, isSignedIn, clerk.status, retry]);
 
   return null;
 }

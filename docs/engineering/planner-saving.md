@@ -78,7 +78,9 @@ sheet reads its layout again.
   asks nothing where this browser holds no sign-in.
 - **While it looks** the sheet says so. Until the first look has its answer it
   does not say that they are signed out, for they may not be. A look that takes
-  long, or that the service did not answer, is said to, with Try again.
+  long, or that the service did not answer, is said to, with Try again. With no
+  connection the service's script gives up without an error, so the look asks the
+  browser too, and is made again once there is a connection.
 - **A save that was answered after all**, once the sign-in had ended and more
   had been typed, is no longer said to have had no answer: what was typed since
   stands on it, as on the open sheet (`settleKeptDetails`).
