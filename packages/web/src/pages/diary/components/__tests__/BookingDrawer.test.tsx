@@ -50,6 +50,13 @@ vi.mock("../../../../api/diary.js", async (importOriginal) => ({
   getBooking: getBookingMock,
 }));
 
+// What a confirmed booking was confirmed on is read by its own suite
+// (BookingDrawer.confirm-rule.test.tsx).
+vi.mock("../../../../api/confirm-rule.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../../api/confirm-rule.js")>(),
+  getBookingReadiness: () => new Promise(() => undefined),
+}));
+
 vi.mock("../../../../api/events.js", () => ({
   createEvent: createEventMock,
 }));
