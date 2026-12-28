@@ -171,12 +171,16 @@ export const RIBBON_COPY = {
   clientConfirmedNote: "Confirmed by the office. Ask the office if it needs to change.",
   roomDayLoading: "Loading the room's day…",
   roomDayFailed: "The room's day could not be reached, so the ribbon is resting.",
+  /** The day on screen could not be read again: what it shows is the last read. */
+  roomDayStale: "The room's bookings could not be read again, so newer ones may be missing.",
   proposeConfirm: (range: string): string => `Propose ${range} to the office?`,
   proposeYes: "Propose this time",
   proposeNo: "Leave it",
   proposed: (range: string): string => `Proposed ${range} · waiting for the office.`,
   proposeFailed: "The office could not record that proposal. Your time keeps its previous place.",
-  proposeDecided: "The office has confirmed your time, so only they can change it now. The ribbon has been refreshed.",
+  /** Said before the read that follows it: neither claims the ribbon has been refreshed. */
+  proposeDecided: "The office has confirmed your time, so only they can change it now.",
+  proposeSlotTaken: "That slot was just confirmed by someone else.",
   confirmTime: "Confirm this time",
   confirmQuestion: (range: string, title: string): string =>
     `Confirm ${range} for ${title}? The Diary will show it as confirmed, and so will the client.`,
