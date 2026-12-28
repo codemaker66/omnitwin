@@ -1201,6 +1201,55 @@ describe("DayBoardPage", () => {
     }
   });
 
+  it("does not say Live while the line the requests are heard on is down, though the day's own is up", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
+    const board = (lineDown: boolean): ReactElement => (
+      <MemoryRouter initialEntries={["/hallkeeper/today"]}>
+        <SlotRequestsContext.Provider value={requestsLane([], { lineDown })}><DayBoardPage /></SlotRequestsContext.Provider>
+      </MemoryRouter>
+    );
+    const { container, rerender } = render(board(false));
+    await screen.findByText("Chamber dinner");
+    const status = (): string => container.querySelector(".dayboard-status")?.textContent ?? "";
+    expect(status()).toMatch(/^Live · updated \d{2}:\d{2}$/u);
+
+    rerender(board(true));
+    expect(status()).toMatch(/^Updated \d{2}:\d{2} · reconnecting…Refresh$/u);
+    expect(container.querySelector(".dayboard-live-dot")?.classList.contains("is-connected")).toBe(false);
+    expect(container.querySelector(".dayboard")?.getAttribute("data-frozen")).toBe("true");
+
+    rerender(board(false));
+    expect(status()).toMatch(/^Live · updated \d{2}:\d{2}$/u);
+  });
+
+  it("says that nobody waits only of the list as it was read, once the requests' line has been down for a minute", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: Date.now() });
+    try {
+      getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
+      const readAt = Date.now() - 20 * 60_000;
+      const board = (lineDown: boolean): ReactElement => (
+        <MemoryRouter initialEntries={["/hallkeeper/today"]}>
+          <SlotRequestsContext.Provider value={requestsLane([], lineDown ? { lineDown, asReadAtMs: readAt } : {})}><DayBoardPage /></SlotRequestsContext.Provider>
+        </MemoryRouter>
+      );
+      const { rerender } = render(board(false));
+      for (let round = 0; round < 6; round += 1) await act(async () => { await Promise.resolve(); });
+      const rail = (): string | null => screen.getByRole("complementary", { name: "Unclaimed requests" }).textContent;
+      expect(rail()).toContain("Nobody is waiting.");
+      // Down for a moment: the status line says so, and the words stay calm.
+      rerender(board(true));
+      expect(rail()).toContain("Nobody is waiting.");
+      await act(async () => { await vi.advanceTimersByTimeAsync(125_000); });
+      expect(screen.getByText(/^Offline since/u)).toBeTruthy();
+      expect(rail()).toContain(`Nobody is left waiting on the list read at ${formatWallTime(readAt, "Europe/London")}.`);
+      expect(rail()).not.toContain("Nobody is waiting.");
+      rerender(board(false));
+      expect(rail()).toContain("Nobody is waiting.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("only names a running-order activity on the desk, including in the accessible name", async () => {
     atMidday();
     const eventId = "00000000-0000-4000-8000-0000000000e1";

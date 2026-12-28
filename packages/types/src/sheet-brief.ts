@@ -182,7 +182,7 @@ export interface HireWindow {
 
 /** A timed phase of the booking's event in the booking's room. The Diary's calendar phase entries fit as they are. */
 export interface HireRoomPhase {
-  /** The phase's template key. Where a reader has none (the calendar's entries), the name decides, as the ribbon's match does for a key-less phase. */
+  /** The phase's template key. Where there is none (a calendar entry from an older server), the name decides, as the ribbon's match does for a key-less phase. */
   readonly templateKey?: string | null;
   readonly name: string;
   readonly startsAt: string;

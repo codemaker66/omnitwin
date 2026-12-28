@@ -284,8 +284,9 @@ function railWords(item: UnownedRequest): ReactElement {
  *  not read when last asked for, or none of this person's business. */
 interface RequestsReading {
   readonly status: SlotRequestsApi["status"] | "not theirs";
-  /** While they could not be read again: when those listed were read, as a
-   *  wall time; null when none ever were. */
+  /** While they could not be read again, or nobody has been able to say for a
+   *  minute whether they changed: when those listed were read, as a wall
+   *  time; null when none ever were. */
   readonly readAt: string | null;
 }
 
@@ -295,7 +296,7 @@ interface RequestsReading {
 function waitingWords(waiting: number, { status, readAt }: RequestsReading): string {
   if (status === "error" && readAt === null) return "Could not be read.";
   if (waiting > 0) return `${String(waiting)} waiting`;
-  return status === "error" ? `Nobody is left waiting on the list read at ${readAt ?? ""}.` : "Nobody is waiting.";
+  return readAt === null ? "Nobody is waiting." : `Nobody is left waiting on the list read at ${readAt}.`;
 }
 
 /** Where a request with no slot on today's board belongs. */
@@ -381,7 +382,7 @@ function Rail({ unowned, reading, excludeId, today, all, onAll, opened, openedRe
                   {urgent > 0 && <span className="dayboard-rail-urgent">{urgent === 1 ? "1 urgent" : `${String(urgent)} urgent`}</span>}
                 </p>
               )}
-            {reading.status === "error" && reading.readAt !== null && unowned.length > 0 && (
+            {reading.readAt !== null && unowned.length > 0 && (
               <p className="dayboard-rail-note">As read at {reading.readAt}.</p>
             )}
             {unowned.length > 0 && <p className="dayboard-rail-note">{note}</p>}
@@ -994,9 +995,12 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
 
   // Live, offline or stale (D10); and every breath stops the instant the
   // socket drops after it has been up (D3 law 6), a minute before the band.
-  const connection = useConnectionState(live.connected);
+  // The day and the requests are each heard on a line of their own, and the
+  // board is live only while both are up.
+  const lineUp = live.connected && requestsApi.lineDown !== true;
+  const connection = useConnectionState(lineUp);
   const freshness = boardFreshness(nowMs, readAtCorrectedMs, connection.droppedAtMs, refreshFailedAtMs !== null);
-  const frozen = freshness.kind !== "live" || (connection.everConnected && !live.connected);
+  const frozen = freshness.kind !== "live" || (connection.everConnected && !lineUp);
 
   const boardRef = useRef<HTMLDivElement>(null);
   useKeptSlabFocus(boardRef);
@@ -1202,7 +1206,9 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   // The requests could not be read when last asked for: those shown, if any,
   // are as they were read before, which each place that speaks of them says.
   const requestsUnread = requestsApi.status === "error";
-  const requestsAsReadAtMs = requestsApi.asReadAtMs ?? null;
+  // So are those whose line has been down long enough for the board to say
+  // that it is behind; a shorter drop is said on the status line alone.
+  const requestsAsReadAtMs = requestsUnread || (freshness.kind !== "live" && requestsApi.lineDown === true) ? requestsApi.asReadAtMs ?? null : null;
   const requestsReading: RequestsReading = {
     status: requestsApi === SLOT_REQUESTS_UNAVAILABLE ? "not theirs" : requestsApi.status,
     readAt: requestsAsReadAtMs === null ? null : formatWallTime(correctedNowMs(requestsAsReadAtMs), timeZone),
@@ -1402,11 +1408,11 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   // read and whose last read landed: a line that is up beside a day that could
   // not be read again says from when the day is, and beside no day at all it
   // says nothing, since the page already says what happened and what to press.
-  const saysLive = live.connected && readAt !== null && refreshFailedAtMs === null;
+  const saysLive = lineUp && readAt !== null && refreshFailedAtMs === null;
   const statusLine = venueId === null ? null : (
     <div className="dayboard-status" role="status">
       <span className={`dayboard-live-dot${saysLive ? " is-connected" : ""}`} aria-hidden="true" />
-      {live.connected
+      {lineUp
         ? readAt !== null && <span>{saysLive ? `Live · updated ${readAt}` : `Updated ${readAt}`}</span>
         : <>
           <span>{readAt === null ? "Reconnecting…" : `Updated ${readAt} · reconnecting…`}</span>

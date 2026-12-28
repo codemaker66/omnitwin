@@ -1,0 +1,30 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "calendar-kind-on-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh calendar-kind-on-postgres 2 0 src/__tests__/booking-event-bind-postgres.test.ts"
+    },
+    {
+     "name": "the-same-on-the-code-before",
+     "dir": "packages/api",
+     "old": {
+      "commit": "067115b53c8af5a2a90989f48f7416128ecbcd43",
+      "paths": [
+       "packages/api/src/routes/calendar.ts"
+      ]
+     },
+     "run": "EXPECT=fail; export EXPECT; node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh the-same-on-the-code-before 1 0 src/__tests__/booking-event-bind-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "check-sh",
+     "dir": ".",
+     "run": "env -u CI -u GITHUB_ACTIONS -u LAB_PG $(env | grep -o '^VENVIEWER_[A-Z0-9_]*' | sed 's/^/-u /' | tr '\\n' ' ') CHECK_SECONDS=2000 bash scripts/check.sh"
+    }
+   ]
+  }
+ }
+}

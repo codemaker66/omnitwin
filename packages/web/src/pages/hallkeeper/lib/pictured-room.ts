@@ -51,6 +51,14 @@ export function certain(slot: DayBoardSlot): boolean {
   return slot.kind === "ink" || (slot.observed !== null && observationMeansInUse(slot.observed.kind));
 }
 
+/** Under way beside something certain that is under way in the same room, and
+ *  not certain itself: an option nobody let go, a viewing, a house block. The
+ *  room is then the certain one's, while it runs and while it is cleared away:
+ *  the card, the next action and the picture all name that one. */
+export function besideCertain(slot: DayBoardSlot, inRoom: readonly DayBoardSlot[]): boolean {
+  return slot.underWay && !certain(slot) && inRoom.some((other) => other.underWay && certain(other));
+}
+
 /** The earliest, and of those that start together a confirmed one. */
 function earliest(slots: readonly DayBoardSlot[]): DayBoardSlot | undefined {
   return [...slots].sort((a, b) => a.startsAtMs - b.startsAtMs || Number(certain(b)) - Number(certain(a)))[0];
@@ -61,7 +69,7 @@ const NO_USES: readonly RoomUse[] = [];
 function wordsFor(lane: DayBoardLane, day: ShownDay, timeZone: string, uses: readonly RoomUse[]): string {
   const open = lane.slots.filter((slot) => slot.state !== "done");
   if (day.today) {
-    const running = open.filter((slot) => slot.underWay && slot.state !== "clear-down");
+    const running = open.filter((slot) => slot.underWay && slot.state !== "clear-down" && !besideCertain(slot, open));
     if (running.some(certain)) return "In use now";
     const other = earliest(running);
     if (other !== undefined) return `${other.bookingLabel} · now`;
