@@ -118,7 +118,10 @@ Code: `packages/web/src/lib/layout-live/` (pure core and the socket client),
    quickly and two people rarely race one revision.
 7. **Reconnect.** A lost socket clears the overlay and pending state, shows
    "Reconnecting to the room…", backs off like the Diary, and resyncs from the server
-   on the next `live.hello`. An overlay entry nobody commits expires after 15 s.
+   on the next `live.hello`. One that has brought nothing for 45 s, a ping's answer
+   included, is lost too, though the browser still calls it open
+   ([how](diary.md#who-may-listen-on-the-live-channel)).
+   An overlay entry nobody commits expires after 15 s.
 
 ## Operating limits
 

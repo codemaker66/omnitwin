@@ -167,9 +167,9 @@ async function lineUp(index: number): Promise<FakeSocket> {
 
 beforeEach(() => {
   // 14:00 on the venue's clock, and the clock stands still but for the
-  // reconnect the last case waits for.
+  // reconnect and the silence the last cases wait for.
   const today = msToWallInput(Date.now(), "Europe/London").slice(0, 10);
-  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: wallInputToMs(`${today}T14:00`, "Europe/London") ?? Date.now() });
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"], now: wallInputToMs(`${today}T14:00`, "Europe/London") ?? Date.now() });
   FakeSocket.instances = [];
   vi.stubGlobal("WebSocket", FakeSocket);
   setTokenGetter(() => Promise.resolve("t1"));
@@ -262,6 +262,29 @@ describe("when the Day Board says Live", () => {
     await lineUp(1);
     expect(screen.getByText("Chamber supper")).toBeTruthy();
     expect(status(container)).toBe("Live · updated 14:00");
+    expect(dotSaysLive(container)).toBe(true);
+  });
+
+  it("stops saying Live within a minute of the line going dead without a word, and is Live again on the next one", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture("Chamber dinner"));
+    const container = renderBoard();
+    await settle();
+    const first = await lineUp(0);
+    expect(status(container)).toBe("Live · updated 14:00");
+
+    // The hall's router dies: no close comes, and none is answered.
+    first.close = () => undefined;
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(first.readyState).toBe(FakeSocket.OPEN);
+    expect(status(container)).toBe("Updated 14:00 · reconnecting…Refresh");
+    expect(dotSaysLive(container)).toBe(false);
+    expect(container.querySelector(".dayboard")?.getAttribute("data-frozen")).toBe("true");
+
+    getCalendarMock.mockResolvedValue(calendarFixture("Chamber supper"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(nextBackoffMs(0) + 1); });
+    await lineUp(1);
+    expect(screen.getByText("Chamber supper")).toBeTruthy();
+    expect(status(container)).toBe("Live · updated 14:01");
     expect(dotSaysLive(container)).toBe(true);
   });
 });
