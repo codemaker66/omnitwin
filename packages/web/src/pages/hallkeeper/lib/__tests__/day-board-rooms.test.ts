@@ -140,6 +140,56 @@ describe("a room's day", () => {
     expect(overrun.next?.bookingId).toBe("n");
   });
 
+  describe("with bookings over each other's hours", () => {
+    /** The confirmed dinner, live since 10:30. */
+    const dinner = booking("dinner", -150, 150, { title: "Chamber dinner" });
+    const other = (kind: string, from: number, to: number): CalendarResponse["entries"][number] =>
+      ({ ...hold("other", from, to, 1, "Rotary drinks"), kind, state: kind, rank: kind === "hold" ? 1 : null }) as CalendarResponse["entries"][number];
+    /** What the card leads with and names beside it, and the booking the next action is about. */
+    const said = (entries: CalendarResponse["entries"], seen: readonly DayBoardSlotObservation[] = []): readonly unknown[] => {
+      const { lanes, nextAction } = deriveDayBoard(response(entries), NOW, TZ, [], seen);
+      if (lanes[0] === undefined) throw new Error("no lane");
+      const day = roomDay(lanes[0]);
+      return [day.lead?.bookingId, day.lead?.state, day.alsoNow.map((slot) => slot.bookingId), nextAction.bookingId];
+    };
+
+    it.each([
+      ["an option that opened before it and is being cleared away", "hold", -210, -30],
+      ["an option that opened with it and is being cleared away", "hold", -150, -30],
+      ["a house block that opened before it and is being cleared away", "internal_block", -210, -30],
+      ["an option that opened before it and still runs", "hold", -210, 60],
+      ["an option that opened with it and runs on after it", "hold", -150, 240],
+      ["a house block that opened before it and still runs", "internal_block", -210, 60],
+      ["a viewing that opened before it and still runs", "viewing", -160, 10],
+    ])("leads with the confirmed dinner that is running, not with %s", (_, kind, from, to) => {
+      expect(said([other(kind, from, to), dinner])).toEqual(["dinner", "live", ["other"], "dinner"]);
+    });
+
+    it("leads with a confirmed booking while it is cleared away, not with an option that runs on past it", () => {
+      const drinks = booking("drinks", -180, -30);
+      expect(said([drinks, other("hold", -120, 180)])).toEqual(["drinks", "clear-down", ["other"], "drinks"]);
+      expect(said([other("hold", -240, 180), drinks])).toEqual(["drinks", "clear-down", ["other"], "drinks"]);
+    });
+
+    it("leads with an option only where nothing confirmed is under way, and then with one that runs before one that has ended", () => {
+      expect(said([other("hold", -60, 240), booking("later", 180, 300)])).toEqual(["other", "live", [], "other"]);
+      expect(said([other("hold", -180, -30), hold("second", -120, 120, 2, "Guild supper")])).toEqual(["second", "live", ["other"], "second"]);
+    });
+
+    it("takes an option a hallkeeper has seen in use for what it is, and never hides that one beside the lead is at risk", () => {
+      const inUse: DayBoardSlotObservation = { bookingId: "other", spaceId: GRAND_HALL, kind: "live", observedAt: new Date(NOW - 60 * MIN).toISOString() };
+      expect(said([other("hold", -210, 60), dinner], [inUse])).toEqual(["other", "live", ["dinner"], "other"]);
+
+      const day = response([other("hold", -210, 60), dinner, booking("next", 70, 200)]);
+      const conflicts = { ...day.conflicts, conflicts: [{ id: "x", type: "insufficient_turnaround", severity: "blocking", spaceId: GRAND_HALL, entryIds: ["other", "next"], explanation: "10 minutes between events." }] };
+      const { lanes, nextAction } = deriveDayBoard({ ...day, conflicts } as CalendarResponse, NOW, TZ);
+      if (lanes[0] === undefined) throw new Error("no lane");
+      const room = roomDay(lanes[0]);
+      expect([room.lead?.bookingId, room.atRisk?.bookingId, room.tone]).toEqual(["dinner", "other", "red"]);
+      expect(nextAction.bookingId).toBe("other");
+    });
+  });
+
   it("dimensions no turn-round between two bookings at once: a second option, a talk inside an exhibition", () => {
     const board = deriveDayBoard(response([booking("first", 6 * 60, 10 * 60), booking("second", 6 * 60, 10 * 60)]), NOW, TZ);
     expect(board.lanes[0]?.slots.map((slot) => slot.gapBefore)).toEqual([null, null]);

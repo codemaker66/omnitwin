@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CalendarResponse } from "@omnitwin/types";
+import { buildingDay } from "../building-day.js";
 import {
   DAY_BOARD_LEGEND,
   deriveDayBoard,
@@ -222,6 +223,49 @@ describe("deriveDayBoard — the ramp, in Blake's words", () => {
     const first = deriveDayBoard(response, NOW).lanes[0]?.slots[0];
     expect(first?.segments.clearDownEndsAtMs).toBe(NOW + 10 * MIN);
     expect(first?.countdown).toBe("Clear-down · 10\u00a0min");
+  });
+});
+
+describe("the clear-down of a booking with another booked over its hours", () => {
+  const EXTRA = "00000000-0000-4000-8000-0000000000b3";
+  const option = { id: BOOKING_2, kind: "hold", state: "hold", rank: 2, eventId: null, title: "Guild supper" };
+
+  /** The day's slots in the Grand Hall, and what the building's line says of the lock-up. */
+  function dayOf(...entries: CalendarResponse["entries"][number][]): {
+    readonly slots: readonly DayBoardSlot[]; readonly lockUp: { readonly atMs: number; readonly why: string } | null;
+  } {
+    const { lanes } = deriveDayBoard({ ...baseResponse(), turnaroundRules: RULES, entries }, NOW, "Europe/London", [], [], 4);
+    const day = buildingDay(lanes, [], { date: "2026-09-16", dayBoundaryHour: 4, timeZone: "Europe/London" });
+    return { slots: lanes[0]?.slots ?? [], lockUp: day.lockUpAfter };
+  }
+
+  it("runs its full length with an option still held inside a confirmed dinner's hours", () => {
+    // The dinner ended 40 minutes ago and the house takes 90 to clear it. A
+    // supper that was never let go is held for hours inside the dinner's.
+    const { slots: [dinner, supper], lockUp } = dayOf(booking(-300, -40), booking(-270, -100, option));
+    expect(dinner?.segments.clearDownEndsAtMs).toBe(NOW + 50 * MIN);
+    expect([dinner?.state, dinner?.countdown]).toEqual(["clear-down", "Clear-down · 50\u00a0min"]);
+    expect(lockUp).toEqual({ atMs: NOW + 50 * MIN, why: "Chamber dinner clears" });
+    expect(supper?.segments.clearDownEndsAtMs).toBe(NOW - 10 * MIN);
+  });
+
+  it("runs its full length with a room block inside its hours, and with an option that starts late in them and runs on", () => {
+    const block = { id: BOOKING_2, kind: "internal_block", state: "internal_block", eventId: null, eventType: null, title: "Piano tuning" };
+    expect(dayOf(booking(-300, -40), booking(-200, -180, block)).slots[0]?.state).toBe("clear-down");
+    // Two options for one evening: whichever goes ahead has its own clear-down.
+    const { slots } = dayOf(booking(-300, -40, { kind: "hold", state: "hold", rank: 1 }), booking(-120, -10, option));
+    expect(slots.map((slot) => slot.segments.clearDownEndsAtMs)).toEqual([NOW + 50 * MIN, NOW + 80 * MIN]);
+  });
+
+  it("is still cut short by the function that comes after it, past the one inside it", () => {
+    // Inside it a talk held as an option, then the evening's reception, due at +20.
+    const { slots: [exhibition] } = dayOf(
+      booking(-300, -40), booking(-270, -100, option), booking(20, 180, { id: EXTRA, eventId: null, title: "Reception" }),
+    );
+    expect(exhibition?.segments.clearDownEndsAtMs).toBe(NOW + 20 * MIN);
+    // One whose doors open the minute it ends leaves it none.
+    const { slots: [tight] } = dayOf(booking(-300, -40), booking(-40, 60, { id: BOOKING_2, eventId: null }));
+    expect(tight?.segments.clearDownEndsAtMs).toBe(NOW - 40 * MIN);
   });
 });
 
