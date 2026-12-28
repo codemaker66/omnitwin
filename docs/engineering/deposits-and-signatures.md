@@ -65,6 +65,11 @@ at the merge slot, and in production since. Deposits stay off there until the St
 - **No share token reaches Stripe.** Stripe keeps `success_url` and `cancel_url` and shows the way back on its page,
   so both are `/deposit-return?outcome=…`. The tab that left keeps the token in session storage and returns to the
   proposal once (`DepositReturnPage`).
+- **Coming back counts for the page they left.** `?deposit=returned` stays in that tab's address, and the deposit on
+  screen may be one asked for since. So the client's page waits for Stripe's word only while that request's newest
+  attempt is open, and says they left before paying only when it has an attempt. With none, no page was ever opened
+  for it, and Pay is offered. Pay takes the earlier return out of the address first, so Back does not repeat it
+  (`ClientDeposit`).
 - **Signatures are evidence and never change.** A contract version is generated from the accepted version, the
   addressed client's name and email, and the venue's terms. Its SHA-256 over canonical JSON is stored with it.
   Signing sends back the version and the hash the page showed; both must still be the latest. The record keeps the
