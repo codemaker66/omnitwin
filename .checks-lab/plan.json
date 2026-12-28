@@ -1,0 +1,53 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "check-sh",
+     "dir": ".",
+     "run": "env -u CI -u GITHUB_ACTIONS -u LAB_PG $(env | grep -o '^VENVIEWER_[A-Z0-9_]*' | sed 's/^/-u /' | tr '\\n' ' ') CHECK_SECONDS=2000 bash scripts/check.sh"
+    },
+    {
+     "name": "every-type",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "needed-builds",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build && pnpm --filter @omnitwin/reconstruction-foundry build"
+    },
+    {
+     "name": "addresses-now",
+     "dir": "packages/api",
+     "run": "node node_modules/tsx/dist/cli.mjs ../../.checks-lab/addresses.mts /tmp/now.txt"
+    },
+    {
+     "name": "addresses-before",
+     "dir": "packages/api",
+     "run": "test -f src/routes/foundry-derivative-rights.ts && node node_modules/tsx/dist/cli.mjs ../../.checks-lab/addresses.mts /tmp/before.txt",
+     "old": {
+      "commit": "9d2b8a65f4d3e723a41746e91b3067da1b3d8905",
+      "paths": [
+       "packages/api/src"
+      ]
+     }
+    },
+    {
+     "name": "which-addresses-went",
+     "dir": ".",
+     "run": "diff /tmp/before.txt /tmp/now.txt; test -s /tmp/before.txt && test -s /tmp/now.txt"
+    },
+    {
+     "name": "api-build",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/api build"
+    }
+   ]
+  }
+ }
+}
