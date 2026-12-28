@@ -23,7 +23,8 @@ landing retains its immutable v5 runtime. No browser warnings/errors. Evidence:
 
 The crest files and earlier receipts below are historical. Do not re-add file93
 while the golden building remains the selected icon. The crest SVG
-(`trades-hall-crest-v1.svg`) and the shared script are now only in Git history.
+(`trades-hall-crest-v1.svg`) and our copy of the shared script are now only in
+Git history; the hall's website still serves the script as file 93.
 
 ## Historical crest artwork and delivery
 

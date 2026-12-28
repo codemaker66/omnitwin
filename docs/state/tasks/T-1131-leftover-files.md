@@ -8,10 +8,10 @@
 ## What went: 61 files, 10,524 lines
 
 - Eight console logs and eight page dumps that a browser tool left behind in April (5,719 lines).
-- Eight screenshot and probe scripts of the web app for a page, a demo or a set of pictures that is over, or that can't pass any more: the diary's
-  picture check, the check for the 7 September demo, the assembly look, the booking-time ribbon's, the twin probe, the old landing page's, the eight
-  staged captures' and the cutaway's. With them two script entries in `packages/web/package.json`, and a list of rows for two tables that stands beside
-  each model already.
+- Eight screenshot and probe scripts of the web app: for a page, a demo or pictures that are over, that can't pass any more, that judge nothing, or
+  whose job another script does. The diary's picture check, the check for the 7 September demo, the assembly look, the booking-time ribbon's, the twin
+  probe, the old landing page's, the eight staged captures' and the cutaway's. With them two script entries in `packages/web/package.json`, and a list of
+  rows for two tables that stands beside each model already.
 - The Grand Hall pilot of the reconstruction tool, finished in July: five files that import only each other, and their two tests. Its results in
   `docs/operations` stay.
 - In the tour's tools: the read-back of the floor atlas that only its own test used, three scripts that only printed an error, and two finished scripts
@@ -25,8 +25,8 @@
 ## How it was shown that nothing uses them
 
 - For each file, one search over the whole tree for its path, its bare name, the names it exports and its script entry; and the same in what the waiting
-  branches add. No waiting branch changes one of these files.
-- What only named them was put right: 23 files, 18 lines in and 27 out, words in notes and comments except for the two script entries, one line of
+  branches add. One waiting branch, T-1058's, takes out the same sixteen logs and dumps; no other changes one of these files.
+- What only named them was put right: 23 files, 19 lines in and 27 out, words in notes and comments except for the two script entries, one line of
   `.gitattributes` and the list in one test. The four changed source files under `packages` are the same once comments are taken away.
 - Each of the eight old decision records was read beside the one that replaced it: every decision, reason and figure stands there.
 
@@ -40,7 +40,7 @@
 
 ## Checked
 
-On one of GitHub's machines, on this very change:
+On one of GitHub's machines, on these files, before the words of two notes were put right:
 
 - The site was built twice, with the change and without it: 2,788 files, and every byte is the same.
 - `scripts/check.sh` (lint, types and the tests related to the change), and the types of all nine packages.
