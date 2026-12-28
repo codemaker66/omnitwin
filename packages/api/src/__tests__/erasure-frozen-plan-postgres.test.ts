@@ -9,6 +9,7 @@ import * as schema from "../db/schema.js";
 import { configurationReviewRoutes } from "../routes/configuration-reviews.js";
 import { peopleRoutes } from "../routes/people.js";
 import { removeLapsedDietaryNotes } from "../services/dietary-retention.js";
+import { plannedEvents } from "../services/planned-event.js";
 import { verifyPlanProjections } from "../services/plan-verify.js";
 import { plantDocumentPlan, withDocumentPlans } from "./helpers/document-plan.js";
 import { openPeopleFixture, PLATFORM_TARGET, type PeopleFixture } from "./support/people-platform-fixture.js";
@@ -141,6 +142,28 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a plan's words in the version th
       // The plan's row, its document, its pieces and its version all changed, and it is one removal.
       expect(await removalsOf(sent)).toEqual([{ removals: 2, revision: 1 }]);
       expect(await verifyPlanProjections(f.db)).toEqual({ checked: 1, mismatched: 0, unread: 0 });
+    });
+  });
+
+  // The venue's reviews desk reads the event from the version that went, so a name left there would go on being shown. The planner may have
+  // changed it since: then nothing else of the plan names them.
+  it.each([["the plan names them too", true], ["only the version that went names them", false]] as const)("an erasure takes a name out of what the event was, as the venue was sent it: %s", async (_, stillNamed) => {
+    await withDocumentPlans(f.pool, async () => {
+      const name = "Ishbel Eventname";
+      const activity = { room: "grand-hall", fold: 0, setup: "", finish: "", layout: "", guests: "", covers: "", coversReview: false } as const;
+      const plain = documentOf(standing({ label: "Top table" }));
+      const called = (title: string, use: string): StoredPlanDocumentV1 => ({ ...plain, brief: { title, date: "2027-01-23", guests: "96", exclusive: false, schedule: [{ ...activity, key: "4b0c6f0e-2a53-4a6e-9d11-6b7f1f6c2a01", use, time: "19:00" }] } });
+      const went = called(`${name}'s 60th birthday`, `Toast by ${name}`);
+      const sent = await sentPlan(name, stillNamed ? went : called("A birthday", "Toast"), { document: frozenOf(went) });
+      expect((await plannedEvents(f.db, [sent.id])).get(sent.id)?.title).toBe(`${name}'s 60th birthday`);
+
+      await erase(sent);
+
+      const { plan, text } = await versionOf(sent);
+      expect(plan).toEqual({ ...sent.plan, document: frozenOf(called("Erased's 60th birthday", "Toast by Erased")) });
+      expect(text).not.toContain("Eventname");
+      expect((await plannedEvents(f.db, [sent.id])).get(sent.id)).toMatchObject({ title: "Erased's 60th birthday", date: "2027-01-23", guests: 96 });
+      expect(await removalsOf(sent)).toEqual([{ removals: 2, revision: 1 }]);
     });
   });
 
