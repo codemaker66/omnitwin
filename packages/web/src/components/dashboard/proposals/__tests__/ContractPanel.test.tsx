@@ -1,14 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { CONTRACT_CONSENT_STATEMENT, type StaffContractVersion, type StaffContractView } from "@omnitwin/types";
+import {
+  CONTRACT_CONSENT_STATEMENT, agreementStands,
+  type AgreementMissingReason, type ProposalAgreement, type RecordedSignature, type StaffContractVersion, type StaffContractView,
+} from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
 import { DeskProposalSchema, type DeskProposal } from "../../../../api/proposals.js";
 import { ContractPanel } from "../ContractPanel.js";
 import { forgetProposalMemory, proposalsWithWords } from "../proposal-memory.js";
 import { useAuthStore, type AuthUser } from "../../../../stores/auth-store.js";
 
-const { mockGet, mockPrepare } = vi.hoisted(() => ({ mockGet: vi.fn(), mockPrepare: vi.fn() }));
+const { mockGet, mockPrepare, mockAgreement } = vi.hoisted(() => ({ mockGet: vi.fn(), mockPrepare: vi.fn(), mockAgreement: vi.fn() }));
 vi.mock("../../../../api/contracts.js", () => ({ getProposalContract: mockGet, prepareProposalContract: mockPrepare }));
+// What the venue wrote down itself has its own tests (RecordedSignatures.test.tsx).
+vi.mock("../../../../api/agreements.js", () => ({
+  getProposalAgreement: mockAgreement, recordProposalSignature: vi.fn(), withdrawProposalSignature: vi.fn(),
+}));
 
 // ---------------------------------------------------------------------------
 // The contract on the Proposals desk (Plan 19 L5): prepared from the venue's
@@ -39,10 +46,28 @@ const SIGNED: StaffContractVersion = {
     consentStatement: CONTRACT_CONSENT_STATEMENT, userAgent: "Mozilla/5.0 Safari", shareTokenPrefix: "abcdEFGH",
   },
 };
+/** Prepared once the client guaranteed 150 of the 180 they expect. */
+const GUARANTEED: StaffContractVersion = {
+  ...VERSION,
+  document: {
+    ...VERSION.document, event: { ...VERSION.document.event, guestCount: 180, guestsGuaranteed: 150 },
+    quote: { quoteId: null, currency: "GBP", subtotalMinor: 975_000, totalMinor: 975_000,
+      lineItems: [{ description: "Dinner", quantity: 150, unitAmountMinor: 6_500, lineTotalMinor: 975_000 }] },
+  },
+};
 const view = (versions: StaffContractVersion[], extra: Partial<StaffContractView> = {}): StaffContractView => ({ acceptedVersion: 1, clientEmail: "ada@example.test", versions, ...extra });
 
+/** Nothing signed away from the link, and no terms of the venue's own. */
+const NOTHING_MORE: ProposalAgreement = { today: "2026-10-28", agreement: null, toRecord: null, venueTerms: null, recorded: [] };
+/** No contract for what was accepted, and why. */
+const missing = (why: AgreementMissingReason, venueTerms: string | null = null): ProposalAgreement => ({
+  ...NOTHING_MORE, venueTerms,
+  agreement: { ...agreementStands({ priced: true, termsKept: venueTerms !== null, latest: null, signature: null }), why },
+});
+const termsBox = (): string => screen.getByTestId<HTMLTextAreaElement>("contract-terms").value;
+
 // Terms being written live for the page; each test is a fresh page.
-beforeEach(() => { mockGet.mockReset(); mockPrepare.mockReset(); forgetProposalMemory(); });
+beforeEach(() => { mockGet.mockReset(); mockPrepare.mockReset(); mockAgreement.mockReset(); mockAgreement.mockResolvedValue(NOTHING_MORE); forgetProposalMemory(); });
 afterEach(() => { cleanup(); });
 
 describe("the contract on the desk", () => {
@@ -125,20 +150,211 @@ describe("the contract on the desk", () => {
     expect(screen.queryByTestId("contract-terms")).toBeNull();
   });
 
-  it("asks for the client's email first, when there is none", async () => {
+  it("is prepared for a client the venue has no email for too, and says how such a contract is signed", async () => {
     mockGet.mockResolvedValue(view([], { clientEmail: null }));
+    mockPrepare.mockReturnValue(new Promise(() => undefined));
     render(<ContractPanel proposal={PROPOSAL} />);
-    expect(await screen.findByText(/Add the client's email to the deal or the enquiry first/u)).toBeTruthy();
-    expect(screen.queryByTestId("contract-prepare")).toBeNull();
+    fireEvent.change(await screen.findByTestId("contract-terms"), { target: { value: "1. Deposit 25%." } });
+    expect(screen.getByTestId("contract-no-email").textContent).toContain("so they cannot sign it on their link. Once they have signed on paper or said yes by phone, record it here");
+    fireEvent.click(screen.getByTestId("contract-save"));
+    expect(mockPrepare).toHaveBeenCalledWith(PROPOSAL.id, { terms: "1. Deposit 25%.", version: 1, basedOn: 0 });
   });
 
-  it("still shows a signed version and its record when a new one cannot be prepared", async () => {
-    mockGet.mockResolvedValue(view([SIGNED], { clientEmail: null }));
+  it("does not say that a client without an email signs on their link, and names them alone", async () => {
+    const nameOnly: StaffContractVersion = { ...VERSION, document: { ...VERSION.document, client: { name: "Ada Client", email: null } } };
+    mockGet.mockResolvedValue(view([nameOnly], { clientEmail: null }));
     render(<ContractPanel proposal={PROPOSAL} />);
+    expect((await screen.findByTestId("contract-signature")).textContent).toBe("Not signed yet. The venue has no email for the client, so they cannot sign it on their link.");
+    expect(screen.getByTestId("contract-text-1").textContent).toContain("AndAda ClientTerms");
+  });
+
+  it("asks for a name or an email first, when the venue has neither", async () => {
+    mockGet.mockResolvedValue(view([], { clientEmail: null }));
+    mockAgreement.mockResolvedValue(missing("no_client"));
+    render(<ContractPanel proposal={PROPOSAL} />);
+    expect((await screen.findByTestId("contract-blocked")).textContent).toBe(
+      "No contract can be prepared yet: the venue has no name and no email for this client. Add one to the deal or the enquiry first.",
+    );
+    expect(screen.queryByTestId("contract-prepare")).toBeNull();
+  });
+});
+
+describe("an accepted proposal with no contract for what was accepted", () => {
+  afterEach(() => { useAuthStore.getState().setUser(null); });
+  const MANAGER: AuthUser = { id: "u1", email: "manager@trades.test", role: "manager", platformRole: "none", venueId: PROPOSAL.venueId, name: "Catherine Tait" };
+
+  it("says why, and takes one press where the venue keeps its terms", async () => {
+    mockGet.mockResolvedValueOnce(view([])).mockResolvedValue(view([VERSION]));
+    mockAgreement.mockResolvedValue(missing("not_yet", "1. The venue's own terms."));
+    mockPrepare.mockResolvedValue(VERSION);
+    const changed = vi.fn();
+    render(<ContractPanel proposal={PROPOSAL} onAgreementChanged={changed} />);
+    expect((await screen.findByTestId("contract-why")).textContent).toBe(
+      "No contract has been prepared for this one yet. The form below starts from the venue's own terms: read them, and one press prepares it.",
+    );
+    expect(termsBox()).toBe("1. The venue's own terms.");
+    // Nothing of the person's is in the form yet.
+    expect(proposalsWithWords("")).toBe(0);
+    fireEvent.click(screen.getByTestId("contract-save"));
+    expect(mockPrepare).toHaveBeenCalledExactlyOnceWith(PROPOSAL.id, { terms: "1. The venue's own terms.", version: 1, basedOn: 0 });
+    expect((await screen.findByTestId("contract-version")).textContent).toContain("Version 1, prepared");
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
+  it("says plainly that the accepted version has no price, and prepares one all the same for whoever wants it", async () => {
+    mockAgreement.mockResolvedValue({ ...missing("no_price", "1. The venue's own terms."), contract: view([]) });
+    mockPrepare.mockReturnValue(new Promise(() => undefined));
+    render(<ContractPanel proposal={PROPOSAL} />);
+    expect((await screen.findByTestId("contract-why")).textContent).toBe("No contract prepared itself, because the accepted version has no price. The form below prepares one if you want it.");
+    fireEvent.click(screen.getByTestId("contract-save"));
+    expect(mockPrepare).toHaveBeenCalledExactlyOnceWith(PROPOSAL.id, { terms: "1. The venue's own terms.", version: 1, basedOn: 0 });
+  });
+
+  it("points a manager to where the terms are kept once, and anybody else to whoever may keep them", async () => {
+    mockGet.mockResolvedValue(view([]));
+    mockAgreement.mockResolvedValue(missing("no_terms"));
+    useAuthStore.getState().setUser(MANAGER);
+    render(<ContractPanel proposal={PROPOSAL} />);
+    expect((await screen.findByTestId("contract-why")).textContent).toContain("Kept once in Venue settings, the next one prepares itself.");
+    cleanup();
+    useAuthStore.getState().setUser({ ...MANAGER, role: "staff" });
+    render(<ContractPanel proposal={PROPOSAL} />);
+    expect((await screen.findByTestId("contract-why")).textContent).toContain("Once an administrator or manager keeps them in Venue settings");
+    expect(termsBox()).toBe("");
+  });
+
+  it("follows the venue's terms as they are read again, and never over words somebody has typed", async () => {
+    mockGet.mockResolvedValue(view([]));
+    mockAgreement.mockResolvedValueOnce(missing("not_yet", "Old")).mockResolvedValueOnce(missing("not_yet", "New")).mockResolvedValue(missing("not_yet", "Newest"));
+    const { rerender } = render(<ContractPanel proposal={PROPOSAL} readKey={0} />);
+    await screen.findByTestId("contract-terms");
+    expect(termsBox()).toBe("Old");
+    rerender(<ContractPanel proposal={PROPOSAL} readKey={1} />);
+    await waitFor(() => { expect(termsBox()).toBe("New"); });
+    fireEvent.change(screen.getByTestId("contract-terms"), { target: { value: "New, and mine" } });
+    rerender(<ContractPanel proposal={PROPOSAL} readKey={2} />);
+    await waitFor(() => { expect(mockAgreement).toHaveBeenCalledTimes(3); });
+    await act(async () => { await Promise.resolve(); });
+    expect(termsBox()).toBe("New, and mine");
+  });
+
+  it("has the form open at once for a contract of an earlier version than the one accepted, with that one's terms", async () => {
+    mockGet.mockResolvedValue(view([SIGNED], { acceptedVersion: 3 }));
+    mockAgreement.mockResolvedValue(missing("older_version", "Another set"));
+    mockPrepare.mockReturnValue(new Promise(() => undefined));
+    render(<ContractPanel proposal={PROPOSAL} />);
+    expect((await screen.findByTestId("contract-why")).textContent).toContain("for an earlier version of the proposal than the one accepted now");
+    expect(termsBox()).toBe("1. Deposit 25%.");
+    // There is no keeping a contract that is not for what was accepted.
+    expect(screen.queryByRole("button", { name: "Keep version 1" })).toBeNull();
+    fireEvent.click(screen.getByTestId("contract-save"));
+    expect(mockPrepare).toHaveBeenCalledWith(PROPOSAL.id, { terms: "1. Deposit 25%.", version: 3, basedOn: 1 });
+  });
+});
+
+describe("one question for the contract and what the venue recorded", () => {
+  const LIMITED = new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED", undefined, { retryAfterSeconds: 42 });
+
+  it("is asked where the answer has both", async () => {
+    mockAgreement.mockResolvedValue({ ...NOTHING_MORE, contract: view([VERSION]) });
+    render(<ContractPanel proposal={PROPOSAL} />);
+    expect((await screen.findByTestId("contract-version")).textContent).toContain("Version 1, prepared");
+    expect(mockAgreement).toHaveBeenCalledTimes(1);
+    expect(mockGet).not.toHaveBeenCalled();
+  });
+
+  it("is followed by the contract's own only where the answer is without it", async () => {
+    mockAgreement.mockResolvedValue(NOTHING_MORE);
+    mockGet.mockResolvedValue(view([VERSION]));
+    render(<ContractPanel proposal={PROPOSAL} />);
+    expect((await screen.findByTestId("contract-version")).textContent).toContain("Version 1, prepared");
+    expect(mockGet).toHaveBeenCalledExactlyOnceWith(PROPOSAL.id);
+  });
+
+  it("is not followed by another where too much was asked already", async () => {
+    mockAgreement.mockRejectedValue(LIMITED);
+    render(<ContractPanel proposal={PROPOSAL} />);
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Too much was asked of Venviewer in a short time, so the contract could not be read. This page tries again by itself in a minute.",
+    );
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(mockGet).not.toHaveBeenCalled();
+  });
+
+  it("is not asked while the proposal is passed by, and is asked once when it is stopped at", async () => {
+    mockAgreement.mockResolvedValue({ ...NOTHING_MORE, contract: view([VERSION]) });
+    const { rerender } = render(<ContractPanel proposal={PROPOSAL} waits />);
+    rerender(<ContractPanel proposal={PROPOSAL} waits readKey={1} />);
+    expect(screen.getByText("Reading the contract…")).toBeTruthy();
+    expect(mockAgreement).not.toHaveBeenCalled();
+    rerender(<ContractPanel proposal={PROPOSAL} readKey={1} />);
+    expect(await screen.findByTestId("contract-version")).toBeTruthy();
+    expect(mockAgreement).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("what the venue recorded, when it cannot be read", () => {
+  const LOST = new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
+  const RECORDED: RecordedSignature = {
+    id: "1a6d4f7e-1d0b-4e37-9a38-7b1f2f0c9d11", contractVersion: 1, signerName: "Ada Client", how: "paper", signedOn: "2026-10-28", note: null, noteRemoved: false,
+    recordedBy: "Ada Fraser", recordedAt: "2026-10-28T12:00:00.000Z", takenBack: null,
+  };
+
+  it("is not called unsigned: only the link is spoken for, nothing is owed, and it can be read again", async () => {
+    mockGet.mockResolvedValue(view([VERSION]));
+    // An API from before it kept such records answers that there is no such page.
+    mockAgreement.mockRejectedValueOnce(new ApiError(404, "Not Found", "UNKNOWN")).mockResolvedValue({ ...NOTHING_MORE, recorded: [RECORDED] });
+    const told = vi.fn();
+    render(<ContractPanel proposal={PROPOSAL} onDue={told} />);
+    expect((await screen.findByTestId("contract-signature")).textContent).toBe("The client has not signed it on their link.");
+    expect(screen.getByTestId("agreement-unread").textContent).toContain("Whether it was signed on paper, by email or by phone could not be read.");
+    expect(told).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("recorded-signatures")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => { expect(screen.getByTestId("contract-signature").textContent).toBe("Signed on paper on 28 October by Ada Client, recorded by the venue."); });
+    expect(told).toHaveBeenLastCalledWith(null, 0, 1);
+  });
+
+  it("changes nothing for one the client signed on their link", async () => {
+    mockGet.mockResolvedValue(view([SIGNED]));
+    mockAgreement.mockRejectedValue(LOST);
+    const told = vi.fn();
+    render(<ContractPanel proposal={PROPOSAL} onDue={told} />);
     expect((await screen.findByTestId("contract-signature")).textContent).toMatch(/^Signed as Ada Client/u);
+    expect(screen.queryByTestId("agreement-unread")).toBeNull();
+    expect(told).toHaveBeenLastCalledWith(null, 0, 1);
+  });
+
+  it("keeps what was read before, and says that it may be out of date", async () => {
+    mockGet.mockResolvedValue(view([VERSION]));
+    mockAgreement.mockResolvedValueOnce({ ...NOTHING_MORE, recorded: [RECORDED] }).mockRejectedValue(LOST);
+    const told = vi.fn();
+    const { rerender } = render(<ContractPanel proposal={PROPOSAL} readKey={0} onDue={told} />);
+    await screen.findByTestId("recorded-signatures");
+    rerender(<ContractPanel proposal={PROPOSAL} readKey={1} onDue={told} />);
+    expect((await screen.findByRole("alert")).textContent).toBe("Whether it was signed on paper, by email or by phone could not be read again just now, so what shows here may be out of date.");
+    expect(screen.getByTestId("contract-signature").textContent).toContain("recorded by the venue");
+    // An older answer settles nothing for a step refused since.
+    expect(told).not.toHaveBeenCalledWith(null, 1, 1);
+  });
+
+  it("goes on asking for the client's email first, as nobody can say here how such a contract is signed", async () => {
+    mockGet.mockResolvedValue(view([SIGNED], { clientEmail: null }));
+    mockAgreement.mockRejectedValue(LOST);
+    render(<ContractPanel proposal={PROPOSAL} />);
+    expect((await screen.findByTestId("contract-blocked")).textContent).toContain("Add the client's email to the deal or the enquiry first");
     expect(screen.getByTestId("signature-record")).toBeTruthy();
-    expect(screen.getByTestId("contract-blocked").textContent).toContain("Add the client's email");
     expect(screen.queryByTestId("contract-change")).toBeNull();
+  });
+
+  it("does not fill in terms it could not read, and says so", async () => {
+    mockGet.mockResolvedValue(view([]));
+    mockAgreement.mockRejectedValueOnce(LOST).mockResolvedValue(missing("not_yet", "1. The venue's own terms."));
+    render(<ContractPanel proposal={PROPOSAL} />);
+    expect((await screen.findByTestId("agreement-unread")).textContent).toContain("The venue’s own terms could not be read, so they are not filled in here.");
+    expect(termsBox()).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => { expect(termsBox()).toBe("1. The venue's own terms."); });
   });
 });
 
@@ -512,6 +728,14 @@ describe("a version read whole", () => {
     const latest = screen.getByTestId("contract-text-2");
     expect(latest.querySelector("summary")?.textContent).toBe("Read version 2");
     expect(latest.textContent).toContain("1. Deposit 30%.");
+  });
+
+  it("says for how many guests each line of the price is, in the words the client's own copy has", async () => {
+    mockGet.mockResolvedValue(view([GUARANTEED]));
+    render(<ContractPanel proposal={PROPOSAL} />);
+    const text = (await screen.findByTestId("contract-text-1")).textContent;
+    expect(text).toContain("180 expected, 150 guaranteed");
+    expect(text).toContain("£9,750.00, as quoted in version 1Dinner × 150: £9,750.00Terms");
   });
 
   it("can be read on an archived proposal too, where nothing can be changed", async () => {

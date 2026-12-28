@@ -1,0 +1,11 @@
+src/__tests__/client-home.test.ts
+src/__tests__/contracts.test.ts
+src/__tests__/event-participation.test.ts
+src/__tests__/hallkeeper-v2.test.ts
+src/__tests__/note-about.test.ts
+src/__tests__/observations.test.ts
+src/__tests__/proposal.test.ts
+src/__tests__/client-event-schedule.test.ts
+src/__tests__/conversations.test.ts
+src/__tests__/deposits.test.ts
+src/__tests__/payments.test.ts

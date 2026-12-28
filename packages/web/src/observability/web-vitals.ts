@@ -32,19 +32,17 @@ import { webVitalsSampleRate, type WebVitalsEnv } from "./web-vitals-rate.js";
 // or follows the visitor. It is off unless the build sets
 // VITE_WEB_VITALS_SAMPLE_RATE to a decimal below 1 (web-vitals-rate.ts), off
 // in tests and under automation, off where the browser asks not to be tracked
-// (Global Privacy Control, Do Not Track), off where the visitor chose "Don't
-// measure my visits" or the browser will not let the site read its storage
-// (measurement-choice.ts), and the server keeps nothing unless
+// (Global Privacy Control, Do Not Track), where the visitor chose "Don't
+// measure my visits" or where the browser will not let the site read its
+// storage (all three: measurement-choice.ts), and the server keeps nothing unless
 // WEB_VITALS_COLLECTION=on, which waits for the privacy page
 // (docs/engineering/web-vitals.md).
 // ---------------------------------------------------------------------------
 
-/** What a browser says of its visitor's wishes and its own driver. */
+/** What a browser says of its own driver and its visitor's wishes. */
 export interface ReportingBrowser {
   readonly webdriver?: boolean;
-  readonly doNotTrack?: string | null;
-  readonly globalPrivacyControl?: boolean;
-  /** "Don't measure my visits", chosen on the privacy page and kept on this device. */
+  /** The browser asks sites not to measure, or the visitor chose "Don't measure my visits" (measurement-choice.ts). */
   readonly measurementDeclined?: boolean;
 }
 
@@ -53,8 +51,6 @@ export function shouldReportWebVitals(rate: number, browser: ReportingBrowser, r
   if (rate <= 0) return false;
   // Playwright and other drivers measure the test machine, not a visitor.
   if (browser.webdriver === true) return false;
-  if (browser.globalPrivacyControl === true || browser.doNotTrack === "1") return false;
-  // The way to object on any browser, Safari's included (measurement-choice.ts).
   if (browser.measurementDeclined === true) return false;
   return random() < rate;
 }
@@ -259,13 +255,7 @@ export async function startWebVitals(options: StartWebVitalsOptions): Promise<bo
     options.landing.stop();
     return false;
   }
-  const signals = navigator as Navigator & ReportingBrowser;
-  const browser: ReportingBrowser = {
-    webdriver: signals.webdriver,
-    doNotTrack: signals.doNotTrack,
-    globalPrivacyControl: signals.globalPrivacyControl,
-    measurementDeclined: measurementDeclined(),
-  };
+  const browser: ReportingBrowser = { webdriver: navigator.webdriver, measurementDeclined: measurementDeclined() };
   if (!shouldReportWebVitals(webVitalsSampleRate(options.env), browser, options.random)) {
     options.landing.stop();
     return false;
@@ -288,11 +278,12 @@ export async function startWebVitals(options: StartWebVitalsOptions): Promise<bo
   // later hide sends what arrived since). The visitor may have pressed "Don't
   // measure my visits" while this load was measured (on the privacy page
   // itself) or in another tab (a press the browser kept: one it would not
-  // keep reaches no tab already open): the choice is read again here, before every
-  // send. At the first hide after it is set, nothing is sent, this load's
-  // values included, and this listener and the route's following stop. The
-  // library's own observers cannot be stopped (web-vitals 6 returns no way
-  // to), so they keep updating the four values held, which are never sent.
+  // keep reaches no tab already open): the choice, and what the browser asks, are
+  // read again here, before every send. At the first hide after either, nothing
+  // is sent, this load's values included, and this listener and the route's
+  // following stop. The library's own observers cannot be stopped (web-vitals 6
+  // returns no way to), so they keep updating the four values held, which are
+  // never sent.
   const onHidden = (): void => {
     if (document.visibilityState !== "hidden") return;
     if (measurementDeclined()) {

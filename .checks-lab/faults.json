@@ -1,0 +1,22 @@
+{
+ "a-client-taken-off-counts-as-the-venue": {
+  "file": "packages/api/src/services/unheard-words.ts",
+  "from": "where let_in.event_id = ${outerColumn(requests.eventId)} and let_in.user_id = reader.id)",
+  "to": "where let_in.event_id = ${outerColumn(requests.eventId)} and let_in.user_id = reader.id and let_in.removed_at is null and false)"
+ },
+ "a-client-who-wrote-here-counts-as-the-venue": {
+  "file": "packages/api/src/services/unheard-words.ts",
+  "from": "own.author_user_id = reader.id and",
+  "to": "own.author_user_id = reader.id and false and"
+ },
+ "the-list-says-everybody-can-read": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "clientCanRead: letIn.has(`${row.request.eventId}:${row.request.requestedByUserId ?? \"\"}`)",
+  "to": "clientCanRead: letIn.size >= 0"
+ },
+ "the-list-counts-whoever-was-taken-off": {
+  "file": "packages/api/src/services/event-participation.ts",
+  "from": ".where(and(inArray(eventParticipants.eventId, [...new Set(eventIds)]), letsIn()));",
+  "to": ".where(inArray(eventParticipants.eventId, [...new Set(eventIds)]));"
+ }
+}

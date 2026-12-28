@@ -19,7 +19,7 @@ import { removeVenueTeamMember } from "../services/venue-team-removal.js";
 
 type Step =
   | "begin" | "commit" | "rollback" | "lock venue" | "lock email" | "read remover" | "read person" | "read row"
-  | "count admins" | "demote" | "layouts" | "enquiries" | "invitations" | "memberships" | "record";
+  | "count admins" | "demote" | "layouts" | "enquiries" | "invitations" | "memberships" | "let in to" | "ended" | "record";
 
 const STEPS: readonly (readonly [Step, RegExp])[] = [
   ["begin", /^begin$/],
@@ -36,6 +36,8 @@ const STEPS: readonly (readonly [Step, RegExp])[] = [
   ["enquiries", /^update "enquiries" set /],
   ["invitations", /^update "user_invitations" set /],
   ["memberships", /^update "workspace_memberships" set /],
+  ["let in to", /^select .+ from "event_participants" where .+ order by "event_participants"\."id" asc for update$/],
+  ["ended", /^update "event_participants" set /],
   ["record", /^insert into "general_audit_log"/],
 ];
 
@@ -60,6 +62,7 @@ interface Script {
   readonly layoutIds?: readonly string[];
   readonly invitationIds?: readonly string[];
   readonly membershipIds?: readonly string[];
+  readonly participantIds?: readonly string[];
 }
 
 function recordingDatabase(script: Script): { readonly db: Database; readonly sent: Sent[] } {
@@ -83,6 +86,8 @@ function recordingDatabase(script: Script): { readonly db: Database; readonly se
       case "layouts": return (script.layoutIds ?? []).map((id) => [id]);
       case "invitations": return (script.invitationIds ?? []).map((id) => [id]);
       case "memberships": return (script.membershipIds ?? []).map((id) => [id]);
+      // The row's id, its event, whose it is and the name on it.
+      case "let in to": return (script.participantIds ?? []).map((id) => [id, "event-1", null, null]);
       default: return [];
     }
   };
@@ -122,6 +127,10 @@ const MEMBERSHIPS_STATEMENT = 'update "workspace_memberships" set "status" = $1,
   + '((("workspace_memberships"."user_id" = $3 and "workspace_memberships"."status" in ($4, $5)) or '
   + '("workspace_memberships"."user_id" is null and "workspace_memberships"."email" = $6 and "workspace_memberships"."status" = $7)) '
   + 'and "workspace_memberships"."workspace_id" in (select "id" from "workspaces" where "workspaces"."primary_venue_id" = $8)) returning "id"';
+/** What let them in to an event as a customer: their own rows, and those for their address that nobody has taken up. */
+const LET_IN_TO_STATEMENT = 'select "id", "event_id", "user_id", "name" from "event_participants" where ("event_participants"."removed_at" is null and '
+  + '("event_participants"."user_id" = $1 or ("event_participants"."user_id" is null and "event_participants"."email" = $2)) and '
+  + '"event_participants"."venue_id" = $3) order by "event_participants"."id" asc for update';
 
 function steps(sent: readonly Sent[]): Step[] {
   return sent.map((statement) => statement.step);
@@ -134,19 +143,20 @@ function only(sent: readonly Sent[], step: Step): Sent {
   return statement;
 }
 
-const WRITES: readonly Step[] = ["demote", "layouts", "enquiries", "invitations", "memberships", "record"];
+const WRITES: readonly Step[] = ["demote", "layouts", "enquiries", "invitations", "memberships", "ended", "record"];
 
 describe("removing someone from a venue's team, as sent to PostgreSQL", () => {
   it("takes the venue's lock, reads the remover again, then the email's lock and the row for no key update, and records last", async () => {
     const { db, sent } = recordingDatabase({ removers: [ADMIN], people: [LEAVING], rows: [LEAVING],
-      layoutIds: ["layout-1"], invitationIds: ["invitation-1"], membershipIds: ["membership-1"] });
+      layoutIds: ["layout-1"], invitationIds: ["invitation-1"], membershipIds: ["membership-1"],
+      participantIds: ["participant-1", "participant-2"] });
 
     const result = await removeVenueTeamMember(db, REQUEST, WHEN);
 
     expect(result).toEqual({ kind: "removed", taken: { role: "staff", layoutIds: ["layout-1"], enquiryIds: [],
-      membershipIds: ["membership-1"], invitationIds: ["invitation-1"] } });
+      membershipIds: ["membership-1"], invitationIds: ["invitation-1"], participantIds: ["participant-1", "participant-2"] } });
     expect(steps(sent)).toEqual(["begin", "lock venue", "read remover", "read person", "lock email", "read row", "demote",
-      "layouts", "enquiries", "invitations", "memberships", "record", "commit"]);
+      "layouts", "enquiries", "invitations", "memberships", "let in to", "ended", "record", "commit"]);
     expect(only(sent, "lock venue").params).toEqual([`venue-team:${VENUE}`]);
     expect(only(sent, "read remover").params).toEqual(["actor-1", 1]);
     expect(only(sent, "read person").params).toEqual([LEAVING.id, 1]);
@@ -165,10 +175,14 @@ describe("removing someone from a venue's team, as sent to PostgreSQL", () => {
     expect(only(sent, "memberships").text).toBe(MEMBERSHIPS_STATEMENT);
     expect(only(sent, "memberships").params).toEqual(["removed", WHEN.toISOString(), LEAVING.id, "active", "invited",
       LEAVING.email, "invited", VENUE]);
+    expect(only(sent, "let in to").text).toBe(LET_IN_TO_STATEMENT);
+    expect(only(sent, "let in to").params).toEqual([LEAVING.id, LEAVING.email, VENUE]);
+    expect(only(sent, "ended").text).toBe('update "event_participants" set "removed_at" = $1 where "event_participants"."id" in ($2, $3)');
+    expect(only(sent, "ended").params).toEqual([WHEN.toISOString(), "participant-1", "participant-2"]);
     expect(only(sent, "record").params).toEqual(["actor-1", "venue_team.member_removed", "user", LEAVING.id,
       `Removed ${LEAVING.email} (staff) from the venue's team`,
       JSON.stringify({ venueId: VENUE, role: "staff", layoutIds: ["layout-1"], enquiryIds: [], membershipIds: ["membership-1"],
-        invitationIds: ["invitation-1"] })]);
+        invitationIds: ["invitation-1"], participantIds: ["participant-1", "participant-2"] })]);
   });
 
   it("counts the venue's other administrators before removing one, and refuses the last having written nothing", async () => {
@@ -250,7 +264,7 @@ describe("removing someone from a venue's team, as sent to PostgreSQL", () => {
 
     expect(steps(sent)).toEqual(["begin", "lock venue", "read remover", "read person", "lock email", "read row", "commit",
       "begin", "lock venue", "read remover", "read person", "lock email", "read row", "demote", "layouts", "enquiries",
-      "invitations", "memberships", "record", "commit"]);
+      "invitations", "memberships", "let in to", "record", "commit"]);
     expect(sent.filter((statement) => statement.step === "lock email").map((statement) => statement.params))
       .toEqual([[LEAVING.email], [renamed.email]]);
   });
