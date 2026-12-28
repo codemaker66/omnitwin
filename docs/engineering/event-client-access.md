@@ -24,6 +24,8 @@ The client schedule request and render state are bound to the current account, r
 
 An omitted configuration binding is permitted for the event page. An explicitly null binding in the planner means the selected configuration is unresolved and must not fall back to an event-only read. Internal event readers and the Booking time disclosure also require resolved, authenticated operational authority; loading, signed-out and unknown-role states fail closed while explicit platform-admin access remains supported.
 
+The room's day on the client's When ribbon (`use-room-day.ts`) is bound the same way, to its event, room and day: another day's bookings are never given while a day is read, or after it could not be. A day that is not known is never drawn, because an empty strip says that the room is free. The ribbon says that the day is loading, or that it could not be reached, with Try again. What became of the proposal stays beside it, and so does the time being typed, which can be sent once the day is known. A read unanswered for 25 seconds counts as failed. When the day on screen cannot be read again, its last known bookings stay, under a sentence that newer ones may be missing.
+
 The UI formats actual timestamps in the venue timezone, including dates across midnight, and labels untimed phases without inventing times. Loading uses the shared Activity convention; denied, empty, retry and sign-in states have explicit actions.
 
 ## Deliberate limits and neighboring work

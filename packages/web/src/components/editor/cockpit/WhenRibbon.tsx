@@ -903,7 +903,7 @@ function RibbonBody({
     const keysLost = lastInputWasKeys() && (active === null || active === document.body || active === control);
     const home = ingotRef.current ?? noteRef.current;
     // The bar has gone and its note is not up yet (a read is out): still owed.
-    if (keysLost && home === null && office !== null) return;
+    if (keysLost && home === null) return;
     focusedControlRef.current = null;
     // A question opened from the keys takes them in this same commit (Undo
     // goes as it asks, and "Set" is disabled as its field empties): the bar is
@@ -1314,14 +1314,16 @@ function RibbonBody({
   // tied to a booking goes, that one included: none comes back with a bar, to
   // speak of a moment long past. Once a bar has stood here, a plan with none
   // is not "not in the Diary yet".
+  // (The office's rule. What became of a client's proposal stands while its
+  // new day is read, or could not be, and stays when the bar is back.)
   const hadDayRef = useRef(hasDay);
   const [hadBar, setHadBar] = useState(hasDay);
   useLayoutEffect(() => {
     const barBack = hasDay && !hadDayRef.current;
     hadDayRef.current = hasDay;
     if (hasDay) setHadBar(true);
-    if (barBack) setNotice((current) => (current !== null && current.about === undefined ? null : current));
-  }, [hasDay]);
+    if (barBack && variant.kind === "office") setNotice((current) => (current !== null && current.about === undefined ? null : current));
+  }, [hasDay, variant.kind]);
   // While the search for the bar's booking waits for its own read (widened,
   // or back to the week), or the calendar is read after a refusal because the
   // booking moved or was changed since it was read here, the bar, the typed
@@ -1586,7 +1588,7 @@ function RibbonBody({
             setOverride(null);
             const code = error instanceof ApiError ? error.code : null;
             if (code === "INK_SLOT_TAKEN" || code === "BOOKING_STATE_CHANGED") {
-              setNotice({ kind: "error", text: RIBBON_COPY.slotTaken });
+              setNotice({ kind: "error", text: RIBBON_COPY.proposeSlotTaken });
               refetch();
               return;
             }
@@ -2655,6 +2657,8 @@ function RibbonBody({
       if (hold.timer !== null) clearTimeout(hold.timer);
     };
   }, []);
+  // The client's day on screen could not be read again: it is the last one read.
+  const dayStale = office === null && day !== null && calendarStatus === "error";
   // What the line says, part by part: new words, or a new part, are what a
   // pointer has not read yet. The same words set again (a read that tells what
   // was already said) and anything outside the line (a price) leave it as it is.
@@ -2663,6 +2667,7 @@ function RibbonBody({
     confirming === null || pending !== null ? "" : `confirm ${String(confirming.startMs)} ${String(confirming.endMs)}`,
     doorsQuestion === null || pending !== null ? "" : `doors ${String(doorsQuestion.doorsMs)}`,
     notice === null || pending !== null ? "" : `${notice.kind} ${notice.text}${notice.kind === "moved" && notice.undo !== null ? " undo" : ""}`,
+    dayStale ? "stale" : "",
   ].filter((part) => part !== "").join("\n");
   const sayDeafRef = useRef(false);
   useLayoutEffect(() => {
@@ -2858,23 +2863,50 @@ function RibbonBody({
     <span className="when-ribbon__notice when-ribbon__notice--hint when-ribbon__aside" data-testid="when-ribbon-typed" role="status">{typedLine}</span>
   );
 
+  const entry = writable ? (
+    <form key="entry" className="when-ribbon__entry" onSubmit={submitTyped}>
+      <input
+        ref={fieldRef}
+        className="when-ribbon__input"
+        type="text"
+        data-testid="when-ribbon-entry"
+        aria-label={RIBBON_COPY.typedLabel}
+        placeholder={RIBBON_COPY.typedPlaceholder}
+        value={typed}
+        // Never disabled or read-only for work or a question: it keeps
+        // the focus and every key (a disabled field drops the focus, and
+        // the keys typed next would reach the planner, where Backspace
+        // removes the selection). Typing on sets a kept Enter aside.
+        onChange={(event) => {
+          queuedTypedRef.current = null;
+          setKeptText(null);
+          setTyped(event.target.value);
+        }}
+      />
+      <button ref={setButtonRef} type="submit" className="when-ribbon__button" disabled={day === null || typed.trim() === ""}>
+        {RIBBON_COPY.typedSet}
+      </button>
+    </form>
+  ) : null;
+
   if (day === null) {
-    const goneSaid = notice !== null && notice.kind !== "moved" && notice.gone === true;
+    const noticeStands = notice !== null && (office === null || (notice.kind !== "moved" && notice.gone === true));
     return (
       <aside className="when-ribbon" data-testid="when-ribbon" data-variant={variant.kind} aria-label="When" onFocus={onRibbonFocus} onBlur={onRibbonBlur}>
-        {goneSaid || typedSay !== null ? (
+        {noticeStands || typedSay !== null ? (
           <div className="when-ribbon__say" data-testid="when-ribbon-say">
-            {/* Said aloud when the Diary refused; here it stands to be read. */}
-            {goneSaid ? <span className="when-ribbon__notice when-ribbon__notice--error">{noticeText}</span> : null}
+            {/* To React the same span as beside the bar (its key, its children), so it is said once: as it comes. */}
+            {noticeStands ? <span key="notice" className={`when-ribbon__notice when-ribbon__notice--${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>{noticeText}{null}</span> : null}
             {typedSay}
           </div>
         ) : null}
         <div className="when-ribbon__row">
-          <span className="when-ribbon__eyebrow">{RIBBON_COPY.heading}</span>
+          {/* The client's keys wait here for the bar: on the sentence that comes, they would have it read out twice. */}
+          <span key="waits" ref={office === null ? noteRef : undefined} className="when-ribbon__eyebrow" data-keys-own-arrows="true" onBlur={(event) => { event.currentTarget.removeAttribute("tabindex"); }}>{RIBBON_COPY.heading}</span>
           {calendarStatus === "loading" || calendarRefreshing ? (
             <ActivityStatus>{office !== null ? "Loading event times…" : RIBBON_COPY.roomDayLoading}</ActivityStatus>
           ) : calendarStatus === "error" ? (
-            <span className="when-ribbon__note" role="note">
+            <span className={`when-ribbon__note${office !== null ? "" : " when-ribbon__note--alone"}`} role={office !== null ? "note" : "alert"}>
               {office !== null ? RIBBON_COPY.loadFailed : RIBBON_COPY.roomDayFailed}{" "}
               <button type="button" className="when-ribbon__link" onClick={refetch}>
                 {RIBBON_COPY.tryAgain}
@@ -2894,6 +2926,8 @@ function RibbonBody({
               </a>
             </span>
           ) : null}
+          {/* The client may be typing as their day goes: the same field stays (its key), with its words and the keys. */}
+          {office === null && hadBar ? entry : null}
         </div>
       </aside>
     );
@@ -2930,7 +2964,7 @@ function RibbonBody({
   const offeredUndo = notice?.kind === "moved" ? notice.undo : null;
   const pendingRange = pending === null ? "" : rangeLabel(Date.parse(pending.startsAt), Date.parse(pending.endsAt), timeZone);
   // A question or a sentence stands: the line at the ribbon's free edge holds it.
-  const saying = pending !== null || confirming !== null || doorsQuestion !== null || notice !== null || typedSay !== null;
+  const saying = pending !== null || confirming !== null || doorsQuestion !== null || notice !== null || typedSay !== null || dayStale;
   const legendText = office !== null && writable && handles !== null ? handleLegend(handles, timeZone) : null;
   return (
     <aside className="when-ribbon" data-testid="when-ribbon" data-variant={variant.kind} aria-label="When" onFocus={onRibbonFocus} onBlur={onRibbonBlur}>
@@ -3039,6 +3073,7 @@ function RibbonBody({
           ) : null}
           {notice !== null && pending === null ? (
             <span
+              key="notice"
               className={`when-ribbon__notice when-ribbon__notice--${notice.kind === "moved" && notice.warned ? "warning" : notice.kind}`}
               role={notice.kind === "error" ? "alert" : "status"}
             >
@@ -3051,6 +3086,14 @@ function RibbonBody({
             </span>
           ) : null}
           {pending === null ? typedSay : null}
+          {dayStale ? (
+            <span className="when-ribbon__notice when-ribbon__notice--error when-ribbon__aside" data-testid="when-ribbon-stale" role="alert">
+              {RIBBON_COPY.roomDayStale}
+              <button type="button" className="when-ribbon__button" onClick={(event) => { if (pressOnLine(event) !== null) refetch(); }}>
+                {RIBBON_COPY.tryAgain}
+              </button>
+            </span>
+          ) : null}
         </div>
       ) : null}
       <div className="when-ribbon__row">
@@ -3065,31 +3108,7 @@ function RibbonBody({
             ? <ActivityStatus>Refreshing event times…</ActivityStatus>
             : null}
         <span className="when-ribbon__note">{hintText}</span>
-        {writable ? (
-          <form className="when-ribbon__entry" onSubmit={submitTyped}>
-            <input
-              ref={fieldRef}
-              className="when-ribbon__input"
-              type="text"
-              data-testid="when-ribbon-entry"
-              aria-label={RIBBON_COPY.typedLabel}
-              placeholder={RIBBON_COPY.typedPlaceholder}
-              value={typed}
-              // Never disabled or read-only for work or a question: it keeps
-              // the focus and every key (a disabled field drops the focus, and
-              // the keys typed next would reach the planner, where Backspace
-              // removes the selection). Typing on sets a kept Enter aside.
-              onChange={(event) => {
-                queuedTypedRef.current = null;
-                setKeptText(null);
-                setTyped(event.target.value);
-              }}
-            />
-            <button ref={setButtonRef} type="submit" className="when-ribbon__button" disabled={typed.trim() === ""}>
-              {RIBBON_COPY.typedSet}
-            </button>
-          </form>
-        ) : null}
+        {entry}
       </div>
       <div className="when-ribbon__strip" ref={stripRef} data-testid="when-ribbon-strip">
         {ticks.map((tick) => (
