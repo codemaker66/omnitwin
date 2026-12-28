@@ -25,6 +25,10 @@ import { isStripeTestSecretKey } from "./stripe-mode.js";
 /** Stripe API version this code is written against (stripe-node 22.6.2). */
 export const STRIPE_API_VERSION = "2026-08-26.dahlia";
 
+/** Where stripe-node sends what it asks. Named here for the one other place that has to know it: the journeys'
+ *  stand-in, which keeps those requests on its own machine. */
+export const STRIPE_API_HOST = "api.stripe.com";
+
 /**
  * Whether a live payment can be kept. deposit_payments has a rule of its own
  * that `livemode` is false (deposit_payments_test_mode_only, 0104). The

@@ -1,0 +1,38 @@
+[
+ {
+  "name": "what-stands-under-it-moves-as-the-letter-comes",
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryReplyComposer.css",
+  "from": "  .enq-letter__sheet[data-held=\"true\"] { min-height: 49rem; }\n",
+  "to": "  .enq-letter__sheet[data-held=\"true\"] { min-height: 0; }\n"
+ },
+ {
+  "name": "the-button-is-below-the-letter",
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryReplyComposer.css",
+  "from": "  .enq-letter__foot { position: sticky; bottom: calc(-1 * var(--letter-under)); }\n",
+  "to": ""
+ },
+ {
+  "name": "the-button-lies-over-the-phones-keyboard",
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryReplyComposer.css",
+  "from": "  .enq-desk--single .enq-letter:has(textarea:focus) .enq-letter__foot { position: relative; bottom: auto; }\n",
+  "to": ""
+ },
+ {
+  "name": "what-has-the-keyboard-is-under-the-button",
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryReplyComposer.css",
+  "from": "  .enq-panel__body:has(.enq-letter__foot) { scroll-padding-bottom: 220px; }\n",
+  "to": ""
+ },
+ {
+  "name": "the-letter-scrolls-inside-itself",
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryReplyComposer.css",
+  "from": "white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n.enq-letter__words > textarea",
+  "to": "white-space: pre-wrap;\n  overflow-wrap: anywhere;\n  max-height: 12em;\n}\n.enq-letter__words > textarea"
+ },
+ {
+  "name": "not-read-again-when-the-line-is-back",
+  "file": "packages/web/src/components/dashboard/enquiries/use-watched-read.ts",
+  "from": "    window.addEventListener(\"online\", again);\n",
+  "to": ""
+ }
+]

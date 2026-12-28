@@ -4,6 +4,7 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { DeskAgreement, DeskDeposit } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { proposalRoutes } from "../routes/proposals.js";
 import { withEventWriterTables } from "./helpers/event-writer-tables.js";
@@ -50,6 +51,8 @@ interface DeskRow {
   readonly latestTotalMinor: number | null;
   readonly latestCurrency: string | null;
   readonly linkOpenedAt: string | null;
+  readonly deposit: DeskDeposit | null;
+  readonly agreement: DeskAgreement | null;
   readonly lastSentAt: string | null;
   readonly hasLink: boolean;
   readonly linkOpen: boolean;
@@ -63,6 +66,8 @@ interface DeskBody {
   readonly data: readonly DeskRow[];
   readonly meta: { readonly total: number; readonly limit: number; readonly offset: number };
   readonly statusCounts: Readonly<Record<string, number>>;
+  readonly depositsToCome: number;
+  readonly agreementsUnsigned: number;
 }
 
 describe.skipIf(testUrl === undefined)("the Proposals desk's ledger on isolated PostgreSQL", () => {
@@ -71,7 +76,7 @@ describe.skipIf(testUrl === undefined)("the Proposals desk's ledger on isolated 
   const fixtureSchema = `proposals_desk_${randomUUID().replaceAll("-", "")}`;
   const tables = withEventWriterTables([
     schema.proposals, schema.proposalVersions, schema.opportunities, schema.contacts, schema.enquiries, schema.proposalShareTokens,
-    schema.proposalStatusHistory, schema.configurations, schema.spaces,
+    schema.proposalStatusHistory, schema.configurations, schema.spaces, schema.depositPayments, schema.users,
   ]);
 
   beforeAll(async () => {
@@ -150,6 +155,67 @@ describe.skipIf(testUrl === undefined)("the Proposals desk's ledger on isolated 
     expect(closed.meta.total).toBe(3);
     expect(closed.statusCounts).toEqual({ sent: 2, declined: 1, expired: 1, archived: 1, draft: 1 });
     expect((await server.inject({ method: "GET", url: "/proposals/desk?group=everything", headers: headers() })).statusCode).toBe(400);
+  });
+
+  it("says of the accepted ones alone that no deposit is on record, and lists those by themselves", async () => {
+    const mine = [await proposal("Accepted A", "accepted", "2026-09-05T10:00:00Z"), await proposal("Accepted B", "accepted", "2026-09-04T10:00:00Z")];
+    await proposal("Sent", "sent", "2026-09-05T10:00:00Z");
+    await proposal("Elsewhere", "accepted", "2026-09-05T10:00:00Z", { venueId: OTHER_VENUE });
+    const none = { state: "not_asked", amountMinor: null, heldMinor: 0, currency: "GBP", toCome: true };
+
+    const all = await desk();
+    expect(all.depositsToCome).toBe(2);
+    // This venue keeps no terms and prepared no agreement: each row says so, and none is called unsigned.
+    expect(all.agreementsUnsigned).toBe(0);
+    expect(all.data.map((row) => row.agreement?.why ?? null)).toEqual([null, "no_terms", "no_terms"]);
+    expect(all.data.map((row) => [row.title, row.deposit])).toEqual([["Sent", null], ["Accepted A", none], ["Accepted B", none]]);
+    const toCome = await desk("?deposit=to_come&limit=1");
+    expect(toCome.data.map((row) => row.id)).toEqual([mine[0]]);
+    expect(toCome.meta.total).toBe(2);
+    // What the page shows changes no count over the whole list.
+    expect(toCome.statusCounts).toEqual({ accepted: 2, sent: 1 });
+    expect((await desk("?group=drafts&deposit=to_come")).data).toEqual([]);
+    expect((await server.inject({ method: "GET", url: "/proposals/desk?deposit=paid", headers: headers() })).statusCode).toBe(400);
+  });
+
+  it("counts, lists and says a deposit to come only where the version the client accepted has a quote to take one from", async () => {
+    const quote = (totalMinor: number) => ({
+      quoteId: null, currency: "GBP", subtotalMinor: totalMinor, totalMinor,
+      lineItems: [{ description: "Grand Hall hire", quantity: 1, unitAmountMinor: totalMinor, lineTotalMinor: totalMinor }],
+    });
+    const payload = (sum: ReturnType<typeof quote> | null) => ({
+      schemaVersion: "venviewer.proposal-version.v1", title: "Autumn gala", clientMessage: null, configurationId: null, layoutRevision: null, capacityNote: null, quote: sum,
+    });
+    /** Accepted on version 1; what was saved after it is the team's own draft. */
+    const accepted = async (title: string, ...versions: readonly object[]): Promise<string> => {
+      const id = await proposal(title, "accepted", "2026-09-05T10:00:00Z", { version: versions.length });
+      await pool.query("UPDATE proposals SET sent_version = 1 WHERE id = $1", [id]);
+      for (const [index, version] of versions.entries()) {
+        await pool.query("INSERT INTO proposal_versions (proposal_id, version, payload) VALUES ($1, $2, $3)", [id, index + 1, JSON.stringify(version)]);
+      }
+      return id;
+    };
+    const received = (id: string) => pool.query(
+      `INSERT INTO payments (id, venue_id, proposal_id, kind, amount_minor, currency, method, paid_on, recorded_by, recorded_at)
+       VALUES ($1, $2, $3, 'received', 20000, 'GBP', 'cash', '2026-09-06', $4, now())`, [randomUUID(), VENUE, id, STAFF]);
+    await accepted("A room plan", payload(null));
+    await accepted("A quote", payload(quote(250_000)));
+    await accepted("A quote of nought", payload(quote(0)));
+    await received(await accepted("A room plan, and money", payload(null)));
+    await accepted("A room plan, then a draft with a quote", payload(null), payload(quote(250_000)));
+    await accepted("A quote, then a draft without one", payload(quote(250_000)), payload(null));
+    await accepted("Words nobody can read", { quote: null });
+
+    const none = { state: "not_asked", amountMinor: null, heldMinor: 0, currency: "GBP", toCome: true };
+    const all = await desk();
+    expect(Object.fromEntries(all.data.map((row) => [row.title, row.deposit]))).toEqual({
+      "A room plan": null, "A quote": none, "A quote of nought": null, "A room plan, and money": { ...none, heldMinor: 20_000, toCome: false },
+      "A room plan, then a draft with a quote": null, "A quote, then a draft without one": none, "Words nobody can read": none,
+    });
+    // The first screen's number, the desk's own list and the rows are one answer.
+    const toCome = await desk("?deposit=to_come");
+    expect(toCome.data.map((row) => row.title).sort()).toEqual(["A quote", "A quote, then a draft without one", "Words nobody can read"]);
+    expect([all.depositsToCome, toCome.depositsToCome, toCome.meta.total]).toEqual([3, 3, 3]);
   });
 
   it("pages in its order without repeating or dropping a row", async () => {

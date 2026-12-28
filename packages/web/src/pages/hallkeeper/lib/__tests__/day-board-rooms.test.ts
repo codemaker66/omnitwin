@@ -395,6 +395,17 @@ describe("the sentence under the title", () => {
     expect(boardSummary({ lanes: waiting.lanes, unowned: waiting.unowned, today: false, nowMs: NOW })).toBeNull();
   });
 
+  it("says apart what clients wrote that nobody has opened, and never then that every request is in hand", () => {
+    const wrote = (id: string, minutesAgo: number): DayBoardSlotRequest => ({
+      ...request(id, "a", 300, "00000000-0000-4000-8000-0000000000ff"), state: "resolved",
+      clientWrote: { messageId: "00000000-0000-4000-8000-0000000000e1", by: "Morag", words: "Two are broken.", count: 1, at: new Date(NOW - minutesAgo * MIN).toISOString() },
+    });
+    const inHand = request("r2", "a", 60, "00000000-0000-4000-8000-0000000000ff");
+    expect(today([booking("a", -60, 60)], [wrote("r1", 7), inHand])).toBe("A client’s message has not been opened yet, waiting 7\u00a0min. One function is live.");
+    expect(today([booking("a", -60, 60)], [wrote("r1", 7), wrote("r3", 9), request("r4", "a", 3)]))
+      .toBe("One request has no one on it, waiting 3\u00a0min. Messages about two requests have not been opened yet; the longest has waited 9\u00a0min. One function is live.");
+  });
+
   it("names one request and how long it has waited, or that every request is in hand", () => {
     expect(today([booking("a", -60, 60)], [request("r1", "a", 7)])).toBe("One request has no one on it, waiting 7\u00a0min. One function is live.");
     expect(today([booking("a", -60, 60)], [request("r1", "a", 7, "00000000-0000-4000-8000-0000000000ff")]))

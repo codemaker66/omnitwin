@@ -1028,6 +1028,7 @@ export {
   USER_ROLES,
   UserRoleSchema,
   VENUE_ADMINISTRATION_ROLES,
+  CONTRACT_TERMS_EDIT_ROLES,
   PLATFORM_ROLES,
   PlatformRoleSchema,
   EmailSchema,
@@ -2754,6 +2755,7 @@ export * from "./client-home.js";
 
 // Ship Friday slice 10: the one-tap request from the floor and its ladder.
 export * from "./requests.js";
+export * from "./request-address.js";
 export * from "./conversations.js";
 export * from "./observations.js";
 // Goal 19 S7: the venue's windows, quiet hours, duty admin and wall settings.
@@ -2796,6 +2798,11 @@ export * from "./competitor-watch.js";
 // proposal link visits, and engagement attached to an enquiry or a proposal.
 export * from "./enquiry-funnel.js";
 export * from "./enquiry-intake.js";
+// The letter an enquiry is answered with, and whom a letter greets (T-1025).
+export * from "./greetable-name.js";
+export * from "./enquiry-letter.js";
+// ...and the reply sent from the desk: what its routes take and answer, and what is known of an email that was sent.
+export * from "./enquiry-reply.js";
 // Field web vitals (goal 07): a sampled page load's LCP, INP, CLS and TTFB by
 // route pattern and device class, for p75 on production.
 export * from "./web-vitals.js";
@@ -2811,6 +2818,14 @@ export * from "./crowded-day.js";
 // the contract's simple electronic signature with its audit record.
 export * from "./deposits.js";
 export * from "./contracts.js";
+// Payments the venue took itself, by bank, card, cash or cheque, and how one is put right (T-943).
+export * from "./payments.js";
+// Agreements prepared from the venue's own terms, and signatures and acceptances the office writes down (T-1115).
+export * from "./agreements.js";
+// The venue's rule for confirming a booking, what a booking has of it, and what a confirmation rested on (T-1116).
+export * from "./confirm-rule.js";
+export * from "./join-booking.js";
+export * from "./ready-to-confirm.js";
 export * from "./reference-loadouts.js";
 export * from "./decision.js";
 // The job list (T-702): Stuck work for platform administrators.
