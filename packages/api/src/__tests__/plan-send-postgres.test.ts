@@ -150,8 +150,9 @@ describe.skipIf(target === undefined)("sending a plan kept as one document, on t
 
     const version = await onlyVersion(plan);
     const frozen = frozenIn(version);
-    // As a reader by link is given it, with no mark of a note either: written with the plan, not made by the code under test.
-    expect(frozen.document).toEqual(asSent(description.answeredByLink));
+    // As a reader by link is given it, with no mark of a note either, and what the plan is for beside it, which the venue
+    // is asked about: written with the plan, not made by the code under test.
+    expect(frozen.document).toEqual({ ...asSent(description.answeredByLink), brief: description.answered.brief });
     expect(frozen.document).toEqual(travelFromStored(StoredPlanDocumentV1Schema.parse(stored?.document), () => undefined));
     expect(StoredPlanDocumentV1Schema.parse(frozen.document)).toEqual(frozen.document);
     const kinds = [...new Set(description.stored.room.pieces.map((piece) => piece.assetDefinitionId))];
@@ -221,6 +222,17 @@ describe.skipIf(target === undefined)("sending a plan kept as one document, on t
     expect(second?.source_hash).toBe(first?.source_hash);
     expect(frozenIn(second).document.room.pieces.map((piece) => piece.clothStyle)).toEqual(["black", undefined, undefined]);
     expect(frozenIn(first).document.room.pieces.map((piece) => piece.clothStyle)).toEqual([undefined, undefined, undefined]);
+  }));
+
+  it("a changed hour of the event alone makes a new version, and each keeps the hour it was sent with", async () => whileSending(bench, async () => {
+    const plan = await ofTheOwner(storedPlan("event-details"));
+    await sentNow(plan);
+    await review(plan, OWNER, "withdraw");
+    await saved(plan, OWNER, (document) => ({
+      ...document, brief: document.brief === null ? null : { ...document.brief, flow: undefined, schedule: document.brief.schedule.map((activity) => ({ ...activity, time: "19:30" })) },
+    }));
+    expect((await sentNow(plan)).data.snapshot).toMatchObject({ version: 2, revision: 2, created: true });
+    expect((await versionsOf(bench.pool, plan.id)).map((version) => frozenIn(version).document.brief?.schedule.map(({ time }) => time))).toEqual([["18:00", "19:00"], ["19:30", "19:30"]]);
   }));
 
   it("nothing changed since it was sent back: the same version, sent", async () => whileSending(bench, async () => {

@@ -1,6 +1,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
-import { canJoinLayoutLive, planContentDigest, planDocumentDigest, type PlanDocumentV1, type StoredPlanDocumentV1 } from "@omnitwin/types";
+import { canJoinLayoutLive, planDocumentDigest, planDocumentShown, type PlanDocumentV1, type PlanWithheldSection, type StoredPlanDocumentV1 } from "@omnitwin/types";
+import { planBriefGuests } from "@omnitwin/types/plan-brief";
 import { planHeldIds, planStoredContentDigest, storedFromSent, travelFromStored } from "@omnitwin/types/plan-held";
 import { isPlanOpaqueGroupId, layoutMoved, projectPlanDocument } from "@omnitwin/types/plan-projection";
 import type { DocumentInvalidDetails, PlanSentDocumentV1, PreviousSaveLanded } from "@omnitwin/types/plan-save";
@@ -31,7 +32,7 @@ import {
 } from "./plan-access.js";
 import { makeDocumentPlan } from "./plan-document-make.js";
 import { StoredPlanUnreadable, readHeldDocument, storedDocument } from "./plan-load.js";
-import { SAVING_NOT_OPEN, planCarriesNote, refused, type AdmittedSave, type PlanSaveOutcome, type PlanSaving } from "./plan-save-admit.js";
+import { SAVING_NOT_OPEN, planCarriesWithheldWords, refused, type AdmittedSave, type PlanSaveOutcome, type PlanSaving } from "./plan-save-admit.js";
 import { readPlanSwitches } from "./plan-switches.js";
 
 // ---------------------------------------------------------------------------
@@ -91,6 +92,7 @@ const RETRY = refused(409, RETRY_ANSWER.code, RETRY_ANSWER.error);
 const ROOM_NOT_FURNISHED = refused(409, "ROOM_NOT_FURNISHED", "This room is arranged in the other planner. Your changes stay on this device.");
 const HELD_PIECE_OMITTED = refused(409, HELD_PIECE_OMITTED_REFUSAL.code, HELD_PIECE_OMITTED_REFUSAL.error);
 const NOTE_HELD = refused(409, NOTE_HELD_REFUSAL.code, NOTE_HELD_REFUSAL.error);
+const BRIEF_HELD = refused(422, "FIELD_HELD", "This plan document cannot be saved as it is", { issues: [{ path: ["document", "brief"], rule: "field_held" }] } satisfies DocumentInvalidDetails);
 /** A document plan whose own stored document cannot be read: not the sender's fault, and nothing they can send would mend it. */
 const PLAN_UNREADABLE = refused(409, SAVING_NOT_OPEN.body.code, "This plan cannot be saved at the moment. Your changes stay on this device.");
 
@@ -102,16 +104,16 @@ function everyPiece<Piece, Member>(
 }
 
 /**
- * Whether this save is judged and answered with the plan's notes: its caller is shown them now, and the copy it was
- * made from was read with them. What the request says can only take away from what the caller may read (contract 4.6).
+ * What this save is judged and answered without: what its caller is not shown now, and what the copy it was made from
+ * was read without. What the request says can only take away from what the caller may read (contract 4.6).
  */
-function withItsNotes({ reader, request }: Pick<Admitted, "reader" | "request">): boolean {
-  return !withheldFor(reader).includes("notes") && !request.withheld.includes("notes");
+function withheldFrom({ reader, request }: Pick<Admitted, "reader" | "request">): readonly PlanWithheldSection[] {
+  return [...withheldFor(reader), ...request.withheld];
 }
 
 /** A document's digest as this save's copy is given it. */
 function digestFor(save: Admitted, document: PlanDocumentV1): string {
-  return withItsNotes(save) ? planDocumentDigest(document) : planContentDigest(document);
+  return planDocumentDigest(planDocumentShown(document, withheldFrom(save)));
 }
 
 /**
@@ -123,7 +125,7 @@ function digestFor(save: Admitted, document: PlanDocumentV1): string {
  *     nothing was withheld has their save stored with the notes kept, under the id by which the maker clears them.
  */
 function savedAs({ planId, reader, request }: Admitted): string {
-  return planSaveId({ planId, expectedRevision: request.expectedRevision, digest: request.digest, withheld: [...request.withheld, ...withheldFor(reader)] });
+  return planSaveId({ planId, expectedRevision: request.expectedRevision, digest: request.digest, withheld: withheldFrom({ reader, request }) });
 }
 
 // --- Judging a save --------------------------------------------------------
@@ -247,12 +249,17 @@ function opaqueGroups(document: PlanSentDocumentV1): Refusal | null {
 }
 
 /**
- * Why a document that is well formed cannot stand in this plan's room, or null. Judged before the save is charged, and
- * not again under the lock: the pieces it is compared with cannot have changed while the revision is the same.
+ * Why a document that is well formed cannot be stored for this caller or stand in this plan's room, or null. Judged
+ * before the save is charged, and not again under the lock: the pieces it is compared with cannot have changed while
+ * the revision is the same.
  *
  * Only what stands on the floor is held to it: a stack member has its base's place.
  */
-async function unfit(tx: Transaction, plan: PlanRecord, document: PlanSentDocumentV1): Promise<Refusal | null> {
+async function unfit(tx: Transaction, plan: PlanRecord, save: Admitted): Promise<Refusal | null> {
+  const { document } = save.request;
+  // Beside a copy that was read without it, a brief can only have been put there by somebody who does not know that
+  // the plan may have one already, and would lose it unseen.
+  if (document.brief !== null && withheldFrom(save).includes("brief")) return BRIEF_HELD;
   const opaque = opaqueGroups(document);
   if (opaque !== null) return opaque;
 
@@ -286,7 +293,7 @@ function allWritten(what: string, written: readonly unknown[], due: number): voi
  * one nobody can read, and refused in place of one that was withheld, unless it is the same. Every other note is as sent.
  */
 function settleNotes(save: Admitted, stored: ReadonlyMap<string, unknown>): ReadonlyMap<string, unknown> | Refusal {
-  const shown = withItsNotes(save);
+  const shown = !withheldFrom(save).includes("notes");
   const sent = new Map(everyPiece(save.request.document).map((piece) => [piece.id, piece.notes ?? ""]));
   const held = new Set(planHeldIds([...stored].map(([id, notes]) => ({ id, metadata: { notes } })), shown));
   for (const id of held) if (!sent.has(id)) return HELD_PIECE_OMITTED;
@@ -336,19 +343,22 @@ async function storeDocument(
   if ("kind" in notes) return notes;
   // What the server alone keeps for a piece follows it by its id, into a stack and out again.
   const carried = new Map(everyPiece(before).map((piece) => [piece.id, piece.carried]));
-  const after: StoredPlanDocumentV1 = storedFromSent(request.document, (id) => carried.get(id));
+  // A copy that was read without the brief says nothing of it: the plan keeps the one it has.
+  const brief = withheldFrom(save).includes("brief") ? before.brief : request.document.brief;
+  const after: StoredPlanDocumentV1 = { ...storedFromSent(request.document, (id) => carried.get(id)), brief };
   const rows = projectPlanDocument(after);
   const moved = layoutMoved(projectPlanDocument(before), rows);
   const earlier = moved ? await earlierLayout(tx, plan.id) : {};
 
   const revision = plan.revision + 1;
   const savedAt = new Date();
-  const { plannedGuests } = request.document.counts;
+  // The room's own count, else what the event says, else as it was: nobody has said that it is another.
+  const guests = after.counts.plannedGuests ?? planBriefGuests(after.brief);
   allWritten("changes to its plan", await tx.update(configurations)
     .set({
       revision,
       updatedAt: savedAt,
-      ...(plannedGuests === null ? {} : { guestCount: plannedGuests }),
+      ...(guests === null ? {} : { guestCount: guests }),
       ...(moved ? { layoutStyle: "custom" as const } : {}),
       ...("gangwayReview" in earlier ? { metadata: sql`${configurations.metadata} - 'gangwayReview'` } : {}),
     })
@@ -358,7 +368,7 @@ async function storeDocument(
     configurationId: plan.id,
     saveId,
     revision,
-    notesInId: planSaveIdKind(saveId) === "worked-out" && planCarriesNote(request.document),
+    notesInId: planSaveIdKind(saveId) === "worked-out" && planCarriesWithheldWords(request.document),
     savedAt,
     standsFor: savedAs(save),
   }).returning({ id: planDocumentSaves.saveId }), 1);
@@ -417,7 +427,7 @@ export function writePlanDocument(db: Database, save: Admitted, deps: PlanWriteD
 async function judgeAndStore(db: Database, save: Admitted, deps: PlanWriteDeps): Promise<PlanSaveOutcome> {
   const judged = await db.transaction(async (tx): Promise<GoesOn | PlanSaveOutcome> => {
     const early = await judgeSave(tx, save, deps, { hold: false });
-    return early.kind === "goes-on" ? await unfit(tx, early.plan, save.request.document) ?? early : early;
+    return early.kind === "goes-on" ? await unfit(tx, early.plan, save) ?? early : early;
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
   if (judged.kind !== "goes-on") return judged;
 

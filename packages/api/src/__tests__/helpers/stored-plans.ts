@@ -9,12 +9,12 @@ import { PLAN_CHAIR, PLAN_TABLE } from "./plan-readers.js";
 //
 // Each holds something the plan's rows cannot give back: a stack, a table
 // set, a rigid group, a service with its plates, a number past a column's
-// decimals. An answer made from the rows is therefore none of these. The
+// decimals, what the plan is for. An answer made from the rows is therefore none of these. The
 // answer is written here from the plan's description, never made from the
 // stored document by the code under test.
 // ---------------------------------------------------------------------------
 
-export const STORED_PLAN_NAMES = ["stack-of-ten", "every-service", "exact-numbers", "carried-keys", "rigid-groups", "empty-document"] as const;
+export const STORED_PLAN_NAMES = ["stack-of-ten", "every-service", "exact-numbers", "carried-keys", "rigid-groups", "empty-document", "event-details"] as const;
 export type StoredPlanName = (typeof STORED_PLAN_NAMES)[number];
 
 /** What stands at a piece's id beside the document: the note on its row, and what the server alone keeps for it. */
@@ -31,6 +31,8 @@ export interface StoredPlan {
 
 export const STORED_NOTE = "CANARYNOTE the third chair wobbles";
 export const STORED_CARRIED = "CANARYCARRIED another service's word";
+export const STORED_EVENT = "CANARYEVENT Winter dinner";
+export const STORED_USE = "CANARYUSE Speeches";
 
 type Bare = Omit<PlanPiece, "notes" | "noteHeld" | "stacked"> & { readonly stacked?: readonly BareMember[] };
 type BareMember = Omit<PlanStackMember, "notes" | "noteHeld">;
@@ -38,11 +40,12 @@ type BareMember = Omit<PlanStackMember, "notes" | "noteHeld">;
 function planOf(parts: {
   readonly pieces: readonly Bare[]; readonly beside?: ReadonlyMap<string, Beside>;
   readonly tableSets?: PlanDocumentV1["room"]["tableSets"]; readonly rigidGroups?: PlanDocumentV1["rigidGroups"]; readonly plannedGuests?: number | null;
+  readonly brief?: PlanDocumentV1["brief"];
 }): StoredPlan {
   const beside = (id: string): Beside => parts.beside?.get(id) ?? {};
-  const document = <Piece>(pieces: Piece[]) => ({
+  const document = <Piece>(pieces: Piece[], brief = parts.brief ?? null) => ({
     schema: PLAN_DOCUMENT_SCHEMA, frame: PLAN_DOCUMENT_FRAME, room: { pieces, tableSets: parts.tableSets ?? null },
-    rigidGroups: parts.rigidGroups ?? null, counts: { plannedGuests: parts.plannedGuests ?? null }, brief: null,
+    rigidGroups: parts.rigidGroups ?? null, counts: { plannedGuests: parts.plannedGuests ?? null }, brief,
   } as const);
   /** Each piece, and each member of its stack, with what this copy adds at its id. */
   const each = <Extra extends object>(extra: (id: string) => Extra) => parts.pieces.map(({ stacked, ...piece }) => ({
@@ -54,7 +57,7 @@ function planOf(parts: {
     stored: document(each((id) => { const { carried } = beside(id); return carried === undefined ? {} : { carried }; })),
     notes: new Map(ids.flatMap((id) => { const { note } = beside(id); return note === undefined ? [] : [[id, note] as const]; })),
     answered: document(each((id) => { const { note } = beside(id); return note === undefined ? {} : { notes: note }; })),
-    answeredByLink: document(each((id) => (beside(id).note === undefined ? {} : { noteHeld: true as const }))),
+    answeredByLink: document(each((id) => (beside(id).note === undefined ? {} : { noteHeld: true as const })), null),
   };
 }
 
@@ -107,5 +110,21 @@ export function storedPlan(name: StoredPlanName): StoredPlan {
     }
     case "empty-document":
       return planOf({ pieces: [], tableSets: [], plannedGuests: 120 });
+    case "event-details": {
+      // The event in every part it can have, with a room Studio has and the platform has not, and one table laid for it.
+      const table = { ...at(0, 0, PLAN_TABLE), clothed: true };
+      const activity = { fold: 0, setup: "", finish: "", layout: "", guests: "", covers: "", coversReview: false } as const;
+      return planOf({
+        pieces: [table], tableSets: [], beside: new Map([[table.id, { note: STORED_NOTE }]]),
+        brief: {
+          title: STORED_EVENT, date: "2027-01-23", guests: "96", exclusive: true,
+          schedule: [
+            { ...activity, key: randomUUID(), room: "foyer", use: "Arrivals", time: "18:00", guests: "96" },
+            { ...activity, key: randomUUID(), room: "grand-hall", use: STORED_USE, time: "19:00", setup: "16:30", finish: "23:30", layout: "dinner", covers: "96", coversReview: true },
+          ],
+          flow: { start: "foyer", total: 96, links: [{ from: "foyer", to: "grand-hall", kind: "window", unit: "percent", amount: 100, time: "18:45", end: "19:00", duration: 10, fold: 0, endFold: 0 }] },
+        },
+      });
+    }
   }
 }
