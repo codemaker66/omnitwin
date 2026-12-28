@@ -67,6 +67,28 @@ upgrade brief (`final__judge.json`,
   when the PDF is made or the page is opened, so paper printed before the
   cancellation does not say it, and neither does the check behind the code.
 
+## A time on another day
+
+An hour alone is read as the hour on the event's day. The PDF therefore gives a
+deadline or a door's time its date when it falls on any day but the one guests
+come in, and so does the page: in the planner's notes, the door schedule and
+their print (`deadlineWhen` and `dateUnlessOn` in
+`components/hallkeeper/sheet-facts.ts`). With no booking nobody knows the
+event's day. The page's notes and doors then date every time; the PDF still
+gives the hour alone.
+
+## How the sheet words a dance floor
+
+Panels laid together are one floor: "Laid as one floor, 6 × 5 panels, 5.46 ×
+4.55 m". A layout with more than one numbers them from the left of the plan,
+"Floor 1 of 2 (5 × 5 panels, 4.55 × 4.55 m)" (`laidFloorLabels` in
+`services/manifest-generator-v2.ts`). Two floors in one part of the room share a
+row, because the row's key is what its ticks are kept by, and the page and the
+PDF say each of a row's words once (`formatTableLabels`): without a number, two
+floors of one size read as one. An approved sheet keeps the words it was frozen
+with, so one approved before December 2026 can still say "Laid as one floor" of
+two; an edit and a new approval put it right.
+
 ## What the check answers
 
 `GET /public/sheet-check` (`packages/api/src/routes/public-sheet-check.ts`,

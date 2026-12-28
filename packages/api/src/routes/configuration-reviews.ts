@@ -1,12 +1,11 @@
 import type { FastifyInstance, FastifyBaseLogger, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { eq, and, isNull, asc, desc, inArray } from "drizzle-orm";
+import { eq, and, isNull, asc, inArray } from "drizzle-orm";
 import type { Database } from "../db/client.js";
 import { besideTheRequest, keptUntilClosed } from "../db/connection-wait.js";
 import {
   configurations,
   configurationReviewHistory,
-  enquiries,
   spaces,
   users,
   venues,
@@ -14,6 +13,7 @@ import {
 import {
   CONFIGURATION_REVIEW_STATUSES,
   ConfigurationReviewStatusSchema,
+  resolveRotaTimeZone,
   type ConfigurationReviewStatus,
   type ConfigurationSheetSnapshot,
 } from "@omnitwin/types";
@@ -41,6 +41,7 @@ import {
   SnapshotConflictError,
   SnapshotNotFoundError,
 } from "../services/sheet-snapshot.js";
+import { resolveTiming } from "../services/hallkeeper-sheet-v2-data.js";
 import { pendingReviewFacts } from "../services/pending-review-facts.js";
 import { writeOrRefuse } from "../services/people-records.js";
 import { goingByTheSwitches, openPlanFor, storedValue, type ReadPlanSwitches, type Transaction } from "../services/plan-access.js";
@@ -53,6 +54,7 @@ import { internalDemoReviewScope, InternalDemoReviewForbiddenError, recordSuppre
 import { incrementCounter } from "../observability/metrics.js";
 import { reportFailureAfterWrite } from "../observability/report-failure.js";
 import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
+import { formatVenueDay } from "../utils/venue-day.js";
 import { emit as emitEvent } from "../observability/event-bus.js";
 import {
   endReviewSession,
@@ -187,19 +189,8 @@ interface ReviewEmailContext {
   readonly reviewers: readonly ReviewEmailRecipient[];
   readonly hallkeepers: readonly ReviewEmailRecipient[];
   readonly actor: ReviewEmailRecipient;
-  /**
-   * Human-readable event date for the most-recent enquiry linked to
-   * this configuration (or null when none). Feeds the `eventDate` field
-   * in the hallkeeperNotified email — previously hardcoded to null,
-   * which meant hallkeepers never saw WHEN an approved event was
-   * happening without opening the sheet.
-   *
-   * Format is a pass-through en-GB long-form date string
-   * (e.g. "Saturday, 15 June 2026"). Templates render as plain text so
-   * timezone considerations do not apply at the email layer — the
-   * underlying `preferred_date` column is a Postgres `date` (no time).
-   */
-  readonly eventDate: string | null;
+  /** The clock a day is worded by: the venue's, or London's where it has named none. */
+  readonly timeZone: string;
 }
 
 function displayNameForUser(row: { email: string; name: string | null }): string {
@@ -213,9 +204,9 @@ async function loadReviewEmailContext(
   actor: { id: string; email: string; role: string },
 ): Promise<ReviewEmailContext> {
   const [
-    venueRows, spaceRows, plannerRows, reviewerRows, hallkeeperRows, actorRows, enquiryRows,
+    venueRows, spaceRows, plannerRows, reviewerRows, hallkeeperRows, actorRows,
   ] = await Promise.all([
-    db.select({ name: venues.name }).from(venues).where(eq(venues.id, config.venueId)).limit(1),
+    db.select({ name: venues.name, timezone: venues.timezone }).from(venues).where(eq(venues.id, config.venueId)).limit(1),
     db.select({ name: spaces.name }).from(spaces).where(eq(spaces.id, config.spaceId)).limit(1),
     config.userId === null
       ? Promise.resolve([])
@@ -231,14 +222,6 @@ async function loadReviewEmailContext(
       .where(and(eq(users.venueId, config.venueId), eq(users.role, "hallkeeper"))),
     db.select({ id: users.id, email: users.email, name: users.name })
       .from(users).where(eq(users.id, actor.id)).limit(1),
-    // Most-recent enquiry linked to this config. Used only to surface
-    // the event date in the hallkeeper approval email — empty/null
-    // rows yield `eventDate: null`, which the template hides cleanly.
-    db.select({ preferredDate: enquiries.preferredDate })
-      .from(enquiries)
-      .where(eq(enquiries.configurationId, config.id))
-      .orderBy(desc(enquiries.createdAt))
-      .limit(1),
   ]);
 
   const venueName = venueRows[0]?.name ?? "Venue";
@@ -271,43 +254,22 @@ async function loadReviewEmailContext(
     ? { id: actorRow.id, email: actorRow.email, displayName: displayNameForUser(actorRow) }
     : { id: actor.id, email: actor.email, displayName: actor.email };
 
-  // Enquiry preferredDate is a Postgres `date` column → string "YYYY-MM-DD".
-  // Format as en-GB long form for email rendering; null if no enquiry.
-  const rawDate = enquiryRows[0]?.preferredDate ?? null;
-  const eventDate = rawDate === null ? null : formatEventDate(rawDate);
-
   return {
     venueName, spaceName, planner, reviewers, hallkeepers,
-    actor: actorRecipient, eventDate,
+    actor: actorRecipient, timeZone: resolveRotaTimeZone(venueRows[0]?.timezone),
   };
 }
 
 /**
- * Format a Postgres `date` string ("YYYY-MM-DD") as a human-readable
- * en-GB long form ("Saturday, 15 June 2026"). Returns the raw input
- * unchanged if it fails to parse — the template then renders whatever
- * string was stored, which is still informational.
- *
- * We parse via `Date.UTC(Y, M-1, D)` rather than the one-arg Date
- * constructor because the latter is locale-dependent on invalid
- * inputs. The date is rendered in UTC for the same reason a
- * planner-entered "15 June" should print as 15 June regardless of
- * the server's runtime timezone.
+ * The day the Diary holds the room for this layout's event ("Monday 15 June
+ * 2026"), or null when no live booking does. It is the day the setup sheet
+ * gives when it is opened from the email (resolveTiming): of several
+ * bookings, the first not over yet. Never the day an enquiry asked for: a
+ * client asks for a day, and the venue may book another.
  */
-function formatEventDate(dateStr: string): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
-  if (match === null) return dateStr;
-  const [, y, m, d] = match;
-  if (y === undefined || m === undefined || d === undefined) return dateStr;
-  const date = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
-  if (Number.isNaN(date.getTime())) return dateStr;
-  return date.toLocaleDateString("en-GB", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  });
+async function bookedDayOf(db: Database, config: ConfigLookup, timeZone: string): Promise<string | null> {
+  const timing = await resolveTiming(db, config);
+  return timing === null ? null : formatVenueDay(new Date(timing.eventStart), timeZone);
 }
 
 /**
@@ -1085,7 +1047,9 @@ export async function configurationReviewRoutes(
         );
       }
 
-      for (const hk of body.data.notifyTeam ? ctx.hallkeepers : []) {
+      const hallkeepers = body.data.notifyTeam ? ctx.hallkeepers : [];
+      const bookedDay = hallkeepers.length === 0 ? null : await bookedDayOf(db, config, ctx.timeZone);
+      for (const hk of hallkeepers) {
         fireEmail(
           db,
           request.log,
@@ -1096,7 +1060,7 @@ export async function configurationReviewRoutes(
             venueName: ctx.venueName,
             spaceName: ctx.spaceName,
             snapshotVersion: decided.version,
-            eventDate: ctx.eventDate,
+            bookedDay,
             hallkeeperUrl,
           }),
         );

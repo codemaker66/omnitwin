@@ -6,6 +6,7 @@ import { getCurrentAuthUser } from "../../api/auth.js";
 import { ApiError } from "../../api/client.js";
 import { limitReading, untilStopped } from "../../api/reading-limit.js";
 import { senderNotChecked } from "../../lib/may-have-landed.js";
+import { takeUpSignInElsewhere } from "../../lib/sign-in-elsewhere.js";
 
 /** Has Clerk make a new token. It may ask for that on a line that has died and
  *  wait for good, so this has the limit of a reading (api/reading-limit.ts). */
@@ -74,6 +75,8 @@ export function ClerkAuthBridge(): null {
       // Only a sign-out (or a sign-in that cannot load) lets go of the getter.
       setTokenGetter(null);
       useAuthStore.getState().setUser(null);
+      // A page come back to after signing in again in another tab has asked for that sign-in (sign-in-elsewhere.ts).
+      if (isLoaded) void takeUpSignInElsewhere(liveClerk.current);
     }
     // Leaving the getter in place as the bridge unmounts is deliberate. What a
     // page sends as it goes (the planner's last save, the action log behind

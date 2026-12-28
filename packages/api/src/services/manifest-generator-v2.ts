@@ -156,13 +156,11 @@ export function generateManifestV2(
 
   // Each laid floor: its panels in one row at the floor's middle, with the
   // floor's size as the crew builds it.
-  for (const panels of floors.values()) {
-    const middle = {
-      x: panels.reduce((sum, panel) => sum + panel.positionX, 0) / panels.length,
-      z: panels.reduce((sum, panel) => sum + panel.positionZ, 0) / panels.length,
-    };
+  const floorLabels = laidFloorLabels(floors);
+  for (const [groupId, panels] of floors) {
+    const middle = middleOf(panels);
     const zone = classifyZoneV2(middle.x, middle.z, room);
-    const label = laidFloorLabel(panels);
+    const label = floorLabels.get(groupId);
     for (const panel of panels) {
       addRow(bucket, {
         phase: defaultPhaseForCategory(panel.assetCategory), zone, name: panel.assetName,
@@ -234,18 +232,46 @@ function laidFloors(groups: ReadonlyMap<string, readonly ManifestObjectV2[]>): M
 
 const CENTIMETRES = 100;
 
+/** The middle of a laid floor, in metres. */
+function middleOf(panels: readonly ManifestObjectV2[]): { readonly x: number; readonly z: number } {
+  return {
+    x: panels.reduce((sum, panel) => sum + panel.positionX, 0) / panels.length,
+    z: panels.reduce((sum, panel) => sum + panel.positionZ, 0) / panels.length,
+  };
+}
+
 /**
- * A laid floor as the crew builds it: "Laid as one floor, 6 × 4 panels,
- * 5.46 × 3.64 m" for a full rectangle of panels, "Laid as one floor" for any
- * other shape. Sizes come from the catalogue footprint and the placement's
- * scale; a quarter turn swaps a panel's width and depth.
+ * Each laid floor as the crew builds it: "Laid as one floor, 6 × 4 panels,
+ * 5.46 × 3.64 m", or "Laid as one floor" where the panels make no rectangle.
+ * A layout with more than one numbers them from the left of the plan, "Floor 1
+ * of 2 (5 × 5 panels, 4.55 × 4.55 m)", or "(24 panels)": floors that share a
+ * row, or a line of the printed sheet, are listed by their words, each said
+ * once, so two of one size read as one.
  */
-function laidFloorLabel(panels: readonly ManifestObjectV2[]): string {
+function laidFloorLabels(floors: ReadonlyMap<string, readonly ManifestObjectV2[]>): ReadonlyMap<string, string> {
+  // To the centimetre: a sum's last digits turn on the order the panels came in.
+  const placed = [...floors].map(([groupId, panels]) => {
+    const middle = middleOf(panels);
+    return { groupId, panels, x: Math.round(middle.x * CENTIMETRES), z: Math.round(middle.z * CENTIMETRES) };
+  }).sort((a, b) => a.x - b.x || a.z - b.z || a.groupId.localeCompare(b.groupId));
+  return new Map(placed.map(({ groupId, panels }, index) => {
+    const size = laidFloorSize(panels);
+    if (placed.length === 1) return [groupId, size === null ? "Laid as one floor" : `Laid as one floor, ${size}`];
+    return [groupId, `Floor ${String(index + 1)} of ${String(placed.length)} (${size ?? `${String(panels.length)} panels`})`];
+  }));
+}
+
+/**
+ * A full rectangle of panels as it is laid, "6 × 4 panels, 5.46 × 3.64 m", or
+ * null for any other shape. Sizes come from the catalogue footprint and the
+ * placement's scale; a quarter turn swaps a panel's width and depth.
+ */
+function laidFloorSize(panels: readonly ManifestObjectV2[]): string | null {
   const cell = (panel: ManifestObjectV2): string => `${String(Math.round(panel.positionX * CENTIMETRES))}|${String(Math.round(panel.positionZ * CENTIMETRES))}`;
   const xs = new Set(panels.map((panel) => Math.round(panel.positionX * CENTIMETRES)));
   const zs = new Set(panels.map((panel) => Math.round(panel.positionZ * CENTIMETRES)));
-  if (xs.size * zs.size !== panels.length || new Set(panels.map(cell)).size !== panels.length) return "Laid as one floor";
-  const grid = `Laid as one floor, ${String(xs.size)} × ${String(zs.size)} panels`;
+  if (xs.size * zs.size !== panels.length || new Set(panels.map(cell)).size !== panels.length) return null;
+  const grid = `${String(xs.size)} × ${String(zs.size)} panels`;
   const [first] = panels;
   if (first?.widthM === undefined || first.depthM === undefined) return grid;
   const quarterTurned = Math.abs(Math.sin(first.rotationY)) > 0.5;

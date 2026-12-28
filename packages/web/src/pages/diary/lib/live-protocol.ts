@@ -95,6 +95,44 @@ export const RECONNECT_MAX_MS = 30_000;
  *  REST (T-537). Generous versus the p99 mutation, small versus a human. */
 export const COMMAND_ACK_TIMEOUT_MS = 10_000;
 
+/** How often a page looks at its line and asks the server for a sign of life. */
+export const CLIENT_PING_MS = 15_000;
+
+/** A line that has brought nothing for this long is dead. The server pings
+ *  every 20 seconds and answers each ping of the page's own, so a line that
+ *  works is never silent for half of it. */
+export const LINE_DEAD_AFTER_MS = 45_000;
+
+export interface LineWatch {
+  /** Something came: the server answered, or sent anything at all. */
+  readonly heard: () => void;
+  /** Nothing has come for so long that nobody can be there any more. */
+  readonly isDead: () => boolean;
+}
+
+/**
+ * Watches one line, from the moment it is asked for. A browser says nothing of
+ * a line that dies without a goodbye (the router behind the Wi-Fi stops, the
+ * device sleeps through the server's close): the socket goes on reading as
+ * open for minutes, and close() on it is answered as late. So the page judges
+ * by what comes in, asked at each look, and lets a dead line go itself.
+ *
+ * It reads the clock and never counts looks: a browser holds a hidden page's
+ * timers back, and a sleeping device runs none.
+ */
+export function watchLine(): LineWatch {
+  let heardAtMs = Date.now();
+  return {
+    heard: () => { heardAtMs = Date.now(); },
+    isDead: () => {
+      const nowMs = Date.now();
+      // The device's clock was put back: the wait begins again from here.
+      if (nowMs < heardAtMs) heardAtMs = nowMs;
+      return nowMs - heardAtMs >= LINE_DEAD_AFTER_MS;
+    },
+  };
+}
+
 /** Exponential backoff (Canon §15: client exponential-backoff reconnect). */
 export function nextBackoffMs(attempt: number): number {
   const clampedAttempt = Math.max(0, Math.min(attempt, 30));

@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { Pool, type PoolClient } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
@@ -486,6 +486,33 @@ describe.skipIf(target === undefined)("the bind: every hold and ink belongs to i
     // The wedding confirmed tomorrow: its setup tonight is in ink.
     expect(await transitionBookingCore(db, v.admin, wedding.id, { toState: "ink" })).toMatchObject({ ok: true });
     expect(await phases()).toEqual(new Map([[wedding.eventId, "ink"], [draft.id, null]]));
+  });
+
+  it("says on each calendar phase which kind it is, so a clear-down between two visits is known for one", async () => {
+    const v = await venue("phase kinds");
+    const breakfast = await holdFromEnquiry(v.admin, {
+      enquiryId: await v.enquiry("Macleod"), spaceId: v.rooms.hall, title: "Chamber breakfast",
+      startsAt: at("08:00"), endsAt: at("10:00"), rank: 1, ...hygiene(v.admin.id),
+    });
+    if (breakfast.eventId === null) throw new Error("Unbound fixture");
+    // The event was made with a clear-down that has no time yet. Whatever it
+    // is renamed to when the office times it, it is still the clear-down.
+    const timed = await db.update(schema.eventPhases)
+      .set({ spaceId: v.rooms.hall, name: "Strike and sweep", startsAt: new Date(at("10:00")), durationMinutes: 60 })
+      .where(and(eq(schema.eventPhases.eventId, breakfast.eventId), eq(schema.eventPhases.templateKey, "breakdown")))
+      .returning({ id: schema.eventPhases.id });
+    expect(timed).toHaveLength(1);
+    await db.insert(schema.eventPhases).values(
+      { eventId: breakfast.eventId, spaceId: v.rooms.hall, name: "Setup", sortOrder: 91, startsAt: new Date(at("14:00")), durationMinutes: 180 },
+    );
+    const response: LightMyRequestResponse = await server.inject({
+      method: "GET", headers: bearer(v.admin),
+      url: `/calendar?venueId=${v.venueId}&from=${encodeURIComponent(at("00:00"))}&to=${encodeURIComponent(at("04:00", 1))}`,
+    });
+    expect(response.statusCode, response.body).toBe(200);
+    const calendar = CalendarResponseSchema.parse(response.json<{ data: unknown }>().data);
+    expect(calendar.entries.flatMap((entry) => (entry.entryType === "phase" ? [[entry.name, entry.templateKey]] : [])))
+      .toEqual([["Strike and sweep", "breakdown"], ["Setup", null]]);
   });
 
   it.each([

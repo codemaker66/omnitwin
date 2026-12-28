@@ -946,6 +946,13 @@ export const CalendarPhaseEntrySchema = z.object({
   // provisionally. Optional so an older server's answer and recorded
   // fixtures stay valid: a phase without it reads as it did before.
   eventBooking: CalendarPhaseEventBookingSchema.nullable().optional(),
+  // Which kind of phase it is, as stored: "arrival" is the doors, "breakdown"
+  // the clear-down (EventPhaseTemplateKeySchema); null for one with no kind,
+  // such as the room's own Setup. A plain string, so that a kind this page
+  // does not know never fails the venue's whole range. Optional so an older
+  // server's answer and recorded fixtures stay valid: a phase without it is
+  // read by its name and its hours, as before.
+  templateKey: z.string().max(40).nullable().optional(),
 });
 export type CalendarPhaseEntry = z.infer<typeof CalendarPhaseEntrySchema>;
 

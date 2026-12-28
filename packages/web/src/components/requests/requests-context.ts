@@ -168,10 +168,14 @@ export interface SlotRequestsApi {
   /** "error" from the first reading that fails, or that nobody answers, until
    *  one lands: the list is asked for again by itself meanwhile. */
   readonly status: "loading" | "ready" | "error";
-  /** While the list could not be read again: when the one that stands was
-   *  asked for (device clock). Null while the list is current, and when none
-   *  has ever landed. */
+  /** While the list could not be read again, or the line that says when it
+   *  changes is down: when the one that stands was asked for (device clock).
+   *  Null while the list is current, and when none has ever landed. */
   readonly asReadAtMs?: number | null;
+  /** The line that says when a request is made or moved is down, or is up
+   *  again and the list not read since: what stands may be behind, and nothing
+   *  on the screen may call itself live. */
+  readonly lineDown?: boolean;
   /** The clock the slabs read. Refreshed whenever a snapshot lands, so an
    *  arrival is always judged against a current instant. */
   readonly nowMs: number;

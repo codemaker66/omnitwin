@@ -127,7 +127,14 @@ export const RIBBON_COPY = {
   // --- goal 19 S6: typed entry, the client's proposal, the office's confirm,
   //     phase handles, the price line and the opt-in tick -------------------
   typedLabel: "Type a time",
-  typedPlaceholder: "Type a time, like 12-4pm or 7 for 7:30",
+  typedPlaceholder: "Type a time, like 12-4pm or 7 till 11",
+  /** "7 for 7:30": a booking and a proposal hold a start and an end, and the
+   *  start is the first time. What becomes of the second is said, never left
+   *  to be found out. (To the office, Doors too: the booking starts with its
+   *  set-up, so the first time is not when guests come.) No full stop: the
+   *  echo it stands in adds one. */
+  secondTimeOffice: (time: string): string => `${time} is not set here: Doors and Live have their own markers`,
+  secondTimeClient: (time: string): string => `${time} is not part of your proposal: tell the office about it`,
   typedSet: "Set",
   typedBlocked: "That time is already booked in this room. Try another.",
   /** An Enter (or Set) pressed while a write was out, the bar was held or the
@@ -171,12 +178,16 @@ export const RIBBON_COPY = {
   clientConfirmedNote: "Confirmed by the office. Ask the office if it needs to change.",
   roomDayLoading: "Loading the room's day…",
   roomDayFailed: "The room's day could not be reached, so the ribbon is resting.",
+  /** The day on screen could not be read again: what it shows is the last read. */
+  roomDayStale: "The room's bookings could not be read again, so newer ones may be missing.",
   proposeConfirm: (range: string): string => `Propose ${range} to the office?`,
   proposeYes: "Propose this time",
   proposeNo: "Leave it",
   proposed: (range: string): string => `Proposed ${range} · waiting for the office.`,
   proposeFailed: "The office could not record that proposal. Your time keeps its previous place.",
-  proposeDecided: "The office has confirmed your time, so only they can change it now. The ribbon has been refreshed.",
+  /** Said before the read that follows it: neither claims the ribbon has been refreshed. */
+  proposeDecided: "The office has confirmed your time, so only they can change it now.",
+  proposeSlotTaken: "That slot was just confirmed by someone else.",
   confirmTime: "Confirm this time",
   confirmQuestion: (range: string, title: string): string =>
     `Confirm ${range} for ${title}? The Diary will show it as confirmed, and so will the client.`,

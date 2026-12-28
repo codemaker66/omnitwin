@@ -209,3 +209,150 @@ describe("the requests live channel", () => {
     expect(requestsLiveListenerCount()).toBe(0);
   });
 });
+
+/** A line the test holds: it can go dead, as when the router behind the Wi-Fi
+ *  stops passing anything on. A browser says nothing of that: the socket stays
+ *  open, takes what is sent, and answers close() only much later. */
+class HeldLine {
+  static lines: HeldLine[] = [];
+  static readonly OPEN = 1;
+  readyState = 0;
+  readonly sent: { readonly type: string }[] = [];
+  onopen: (() => void) | null = null;
+  onmessage: ((frame: { readonly data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  constructor(readonly url: string) { HeldLine.lines.push(this); }
+  send(text: string): void { this.sent.push(JSON.parse(text) as { type: string }); }
+  close(): void { this.readyState = 2; }
+  receive(frame: object): void { this.onmessage?.({ data: JSON.stringify(frame) }); }
+  /** Accepted by the server, signed in and greeted. */
+  async up(): Promise<void> {
+    this.readyState = HeldLine.OPEN;
+    this.onopen?.();
+    await vi.advanceTimersByTimeAsync(0);
+    this.receive({ type: "hello", venueId: "venue-1", presence: [] });
+  }
+}
+
+describe("a live line that goes dead without a word", () => {
+  const SECOND = 1_000;
+  const MINUTE = 60 * SECOND;
+  let heard: RequestsLiveEvent[] = [];
+  let leave: () => void = () => undefined;
+
+  function line(index: number): HeldLine {
+    const found = HeldLine.lines[index];
+    if (found === undefined) throw new Error(`no line ${String(index)}`);
+    return found;
+  }
+  /** Time passes on a line that works: the server's ping comes every 20 seconds. */
+  async function works(on: HeldLine, forMs: number): Promise<void> {
+    for (let passed = 0; passed < forMs; passed += 20 * SECOND) {
+      await vi.advanceTimersByTimeAsync(20 * SECOND);
+      on.receive({ type: "ping", serverNowMs: Date.now() });
+    }
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("WebSocket", HeldLine);
+    HeldLine.lines = [];
+    heard = [];
+    leave = subscribeRequestsLive((event) => { heard.push(event); });
+  });
+  afterEach(() => {
+    leave();
+    vi.useRealTimers();
+    __resetClockForTests();
+  });
+
+  it("is noticed within a minute and made again, and every list is read again once the new one is up", async () => {
+    await line(0).up();
+    await works(line(0), 2 * MINUTE);
+    expect(heard).toEqual([{ kind: "connection", connected: true }, { kind: "reconnected" }]);
+    heard = [];
+
+    // The router dies. Nothing says so: the socket still reads as open.
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(heard).toEqual([{ kind: "connection", connected: false }]);
+    expect(line(0).readyState).not.toBe(HeldLine.OPEN);
+
+    await vi.advanceTimersByTimeAsync(2 * SECOND);
+    expect(HeldLine.lines).toHaveLength(2);
+    heard = [];
+    await line(1).up();
+    expect(heard).toEqual([{ kind: "connection", connected: true }, { kind: "reconnected" }]);
+
+    // The browser gives the dead one up at last: that is nothing to the new one.
+    heard = [];
+    line(0).readyState = 3;
+    line(0).onclose?.();
+    await works(line(1), 2 * MINUTE);
+    expect(heard).toEqual([]);
+    expect(HeldLine.lines).toHaveLength(2);
+  });
+
+  it("keeps a line that works for as long as it works, and asks the server no more than before", async () => {
+    await line(0).up();
+    await works(line(0), 10 * MINUTE);
+    expect(HeldLine.lines).toHaveLength(1);
+    expect(heard).toEqual([{ kind: "connection", connected: true }, { kind: "reconnected" }]);
+    // The sign-in, one ping of its own every 15 seconds, and one for each of the server's 30.
+    expect(line(0).sent.map((frame) => frame.type)).toEqual(["auth", ...Array<string>(40 + 30).fill("ping")]);
+  });
+
+  it("is noticed at the first look after the device has slept, by the clock and not by counted looks", async () => {
+    await line(0).up();
+    await works(line(0), MINUTE);
+    heard = [];
+    vi.setSystemTime(Date.now() + 3 * 60 * MINUTE);
+    await vi.advanceTimersByTimeAsync(15 * SECOND);
+    expect(heard).toEqual([{ kind: "connection", connected: false }]);
+  });
+
+  it("is noticed as soon when the device's clock was put back meanwhile", async () => {
+    await line(0).up();
+    vi.setSystemTime(Date.now() - 60 * MINUTE);
+    await vi.advanceTimersByTimeAsync(MINUTE + 15 * SECOND);
+    expect(heard.at(-1)).toEqual({ kind: "connection", connected: false });
+  });
+
+  it("is let go when nobody ever answers on it, before or after the sign-in, and tried again", async () => {
+    // Never let in: the first line stays "connecting".
+    await vi.advanceTimersByTimeAsync(MINUTE + 2 * SECOND);
+    expect(HeldLine.lines).toHaveLength(2);
+    // Let in, and the sign-in never answered.
+    line(1).readyState = HeldLine.OPEN;
+    line(1).onopen?.();
+    await vi.advanceTimersByTimeAsync(MINUTE + 5 * SECOND);
+    expect(line(1).sent[0]).toMatchObject({ type: "auth" });
+    expect(HeldLine.lines).toHaveLength(3);
+    expect(heard).toEqual([{ kind: "connection", connected: false }, { kind: "connection", connected: false }]);
+  });
+
+  it("is said to be down to a surface that opens while it is, and not once it is up again", async () => {
+    await line(0).up();
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    const late: RequestsLiveEvent[] = [];
+    const leaveLate = subscribeRequestsLive((event) => { late.push(event); });
+    expect(late).toEqual([{ kind: "connection", connected: false }]);
+    await vi.advanceTimersByTimeAsync(2 * SECOND);
+    await line(1).up();
+    const later: RequestsLiveEvent[] = [];
+    const leaveLater = subscribeRequestsLive((event) => { later.push(event); });
+    expect(later).toEqual([]);
+    leaveLate();
+    leaveLater();
+  });
+
+  it("stops looking once nobody listens any more", async () => {
+    await line(0).up();
+    leave();
+    heard = [];
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(HeldLine.lines).toHaveLength(1);
+    expect(heard).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
