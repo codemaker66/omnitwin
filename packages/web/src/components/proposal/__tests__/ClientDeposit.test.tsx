@@ -47,7 +47,14 @@ afterEach(() => {
 
 describe("the words", () => {
   it("say what is asked, from the version the client accepted", () => {
-    expect(depositAskWords(REQUEST)).toBe("A deposit of £625.00, 25% of the £2,500.00 you accepted in version 2.");
+    expect(depositAskWords(REQUEST, { version: 2, byVenue: false })).toBe("A deposit of £625.00, 25% of the £2,500.00 you accepted in version 2.");
+  });
+
+  it("say that the venue recorded the acceptance where it did, and no whose of another version's", () => {
+    expect(depositAskWords(REQUEST, { version: 2, byVenue: true })).toBe("A deposit of £625.00, 25% of the £2,500.00 the venue recorded as accepted in version 2.");
+    for (const acceptance of [{ version: 3, byVenue: false }, { version: 3, byVenue: true }, null]) {
+      expect(depositAskWords(REQUEST, acceptance)).toBe("A deposit of £625.00, 25% of the £2,500.00 quoted in version 2.");
+    }
   });
 
   it("say where it stands and whether the client can pay now", () => {

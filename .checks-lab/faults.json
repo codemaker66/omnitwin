@@ -1,0 +1,362 @@
+{
+ "a-decision-is-taken-as-24-hour-days": {
+  "file": "packages/types/src/hold-rule.ts",
+  "from": "const ms = rotaInstant(beforeStart ? last : asked, minutesOf(rule.decideTime), timeZone);",
+  "to": "const ms = beforeStart || rule.fridayBefore ? rotaInstant(beforeStart ? last : asked, minutesOf(rule.decideTime), timeZone) : rotaInstant(rotaLocalDate(nowMs, timeZone), minutesOf(rule.decideTime), timeZone) + rule.decideDays * 86_400_000;"
+ },
+ "a-decision-may-fall-on-the-day-of-the-event": {
+  "file": "packages/types/src/hold-rule.ts",
+  "from": "addRotaDays(rotaLocalDate(startMs, timeZone), -1)",
+  "to": "addRotaDays(rotaLocalDate(startMs, timeZone), 0)"
+ },
+ "a-date-in-the-past-is-given": {
+  "file": "packages/types/src/hold-rule.ts",
+  "from": "return { ms: ms > nowMs ? ms : null, beforeStart };",
+  "to": "return { ms, beforeStart };"
+ },
+ "this-very-moment-counts-as-still-to-come": {
+  "file": "packages/types/src/hold-rule.ts",
+  "from": "return { ms: ms > nowMs ? ms : null, beforeStart };",
+  "to": "return { ms: ms >= nowMs ? ms : null, beforeStart };"
+ },
+ "a-weekend-is-moved-unasked": {
+  "file": "packages/types/src/hold-rule.ts",
+  "from": "return rule.fridayBefore && weekday > FRIDAY",
+  "to": "return weekday > FRIDAY"
+ },
+ "a-sunday-becomes-its-saturday": {
+  "file": "packages/types/src/hold-rule.ts",
+  "from": "addRotaDays(day, FRIDAY - weekday)",
+  "to": "addRotaDays(day, -1)"
+ },
+ "the-day-before-the-event-is-not-moved-off-a-weekend": {
+  "file": "packages/types/src/hold-rule.ts",
+  "from": "workingDay(rule, addRotaDays(rotaLocalDate(startMs, timeZone), -1));",
+  "to": "addRotaDays(rotaLocalDate(startMs, timeZone), -1);"
+ },
+ "the-next-step-may-come-after-the-decision": {
+  "file": "packages/types/src/hold-rule.ts",
+  "from": "const ms = Math.min(rotaInstant(day, minutesOf(rule.decideTime), timeZone), decisionMs);",
+  "to": "const ms = rotaInstant(day, minutesOf(rule.decideTime), timeZone);"
+ },
+ "the-next-step-may-be-in-the-past": {
+  "file": "packages/types/src/hold-rule.ts",
+  "from": "timeZone), decisionMs);\n  return ms > nowMs ? ms : null;",
+  "to": "timeZone), decisionMs);\n  return ms;"
+ },
+ "days-are-counted-by-greenwich": {
+  "file": "packages/types/src/hold-rule.ts",
+  "from": "workingDay(rule, addRotaDays(rotaLocalDate(nowMs, timeZone), rule.decideDays));",
+  "to": "workingDay(rule, addRotaDays(new Date(nowMs).toISOString().slice(0, 10), rule.decideDays));"
+ },
+ "a-next-step-on-the-day-it-is-placed-is-taken": {
+  "file": "packages/types/src/hold-rule.ts",
+  "from": "rule.nextStepDaysBefore < rule.decideDays",
+  "to": "rule.nextStepDaysBefore <= rule.decideDays"
+ },
+ "a-card-number-can-be-written": {
+  "file": "packages/types/src/hold-rule.ts",
+  "from": "!holdsCardNumber(text)",
+  "to": "text !== \"\""
+ },
+ "the-days-are-compared-before-they-are-moved-off-a-weekend": {
+  "file": "packages/types/src/hold-rule.ts",
+  "from": "const beforeStart = last !== null && last < asked;",
+  "to": "const beforeStart = last !== null && addRotaDays(rotaLocalDate(startMs ?? 0, timeZone), -1) < addRotaDays(rotaLocalDate(nowMs, timeZone), rule.decideDays);"
+ },
+ "a-number-of-ours-stands-in-the-form": {
+  "file": "packages/web/src/components/dashboard/hold-rule/hold-rule-format.ts",
+  "from": "if (rule === null) return { decideDays: \"\",",
+  "to": "if (rule === null) return { decideDays: \"14\","
+ },
+ "a-mistake-is-not-said": {
+  "file": "packages/web/src/components/dashboard/hold-rule/hold-rule-format.ts",
+  "from": "...(goodDays ? {} : {",
+  "to": "...(goodDays || draft.decideDays === \"0\" ? {} : {"
+ },
+ "a-next-step-too-early-is-not-said": {
+  "file": "packages/web/src/components/dashboard/hold-rule/hold-rule-format.ts",
+  "from": "goodDays && before >= days",
+  "to": "goodDays && before > days"
+ },
+ "the-example-says-nothing-of-the-hour": {
+  "file": "packages/web/src/components/dashboard/hold-rule/hold-rule-format.ts",
+  "from": "${dayWords(decision, nowMs, timeZone)}, ${formatWallTime(decision, timeZone)}. `",
+  "to": "${dayWords(decision, nowMs, timeZone)}. `"
+ },
+ "the-example-is-by-another-clock": {
+  "file": "packages/web/src/components/dashboard/hold-rule/hold-rule-format.ts",
+  "from": "ruledDecision(rule, { nowMs, startMs: null, timeZone })",
+  "to": "ruledDecision(rule, { nowMs, startMs: null, timeZone: \"Europe/London\" })"
+ },
+ "a-weekend-is-not-spoken-of": {
+  "file": "packages/web/src/components/dashboard/hold-rule/hold-rule-format.ts",
+  "from": "(fridayBefore ? \" A date",
+  "to": "(!fridayBefore ? \" A date"
+ },
+ "a-colleagues-rule-is-not-shown": {
+  "file": "packages/web/src/api/hold-rule.ts",
+  "from": "error.code !== HOLD_RULE_CHANGED",
+  "to": "error.code === HOLD_RULE_CHANGED"
+ },
+ "a-save-closes-over-somebody-elses-rule": {
+  "file": "packages/web/src/components/dashboard/venue-rule/VenueRule.tsx",
+  "from": "if (props.same(now.rule, rule)) close();",
+  "to": "if (now.rule !== null) close();"
+ },
+ "no-answer-is-said-to-be-a-failure": {
+  "file": "packages/web/src/components/dashboard/venue-rule/VenueRule.tsx",
+  "from": "else if (saveMayHaveLanded(error)) {",
+  "to": "else if (saveMayHaveLanded(error) && standing.revision < 0) {"
+ },
+ "the-first-mistake-is-not-gone-to": {
+  "file": "packages/web/src/components/dashboard/venue-rule/VenueRule.tsx",
+  "from": "                  focusNext.current = \"mistake\";\n",
+  "to": ""
+ },
+ "the-diarys-link-does-not-arrive": {
+  "file": "packages/web/src/components/dashboard/venue-rule/VenueRule.tsx",
+  "from": "  useHashTarget();\n",
+  "to": ""
+ },
+ "a-reader-is-given-the-button": {
+  "file": "packages/web/src/components/dashboard/venue-rule/VenueRule.tsx",
+  "from": "{canSet && open === null && (",
+  "to": "{open === null && ("
+ },
+ "a-rule-half-written-is-kept-nowhere": {
+  "file": "packages/web/src/components/dashboard/venue-rule/VenueRule.tsx",
+  "from": "setOpen({ ...open, draft }); kept?.keep(draft, standing); }",
+  "to": "setOpen({ ...open, draft }); }"
+ },
+ "a-rule-kept-is-not-shown-on-coming-back": {
+  "file": "packages/web/src/components/dashboard/venue-rule/VenueRule.tsx",
+  "from": "setOpen({ kind: \"set\", draft: left.draft, tried: false });",
+  "to": "if (left.changed) setOpen({ kind: \"set\", draft: left.draft, tried: false });"
+ },
+ "a-rule-changed-meanwhile-is-not-said-on-coming-back": {
+  "file": "packages/web/src/components/dashboard/venue-rule/VenueRule.tsx",
+  "from": "        if (left.changed) setNotice(CHANGED_ELSEWHERE);\n",
+  "to": ""
+ },
+ "cancel-keeps-what-was-typed": {
+  "file": "packages/web/src/components/dashboard/venue-rule/VenueRule.tsx",
+  "from": "onClick={() => { kept?.letGo(); close(); }}>Cancel",
+  "to": "onClick={close}>Cancel"
+ },
+ "a-rule-saved-is-still-kept": {
+  "file": "packages/web/src/components/dashboard/venue-rule/VenueRule.tsx",
+  "from": "if (sent !== undefined && props.same(now.rule, rule)) kept?.letGo(sent);",
+  "to": ""
+ },
+ "escape-says-nothing-of-what-was-typed": {
+  "file": "packages/web/src/components/dashboard/venue-rule/VenueRule.tsx",
+  "from": " setNotice(STILL_HERE);",
+  "to": " setNotice(null);"
+ },
+ "every-letter-is-read-out": {
+  "file": "packages/web/src/components/dashboard/venue-rule/VenueRule.tsx",
+  "from": "const SAID_AFTER_MS = 1_000;",
+  "to": "const SAID_AFTER_MS = 0;"
+ },
+ "the-buttons-do-not-say-whose-rule": {
+  "file": "packages/web/src/components/dashboard/venue-rule/VenueRule.tsx",
+  "from": "`${words}: ${props.title}`",
+  "to": "words"
+ },
+ "another-persons-typing-is-picked-up": {
+  "file": "packages/web/src/components/dashboard/hold-rule/HoldRuleSettings.tsx",
+  "from": "const words = recallWords(person, \"holds\", venueId);\n      if (words",
+  "to": "const words = recallWords(useAuthStore.getState().user?.id === person ? person : \"\", \"holds\", venueId) ?? recallWords(\"\", \"holds\", venueId);\n      if (words"
+ },
+ "todays-date-is-the-computers-own": {
+  "file": "packages/web/src/components/dashboard/hold-rule/HoldRuleSettings.tsx",
+  "from": "placedToday(draft, correctedNowMs(), standing.timeZone)",
+  "to": "placedToday(draft, Date.now(), standing.timeZone)"
+ },
+ "a-save-over-an-older-rule-is-kept": {
+  "file": "packages/api/src/services/hold-rule.ts",
+  "from": ".where(and(eq(venueHoldRules.venueId, venueId), eq(venueHoldRules.revision, sent.seen)))",
+  "to": ".where(eq(venueHoldRules.venueId, venueId))"
+ },
+ "the-second-of-two-first-saves-writes-over-the-first": {
+  "file": "packages/api/src/services/hold-rule.ts",
+  "from": ".onConflictDoNothing()",
+  "to": ".onConflictDoUpdate({ target: venueHoldRules.venueId, set: values })"
+ },
+ "every-venue-is-on-our-clock": {
+  "file": "packages/api/src/services/hold-rule.ts",
+  "from": "resolveRotaTimeZone(found?.timeZone)",
+  "to": "resolveRotaTimeZone(null)"
+ },
+ "a-seller-sets-the-rule": {
+  "file": "packages/api/src/routes/hold-rule.ts",
+  "from": "if (!canSetHoldRule(request.user, venueId))",
+  "to": "if (!canReadDiary(request.user, venueId))"
+ },
+ "another-venues-administrator-sets-it": {
+  "file": "packages/api/src/utils/query.ts",
+  "from": "return HOLD_RULE_ROLE_SET.has(user.role) && user.venueId === venueId;",
+  "to": "return HOLD_RULE_ROLE_SET.has(user.role) && venueId !== \"\";"
+ },
+ "another-venue-reads-it": {
+  "file": "packages/api/src/routes/hold-rule.ts",
+  "from": "if (!canReadDiary(request.user, params.data.venueId))",
+  "to": "if (!canReadDiary(request.user, request.user.venueId ?? \"\"))"
+ },
+ "a-hold-waits-while-the-rule-is-changed": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "      // Written as confirmed at once, it is held to the venue's rule as a\n",
+  "to": "      if (input.kind === \"hold\") await tx.execute(`SELECT 1 FROM venue_hold_rules WHERE venue_id = '${input.venueId}' FOR SHARE`);\n      // Written as confirmed at once, it is held to the venue's rule as a\n"
+ },
+ "the-migration-gives-every-venue-a-rule": {
+  "file": "packages/api/drizzle/0131_hold_rule.sql",
+  "from": "--> statement-breakpoint\nSET LOCAL lock_timeout TO DEFAULT;",
+  "to": "--> statement-breakpoint\nINSERT INTO \"venue_hold_rules\" SELECT \"id\", 14, '12:00', 'Ring the client', 2, true, 1, \"id\" FROM \"venues\";\n--> statement-breakpoint\nSET LOCAL lock_timeout TO DEFAULT;"
+ },
+ "the-migration-waits-for-ever": {
+  "file": "packages/api/drizzle/0131_hold_rule.sql",
+  "from": "SET LOCAL lock_timeout = '5s';\n--> statement-breakpoint\n",
+  "to": ""
+ },
+ "the-database-takes-ten-years": {
+  "file": "packages/api/drizzle/0131_hold_rule.sql",
+  "from": "BETWEEN 1 AND 365",
+  "to": "BETWEEN 1 AND 3650"
+ },
+ "a-column-can-be-empty-that-the-code-reads": {
+  "file": "packages/api/drizzle/0131_hold_rule.sql",
+  "from": "\"changed_by\" uuid NOT NULL,",
+  "to": "\"changed_by\" uuid,"
+ },
+ "the-form-is-not-filled-in": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "      ...ruled?.filled,\n",
+  "to": ""
+ },
+ "what-somebody-changed-is-filled-in-again": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "    if (isRuledField(key)) makeOwn(key);\n",
+  "to": ""
+ },
+ "a-date-half-typed-is-written-over": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "if (event.key.length === 1 || event.key === \"ArrowUp\" || event.key === \"ArrowDown\") makeOwn(detail);",
+  "to": "if (event.key === \"Never\") makeOwn(detail);"
+ },
+ "a-form-that-was-sent-goes-on-changing": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "const ruled = asSent !== null ? asSent.ruled",
+  "to": "const ruled = asSent !== null && asSent.ruled === null ? null"
+ },
+ "a-detail-filled-in-is-still-called-missing": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "    if (filledIn === \"\") return;\n",
+  "to": "    if (filledIn !== \"never\") return;\n"
+ },
+ "the-buttons-are-back-below-the-fields": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "{mode.kind === \"edit\" ? formEnd : (",
+  "to": "{mode.kind !== \"viewing\" ? formEnd : ("
+ },
+ "the-dates-are-not-said-beside-the-button": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "{holdLine === null ? null : <p id={holdLineId}",
+  "to": "{holdLine !== \"\" ? null : <p id={holdLineId}"
+ },
+ "everybody-is-told-that-there-can-be-a-rule": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "holdRuleSetter !== null && !toldOfHoldRule(holdRuleSetter)",
+  "to": "holdRuleSetter === null || !toldOfHoldRule(holdRuleSetter)"
+ },
+ "they-are-told-every-time": {
+  "file": "packages/web/src/pages/diary/lib/hold-rule.ts",
+  "from": "window.localStorage.setItem(holdRuleToldKey(userId), \"1\");",
+  "to": "window.localStorage.getItem(holdRuleToldKey(userId));"
+ },
+ "the-offer-pushes-the-note-away": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "document.activeElement instanceof HTMLTextAreaElement",
+  "to": "document.activeElement === null"
+ },
+ "the-next-step-is-counted-from-the-rules-decision": {
+  "file": "packages/web/src/pages/diary/lib/hold-rule.ts",
+  "from": "const decisionMs = ruled === null ? wallInstant(typed.decisionAt) : ruled.ms;",
+  "to": "const decisionMs = ruledDecision(rule, { nowMs, startMs: wallInstant(typed.startsAt), timeZone }).ms;"
+ },
+ "a-rule-unread-is-not-said": {
+  "file": "packages/web/src/pages/diary/lib/hold-rule.ts",
+  "from": "reading.kind === \"unread\" ? words.unread : null",
+  "to": "null"
+ },
+ "too-close-is-said-to-have-passed": {
+  "file": "packages/web/src/pages/diary/lib/hold-rule.ts",
+  "from": "ruled.beforeStart ? words.tooClose : words.passed",
+  "to": "words.passed"
+ },
+ "sooner-than-the-rule-is-not-said": {
+  "file": "packages/web/src/pages/diary/lib/hold-rule.ts",
+  "from": "ruled?.beforeStart === true ? words.sooner : words.filled",
+  "to": "words.filled"
+ },
+ "an-older-api-is-a-rule-that-could-not-be-read": {
+  "file": "packages/web/src/pages/diary/hooks/useHoldRule.ts",
+  "from": "caught.status === 404",
+  "to": "caught.status === 410"
+ },
+ "a-read-nobody-answers-is-waited-for-for-ever": {
+  "file": "packages/web/src/pages/diary/hooks/useHoldRule.ts",
+  "from": "      setHeard((now) => now ?? { kind: \"unread\" });\n",
+  "to": "      setHeard((now) => now);\n"
+ },
+ "a-rule-is-read-again-under-the-form": {
+  "file": "packages/web/src/pages/diary/hooks/useHoldRule.ts",
+  "from": "known.kind === \"none\" || known.kind === \"unread\"",
+  "to": "known.kind !== \"reading\""
+ },
+ "one-who-comes-back-from-settings-has-no-rule": {
+  "file": "packages/web/src/pages/diary/hooks/useHoldRule.ts",
+  "from": "known.kind === \"none\" || known.kind === \"unread\"",
+  "to": "known.kind === \"unread\""
+ },
+ "the-rule-of-a-venue-left-is-still-heard": {
+  "file": "packages/web/src/pages/diary/hooks/useHoldRule.ts",
+  "from": "        if (signal.aborted) return;\n",
+  "to": ""
+ },
+ "a-viewing-is-said-to-be-decided": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "holdRule?.kind === \"set\" && isHold && mode.kind !== \"edit\" ? holdSays",
+  "to": "holdRule?.kind === \"set\" && mode.kind !== \"edit\" ? holdSays"
+ },
+ "a-phones-keyboard-comes-up-over-the-button": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "if (titledAtOpenRef.current && typeof window.matchMedia",
+  "to": "if (!titledAtOpenRef.current && typeof window.matchMedia"
+ },
+ "a-computers-form-opens-away-from-its-title": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": " && window.matchMedia(\"(pointer: coarse)\").matches) drawerRef",
+  "to": ") drawerRef"
+ },
+ "the-diary-asks-for-the-rule-whenever-it-opens": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "useHoldRule(venueId, writable && (",
+  "to": "useHoldRule(venueId, writable || ("
+ },
+ "staff-are-told-that-they-may-set-it": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "hasRole(HOLD_RULE_ROLES, user.role) ? user.id : null",
+  "to": "user !== null ? user.id : null"
+ },
+ "an-old-notice-lies-over-the-new-forms-button": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "setToast((said) => (said?.showUndo === true ? said : null))",
+  "to": "setToast((said) => said)"
+ },
+ "an-undo-goes-with-the-new-form": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "setToast((said) => (said?.showUndo === true ? said : null))",
+  "to": "setToast(null)"
+ }
+}

@@ -1,0 +1,3 @@
+src/components/dashboard/hold-rule/__tests__/HoldRuleSettings.test.tsx
+src/components/dashboard/hold-rule/__tests__/hold-rule-format.test.ts
+src/components/dashboard/confirm-rule/__tests__/ConfirmRuleSettings.test.tsx

@@ -1,0 +1,2 @@
+src/pages/diary/components/__tests__/BookingDrawer.hold-rule.test.tsx
+src/pages/diary/hooks/__tests__/useHoldRule.test.tsx

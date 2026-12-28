@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { ProposalFacts, ProposalNextVersion, ProposalVersionPayload } from "@omnitwin/types";
+import { agreementStands, type DeskAgreement, type ProposalFacts, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
 import type { DeskProposal, ProposalHistoryEntry } from "../../../../api/proposals.js";
 import {
   composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, dueSentences, firstVersionWords, dueStillStanding, groupOf, layoutChoice, layoutFact, groupRows, historyMoments,
   linkVersionWords, recordsShown, savedLayoutWords,
   listWords, droppedChanges, notCarriedWords, proposalTone, proposalsSummary, putAsideWords, rowDetails, rowWhen, sameWords, startedAgainWords,
-  takenChanges, aiWordsWatch, noteWithGuidance, answerConsequence, elsewhereWords, nameChange, replyReadWords, sendConsequence, versionSays,
+  awaitsRecord, awaitsSignature, isMissingFilter, rowAgreement, emptyFilterWords, filterQuery, rowDeposit, takenChanges, aiWordsWatch, noteWithGuidance, answerConsequence, elsewhereWords, nameChange, replyReadWords, sendConsequence, versionSays,
 } from "../proposals-desk-format.js";
 
 // ---------------------------------------------------------------------------
@@ -76,6 +76,93 @@ describe("a row", () => {
     expect(rowDetails(row())).toEqual([]);
     expect(rowDetails(row({ clientName: "Elaine Crawford", eventType: "wedding", guestCount: 1, latestTotalMinor: 1_840_000, latestCurrency: "GBP" })))
       .toEqual(["Elaine Crawford", "Wedding", "1 guest", "£18,400"]);
+  });
+});
+
+describe("where an accepted proposal's agreement stands, on its row", () => {
+  const latest = { version: 1, forAcceptedVersion: true, onLink: true };
+  const waiting = agreementStands({ priced: true, termsKept: true, latest, signature: null });
+  const signed = (how: "paper" | "email" | "phone" | null): DeskAgreement =>
+    agreementStands({ priced: true, termsKept: true, latest, signature: { signerName: "Ada Client", signedOn: "2026-10-01", how } });
+
+  it("says why there is none, whom it waits for, and how it was signed", () => {
+    expect(rowAgreement(agreementStands({ priced: true, termsKept: false, latest: null, signature: null }))).toBe("no agreement prepared, the venue keeps no terms");
+    expect(rowAgreement(agreementStands({ priced: true, termsKept: true, latest: null, signature: null }))).toBe("no agreement prepared yet");
+    expect(rowAgreement(agreementStands({ priced: true, termsKept: true, latest: { ...latest, forAcceptedVersion: false }, signature: null }))).toBe("agreement prepared for an earlier version only");
+    // The client accepted no price: there is none to miss, until a colleague prepares one.
+    const unpriced = { priced: false, termsKept: true, signature: null };
+    expect(rowAgreement(agreementStands({ ...unpriced, latest: null }))).toBeNull();
+    expect(rowAgreement(agreementStands({ ...unpriced, latest }))).toBe("agreement waiting for the client");
+    expect(rowAgreement(waiting)).toBe("agreement waiting for the client");
+    expect(rowAgreement({ ...waiting, onLink: false })).toBe("agreement not signed, no email for a link");
+    expect(rowAgreement(signed(null))).toBe("agreement signed on their link");
+    expect(rowAgreement(signed("paper"))).toBe("agreement signed on paper, recorded here");
+    expect(rowAgreement(signed("phone"))).toBe("agreement signed by phone, recorded here");
+  });
+
+  it("says nothing where the list does not, and never a way or a state by its code", () => {
+    expect(rowAgreement(null)).toBeNull();
+    expect(rowAgreement({ ...waiting, state: "countersigned" })).toBeNull();
+    expect(rowAgreement({ ...signed("paper"), how: "by_post" })).toBe("agreement signed, recorded here");
+    expect(rowDetails(row({ status: "accepted", clientName: "Elaine Crawford", agreement: waiting }))).toEqual(["Elaine Crawford", "agreement waiting for the client"]);
+  });
+
+  it("opens the form only on one that is there to sign", () => {
+    expect(awaitsSignature({ agreement: waiting })).toBe(true);
+    // Counted as not signed too, but it has to be prepared first.
+    expect(awaitsSignature({ agreement: agreementStands({ priced: true, termsKept: true, latest: null, signature: null }) })).toBe(false);
+    expect(awaitsSignature({ agreement: signed("email") })).toBe(false);
+    expect(awaitsSignature({ agreement: null })).toBe(false);
+    expect(awaitsSignature({})).toBe(false);
+  });
+
+  it("asks the list for those alone, and says so when there are none", () => {
+    expect(filterQuery("agreement_unsigned")).toEqual({ agreement: "unsigned" });
+    expect(emptyFilterWords("agreement_unsigned").title).toBe("No agreement is waiting to be signed");
+    expect([isMissingFilter("agreement_unsigned"), isMissingFilter("deposit_to_come"), isMissingFilter("accepted"), isMissingFilter("all")]).toEqual([true, true, false, false]);
+  });
+});
+
+describe("where an accepted proposal's deposit stands, on its row", () => {
+  const due = { state: "requested", amountMinor: 62_500, heldMinor: 0, currency: "GBP", toCome: true };
+  const none = { state: "not_asked", amountMinor: null, heldMinor: 0, currency: "GBP", toCome: true };
+
+  it("says what is due, what came of it, and what was never asked for as no more than that", () => {
+    expect(rowDeposit(due)).toBe("£625 deposit due");
+    expect(rowDeposit({ ...due, heldMinor: 20_000 })).toBe("£200 of £625 deposit received");
+    expect(rowDeposit({ ...due, state: "processing" })).toBe("£625 deposit on its way");
+    expect(rowDeposit({ ...due, state: "mismatch" })).toBe("deposit paid does not match");
+    expect(rowDeposit({ ...due, state: "paid", heldMinor: 62_500, toCome: false })).toBe("£625 deposit paid");
+    expect(rowDeposit({ ...due, state: "partially_refunded", toCome: false })).toBe("deposit paid, part given back");
+    expect(rowDeposit({ ...due, state: "refunded", toCome: false })).toBe("deposit given back");
+    // Nothing written down, or received and given back in full: the list is told only what is held.
+    expect(rowDeposit(none)).toBe("no deposit held");
+    expect(rowDeposit({ ...none, heldMinor: 50_050, toCome: false })).toBe("£500.50 received");
+  });
+
+  it("says nothing where the list does not, or in a word this page does not know", () => {
+    expect(rowDeposit(null)).toBeNull();
+    expect(rowDeposit({ ...due, state: "disputed" })).toBeNull();
+    expect(rowDetails(row({ status: "accepted", clientName: "Elaine Crawford" }))).toEqual(["Elaine Crawford"]);
+    expect(rowDetails(row({ status: "accepted", clientName: "Elaine Crawford", deposit: due }))).toEqual(["Elaine Crawford", "£625 deposit due"]);
+  });
+
+  it("opens the form only for a payment that can be written down now", () => {
+    expect(awaitsRecord({ deposit: due })).toBe(true);
+    expect(awaitsRecord({ deposit: none })).toBe(true);
+    // One on its way or not matching is the deposit panel's to settle first.
+    expect(awaitsRecord({ deposit: { ...due, state: "processing" } })).toBe(false);
+    expect(awaitsRecord({ deposit: { ...due, state: "mismatch" } })).toBe(false);
+    expect(awaitsRecord({ deposit: { ...due, state: "paid", toCome: false } })).toBe(false);
+    expect(awaitsRecord({})).toBe(false);
+  });
+
+  it("asks the list for those alone, and says so when there are none", () => {
+    expect(filterQuery("deposit_to_come")).toEqual({ deposit: "to_come" });
+    expect(filterQuery("accepted")).toEqual({ group: "accepted" });
+    expect(filterQuery("all")).toEqual({});
+    expect(emptyFilterWords("deposit_to_come").title).toBe("No deposit is missing");
+    expect(emptyFilterWords("closed").title).toBe("Nothing under Closed");
   });
 });
 
@@ -295,6 +382,26 @@ describe("the history", () => {
       ["The proposal was started.", null],
     ]);
     expect(historyMoments([entry({ toStatus: "declined" })], null).map((moment) => moment.sentence)).toEqual(["Marked declined."]);
+  });
+
+  it("tells an acceptance the venue wrote down from the client's own, with how and when it was given and who wrote it", () => {
+    const accepted = { fromStatus: "sent", toStatus: "accepted" };
+    const moments = historyMoments([
+      entry({
+        ...accepted, id: "a", changedByName: "Catherine Tait", acceptedHow: "phone", acceptedOn: "2026-09-29", note: "Rang at ten.", createdAt: "2026-10-01T10:00:00.000Z",
+      }),
+      // Its writer's account gone since: still not the client's press.
+      entry({ ...accepted, id: "b", changedBy: null, changedByName: null, acceptedHow: "paper", acceptedOn: "2026-09-28", createdAt: "2026-09-30T10:00:00.000Z" }),
+      // Marked before the way and the day were kept, and read from an API that names nobody.
+      entry({ ...accepted, id: "c", createdAt: "2026-09-29T10:00:00.000Z" }),
+      entry({ ...accepted, id: "d", changedBy: null, changedByName: null, acceptedHow: null, acceptedOn: null, createdAt: "2026-09-28T10:00:00.000Z" }),
+    ], null);
+    expect(moments.map((moment) => [moment.sentence, moment.quote])).toEqual([
+      ["Accepted by phone on 29 September 2026, recorded by Catherine Tait.", "Rang at ten."],
+      ["Accepted on paper on 28 September 2026, recorded by a former colleague.", null],
+      ["Accepted, recorded by the venue.", null],
+      ["The client accepted it.", null],
+    ]);
   });
 
   it("says an archive made with the contract unsigned as its own sentence, with who made it, and any other archive's note as a note", () => {
@@ -584,7 +691,7 @@ describe("what making the link does", () => {
 describe("what recording an answer does", () => {
   it("says what happens to the proposal, to the client's link and, where there is one, to the deal", () => {
     expect(answerConsequence("accepted", 2, true))
-      .toBe("Version 2 is marked accepted, with no name against it, and their link shows it as accepted. Its deal, if still open, is marked won. You can then prepare the contract and ask for the deposit here.");
+      .toBe("Version 2 is marked accepted, and their link says that the venue recorded it, with this name, way and day. Its deal, if still open, is marked won. The contract is prepared from the venue's own terms, or here by you while it keeps none, and you can ask for the deposit. It cannot be taken back here.");
     expect(answerConsequence("declined", 2, true)).toBe("Version 2 is marked declined, and their link says so. Its deal, if still open, is marked lost. It cannot be sent again.");
     expect(answerConsequence("changes_requested", 2, true))
       .toBe("You can write the next version here. Until you send it, their link shows version 2, on hold. Its deal, if it stands at Proposal sent, moves to Negotiation.");

@@ -2,13 +2,17 @@ import { useCallback, useMemo, useSyncExternalStore } from "react";
 import type { PromotionDraft } from "@omnitwin/types";
 import { holdPage } from "../../lib/page-leave.js";
 import { useAuthStore } from "../../stores/auth-store.js";
+import { isCallWritten, type CallWords } from "./enquiries/call-draft.js";
 import type { DecisionNote } from "./enquiries/decision-note.js";
+import { isReplyUnsent, type ReplyWords } from "./enquiries/reply-words.js";
 import type { CaptionWords } from "./loadout-captions.js";
 import type { RequestWords, ReservationWords } from "./inventory/stock-unsaved.js";
 import type { CaptureWords, CompetitorWords, RateWords } from "./pricing/pricing-unsaved.js";
 import type { BillingFields, ReviewFields, SetupWords } from "./setup-unsaved.js";
 import { isShiftUnsaved, type LeaveWords, type ShiftWords, type StaffWords } from "./rota/rota-unsaved.js";
 import { isVenueUnsaved, type VenueWords } from "./venue-settings-form.js";
+import { isTermsUnsaved, type TermsWords } from "./contract-terms/contract-terms-form.js";
+import type { HoldRuleWords } from "./hold-rule/hold-rule-format.js";
 
 // ---------------------------------------------------------------------------
 // Words a person has typed in a desk's form stay theirs until they are saved
@@ -44,6 +48,10 @@ export interface DeskWords {
   readonly leave: LeaveWords;
   /** The note for a decision on an enquiry, by noteRecord(). */
   readonly decision: DecisionNote;
+  /** A phone call being written down, by the key it is sent with. */
+  readonly call: CallWords;
+  /** A reply to an enquiry that has not gone yet, by the enquiry's id. */
+  readonly reply: ReplyWords;
   /** A rate being added or changed, by rateRecord(). */
   readonly rate: RateWords;
   /** A venue being added to the competitor set or changed, by competitorRecord(). */
@@ -62,6 +70,10 @@ export interface DeskWords {
   readonly caption: CaptionWords;
   /** The venue's own details as their form stands, by the venue's id. */
   readonly venue: VenueWords;
+  /** The venue's own terms for agreements as their form stands, by the venue's id. */
+  readonly terms: TermsWords;
+  /** The venue's rule for a new hold as it is being written, by the venue's id. */
+  readonly holds: HoldRuleWords;
 }
 export type DeskForm = keyof DeskWords;
 
@@ -95,6 +107,8 @@ const FORMS: { readonly [Form in DeskForm]: FormKept<DeskWords[Form]> } = {
   staff: kept(({ changes }) => changes.length > 0, counted("a staff record", "staff records")),
   leave: kept(() => true, counted("leave for someone on the rota", "people's leave")),
   decision: kept((note) => !note.setAside, counted("a note on an enquiry", "notes on enquiries")),
+  call: kept(isCallWritten, counted("a phone call", "phone calls")),
+  reply: kept(isReplyUnsent, counted("a reply to an enquiry", "replies to enquiries")),
   rate: kept(() => true, counted("a rate on the price list", "rates on the price list")),
   competitor: kept(() => true, counted("a venue in the competitor set", "venues in the competitor set")),
   figure: kept(() => true, counted("a competitor's figure", "competitors' figures")),
@@ -104,8 +118,10 @@ const FORMS: { readonly [Form in DeskForm]: FormKept<DeskWords[Form]> } = {
   billing: kept(({ changes }) => changes.length > 0, counted("a client's billing record", "clients' billing records")),
   caption: kept(() => true, counted("a photo's caption", "photos' captions")),
   venue: kept(isVenueUnsaved, counted("the venue's details", "venues' details")),
+  terms: kept(isTermsUnsaved, counted("the venue's terms for agreements", "venues' terms for agreements")),
+  holds: kept(() => true, counted("the venue's rule for holds", "venues' rules for holds")),
 };
-const EVERY_FORM: readonly DeskForm[] = ["email", "shift", "staff", "leave", "decision", "rate", "competitor", "figure", "reservation", "request", "review", "billing", "caption", "venue"];
+const EVERY_FORM: readonly DeskForm[] = ["email", "shift", "staff", "leave", "decision", "call", "reply", "rate", "competitor", "figure", "reservation", "request", "review", "billing", "caption", "venue", "terms", "holds"];
 
 const listeners = new Set<() => void>();
 

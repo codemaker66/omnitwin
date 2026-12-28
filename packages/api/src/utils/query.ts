@@ -1,6 +1,9 @@
 import {
   AI_USAGE_READ_ROLES as AI_USAGE_READERS,
+  CONFIRM_RULE_ROLES,
+  CONTRACT_TERMS_EDIT_ROLES,
   FORWARD_BOOK_RECORD_ROLES,
+  HOLD_RULE_ROLES,
   PRICING_WRITE_ROLES as PRICE_SETTER_ROLES,
   VENUE_ADMINISTRATION_ROLES,
   VENUE_TEAM_INVITER_ROLES,
@@ -255,6 +258,18 @@ export function canReadAIUsage(
   return holdsVenueRole(user, venueId, AI_USAGE_READ_ROLES);
 }
 
+const CONTRACT_TERMS_EDIT_ROLE_SET: ReadonlySet<string> = new Set<string>(CONTRACT_TERMS_EDIT_ROLES);
+
+/** Changing the terms every new agreement is prepared from (T-1115): the
+ *  venue's administrators and managers. Reading them is the wider commercial
+ *  team's (canManageCommercial). */
+export function canSetContractTerms(
+  user: Pick<JwtUser, "role" | "venueId" | "platformRole">,
+  venueId: string,
+): boolean {
+  return holdsVenueRole(user, venueId, CONTRACT_TERMS_EDIT_ROLE_SET);
+}
+
 /** Erasing a person from the People Book (people-privacy-5): the venue's
  *  administrators and managers, the people who answer for its records. */
 export function canErasePeople(
@@ -278,6 +293,24 @@ export function canWriteInventory(
   venueId: string,
 ): boolean {
   return holdsVenueRole(user, venueId, INVENTORY_WRITE_ROLES);
+}
+
+const CONFIRM_RULE_ROLE_SET: ReadonlySet<string> = new Set<string>(CONFIRM_RULE_ROLES);
+
+/** Setting the venue's rule for confirming a booking (T-1116): its own
+ *  administrators and managers, who answer for what the venue asks for. Staff
+ *  confirm by it and do not change it. As with the forward book, a Venviewer
+ *  administrator who is not one of them does not decide it for the venue. */
+export function canSetConfirmRule(user: Pick<JwtUser, "role" | "venueId">, venueId: string): boolean {
+  return CONFIRM_RULE_ROLE_SET.has(user.role) && user.venueId === venueId;
+}
+
+const HOLD_RULE_ROLE_SET: ReadonlySet<string> = new Set<string>(HOLD_RULE_ROLES);
+
+/** Setting the venue's rule for a new hold (T-NNN): the same people, for the
+ *  same reason. Staff place holds by it and do not change it. */
+export function canSetHoldRule(user: Pick<JwtUser, "role" | "venueId">, venueId: string): boolean {
+  return HOLD_RULE_ROLE_SET.has(user.role) && user.venueId === venueId;
 }
 
 const FORWARD_BOOK_RECORD_ROLE_SET: ReadonlySet<string> = new Set<string>(FORWARD_BOOK_RECORD_ROLES);
@@ -326,7 +359,7 @@ const WINDOW_PROPOSER_VENUE_ROLES: ReadonlySet<string> = new Set(["staff", "admi
 const REQUEST_RAISER_VENUE_ROLES: ReadonlySet<string> = VENUE_FLOOR_ROLES;
 
 /** Who may acknowledge, take, hand over and resolve a request. */
-const REQUEST_HANDLER_ROLES: ReadonlySet<string> = new Set(["hallkeeper", "staff", "admin", "manager"]);
+export const REQUEST_HANDLER_ROLES: ReadonlySet<string> = new Set(["hallkeeper", "staff", "admin", "manager"]);
 
 export function isClientSideRole(role: string): boolean {
   return CLIENT_SIDE_ROLES.has(role);
