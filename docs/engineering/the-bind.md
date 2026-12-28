@@ -83,8 +83,9 @@ no booking the desk and the email say "Not in the Diary", and give no day.
 The sheet and the email share one reading (`resolveTiming`). The desk has its own
 (`services/pending-review-facts.ts`), and it gives another answer in three cases:
 
-- The hire starts the evening before. Sheet and email give the day guests come
-  in; the desk gives the day the booking starts.
+- The hire starts the evening before, and the event's arrival has a time in this
+  room inside the booking. Sheet and email give the day guests come in; the desk
+  gives the day the booking starts. Without such a time all three give that one.
 - The event is cancelled, lost or deleted and its booking still stands. Sheet and
   email leave it out (`eventsGoingAhead`); the desk still counts it.
 - The layout is tied to an event only by a phase it was frozen onto
