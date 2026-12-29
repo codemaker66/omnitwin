@@ -51,6 +51,7 @@ vi.mock("../api/notifications.js", () => ({
 }));
 vi.mock("../components/mission-control/EventMissionControl.js", () => ({ EventMissionControl: () => null }));
 vi.mock("../components/supplier-passes/SupplierPassesSection.js", () => ({ SupplierPassesSection: () => null }));
+vi.mock("../components/shared/client-page/ClientPage.js", () => ({ ClientPage: () => null }));
 
 const NOW = "2026-06-12T09:00:00.000Z";
 const HASH = "b".repeat(64);
