@@ -283,8 +283,10 @@ intake.
 
 ## Keyless signing handoff
 
-Download the exact signing payload from the visible Foundry review screen.
-`prepare-signing-request` validates every payload byte and writes:
+Fetch the exact signing payload from the operator API
+(`GET /admin/reconstruction-foundry/releases/<release id>/signing-payload?reviewId=<review id>`).
+The answer holds it under `data`: save only what is inside `data` as the
+payload file. `prepare-signing-request` validates every payload byte and writes:
 
 - `dsse-pae.bin`: the exact raw bytes the controlled Ed25519 KMS must sign;
 - `signing-request.json`: release/review digests and the PAE digest;
@@ -292,6 +294,10 @@ Download the exact signing payload from the visible Foundry review screen.
 
 Ask the KMS to sign `dsse-pae.bin` as a **RAW Ed25519 message**. Then pass only
 the returned base64 signature and trusted key ID to `assemble-attestation`.
-The CLI accepts no private-key option and never signs anything itself. Upload
-the assembled `.dsse.json` through the Foundry review screen for server-side
-trusted-key verification.
+The CLI accepts no private-key option and never signs anything itself.
+
+Send the assembled envelope to the operator API for server-side trusted-key
+verification (`POST /admin/reconstruction-foundry/releases/<release id>/attestations/verify`),
+as JSON with three fields: `reviewId`, `envelope` (what is in the `.dsse.json`)
+and `idempotencyKey` (8 to 160 letters, digits or `. _ : -`; one of your own,
+and the same one when you try again).
