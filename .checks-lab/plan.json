@@ -1,0 +1,126 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/invoice-bookings.ts src/__tests__/invoice.test.ts src/index.ts src/invoice.ts"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "planted-faults-z",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs z"
+        }
+      ]
+    },
+    "z": {
+      "steps": [],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "types",
+        "names": [
+          "invoice-the-pennies-over-go-to-the-first-rows",
+          "invoice-of-two-equal-remainders-the-later-gets-the-penny",
+          "invoice-the-division-loses-pence-at-large-sums",
+          "invoice-a-part-takes-more-vat-than-there-is",
+          "invoice-more-vat-is-left-than-money",
+          "invoice-the-rates-stand-in-the-order-of-the-lines",
+          "invoice-rates-of-nought-stand-in-the-order-of-the-lines",
+          "invoice-what-a-line-pays-leaves-its-vat-out",
+          "invoice-two-rates-of-nought-are-one",
+          "invoice-only-the-first-late-payment-is-on-the-paper",
+          "invoice-a-payment-that-is-due-today-is-not-yet-on-the-paper",
+          "invoice-two-late-payments-are-due-on-the-day-of-the-first",
+          "invoice-a-paper-is-due-before-it-is-issued",
+          "invoice-what-is-invoiced-does-not-fill-the-payments",
+          "invoice-a-part-of-a-payment-asks-for-all-of-it-again",
+          "invoice-the-rest-of-a-payment-is-called-by-its-whole-name",
+          "invoice-elsewhere-two-late-payments-are-one-paper",
+          "invoice-elsewhere-the-invoices-here-count",
+          "invoice-elsewhere-the-earlier-payments-take-their-vat-from-the-whole",
+          "invoice-a-payment-that-is-not-there-gets-the-last-one-s-paper",
+          "invoice-what-was-taken-off-the-booking-is-asked-for-again",
+          "invoice-a-wrong-invoice-is-not-made-out-again",
+          "invoice-the-vat-of-a-wrong-invoice-stays-taken",
+          "invoice-the-credit-asked-for-is-off-the-oldest-invoice",
+          "invoice-the-credit-asked-for-is-more-than-the-invoice-has",
+          "invoice-an-invoice-credited-whole-is-to-be-credited-again",
+          "invoice-too-much-at-one-rate-is-set-against-another",
+          "invoice-a-rate-that-the-version-no-longer-has-is-not-looked-at",
+          "invoice-an-older-paper-s-odd-penny-of-vat-is-given-back",
+          "invoice-the-lines-are-listed-where-they-do-not-come-to-it",
+          "invoice-a-kept-deposit-is-asked-for-with-the-rest",
+          "invoice-money-that-has-its-invoice-is-invoiced-again",
+          "invoice-an-event-that-is-off-can-be-invoiced-with-nothing-held",
+          "invoice-a-payment-elsewhere-of-an-event-that-is-off-is-for-all-that-is-held",
+          "invoice-the-newest-money-belongs-to-the-oldest-invoice",
+          "invoice-what-was-given-back-is-still-there",
+          "invoice-two-payments-of-one-day-are-two-rows",
+          "invoice-cash-and-card-of-one-day-are-one-row",
+          "invoice-every-invoice-names-the-first-money",
+          "invoice-money-of-the-day-of-issue-has-a-day-of-tax-of-its-own",
+          "invoice-money-after-the-event-has-a-day-of-tax-of-its-own",
+          "invoice-the-event-s-day-counts-from-the-fourteenth-day",
+          "invoice-a-late-invoice-says-nothing-of-the-event-s-day",
+          "invoice-a-venue-without-vat-has-a-day-of-tax",
+          "invoice-the-price-of-one-is-rounded-to-pence",
+          "invoice-the-price-of-one-has-its-vat-in-it",
+          "invoice-the-price-of-one-before-vat-is-lessened-by-it",
+          "invoice-a-long-row-stops-in-the-middle-of-nothing",
+          "invoice-a-row-names-what-is-free",
+          "invoice-a-row-names-an-item-twice",
+          "invoice-a-row-names-the-items-of-every-rate",
+          "invoice-a-kept-deposit-is-called-a-balance",
+          "invoice-a-typed-day-is-taken-for-a-payment-that-has-its-own",
+          "invoice-a-day-that-has-passed-is-taken",
+          "invoice-a-changed-rate-is-not-seen",
+          "invoice-a-venue-that-has-left-vat-goes-on",
+          "invoice-missing-details-are-said-before-too-much-is-invoiced",
+          "invoice-a-name-of-spaces-is-a-name",
+          "invoice-a-test-has-bank-details",
+          "invoice-rows-a-penny-off-are-read",
+          "invoice-a-row-s-own-sums-are-not-looked-at",
+          "invoice-only-the-total-is-looked-at",
+          "invoice-vat-on-what-is-exempt-is-read",
+          "invoice-a-rate-without-the-venue-s-number-is-read",
+          "invoice-a-number-without-a-rate-is-read",
+          "invoice-one-rate-twice-is-read",
+          "invoice-a-treatment-with-another-s-rate-is-read",
+          "invoice-bank-details-on-a-test-are-read",
+          "invoice-more-received-than-it-is-for-is-read",
+          "invoice-words-with-a-space-too-many-are-read",
+          "invoice-the-hash-is-not-made-again",
+          "invoice-the-day-of-an-earlier-paper-is-not-asked-for",
+          "invoice-a-number-that-its-label-does-not-have-is-read",
+          "invoice-what-is-seen-and-what-is-issued-have-one-hash"
+        ]
+      }
+    }
+  }
+}

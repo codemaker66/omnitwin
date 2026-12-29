@@ -135,6 +135,30 @@ export const EventDayIssueSchema = z.object({
 }).strict();
 export type EventDayIssue = z.infer<typeof EventDayIssueSchema>;
 
+/** Which events the Day Board asks about in one read (GET /events/urgent-issues). */
+export const UrgentIssuesQuerySchema = z.object({
+  eventIds: z.string().max(4000)
+    .transform((value) => value.split(",").map((part) => part.trim()).filter((part) => part.length > 0))
+    .pipe(z.array(EventIdSchema).min(1).max(100)),
+}).strict();
+
+/**
+ * An urgent issue still open (open or in hand), as its room's card on the Day
+ * Board says it. A read of its own, so a page from before it never asks and an
+ * API from before it refuses the address, which the board reads as not known.
+ * Not strict: a later API may say more without this page losing the line.
+ */
+export const OpenUrgentIssueSchema = z.object({
+  id: EventDayIssueIdSchema,
+  eventId: EventIdSchema,
+  /** What was written, in staff's own words and cut where the bell cuts them. */
+  words: z.string().min(1).max(800),
+  loggedAt: z.iso.datetime(),
+  /** The room of the part of the day it was logged on; null when it names none. */
+  spaceId: z.uuid().nullable(),
+});
+export type OpenUrgentIssue = z.infer<typeof OpenUrgentIssueSchema>;
+
 export const TaskAssignmentSchema = z.object({
   id: TaskAssignmentIdSchema,
   opsTaskId: OpsTaskIdSchema,
