@@ -9,7 +9,6 @@ import { CameraReferenceComposer, CameraReferenceHeightSwitch } from "./componen
 import { PlannerCommandDeck } from "./components/editor/PlannerCommandDeck.js";
 import { VerticalToolbox } from "./components/editor/VerticalToolbox.js";
 import { PlannerScene } from "./components/editor/PlannerScene.js";
-import { GeneratedFurnitureProxyBadge } from "./components/editor/cockpit/FurnitureInspectionDock.js";
 import { useChairDialogStore } from "./stores/chair-dialog-store.js";
 import { answerChairQuestion, cancelChairQuestion } from "./lib/chair-question.js";
 import { useLayoutTimelinePreviewStore } from "./stores/layout-timeline-preview-store.js";
@@ -49,8 +48,6 @@ export function App({ compactDesktop = false }: { readonly compactDesktop?: bool
       >
         <PlannerScene />
       </div>
-
-      {!compactDesktop && <GeneratedFurnitureProxyBadge />}
 
       {/* Vertical icon toolbox — left edge (≥641px) or bottom rail (≤640px) */}
       <MarkupPersistence />

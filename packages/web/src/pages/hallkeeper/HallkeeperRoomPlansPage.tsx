@@ -114,5 +114,3 @@ export function HallkeeperRoomPlansPage(): ReactElement {
     </DashboardLayout>
   );
 }
-
-export default HallkeeperRoomPlansPage;

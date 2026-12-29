@@ -35,14 +35,6 @@
   pointer-events: auto;
 }
 
-.cockpit-minimap__title {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: #dca475;
-}
-
 .cockpit-minimap__plate {
   position: relative;
   display: block;

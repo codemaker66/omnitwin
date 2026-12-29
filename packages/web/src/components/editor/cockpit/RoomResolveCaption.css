@@ -1,5 +1,5 @@
 /* The quiet caption of "the room resolves" (CARD A2). Durations mirror
-   ROOM_RESOLVE_CAPTION_ENTER_MS / EXIT_MS / REDUCED_MOTION_MS in
+   ROOM_RESOLVE_CAPTION_ENTER_MS / EXIT_MS in
    lib/room-resolve-model.ts (pinned by its tests) — keep them in step.
    No backdrop-filter: the cockpit shell disables compositor filters.
    Sits in the stage's calm top-left corner (the top-center band belongs to
@@ -56,10 +56,5 @@
 @media (prefers-reduced-motion: reduce) {
   .room-resolve-caption {
     transform: translateY(0);
-    transition: opacity 120ms linear, visibility 0s linear 120ms;
-  }
-  .room-resolve-caption[data-visible="true"] {
-    transform: translateY(0);
-    transition: opacity 120ms linear, visibility 0s linear 0s;
   }
 }
