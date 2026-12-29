@@ -13,9 +13,9 @@ import {
 } from "three";
 import type { PlacedItem } from "../../lib/placement.js";
 import { getCatalogueItem } from "../../lib/catalogue.js";
+import { normalizeFurnitureScale } from "../../lib/furniture-scale.js";
 import {
   FurnitureProxy,
-  normalizedFurniturePresentationScale,
 } from "../FurnitureProxy.js";
 import { isFloorShadeMaterial } from "../meshes/crafted/crafted-materials.js";
 import { drawnRotationY } from "../meshes/crafted/crafted-turn.js";
@@ -318,7 +318,7 @@ export function createEditableInstancePool(
 }
 
 function editableInstanceScale(item: PlacedItem): number {
-  return normalizedFurniturePresentationScale(item.scale);
+  return normalizeFurnitureScale(item.scale);
 }
 
 const editableMotion = new Matrix4();
@@ -591,7 +591,7 @@ function DirectInstanceBatch({
       if (item === undefined) continue;
       matrixSource.position.set(item.x, item.y, item.z);
       matrixSource.rotation.set(0, drawnRotationY(item), 0);
-      matrixSource.scale.setScalar(normalizedFurniturePresentationScale(item.scale));
+      matrixSource.scale.setScalar(normalizeFurnitureScale(item.scale));
       matrixSource.updateMatrix();
       mesh.setMatrixAt(index, matrixSource.matrix);
     }

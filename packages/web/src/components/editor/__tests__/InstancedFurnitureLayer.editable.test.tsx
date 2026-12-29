@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { getCatalogueItemBySlug } from "../../../lib/catalogue.js";
 import { createPlacedItem, type PlacedItem } from "../../../lib/placement.js";
 import { usePlacementStore } from "../../../stores/placement-store.js";
-import { normalizedFurniturePresentationScale } from "../../FurnitureProxy.js";
+import { normalizeFurnitureScale } from "../../../lib/furniture-scale.js";
 import { mountInStubRoot, type StubRoot } from "../../__tests__/stub-r3f-root.js";
 import { craftedTurn, drawnRotationY } from "../../meshes/crafted/crafted-turn.js";
 import { disposeVariant, harvestVariant, InstancedFurnitureLayer } from "../InstancedFurnitureLayer.js";
@@ -87,7 +87,7 @@ function expectedMatrix(item: PlacedItem): number[] {
   const transform = new Object3D();
   transform.position.set(item.x, item.y, item.z);
   transform.rotation.set(0, drawnRotationY(item), 0);
-  transform.scale.setScalar(normalizedFurniturePresentationScale(item.scale));
+  transform.scale.setScalar(normalizeFurnitureScale(item.scale));
   transform.updateMatrix();
   return uploaded(transform.matrix.elements);
 }

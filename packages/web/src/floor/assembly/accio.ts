@@ -440,7 +440,6 @@ export function accioModel(options: AccioOptions = {}): AccioModel {
       dressingAfter: 0.5,
       dressingSpeed: 20,
     },
-    seatOrder: seatsFromAnchor,
     camera: { keys, lead: CAMERA_SPRING, follow: CAMERA_SPRING },
     light: ACCIO_SPRINGS.windowLight,
     flight: (id) => flights.get(id) ?? null,

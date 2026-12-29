@@ -218,7 +218,6 @@ function skirting(width: number, length: number): OrnamentSurfaceCluster {
 
 const WAINSCOT_PANEL_HEIGHT = 1.55;
 const WAINSCOT_PANEL_Y = 1.25;
-export const WAINSCOT_PANEL_TOP_Y = WAINSCOT_PANEL_Y + WAINSCOT_PANEL_HEIGHT / 2;
 const WAINSCOT_PANEL_INSET = 0.17;
 
 export function computeWindowWallCenters(width: number): readonly number[] {

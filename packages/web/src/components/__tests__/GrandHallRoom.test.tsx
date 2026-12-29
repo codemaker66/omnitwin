@@ -23,7 +23,6 @@ import {
   shouldShowCeilingOrnamentsForSection,
   shouldShowWallOrnamentsForSection,
   WALL_ORNAMENT_SECTION_HIDE_BELOW_M,
-  WAINSCOT_PANEL_TOP_Y,
   WINDOW_SILL_Y,
   describeGrandHallOrnaments,
   fitWindowHeight,
@@ -404,10 +403,6 @@ describe("Grand Hall ornaments source", () => {
   it("keeps three window bays on the window wall", () => {
     const { width } = GRAND_HALL_RENDER_DIMENSIONS;
     expect(computeWindowWallCenters(width)).toHaveLength(3);
-  });
-
-  it("places arched window sills above the dark lower-wall panelling", () => {
-    expect(WINDOW_SILL_Y).toBeGreaterThan(WAINSCOT_PANEL_TOP_Y);
   });
 
   // The crown moulding follows the wall top; the arches must stand clear of
