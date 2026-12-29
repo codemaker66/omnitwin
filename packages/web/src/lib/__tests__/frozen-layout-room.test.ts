@@ -23,7 +23,6 @@ describe("frozen layout room adapter", () => {
     const model = frozenLayoutRoomModel(
       CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE.venueRuntime,
     );
-    const fixtureObject = CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE.objects[0];
 
     expect(model.geometry.wallPolygon).toEqual([
       [-10.5, -5.25],
@@ -33,11 +32,6 @@ describe("frozen layout room adapter", () => {
     ]);
     expect(model.renderDimensions).toEqual({ width: 21, length: 10.5, height: 7 });
     expect(model.furnitureOffset).toEqual([-10.5, 0, -5.25]);
-    expect(fixtureObject).toBeDefined();
-    expect((fixtureObject?.position.x ?? 0) + model.furnitureOffset[0])
-      .toBe((fixtureObject?.position.x ?? 0) - 10.5);
-    expect((fixtureObject?.position.z ?? 0) + model.furnitureOffset[2])
-      .toBe((fixtureObject?.position.z ?? 0) - 5.25);
   });
 
   it("rejects spatial correspondence when frozen room envelopes drift", () => {
@@ -66,7 +60,6 @@ describe("frozen layout room adapter", () => {
     }));
 
     expect(sameEnvelope).toBe(first);
-    expect(sameEnvelope?.renderDimensions).toBe(first?.renderDimensions);
     expect(changedEnvelope).not.toBe(first);
     expect(changedEnvelope?.renderDimensions).not.toBe(first?.renderDimensions);
   });

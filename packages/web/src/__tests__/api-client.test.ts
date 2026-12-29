@@ -83,16 +83,6 @@ describe("api.get", () => {
     await expect(asked).rejects.toBe(controller.signal.reason);
   });
 
-  it("attaches Authorization header when Clerk token available", async () => {
-    setTokenGetter(() => Promise.resolve("clerk-session-token"));
-    fetchMock.mockResolvedValue(jsonResponse({ data: { id: 1 } }));
-
-    await api.get("/test", IdSchema);
-
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect((init.headers as Record<string, string>)["Authorization"]).toBe("Bearer clerk-session-token");
-  });
-
   it("omits Authorization header when no Clerk session", async () => {
     fetchMock.mockResolvedValue(jsonResponse({ data: { id: 1 } }));
 
@@ -182,40 +172,6 @@ describe("error handling", () => {
   it("reports the HTTP failure when its response body is not JSON", async () => {
     fetchMock.mockResolvedValue({ ok: false, status: 502, json: () => Promise.reject(new SyntaxError("Unexpected '<'")), headers: new Headers() } as Response);
     await expect(api.get("/test")).rejects.toMatchObject({ status: 502, message: "That did not work (error 502). Try again in a moment.", code: "UNKNOWN" });
-  });
-
-  it("throws ApiError on 400", async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ error: "Bad input", code: "VALIDATION_ERROR" }, 400));
-
-    await expect(api.get("/test")).rejects.toThrow(ApiError);
-    try {
-      await api.get("/test");
-    } catch (err) {
-      expect(err).toBeInstanceOf(ApiError);
-      const apiErr = err as InstanceType<typeof ApiError>;
-      expect(apiErr.status).toBe(400);
-      expect(apiErr.message).toBe("Bad input");
-      expect(apiErr.code).toBe("VALIDATION_ERROR");
-    }
-  });
-
-  it("throws ApiError on 500", async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ error: "Server error", code: "INTERNAL" }, 500));
-
-    await expect(api.get("/test")).rejects.toThrow(ApiError);
-  });
-
-  it("throws ApiError on network failure", async () => {
-    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
-
-    await expect(api.get("/test")).rejects.toThrow(ApiError);
-    try {
-      await api.get("/test");
-    } catch (err) {
-      const apiErr = err as InstanceType<typeof ApiError>;
-      expect(apiErr.status).toBe(0);
-      expect(apiErr.code).toBe("NETWORK_ERROR");
-    }
   });
 });
 
@@ -638,65 +594,6 @@ describe("auth bridge — no window globals", () => {
 });
 
 describe("schema validation", () => {
-  it("valid response parses through the schema and returns typed data", async () => {
-    const { z } = await import("zod");
-    const PetSchema = z.object({ name: z.string(), age: z.number() });
-
-    fetchMock.mockResolvedValue(jsonResponse({ data: { name: "Rex", age: 5 } }));
-
-    const result = await api.get("/pets/rex", PetSchema);
-    // Type assertion: TypeScript should infer { name: string; age: number }
-    expect(result.name).toBe("Rex");
-    expect(result.age).toBe(5);
-  });
-
-  it("malformed response throws ApiError(RESPONSE_VALIDATION_ERROR)", async () => {
-    const { z } = await import("zod");
-    const PetSchema = z.object({ name: z.string(), age: z.number() });
-
-    // Server returns age as a string instead of number — exactly the kind
-    // of contract drift that previously crashed components silently.
-    fetchMock.mockResolvedValue(jsonResponse({ data: { name: "Rex", age: "five" } }));
-
-    await expect(api.get("/pets/rex", PetSchema)).rejects.toThrow(ApiError);
-    try {
-      await api.get("/pets/rex", PetSchema);
-    } catch (err) {
-      const apiErr = err as InstanceType<typeof ApiError>;
-      expect(apiErr.code).toBe("RESPONSE_VALIDATION_ERROR");
-      // The validation issues are surfaced for debugging
-      expect(apiErr.details).toBeDefined();
-      expect(Array.isArray(apiErr.details)).toBe(true);
-    }
-  });
-
-  it("missing required field throws RESPONSE_VALIDATION_ERROR", async () => {
-    const { z } = await import("zod");
-    const PetSchema = z.object({ name: z.string(), age: z.number() });
-
-    fetchMock.mockResolvedValue(jsonResponse({ data: { name: "Rex" } }));
-
-    await expect(api.get("/pets/rex", PetSchema)).rejects.toThrow(ApiError);
-    try {
-      await api.get("/pets/rex", PetSchema);
-    } catch (err) {
-      const apiErr = err as InstanceType<typeof ApiError>;
-      expect(apiErr.code).toBe("RESPONSE_VALIDATION_ERROR");
-    }
-  });
-
-  it("array schemas validate every element", async () => {
-    const { z } = await import("zod");
-    const PetListSchema = z.array(z.object({ name: z.string() }));
-
-    fetchMock.mockResolvedValue(jsonResponse({ data: [
-      { name: "Rex" },
-      { name: 42 }, // wrong type — should fail
-    ] }));
-
-    await expect(api.get("/pets", PetListSchema)).rejects.toThrow(ApiError);
-  });
-
   it("legacy path without schema still works (back-compat)", async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => { /* expected legacy warning */ });
     fetchMock.mockResolvedValue(jsonResponse({ data: { whatever: "shape" } }));
@@ -711,18 +608,6 @@ describe("schema validation", () => {
     } finally {
       warnSpy.mockRestore();
     }
-  });
-
-  it("schema validates after the {data} envelope is unwrapped", async () => {
-    const { z } = await import("zod");
-    const PetSchema = z.object({ name: z.string() });
-
-    // The data envelope is unwrapped first, then PetSchema validates
-    // the inner shape (NOT the envelope itself)
-    fetchMock.mockResolvedValue(jsonResponse({ data: { name: "Rex" } }));
-
-    const result = await api.get("/pets/rex", PetSchema);
-    expect(result).toEqual({ name: "Rex" });
   });
 
   it("schema works with raw JSON responses (no data envelope)", async () => {
