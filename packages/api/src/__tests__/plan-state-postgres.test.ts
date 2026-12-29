@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import { planDocumentDigest, readPlanLoadResponse, type PlanEnvelopeV1 } from "@omnitwin/types";
+import { PlanLoadResponseSchema, planDocumentDigest, readPlanLoadResponse, type PlanEnvelopeV1 } from "@omnitwin/types";
 import { PlanStateAnswerSchema, type PlanStateAnswer } from "@omnitwin/types/plan-save";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
@@ -93,6 +93,7 @@ describe.skipIf(target === undefined)("where a plan stands, on the migrated data
   const stateOf = (at: FastifyInstance, id: string, headers?: Record<string, string>) => ask(at, `/plans/${id}/state`, headers);
 
   function envelopeIn(body: unknown): PlanEnvelopeV1 {
+    PlanLoadResponseSchema.parse(body);
     const read = readPlanLoadResponse(body);
     if (read.kind !== "whole") throw new Error("A document this version cannot read");
     return read.envelope;
@@ -128,7 +129,7 @@ describe.skipIf(target === undefined)("where a plan stands, on the migrated data
         const sentAt = HELD.includes(PLAN_KINDS[name].review) && envelope.access.as !== "link" ? PLAN_SENT_AT : null;
         expect({ status: state.status, cacheControl: state.cacheControl, data: stateIn(state.body) }, where).toEqual({
           status: 200, cacheControl: NO_STORE, data: {
-            revision, removals, notesRemovedAt, reviewStatus: PLAN_KINDS[name].review, sentAt, savedSinceSent: null, access: accessOf(envelope),
+            revision, removals, notesRemovedAt, reviewStatus: PLAN_KINDS[name].review, answeredAt: null, sentAt, savedSinceSent: null, access: accessOf(envelope),
             savedAt: new Date(NOON - 3 * MINUTE_MS).toISOString(), guests: null, serverNow: new Date(clock).toISOString(),
           },
         });
@@ -260,7 +261,9 @@ describe.skipIf(target === undefined)("where a plan stands, on the migrated data
             // Written down here, not taken from either: who may change it.
             const held = HELD.includes(PLAN_KINDS[name].review) && asker !== "the venue's admin" && asker !== "a platform administrator";
             const furnished = !name.includes("not furnished");
-            expect(access.mode, where).toBe(openTo(name) && furnished && !held ? "edit" : "view");
+            // A visitor's plan is not adopted while it belongs to nobody, whatever the switch says and whoever opens it.
+            const visitors = "preview" in PLAN_KINDS[name];
+            expect(access.mode, where).toBe(openTo(name) && !visitors && furnished && !held ? "edit" : "view");
           }
         }
         expect(opened, setting).toBe(PLAN_MEETINGS_OPEN);

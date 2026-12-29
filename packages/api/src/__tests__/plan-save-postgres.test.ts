@@ -16,7 +16,7 @@ import {
 import {
   asSent, composeSave, copyOf, everythingStoredOf, nudged, savingBench, withPieces, type Answered, type ComposedSave, type DeviceCopy, type PlantOptions, type SavingBench,
 } from "./helpers/plan-saving.js";
-import { STORED_CARRIED, STORED_NOTE, STORED_PLAN_NAMES, storedPlan, type StoredPlan } from "./helpers/stored-plans.js";
+import { STORED_CARRIED, STORED_EVENT, STORED_NOTE, STORED_PLAN_NAMES, storedPlan, type StoredPlan } from "./helpers/stored-plans.js";
 
 // ---------------------------------------------------------------------------
 // Saving a plan kept as one document, with the save route open: PUT
@@ -469,6 +469,138 @@ describe.skipIf(target === undefined)("saving a plan kept as one document, on th
     expect(right).toEqual(wrong);
   }));
 
+  // --- What the plan is for ------------------------------------------------
+
+  it("what the plan is for is saved with it, shown to whoever may see its notes, and taken away again", async () => bench.whileOpen(async () => {
+    const { brief } = storedPlan("event-details").answered;
+    const { plan, headers, copy } = await opened(storedPlan("rigid-groups"), OWNER);
+    const first = saved(await bench.send(plan.id, composeSave(copy, { ...copy.document, brief }), headers));
+    expect(first.revision).toBe(2);
+    for (const asker of [OWNER, STAFF, PLAN_ASKERS["a platform administrator"]]) {
+      const { document, digest } = await bench.open(plan.id, as(asker, plan));
+      expect([document.brief, digest]).toEqual([brief, first.digest]);
+    }
+    const now = await held(plan.id);
+    expect(now.document?.document.brief).toEqual(brief);
+    // It is kept in the document, and in no row and no entry's objects.
+    expect(JSON.stringify([now.rows, now.history?.map(({ payload }) => payload["objects"]), now.plan["name"]])).not.toMatch(/CANARYEVENT|CANARYUSE/u);
+    // Nothing on the floor moved, so nothing that goes by where the pieces stand has ended.
+    expect(now.history?.at(-1)?.payload["earlier"]).toBeUndefined();
+
+    const second = composeSave({ ...copy, revision: 2, digest: first.digest, document: { ...copy.document, brief } }, { ...copy.document, brief: null });
+    expect(saved(await bench.send(plan.id, second, headers))).toMatchObject({ revision: 3, digest: copy.digest });
+    expect((await bench.open(plan.id, headers)).document.brief).toBeNull();
+    expect(await verifyPlanProjections(bench.db)).toMatchObject({ mismatched: 0, unread: 0 });
+  }));
+
+  it("the guest count is the room's own, else the event's; it goes with the event's, and stays when the room alone had said one", async () => bench.whileOpen(async () => {
+    const { brief } = storedPlan("event-details").answered;
+    if (brief === null) throw new Error("no brief");
+    const { plan, headers, copy } = await opened(storedPlan("rigid-groups"), OWNER);
+    let now = copy;
+    const guestsOf = async (document: PlanSentDocumentV1): Promise<unknown> => {
+      const { revision, digest } = saved(await bench.send(plan.id, composeSave(now, document), headers));
+      now = { ...now, revision, digest, document };
+      return (await held(plan.id)).plan["guest_count"];
+    };
+    const saying = (plannedGuests: number | null, guests: string): PlanSentDocumentV1 => ({ ...copy.document, counts: { plannedGuests }, brief: { ...brief, guests } });
+    expect(await guestsOf(saying(62, "96"))).toBe(62);
+    expect(await guestsOf(saying(null, "96"))).toBe(96);
+    // Somebody has taken the number out of the event, and nobody says another.
+    expect(await guestsOf(saying(null, ""))).toBe(0);
+    // A room that is cleared says nothing of how many come.
+    expect(await guestsOf(saying(40, ""))).toBe(40);
+    expect(await guestsOf(saying(null, ""))).toBe(40);
+    // The whole event goes, and its number with it.
+    expect(await guestsOf(saying(null, "50"))).toBe(50);
+    expect(await guestsOf({ ...copy.document, counts: { plannedGuests: null }, brief: null })).toBe(0);
+    expect(await guestsOf({ ...copy.document, counts: { plannedGuests: null }, brief: null })).toBe(0);
+  }));
+
+  it("a save from a copy that was read without it keeps it, whoever sends it, and says a digest without it", async () => bench.whileOpen(async () => {
+    const description = storedPlan("event-details");
+    const { plan, headers, copy } = await opened(description, LINK, { preview: true });
+    expect(copy.document.brief).toBeNull();
+    const moved = nudged(copy.document);
+    const answer = saved(await bench.send(plan.id, composeSave(copy, moved), headers));
+    expect(answer.digest).toBe(planDocumentDigest((await bench.open(plan.id, headers)).document));
+    const whole = await bench.open(plan.id, as(MAKER, plan));
+    expect(whole.document.brief).toEqual(description.answered.brief);
+    // The maker's own copy may have been read by the link, before the browser had its secret back: it is not a word that the event is gone.
+    const older = copyOf(await bench.open(plan.id, headers));
+    expect(saved(await bench.send(plan.id, composeSave(older, nudged(older.document)), as(MAKER, plan))).revision).toBe(3);
+    const after = await bench.open(plan.id, as(MAKER, plan));
+    expect(after.document.brief).toEqual(description.answered.brief);
+    expect(after.plan.guestCount).toBe(96);
+  }));
+
+  it("a brief beside a copy that was read without it is refused by its place, whether or not the plan has one", async () => bench.whileOpen(async () => {
+    const { brief } = storedPlan("event-details").answered;
+    for (const name of ["event-details", "rigid-groups"] as const) {
+      const { plan, copy } = await opened(storedPlan(name), LINK, { preview: true });
+      const mine = composeSave(copy, { ...copy.document, brief });
+      const { details, error } = await refusedWith(plan, 422, "FIELD_HELD", () => bench.send(plan.id, mine, as(LINK, plan)));
+      expect(DocumentInvalidDetailsSchema.parse(details)).toEqual({ issues: [{ path: ["document", "brief"], rule: "field_held" }] });
+      expect(error).not.toContain("CANARY");
+      // Nor from somebody who may see it, while what they hold was read without it.
+      await refusedWith(plan, 422, "FIELD_HELD", () => bench.send(plan.id, mine, as(MAKER, plan)));
+      // Saying that nothing was withheld makes nobody a reader of it.
+      await refusedWith(plan, 422, "FIELD_HELD", () => bench.send(plan.id, composeSave({ ...copy, withheld: [] }, { ...copy.document, brief }), as(LINK, plan)));
+    }
+  }));
+
+  it("a copy that was read without the plan's notes alone says what the event is, and the notes stay as they are", async () => bench.whileOpen(async () => {
+    const { plan, headers, copy } = await opened(storedPlan("event-details"), OWNER);
+    const { brief } = copy.document;
+    const bare = bareOf(copy.document);
+    if (brief === null) throw new Error("no brief");
+    expect(bare).not.toEqual(copy.document);
+    const older: DeviceCopy = { ...copy, withheld: ["notes"], digest: planDocumentDigest(bare), document: bare };
+    const mine = { ...brief, title: "The name they gave it" };
+    const answer = saved(await bench.send(plan.id, composeSave(older, { ...bare, brief: mine }), headers));
+    expect([answer.revision, answer.digest]).toEqual([2, planDocumentDigest({ ...bare, brief: mine })]);
+    expect((await bench.open(plan.id, headers)).document).toEqual({ ...copy.document, brief: mine });
+  }));
+
+  it("nobody who is not shown what the plan is for can try it, against the base, the save's id or the conflict", async () => bench.whileOpen(async () => {
+    const { plan, copy: whole } = await opened(storedPlan("event-details"), MAKER, { preview: true });
+    const link = as(LINK, plan);
+    const { brief } = whole.document;
+    if (brief === null) throw new Error("no brief");
+    const noteless = (document: PlanSentDocumentV1): PlanSentDocumentV1 => ({ ...bareOf(document), brief: null });
+    const guessing = (title: string): DeviceCopy => {
+      const document = { ...whole.document, brief: { ...brief, title } };
+      return { ...whole, document, digest: planDocumentDigest(document) };
+    };
+    const bothTold = async (send: (copy: DeviceCopy) => Promise<Answered>) => {
+      const [right, wrong] = [refusal(await send(guessing(STORED_EVENT))), refusal(await send(guessing("a wrong guess at the event")))];
+      expect(right).toEqual(wrong);
+      return right;
+    };
+    expect(await bothTold((copy) => bench.send(plan.id, composeSave(copy, noteless(nudged(copy.document))), link))).toMatchObject({ code: "REVISION_CONFLICT" });
+    saved(await bench.send(plan.id, composeSave(whole, nudged(whole.document)), as(MAKER, plan)));
+    expect(await bothTold((copy) => bench.send(plan.id, composeSave(copy, noteless(copy.document), { previousSaveIds: [composeSave(copy, nudged(copy.document)).saveId] }), link)))
+      .toMatchObject({ code: "REVISION_CONFLICT", details: { previousSaveLanded: { state: "cannot-say" } } });
+    // Sent again as it was, by the link: a right guess is told what a wrong one is told.
+    const again = await bothTold((copy) => bench.send(plan.id, composeSave(copy, nudged(copy.document)), link));
+    expect(JSON.stringify(again)).not.toContain("replayed");
+    expect(saved(await bench.send(plan.id, composeSave(whole, nudged(whole.document)), as(MAKER, plan)))).toMatchObject({ revision: 2, replayed: true });
+  }));
+
+  it("a plan with no note tells no link reader by its save's id what it is for", async () => bench.whileOpen(async () => {
+    const { brief } = storedPlan("event-details").answered;
+    const { plan, headers, copy } = await opened(storedPlan("rigid-groups"), MAKER, { preview: true });
+    const first = composeSave(copy, { ...copy.document, brief });
+    saved(await bench.send(plan.id, first, headers));
+    const told = async (previousSaveIds: readonly string[]) => {
+      const now = copyOf(await bench.open(plan.id, as(LINK, plan)));
+      return RevisionConflictDetailsSchema.parse((await refusedWith(plan, 409, "REVISION_CONFLICT", () => bench.send(
+        plan.id, composeSave({ ...now, revision: 1 }, nudged(now.document), { previousSaveIds }), as(LINK, plan)))).details).previousSaveLanded;
+    };
+    expect(await told([first.saveId])).toEqual(await told([composeSave(copy, { ...copy.document, brief: brief === null ? null : { ...brief, title: "a wrong guess" } }).saveId]));
+    expect(await told([first.saveId])).toEqual({ state: "cannot-say" });
+  }));
+
   it("a copy read before words were removed is told that, and not that a colleague changed the plan", async () => bench.whileOpen(async () => {
     const { plan, headers, copy } = await opened(storedPlan("stack-of-ten"));
     await asRowsWriter("UPDATE placed_objects SET metadata = metadata - 'notes' WHERE configuration_id = $1 AND metadata ? 'notes'", [plan.id]);
@@ -622,7 +754,7 @@ describe.skipIf(target === undefined)("saving a plan kept as one document, on th
     expect(await all(plan.id)).toBe(before);
   }));
 
-  it("a review holds a client's save and never the venue's own admin; a room nobody furnishes and a plan kept as rows are saved by no one", async () => bench.whileOpen(async () => {
+  it("a review holds a client's save and never the venue's own admin; a room nobody furnishes, and a plan kept as rows while adoption is closed, are saved by no one", async () => bench.whileOpen(async () => {
     for (const review of ["submitted", "under_review", "approved", "archived"]) {
       const { plan, headers, copy } = await opened(storedPlan("rigid-groups"), OWNER, { ownerId: bench.them.readers.owner.id, review });
       const { details } = await refusedWith(plan, 409, "CONFIG_LOCKED", () => bench.send(plan.id, composeSave(copy, nudged(copy.document)), headers));
@@ -634,13 +766,10 @@ describe.skipIf(target === undefined)("saving a plan kept as one document, on th
     const other = await opened(storedPlan("rigid-groups"), STAFF, { ...(saloon === undefined ? {} : { spaceId: saloon }) });
     await refusedWith(other.plan, 409, "ROOM_NOT_FURNISHED", () => bench.send(other.plan.id, composeSave({ ...other.copy, revision: 4 }, nudged(other.copy.document)), other.headers));
 
-    // Nothing in this version turns a row plan into a document plan, whatever the switch in the database holds.
-    await bench.pool.query("UPDATE plan_save_switches SET adoption = 'open'");
     const rowPlan = bench.them.plan("a claimed plan");
     const envelope = await bench.open(rowPlan.id, as(STAFF, rowPlan));
     expect(envelope.access).toMatchObject({ mode: "view", viewReason: "saving-not-open" });
     await refusedWith(rowPlan, 409, "SAVING_NOT_OPEN", () => bench.send(rowPlan.id, composeSave(copyOf(envelope)), as(STAFF, rowPlan)));
-    await bench.pool.query("UPDATE plan_save_switches SET adoption = 'closed'");
   }));
 
   it("a request with two faults is told the earlier one", async () => bench.whileOpen(async () => {
@@ -736,8 +865,9 @@ describe.skipIf(target === undefined)("saving a plan kept as one document, on th
   it("the log of a save and of a refusal holds no word of the document and names no public preview", async () => bench.whileOpen(async () => {
     const preview = await opened(storedPlan("stack-of-ten"), LINK, { preview: true });
     const owned = await opened(storedPlan("carried-keys"));
+    const forAnEvent = await opened(storedPlan("event-details"));
     const from = bench.lines.length;
-    for (const { plan, headers, copy } of [preview, owned]) {
+    for (const { plan, headers, copy } of [preview, owned, forAnEvent]) {
       saved(await bench.send(plan.id, composeSave(copy, adding(nudged(copy.document), { ...newPiece(1, 1), label: "CANARYNEWLABEL" })), headers));
       for (const document of [copy.document, adding(copy.document, newPiece(40, 1)), withPieces(copy.document, () => [])]) {
         expect((await bench.send(plan.id, composeSave(copy, document), headers)).statusCode).toBe(409);

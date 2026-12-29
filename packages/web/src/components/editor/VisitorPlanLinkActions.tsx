@@ -322,6 +322,8 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
                 <li key={link.id} className="visitor-link__row">
                   <span className="visitor-link__row-text">
                     Made {madeAt} · works until {formatLinkUntil(link.expiresAt, link.timezone)}
+                    {/* Made in the new planner, whose page said so. The line above is about the links made here. */}
+                    {link.outlivesClaim === true && ", also after you save the plan to an account"}
                   </span>
                   {asking === link.id ? (
                     <div className="visitor-link__ask" role="group" aria-labelledby={askedId} ref={questionRef}>

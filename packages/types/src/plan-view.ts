@@ -26,6 +26,19 @@ export const PLAN_VIEW_LINK_LIMIT = 5;
 /** A view token: 32 random bytes (256 bits) in unpadded base64url. */
 export const PlanViewTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/u);
 
+/**
+ * What a plan is, for somebody who only sees it through a link, so that they take it for no more than it is. Nothing is
+ * said of what passes between its planner and the venue: a plan that was sent, sent back or turned down is "not
+ * approved", and no more.
+ */
+export const PLAN_VIEW_STANDINGS = ["visitor", "organiser", "venue", "approved", "put-away"] as const;
+export const PlanViewStandingSchema = z.object({
+  kind: z.enum(PLAN_VIEW_STANDINGS),
+  /** When the venue approved it; null for any other plan, and for one whose day was not kept. */
+  approvedAt: z.iso.datetime().nullable(),
+});
+export type PlanViewStanding = z.infer<typeof PlanViewStandingSchema>;
+
 /** One placed item as the view draws it: a footprint, never an id. */
 export const PlanViewFootprintSchema = z.object({
   name: z.string().min(1).max(200),
@@ -56,7 +69,10 @@ export const PlanViewSchema = z.object({
   roomName: z.string().min(1).max(200),
   /** The organiser's own name for the plan; null while it is the default. */
   planName: z.string().min(1).max(200).nullable(),
+  /** The one line a page from before `standing` can read. A page that knows `standing` goes by that. */
   provenance: z.literal(VISITOR_PLAN_PROVENANCE),
+  /** Absent from an API older than the field, which shows visitors' plans only. */
+  standing: PlanViewStandingSchema.optional(),
   lastChangedAt: z.iso.datetime(),
   /** When this link stops working, unless the organiser stops it sooner. */
   linkExpiresAt: z.iso.datetime(),
@@ -69,6 +85,23 @@ export const PlanViewSchema = z.object({
 });
 export type PlanView = z.infer<typeof PlanViewSchema>;
 
+/** The line under a plan's name, on the page and on the paper. `day` writes a moment as a day in the venue's clock. */
+export function planViewStandingLine(standing: PlanViewStanding | undefined, day: (at: string) => string): string {
+  switch (standing?.kind) {
+    case undefined:
+    case "visitor":
+      return VISITOR_PLAN_PROVENANCE;
+    case "organiser":
+      return "Drawn by the organiser; not approved by the venue.";
+    case "venue":
+      return "Drawn by the venue.";
+    case "approved":
+      return standing.approvedAt === null ? "Approved by the venue." : `Approved by the venue on ${day(standing.approvedAt)}.`;
+    case "put-away":
+      return "The venue has put this plan away.";
+  }
+}
+
 /** A working link as its organiser sees it. The token itself is shown once. */
 export const PlanViewLinkSchema = z.object({
   id: z.uuid(),
@@ -79,6 +112,9 @@ export const PlanViewLinkSchema = z.object({
    *  person they send the link to. Absent from an API older than the field, and
    *  read as absent if it is not a name: a clock never hides a link. */
   timezone: z.string().min(1).max(100).optional().catch(undefined),
+  /** Whether it goes on once the plan is saved to an account. Beside a plan that is nobody's yet, whoever reads a list of
+   *  its links is told of each which it is: links of both kinds can stand in it. Absent from an API older than the field. */
+  outlivesClaim: z.boolean().optional(),
 });
 export type PlanViewLink = z.infer<typeof PlanViewLinkSchema>;
 
@@ -87,3 +123,11 @@ export const IssuedPlanViewLinkSchema = PlanViewLinkSchema.extend({
   token: PlanViewTokenSchema,
 });
 export type IssuedPlanViewLink = z.infer<typeof IssuedPlanViewLinkSchema>;
+
+/**
+ * What a page sends to make a link to a plan that is its reader's to share. The page chooses the link's id and its token,
+ * as a browser chooses the secret of a plan it makes: a press whose answer was lost is asked again with the same two, and
+ * however often it is asked, and in whatever order the platform gets to it, there is one link with one address.
+ */
+export const MakePlanLinkSchema = z.strictObject({ id: z.uuid().toLowerCase(), token: PlanViewTokenSchema });
+export type MakePlanLink = z.infer<typeof MakePlanLinkSchema>;
