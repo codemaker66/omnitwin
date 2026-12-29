@@ -13,9 +13,8 @@ Claude is called through `AnthropicAIGenerationAdapter`
 drafts by T-646 and selected by `AI_ASSISTANT_PROVIDER=anthropic` with
 `AI_ASSISTANT_MODEL` and `AI_ASSISTANT_API_KEY` (no base URL is required; an
 optional `AI_ASSISTANT_WORKSPACE_ID` serves Console keys not scoped to one
-workspace). Any other provider name is the bespoke HTTP gateway
-(`HttpAIGenerationAdapter`), unchanged; with AI off or the environment
-incomplete, `DisabledAIGenerationAdapter` answers.
+workspace). With AI off, the environment incomplete or any other provider named,
+`DisabledAIGenerationAdapter` answers, saying why.
 
 T-650 adds `generateStructured` to the Anthropic adapter. It sends
 `output_config: { effort: "medium", format: { type: "json_schema", schema } }`
@@ -30,10 +29,8 @@ default client pins its log level to `warn` so an environment debug level
 cannot log request bodies. Errors carry a status, reason or contract paths,
 never the description.
 
-Only the Anthropic provider reads briefs:
-`createAIStructuredGenerationAdapterFromEnv` returns it, or a disabled reader
-that says "Reading event briefs needs the Anthropic provider" when the gateway
-is configured. The routes fail exactly as for drafts: any provider failure is
+The same provider reads briefs (`createAIGenerationAdapterFromEnv`). The routes
+fail exactly as for drafts: any provider failure is
 502 `AI_DRAFT_GENERATION_FAILED`, and AI off is 503 `AI_ASSISTANT_DISABLED`.
 
 Every call, brief or draft, is metered (T-656). It is attributed to a venue
@@ -57,8 +54,7 @@ stub; leave it unset in production.
 staff, hallkeeper) at its own venue, or a platform admin. `GET
 /event-architect/brief-drafts/status` returns the reader's `AIAssistantStatus`;
 the page shows "Describe the event" only when it says `configured`, and a 503
-`AI_ASSISTANT_DISABLED` hides it for the visit. Only the Anthropic provider
-reads briefs; with the gateway configured, the status says why it is off.
+`AI_ASSISTANT_DISABLED` hides it for the visit.
 
 The flow (`services/event-brief-draft.ts`):
 

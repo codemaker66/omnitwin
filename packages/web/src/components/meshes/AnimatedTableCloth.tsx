@@ -103,11 +103,6 @@ export function easeOutQuint(t: number): number {
   return 1 - inv * inv * inv * inv * inv;
 }
 
-/** Ease-in-out sine: gentle S-curve for the rise anticipation. */
-export function easeInOutSine(t: number): number {
-  return -(Math.cos(Math.PI * t) - 1) / 2;
-}
-
 /** Back ease-out: slight overshoot then settle (for scale). */
 export function easeOutBack(t: number): number {
   const c1 = 1.70158;
@@ -204,8 +199,6 @@ export function computeDrapeProgress(t: number): number {
  * A ring of displacement travels outward from center, fading over time.
  *
  * @param positions     - The vertex position array (modified in place)
- * @param tableHeight   - Table height (Y of the disc top)
- * @param tableRadius   - Radius of the table top
  * @param t             - Global animation time [0, 1]
  * @param discVertCount - Number of vertices in the disc portion
  * @param radialSegments - Segments around circumference
@@ -213,8 +206,6 @@ export function computeDrapeProgress(t: number): number {
  */
 export function applyWaveRipple(
   positions: Float32Array,
-  _tableHeight: number,
-  _tableRadius: number,
   t: number,
   discVertCount: number,
   radialSegments: number,
@@ -540,7 +531,7 @@ function SpiralTableCloth({
 
     // Apply wave ripple distortion to the positions
     if (isRound) {
-      applyWaveRipple(result.positions, tableItem.height, renderRadius, t, discVertCount, radialSegments, discRings);
+      applyWaveRipple(result.positions, t, discVertCount, radialSegments, discRings);
     }
 
     const geom = meshRef.current?.geometry;

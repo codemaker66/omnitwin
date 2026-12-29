@@ -442,10 +442,6 @@ export function withGlazingClosed<T>(glazing: { readonly open: { value: number }
   }
 }
 
-// ---------------------------------------------------------------------------
-// Glass
-// ---------------------------------------------------------------------------
-
 export type GlassPresetName = "physical" | "clear" | "lustre";
 
 export interface GlassPreset {

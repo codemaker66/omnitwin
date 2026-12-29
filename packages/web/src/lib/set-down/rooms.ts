@@ -58,7 +58,6 @@ export interface RoomAcoustics {
   readonly surfaces: readonly RoomSurface[];
   /** Per-band multiplier on the Eyring time, fitted by the ray tracer (Task 7). */
   readonly calibration: BandValues;
-  readonly source: string;
 }
 
 /** The floor rectangle a reference layout is set out in, centred on the room. */
@@ -243,8 +242,6 @@ function grandHall(): RoomAcoustics {
       surface("velour-drape", curtains, "wall"),
     ],
     calibration: TRACER_CALIBRATION["grand-hall"],
-    source:
-      "hall-spec.ts (scan of 11 July 2026): plan, ceiling, HALL_OPENINGS windows and HALL_DOORS doors; the scanned dome (HALL_DOME, domeHeightAt), integrated, its material EST; dado to the scanned 1.95 m cap rail, less each opening's part of that band; curtains 2 x 0.9 m a window (EST); EST, the plan's choices: the floor as oak boards on joists, the flat ceiling as plaster on lath (HES records a new hall ceiling in 1955), the wall above the dado half panelling and half plaster",
   };
 }
 
@@ -289,8 +286,6 @@ function saloon(): RoomAcoustics {
       surface("timber-door", door, "opening"),
     ],
     calibration: TRACER_CALIBRATION.saloon,
-    source:
-      "survey: 11.8 m long (measured), 7.1 m wide (EST, the midpoint of the measured 6.8-7.4 m), 5.60 m mean ceiling (measured, the mesh's area mean); EST: walls 70 % panelling, three 2.0 x 3.5 m leaded windows, marble 2 m2, one 1.6 x 2.6 m door",
   };
 }
 
@@ -484,8 +479,6 @@ function robertAdamRoom(): RoomAcoustics {
       surface("timber-door", doors, "opening"),
     ],
     calibration: TRACER_CALIBRATION["robert-adam-room"],
-    source:
-      "T-662's outline (#442, tools/surveyed-rooms/robert-adam-room.room.json and its measure README): lower section 112.06 m2 with the steps (README 109.0 + 3.1 m2) at a 3.003 m mean height, upper 52.46 m2 (README 52.5 m2) at 2.219 m above its floor (the outline's flat ceiling and raised field, replacing R66's 2.2 m), both the area means of the outline's ceiling regions; walls 260.48 m2 at their measured heights (97.39 m of wall, the screen wall at its arc) and 1.0 m2 over the 2.375 m arch; openings as measured (README, Openings): two windows 2.26 x 2.072 and 2.23 x 2.079 m, the glazed entrance screen 2.72 x 2.46 m (taken as glass, EST), five doors 11.38 m2; no curtain at the arch (#442); the lift's upper landing left out; materials EST: oak boards on joists, plaster-on-lath ceilings under the timber floors above, plaster walls",
   };
 }
 
@@ -539,8 +532,6 @@ function receptionRoom(): RoomAcoustics {
       surface("velour-drape", 4 * 2 * 1.2 * 2.6, "wall"),
     ],
     calibration: TRACER_CALIBRATION["reception-room"],
-    source:
-      "survey: an L of 100 m2 (measured; its arms from the room-geometries.ts trace, scaled, EST) under a 2.89 m mean ceiling (measured, the mesh's area mean); EST: plasterboard walls and ceiling, timber on a slab, four 1.2 x 2.4 m windows with sheers and velour drapes, two glazed doors of 1.6 x 2.6 m",
   };
 }
 
@@ -572,8 +563,6 @@ function gallery(slug: "north-gallery" | "south-gallery"): RoomAcoustics {
       surface("timber-door", door, "opening"),
     ],
     calibration: TRACER_CALIBRATION[slug],
-    source:
-      "XGRIDS scans: 11.5 x 4.1 x 2.8 m (measured); plasterboard walls and ceiling of the 2003 attic fit-out (EST); EST: two 1.0 x 1.6 m sashes and a 2.0 x 1.6 m front window, one door of 1.6 x 2.6 m",
   };
 }
 

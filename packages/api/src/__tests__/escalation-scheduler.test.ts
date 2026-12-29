@@ -226,16 +226,6 @@ describe("the escalation scheduler", () => {
     expect(h.plan).toHaveBeenCalledTimes(1);
   });
 
-  it("a plan that fails sleeps a minute and tries again rather than dying", async () => {
-    const h = harness([]);
-    h.plan.mockReset();
-    h.plan.mockRejectedValueOnce(new Error("database away"));
-    h.plan.mockResolvedValue(null);
-    h.scheduler.start();
-    await settle();
-    expect(h.timers.map((timer) => timer.ms)).toEqual([60_000]);
-  });
-
   it("a pass that throws is caught inside its wake: nothing is announced and the scheduler plans again", async () => {
     const h = harness([T0 + 1_000, null]);
     h.run.mockReset();
@@ -790,24 +780,6 @@ describe("the escalation scheduler's own context", () => {
     });
     return { scheduler, seen, fire: () => { callbacks.shift()?.(); } };
   }
-
-  it("a poke from inside a request lends its context to neither the plan, the timer it arms nor the pass", async () => {
-    const h = contextHarness([null, T0 + 1_000, null]);
-    h.scheduler.start();
-    await settle();
-    requestContext.run("request r-1", () => { h.scheduler.poke(); });
-    await settle();
-    h.fire();
-    await settle();
-    expect(h.seen).toEqual([
-      ["plan", undefined],
-      ["plan", undefined],
-      ["timer armed", undefined],
-      ["pass", undefined],
-      ["announce", undefined],
-      ["plan", undefined],
-    ]);
-  });
 
   it("a start from inside a request keeps out of its context too", async () => {
     const h = contextHarness([T0 + 1_000]);

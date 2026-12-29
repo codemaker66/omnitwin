@@ -9,10 +9,6 @@ beforeEach(() => {
   useMeasurementStore.setState(initialState, true);
 });
 
-// ---------------------------------------------------------------------------
-// Initial state
-// ---------------------------------------------------------------------------
-
 describe("initial state", () => {
   it("starts inactive", () => {
     expect(useMeasurementStore.getState().active).toBe(false);
@@ -26,10 +22,6 @@ describe("initial state", () => {
     expect(useMeasurementStore.getState().measurements).toHaveLength(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// activate / deactivate / toggle
-// ---------------------------------------------------------------------------
 
 describe("activate / deactivate", () => {
   it("activate sets active to true", () => {
@@ -46,25 +38,7 @@ describe("activate / deactivate", () => {
     expect(useMeasurementStore.getState().active).toBe(false);
     expect(useMeasurementStore.getState().pendingPoint).toBeNull();
   });
-
-  it("toggle flips active state", () => {
-    useMeasurementStore.getState().toggle();
-    expect(useMeasurementStore.getState().active).toBe(true);
-    useMeasurementStore.getState().toggle();
-    expect(useMeasurementStore.getState().active).toBe(false);
-  });
-
-  it("toggle clears pending when deactivating", () => {
-    useMeasurementStore.getState().activate();
-    useMeasurementStore.getState().placePoint([1, 2, 3]);
-    useMeasurementStore.getState().toggle(); // deactivate
-    expect(useMeasurementStore.getState().pendingPoint).toBeNull();
-  });
 });
-
-// ---------------------------------------------------------------------------
-// placePoint
-// ---------------------------------------------------------------------------
 
 describe("placePoint", () => {
   it("does nothing when inactive", () => {
@@ -112,20 +86,7 @@ describe("placePoint", () => {
     expect(measurements[0]?.id).toBe(1);
     expect(measurements[1]?.id).toBe(2);
   });
-
-  it("can place multiple measurements sequentially", () => {
-    useMeasurementStore.getState().activate();
-    for (let i = 0; i < 5; i++) {
-      useMeasurementStore.getState().placePoint([0, 0, 0]);
-      useMeasurementStore.getState().placePoint([i + 1, 0, 0]);
-    }
-    expect(useMeasurementStore.getState().measurements).toHaveLength(5);
-  });
 });
-
-// ---------------------------------------------------------------------------
-// cancelPending
-// ---------------------------------------------------------------------------
 
 describe("cancelPending", () => {
   it("clears pending point", () => {
@@ -148,38 +109,6 @@ describe("cancelPending", () => {
     expect(useMeasurementStore.getState().pendingPoint).toBeNull();
   });
 });
-
-// ---------------------------------------------------------------------------
-// removeMeasurement
-// ---------------------------------------------------------------------------
-
-describe("removeMeasurement", () => {
-  it("removes a measurement by ID", () => {
-    useMeasurementStore.getState().activate();
-    useMeasurementStore.getState().placePoint([0, 0, 0]);
-    useMeasurementStore.getState().placePoint([1, 0, 0]);
-    useMeasurementStore.getState().placePoint([0, 0, 0]);
-    useMeasurementStore.getState().placePoint([2, 0, 0]);
-
-    useMeasurementStore.getState().removeMeasurement(1);
-    const { measurements } = useMeasurementStore.getState();
-    expect(measurements).toHaveLength(1);
-    expect(measurements[0]?.id).toBe(2);
-  });
-
-  it("does nothing for non-existent ID", () => {
-    useMeasurementStore.getState().activate();
-    useMeasurementStore.getState().placePoint([0, 0, 0]);
-    useMeasurementStore.getState().placePoint([1, 0, 0]);
-
-    useMeasurementStore.getState().removeMeasurement(999);
-    expect(useMeasurementStore.getState().measurements).toHaveLength(1);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// clearAll
-// ---------------------------------------------------------------------------
 
 describe("clearAll", () => {
   it("removes all measurements and pending point", () => {

@@ -11,13 +11,10 @@
 .onboarding-hero { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 220px; align-items: center; gap: 40px; padding: clamp(26px, 4vw, 52px); overflow: hidden; background: #17382d; border: 1px solid #254c3e; color: #f7f3e6; }
 .onboarding-hero::after { position: absolute; width: 540px; height: 540px; border: 1px solid #60785d; border-radius: 50%; right: -260px; top: -220px; content: ""; pointer-events: none; }
 .onboarding-hero h1 { max-width: 720px; font: 400 clamp(2rem, 3.7vw, 3.8rem)/1.04 var(--house-serif); letter-spacing: -.035em; }
-.onboarding-hero p:last-child { max-width: 620px; margin-top: 22px; color: #d7decd; font-size: .97rem; }
 .onboarding-eyebrow { margin-bottom: 15px !important; text-transform: uppercase; letter-spacing: .14em; font-size: 0.75rem; font-weight: 650; }
-.onboarding-hero .onboarding-eyebrow { color: #d8b699; }
 .onboarding-hero-mark { display: grid; gap: 16px; border-left: 1px solid #5f7562; padding: 20px 0 20px 38px; font: italic 400 1.3rem/1.35 var(--house-serif); color: #e4c9ab; }
 .onboarding-hero-mark svg { width: 66px; height: 66px; }
 .onboarding-toolbar, .onboarding-toolbar-actions, .onboarding-section-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 18px; }
-.onboarding-toolbar h2 { font-size: 1.55rem; }
 .onboarding-toolbar p, .onboarding-section-heading > div > p:not(.onboarding-eyebrow) { font-size: .78rem; color: #536650; margin-top: 7px; }
 .onboarding-toolbar-actions { justify-content: flex-end; gap: 10px; }
 .onboarding-toolbar-actions select { max-width: 340px; }
@@ -50,7 +47,6 @@
 .onboarding-mode { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid #aeb69c; border-radius: 4px; overflow: hidden; }
 .onboarding-mode button { border: 0; background: #f3f2e7; min-height: 48px; padding: 10px; color: #34533c; font: 500 .76rem/1.4 Inter, sans-serif; cursor: pointer; }
 .onboarding-mode button[aria-pressed="true"] { background: #dce3cc; color: #1b402c; box-shadow: inset 0 -3px #466648; }
-.onboarding-mode button:focus-visible { outline-offset: var(--vv-focus-ring-offset); }
 .onboarding-note { font-size: .78rem; color: #52664e; line-height: 1.6; }
 .onboarding-note svg { display: inline; vertical-align: text-bottom; margin-right: 4px; }
 .onboarding-next { padding: 17px 0 0; border-top: 1px solid #bac6aa; font-size: .83rem; }

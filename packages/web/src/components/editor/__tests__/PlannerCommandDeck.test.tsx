@@ -46,9 +46,7 @@ function resetPlannerStores(): void {
   useAutoFillRequestStore.setState({ requested: null });
   usePlannerEventStore.getState().setEventKind(null);
   useCatalogueStore.setState({
-    drawerOpen: false,
     selectedItemId: null,
-    activeCategory: "table",
     dragActive: false,
   });
   useMarkupStore.setState({
@@ -79,8 +77,6 @@ function resetPlannerStores(): void {
     selectedIds: new Set<string>(),
     activeGuides: [],
     marqueeActive: false,
-    marqueeStart: null,
-    marqueeEnd: null,
     marqueeWorldStart: null,
     marqueeWorldEnd: null,
   });

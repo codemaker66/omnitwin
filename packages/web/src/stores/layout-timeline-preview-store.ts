@@ -51,7 +51,6 @@ export interface LayoutTimelinePreviewTransition {
   readonly toFrame: LayoutTimelinePreviewFrameMetadata;
   readonly fromItems: readonly PlacedItem[];
   readonly toItems: readonly PlacedItem[];
-  readonly reducedMotion: boolean;
   readonly mode: LayoutTimelinePreviewTransitionMode;
   readonly itemTransitionPlan: TimelineItemTransitionPlan | null;
   /** Different origins/bounds must hard-cut with their matching room shell. */
@@ -193,7 +192,6 @@ export const useLayoutTimelinePreviewStore = create<LayoutTimelinePreviewState>(
       toFrame: input.toFrame,
       fromItems: input.fromItems,
       toItems: input.toItems,
-      reducedMotion: input.reducedMotion,
       mode,
       itemTransitionPlan: mode === "same-event-morph"
         ? buildTimelineItemTransitionPlan(input.fromItems, input.toItems)

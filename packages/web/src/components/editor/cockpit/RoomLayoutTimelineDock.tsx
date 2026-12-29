@@ -605,7 +605,6 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
   const refocusAfterExitRef = useRef(false);
   const sliderRef = useRef<HTMLInputElement>(null);
   const playheadRef = useRef<HTMLSpanElement>(null);
-  const cursorRef = useRef(0);
   const playheadMsRef = useRef(displayRange.fromMs);
   const visualFrameIndexRef = useRef(0);
   const requestedInitialPhaseIdRef = useRef(searchParams.get("timelinePhaseId"));
@@ -764,7 +763,6 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
     useCockpitStore.getState().selectPhase(frame.phaseId);
     setActiveIndex(index);
     visualFrameIndexRef.current = index;
-    cursorRef.current = index;
     updatePlayhead(Date.parse(frame.startsAt));
     return true;
   }, [capturePrePreviewPhase, frames, updatePlayhead]);
@@ -780,7 +778,6 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
     useCockpitStore.getState().selectPhase(frame.phaseId);
     setActiveIndex(index);
     visualFrameIndexRef.current = index;
-    cursorRef.current = index;
     updatePlayhead(Date.parse(frame.startsAt));
     return true;
   }, [capturePrePreviewPhase, frames, updatePlayhead]);
@@ -793,7 +790,6 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
     useCockpitStore.getState().selectPhase(null);
     setActiveIndex(-1);
     visualFrameIndexRef.current = -1;
-    cursorRef.current = -1;
     updatePlayhead(displayRange.fromMs);
   }, [capturePrePreviewPhase, displayRange.fromMs, scope, updatePlayhead]);
 
@@ -804,7 +800,6 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
     const index = canExpand ? availableIndices[0] ?? 0 : 0;
     setActiveIndex(index);
     visualFrameIndexRef.current = index;
-    cursorRef.current = index;
     const frame = frames[index];
     updatePlayhead(frame === undefined ? displayRange.fromMs : Date.parse(frame.startsAt));
   }, [availableIndices, canExpand, displayRange.fromMs, frames, updatePlayhead]);
@@ -850,7 +845,6 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
     let lastNow = performance.now();
     let elapsedMs = 0;
     const fromVisualIndex = activeIndex;
-    const fromCursor = cursorRef.current;
     const fromMs = playheadMsRef.current;
     const toMs = Date.parse(targetFrame.startsAt);
     const animate = (now: number): void => {
@@ -876,7 +870,6 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
           (eased < 0.5 ? frames[fromVisualIndex] : targetFrame)?.phaseId ?? targetFrame.phaseId,
         );
       }
-      cursorRef.current = fromCursor + (targetIndex - fromCursor) * eased;
       updatePlayhead(fromMs + (toMs - fromMs) * eased);
       if (!settled) {
         selectionAnimationRef.current = requestAnimationFrame(animate);
@@ -890,7 +883,6 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
         setActiveIndex(targetIndex);
         visualFrameIndexRef.current = targetIndex;
         useCockpitStore.getState().selectPhase(targetFrame.phaseId);
-        cursorRef.current = targetIndex;
         updatePlayhead(toMs);
       }
     };
@@ -1019,7 +1011,6 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
       resetMotion();
       setActiveIndex(0);
       visualFrameIndexRef.current = 0;
-      cursorRef.current = 0;
       updatePlayhead(displayRange.fromMs);
       if (prePreviewPhaseRef.current.captured) {
         useLayoutTimelinePreviewStore.getState().showUnavailable(null,
@@ -1054,7 +1045,6 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
       const index = readBackIndex >= 0 ? readBackIndex : availableIndices[0] ?? 0;
       setActiveIndex(index);
       visualFrameIndexRef.current = index;
-      cursorRef.current = index;
       const frame = frames[index];
       updatePlayhead(frame === undefined ? displayRange.fromMs : Date.parse(frame.startsAt));
       return;
@@ -1072,7 +1062,6 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
       const truthfulFrame = frames[0];
       setActiveIndex(0);
       visualFrameIndexRef.current = 0;
-      cursorRef.current = 0;
       updatePlayhead(displayRange.fromMs);
       if (truthfulFrame !== undefined) showUnavailableFrame(0);
       return;
@@ -1420,7 +1409,6 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
         scrubTransitionRef.current = null;
         setActiveIndex(scheduledIndex);
         visualFrameIndexRef.current = scheduledIndex;
-        cursorRef.current = scheduledIndex;
         useCockpitStore.getState().selectPhase(scheduledFrame.phaseId);
         useLayoutTimelinePreviewStore.getState().showUnavailable(
           previewFrameMetadata(scheduledFrame),
@@ -1446,7 +1434,6 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
       const gapIndex = beforeSchedule ? -1 : frames.length;
       setActiveIndex(gapIndex);
       visualFrameIndexRef.current = gapIndex;
-      cursorRef.current = gapIndex;
       useCockpitStore.getState().selectPhase(null);
       useLayoutTimelinePreviewStore.getState().showScheduleGap(
         beforeSchedule
@@ -1462,7 +1449,6 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
         scrubTransitionRef.current = null;
         setActiveIndex(-1);
         visualFrameIndexRef.current = -1;
-        cursorRef.current = -1;
         useCockpitStore.getState().selectPhase(null);
         useLayoutTimelinePreviewStore.getState().showScheduleGap(
           "No room phase is scheduled now.",
@@ -1490,7 +1476,6 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
       if (unavailableIndex >= 0 && unavailableFrame !== undefined) {
         setActiveIndex(unavailableIndex);
         visualFrameIndexRef.current = unavailableIndex;
-        cursorRef.current = unavailableIndex;
         useCockpitStore.getState().selectPhase(unavailableFrame.phaseId);
         const message = unavailableFrame.keyframe.state === "available"
           ? "No frozen layout is scheduled for this interval."
@@ -1503,7 +1488,6 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
       scrubTransitionRef.current = null;
       return;
     }
-    cursorRef.current = nextCursor;
     const segment = availableFrameSegment(availableIndices, nextCursor);
     if (segment === null) {
       scrubTransitionRef.current = null;

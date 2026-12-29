@@ -79,10 +79,6 @@ lowered, and nothing that refuses something was taken out of a check.
 
 ## Checked
 
-- Before the request, one file at a time: the changed tests of the workflows' scripts, of the poster pages, of the two scanner tools, of the forge and of the
-  rooms' Python (`test_static` and `test_units` 184, `test_gates` 78, `test_small_room` 16), all passed. The six files that get a stricter lint rule: clean.
-- The request's own run is the full one, because the lint settings change: every type, the whole lint, every suite, every browser case, the API's image check
-  and the rooms' Python.
-- Not run: the survey scripts on the real scans, and the long local test of the hall's survey scripts (`test_gh_scripts`), which is not part of the run either.
+THE CHECKS ARE STILL TO COME
 
-To see a file as it was: `git show 17577d9063d13304376fc75eb523472cc132cc0c:<path>`. It lands as one commit; going back is a plain revert of that one.
+To see a file as it was: `git show e2e6b60ec76b9d3347a6a2d3f749867e603895ee:<path>`. Going back: a plain revert.

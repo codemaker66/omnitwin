@@ -15,13 +15,6 @@ import {
   type GhostRect,
 } from "../board-drag.js";
 
-// ---------------------------------------------------------------------------
-// Board drag state machine (T-493; Canon §8/§15) — one pure reducer shared by
-// pointer and keyboard drags. 15-minute absolute snap (1-minute with Shift),
-// live ghost validity vs active inks with the reason inline, pencils commit
-// on drop, ink requires explicit confirmation ("ink resists"), Esc cancels.
-// ---------------------------------------------------------------------------
-
 const LANE_A = "00000000-0000-4000-8000-0000000000a1";
 const LANE_B = "00000000-0000-4000-8000-0000000000b2";
 const LANE_C = "00000000-0000-4000-8000-0000000000c3";

@@ -80,10 +80,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pc-slate__crest > :is(img, svg) {
-    transition: none;
-  }
-
   .pc-slate__crest:active > :is(img, svg) {
     scale: none;
   }
@@ -134,11 +130,6 @@
   .pc-slate__title:hover .pc-slate__chevron { color: var(--house-forest-ink-1); }
 }
 
-.pc-slate__title:focus-visible {
-  outline: var(--vv-focus-ring);
-  outline-offset: var(--vv-focus-ring-offset);
-}
-
 .pc-slate__line {
   display: flex;
   flex-wrap: wrap;
@@ -173,8 +164,6 @@
 }
 
 .pc-slate__line-action:focus-visible {
-  outline: var(--vv-focus-ring);
-  outline-offset: var(--vv-focus-ring-offset);
   border-radius: var(--house-radius-key);
 }
 
@@ -370,13 +359,6 @@
   color: var(--house-brick-lit);
 }
 
-.pc-slate-menu__room:focus-visible,
-.pc-slate-menu__layout:focus-visible,
-.pc-slate-menu__item:focus-visible {
-  outline: var(--vv-focus-ring);
-  outline-offset: var(--vv-focus-ring-offset);
-}
-
 @media (hover: hover) and (pointer: fine) {
   .pc-slate-menu__room:hover,
   a.pc-slate-menu__layout:hover,
@@ -386,8 +368,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pc-slate-menu__room { transition: none; }
-  .pc-slate__chevron { transition: none; }
   .pc-plane__figure.is-rolling-up,
   .pc-plane__figure.is-rolling-down { animation: none; }
 }

@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CreateRuntimePackageRevisionInput, RegisterRuntimePackageInput } from "@omnitwin/types";
 import {
-  RuntimePackageRevisionConflictError,
   RuntimePackageRevisionIntegrityError,
   canonicalRuntimePackageRevisionPayload,
   computeRuntimePackageRevisionDigest,
@@ -262,14 +261,6 @@ describe("immutable runtime-package revisions", () => {
     await expect(createRuntimePackageRevision(harness.store, input)).rejects.toBeInstanceOf(
       RuntimePackageRevisionIntegrityError,
     );
-  });
-
-  it("exposes a typed conflict error for callers", () => {
-    const error = new RuntimePackageRevisionConflictError(7, 6);
-
-    expect(error.code).toBe("RUNTIME_PACKAGE_REVISION_CONFLICT");
-    expect(error.requestedRevision).toBe(7);
-    expect(error.expectedRevision).toBe(6);
   });
 
   it("retries only named revision races, serialization failures, or deadlocks", () => {

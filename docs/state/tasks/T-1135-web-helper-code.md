@@ -53,7 +53,8 @@ tests.
 
 64 cases went with the code they called, as the runner counts them: 54 in the first commit, 10 in the second (six written ones, and four rows of two
 tables that run once for each spring preset). In the other tests only the lines that read a removed field changed. No rule of the product lost its
-test.
+test. Two numbers were held less closely afterwards: the smallest floor area per guest at round tables (1.1 square metres), which T-1139 holds from both
+sides again, and the 80 milliseconds before the note on a set of tables that does not fit, which T-1138, the step after it, holds again.
 
 ## Checked
 

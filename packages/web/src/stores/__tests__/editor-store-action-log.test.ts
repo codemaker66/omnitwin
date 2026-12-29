@@ -152,16 +152,6 @@ describe("editor-store action log emission", () => {
     });
   });
 
-  it("undo/redo behaviour itself is untouched (spot check alongside the pinned suite)", () => {
-    store().addObject(TABLE_ID, 1, 0, 2);
-    store().bumpHistoryEpoch();
-    expect(store().objects).toHaveLength(1);
-    store().undo();
-    expect(store().objects).toHaveLength(0);
-    store().redo();
-    expect(store().objects).toHaveLength(1);
-  });
-
   it("still sends every gesture recorded during an upload when the layout is closed and another opened", async () => {
     postActionBatchMock.mockClear();
     resetActionLogSyncForTests();

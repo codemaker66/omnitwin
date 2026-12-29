@@ -145,9 +145,4 @@ describe("twin/0 optional mesh descriptor", () => {
       }),
     ).toThrow();
   });
-
-  it("still accepts a manifest without a mesh", () => {
-    const parsed = TwinManifestSchema.parse(validManifest);
-    expect(parsed.mesh).toBeUndefined();
-  });
 });

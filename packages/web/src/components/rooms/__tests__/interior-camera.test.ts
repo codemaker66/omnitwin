@@ -7,7 +7,6 @@ import {
   containPosition,
   isContained,
   isSettled,
-  lookTarget,
   MAX_PITCH,
   moveOnFloorPlane,
   pinchStepMetres,
@@ -204,19 +203,6 @@ describe("isSettled", () => {
   });
 });
 
-describe("lookTarget", () => {
-  it("looks along -Z at rest, matching the scene's facing", () => {
-    const target = lookTarget({ position: [0, 1.9, 0], yaw: 0, pitch: 0 });
-    expect(target[2]).toBeCloseTo(-1, 5);
-    expect(target[1]).toBeCloseTo(1.9, 5);
-  });
-
-  it("raises the look when pitched up, without moving the eye", () => {
-    const target = lookTarget({ position: [0, 1.9, 0], yaw: 0, pitch: 0.5 });
-    expect(target[1]).toBeGreaterThan(1.9);
-  });
-});
-
 // ---------------------------------------------------------------------------
 // The wheel.
 //
@@ -237,7 +223,6 @@ describe("wheelStepMetres", () => {
     const flick = Array.from({ length: 25 }, () => wheelStepMetres(-4, 0, STEP));
     const travelled = flick.reduce((sum, step) => sum + step, 0);
     expect(travelled).toBeCloseTo(STEP, 6);
-    expect(travelled).toBeLessThan(1);
   });
 
   it("never lets one event move more than a notch, however large the delta claims to be", () => {

@@ -69,7 +69,7 @@ vi.mock("@react-three/drei", async () => {
   interface ControlProps {
     readonly target?: [number, number, number]; readonly enabled?: boolean;
     readonly enableDamping: boolean; readonly dampingFactor: number;
-    readonly enableZoom?: boolean; readonly enablePan?: boolean; readonly enableRotate?: boolean;
+    readonly enableZoom?: boolean;
     readonly minPolarAngle?: number; readonly maxPolarAngle?: number;
     readonly mouseButtons?: OrbitControlsImpl["mouseButtons"];
     readonly minDistance: number; readonly maxDistance: number;
@@ -105,12 +105,6 @@ vi.mock("@react-three/drei", async () => {
     React.useLayoutEffect(() => {
       if (props.enableZoom !== undefined) controls.enableZoom = props.enableZoom;
     }, [controls, props.enableZoom]);
-    React.useLayoutEffect(() => {
-      if (props.enablePan !== undefined) controls.enablePan = props.enablePan;
-    }, [controls, props.enablePan]);
-    React.useLayoutEffect(() => {
-      if (props.enableRotate !== undefined) controls.enableRotate = props.enableRotate;
-    }, [controls, props.enableRotate]);
     React.useLayoutEffect(() => {
       if (props.mouseButtons !== undefined) controls.mouseButtons = props.mouseButtons;
     }, [controls, props.mouseButtons]);
