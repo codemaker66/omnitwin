@@ -28,13 +28,11 @@ export function RoomLighting({ variant }: RoomLightingProps): React.ReactElement
         position={[12, 5.5, 9]}
         intensity={0.52}
         color="#f7dfae"
-        castShadow={false}
       />
       <directionalLight
         position={[-10, 6, -8]}
         intensity={0.16}
         color="#e5edf4"
-        castShadow={false}
       />
     </>
   );

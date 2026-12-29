@@ -149,9 +149,6 @@ export const TWIN_SHARE_COPIED = "Link copied";
 export const TWIN_FULLSCREEN_ENTER = "Enter full screen";
 export const TWIN_FULLSCREEN_EXIT = "Exit full screen";
 
-/** Minimap compass anchor — screen-up is E57 +Y = north (finding [6]). */
-export const TWIN_MINIMAP_NORTH = "N";
-
 // — in-twin enquiry modal (one-click, venue-context; no planner needed) —
 
 export const TWIN_ENQUIRE_EYEBROW = "Host your event here";

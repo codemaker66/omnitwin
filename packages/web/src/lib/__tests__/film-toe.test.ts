@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  DEFAULT_FILM_TOE, NEUTRAL_TOE, arrivingColour, clampFilmToe, filmCurve, filmToe, filmToeFromSearch, filmToeOffset,
-  liftedPhotograph, photographLiftFor, photographToeFor, setFilmToe, toeCurvatureFor, type OutputStage,
+  DEFAULT_FILM_TOE, NEUTRAL_TOE, clampFilmToe, filmCurve, filmToe, filmToeFromSearch, filmToeOffset,
+  photographToeFor, setFilmToe, toeCurvatureFor,
 } from "../film-toe.js";
-import { normalisedGain, sceneOutput, withMainDraw, withPipelineOutput } from "../scene-grade.js";
+import { sceneOutput, withMainDraw, withPipelineOutput } from "../scene-grade.js";
 import { withNativeComposedFrame, withNativeRenderScope } from "../native-renderer.js";
-import { ACESFilmicToneMapping, Color, NeutralToneMapping, NoToneMapping, PerspectiveCamera, RenderTarget, Scene, type ToneMapping } from "three";
+import { ACESFilmicToneMapping, NeutralToneMapping, NoToneMapping, PerspectiveCamera, RenderTarget, Scene, type ToneMapping } from "three";
 // three's own Neutral on plain numbers; film-toe-graph.test.ts holds the port to three's source.
 import { khronosNeutral } from "./khronos-neutral.js";
 
@@ -26,22 +26,6 @@ function worstGap(a: readonly [number, number, number], b: readonly [number, num
 
 const EXPOSURES = [1, 1.06, 1.3] as const; // the hall's Daylight, Evening and Candlelight
 const TOES = [0, 0.01, 0.02, 0.03, NEUTRAL_TOE] as const;
-
-/** What follows a material where no pipeline draws: the exposure alone. */
-function plainStage(exposure: number): OutputStage {
-  return { exposure, whiteBalance: [1, 1, 1], saturation: 1, shade: 1 };
-}
-
-/** A stage as the planner's pipeline makes one: a normalised white balance, a mood's saturation, a vignette's shade. */
-function pipelineStage(next: () => number): OutputStage {
-  const gain = normalisedGain([0.8 + next() * 0.5, 0.9 + next() * 0.2, 0.75 + next() * 0.5], new Color());
-  return {
-    exposure: EXPOSURES[Math.floor(next() * EXPOSURES.length)] ?? 1,
-    whiteBalance: [gain.r, gain.g, gain.b],
-    saturation: 0.96 + next() * 0.08,
-    shade: 0.78 + next() * 0.22,
-  };
-}
 
 describe("Neutral with its toe as a number", () => {
   it("is Khronos PBR Neutral, value for value, at Neutral's toe", () => {
@@ -145,79 +129,6 @@ describe("Neutral with its toe as a number", () => {
     expect(toeCurvatureFor(NEUTRAL_TOE)).toBe(6.25);
     expect(toeCurvatureFor(0.02)).toBeCloseTo(12.5, 12);
     expect(Number.isFinite(toeCurvatureFor(0))).toBe(true);
-  });
-});
-
-describe("the light a photograph adds for the toe to take", () => {
-  it("is nothing at Neutral's toe and the whole toe with none, above the toe's bend", () => {
-    for (const least of [0, 0.001, 0.02, 0.04, 0.079, 0.08, 0.3, 0.9]) {
-      expect(Math.abs(photographLiftFor(least, NEUTRAL_TOE))).toBeLessThan(1e-15);
-    }
-    for (const least of [0.04, 0.05, 0.3, 0.9]) expect(photographLiftFor(least, 0)).toBeCloseTo(NEUTRAL_TOE, 15);
-    expect(photographLiftFor(0, 0)).toBe(0);
-    expect(photographLiftFor(-0.01, 0)).toBe(0);
-  });
-
-  it("never darkens, never adds more than the toe, and adds more as the toe shallows", () => {
-    const next = seeded(31);
-    for (let i = 0; i < 20000; i += 1) {
-      const least = next() ** 2 * 1.2;
-      let previous = Number.POSITIVE_INFINITY;
-      for (const toe of TOES) {
-        const lift = photographLiftFor(least, toe);
-        expect(lift).toBeGreaterThanOrEqual(-1e-15);
-        expect(lift).toBeLessThanOrEqual(NEUTRAL_TOE + 1e-15);
-        expect(lift).toBeLessThanOrEqual(previous + 1e-15);
-        previous = lift;
-      }
-    }
-  });
-
-  it("makes Neutral leave what a curve with the asked toe would have left, with no pipeline", () => {
-    const next = seeded(14);
-    let worst = 0;
-    for (let i = 0; i < 20000; i += 1) {
-      const colour: Colour = [next() ** 2 * 1.4, next() ** 2 * 1.4, next() ** 2 * 1.4];
-      for (const exposure of EXPOSURES) {
-        const stage = plainStage(exposure);
-        for (const toe of TOES) {
-          const shown = khronosNeutral(arrivingColour(liftedPhotograph(colour, stage, toe), stage), 1);
-          worst = Math.max(worst, worstGap(shown, filmCurve(colour, exposure, toe)));
-        }
-      }
-    }
-    expect(worst).toBeLessThan(1e-12);
-  });
-
-  it("does so through the planner's grade and vignette too, in every mood", () => {
-    const next = seeded(2027);
-    let worst = 0;
-    let underZero = 0;
-    for (let i = 0; i < 20000; i += 1) {
-      const stage = pipelineStage(next);
-      const colour: Colour = [next() ** 2 * 1.2, next() ** 2 * 1.2, next() ** 2 * 1.2];
-      const arriving = arrivingColour(colour, stage);
-      if (Math.min(arriving[0], arriving[1], arriving[2]) < 0) underZero += 1;
-      for (const toe of TOES) {
-        const shown = khronosNeutral(arrivingColour(liftedPhotograph(colour, stage, toe), stage), 1);
-        worst = Math.max(worst, worstGap(shown, filmCurve(arriving, 1, toe)));
-      }
-    }
-    // The grade's saturation takes some of these under zero, where the lift is nothing and Neutral answers alone.
-    expect(underZero).toBeGreaterThan(50);
-    expect(worst).toBeLessThan(1e-12);
-  });
-
-  it("at no toe a photograph under the shoulder is on the screen what arrived at the curve", () => {
-    const next = seeded(5);
-    for (let i = 0; i < 5000; i += 1) {
-      const stage = pipelineStage(next);
-      const colour: Colour = [next() * 0.4, next() * 0.4, next() * 0.4];
-      const arriving = arrivingColour(colour, stage);
-      if (Math.min(arriving[0], arriving[1], arriving[2]) < 0 || Math.max(arriving[0], arriving[1], arriving[2]) >= 0.759) continue;
-      const shown = khronosNeutral(arrivingColour(liftedPhotograph(colour, stage, 0), stage), 1);
-      expect(worstGap(shown, arriving)).toBeLessThan(1e-12);
-    }
   });
 });
 

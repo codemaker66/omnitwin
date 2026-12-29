@@ -46,8 +46,6 @@ export interface BookmarkState {
     heightMode: CameraEyeHeightMode,
     customEyeHeightM?: number,
   ) => void;
-  /** Remove a bookmark by ID. */
-  readonly removeBookmark: (id: string) => void;
   /** Request navigation to a bookmark (sets pendingNavigationId for R3F pickup). */
   readonly requestNavigation: (bookmarkId: string) => void;
   /** Start a smooth transition to a bookmark. */
@@ -126,14 +124,6 @@ export const useBookmarkStore = create<BookmarkState>()((set, get) => ({
       pendingNavigationId: state.activeReferenceId === bookmarkId
         ? bookmarkId
         : state.pendingNavigationId,
-    });
-  },
-
-  removeBookmark: (id: string) => {
-    const state = get();
-    set({
-      bookmarks: state.bookmarks.filter((b) => b.id !== id),
-      activeReferenceId: state.activeReferenceId === id ? null : state.activeReferenceId,
     });
   },
 

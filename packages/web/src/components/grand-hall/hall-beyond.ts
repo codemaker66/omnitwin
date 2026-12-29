@@ -417,11 +417,6 @@ export function beyondAtlasUrl(quality: number): string {
   return hallSurveyUrl(quality >= 0.75 ? BEYOND_ATLAS.files.full : BEYOND_ATLAS.files.half);
 }
 
-/** Texture coordinates in the atlas (flipped in the decode, as hall-photos.ts) of texel position (column, row). */
-export function atlasCoordinates(column: number, row: number): readonly [number, number] {
-  return [column / BEYOND_ATLAS.size[0], 1 - row / BEYOND_ATLAS.size[1]];
-}
-
 /** How long the photographs take to cross-fade in once they arrive, seconds (at once under reduced motion). */
 export const BEYOND_PHOTO_FADE = 0.2;
 
