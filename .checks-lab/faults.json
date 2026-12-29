@@ -1,0 +1,162 @@
+{
+ "reader-brought-back-while-another-press-is-under-way": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "if (hasUnsent(turn.state) || turn.state.pressing !== null || isUnderWay(turn.state.send)) timerRang(turn, \"state\");\n      // They",
+  "to": "if (hasUnsent(turn.state)) timerRang(turn, \"state\");\n      // They",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "words-taken-out-meanwhile-count-as-a-no": {
+  "file": "packages/studio-bridge/src/core/protocol/history.ts",
+  "from": "    case \"RETRY\":\n    case \"WORDS_REMOVED\": return { kind: \"lost\" };",
+  "to": "    case \"RETRY\": return { kind: \"lost\" };\n    case \"WORDS_REMOVED\": return trouble({ why: \"refused\" });",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "back-over-an-event-of-their-own": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "  if (found === null || takesTheirEvent) {",
+  "to": "  if (found === null) {",
+  "by": [
+   "protocol/event-details"
+  ]
+ },
+ "back-never-where-they-said-something-of-the-event": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "copy.event === \"here\" && !isEventHeld(found)",
+  "to": "copy.event === \"here\"",
+  "by": [
+   "protocol/event-details"
+  ]
+ },
+ "back-the-other-tab-says-that-the-newer-one-is-open": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "  if (other && (said === \"brought-in\" || said === \"brought-back\")) turn.set({ notice: null });\n",
+  "to": "",
+  "by": [
+   "protocol/beside-another-tab"
+  ]
+ },
+ "back-the-line-of-a-room-brought-back-stays": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "  if (other && (said === \"brought-in\" || said === \"brought-back\")) turn.set({ notice: null });\n",
+  "to": "  if (other && said === \"brought-in\") turn.set({ notice: null });\n",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "back-the-other-tab-sends-it-at-once": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "record.personDecides === \"opened\" || (record.personDecides && record.base !== null && record.about.revision > record.base.revision);",
+  "to": "record.personDecides === \"opened\";",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "back-is-no-save-of-theirs": {
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": "isBroughtBack(turn.state, read.about.id, read.base.revision) ? { ...read.base, ownLastSave: true } : read.base",
+  "to": "read.base",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "back-every-newer-version-is-a-save-of-theirs": {
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": "isBroughtBack(turn.state, read.about.id, read.base.revision) ? { ...read.base, ownLastSave: true } : read.base",
+  "to": "{ ...read.base, ownLastSave: true }",
+  "by": [
+   "protocol/history"
+  ]
+ },
+ "taken-back-judge-keeps-the-choice": {
+  "file": "packages/studio-bridge/src/core/protocol/judge.ts",
+  "from": "notesOnly: false }, record: { ...record, choice: null } };\n",
+  "to": "notesOnly: false }, record };\n",
+  "by": [
+   "protocol/taken-back"
+  ]
+ },
+ "taken-back-nobody-ends-the-choice": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "  choosesNoMore(turn, !other",
+  "to": "  if (Date.now() < 0) choosesNoMore(turn, !other",
+  "by": [
+   "protocol/taken-back"
+  ]
+ },
+ "taken-back-it-comes-by-itself": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "&& !(state.reload === \"newer\" && state.tookBack)",
+  "to": "",
+  "by": [
+   "protocol/taken-back"
+  ]
+ },
+ "taken-back-a-reload-beside-the-question": {
+  "file": "packages/studio-bridge/src/core/protocol/judging.ts",
+  "from": "  if (turn.state.reload === \"newer\") turn.set({ reload: null });\n  turn.set({ theirs: read });",
+  "to": "  turn.set({ theirs: read });",
+  "by": [
+   "protocol/taken-back"
+  ]
+ },
+ "taken-back-the-other-tab-is-not-told": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "} else if (!isSettled) return;",
+  "to": "} else return;",
+  "by": [
+   "protocol/taken-back"
+  ]
+ },
+ "taken-back-the-other-tab-offers-a-reload-beside-the-question": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "if (record.choice !== null && reload === \"newer\") turn.set({ reload: null });",
+  "to": "",
+  "by": [
+   "protocol/taken-back"
+  ]
+ },
+ "taken-back-the-look-goes-by-the-older-record": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "look.bridge.kind === \"record\" ? turn.state.record : null, spareId, null);",
+  "to": "look.bridge.kind === \"record\" ? look.bridge.record : null, spareId, null);",
+  "by": [
+   "protocol/taken-back"
+  ]
+ },
+ "taken-back-never-again-by-itself": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "goOnHere: true, tookBack: false,",
+  "to": "goOnHere: true,",
+  "by": [
+   "protocol/taken-back"
+  ]
+ },
+ "taken-back-ended-with-work-unsent": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "  if (hasUnsent(turn.state)) {\n",
+  "to": "  if (hasUnsent(turn.state) && Date.now() < 0) {\n",
+  "by": [
+   "protocol/taken-back"
+  ]
+ },
+ "taken-back-ended-by-a-tab-that-does-not-send": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "    if (!sends(turn)) return;\n    const kept",
+  "to": "    const kept",
+  "by": [
+   "protocol/taken-back"
+  ]
+ },
+ "taken-back-a-newer-one-where-the-question-was-whose-it-is": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "!isWhoseItIs({ record: before }) && now.choice",
+  "to": " now.choice",
+  "by": [
+   "protocol/only-what-they-saw"
+  ]
+ }
+}

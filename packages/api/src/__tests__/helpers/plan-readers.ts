@@ -140,6 +140,32 @@ export const PLAN_KINDS = {
 export type PlanKindName = keyof typeof PLAN_KINDS;
 export const PLAN_KIND_NAMES = Object.keys(PLAN_KINDS) as PlanKindName[];
 
+const ITS_MAKER: readonly PlanAskerName[] = ["its maker", "its maker, signed in"];
+const ITS_OWNER: readonly PlanAskerName[] = ["the owner"];
+/**
+ * Who may give out links that show each plan, written down by hand: whoever made a plan that is nobody's, the owner of
+ * one that is somebody's, and who looks after the plans at a venue for one that is the venue's own. Nobody who only
+ * reads a plan, whoever they are.
+ */
+export const MAY_SHARE: Readonly<Record<PlanKindName, readonly PlanAskerName[]>> = {
+  "a public preview": ITS_MAKER,
+  "a public preview, sent": ITS_MAKER,
+  "a public preview, approved": ITS_MAKER,
+  "a claimed plan": ITS_OWNER,
+  "a claimed plan, sent back": ITS_OWNER,
+  "a claimed plan, sent": ITS_OWNER,
+  "a claimed plan, in review": ITS_OWNER,
+  "a claimed plan, approved": ITS_OWNER,
+  "a claimed plan, archived": ITS_OWNER,
+  "a claimed plan, turned down": ITS_OWNER,
+  "a claimed plan, taken back": ITS_OWNER,
+  "a claimed plan in a room that is not furnished": ITS_OWNER,
+  "a claimed plan, sent, in a room that is not furnished": ITS_OWNER,
+  "a plan a departed account left": ["the venue's admin", "the venue's manager", "the venue's staff"],
+  "a deleted public preview": [],
+  "a deleted claimed plan": [],
+};
+
 /** How many of the 240 meetings of a plan and a reader open it: three previews to all fifteen, ten claimed plans to six each, a departed account's to five. */
 export const PLAN_MEETINGS_OPEN = 3 * 15 + 10 * 6 + 5;
 
