@@ -1,0 +1,107 @@
+{
+ "it-wakes-and-does-not-ask-about-the-connection": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (this.state !== null && page.online() !== this.state.online) this.happened(",
+  "to": "if (this.state !== null && page.online() !== this.state.online && this.state.ended) this.happened(",
+  "by": [
+   "protocol/tabs"
+  ]
+ },
+ "it-tells-itself-the-wrong-one": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "what: page.online() ? \"online\" : \"offline\"",
+  "to": "what: page.online() ? \"offline\" : \"online\"",
+  "by": [
+   "protocol/tabs"
+  ]
+ },
+ "an-open-end-is-left-open": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "isLeftOver(turn.state) || isOpenHere(turn.state) ||",
+  "to": "isLeftOver(turn.state) ||",
+  "by": [
+   "protocol/sending"
+  ]
+ },
+ "what-is-known-is-asked-again": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "notice?.kind === \"not-withdrawn\" && !notice.known",
+  "to": "notice?.kind === \"not-withdrawn\" && notice.known",
+  "by": [
+   "protocol/sending"
+  ]
+ },
+ "a-save-never-answered-takes-the-button": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "if (isOwed(state)) return [];",
+  "to": "if (hasUnsent(state)) return [];",
+  "by": [
+   "protocol/sending"
+  ]
+ },
+ "asked-before-another-tab-began-to-send": {
+  "file": "packages/studio-bridge/src/core/protocol/judging.ts",
+  "from": " || isSentSince)",
+  "to": " || (isSentSince && Number.isNaN(0)))",
+  "by": [
+   "protocol/sending"
+  ]
+ },
+ "no-way-on-from-a-plan-of-another-person": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "[\"sign-in\", \"open-without-sign-in\"] : [\"go-home\"];",
+  "to": "[\"sign-in\", \"open-without-sign-in\"] : [];",
+  "by": [
+   "protocol/judge",
+   "protocol/people"
+  ]
+ },
+ "no-way-on-from-a-plan-that-is-gone": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "[\"sign-in\"] : [\"go-home\"];",
+  "to": "[\"sign-in\"] : [];",
+  "by": [
+   "protocol/judge"
+  ]
+ },
+ "the-way-home-only-loads-the-page-again": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "id === \"go-home\"",
+  "to": "id === \"go-home\" && this.state === null",
+  "by": [
+   "protocol/people"
+  ]
+ },
+ "home-is-the-front-page": {
+  "file": "packages/studio-bridge/src/browser/addresses.ts",
+  "from": "const HOME = \"/app\";",
+  "to": "const HOME = \"/\";",
+  "by": [
+   "browser/page"
+  ]
+ },
+ "a-link-cut-short-is-a-plan-not-found": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "words: NO_PLAN_HERE,",
+  "to": "words: outcomeWords(\"not-found\", \"not-found\", null, 0),",
+  "by": [
+   "protocol/front-door"
+  ]
+ },
+ "nobody-waits-for-the-send-before": {
+  "file": "packages/api/src/__tests__/helpers/plan-race.ts",
+  "from": "for (let still = 0; still < 4;",
+  "to": "for (let still = 4; still < 4;"
+ },
+ "their-own-version-is-offered-too-early": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "canRestore(state) && !hasUnsent(state)",
+  "to": "canRestore(state)",
+  "by": [
+   "protocol/sending",
+   "protocol/page",
+   "protocol/people",
+   "protocol/clash"
+  ]
+ }
+}

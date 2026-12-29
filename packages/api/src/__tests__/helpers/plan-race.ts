@@ -32,6 +32,8 @@ export interface WatchedDatabase {
   readonly statements: readonly string[];
   /** Counts from nothing again, and does this at the statement named; null does nothing at any. */
   readonly follow: (what: AtStatement | null) => void;
+  /** Once nothing of what went before runs any more: a send goes on reading for its emails after its answer, and on a slow machine that would be counted with the next. */
+  readonly quiet: () => Promise<void>;
   readonly close: () => Promise<void>;
 }
 
@@ -79,9 +81,21 @@ export function watchedDatabase(target: string, name: string): WatchedDatabase {
       statements.length = 0;
       what = next;
     },
+    quiet: async () => {
+      const until = performance.now() + PATIENCE_MS;
+      // Between two of its statements a writer holds no connection either, so one look is not enough.
+      for (let still = 0; still < 4; still = pool.idleCount === pool.totalCount && pool.waitingCount === 0 ? still + 1 : 0) {
+        if (performance.now() > until) throw new Error("Something of what went before still runs");
+        await pause(15);
+      }
+    },
     close: () => pool.end(),
   };
 }
+
+/** The longest a stopped writer waits for the other to finish or to wait: far beyond what either takes. */
+const PATIENCE_MS = 15_000;
+const pause = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 export interface Raced<First, Second> {
   /** Whether the first writer came to that statement at all: once it does not, every place it can be stopped at has been tried. */
@@ -92,10 +106,6 @@ export interface Raced<First, Second> {
   /** Whether the second had to wait for the first. */
   readonly waited: boolean;
 }
-
-/** The longest a stopped writer waits for the other to finish or to wait: far beyond what either takes. */
-const PATIENCE_MS = 15_000;
-const pause = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 /**
  * Runs `first`, whose statements go through `stopped`, and holds back its statement `at`; then runs `second`, through

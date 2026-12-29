@@ -1,0 +1,8 @@
+src/__tests__/protocol/sending.test.ts
+src/__tests__/protocol/tabs.test.ts
+src/__tests__/protocol/judge.test.ts
+src/__tests__/protocol/front-door.test.ts
+src/__tests__/protocol/people.test.ts
+src/__tests__/browser/page.test.ts
+src/__tests__/protocol/sessions.send.test.ts
+src/__tests__/records/bad-device.send.test.ts
