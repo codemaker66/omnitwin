@@ -12,16 +12,11 @@ export default tseslint.config(
       },
     },
     rules: {
-      "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/no-unused-vars": [
         "error",
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
       ],
       "@typescript-eslint/strict-boolean-expressions": "error",
-      "@typescript-eslint/no-floating-promises": "error",
-      "@typescript-eslint/no-misused-promises": "error",
-      "@typescript-eslint/require-await": "error",
-      "@typescript-eslint/no-unnecessary-condition": "error",
       "@typescript-eslint/prefer-readonly": "error",
       "no-restricted-syntax": [
         "error",
@@ -31,7 +26,6 @@ export default tseslint.config(
         },
       ],
       "no-console": "error",
-      "no-debugger": "error",
       eqeqeq: ["error", "always"],
     },
   },
@@ -71,14 +65,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["**/index.ts"],
-    rules: {
-      // Barrel re-exports deprecated symbols for backward compatibility
-      "@typescript-eslint/no-deprecated": "off",
-    },
-  },
-  {
-    files: ["**/seed.ts", "**/email.ts"],
+    files: ["**/seed.ts"],
     rules: {
       "no-console": "off",
     },

@@ -1,4 +1,3 @@
-import sys, json; sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from bandlib import *
 for name, lv in (("band 3.6-4.0", np.arange(3.6, 4.001, 0.05)), ("band 4.0-4.6", np.arange(4.0, 4.601, 0.05))):
     P, N, Z, W = band_points(lv)

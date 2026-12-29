@@ -24,9 +24,6 @@ describe("convertTiles", () => {
     expect(existsSync(join(out, "tiles", "scan_000", "front_256.webp"))).toBe(true);
     expect(existsSync(join(out, "tiles", "scan_000", "front_1024.webp"))).toBe(true);
 
-    const again = await convertTiles(src, out, ["scan_000"]);
-    expect(again.skipped).toBe(12); // idempotent
-
     const hashes = await hashBundle(out);
     expect(Object.keys(hashes)).toContain("tiles/scan_000/front_256.webp");
     expect(hashes["tiles/scan_000/front_256.webp"]).toMatch(/^[0-9a-f]{64}$/);

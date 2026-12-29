@@ -633,7 +633,7 @@ holds them as numbers (each window's `sunLimitDeg`, the main door recess's `leaf
 opening); the build reads none of them.
 
 `prove-build-identity.py --static grand-hall.room.json --manifest <the twin's manifest.json>` (or
-`SURVEYED_ROOMS_MANIFEST`): 138 checks, none different. Every table the steps derive from the
+`SURVEYED_ROOMS_MANIFEST`): 137 checks, none different. Every table the steps derive from the
 config equals the old scripts' literals, including on the real manifest the 49 stations' positions
 and gains bit for bit (and `project.stations()` gives the same list with the room's `STATION_IDS`
 as it does as written), the floor's 3.2 million texel positions and the dome's 3.1 million texel

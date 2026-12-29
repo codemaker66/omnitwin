@@ -39,7 +39,6 @@ from enum import Enum
 from typing import Iterable, Iterator, Sequence
 
 SPS_START_CODE = b"\x00\x00\x00\x01\x67"
-CODEC_TAG_H264 = 3
 _WIRE_VARINT = 0
 _WIRE_BYTES = 2
 _F5_TAG = 0x2A  # field 5, length-delimited

@@ -17,7 +17,6 @@ import { z } from "zod";
 
 /** Splat encodings XGRIDS emits. `.lcc` v1 monolithic exports are not tiled. */
 export const LCC2_SPLAT_TYPES = [".sog", ".spz", ".ply"] as const;
-export type Lcc2SplatType = (typeof LCC2_SPLAT_TYPES)[number];
 
 const Vec3Schema = z.tuple([z.number(), z.number(), z.number()]);
 
