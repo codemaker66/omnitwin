@@ -67,8 +67,7 @@ describe("board copy claim guard", () => {
 
 // ---------------------------------------------------------------------------
 // Migration 0100 (Blake, 19 October 2026): a viewing is "Viewing" on a label
-// and "the viewing" in a sentence, never a commitment; a loss may say why,
-// from a short fixed list in plain words.
+// and "the viewing" in a sentence, never a commitment.
 // ---------------------------------------------------------------------------
 describe("viewings, in the board's words", () => {
   it("gives every booking kind its legend, its sentence and a move's words", () => {
@@ -86,7 +85,7 @@ describe("viewings, in the board's words", () => {
 // ---------------------------------------------------------------------------
 // T-619: strings added from the timetable on speak Blake's hold words
 // (26 September 2026) — "Provisional", "1st option", "2nd option", "Joint
-// 1st", "Confirmed" — and never the internal ones.
+// 1st", "Confirmed". The claim guard at the top turns the internal ones away.
 // ---------------------------------------------------------------------------
 describe("T-619 copy uses Blake's hold words", () => {
   it("names a hold's option as Blake does", () => {

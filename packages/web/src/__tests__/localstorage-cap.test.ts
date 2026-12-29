@@ -14,11 +14,11 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 // the entire localStorage block in try/catch so persistence is best-effort.
 //
 // These tests have two halves:
-//   - Behavioural (2 tests): mock createPublicConfig and exercise the cap
+//   - Behavioural: mock createPublicConfig and exercise the cap
 //     against happy-dom's localStorage shim. Pre-seed with N entries, call
 //     the action, assert the resulting array shape.
-//   - Source-grep (2 tests): pin the structural properties so the cap value
-//     and the try/catch wrapper can't be silently removed.
+//   - Source-grep: pin the structural properties so the cap value, the
+//     storage key and the try/catch wrapper can't be silently removed.
 // ---------------------------------------------------------------------------
 
 vi.mock("../api/configuration-conflict.js", () => ({ parseRevisionConflict: vi.fn(() => null) }));

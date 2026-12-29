@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // ---------------------------------------------------------------------------
-// SaveSendPanel tests
+// SaveSendPanel + GuestEnquiryModal tests
 // ---------------------------------------------------------------------------
 
 vi.mock("../api/configuration-conflict.js", () => ({ parseRevisionConflict: vi.fn(() => null) }));
@@ -208,6 +208,12 @@ describe("SaveSendPanel ortho capture wiring (#24) — source-grep", () => {
       .replace(/\/\/[^\n]*/g, "");
     return { raw, codeOnly };
   }
+
+  it("reads scene from editor-store", async () => {
+    const { codeOnly } = await readSource("src/components/editor/send-layout-flow.ts");
+    expect(codeOnly).toContain("useEditorStore.getState()");
+    expect(codeOnly).toMatch(/\{\s*scene[\s\S]*?\}\s*=\s*useEditorStore\.getState\(\)/);
+  });
 
   it("captures the plan thumbnail, sized and encoded for the API's cap", async () => {
     const { codeOnly } = await readSource("src/components/editor/send-layout-flow.ts");

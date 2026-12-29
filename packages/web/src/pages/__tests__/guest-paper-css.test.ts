@@ -91,7 +91,7 @@ function pxIn(value: string): readonly number[] {
   return [...value.matchAll(/(\d+(?:\.\d+)?)px/gu)].map((match) => Number(match[1]));
 }
 
-const A4 = { width: 210, height: 297 } as const;
+const A4_HEIGHT_MM = 297;
 
 const printBlocks = atBlocks("@media print");
 const print = printBlocks.flatMap(rules);
@@ -188,7 +188,7 @@ describe("the paper page's stylesheet, on paper", () => {
     // Two columns of 90 mm fit across A4 inside 14 mm at each side, and five rows under the page's head with room at its foot.
     const head = mm(cardsPage.get("padding-top"));
     expect(head).toBeGreaterThanOrEqual(10);
-    expect(2 * head + 5 * 55).toBeLessThanOrEqual(A4.height);
+    expect(2 * head + 5 * 55).toBeLessThanOrEqual(A4_HEIGHT_MM);
     // No named page: some browsers ignore one.
     expect(CSS).not.toMatch(/@page\s+[\w-]+/u);
     expect(CSS).not.toMatch(/(?:^|[;{\s])page\s*:/u);
