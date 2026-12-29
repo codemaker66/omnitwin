@@ -8,6 +8,7 @@ import { splitBeoProvenance } from "../lib/beo-provenance.js";
 import "../styles/hallkeeper-register.css";
 import "./OpsHandoffPage.css";
 import { DashboardLayout } from "../components/dashboard/DashboardLayout.js";
+import { ChangedSincePack } from "../components/hallkeeper/ChangedSincePack.js";
 import { ActivityIndicator } from "../components/shared/Activity.js";
 import { deviceZone, zoneNote } from "../components/hallkeeper/sheet-facts.js";
 import { canDraftWithAI } from "../lib/role-capabilities.js";
@@ -88,7 +89,7 @@ export function OpsHandoffPage(): ReactElement {
         if (!cancelled) {
           setState({
             kind: "error",
-            message: "This handoff pack could not be loaded. Check the link or compile it again from an approved snapshot.",
+            message: "This handoff pack could not be loaded. Check the link, or make it again in the planner from the approved layout.",
           });
         }
       });
@@ -167,19 +168,21 @@ export function OpsHandoffPage(): ReactElement {
       </header>
 
       <section className="ops-handoff-metrics" aria-label="Handoff overview">
-        <Metric label="Snapshot" value={approvedLayoutVersion(bundle.pack.sourceLabel)} />
+        <Metric label="Approved layout" value={approvedLayoutVersion(bundle.pack.sourceLabel)} />
         <Metric label="Pick lines" value={bundle.pickListItems.length} />
         <Metric label="Tasks" value={bundle.opsTasks.length} />
         <Metric label="Supplier notes" value={bundle.supplierInstructions.length} />
-        <Metric label="Compiled" value={formatDateTime(bundle.pack.compiledAt, timeZone)} />
+        <Metric label="Made" value={formatDateTime(bundle.pack.compiledAt, timeZone)} />
       </section>
+
+      {bundle.pack.eventId !== null && <ChangedSincePack configId={bundle.pack.configId} eventId={bundle.pack.eventId} className="ops-handoff-since" linkClassName="ops-handoff-secondary" />}
 
       <section className="ops-handoff-section">
         <div className="ops-handoff-section-head">
           <ClipboardCheck aria-hidden="true" />
           <div>
             <h2>Pick list</h2>
-            <p>{bundle.furniturePickList.totalItems} items · approved snapshot</p>
+            <p>{bundle.furniturePickList.totalItems} items · approved layout</p>
           </div>
         </div>
         {bundle.pickListItems.length === 0 ? (
@@ -207,7 +210,7 @@ export function OpsHandoffPage(): ReactElement {
           <ClipboardCheck aria-hidden="true" />
           <div>
             <h2>Setup tasks</h2>
-            <p>From the approved snapshot.</p>
+            <p>From the approved layout.</p>
           </div>
         </div>
         {setupTasks.length === 0 ? (

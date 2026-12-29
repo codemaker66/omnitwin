@@ -341,9 +341,9 @@ describe.skipIf(target === undefined)("supported internal review routes on dispo
       .where(eq(schema.configurations.id, f.configId));
     const json = await server.inject({ method: "GET", url: `/hallkeeper/${f.configId}/v2`, headers: f.headers });
     expect(json.json()).toMatchObject({ data: { config: { name: "Approved second version" }, approval: { version: 2 } } });
-    // The printout's QR names v2 by its own fingerprint, never the unapproved v3.
+    // The printout's QR names v2 by its own fingerprint, never the unapproved v3, and which changes of its lines the copy has.
     expect(json.json<{ data: { paperCheck: { url: string } } }>().data.paperCheck.url)
-      .toMatch(/\/sheet-check\?s=[0-9a-f-]{36}&v=2&h=2{16}$/u);
+      .toMatch(/\/sheet-check\?s=[0-9a-f-]{36}&v=2&h=2{16}&l=[0-9a-f]{16}$/u);
     // Each copy is rendered on request so it can print its own time; the
     // approval-time copy in R2 is no longer served (hallkeeper-sheet.ts).
     const pdf = await server.inject({ method: "GET", url: `/hallkeeper/${f.configId}/sheet`, headers: f.headers });

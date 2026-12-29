@@ -32,8 +32,16 @@ Every writer binds inside the booking's own transaction through
 
 Joining is never a guess: only by enquiry or by an event someone named. A new
 event takes the booking's title, type and times, the enquiry's name as client,
-the booking's fixture marker, the house's default phases with no room or time,
-and headcount 0 (unknown).
+the booking's fixture marker, the parts its occasion starts with, with no room
+or time, and headcount 0 (unknown).
+
+Those parts are the shared types' (`defaultEventPhaseInputs`), for the bind and
+`POST /events` alike: a wedding has all eight, a dinner no ceremony, a conference
+only the arrival and the breakdown. An occasion typed in free, or none, starts as
+a conference does. Every event has "arrival" and "breakdown", because the
+planner's ribbon and the setup sheet's times find the doors and the clear-down by
+those keys. An event keeps the parts it was made with: an occasion changed later
+adds none and takes none away.
 
 The switching-day importer must call `insertBoundBookings` (or the cores). The
 CHECK refuses anything that skips them, so it is never relaxed for an import.
@@ -55,14 +63,16 @@ Postgres tests.
 | only options or interest are live | `draft`, or `proposed` when recorded |
 | nothing live; a confirmed booking was cancelled | `cancelled` |
 | nothing live; options released, lapsed or lost | `lost` (new status) |
-| its last booking was given to another event | `cancelled` when it had been confirmed, `lost` when not |
+| its last booking was given to another event | `cancelled` when it had been confirmed, `lost` when not; unchanged when it was not confirmed and an open enquiry or a proposal still asks for it |
 | no booking at all, and none was given away | unchanged |
 
 `PATCH /events/:id` refuses a status the Diary would change straight back
 (`EVENT_STATUS_FOLLOWS_DIARY`), and hours that its live bookings contradict
 (`EVENT_TIMES_FOLLOW_DIARY`, with the Diary's own in the answer): from the first
 confirmed booking's start to the last one's end, or across the live options
-before anything is confirmed. With nothing live the event's hours are its own.
+before anything is confirmed. An end is judged where it is given: hours that already
+differ can be put right one end at a time. With nothing live the event's hours are its
+own.
 The Diary calendar no longer paints or checks
 the phases of a `lost` or `cancelled` event, so a released competing option's
 plan leaves the room. An event that gave its last booking to another one ends the
@@ -100,11 +110,21 @@ stood there before is kept only in the words of the change.
 A number taken away takes nothing from the deal or the client's enquiry; a part
 of the day that held it is left with none. A won deal follows the event's
 number. A lost or archived deal, and a rejected, withdrawn or archived enquiry,
-keep theirs. A layout's count is the layout's own. What was sent or approved is
+keep theirs. A layout's count is the layout's own; its setup sheet reads how many
+the room is set for from the event ([how](paper-version-check.md#how-many-the-room-is-set-for)).
+What was sent or approved is
 frozen: `GET /events/:id/numbers`, for the people who may change them, gives the
 three numbers, what will follow a new one, and what keeps its own, sent proposals
-and approved layouts among them, each with the number it holds. A layout that is
+and approved layouts among them, each with the number it holds, and a proposal
+with the number guaranteed as well where it was sent with one. A layout that is
 not approved yet keeps its own count too and is not in that answer.
+
+A proposal's price goes by the number guaranteed once there is one
+(`guestsPricedFor` in the shared types), and whether a room holds the guests by
+the number expected. A version keeps both among its facts as it is saved
+(`services/proposal-taken.ts`), and a contract takes them from the version
+accepted, so neither follows a later change. The key is absent while nobody has
+guaranteed a number, never null: what was saved before it existed keeps its hash.
 
 A change may say what its page showed of the numbers it sets (`seen`). One a
 colleague has set to something else since is refused with 409
@@ -113,6 +133,88 @@ written. A change to any of the three goes on the floor's list to acknowledge,
 with what took the same number and what a copy said when it was another. The same
 press again writes nothing. Where only a copy was apart, it is put right and
 recorded, and nobody is asked again.
+
+Who else has to know the numbers is the venue's to say, in Venue settings
+(`venue_numbers_told`, saved over the revision the page showed): the names of at
+most twelve departments, none until it names one. A department is a name and no
+account. Nothing is sent to it: a member of staff tells it, and presses "They
+know" on the event's own day (`services/numbers-seen.ts`, one row of
+`event_numbers_told` a press).
+
+- A department knows what it was last told and nobody took back. Told 120, then
+  the event has 130 and nobody told it, then 120 again: it knows. Told 130 in
+  between, it is asked again.
+- The three numbers are told as one. Other hours ask nobody, and neither does a
+  change to a part of the day with a number of its own.
+- A press is written for the numbers that stood on the page. It holds the event's
+  row, as a change of the numbers does, so one comes after the other: a press that
+  meets another number is kept for the old one, and its answer says which stand
+  now. It writes nothing where a colleague has since said that the department knows
+  the ones that stand: their word would be hidden by an older one. "Since" goes by
+  the word that the page had beside the department, which the press names (`over`),
+  and never by the numbers alone: 120, then 152, then 120 again, and a word from
+  before the 152 fits once more, though the kitchen has just been told 152. Two
+  presses for one department and the same numbers are one row.
+- Several presses go out one after another, in the order they were made. They wait in
+  `packages/web/src/lib/press-line.ts`, by the person and the event, and not on the
+  page: they go on once the person is at another page, and the page that is opened
+  next knows of them. One that waits is sent only under the sign-in of whoever made
+  it: it stands still while their access is checked, and is not sent once somebody
+  else is signed in. The browser asks before the page is closed over one, and Sign Out
+  asks too (`proposals/sign-out-words.tsx`).
+- The page keeps how each row stood when the person last had it before them, and which
+  numbers have stood there since. A press after somebody else's change asks what is
+  meant (`asked-first.ts`): which number the department was told, the new one or one
+  of those before, or whether a word that came meanwhile is to be taken back. A number
+  that came and went can be named there too. Nothing is asked where nothing has changed
+  since, nor of a number that they gave there themselves.
+- An event is over once it has taken place, was closed, or will not be, and once its
+  end has passed; without an end, a day after it began (`isOver`). Nobody is asked
+  about it then, on its page or on the first screen, and a press is refused with 409
+  `NUMBERS_NOT_ASKED`. What was said is still read.
+- With the last number taken away, whoever was last told one has to hear that there
+  is none any more (`stillToTell`). That is told and written down as a number is, in a
+  row that holds none. Whoever was never told one has nothing to hear.
+- The answer to a Save names the departments as they stand with it, not as they stood
+  when the form was opened. An API from before that leaves them out, and the form goes
+  by its own reading.
+- No row is changed or deleted: a wrong press is taken back by another row, once.
+  A department taken off the list keeps its rows, and has them again under the
+  same name in any case and spacing.
+- The floor's line beside them is read from the change and its first
+  acknowledgement. Nothing is written for the floor there.
+- The first screen counts the events that are going ahead, up to the end of the
+  seventh day from today on the venue's clock, whose numbers a named department
+  has yet to be told (`GET /events/numbers-to-pass-on`), and opens the soonest. One
+  without an end is counted until it begins.
+- The event's day reads all of it again once a minute while somebody looks at it.
+  What is said of a press is shown only while the numbers and that department's last
+  word are the ones it was said of. After a press with no answer the next reading
+  says what became of it: on record, not on record, or that nobody can tell from here,
+  because the department is off the list or somebody has said something newer
+  (`foundOf` in `numbers-seen-words.ts`).
+- Everybody who works the venue's floor reads and presses; its administrators and
+  managers name the departments. A seller is told nothing of an event, and reads the
+  list itself, as everybody does who reads the Diary. A client, a caterer with a pass
+  and an outside planner are told none of it. `said_by_kind` has a second value, for a
+  supplier who says so by their own pass. Nothing writes it yet.
+
+The numbers are changed where they are read: on the deal, the enquiry, the
+booking's drawer in the Diary and the event's own day, all with the one form in
+`packages/web/src/components/shared/guest-numbers/`. It is offered to the people
+the API lets change an event, and says before a Save what will follow and what
+keeps its own, and names the departments that somebody then has to tell. After that
+Save the form leads to the event's day, where they are marked as told, in a tab of its
+own; on that page itself it does not. Where the deal or an enquiry says another number than the event,
+the form says both, and a Save sends the event's own number with the rest, which
+puts the copy right. A page that places it hands over the number it shows and is told
+the event's, and a reading that fails does not bring the old number back. The
+deals' and the enquiries desk put a number just given on every copy they draw.
+The booking's drawer keeps it over the board's last copy until the board has
+read that booking again, also while the board shows other dates
+(`useGuestsShown`). The event's own day reads its board every ten seconds, so
+there only a reading that set out after the number was given takes its place
+(`showGuests` in `EventDayOpsPage.tsx`).
 
 The enquiries (lower id first) and the deal are held before the event, all `FOR
 NO KEY UPDATE`: the [order](the-spine.md#the-lock-rules-later-stages-keep) every
@@ -167,6 +269,14 @@ out), and every existing event whose status changed, with the status it had
   database gate): the three numbers, what follows and what does not, two people
   at once, a deal closed and an enquiry gone while the change waits, the same
   press twice, and that a booking being written onto the event is not waited for.
+- `packages/types/src/__tests__/numbers-seen.test.ts`: what a department knows, and
+  how far ahead the first screen looks, both clock changes among it.
+  `numbers-seen-over.test.ts`: when an event is over.
+  `numbers-seen-postgres.test.ts` (platform database gate): the list, a press, two
+  at once, a press and a change of the number in both orders, a number that came and
+  went, taking back, who may, and what the first screen counts. `numbers-seen-table-postgres.test.ts`: what the
+  database refuses by itself; `numbers-seen-migration.test.ts`: that the migration
+  says so, and names no department for any venue. The journey of job 12 walks it.
 - `packages/api/src/__tests__/booking-event-bind.test.ts`: the migration text,
   the Drizzle schema and the types agree.
 - Production (read only without `--join`):

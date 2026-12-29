@@ -1,17 +1,18 @@
+import { z } from "zod";
 import {
   CreateEventDayIssueInputSchema,
-  EventDayChangesSinceLastHandoffSchema,
   EventDayIssueSchema,
   EventDayOpsBoardSchema,
+  OpenUrgentIssueSchema,
   OpsTaskSchema,
   STAFF_WORDS_AS_WRITTEN,
   STAFF_WORDS_HEADER,
   UpdateEventDayIssueInputSchema,
   UpdateOpsTaskStatusInputSchema,
   type CreateEventDayIssueInput,
-  type EventDayChangesSinceLastHandoff,
   type EventDayIssue,
   type EventDayOpsBoard,
+  type OpenUrgentIssue,
   type OpsTask,
   type UpdateEventDayIssueInput,
   type UpdateOpsTaskStatusInput,
@@ -31,8 +32,16 @@ export async function getEventDayOpsBoard(eventId: string): Promise<EventDayOpsB
   return api.get(`/events/${eventId}/ops-board`, EventDayOpsBoardSchema, undefined, AS_WRITTEN);
 }
 
-export async function getChangesSinceLastHandoff(eventId: string): Promise<EventDayChangesSinceLastHandoff> {
-  return api.get(`/events/${eventId}/changes-since-last-handoff`, EventDayChangesSinceLastHandoffSchema);
+/** At most this many events in one read, which is what the API takes. */
+const URGENT_ISSUES_BATCH = 100;
+
+/** The urgent issues of these events that are still open, newest first. */
+export async function getOpenUrgentIssues(eventIds: readonly string[], signal?: AbortSignal): Promise<OpenUrgentIssue[]> {
+  const batches: string[][] = [];
+  for (let start = 0; start < eventIds.length; start += URGENT_ISSUES_BATCH) batches.push(eventIds.slice(start, start + URGENT_ISSUES_BATCH));
+  const answers = await Promise.all(batches.map((batch) =>
+    api.get(`/events/urgent-issues?${new URLSearchParams({ eventIds: batch.join(",") }).toString()}`, z.array(OpenUrgentIssueSchema), signal)));
+  return answers.flat().sort((a, b) => Date.parse(b.loggedAt) - Date.parse(a.loggedAt));
 }
 
 export async function updateOpsTaskStatus(

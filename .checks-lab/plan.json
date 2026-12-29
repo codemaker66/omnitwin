@@ -1,0 +1,320 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/mission-control.spec.ts e2e/operational-state-visual-performance.spec.ts src/__tests__/EventDayOpsPage.test.tsx src/__tests__/OpsHandoffPage.test.tsx src/api/__tests__/event-day-urgent-issues.test.ts src/api/event-day-ops.ts src/components/editor/cockpit/__tests__/event-phase-fixtures.ts src/components/hallkeeper/HallkeeperEventLinks.tsx src/components/hallkeeper/handoff-way.ts src/components/mission-control/EventMissionControl.tsx src/components/mission-control/__tests__/EventMissionControl.test.tsx src/pages/EventDayOpsPage.tsx src/pages/OpsHandoffPage.tsx src/pages/hallkeeper/DayBoardPage.tsx src/pages/hallkeeper/DayBoardRooms.tsx src/pages/hallkeeper/__tests__/DayBoardLive.test.tsx src/pages/hallkeeper/__tests__/DayBoardNight.test.tsx src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/pages/hallkeeper/__tests__/DayBoardRequestAddress.test.tsx src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx src/pages/hallkeeper/__tests__/DayBoardRoomsInPlace.test.tsx src/pages/hallkeeper/__tests__/DayBoardRoomsInUse.test.tsx src/pages/hallkeeper/__tests__/DayBoardSheetTicks.test.tsx src/pages/hallkeeper/__tests__/DayBoardTomorrow.test.tsx src/pages/hallkeeper/__tests__/DayBoardUrgent.test.tsx src/pages/hallkeeper/lib/__tests__/tomorrow.test.ts src/pages/hallkeeper/lib/__tests__/urgent-issues.test.ts src/pages/hallkeeper/lib/tomorrow.ts src/pages/hallkeeper/lib/urgent-issues.ts"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/booking-event-bind-postgres.test.ts src/__tests__/client-doors-postgres.test.ts src/__tests__/decisions-postgres.test.ts src/__tests__/diary-move-reaches-event-postgres.test.ts src/__tests__/event-day-awaiting-acknowledgement-postgres.test.ts src/__tests__/event-day-staff-words.test.ts src/__tests__/event-mutations-postgres.test.ts src/__tests__/event-spine-links-migration-postgres.test.ts src/__tests__/event-spine-proposal-writers-postgres.test.ts src/__tests__/event-spine-writers-postgres.test.ts src/__tests__/events.test.ts src/__tests__/hallkeeper-timing-postgres.test.ts src/__tests__/ops-phase-postgres.test.ts src/routes/event-day-ops.ts src/routes/events.ts src/services/event-binding.ts src/services/event-day-ops.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/event-day-ops.test.ts src/__tests__/event-phase-graph.test.ts src/event-day-ops.ts src/event-phase-graph.ts src/index.ts src/occasion.ts"
+        },
+        {
+          "name": "planted-faults-w",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs w"
+        },
+        {
+          "name": "planted-faults-t",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs t"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "event-access-gate",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/event-access.sh --unmigrated pnpm --filter @omnitwin/api test:event-access-db"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-i",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs i"
+        },
+        {
+          "name": "planted-faults-m",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs m"
+        },
+        {
+          "name": "planted-faults-b",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs b"
+        },
+        {
+          "name": "planted-faults-k",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs k"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-walk.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-walk.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-walk.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/mission-control.spec.ts e2e/operational-state-visual-performance.spec.ts e2e/button-action-audit.spec.ts e2e/accessibility-route-audit.spec.ts e2e/sspp-hardening.spec.ts --reporter=list --retries=0"
+        },
+        {
+          "name": "every-journey-against-the-real-api",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-u",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs u"
+        },
+        {
+          "name": "planted-faults-p",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs p"
+        }
+      ],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "web",
+        "names": [
+          "walk-tomorrow-is-said-from-the-morning",
+          "walk-an-empty-day-waits-for-midday",
+          "walk-the-wall-says-tomorrow",
+          "walk-another-day-says-tomorrow",
+          "walk-tomorrow-turns-at-midnight",
+          "walk-tomorrow-opens-and-leaves-the-keyboard",
+          "walk-a-failed-read-keeps-what-tomorrow-was",
+          "walk-a-failed-read-is-never-tried-again",
+          "walk-tomorrow-never-follows-the-diary",
+          "walk-tomorrow-counts-rooms-for-events",
+          "walk-tonights-late-function-is-tomorrows",
+          "walk-a-provisional-booking-is-an-event",
+          "walk-an-enquiry-is-nothing-in-the-diary",
+          "walk-a-room-wanted-is-nothing-in-the-diary",
+          "walk-the-first-is-the-one-that-runs-on"
+        ]
+      }
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "u": {
+      "steps": [],
+      "faults": {
+        "against": "against-u.txt",
+        "pkg": "web",
+        "names": [
+          "walk-a-named-room-shares-its-issue-with-all",
+          "walk-an-issue-that-names-no-room-is-on-none",
+          "walk-the-wall-asks-for-urgent-issues",
+          "walk-the-card-says-the-oldest",
+          "walk-the-card-hides-how-many-more",
+          "walk-the-card-opens-the-page-alone",
+          "walk-the-issue-comes-after-the-function",
+          "walk-yesterdays-issue-says-the-hour-alone",
+          "walk-a-failed-read-says-that-none-is-open",
+          "walk-urgent-issues-are-read-once",
+          "walk-urgent-issues-do-not-follow-the-diary",
+          "walk-another-days-issue-stays-on-the-card",
+          "walk-the-wall-keeps-what-the-desk-knew",
+          "walk-an-event-nobody-booked-takes-a-room",
+          "walk-long-words-are-cut-inside-one",
+          "walk-more-events-than-one-read-takes",
+          "walk-the-newest-is-only-the-first-reads"
+        ]
+      }
+    },
+    "p": {
+      "steps": [],
+      "faults": {
+        "against": "against-p.txt",
+        "pkg": "web",
+        "names": [
+          "walk-the-handoff-link-names-no-event",
+          "walk-the-handoff-link-guesses-one-of-several-rooms",
+          "walk-whoever-may-not-is-sent-to-the-planner",
+          "walk-the-office-is-sent-to-itself-in-the-links",
+          "walk-the-office-is-sent-to-itself-on-the-page",
+          "walk-the-issue-has-no-place-of-its-own",
+          "walk-the-keyboard-stays-at-the-top",
+          "walk-the-page-does-not-come-to-the-issue",
+          "walk-the-suppliers-notes-are-compiled"
+        ]
+      }
+    },
+    "w": {
+      "steps": [],
+      "faults": {
+        "against": "against-w.txt",
+        "pkg": "web",
+        "names": [
+          "walk-our-name-for-the-day-is-back",
+          "walk-our-name-for-the-running-order-is-back",
+          "walk-the-layouts-approval-is-not-said-to-stand",
+          "walk-finishing-is-not-said-to-end-changes",
+          "walk-the-pack-is-compiled-again",
+          "walk-a-lost-pack-is-compiled-from-a-snapshot"
+        ]
+      }
+    },
+    "t": {
+      "steps": [],
+      "faults": {
+        "against": "against-t.txt",
+        "pkg": "types",
+        "names": [
+          "walk-an-unknown-occasion-starts-as-a-wedding",
+          "walk-a-dinner-starts-without-its-speeches",
+          "walk-a-private-celebration-does-not-dance",
+          "walk-a-reception-starts-without-the-bar",
+          "walk-a-ceremony-has-no-ceremony",
+          "walk-a-conference-gets-a-dinner",
+          "walk-a-concert-has-no-breakdown",
+          "walk-a-wedding-loses-its-room-flip",
+          "walk-an-occasion-is-read-by-its-capitals",
+          "walk-a-later-field-breaks-the-answer",
+          "walk-the-question-takes-any-number-of-events"
+        ]
+      }
+    },
+    "i": {
+      "steps": [],
+      "faults": {
+        "against": "against-i.txt",
+        "pkg": "api",
+        "names": [
+          "walk-every-issue-is-urgent",
+          "walk-a-resolved-issue-stays",
+          "walk-an-issue-in-hand-is-gone",
+          "walk-the-oldest-issue-comes-first",
+          "walk-another-venues-issues-are-told",
+          "walk-an-event-that-has-gone-is-told",
+          "walk-an-issues-room-is-never-told"
+        ]
+      }
+    },
+    "m": {
+      "steps": [],
+      "faults": {
+        "against": "against-m.txt",
+        "pkg": "api",
+        "names": [
+          "walk-the-made-event-has-a-weddings-day"
+        ]
+      }
+    },
+    "b": {
+      "steps": [],
+      "faults": {
+        "against": "against-b.txt",
+        "pkg": "api",
+        "names": [
+          "walk-the-booked-event-has-a-weddings-day"
+        ]
+      }
+    },
+    "k": {
+      "steps": [],
+      "faults": {
+        "against": "against-k.txt",
+        "pkg": "api",
+        "names": [
+          "walk-no-handoff-is-a-compiled-pack"
+        ]
+      }
+    }
+  }
+}

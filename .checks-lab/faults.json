@@ -1,0 +1,342 @@
+{
+ "walk-tomorrow-is-said-from-the-morning": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "(nowMs >= selectedMs || busyLanes === 0)",
+  "to": "nowMs > 0"
+ },
+ "walk-an-empty-day-waits-for-midday": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "(nowMs >= selectedMs || busyLanes === 0)",
+  "to": "nowMs >= selectedMs"
+ },
+ "walk-the-wall-says-tomorrow": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "const eve = !wall && browsingToday",
+  "to": "const eve = browsingToday"
+ },
+ "walk-another-day-says-tomorrow": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "const eve = !wall && browsingToday && board !== null && boardDayStands(venueId, boundary, nowMs, timeZone)",
+  "to": "const eve = !wall && board !== null"
+ },
+ "walk-tomorrow-turns-at-midnight": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "{tomorrowWords(tomorrow, nextDay, dayBoundaryHour, timeZone)}",
+  "to": "{tomorrowWords(tomorrow, nextDay, 0, timeZone)}"
+ },
+ "walk-tomorrow-opens-and-leaves-the-keyboard": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "onClick={() => { moveDay(1); titleRef.current?.focus(); }}>\n              Tomorrow",
+  "to": "onClick={() => { moveDay(1); }}>\n              Tomorrow"
+ },
+ "walk-a-failed-read-keeps-what-tomorrow-was": {
+  "file": "packages/web/src/pages/hallkeeper/lib/tomorrow.ts",
+  "from": "          setKnown(null);\n",
+  "to": ""
+ },
+ "walk-a-failed-read-is-never-tried-again": {
+  "file": "packages/web/src/pages/hallkeeper/lib/tomorrow.ts",
+  "from": "          timer = setTimeout(read, TOMORROW_RETRY_MS);\n",
+  "to": ""
+ },
+ "walk-tomorrow-never-follows-the-diary": {
+  "file": "packages/web/src/pages/hallkeeper/lib/tomorrow.ts",
+  "from": "  }, [key, boardReadAtMs]);",
+  "to": "  }, [key]);"
+ },
+ "walk-tomorrow-counts-rooms-for-events": {
+  "file": "packages/web/src/pages/hallkeeper/lib/tomorrow.ts",
+  "from": "among.map((entry) => entry.eventId ?? entry.id)",
+  "to": "among.map((entry) => entry.id)"
+ },
+ "walk-tonights-late-function-is-tomorrows": {
+  "file": "packages/web/src/pages/hallkeeper/lib/tomorrow.ts",
+  "from": "Date.parse(entry.endsAt) > turnsAtMs);",
+  "to": "Date.parse(entry.endsAt) > range.fromMs - 1);"
+ },
+ "walk-a-provisional-booking-is-an-event": {
+  "file": "packages/web/src/pages/hallkeeper/lib/tomorrow.ts",
+  "from": "[confirmed.size, \"event\", \"events\"]",
+  "to": "[functions(booked).size, \"event\", \"events\"]"
+ },
+ "walk-an-enquiry-is-nothing-in-the-diary": {
+  "file": "packages/web/src/pages/hallkeeper/lib/tomorrow.ts",
+  "from": "return live.length > 0 ? \"nothing booked.\" : \"nothing in the Diary.\";",
+  "to": "return \"nothing in the Diary.\";"
+ },
+ "walk-a-room-wanted-is-nothing-in-the-diary": {
+  "file": "packages/web/src/pages/hallkeeper/lib/tomorrow.ts",
+  "from": "if (wanted > 0) return",
+  "to": "if (wanted > 99) return"
+ },
+ "walk-the-first-is-the-one-that-runs-on": {
+  "file": "packages/web/src/pages/hallkeeper/lib/tomorrow.ts",
+  "from": "Math.min(...beginning.map(",
+  "to": "Math.min(...booked.map("
+ },
+ "walk-a-named-room-shares-its-issue-with-all": {
+  "file": "packages/web/src/pages/hallkeeper/lib/urgent-issues.ts",
+  "from": "? [issue.spaceId] : theirs;",
+  "to": "? theirs : theirs;"
+ },
+ "walk-an-issue-that-names-no-room-is-on-none": {
+  "file": "packages/web/src/pages/hallkeeper/lib/urgent-issues.ts",
+  "from": "? [issue.spaceId] : theirs;",
+  "to": "? [issue.spaceId] : [];"
+ },
+ "walk-the-wall-asks-for-urgent-issues": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "useUrgentByRoom(lanes, dayPhases, venueId !== null && !wall, data)",
+  "to": "useUrgentByRoom(lanes, dayPhases, venueId !== null, data)"
+ },
+ "walk-the-card-says-the-oldest": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardRooms.tsx",
+  "from": "const newest = issues[0];",
+  "to": "const newest = issues[issues.length - 1];"
+ },
+ "walk-the-card-hides-how-many-more": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardRooms.tsx",
+  "from": "{more === 0 ? \"\" : ` and ${String(more)} more`}</span>",
+  "to": "</span>"
+ },
+ "walk-the-card-opens-the-page-alone": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardRooms.tsx",
+  "from": "to={`/ops/events/${newest.eventId}#issue-${newest.id}`}",
+  "to": "to={`/ops/events/${newest.eventId}`}"
+ },
+ "walk-the-issue-comes-after-the-function": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardRooms.tsx",
+  "from": "          {urgent !== undefined && <UrgentLine issues={urgent} nowMs={nowMs} timeZone={timeZone} />}\n          {day.lead !== null && slab(day.lead, \"lead\")}\n",
+  "to": "          {day.lead !== null && slab(day.lead, \"lead\")}\n          {urgent !== undefined && <UrgentLine issues={urgent} nowMs={nowMs} timeZone={timeZone} />}\n"
+ },
+ "walk-yesterdays-issue-says-the-hour-alone": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardRooms.tsx",
+  "from": "changeWhen(Date.parse(newest.loggedAt), nowMs, timeZone)",
+  "to": "changeWhen(Date.parse(newest.loggedAt), Date.parse(newest.loggedAt), timeZone)"
+ },
+ "walk-a-failed-read-says-that-none-is-open": {
+  "file": "packages/web/src/pages/hallkeeper/lib/urgent-issues.ts",
+  "from": ".catch(() => undefined);",
+  "to": ".catch(() => { setKnown([]); });"
+ },
+ "walk-urgent-issues-are-read-once": {
+  "file": "packages/web/src/pages/hallkeeper/lib/urgent-issues.ts",
+  "from": "window.setInterval(readInView, URGENT_ISSUES_INTERVAL_MS)",
+  "to": "window.setInterval(readInView, URGENT_ISSUES_INTERVAL_MS * 60)"
+ },
+ "walk-urgent-issues-do-not-follow-the-diary": {
+  "file": "packages/web/src/pages/hallkeeper/lib/urgent-issues.ts",
+  "from": "  }, [key, readAgain]);",
+  "to": "  }, [key]);"
+ },
+ "walk-another-days-issue-stays-on-the-card": {
+  "file": "packages/web/src/pages/hallkeeper/lib/urgent-issues.ts",
+  "from": "events.has(issue.eventId)",
+  "to": "events.size > 0"
+ },
+ "walk-the-wall-keeps-what-the-desk-knew": {
+  "file": "packages/web/src/pages/hallkeeper/lib/urgent-issues.ts",
+  "from": "return key === \"\" ? NONE : known;",
+  "to": "return known;"
+ },
+ "walk-an-event-nobody-booked-takes-a-room": {
+  "file": "packages/web/src/pages/hallkeeper/lib/urgent-issues.ts",
+  "from": "for (const phase of phases) if (phase.eventBooking !== null) rooms",
+  "to": "for (const phase of phases) rooms"
+ },
+ "walk-long-words-are-cut-inside-one": {
+  "file": "packages/web/src/pages/hallkeeper/lib/urgent-issues.ts",
+  "from": "cut.slice(0, between === -1 ? undefined : between)",
+  "to": "cut"
+ },
+ "walk-more-events-than-one-read-takes": {
+  "file": "packages/web/src/api/event-day-ops.ts",
+  "from": "const URGENT_ISSUES_BATCH = 100;",
+  "to": "const URGENT_ISSUES_BATCH = 1000;"
+ },
+ "walk-the-newest-is-only-the-first-reads": {
+  "file": "packages/web/src/api/event-day-ops.ts",
+  "from": "return answers.flat().sort((a, b) => Date.parse(b.loggedAt) - Date.parse(a.loggedAt));",
+  "to": "return answers.flat();"
+ },
+ "walk-the-handoff-link-names-no-event": {
+  "file": "packages/web/src/components/hallkeeper/handoff-way.ts",
+  "from": "`/plan?eventId=${encodeURIComponent(event.id)}${room}`",
+  "to": "`/plan?${room}`"
+ },
+ "walk-the-handoff-link-guesses-one-of-several-rooms": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "const oneRoom = candidates.every((entry) => entry.spaceId === booked?.spaceId);",
+  "to": "const oneRoom = true;"
+ },
+ "walk-whoever-may-not-is-sent-to-the-planner": {
+  "file": "packages/web/src/components/hallkeeper/handoff-way.ts",
+  "from": "  if (!compilesHandoffPack(user, { venueId: event.venueId, isPublicPreview: true })) return null;\n",
+  "to": ""
+ },
+ "walk-the-office-is-sent-to-itself-in-the-links": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperEventLinks.tsx",
+  "from": "planner === null ? OFFICE_MAKES_HANDOFF : \"The handoff is made in the planner, from the approved layout.\"",
+  "to": "OFFICE_MAKES_HANDOFF"
+ },
+ "walk-the-office-is-sent-to-itself-on-the-page": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "<p>{planner === null\n            ? OFFICE_MAKES_HANDOFF",
+  "to": "<p>{planner !== undefined\n            ? OFFICE_MAKES_HANDOFF"
+ },
+ "walk-the-issue-has-no-place-of-its-own": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": " id={`issue-${issue.id}`} tabIndex={-1}",
+  "to": " tabIndex={-1}"
+ },
+ "walk-the-keyboard-stays-at-the-top": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "document.getElementById(hash.slice(1))?.focus({ preventScroll: true });",
+  "to": "void hash;"
+ },
+ "walk-the-page-does-not-come-to-the-issue": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "  useHashTarget([state.kind]);\n",
+  "to": "  useHashTarget();\n"
+ },
+ "walk-the-suppliers-notes-are-compiled": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "Made from the approved layout. Notes to check, not booked arrivals.",
+  "to": "Compiled from the approved layout. Notes to check — not booked arrivals."
+ },
+ "walk-our-name-for-the-day-is-back": {
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "from": "<h2 id=\"mission-launch-title\">Start the day</h2>",
+  "to": "<h2 id=\"mission-launch-title\">Start Mission Control</h2>"
+ },
+ "walk-our-name-for-the-running-order-is-back": {
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "from": "<section className=\"mission-shell\" aria-label=\"Live running order\">",
+  "to": "<section className=\"mission-shell\" aria-label=\"Mission Control\">"
+ },
+ "walk-the-layouts-approval-is-not-said-to-stand": {
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "from": "The layout and its approval stay as they are.",
+  "to": ""
+ },
+ "walk-finishing-is-not-said-to-end-changes": {
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "from": "After this nothing in the running order can be changed. ",
+  "to": ""
+ },
+ "walk-the-pack-is-compiled-again": {
+  "file": "packages/web/src/pages/OpsHandoffPage.tsx",
+  "from": "label=\"Made\"",
+  "to": "label=\"Compiled\""
+ },
+ "walk-a-lost-pack-is-compiled-from-a-snapshot": {
+  "file": "packages/web/src/pages/OpsHandoffPage.tsx",
+  "from": "make it again in the planner from the approved layout.",
+  "to": "compile it again from an approved snapshot."
+ },
+ "walk-an-unknown-occasion-starts-as-a-wedding": {
+  "file": "packages/types/src/event-phase-graph.ts",
+  "from": "occasionKey(occasion) ?? \"other\"",
+  "to": "occasionKey(occasion) ?? \"wedding\""
+ },
+ "walk-a-dinner-starts-without-its-speeches": {
+  "file": "packages/types/src/event-phase-graph.ts",
+  "from": "dinner: [\"arrival\", \"dinner\", \"speeches\", \"breakdown\"]",
+  "to": "dinner: [\"arrival\", \"dinner\", \"breakdown\"]"
+ },
+ "walk-a-private-celebration-does-not-dance": {
+  "file": "packages/types/src/event-phase-graph.ts",
+  "from": "\"speeches\", \"dancing\", \"breakdown\"]",
+  "to": "\"speeches\", \"breakdown\"]"
+ },
+ "walk-a-reception-starts-without-the-bar": {
+  "file": "packages/types/src/event-phase-graph.ts",
+  "from": "reception: [\"arrival\", \"bar-queue\", \"breakdown\"]",
+  "to": "reception: [\"arrival\", \"breakdown\"]"
+ },
+ "walk-a-ceremony-has-no-ceremony": {
+  "file": "packages/types/src/event-phase-graph.ts",
+  "from": "ceremony: [\"arrival\", \"ceremony\", \"breakdown\"]",
+  "to": "ceremony: [\"arrival\", \"breakdown\"]"
+ },
+ "walk-a-conference-gets-a-dinner": {
+  "file": "packages/types/src/event-phase-graph.ts",
+  "from": "conference: [\"arrival\", \"breakdown\"]",
+  "to": "conference: [\"arrival\", \"dinner\", \"breakdown\"]"
+ },
+ "walk-a-concert-has-no-breakdown": {
+  "file": "packages/types/src/event-phase-graph.ts",
+  "from": "concert: [\"arrival\", \"breakdown\"]",
+  "to": "concert: [\"arrival\"]"
+ },
+ "walk-a-wedding-loses-its-room-flip": {
+  "file": "packages/types/src/event-phase-graph.ts",
+  "from": "wedding: EVENT_PHASE_TEMPLATE_KEYS,",
+  "to": "wedding: [\"arrival\", \"ceremony\", \"dinner\", \"speeches\", \"bar-queue\", \"dancing\", \"breakdown\"],"
+ },
+ "walk-an-occasion-is-read-by-its-capitals": {
+  "file": "packages/types/src/occasion.ts",
+  "from": "const key = eventType?.trim().toLowerCase() ?? \"\";",
+  "to": "const key = eventType?.trim() ?? \"\";"
+ },
+ "walk-a-later-field-breaks-the-answer": {
+  "file": "packages/types/src/event-day-ops.ts",
+  "from": "  spaceId: z.uuid().nullable(),\n});\nexport type OpenUrgentIssue",
+  "to": "  spaceId: z.uuid().nullable(),\n}).strict();\nexport type OpenUrgentIssue"
+ },
+ "walk-the-question-takes-any-number-of-events": {
+  "file": "packages/types/src/event-day-ops.ts",
+  "from": ".pipe(z.array(EventIdSchema).min(1).max(100)),\n}).strict();\n\n/**\n * An urgent issue",
+  "to": ".pipe(z.array(EventIdSchema).min(1)),\n}).strict();\n\n/**\n * An urgent issue"
+ },
+ "walk-every-issue-is-urgent": {
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "from": "      eq(eventDayIssues.severity, \"urgent\"),\n      inArray(eventDayIssues.status",
+  "to": "      inArray(eventDayIssues.status"
+ },
+ "walk-a-resolved-issue-stays": {
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "from": "inArray(eventDayIssues.status, [\"open\", \"in_progress\"])",
+  "to": "inArray(eventDayIssues.status, [\"open\", \"in_progress\", \"resolved\"])"
+ },
+ "walk-an-issue-in-hand-is-gone": {
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "from": "inArray(eventDayIssues.status, [\"open\", \"in_progress\"])",
+  "to": "inArray(eventDayIssues.status, [\"open\"])"
+ },
+ "walk-the-oldest-issue-comes-first": {
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "from": ".orderBy(desc(eventDayIssues.createdAt), desc(eventDayIssues.id))\n    .limit(OPEN_URGENT_ISSUES_LIMIT)",
+  "to": ".orderBy(eventDayIssues.createdAt)\n    .limit(OPEN_URGENT_ISSUES_LIMIT)"
+ },
+ "walk-another-venues-issues-are-told": {
+  "file": "packages/api/src/routes/event-day-ops.ts",
+  "from": "const readable = eventRows.filter((row) => canAccessInternalEvent(request.user, row.venueId)).map((row) => row.id);\n    return { data: await openUrgentIssues",
+  "to": "const readable = eventRows.map((row) => row.id);\n    return { data: await openUrgentIssues"
+ },
+ "walk-an-event-that-has-gone-is-told": {
+  "file": "packages/api/src/routes/event-day-ops.ts",
+  "from": ".where(and(inArray(events.id, [...new Set(query.data.eventIds)]), isNull(events.deletedAt)));",
+  "to": ".where(inArray(events.id, [...new Set(query.data.eventIds)]));"
+ },
+ "walk-an-issues-room-is-never-told": {
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "from": "createdAt: eventDayIssues.createdAt, spaceId: eventPhases.spaceId,",
+  "to": "createdAt: eventDayIssues.createdAt, spaceId: sql<string | null>`null`,"
+ },
+ "walk-the-made-event-has-a-weddings-day": {
+  "file": "packages/api/src/routes/events.ts",
+  "from": "defaultEventPhaseInputs(eventRow.eventType)",
+  "to": "defaultEventPhaseInputs(\"wedding\")"
+ },
+ "walk-the-booked-event-has-a-weddings-day": {
+  "file": "packages/api/src/services/event-binding.ts",
+  "from": "defaultEventPhaseRows(created.id, named.eventType)",
+  "to": "defaultEventPhaseRows(created.id, \"wedding\")"
+ },
+ "walk-no-handoff-is-a-compiled-pack": {
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "from": "No handoff is linked to this event yet.",
+  "to": "No compiled handoff pack is linked to this event yet."
+ }
+}

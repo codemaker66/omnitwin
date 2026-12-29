@@ -1,0 +1,2 @@
+src/components/mission-control/__tests__/EventMissionControl.test.tsx
+src/__tests__/OpsHandoffPage.test.tsx
