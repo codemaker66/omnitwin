@@ -5,7 +5,7 @@ import {
   withPrintedAt,
 } from "@omnitwin/types";
 import { incrementCounter, observeHistogram } from "../observability/metrics.js";
-import { brief, facts, footers, header, martynsLaw, setupPage, signOff, type CopyMarks } from "./sheet-pdf/blocks.js";
+import { brief, changesSince, facts, footers, header, martynsLaw, setupPage, signOff, type CopyMarks } from "./sheet-pdf/blocks.js";
 import { Flow, PAGE_OPTIONS } from "./sheet-pdf/flow.js";
 import { registerSheetFonts } from "./sheet-pdf/fonts.js";
 import { spacesAsPrinted, type Doc } from "./sheet-pdf/style.js";
@@ -15,7 +15,8 @@ import { spacesAsPrinted, type Doc } from "./sheet-pdf/style.js";
 // 2026; design: docs/superpowers/specs/2026-11-06-hallkeeper-sheet-a-d-f-design.md).
 //
 // Page 1 is the brief with the room: when the room must be ready and when the
-// guests come in, then two columns. One holds the plan, who to call and the
+// guests come in, then what the venue has changed since the sheet was approved,
+// if anything, then two columns. One holds the plan, who to call and the
 // day in order; the other holds what to keep in view (care tables ringed on
 // the plan) and what to bring from the store. The planner's words follow when
 // page 1 has room. The setup to tick comes next: under the brief when it fits
@@ -100,7 +101,7 @@ export async function sheetMarks(data: HallkeeperSheetV2, eventNotGoingAhead: bo
 
 /**
  * One sheet drawn into `doc` from its current page, which must be fresh:
- * header, facts, brief, setup, sign-off, Martyn's Law and footers. Its page
+ * header, facts, what changed since approval, brief, setup, sign-off, Martyn's Law and footers. Its page
  * numbers and "on page 2" count from that page, so the sheet prints the same
  * after a cover or another sheet as it does on its own. The caller registers
  * the fonts (registerSheetFonts) once per document.
@@ -111,6 +112,7 @@ export function drawSheet(doc: Doc, sheet: HallkeeperSheetV2, marks: CopyMarks):
   const flow = new Flow(doc);
   header(flow, data, marks);
   facts(flow, data, marks.eventNotGoingAhead);
+  changesSince(flow, data);
   const plannerNotesLeft = brief(flow, data);
   setupPage(flow, data, marks.copyLine, plannerNotesLeft, marks.eventNotGoingAhead);
   signOff(flow);
@@ -142,7 +144,7 @@ async function qrModules(url: string): Promise<string[] | null> {
 /**
  * What the page-1 QR code opens, and the line that says so. A served sheet
  * carries a paper check: its QR leads to the no-sign-in page that answers
- * only whether this copy is current, and carries this copy's printed minute
+ * only whether this copy's layout and hours are current, and carries this copy's printed minute
  * so that page can repeat it when there is no signal. Without one (its code
  * could not be encoded) the sheet prints no code at all, as the browser print
  * does: the sheet's own address names the layout by its id, and a visitor's
@@ -153,14 +155,15 @@ export function sheetQrTarget(data: HallkeeperSheetV2): { readonly url: string; 
   const printed = venueWallClock(data.generatedAt, data.venue.timezone);
   return {
     url: printed === null ? data.paperCheck.url : withPrintedAt(data.paperCheck.url, printed),
-    caption: "Scan to check this copy is current. No sign-in; the check shows nothing from this sheet.",
+    caption: "Scan to check this layout is current. No sign-in; the check shows nothing from this sheet.",
   };
 }
 
-/** The copy's version in words: "v7, issued 16 Oct 14:02, printed 17 Oct 06:02". */
+/** The copy's version in words, with how many of its lines' changes are on it: "v7 with 2 changes, issued 16 Oct 14:02, printed 17 Oct 06:02". */
 export function sheetCopyLine(data: HallkeeperSheetV2): string {
   return describeSheetCopy({
     version: data.approval?.version ?? null,
+    changes: data.lineChanges?.made.length ?? 0,
     issuedAt: data.approval?.approvedAt ?? null,
     printedAt: data.generatedAt,
     timeZone: data.venue.timezone,

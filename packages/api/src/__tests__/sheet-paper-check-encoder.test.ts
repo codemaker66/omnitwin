@@ -83,6 +83,6 @@ describe("what a printed sheet's code carries", () => {
     expect(encoder.asked).toHaveLength(1);
     expect(encoder.asked[0]?.startsWith(`${check.url}&p=`)).toBe(true);
     expect(encoder.asked.join(" ")).not.toContain(sheet.config.id);
-    expect(text).toContain("Scan to check this copy is current.");
+    expect(text).toContain("Scan to check this layout is current.");
   });
 });

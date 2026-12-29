@@ -7,7 +7,7 @@
 // each finished (journeys-report/journeys.json), the journey files and the committed targets
 // (e2e/journeys/targets.json), and then:
 //
-//   - writes journeys-report/journeys.json again with one row for each of the twenty jobs: measured against
+//   - writes journeys-report/journeys.json again with one row for each of the twenty-one jobs: measured against
 //     its target where a journey passed, "fail" where a journey did not, "not-built" where none is written;
 //   - prints the same as a table, measured against target, and on GitHub adds it to the run's summary;
 //   - exits 1 unless the run was complete: exactly one case in each journey file, run once and passed, with

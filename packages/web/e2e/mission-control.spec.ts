@@ -179,7 +179,7 @@ test.describe("Mission Control", () => {
   test("keeps what waits within reach, says a failure beside its event, offers only the next phase and seals a resolved list", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const evening = await openEvening(page);
-    const shell = page.getByRole("region", { name: "Event mission record" });
+    const shell = page.getByRole("region", { name: "Live running order" });
     await expect(shell.getByRole("heading", { name: "Now · Dinner" })).toBeVisible();
 
     // The blocked task is twelve events back, and still offers Acknowledge.

@@ -31,6 +31,8 @@
   gap: 12px;
   justify-content: space-between;
   padding: 14px;
+  /* Come to by a link, it stands clear of the bar at the top of the page. */
+  scroll-margin-top: 176px;
 }
 
 .event-day-issue-list li[data-severity="urgent"] { border-left-color: var(--hk-alert); }
@@ -305,6 +307,18 @@
 .event-day-muted {
   color: #5c6659;
   margin: 4px 0 0;
+}
+
+/* What was made from the plan, where a line of its sheet was changed since. */
+.event-day-since {
+  color: #3a453b;
+  font-weight: 600;
+  margin: 4px 0 12px;
+  max-width: 66ch;
+}
+
+a.event-day-button {
+  text-decoration: none;
 }
 
 /* Work a colleague left on this device, beside what it is about. */
