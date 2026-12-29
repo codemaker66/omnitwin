@@ -138,7 +138,7 @@ interface ParallaxBatchInstance {
   readonly radius: number;
 }
 
-export interface ParallaxBatch {
+interface ParallaxBatch {
   readonly mesh: BatchedMesh;
   readonly instances: readonly ParallaxBatchInstance[];
 }

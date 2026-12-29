@@ -25,6 +25,7 @@ describe("ParallaxStage geometry batch", () => {
     }
     const projectiveMaterial = new MeshBasicMaterial();
 
+    expect(buildParallaxBatch(new Scene(), projectiveMaterial)).toBeNull();
     const batch = buildParallaxBatch(scene, projectiveMaterial);
 
     expect(batch).not.toBeNull();
