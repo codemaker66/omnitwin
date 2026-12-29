@@ -838,10 +838,6 @@
   pointer-events: none;
 }
 
-.pv-status[hidden] {
-  display: none;
-}
-
 .pv-sr {
   position: absolute;
   width: 1px;

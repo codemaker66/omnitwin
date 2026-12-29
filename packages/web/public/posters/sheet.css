@@ -73,7 +73,6 @@ body {
 
 .dl-sheet,
 .sec-action {
-  display: inline-block;
   padding: 9px 15px;
   border: 1.5px solid var(--gold);
   background: var(--bar-dark);
@@ -141,10 +140,6 @@ body {
 
 .section {
   margin-top: 34px;
-}
-
-.section[hidden] {
-  display: none;
 }
 
 .section-head {
