@@ -29,16 +29,11 @@ root.traverse((o) => {
   o.material = basic;
 });
 
-// World position / normal materials for measurement passes.
+// World position material for measurement passes.
 const positionMaterial = new THREE.ShaderMaterial({
   side: THREE.DoubleSide,
   vertexShader: `varying vec3 vWorld; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
   fragmentShader: `varying vec3 vWorld; void main(){ gl_FragColor = vec4(vWorld, 1.0); }`,
-});
-const normalMaterial = new THREE.ShaderMaterial({
-  side: THREE.DoubleSide,
-  vertexShader: `varying vec3 vWorld; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
-  fragmentShader: `varying vec3 vWorld; void main(){ vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld))); gl_FragColor = vec4(n, 1.0); }`,
 });
 
 function makeCamera(view) {
@@ -55,7 +50,7 @@ function makeCamera(view) {
 function setMode(mode) {
   root.traverse((o) => {
     if (!o.isMesh) return;
-    o.material = mode === "color" ? colorMaterials.get(o) : mode === "position" ? positionMaterial : normalMaterial;
+    o.material = mode === "color" ? colorMaterials.get(o) : positionMaterial;
   });
 }
 
@@ -136,9 +131,5 @@ window.renderCubeDistance = (station, size) => {
   return btoa(s);
 };
 
-window.meshBounds = () => {
-  const box = new THREE.Box3().setFromObject(root);
-  return { min: box.min.toArray(), max: box.max.toArray() };
-};
 window.ready = true;
 </script></body></html>

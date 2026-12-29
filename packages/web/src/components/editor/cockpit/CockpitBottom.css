@@ -67,10 +67,6 @@
   height: var(--cockpit-bottom-height, 292px);
 }
 
-.cockpit-shell.is-mobile > .cockpit-bottom.is-collapsed {
-  height: 56px;
-}
-
 .cockpit-bottom.is-collapsed {
   grid-template-rows: 1fr;
   gap: 0;
@@ -183,7 +179,6 @@
   border-radius: 6px;
   background: color-mix(in srgb, var(--house-status-oxblood, #b25454) 10%, transparent);
   color: var(--house-text-1, #f4efe6);
-  cursor: pointer;
   font: 600 11px/1 "Inter", system-ui, sans-serif;
 }
 
@@ -597,10 +592,6 @@
   padding: 3px 3px 3px 7px;
 }
 
-.layout-phase.is-micro .layout-phase__name {
-  font-size: 11px;
-}
-
 .layout-phase.is-missing .layout-phase__state { color: color-mix(in srgb, var(--dock-paper-ink) 66%, var(--dock-paper)); }
 .layout-phase.is-draft .layout-phase__state { color: color-mix(in srgb, var(--dock-wax) 82%, var(--dock-paper-ink)); }
 .layout-phase.is-invalid .layout-phase__state { color: var(--house-status-oxblood, #b25454); }
@@ -907,7 +898,6 @@
   .layout-timeline__header { gap: 8px; }
   .layout-timeline__truth { display: none; }
   .layout-metric { min-width: 58px; padding-inline: 5px; }
-  .layout-metric__label { font-size: 11px; }
   .layout-range-title { min-width: 120px; max-width: 150px; }
   .layout-filmstrip__item { flex-basis: 156px; }
   .layout-metric.is-secondary { display: none; }
@@ -943,7 +933,6 @@
   .layout-timeline__metrics {
     grid-column: 1 / -1;
     grid-row: 2;
-    display: flex;
     justify-content: flex-start;
     justify-self: stretch;
     overflow-x: auto;

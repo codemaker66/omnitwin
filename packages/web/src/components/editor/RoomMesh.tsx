@@ -44,10 +44,6 @@ export function shouldUseLeanPlannerRoomShell(viewportWidth: number): boolean {
   return viewportWidth < DETAILED_ROOM_SHELL_MIN_VIEWPORT_WIDTH;
 }
 
-// ---------------------------------------------------------------------------
-// Wall segment — precomputed from polygon
-// ---------------------------------------------------------------------------
-
 interface WallSegment {
   readonly cx: number;
   readonly cz: number;
@@ -119,10 +115,6 @@ function computeRenderBounds(polygon: readonly (readonly [number, number])[]): R
     length: Math.max(0, maxZ - minZ),
   };
 }
-
-// ---------------------------------------------------------------------------
-// CameraWallDriver — updates visibility store from camera position
-// ---------------------------------------------------------------------------
 
 /** Inactive while its shell is hidden: camera gestures leave wall opacity untouched. */
 function CameraWallDriver({ active }: { readonly active: boolean }): null {
@@ -198,10 +190,6 @@ function LeanWall({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Shell layer — a shell kept mounted across camera gestures
-// ---------------------------------------------------------------------------
-
 /**
  * Holds one room shell. An inactive layer is neither drawn (three skips an
  * invisible group's subtree, lights included) nor raycast, which is exactly
@@ -231,10 +219,6 @@ function RoomShellLayer({
   }, [active, invalidate]);
   return <group ref={layerRef} name={name}>{children}</group>;
 }
-
-// ---------------------------------------------------------------------------
-// Floor grid
-// ---------------------------------------------------------------------------
 
 function FloorGrid({ polygon }: { readonly polygon: readonly (readonly [number, number])[] }): React.ReactElement {
   const gridGeom = useMemo(() => {
@@ -269,10 +253,6 @@ function FloorGrid({ polygon }: { readonly polygon: readonly (readonly [number, 
     </lineSegments>
   );
 }
-
-// ---------------------------------------------------------------------------
-// RoomMesh — main component
-// ---------------------------------------------------------------------------
 
 export type RoomMeshDetail = "auto" | "lean" | "detailed";
 
@@ -342,10 +322,8 @@ export function RoomMesh({ geometry, variant = "generic", detail = "auto", inclu
         <RoomShellLayer name="room-mesh-detailed-shell" active={!useLeanRoomShell}>
           {includeLighting && <RoomLighting variant="polygon" />}
 
-          {/* Camera-driven wall auto-fade */}
           <CameraWallDriver active={!useLeanRoomShell} />
 
-          {/* Floor */}
           <mesh name="floor" rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]}>
             <shapeGeometry args={[floorShape]} />
             <meshStandardMaterial
@@ -420,7 +398,6 @@ export function RoomMesh({ geometry, variant = "generic", detail = "auto", inclu
         ))}
       </RoomShellLayer>
 
-      {/* Floor grid */}
       <FloorGrid polygon={geometry.wallPolygon} />
 
       {renderGrandHallOrnaments && (

@@ -273,8 +273,6 @@ export class LayoutLiveClient {
     useLayoutLiveStore.getState().resetLive();
   }
 
-  // --- connection ----------------------------------------------------------
-
   #connect(): void {
     if (this.#stopped) return;
     const socket = this.#options.openSocket(this.#options.url);
@@ -439,8 +437,6 @@ export class LayoutLiveClient {
     socket.send(JSON.stringify({ type: "live.view", view: { spaceId: space.id, label: label.slice(0, 80) } }));
   }
 
-  // --- outgoing --------------------------------------------------------------
-
   #onLocalChange(before: readonly EditorObject[], after: readonly EditorObject[]): void {
     if (useEditorStore.getState().configId !== this.#options.configId) return;
     const ops = diffLiveOps(before, after);
@@ -533,8 +529,6 @@ export class LayoutLiveClient {
       socket.send(JSON.stringify({ type: "live.saved", revision, ids: pairs.slice(start, start + SAVED_IDS_PER_FRAME) }));
     }
   }
-
-  // --- incoming --------------------------------------------------------------
 
   #onRemoteOps(frame: Extract<LiveServerFrame, { type: "live.ops" }>): void {
     const editor = useEditorStore.getState();

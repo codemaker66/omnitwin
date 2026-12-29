@@ -232,9 +232,9 @@ describe("legacy public runtime boundary", () => {
         authenticated: true,
       },
       {
-        path: "/assets/runtime-packages/public-room-visual?venue=trades-hall&room=reception-room",
+        path: "/assets/runtime-packages/approved-profile?venue=trades-hall&room=reception-room",
         db: databaseReturning([{ pkg: internalPackage, primaryVisualAssetVersion: internalAsset }]),
-        expected: { data: { runtimeVisualAvailable: false, visualUrl: null } },
+        expected: { data: null },
         authenticated: false,
       },
       {

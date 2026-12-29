@@ -5,8 +5,6 @@ import {
   type CanonicalLayoutSnapshotV0,
   type LayoutSnapshotPlacedObject,
 } from "../canonical-layout-snapshot.js";
-// Read through the module objects, so that on the code before this change a
-// case that reaches for something new fails alone instead of the whole file.
 import * as snapshots from "../canonical-layout-snapshot.js";
 import * as validator from "../layout-validator.js";
 import type {
@@ -227,7 +225,6 @@ describe("the seat check leaves stacked chairs out", () => {
       return item;
     };
     const seatCounts = [null, 1, 2, 4, 8, 10, 12] as const;
-    let compared = 0;
     for (let round = 0; round < 400; round += 1) {
       const count = Math.floor(random() * 14);
       const objects = Array.from({ length: count }, (_, index) => {
@@ -248,8 +245,6 @@ describe("the seat check leaves stacked chairs out", () => {
       expect(witness.derivation).toBe("layout.seating.chair_first_sum");
       expect(witness.ruleVersion).toBe("2");
       expect(snapshots.layoutStackedObjectIds(objects).size).toBe(0);
-      compared += 1;
     }
-    expect(compared).toBe(400);
   });
 });

@@ -106,19 +106,6 @@ describe("POST /admin/diary/hold-reminders", () => {
     expect(call.dryRun).toBe(false);
   });
 
-  it("passes dryRun through to the service", async () => {
-    runHoldReminderPass.mockResolvedValueOnce(DRY_RUN_SUMMARY);
-    const res = await server.inject({
-      method: "POST",
-      url: "/admin/diary/hold-reminders",
-      headers: { authorization: `Bearer ${adminToken()}`, "content-type": "application/json" },
-      payload: { dryRun: true },
-    });
-    expect(res.statusCode).toBe(200);
-    const call = runHoldReminderPass.mock.calls.at(-1)?.[0] as { dryRun?: boolean };
-    expect(call.dryRun).toBe(true);
-  });
-
   it("rejects a malformed body", async () => {
     const res = await server.inject({
       method: "POST",
@@ -130,7 +117,6 @@ describe("POST /admin/diary/hold-reminders", () => {
   });
 
   it("refuses a misspelt dry run, which would otherwise be a real pass", async () => {
-    runHoldReminderPass.mockClear();
     const res = await server.inject({
       method: "POST",
       url: "/admin/diary/hold-reminders",

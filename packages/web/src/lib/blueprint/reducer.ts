@@ -756,18 +756,6 @@ export function itemsInsideBox(
   return hits;
 }
 
-/** True if two items' AABBs overlap on the floor plane. */
-export function itemsOverlap(a: BlueprintItem, b: BlueprintItem): boolean {
-  const boxA = aabbOf(a);
-  const boxB = aabbOf(b);
-  return (
-    boxA.left < boxB.right &&
-    boxA.right > boxB.left &&
-    boxA.top < boxB.bottom &&
-    boxA.bottom > boxB.top
-  );
-}
-
 function aabbOf(item: BlueprintItem): { left: number; right: number; top: number; bottom: number } {
   if (item.shape === "round") {
     const r = item.diameterM / 2;

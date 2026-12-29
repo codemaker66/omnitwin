@@ -2,7 +2,8 @@
 
 **Schema ID:** omnitwin.foundry.canonical-venue-package.v0
 
-**Runtime validator:** packages/types/src/omnitwin-foundry.ts
+**Runtime validator:** none. The schemas and `validateFoundryCanonicalPackageReferences` had no caller outside their tests
+and were taken out (T-1136). `git show 68a0307b6897ef250fe29f77978b5adb0bf9cf80:packages/types/src/omnitwin-foundry.ts` shows them.
 
 ## Purpose
 

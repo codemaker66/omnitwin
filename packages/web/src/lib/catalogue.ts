@@ -16,8 +16,6 @@ import { craftedFurniturePreviewUrl } from "./crafted-furniture.js";
 // and they'll appear here automatically.
 // ---------------------------------------------------------------------------
 
-export type { TableShape };
-
 export interface CatalogueItem {
   /** Deterministic UUID — matches DB asset_definitions.id. */
   readonly id: string;
@@ -151,7 +149,6 @@ const itemById = new Map<string, CatalogueItem>(
   CATALOGUE_ITEMS.map((item) => [item.id, item]),
 );
 
-/** Map from slug to CatalogueItem. */
 const itemBySlug = new Map<string, CatalogueItem>(
   CATALOGUE_ITEMS.map((item) => [item.slug, item]),
 );
@@ -170,23 +167,14 @@ export function getCatalogueItem(id: string): CatalogueItem | undefined {
   return itemById.get(id) ?? itemBySlug.get(id);
 }
 
-/**
- * Returns a catalogue item by slug, or undefined if not found.
- */
 export function getCatalogueItemBySlug(slug: string): CatalogueItem | undefined {
   return itemBySlug.get(slug);
 }
 
-/**
- * Returns all catalogue items in a given category.
- */
 export function getCatalogueByCategory(category: FurnitureCategory): readonly CatalogueItem[] {
   return CATALOGUE_ITEMS.filter((item) => item.category === category);
 }
 
-/**
- * Returns true if the item has reached its maximum allowed count in the scene.
- */
 export function isAtMaxCount(
   catalogueItemId: string,
   placedItemIds: readonly string[],
@@ -200,9 +188,6 @@ export function isAtMaxCount(
   return count >= item.maxCount;
 }
 
-/**
- * Human-readable label for a furniture category.
- */
 export function categoryLabel(category: FurnitureCategory): string {
   switch (category) {
     case "chair": return "Chairs";

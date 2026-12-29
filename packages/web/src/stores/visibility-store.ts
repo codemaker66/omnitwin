@@ -3,17 +3,11 @@ import type { SpaceDimensions } from "@omnitwin/types";
 import { GRAND_HALL_RENDER_DIMENSIONS } from "../constants/scale.js";
 import { useRoomDimensionsStore } from "./room-dimensions-store.js";
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
-/** The 4 wall keys. */
 export type WallKey = "wall-front" | "wall-back" | "wall-left" | "wall-right";
 
 /** All togglable surface keys (walls + ceiling + dome). Floor is always visible. */
 export type SurfaceKey = WallKey | "ceiling" | "dome";
 
-/** Wall display mode. */
 export type WallMode = "auto-2" | "auto-3" | "manual";
 
 export const WALL_KEYS: readonly WallKey[] = [
@@ -64,10 +58,6 @@ export interface VisibilityState {
   readonly updateAutoWalls: (cameraX: number, cameraZ: number, delta: number) => boolean;
 }
 
-// ---------------------------------------------------------------------------
-// Pure helpers
-// ---------------------------------------------------------------------------
-
 /** Hermite smoothstep — smooth 0→1 transition between edge0 and edge1. */
 export function smoothstep(x: number, edge0: number, edge1: number): number {
   if (edge0 === edge1) return x >= edge0 ? 1 : 0;
@@ -82,16 +72,6 @@ export const WALL_TRANSITION_SPEED = 4.0;
 
 /** Maximum delta (seconds) for opacity lerp — prevents instant jumps after idle frames. */
 export const MAX_LERP_DELTA = 0.1;
-
-/** Smoothstep edges for auto-2 mode — lenient, requires significant rotation before toggling.
- *  At [0.15, 0.55], walls stay visible across a wider camera range so they don't
- *  flicker with small movements. Looking straight at a wall: only that wall hides.
- *  At 45° corners: 2 walls comfortably visible. */
-export const AUTO_2_EDGES: readonly [number, number] = [0.15, 0.55];
-
-/** Smoothstep edges for auto-3 mode — walls disappear as soon as camera
- *  crosses to their side. Tight range for seamless transitions. */
-export const AUTO_3_EDGES: readonly [number, number] = [-0.15, 0.15];
 
 /** Distance (render-space units) from the wall plane where fade begins.
  *  A wall only starts fading when the camera is within this distance of it. */
@@ -165,23 +145,6 @@ export function getSurfaceOpacity(
 
   return 1;
 }
-
-/**
- * Backward-compatible boolean visibility check.
- * Returns true if the surface opacity is above the visibility threshold.
- */
-export function isSurfaceVisible(
-  name: string,
-  wallOpacity: Readonly<Record<WallKey, number>>,
-  ceiling: boolean,
-  dome: boolean,
-): boolean {
-  return getSurfaceOpacity(name, wallOpacity, ceiling, dome) > 0.01;
-}
-
-// ---------------------------------------------------------------------------
-// Store
-// ---------------------------------------------------------------------------
 
 export const useVisibilityStore = create<VisibilityState>()((set, get) => ({
   mode: "auto-3" as WallMode,

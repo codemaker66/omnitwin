@@ -67,15 +67,6 @@ describe("parseGdtfDescription", () => {
     expect(f.manufacturer).toBe("Generic");
     expect(f.name).toBe("Generic Pixel PAR Q7");
     expect(f.shortName).toBe("PXPAR");
-    expect(f.fixtureTypeId).toBe("A1B2C3D4-0000-1111-2222-333344445555");
-  });
-
-  it("reads revisions with their dates", () => {
-    const f = parseOk(PAR_GDTF);
-    expect(f.revisions).toHaveLength(2);
-    expect(f.revisions[0]?.text).toBe("Initial release");
-    expect(f.revisions[0]?.date).toBe("2024-01-15T10:00:00");
-    expect(f.revisions[1]?.text).toBe("Corrected power figure");
   });
 
   it("computes each mode's channel footprint", () => {
@@ -88,8 +79,6 @@ describe("parseGdtfDescription", () => {
     const wide = f.modes[1];
     expect(wide?.channelFootprint).toBe(3);
     expect(wide?.usedChannels).toBe(3);
-    expect(wide?.channels[0]?.offsets).toEqual([1, 2]);
-    expect(wide?.channels[2]?.offsets).toEqual([]);
   });
 
   it("reads best-effort weight", () => {

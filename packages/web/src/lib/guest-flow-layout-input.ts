@@ -107,10 +107,6 @@ export const GUEST_FLOW_LAYOUT_INPUT_DISCLAIMER =
   + "simulated planning support — not a measured or certified evacuation route. Door positions and "
   + "guest count are planning assumptions until replaced with surveyed venue data; human review required.";
 
-// ---------------------------------------------------------------------------
-// Public options
-// ---------------------------------------------------------------------------
-
 /** A surveyed (or hand-placed) door, authored in origin-centred scene metres. */
 export interface GuestFlowDoorOverride {
   readonly id: string;
@@ -150,10 +146,6 @@ export interface BuildGuestFlowLayoutInputOptions {
   /** Override the obstacle category set (defaults to GUEST_FLOW_OBSTACLE_CATEGORIES). */
   readonly obstacleCategories?: ReadonlySet<FurnitureCategory>;
 }
-
-// ---------------------------------------------------------------------------
-// Internals
-// ---------------------------------------------------------------------------
 
 interface SceneMetrePoint {
   readonly xM: number;
@@ -230,10 +222,6 @@ function clampAgentCount(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_ASSUMED_GUEST_COUNT;
   return Math.max(1, Math.min(MAX_GUEST_FLOW_AGENTS, Math.round(value)));
 }
-
-// ---------------------------------------------------------------------------
-// Builder
-// ---------------------------------------------------------------------------
 
 /**
  * Build a schema-valid `GuestFlowReplayInput` from the live planned layout.

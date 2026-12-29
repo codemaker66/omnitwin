@@ -48,7 +48,6 @@ function resetPlannerStores(): void {
   useCatalogueStore.setState({
     drawerOpen: false,
     selectedItemId: null,
-    activeCategory: "table",
     dragActive: false,
   });
   useMarkupStore.setState({

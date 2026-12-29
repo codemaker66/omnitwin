@@ -46,11 +46,6 @@ function serverIdentity(): string {
 }
 
 /**
- * Builds the registry; with JOBS_WORKER on, starts a worker (sleepMinutes from
- * JOBS_MAX_SLEEP_MINUTES, afterPass from nextRunsKeeper, and with SENTRY_DSN
- * set a scope of its own for each pass and job run) and installs it.
- * With it off, installs nothing.
- *
  * `stop` takes nothing new, waits up to `graceMs` for the running job, hands
  * back what is unfinished, and then uninstalls the worker. Every call is the
  * same stop, and it never rejects: a failure is logged once at error level.

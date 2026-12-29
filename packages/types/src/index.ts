@@ -2615,7 +2615,6 @@ export {
   RUNTIME_TRANSFORM_ARTIFACT_REGISTRATION_REPORT_INSPECTION_STATUSES,
   RuntimeTransformArtifactRegistrationReportInspectionStatusSchema,
   RuntimeTransformArtifactRegistrationReportInspectionSchema,
-  PublicRoomRuntimeVisualSchema,
   RegisterRuntimePackageInputSchema,
   CreateRuntimePackageRevisionInputSchema,
   RuntimePackageRevisionReceiptSchema,
@@ -2675,7 +2674,6 @@ export {
   type RuntimeTransformArtifactRegistrationReport,
   type RuntimeTransformArtifactRegistrationReportInspectionStatus,
   type RuntimeTransformArtifactRegistrationReportInspection,
-  type PublicRoomRuntimeVisual,
   type RegisterRuntimePackageInput,
   type CreateRuntimePackageRevisionInput,
   type RuntimePackageRevisionReceipt,
@@ -2709,11 +2707,6 @@ export * from "./event-brief-draft.js";
 export * from "./reconstruction-release.js";
 export * from "./reconstruction-review-evidence.js";
 export * from "./omnitwin-foundry.js";
-export * from "./omnitwin-foundry-derivative-rights.js";
-export * from "./omnitwin-foundry-derivative-rights-custody.js";
-export * from "./omnitwin-foundry-derivative-execution-v1.js";
-export * from "./omnitwin-foundry-execution.js";
-export * from "./omnitwin-foundry-stop-intent.js";
 export * from "./omnitwin-foundry-intake-admission.js";
 export * from "./omnitwin-foundry-phase1.js";
 export * from "./omnitwin-foundry-offline-review.js";

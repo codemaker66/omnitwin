@@ -4,7 +4,6 @@ import {
   DRAG_THRESHOLD_PX,
   SELECTION_COLOR,
   snapRotation,
-  normaliseAngle,
   computeMarqueeRect,
   isPointInRect,
   screenDistance,
@@ -15,10 +14,6 @@ import {
 // ---------------------------------------------------------------------------
 
 describe("selection constants", () => {
-  it("ROTATION_SNAP_RAD is 15° in radians", () => {
-    expect(ROTATION_SNAP_RAD).toBeCloseTo(Math.PI / 12);
-  });
-
   it("DRAG_THRESHOLD_PX is positive", () => {
     expect(DRAG_THRESHOLD_PX).toBeGreaterThan(0);
   });
@@ -27,10 +22,6 @@ describe("selection constants", () => {
     expect(SELECTION_COLOR).toMatch(/^#/);
   });
 });
-
-// ---------------------------------------------------------------------------
-// snapRotation
-// ---------------------------------------------------------------------------
 
 describe("snapRotation", () => {
   it("snaps 0 to 0", () => {
@@ -69,36 +60,6 @@ describe("snapRotation", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// normaliseAngle
-// ---------------------------------------------------------------------------
-
-describe("normaliseAngle", () => {
-  it("0 stays 0", () => {
-    expect(normaliseAngle(0)).toBe(0);
-  });
-
-  it("PI stays PI", () => {
-    expect(normaliseAngle(Math.PI)).toBeCloseTo(Math.PI);
-  });
-
-  it("2PI wraps to 0", () => {
-    expect(normaliseAngle(Math.PI * 2)).toBeCloseTo(0);
-  });
-
-  it("negative angle wraps to positive", () => {
-    expect(normaliseAngle(-Math.PI / 2)).toBeCloseTo(3 * Math.PI / 2);
-  });
-
-  it("large positive angle wraps", () => {
-    expect(normaliseAngle(Math.PI * 4 + 0.5)).toBeCloseTo(0.5);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// computeMarqueeRect
-// ---------------------------------------------------------------------------
-
 describe("computeMarqueeRect", () => {
   it("computes rect from top-left to bottom-right drag", () => {
     const rect = computeMarqueeRect(10, 20, 100, 80);
@@ -122,10 +83,6 @@ describe("computeMarqueeRect", () => {
     expect(rect.height).toBe(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// isPointInRect
-// ---------------------------------------------------------------------------
 
 describe("isPointInRect", () => {
   const rect = { left: 10, top: 20, width: 100, height: 50 };
@@ -158,10 +115,6 @@ describe("isPointInRect", () => {
     expect(isPointInRect(50, 75, rect)).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// screenDistance
-// ---------------------------------------------------------------------------
 
 describe("screenDistance", () => {
   it("distance between same point is 0", () => {

@@ -16,7 +16,6 @@ const VERIFICATION_LABEL = "Machine checked / not legally certified";
 
 function humanize(value: string): string {
   const spaced = value.replace(/_/gu, " ").trim();
-  if (spaced.length === 0) return value;
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 

@@ -78,8 +78,3 @@ export function craftedDetail(): CraftedDetail {
 export function setCraftedDetailLevel(level: CraftedDetailLevel): void {
   chosen = level;
 }
-
-/** The detail of a named level, whatever this page draws. */
-export function craftedDetailOf(level: CraftedDetailLevel): CraftedDetail {
-  return DETAIL[level];
-}

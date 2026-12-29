@@ -36,10 +36,6 @@ describe("guideline-store", () => {
     });
   });
 
-  // -----------------------------------------------------------------------
-  // activate / deactivate / toggle
-  // -----------------------------------------------------------------------
-
   describe("activate / deactivate / toggle", () => {
     it("activate sets active to true", () => {
       useGuidelineStore.getState().activate();
@@ -59,10 +55,6 @@ describe("guideline-store", () => {
       expect(useGuidelineStore.getState().active).toBe(false);
     });
   });
-
-  // -----------------------------------------------------------------------
-  // placeGuideline
-  // -----------------------------------------------------------------------
 
   describe("placeGuideline", () => {
     const wallHit: WallHit = { axis: "x", position: 0, wallCoord: 5 };
@@ -125,10 +117,6 @@ describe("guideline-store", () => {
     });
   });
 
-  // -----------------------------------------------------------------------
-  // removeGuideline
-  // -----------------------------------------------------------------------
-
   describe("removeGuideline", () => {
     it("removes a guideline by ID", () => {
       useGuidelineStore.getState().activate();
@@ -147,28 +135,6 @@ describe("guideline-store", () => {
 
       useGuidelineStore.getState().removeGuideline(999);
       expect(useGuidelineStore.getState().guidelines).toHaveLength(1);
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // clearAll
-  // -----------------------------------------------------------------------
-
-  describe("clearAll", () => {
-    it("removes all guidelines", () => {
-      useGuidelineStore.getState().activate();
-      useGuidelineStore.getState().placeGuideline({ axis: "x", position: 0, wallCoord: 1 });
-      useGuidelineStore.getState().placeGuideline({ axis: "z", position: 0, wallCoord: 2 });
-      useGuidelineStore.getState().placeGuideline({ axis: "x", position: 0, wallCoord: 3 });
-
-      useGuidelineStore.getState().clearAll();
-      expect(useGuidelineStore.getState().guidelines).toEqual([]);
-    });
-
-    it("does not affect active state", () => {
-      useGuidelineStore.getState().activate();
-      useGuidelineStore.getState().clearAll();
-      expect(useGuidelineStore.getState().active).toBe(true);
     });
   });
 });

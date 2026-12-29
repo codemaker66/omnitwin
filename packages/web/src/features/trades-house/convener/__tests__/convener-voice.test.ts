@@ -11,12 +11,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   __resetConvenerVoiceForTests,
-  __setConvenerVoiceIndexForTests,
   charsSpokenBy,
   isConvenerVoiceMuted,
   loadConvenerVoice,
   setConvenerVoiceMuted,
-  type ConvenerVoiceLine,
 } from "../convener-voice.js";
 
 afterEach(() => {
@@ -166,20 +164,5 @@ describe("the mute preference", () => {
     } finally {
       Object.defineProperty(window, "localStorage", { configurable: true, value: original });
     }
-  });
-});
-
-describe("the test seam", () => {
-  it("installs an index without touching the network", async () => {
-    const line: ConvenerVoiceLine = {
-      file: "x.mp3",
-      speechText: "Aye.",
-      charStartTimesMs: [0, 10, 20, 30],
-    };
-    __setConvenerVoiceIndexForTests(new Map([["Aye.", line]]));
-    vi.stubGlobal("fetch", vi.fn());
-    const index = await loadConvenerVoice();
-    expect(index.get("Aye.")).toBe(line);
-    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
   });
 });

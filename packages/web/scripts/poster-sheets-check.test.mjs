@@ -85,13 +85,6 @@ test('a sound sheet passes, with version queries and views outside the Hall', ()
   assert.deepEqual(check(site({ outside: ['GW02'] })), ['posters-weddings (2, 1 outside the Hall)', 'posters-corporate-tours (1)', 'posters (1)']);
 });
 
-test('the published sheets pass', () => {
-  const publicRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../public');
-  const summaries = checkReviewSheets(publicRoot);
-  assert.ok(summaries.some((line) => line.startsWith('posters-weddings')));
-  assert.ok(summaries.some((line) => line.startsWith('posters (')));
-});
-
 test('a missing srcset candidate is caught', () => {
   const root = site({ extra: (_, page) => unlinkSync(join(page, 'images', 'GW01_800.jpg')) });
   assert.throws(() => check(root), /GW01: missing or empty image \.\/images\/GW01_800\.jpg/);

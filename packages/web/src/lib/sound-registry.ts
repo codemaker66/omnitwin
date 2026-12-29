@@ -15,9 +15,9 @@ import { dbToGain, renderHallImpulse, renderPlannerSound } from "./planner-sound
 //
 // Callers: WhenRibbon.tsx (createSnapTick and the tick preference),
 // ChimeToggle.tsx (the arrival chime and its switch), RequestsProvider.tsx
-// (the arrival chime, and the presses that let the board sound),
-// pages/LandingPage.tsx with ContemplationAct.tsx (room tone), and the
-// planner's chrome (components/planner-chrome/, the planner palette). The toolbar
+// (the arrival chime, and the presses that let the board sound), and the
+// planner's chrome (components/planner-chrome/, the planner palette). The room
+// tone lost its caller with The Rite, an older landing page (T-1137). The toolbar
 // tick and click players have no caller in the app today; they are kept as
 // they were in lib/toolbar-sounds.ts. No other source file may make sound
 // (sound-registry.test.ts scans the source for Web Audio and audio elements,

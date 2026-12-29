@@ -191,7 +191,6 @@ a:focus-visible, summary:focus-visible, video:focus-visible { outline: 3px solid
   .platform-hero-copy { padding: 0; }
   .platform-page h1 { font-size: clamp(49px, 10vw, 67px); line-height: 1.04; letter-spacing: -2.5px; }
   .platform-intro { max-width: 460px; margin-top: 24px !important; font-size: 15px; }
-  .platform-primary-link { margin-top: 24px; }
   .platform-hero-actions { margin-top: 24px; }
   .platform-stage { margin-top: 20px !important; }
   .platform-hero-image { min-height: 420px; }

@@ -1291,7 +1291,7 @@ it("an erasure and a decision on one enquiry, started together, leave no send be
   changed: with the switch unset both routes reach today's path through that module's `sendEmailAsync`, with
   today's two arguments.
 - [ ] **Step 4: Run the new suites, then the existing ones that cover these two routes.** Locally:
-  `enquiries.test.ts`, `enquiries-acknowledgement-postgres.test.ts`, `email-integration.test.ts`. In CI only,
+  `enquiries.test.ts`, `enquiries-acknowledgement-postgres.test.ts`. In CI only,
   where they have their own databases (never run that gate on a shared machine):
   `public-enquiry-intake-postgres.test.ts`, `public-enquiry-trap-postgres.test.ts`,
   `public-enquiry-venue-slug-postgres.test.ts`, `guest-lead-tenancy-postgres.test.ts`,

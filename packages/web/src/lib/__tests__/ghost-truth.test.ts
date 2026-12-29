@@ -7,7 +7,6 @@ import {
   ghostTagWords,
   judgeGhost,
   refusalChip,
-  refusalChipVisible,
   refusalSubLine,
 } from "../ghost-truth.js";
 import { createPlacedItem, type PlacedItem } from "../placement.js";
@@ -155,13 +154,7 @@ describe("the whole set", () => {
   });
 });
 
-describe("the chip's timing and words", () => {
-  it("shows only after 80 ms of continuous refusal", () => {
-    expect(refusalChipVisible(null, 1_000)).toBe(false);
-    expect(refusalChipVisible(1_000, 1_079)).toBe(false);
-    expect(refusalChipVisible(1_000, 1_080)).toBe(true);
-  });
-
+describe("the chip's words", () => {
   it("says what letting go does", () => {
     expect(refusalSubLine(true)).toBe("Let go and it goes back to the card");
     expect(refusalSubLine(false)).toBe("Move it clear to set it down");

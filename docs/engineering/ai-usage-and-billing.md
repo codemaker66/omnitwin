@@ -54,14 +54,12 @@ The proposal composer's "Draft the message with AI" records as
 Each call also writes one structured log line: event `ai_usage`, with the
 feature, the model requested and served, the outcome, the venue id, the request
 id, the four token counts, the cost and the table version. It never includes
-prompt text, the person, or a key. Four other events can appear:
+prompt text, the person, or a key. Three other events can appear:
 
 - a refused call logs a warning with the month's spend, the amount held, the
   reservation and the limit;
 - `ai_usage_unpriced_model` warns when the model that answered is not in the
   price table;
-- `ai_usage_estimated` warns when a call went to a provider that reports no
-  usage and was charged an estimate (see below);
 - `ai_usage_record_failed` is an error when a row could not be written. It logs
   every field the row would have held.
 
@@ -115,21 +113,10 @@ Sonnet 5.5.
   disabled reason "AI drafts are off: X has no price in the usage table, so its
   cost cannot be held to a venue's allowance."
 
-**A provider that reports no usage.** The bespoke HTTP gateway is any
-`AI_ASSISTANT_PROVIDER` other than `anthropic`; it answers only text. It is
-held to the same allowance on the safe side:
-
-- each call reserves the request body's bytes plus the 4,096 framing tokens at
-  the table's dearest input-side rate ($20 per million, Fable 5.1's 1-hour
-  cache write), and 16,000 output tokens at its dearest output rate ($50) —
-  about $0.90 for a short draft (`reserveForUnreportedRequest`);
-- the call is recorded at that whole reservation however it ended, an error
-  included, because the gateway may have spent before it failed;
-- the row's token columns are 0 (unknown, not none), and its one attempt says
-  `priced: "estimate"`; each such call also logs `ai_usage_estimated`.
-
-So with the default $50 a venue gets about 55 gateway calls a month. The
-summary's costs include these estimates; the rows say which they are.
+**Attempts marked `priced: "estimate"`.** Before T-1148 the service could also call
+another provider, one that reports no usage. Each such call was charged its whole
+reservation at the table's highest rates, and its token columns are 0 (unknown, not
+none). A row that holds one stays as written.
 
 **Multipliers not applied.** The adapter sends no `inference_geo` (the US-only
 1.1x), no fast mode and no batch request, so none of their multipliers apply.
@@ -153,8 +140,8 @@ month (on the database's clock), in US dollars.
 
 With AI on, a call is made only for a venue in `AI_ASSISTANT_VENUE_IDS` and a
 draft in `AI_ASSISTANT_FEATURES` (comma-separated; `services/ai-access.ts`).
-Both providers check this before anything is reserved, recorded or sent, and
-answer `AIAssistantDisabledError` (503 `AI_ASSISTANT_DISABLED`) otherwise.
+The provider checks this before anything is reserved, recorded or sent, and
+answers `AIAssistantDisabledError` (503 `AI_ASSISTANT_DISABLED`) otherwise.
 There is no "every venue" value. Two rules hold at boot:
 
 - **A list that is unset fails closed.** The API starts with AI on for no
@@ -232,9 +219,6 @@ What can still escape:
   `usage.iterations`), but the call could cost more than it reserved.
 - **A wrong or stale price table** gives a wrong ledger. The stored tokens and
   version allow a reprice.
-- **The gateway's true cost** is unknown. It is held by a charge, not a
-  measurement: if its upstream ever spent more than 16,000 output tokens'
-  worth at the dearest rates on one call, the ledger would understate it.
 
 A call cannot outlive its ten-minute reservation: three 90-second attempts and
 their backoff take about five minutes.
@@ -242,9 +226,8 @@ their backoff take about five minutes.
 **The hard backstop is Anthropic's own workspace spend limit,** set in the
 Claude Console for the workspace the key belongs to. The allowance bounds each
 venue as the platform sees it; the workspace limit bounds what Anthropic will
-bill whatever the platform does, so it covers every Claude escape above. (A
-gateway's upstream needs its own provider's limit.) Setting it is on Blake's
-list for switching AI on.
+bill whatever the platform does, so it covers every escape above. Setting it is
+on the owner's list for switching AI on.
 
 `ai-usage-postgres.test.ts` (the platform PostgreSQL gate) checks these
 guarantees on a migrated database:
@@ -254,9 +237,6 @@ guarantees on a migrated database:
 - a burst of 10 drafts through the real SDK with only `fetch` replaced: exactly
   3 sent and 7 refused;
 - a lapsed reservation;
-- a gateway with an 80-character provider name: each call charged its whole
-  reservation and marked as an estimate, and the third refused unsent when the
-  allowance fits two;
 - append-only rows, exact costs and the log fields.
 
 ## Prompt caching

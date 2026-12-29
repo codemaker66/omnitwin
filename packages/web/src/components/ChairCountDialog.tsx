@@ -82,7 +82,6 @@ function useRepeatButton(
   return { onPointerDown, onPointerUp: stop, onPointerLeave: stop };
 }
 
-// Inject styles once
 const STYLE_ID = "omni-chair-dialog-v3";
 if (typeof document !== "undefined" && document.getElementById(STYLE_ID) === null) {
   const s = document.createElement("style");
@@ -381,7 +380,6 @@ export function ChairCountDialog({
       aria-hidden={leaving ? true : undefined}
       aria-labelledby="chair-dialog-title"
     >
-      {/* Panel */}
       <div
         ref={trapRef}
         style={{
@@ -399,7 +397,6 @@ export function ChairCountDialog({
         }}
         onClick={(e) => { e.stopPropagation(); }}
       >
-        {/* Gold accent line */}
         <div style={{
           height: 2, borderRadius: 1,
           background: `linear-gradient(90deg, transparent, ${GOLD}, transparent)`,
@@ -407,7 +404,6 @@ export function ChairCountDialog({
           width: 64,
         }} />
 
-        {/* Header — large, breathable */}
         <div style={{ textAlign: "center" }}>
           <div style={{
             fontSize: 12, fontWeight: 600, textTransform: "uppercase",
@@ -424,7 +420,6 @@ export function ChairCountDialog({
           </div>
         </div>
 
-        {/* Stepper — large, spacious, magnetic */}
         <div style={{
           display: "flex", alignItems: "center",
           background: "rgba(255,255,255,0.03)",
@@ -457,7 +452,6 @@ export function ChairCountDialog({
             −
           </button>
 
-          {/* Count */}
           <div style={{ position: "relative" }}>
             <input
               ref={inputRef}
@@ -534,7 +528,6 @@ export function ChairCountDialog({
           </div>
         )}
 
-        {/* Primary CTA */}
         <button
           type="button"
           data-testid="chair-count-confirm"
@@ -553,7 +546,6 @@ export function ChairCountDialog({
           {placeLabel}
         </button>
 
-        {/* Secondary row */}
         <div style={{ display: "flex", gap: 16, marginTop: -8 }}>
           <button
             type="button"
