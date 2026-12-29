@@ -1,10 +1,10 @@
-"""T4: the gates neither the Grand Hall (T2) nor the analytic room (T3) opens, each on a small
-synthetic room built for it (seconds each).
+"""T4: the gates neither the Grand Hall nor the analytic room (T3) opens, each on a small
+synthetic room built for it (seconds each), and what of the hall's own way no other suite asks.
 
 - B10 glass classes, as pure functions: a plane change placed 8 cm off in the config (either way)
   leaves no hole in the mask, and the scan check finds the true change and reports the
-  disagreement; a box in front of the glass is never glass; the old one-plane test is kept for
-  one plane; and window-relief's own tolerance test would have holed the band.
+  disagreement; a box in front of the glass is never glass; the one-plane test is kept for one
+  plane, and would have holed the band.
 - The windows step end to end on a 6 x 4 m room: a frosted-lower bay (box in front, plane change
   placed off), a sheer bay (the scan sees the sheer, so its depth is ignored) and, on another
   wall, a clear window with a segmental head (B11): its mask stays under the segmental arc and
@@ -216,7 +216,7 @@ class GeometricGlass(unittest.TestCase):
             core = self.outline_core(ginside) & band
             self.assertGreater(int(core.sum()), 300)
             self.assertTrue(g[core].all(), f"holes in the band between {split_true} and 1.6")
-            # window-relief's own test against each row's plane only, the old B10 rule, holes it
+            # The one-plane test, each row against its own plane alone, holes it
             # (lower glass under the upper plane, or upper glass under the lower, sits ~0.05 off).
             old = ginside & (np.isnan(D) | (np.abs(Dm - pd) < windows.GLASS_TOL))
             if split_true < 1.6:
@@ -245,7 +245,7 @@ class GeometricGlass(unittest.TestCase):
         o, D, Dm, V, U, wr = bay(1.6)
         g, *_ = windows.geometric_glass(o, D, Dm, V, U, 1.0, wr.morph)
         # The box less the 9 x 9 median's reach (4 texels) from its edges, where the median still
-        # sees the glass around it: window-relief's method, kept.
+        # sees the glass around it.
         box = (U >= 0.75 + 0.045) & (U <= 0.95 - 0.045) & (V >= 0.9) & (V <= 1.2 - 0.045)
         self.assertGreater(int(box.sum()), 200)
         self.assertEqual(int((g & box).sum()), 0)
@@ -771,7 +771,7 @@ class NarrowTiles(unittest.TestCase):
     """Each tile's width is rounded on its own, so a wall's tiles can be narrower than its rounded
     length: 7.006 m in two tiles is 2 x 350 = 700 columns against round(700.6) = 701 (the Saloon's
     fireplace wall is 1556 against 1557), and 12.042 m in three is 3 x 401 = 1203 against 1204.
-    The Grand Hall's scripts index from the rounded length, which lies inside its tiles; here the
+    The Grand Hall's rounded lengths lie inside its tiles; here the
     wall ends at its tiles' last column, through the corners, the relief, the atlas and the detail."""
 
     @classmethod
@@ -1233,8 +1233,8 @@ class OccluderMarginManyStations(unittest.TestCase):
 
     What this world can prove is asserted here and no threshold is loosened: no doubtful texel that any station
     saw clear, and no plain texel left that shows the pier (exactly 0). That a margin of 0 changes nothing is
-    proved elsewhere: test_gh_scripts holds the hall's steps to its scripts as written, and when this rule was
-    settled the labels of a synthetic room and of the Grand Hall's real END wall were compared byte for byte at a
+    not asserted: label-views.py then takes none of the margin's steps, and test_static holds the hall to 0. When
+    this rule was settled the labels of a synthetic room and of the Grand Hall's real END wall were compared byte for byte at a
     margin of 0 (runs, not tests; the README has the account). What this world cannot prove is which doubtful
     view is the better one. On the review's own synthetic wall (a pediment 0.3 m proud and a pilaster 0.15 m proud, the mesh
     2 cm short, 7 stations, 50 mm; not this pier), the texels whose label's panorama shows a box were 99 without a

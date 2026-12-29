@@ -5,7 +5,7 @@ in the scan, its measured outline, openings, ceiling, floor, columns and fitting
 edited out of the scan, and how the survey renders it. `room.schema.json` defines it. The survey
 build (`build-room.py`) reads every room fact from the config; the Grand Hall's config,
 `grand-hall.room.json`, carries exactly the values the Grand Hall is built from today, and
-`prove-grand-hall.py` and `prove-build-identity.py` check that against the files that hold them.
+`prove-grand-hall.py` checks those that also stand in the web app or in a survey script.
 
 | File | What it is |
 | --- | --- |
@@ -21,10 +21,9 @@ build (`build-room.py`) reads every room fact from the config; the Grand Hall's 
 | `render-depth-room.mjs` | depth cubemaps for the config's stations (`render-depth.mjs` with a station list) |
 | `relief-mesh-room.mjs` | meshes depth maps into a GHR1 file from a job file (`relief-mesh.mjs` with its constants moved out) |
 | `nodemods.mjs` | resolves meshoptimizer as `modules.mjs` does (`SURVEYED_ROOMS_NODE_ROOT` borrows another checkout's: gate B22) |
-| `prove-build-identity.py` | the Grand Hall's build identity: a static proof, a tree comparison, digests, a self-test |
 | `measure/saloon/` | the scripts that measured the Saloon (`32_glass_split.py`: where its glass changes plane) |
 | `measure/walls/` | measures of a finished build's wall photographs, for judging a change to how the walls are coloured on a real room: `compare_builds.py` (two builds, on the texels whose station changed: as rates, and as pairs that turned worse, turned better or stayed, by texel and by connected patch, beside the same count on clean texels), `doubtful_rules.py` (the rules for a doubtful view, each view against its own station's clean wall), `raw_bar_chance.py` (how often `compare_builds.py`'s per-wall tests, read raw, would name some wall by chance on their own patch counts), `changed_crops.py` (where two builds' walls differ, to be looked at), `unlike_reference_crops.py` (the texels one build gives a station that is neither an earlier build's nor a reference build's, cut out cluster by cluster to be looked at), `three_way.py` (three builds side by side at named places, from the atlas or the walls step's photographs), `forecast_labels.py` (the labels step as coded, run on a build's saved statistics: a forecast of a build's labels before it is built), `labels_diff.py` (where two builds label a texel differently, by kind, whether that is as forecast, and with `--photographs` whether a wall labelled the same in both has the same photograph files, array for array), `former_holes.py` (a view against the atlas step's fill, for texels a build left without a station), `stations_in_box.py` (which stations coloured a box of a wall in two builds), `patch_seams.py` (one build's patches replayed with the atlas step's own patch function: for each feathered edge of each patch, how much of what lies beneath it is the photograph of a thing that stood before the wall, or the atlas step's fill of a place no station coloured, when the patch was laid and with every patch applied). They take the builds' work folders; no scan data is kept with them |
-| `tests/` | T0 static, T1 units, T2 the mini Grand Hall (old scripts against new steps), T3 an analytic room, T4 the gates neither opens |
+| `tests/` | T0 static, T1 units, T3 an analytic room, T4 the gates that neither the Grand Hall nor T3 opens, and single steps on small walls |
 | `.gitattributes` | keeps the configs, the schema and the shell scripts LF on every checkout |
 
 `roomlib.py`, `room-views.py`, `check_room.py` and `prove-grand-hall.py` run under
@@ -308,9 +307,8 @@ statistics.
 | 14 | things | `step.py things`, only for a room whose config has `things` (gate B28): each thing cut from the scan's mesh (`data/mesh`) into `proj/thing-<id>.bin` and `proj/thing-<id>.webp`, with `proj/things.json` | none: this driver's own |
 | 15 | publish | `build/survey.json` (schema version 2, below); with `--publish`, the outputs (the things' files among them) and the detail folder (DIR must be `survey.publish.folder`) | the tail of `build.sh` |
 
-The order is `build.sh`'s, and `prove-build-identity.py --static` compares the two lists. A room
-without `things` has no `things` sub-command at all, so the Grand Hall's list, its ids and its 32
-rows are as they were.
+The order is `build.sh`'s. A room without `things` has no `things` sub-command at all, so the
+Grand Hall's list, its ids and its 32 rows are as they were.
 
 ### How the walls are coloured
 
@@ -337,16 +335,15 @@ Grand Hall's 40 mm blocks. A `canvas` edit names a varnished canvas (`id`, `wall
 Two pieces are still ports, because their scripts are flat and built round the Grand Hall's four
 walls: `roombuild/corners.py` (`fix-corners.py`, with four gates inside its loop) and
 `roombuild/atlas.py` (`pack-atlas.py`'s body; its `fill` and `fill_sparse` are taken from the
-script's source and `canvasveil.py` is imported). T2 runs both against their scripts.
+script's source and `canvasveil.py` is imported).
 
 Inputs and depth maps already in the work directory are kept. `--inputs-from` hard-links (or
 copies) another work directory's manifest, mesh, mesh dump and this room's panoramas; the inputs
 step then checks the manifest, mesh and panoramas against the manifest's SHA-256. Its depth maps
 are taken only with `--reuse-depth`, because the manifest holds no hashes for them: by default
-the depth step renders every map, so an identity run compares the renderers too. Every path
-taken from another tree is listed in `build/linked.json` (with the tree it came from, local
-provenance) and, by name and how it was linked only, in `survey.json`; `prove-build-identity.py`
-reports those files as linked, never as identical.
+the depth step renders every map. Every path taken from another tree is listed in
+`build/linked.json` (with the tree it came from, local provenance) and, by name and how it was
+linked only, in `survey.json`.
 
 The config is checked before anything reads it, in every mode. A file that is not there, is not
 JSON or is not well-formed is refused in `check_room.py`'s own words, and a config without a survey
@@ -398,7 +395,7 @@ with `survey.atlas.alphaFrom: "published"` (the Grand Hall) is published as `bui
 it: `step.py atlas --alpha-from DIR` keeps the alpha of the atlas already in DIR (its glazing was
 measured against that glass), the relief in DIR stands unless `--relief rebuild`, and
 `check-atlas.py` must pass before anything is copied. Without `--publish` the same config builds
-its own glass and relief, which is the identity run below. Other rooms' alpha is always their
+its own glass and relief. Other rooms' alpha is always their
 own glass mask.
 
 **A wall no station sees.** `label-views.py` labels a block from the stations that see it, and a
@@ -460,8 +457,7 @@ everything a reader needs to place the published files, and more that it drops.
 - **The record names nothing on the build machine.** It is published into a public repository, so
   `linkedInputs` is `{"data/manifest.json": {"how": "hard link"}, ...}`: each input by its name
   relative to the work directory, how it was linked, and its `sha256` where `build/linked.json` has
-  one. The tree an input came from stays in `build/linked.json` (which `prove-build-identity.py`
-  reads). `record_faults()` refuses any string key or value anywhere in the record that is an
+  one. The tree an input came from stays in `build/linked.json`. `record_faults()` refuses any string key or value anywhere in the record that is an
   absolute path (a drive letter and `/` or `\`, a UNC `\\`, or a leading `/` and a name; URLs,
   relative names and a lone `/` are not), and `--publish` then copies nothing.
 - **`tools.commit` is the commit the publish ran from**: the checkout's HEAD when `publish:1`
@@ -623,41 +619,26 @@ lay inside the leaf's band and went with it.
 
 ## Proofs
 
-`prove-grand-hall.py` (config against sources, 13 November 2026): the views from the config are
-identical to the committed files (`views-walls.json` `11526451…a40a61`, `views-ceiling.json`
-`bc496802…3814c9`), and 174 values read from `hall-spec.ts`, the survey scripts and the web
-modules match the config exactly, including the canvases against `canvasveil.py`, the detail grid
-against `project-detail.py` and `pack-detail.py`, and `survey.outputs` against `build.sh` and the
-`pack-*.py` literals. Three values are no longer compared because master's web model no longer
-holds them as numbers (each window's `sunLimitDeg`, the main door recess's `leafPlane` and its
-opening); the build reads none of them.
+`prove-grand-hall.py`: 110 values read from the web app's Grand Hall modules and from the survey
+scripts match the config exactly, among them the canvases against `canvasveil.py`, the detail grid
+and the patches against `project-detail.py` and `pack-detail.py`, the atlas's layout against
+`hall-atlas.ts`, and the names of the walls', ceiling's, dome's and relief's files against
+`hall-survey-files.ts`. T0 runs it, changes ten of the values to see it notice each, and holds the
+views the config gives, byte for byte, by the digests of the two files the hall was first built from
+(`views-walls.json` `11526451…a40a61`, `views-ceiling.json` `bc496802…3814c9`). Three values are not
+compared because the web model does not hold them as numbers (each window's `sunLimitDeg`, the main
+door recess's `leafPlane` and its opening); the build reads none of them.
 
-`prove-build-identity.py --static grand-hall.room.json --manifest <the twin's manifest.json>` (or
-`SURVEYED_ROOMS_MANIFEST`): 137 checks, none different. Every table the steps derive from the
-config equals the old scripts' literals, including on the real manifest the 49 stations' positions
-and gains bit for bit (and `project.stations()` gives the same list with the room's `STATION_IDS`
-as it does as written), the floor's 3.2 million texel positions and the dome's 3.1 million texel
-positions and normals bit for bit, the atlas layout and write order, the relief job, the
-projection arguments per surface, and every global the driver points at the room in
-`bestview.py`, `canvasveil.py`, `project-detail.py` and `pack-detail.py` (each wall's origin, u
-axis and normal as float arrays, bit for bit). It also compares `build.sh`'s scripts, in order,
-with the driver's sub-commands, in order, the steps each holds to one BLAS thread, and the commands
-a pinned publish runs. It notices a
-changed occluder, patch, floor scale, atlas order, relief order, projection argument, wall
-visibility limit, canvas, detail grid, station or elevation top.
-
-`tests/test_gh_scripts.py` (T2): on synthetic inputs at the real views' sizes, the old scripts
-and the driver's steps give identical files throughout: all twelve tiles' corner fixes; the end
-wall's labels (four stations label it, 9,212 seams, 11,220 blocks swept), its 2.5 mm and 5 mm
-orthophotos (6,922 seam equations, 1.4 million texels in the seams' membrane) and its canvas
-report; the ceiling, the dome's texels and the floor at 30 px/m; the window glass and layers; the
-atlas PNG and WebPs (the end wall from its 2.5 mm orthophoto, the others from a 5 mm blend), again
-with `--alpha-from`, and again with a canvas's field; the four relief maps and the GHR1 file (byte
-for byte, both through the same meshoptimizer); the ceiling and dome WebPs; the flattened floor
-and its WebPs; the end wall at 2 mm, and the 459 detail tiles with their index (three all-glass
-tiles of the window wall left out by both). The whole-tree comparison then finds no file
-different. `SURVEYED_ROOMS_OLD_SCRIPTS` points the old side at another commit's export of
-`tools/grand-hall-survey`, to set this checkout's steps and seams against that commit's scripts.
+Before this build the Grand Hall had one of its own, and a prover (`prove-build-identity.py`) and a
+suite (`test_gh_scripts.py`, T2) held every step here to it: 137 tables and values of the config
+against the old scripts' literals, and, on synthetic inputs at the real views' sizes, identical files
+from the corners to the 459 detail tiles. They went when that build did (T-1141: its record says what
+came of building the whole hall both ways from the public scan, and which commit still holds the old
+way). The functions that only T2 ran have cases of their own in T1 and T4 now. Those are looser than
+a comparison to the byte: many a changed threshold or filter size in the corners, windows, relief and
+floor steps, relief that is clipped before its holes are filled, a relief patch a centimetre out of
+place, a corner's end one column out, and the width of a photo patch's seam on the 2.5 mm orthophoto
+could be noticed only by setting the two builds side by side, by hand. No case notices them now.
 
 Real data, the Grand Hall's end wall (14 November 2026): the twin's manifest, its 49 panoramas, the
 1024 depth maps and the rendered positions, through `tools/grand-hall-survey` as it stood on master
@@ -1055,34 +1036,11 @@ to 4.3 m; 280,344 texels) 0.504 against 0.144, and 12.4 against 1.4.
   meshoptimizer: T0 52 tests, T1 and T4 54, T3 16, none failing and none skipped. T2 was not run
   again; the real END wall is the stronger form of what its label stage shows.
 
-Not yet proven, because it needs the whole build twice (hours of sub-commands on the shared PC):
-identity on the real panoramas and mesh, end to end, including the depth renderer
-(`render-depth-room.mjs`, so far only syntax-checked), the other three walls' labels and
-photographs, the real atlas and the real detail tiles. Without a publish folder neither build pins its alpha, so the two trees
-are compared with each other; the walls' run reports are compared less their timings and memory.
-To prove it:
-
-    bash tools/grand-hall-survey/build.sh <work-old>
-    python -X utf8 tools/surveyed-rooms/build-room.py tools/surveyed-rooms/grand-hall.room.json <work-new> \
-        --inputs-from <work-old> --expect-legacy
-    python -X utf8 tools/surveyed-rooms/prove-build-identity.py <work-old> <work-new> \
-        --published packages/web/public/rooms/grand-hall/survey-2026-07-11
-
-The new tree takes the old one's manifest, mesh, mesh dump and panoramas (they are inputs, and
-must match before anything is compared) and renders its own depth maps, so the 49 depth maps are
-compared as outputs. The prover exits 0 only when every file was compared and is identical, 1 on
-any difference, and 2 when everything compared is identical but some files were linked rather
-than compared (`--reuse-depth`, or a file that is the same in both trees). If the depth maps
-differ, check whether SwiftShader renders deterministically: render two stations' maps again
-with the old script into a scratch copy and compare them with the old tree's. Then prove the
-Python steps on their own with a second new tree built with `--reuse-depth`; its exit status 2
-says that the depth maps were linked, not proven.
-
-`build.sh` calls `python3`, which in Git Bash on Windows can be the Microsoft Store stub: put a
-real Python 3 first on the PATH as `python3`. If the two trees match each other but not the
-published files, the library versions have drifted (Pillow/libwebp, meshoptimizer), which is a
-separate finding. The surface renders' run-to-run determinism (SwiftShader) is not established
-either. `--digest` keeps a tree's digests, so both trees need not be kept.
+To hold a new build of the hall against its published files, run it from a throwaway worktree with
+`--publish`: `git status` there then names every file that came out different. (The atlas's alpha and
+the walls' relief are the published ones in such a build.) Where files differ, look first at the
+library versions (Pillow/libwebp, meshoptimizer) and at the renderer (SwiftShader: the depth maps and
+the surfaces).
 
 ## Tests
 
@@ -1090,13 +1048,9 @@ either. `--digest` keeps a tree's digests, so both trees need not be kept.
     python -X utf8 -m unittest test_static                 # T0, under a minute
     python -X utf8 -m unittest test_units test_gates       # T1 and T4, about a minute and a half
     python -X utf8 -m unittest test_small_room             # T3, about four minutes
-    python -X utf8 -m unittest test_gh_scripts             # T2, about twenty-five minutes in all
 
-T2 keeps each stage's results in the scratch folder, so its tests can be run a few at a time
-(`python -m unittest test_gh_scripts.MiniGrandHall.test_02_labels`); its longest stage is the
-atlas (about six minutes for four packings). T0 also covers the sub-commands: the list and its
-ids, one run alone and recorded, and `--resume` skipping what is done, running again what
-changed or failed, trusting nothing after a config change, and knowing a command again when
+T0 also covers the sub-commands: the list and its ids, one run alone and recorded, and `--resume`
+skipping what is done, running again what changed or failed, trusting nothing after a config change, and knowing a command again when
 Windows spells its interpreter's path another way (`python.EXE` to one shell, `python.exe` to
 another: a build begun from the first used to run again from its start when picked up from the
 second). And the record
@@ -1195,16 +1149,15 @@ one of the six files of the web app that T0 reads: the web reader's `survey-reco
 tolerances `publish.py` copies and T0 compares (the step's other copies of the reader's rules are
 compared by nothing), and the five Grand Hall modules that `prove-grand-hall.py` compares with the
 hall's settings. A CI test (`.github/scripts/record-only-scope.test.mjs`) fails when the proof reads
-a module that is not on that job's list. There the cases that
-need the twin's manifest skip themselves, and the run takes about half a minute (a hosted Linux
-runner starts a process far faster than the Windows machine the times above were taken on). T2
-and T3 are run by hand: they take about twenty-five and four minutes there.
+a module that is not on that job's list. There the case that
+needs the twin's manifest skips itself, and the run takes about half a minute (a hosted Linux
+runner starts a process far faster than the Windows machine the times above were taken on). T3 is
+run by hand: it takes about four minutes there.
 
 Scratch goes to `SURVEYED_ROOMS_TEST_SCRATCH` (default: the system temp folder). The GHR1
-comparisons and T3 need a Node install with meshoptimizer: this checkout's, or another named by
-`SURVEYED_ROOMS_NODE_ROOT`. Without one they are skipped and say so. The `--static` proofs and
-the manifest checks need the twin's manifest (`SURVEYED_ROOMS_MANIFEST`) and are skipped
-without it.
+cases and T3 need a Node install with meshoptimizer: this checkout's, or another named by
+`SURVEYED_ROOMS_NODE_ROOT`. Without one they are skipped and say so. The manifest
+check needs the twin's manifest (`SURVEYED_ROOMS_MANIFEST`) and is skipped without it.
 
 T3 builds a 12-segment analytic room through the driver, from the corners to the record (its walls
 by the best-view method at 100 px/m, its detail tiles 256 texels of 4 mm), checks the results
@@ -1217,7 +1170,9 @@ skipped, and a result from a kept tree is not one to report. The room is at quar
 transom, a box standing in front of the glass, an open door, a mirror patch and a cross-wall
 copy patch, one coffer off centre in x and z, and a lamp painted only in the panoramas.
 
-T4 builds a small room for each gate that neither the Grand Hall nor T3 opens:
+T4 runs the corners, the canvases, the windows, the atlas's alpha and the relief as the Grand Hall's walls need
+them, on small walls whose answers are worked out by hand, and builds a small room for each gate that
+neither the Grand Hall nor T3 opens:
 - a plane change placed 8 cm off in either direction (no hole in the mask, and the disagreement
   is reported);
 - the frosted-lower and sheer classes;

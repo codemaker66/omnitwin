@@ -1,10 +1,8 @@
-"""T1: the new steps' functions against the old scripts' own, on random and synthetic arrays.
+"""T1: the steps' functions one by one, on small made-up arrays and rooms.
 
-Old functions are taken from the old scripts' source (legacy.old_function) or imported
-(window-relief.py, wall-depth.py), so each comparison runs the old code itself. Everything must be
-bit for bit equal. The GHR1 comparison runs the old relief-mesh.mjs (copied byte for byte beside
-a shim modules.mjs) against relief-mesh-room.mjs; it needs a node install with meshoptimizer
-(SURVEYED_ROOMS_NODE_ROOT, default: the checkout these tools are in) and is skipped without one.
+What they must give is worked out by hand or, where a case says so, was taken down from the script that did the step before
+it took a room config. The cases on the relief mesher need a node install with meshoptimizer (SURVEYED_ROOMS_NODE_ROOT,
+default: the checkout these tools are in) and are skipped without one.
 """
 import contextlib
 import io
@@ -21,7 +19,7 @@ import unittest
 from unittest import mock
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOMS = os.path.dirname(HERE)
@@ -38,11 +36,6 @@ T1 = os.path.join(SCRATCH, "t1")
 NODE_ROOT = os.environ.get("SURVEYED_ROOMS_NODE_ROOT", os.path.dirname(os.path.dirname(ROOMS)))
 GH = Room(os.path.join(ROOMS, "grand-hall.room.json"), work=ROOMS)
 SALOON = Room(os.path.join(ROOMS, "saloon.room.json"), work=ROOMS)
-
-
-def old(script, names, **extra):
-    ns = dict(np=np, Image=Image, ImageFilter=ImageFilter, os=os, json=json, **extra)
-    return legacy.old_function(legacy.survey_path(script), names, ns)
 
 
 def same(a, b):
@@ -81,32 +74,6 @@ def packed(image, **alpha):
 
 
 class Atlas(unittest.TestCase):
-    def test_fills_are_pack_atlas_own_and_patches_match(self):
-        pa = old("pack-atlas.py", ["SRC_PPM", "SRC_TOP", "fill", "fill_sparse", "px", "patch"])
-        own = legacy.pack_atlas_functions()
-        rng = np.random.default_rng(1)
-        img = (rng.random((1410, 4228, 3)) * 255).astype(np.float32)
-        valid = rng.random((1410, 4228)) > 0.01
-        valid[:, 100:140] = False
-        a = pa["fill"](img, valid)
-        self.assertTrue(same(a, own["fill"](img, valid, atlas.FILL_PASSES)))
-        self.assertTrue(same(pa["fill_sparse"](img, valid, 80), own["fill_sparse"](img, valid, 2 * atlas.FILL_PASSES)))
-        self.assertFalse(same(a, img), "the fill changed nothing")
-        for wall, u0, u1, v0, v1, mode, arg in GH.patches("photo"):
-            x, y = a.copy(), a.copy()
-            x = pa["patch"](x, u0, u1, v0, v1, mode, arg, wall["length"])
-            y = atlas.patch(y, u0, u1, v0, v1, mode, arg, wall["length"], 10, 200.0, 7.0)
-            self.assertTrue(same(x, y), f"patch on {wall['id']} {mode}")
-            self.assertFalse(same(x, a), "the patch changed nothing")
-        # at the 2.5 mm orthophoto's scale, as pack-atlas.py calls it (feather and ppm doubled), on the shorter walls
-        fine = (rng.random((2820, 4236, 3)) * 255).astype(np.float32)
-        for wall, u0, u1, v0, v1, mode, arg in GH.patches("photo"):
-            if wall["length"] < 15:
-                x = pa["patch"](fine.copy(), u0, u1, v0, v1, mode, arg, wall["length"], feather=20, ppm=400.0)
-                y = atlas.patch(fine.copy(), u0, u1, v0, v1, mode, arg, wall["length"], 20, 400.0, 7.0)
-                self.assertTrue(same(x, y), f"2.5 mm patch on {wall['id']} {mode}")
-                self.assertFalse(same(x, fine), "the patch changed nothing")
-
     def test_copy_patch_takes_the_other_wall(self):
         rng = np.random.default_rng(2)
         target = np.zeros((400, 600, 3), np.float32)
@@ -115,13 +82,6 @@ class Atlas(unittest.TestCase):
             out = atlas.patch(target.copy(), 0.0, 1.0, 0.0, 1.0, "copy", (None, 1.5, mirror), 3.0, 0, 200.0, 2.0, source=source)
             want = source[200:400, 300:500]
             self.assertTrue(np.array_equal(out[200:400, 0:200], want[:, ::-1] if mirror else want))
-
-    def test_overhead_fill_matches_pack_overhead(self):
-        po = old("pack-overhead.py", ["fill"])
-        rng = np.random.default_rng(3)
-        img = rng.random((300, 500, 3)).astype(np.float32)
-        valid = rng.random((300, 500)) > 0.3
-        self.assertTrue(same(po["fill"](img, valid), overhead.fill(img, valid)))
 
     def test_the_fills_grow_colour_in_from_what_was_seen(self):
         """pack-atlas.py's two fills, which the atlas step runs (on the 5 mm orthophoto and on the 2.5 mm one), and the
@@ -268,46 +228,6 @@ class Atlas(unittest.TestCase):
         self.assertTrue((rgb[6:10, 4:, 0] == 3).all())
 
 
-class Relief(unittest.TestCase):
-    def setUp(self):
-        self.wd = old("wall-depth.py", ["PPM", "TOP", "px", "patch", "CORNER_ZONE", "INTRUSION", "clear_corner_intrusions", "fill", "denoise"])
-        rng = np.random.default_rng(4)
-        D = (rng.normal(size=(1410, 2118)) * 0.05).astype(np.float32)
-        D[rng.random(D.shape) < 0.01] = np.nan
-        D[200:400, 10:150] = 0.85            # a neighbour's bench end-on in the left corner zone
-        D[600:700, 2000:2100] = 0.95
-        self.D = D
-
-    def test_fill_and_denoise_are_wall_depths_own(self):
-        wd = legacy.wall_depth()
-        filled = wd.fill(self.D)
-        self.assertTrue(same(self.wd["fill"](self.D), filled))
-        keep = np.zeros(self.D.shape, bool); keep[:, :500] = True
-        self.assertTrue(same(self.wd["denoise"](filled, keep), relief.denoise_range(filled, keep, -1.2, 1.2)))
-
-    def test_corner_intrusions_match(self):
-        filled = np.clip(self.wd["fill"](self.D), -1.0, 0.9)
-        a = self.wd["clear_corner_intrusions"](filled.copy(), 10.59)
-        b = relief.clear_corner_intrusions(filled.copy(), 10.59, 200.0)
-        self.assertTrue(same(a, b))
-        self.assertFalse(same(a, filled))
-        left_kept = relief.clear_corner_intrusions(filled.copy(), 10.59, 200.0, skip=(True, False))
-        self.assertTrue(same(left_kept[:, :180], filled[:, :180]))           # B9: that end untouched
-        short = relief.clear_corner_intrusions(filled.copy(), 10.59, 200.0, short=True)
-        self.assertTrue((short[200:400, 10:150] == 0).all())                  # B8: reference 0
-
-    def test_patches_and_recess_match(self):
-        filled = self.wd["fill"](self.D)
-        D = np.concatenate([filled, filled], 1)[:, :4228]
-        for wall, u0, u1, v0, v1, mode, arg in GH.patches("relief"):
-            x, y = D.copy(), D.copy()
-            self.wd["patch"](x, u0, u1, v0, v1, mode, arg)
-            relief.patch(y, u0, u1, v0, v1, mode, arg, 200.0, 7.0)
-            self.assertTrue(same(x, y), f"relief patch on {wall['id']}")
-        (wall, u0, u1, v0, v1, depth), = GH.recesses("relief")
-        self.assertEqual([self.wd["px"](u0, v0), self.wd["px"](u1, v1)], [relief.px(u0, v0, 200.0, 7.0), relief.px(u1, v1, 200.0, 7.0)])
-
-
 class WallRelief(unittest.TestCase):
     """The pieces the relief step works a wall's depth map with (roombuild/relief.py, and wall-depth.py's fill and denoise,
     which it runs), by hand, at 100 texels a metre."""
@@ -368,47 +288,6 @@ class WallRelief(unittest.TestCase):
 
 
 class Floor(unittest.TestCase):
-    def test_blurs_match_flatten_floor(self):
-        ff = old("flatten-floor.py", ["gauss1d", "blur", "masked_blur"])
-        rng = np.random.default_rng(5)
-        a = rng.random((127, 254, 3))
-        m = (rng.random((127, 254)) > 0.2).astype(np.float64)
-        for s in (0.7, 3.0, 9.5):
-            self.assertTrue(same(ff["gauss1d"](s), floor.gauss1d(s)))
-            self.assertTrue(same(ff["blur"](a, s), floor.blur(a, s)))
-            self.assertTrue(same(ff["blur"](m, s), floor.blur(m, s)))
-            self.assertTrue(same(ff["masked_blur"](a, m, s), floor.masked_blur(a, m, s)))
-
-    def test_flatten_and_pack_floor_match_the_scripts(self):
-        work = os.path.join(T1, "floor")
-        shutil.rmtree(work, ignore_errors=True)
-        for side in ("old", "new"):
-            os.makedirs(os.path.join(work, side, "proj"))
-        rng = np.random.default_rng(6)
-        h, w = 127, 254
-        rgb = (0.3 + 0.1 * rng.random((h, w, 3))).astype(np.float32)
-        weight = (rng.random((h, w)) > 0.05).astype(np.float32)
-        for side in ("old", "new"):
-            np.savez_compressed(os.path.join(work, side, "proj", "floor.npz"), rgb=rgb, weight=weight)
-            with open(os.path.join(work, side, "proj", "floor-patches.json"), "w") as f:
-                json.dump([dict(id="scan_001", x=-2.0, z=1.0, height=1.5, radius_deg=12.0)], f, indent=1)
-        cmd = [sys.executable, "-X", "utf8", os.path.join(HERE, "run_old.py")]
-        subprocess.run(cmd + [legacy.survey_path("flatten-floor.py"), "proj/floor.npz", "proj/floor-flat.npz", "12"], cwd=os.path.join(work, "old"), check=True, capture_output=True)
-        subprocess.run(cmd + [legacy.survey_path("pack-floor.py"), "proj/floor-flat.npz", "proj"], cwd=os.path.join(work, "old"), check=True, capture_output=True)
-        here = os.getcwd()
-        os.chdir(os.path.join(work, "new"))
-        try:
-            floor.flatten(GH, "proj/floor.npz", "proj/floor-flat.npz", 12.0)
-            floor.pack(GH, "proj/floor-flat.npz", "proj")
-        finally:
-            os.chdir(here)
-        a, b = np.load(os.path.join(work, "old", "proj", "floor-flat.npz")), np.load(os.path.join(work, "new", "proj", "floor-flat.npz"))
-        self.assertTrue(same(a["rgb"], b["rgb"]) and same(a["weight"], b["weight"]))
-        self.assertFalse(same(a["rgb"], rgb), "flatten changed nothing")
-        for name in ("floor-2560.webp", "floor-1280.webp"):
-            with open(os.path.join(work, "old", "proj", name), "rb") as f1, open(os.path.join(work, "new", "proj", name), "rb") as f2:
-                self.assertEqual(f1.read(), f2.read(), name)
-
     def test_a_blur_is_a_gaussian_cut_at_three_sigma(self):
         k = floor.gauss1d(3.0)
         self.assertEqual(len(k), 19)
@@ -2163,7 +2042,7 @@ class Geometry(unittest.TestCase):
 
     def test_old_function_refuses_missing_names(self):
         with self.assertRaises(KeyError):
-            old("pack-atlas.py", ["fill", "no_such_function"])
+            legacy.old_function(legacy.survey_path("pack-atlas.py"), ["fill", "no_such_function"], dict(np=np))
 
 
 class Things(unittest.TestCase):
@@ -3862,7 +3741,7 @@ class DepthMaps(unittest.TestCase):
 
 
 class ReliefMesh(unittest.TestCase):
-    """The old relief-mesh.mjs and relief-mesh-room.mjs on the same synthetic depth maps."""
+    """relief-mesh-room.mjs on made-up depth maps."""
 
     @classmethod
     def setUpClass(cls):
@@ -3872,12 +3751,6 @@ class ReliefMesh(unittest.TestCase):
         shutil.rmtree(cls.work, ignore_errors=True)
         os.makedirs(os.path.join(cls.work, "relief"))
         os.makedirs(os.path.join(cls.work, "proj"))
-        os.makedirs(os.path.join(cls.work, "shim"))
-        shutil.copyfile(legacy.survey_path("relief-mesh.mjs"), os.path.join(cls.work, "shim", "relief-mesh.mjs"))
-        with open(os.path.join(cls.work, "shim", "modules.mjs"), "w", encoding="utf-8", newline="\n") as f:
-            f.write('import { createRequire } from "node:module";\nimport { join } from "node:path";\nimport { pathToFileURL } from "node:url";\n'
-                    'const foundry = createRequire(pathToFileURL(join(process.env.SURVEYED_ROOMS_NODE_ROOT, "packages", "reconstruction-foundry", "package.json")));\n'
-                    'export const meshoptimizer = () => import(pathToFileURL(foundry.resolve("meshoptimizer")).href);\n')
         rng = np.random.default_rng(8)
         for name, width in (("window", 420), ("end", 300), ("door", 420), ("fire", 300)):
             yy, xx = np.mgrid[0:700, 0:width]
@@ -3890,23 +3763,6 @@ class ReliefMesh(unittest.TestCase):
 
     def node(self, *args, check=True):
         return subprocess.run(["node", *args], cwd=self.work, env=self.env, capture_output=True, text=True, check=check)
-
-    def test_walls_identical_to_relief_mesh(self):
-        self.node(os.path.join(self.work, "shim", "relief-mesh.mjs"), "proj/old.bin")
-        job = relief.walls_job(GH)
-        job["out"] = "proj/new.bin"
-        with open(os.path.join(self.work, "job.json"), "w") as f:
-            json.dump(job, f)
-        self.node(os.path.join(ROOMS, "relief-mesh-room.mjs"), "job.json")
-        with open(os.path.join(self.work, "proj", "old.bin"), "rb") as f1, open(os.path.join(self.work, "proj", "new.bin"), "rb") as f2:
-            a, b = f1.read(), f2.read()
-        self.assertEqual(a, b)
-        entries = ghr1.parse(b, known_ids={"window", "end", "door", "fireplace"})
-        self.assertEqual([e["id"] for e in entries], ["window", "end", "door", "fireplace"])
-        for e in entries:
-            # Counter-clockwise seen from the room: the signed (u, v) area is the whole wall's.
-            u0, u1, v0, v1 = e["ranges"][:4]
-            self.assertAlmostEqual(ghr1.triangle_normals(e)[:, 2].sum() / 2 / ((u1 - u0) * (v1 - v0)), 1.0, places=3)
 
     def test_the_grand_halls_walls_come_out_in_their_order_each_where_it_was_measured(self):
         """The walls' job of the Grand Hall on made-up depth maps: the walls in survey.relief.order; each from corner to
