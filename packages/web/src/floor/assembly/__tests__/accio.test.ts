@@ -479,7 +479,7 @@ describe("Accio, second pass", () => {
         const letOut = flown.filter((piece) => model.flight(piece.id)?.limitedAtItsPlace === true)
           .map((piece) => `${piece.id} through ${model.flight(piece.id)?.window.id ?? "none"}`);
         contacts.push(`${name}, seed ${String(seed)}: ${landed.deepest > 0 ? `${(landed.deepest * 1000).toFixed(1)} mm into ${landed.what}` : "no contact"}`
-          + `; let out: ${letOut.length > 0 ? letOut.join(", ") : "none"}; ${String(model.fallbacks())} start(s) the plan found no clear moment for`);
+          + `; let out: ${letOut.length > 0 ? letOut.join(", ") : "none"}`);
       }
     }
     console.log(`contact with a landed neighbour by the window wall: ${contacts.join("; ")}`);
