@@ -103,17 +103,30 @@ export const ChangeoverSchema = z.object({
   /** Both layouts have plans, but too many pieces to pair one by one within
    *  one read's bounded work: `plan` is null, the counts and zones stand. */
   tooManyPieces: z.boolean(),
+  /**
+   * How many lines of each sheet count here at another number than their plan
+   * has, because the venue changed them after the plan was approved. Only in
+   * the answer to a question that named the events (ChangeoverQuerySchema), so
+   * a page from before it never meets a key that it refuses. The plan itself is
+   * paired as it was approved.
+   */
+  changedLines: z.object({ from: z.number().int().nonnegative(), to: z.number().int().nonnegative() }).strict().optional(),
 }).strict();
 export type Changeover = z.infer<typeof ChangeoverSchema>;
 
 /**
  * The two layouts. `to` may be `from` again, when the next booking keeps the
  * layout: the furniture then stays, and the dressing is still cleared and
- * laid for a different booking.
+ * laid for a different booking. With the two bookings' events, the counts are
+ * those of the lines as the venue has changed them for those events since the
+ * plans were approved; a server from before that refuses the two (400), and is
+ * asked again without them.
  */
 export const ChangeoverQuerySchema = z.object({
   from: z.uuid(),
   to: z.uuid(),
+  fromEvent: z.uuid().optional(),
+  toEvent: z.uuid().optional(),
 }).strict();
 export type ChangeoverQuery = z.infer<typeof ChangeoverQuerySchema>;
 

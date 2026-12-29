@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import type { DeskProposal } from "../../../api/proposals.js";
-import { eventDateLong, eventDateParts, eventLead } from "../enquiries/enquiry-desk-format.js";
+import { eventDateLong, eventDateParts, eventLead, venueCalendarDate } from "../enquiries/enquiry-desk-format.js";
 import { groupRows, proposalStatusWords, rowDetails, rowWhen } from "./proposals-desk-format.js";
 import { ProposalChip } from "./ProposalsStages.js";
 
@@ -84,7 +84,7 @@ interface ProposalRowProps {
 function ProposalRow({ proposal, selected, tabbable, nowMs, year, onOpen, onFocus }: ProposalRowProps): ReactElement {
   const date = eventDateParts(proposal.eventDate);
   const passed = eventLead(proposal.eventDate, nowMs) === "date has passed";
-  const details = rowDetails(proposal);
+  const details = rowDetails(proposal, venueCalendarDate(new Date(nowMs).toISOString()) ?? undefined);
   const when = rowWhen(proposal, nowMs);
   const owed = proposal.status === "changes_requested";
   const label = [

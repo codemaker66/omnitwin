@@ -157,7 +157,7 @@ describe("route inventory — classification stability", () => {
 describe("route-generated planner links — source-grep", () => {
   it("uses /plan for customer and staff layout URLs", async () => {
     const sources = await Promise.all([
-      readFile(resolve("src/routes/enquiries.ts"), "utf-8"),
+      readFile(resolve("src/services/enquiry-decision-email.ts"), "utf-8"),
       readFile(resolve("src/routes/configuration-reviews.ts"), "utf-8"),
     ]);
     const source = sources.join("\n");

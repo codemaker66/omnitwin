@@ -37,11 +37,15 @@ export const CHANGEOVER_REFRESH_MS = 60_000;
  * and each minute while the panel is open. A re-read that fails for now keeps
  * the last answer on screen, and the next minute reads again; a lasting
  * refusal replaces it, since the answer it came from no longer holds. The
- * answer depends on the two layouts alone, so they (and the attempt) key it.
+ * answer depends on the two layouts and on the events they are for, whose
+ * sheets can each have lines the venue changed, so those (and the attempt)
+ * key it.
  */
-function useChangeover(from: string | null, to: string | null, attempt: number): ChangeoverResult | null {
+function useChangeover(
+  from: string | null, to: string | null, fromEvent: string | null, toEvent: string | null, attempt: number,
+): ChangeoverResult | null {
   const [result, setResult] = useState<{ readonly key: string; readonly value: ChangeoverResult } | null>(null);
-  const key = `${from ?? ""}>${to ?? ""}#${String(attempt)}`;
+  const key = `${from ?? ""}/${fromEvent ?? ""}>${to ?? ""}/${toEvent ?? ""}#${String(attempt)}`;
   useEffect(() => {
     if (from === null || to === null) return;
     let reading: AbortController | null = null;
@@ -52,7 +56,7 @@ function useChangeover(from: string | null, to: string | null, attempt: number):
       reading?.abort();
       const current = new AbortController();
       reading = current;
-      void getChangeover({ from, to }, current.signal)
+      void getChangeover({ from, to, fromEvent, toEvent }, current.signal)
         .then((changeover) => {
           if (current.signal.aborted) return;
           shown = "ready";
@@ -72,7 +76,7 @@ function useChangeover(from: string | null, to: string | null, attempt: number):
       window.clearInterval(timer);
       reading?.abort();
     };
-  }, [from, to, key]);
+  }, [from, to, fromEvent, toEvent, key]);
   if (from === null || to === null) return null;
   return result?.key === key ? result.value : { status: "loading" };
 }
@@ -136,6 +140,16 @@ function noPlanWords(changeover: Changeover, fromTitle: string, toTitle: string)
   return changeover.zonesCompared
     ? `${why}, so moves within each part of the room aren’t shown.`
     : `${why}, so what moves within the room isn’t shown.`;
+}
+
+/** That lines of a sheet were changed after its plan was approved: the counts are the sheet's now, and the plan's own moves are not. */
+function changedLinesWords(changeover: Changeover, fromTitle: string, toTitle: string): string | null {
+  const { from, to } = changeover.changedLines ?? { from: 0, to: 0 };
+  if (from + to === 0) return null;
+  const sides = [...new Set([...(from === 0 ? [] : [fromTitle]), ...(to === 0 ? [] : [toTitle])])];
+  const counted = from + to === 1 ? "1 line" : `${String(from + to)} lines`;
+  return `${counted} on the ${sides.length === 1 ? "sheet" : "sheets"} for ${joined(sides)} ${from + to === 1 ? "was" : "were"} changed after approval, and counted here as the sheet reads now.`
+    + (changeover.plan === null ? "" : " What moves on the plan is as it was approved.");
 }
 
 /** Of the pieces of an item that stay in the room, how many the plan moves:
@@ -225,6 +239,7 @@ export function ChangeoverList({ changeover, fromTitle, toTitle, sameLayoutAs = 
     : [];
   const settled = toStore.length === 0 && fromStore.length === 0 && movedPieces === 0 && parts.length === 0;
 
+  const changedWords = changedLinesWords(changeover, fromTitle, toTitle);
   let settledWords: string | null = null;
   if (settled && sameLayoutAs !== null) {
     settledWords = dressing.length > 0
@@ -265,6 +280,7 @@ export function ChangeoverList({ changeover, fromTitle, toTitle, sameLayoutAs = 
       {dressing.length > 0 && (
         <Group heading="Linen and dressing" lines={dressing.map((item) => ({ key: itemKey(item), text: dressingWords(item) }))} />
       )}
+      {changedWords !== null && <p className="dayboard-changeover-plan">{changedWords}</p>}
     </div>
   );
 }
@@ -360,7 +376,7 @@ export function ChangeoverSection({ previous, slot, room, after, crew = null, cr
   // it, dressing and all. Two events sharing a layout still change the linen.
   const sameEvent = previous.eventId !== null && previous.eventId === slot.eventId;
   const unchanged = from !== null && from === to && sameEvent;
-  const changeover = useChangeover(unchanged ? null : from, to, attempt);
+  const changeover = useChangeover(unchanged ? null : from, to, previous.eventId, slot.eventId, attempt);
   const missing = noLayout(before, previous.title) ?? noLayout(after, slot.title);
   const sheetsFailed = before.status === "error" || after.status === "error";
   const failure = changeover?.status === "error" ? changeover.failure : null;

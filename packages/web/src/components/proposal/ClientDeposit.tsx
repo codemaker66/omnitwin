@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from "react";
-import type { ClientDepositView, DepositPaymentView, DepositRequestView } from "@omnitwin/types";
+import { depositRequestState, paymentTotals, type ClientDepositView, type ClientPayments, type DepositPaymentView, type DepositRequestView } from "@omnitwin/types";
 import { ApiError } from "../../api/client.js";
 import { getShareDeposit, startShareDepositCheckout } from "../../api/deposits.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { useLatestRequest } from "../../hooks/use-latest-request.js";
-import { documentMoney, venueLongDate } from "./proposal-document-format.js";
+import { useReadOnReturn } from "../../hooks/use-read-on-return.js";
+import { acceptedWords, documentMoney, venueLongDate, type StandingAcceptance } from "./proposal-document-format.js";
 import { keepDepositReturnToken } from "./deposit-return.js";
+import type { CardStands } from "./standing-words.js";
 
 // ---------------------------------------------------------------------------
 // The client's deposit (Plan 19 L5), below their accepted proposal. The venue
@@ -23,6 +25,11 @@ import { keepDepositReturnToken } from "./deposit-return.js";
 // of this press alone: the client may have paid in another tab. A browser that
 // brings the page back from its own memory, just as it left for Stripe, finds
 // the deposit read again and Pay working.
+//
+// A deposit can also be paid to the venue itself, by bank transfer say. Those
+// payments are listed beneath (ClientPayments.tsx), and what they make of the
+// deposit is said here: paid, given back, or part of it on record, when the
+// rest cannot be paid on this page.
 // ---------------------------------------------------------------------------
 
 /** How the client came back from Stripe's page, if they did. */
@@ -36,18 +43,40 @@ function latestAttempt(request: DepositRequestView): DepositPaymentView | null {
   return request.payments[0] ?? null;
 }
 
-/** What the deposit asks for: "A deposit of £625.00, 25% of the £2,500.00 you accepted in version 1." */
-export function depositAskWords(request: DepositRequestView): string {
+/** What the deposit asks for: "A deposit of £625.00, 25% of the £2,500.00 you accepted in version 1." One that the
+ *  venue recorded as accepted says so. */
+export function depositAskWords(request: DepositRequestView, acceptance: StandingAcceptance | null): string {
   const amount = documentMoney(request.amountMinor, request.currency);
   const total = documentMoney(request.quoteTotalMinor, request.currency);
   const share = request.basis === "percent" && request.percentBasisPoints !== null
     ? `${(request.percentBasisPoints / 100).toLocaleString("en-GB", { maximumFractionDigits: 2 })}% of the ${total}`
     : `against the ${total}`;
-  return `A deposit of ${amount}, ${share} you accepted in version ${String(request.proposalVersion)}.`;
+  return `A deposit of ${amount}, ${share} ${acceptedWords(acceptance, request.proposalVersion) ?? "quoted"} in version ${String(request.proposalVersion)}.`;
+}
+
+/** Where it stands by what the venue wrote down itself; null while Stripe's attempts alone say it. */
+function recordedStandingWords(request: DepositRequestView, records: ClientPayments | null): string | null {
+  const amount = documentMoney(request.amountMinor, request.currency);
+  const against = (records?.payments ?? []).filter((payment) => payment.depositRequestId === request.id);
+  const { heldMinor, givenBackMinor } = paymentTotals(against.map(({ direction, amountMinor, correctedOn }) => ({ direction, amountMinor, takenBack: correctedOn !== null })));
+  if (request.state === "requested") {
+    if (heldMinor <= 0) return null;
+    const back = request.payments.some((payment) => payment.state === "refunded") ? `Your card payment of ${amount} has been refunded. ` : "";
+    return `${back}The venue has ${documentMoney(heldMinor, request.currency)} of this deposit on record, so the ${documentMoney(request.amountMinor - heldMinor, request.currency)} still to pay cannot be paid on this page. Please ask the venue team how to pay it.`;
+  }
+  if (request.state === depositRequestState(request.cancelledAt !== null, request.payments)) return null;
+  switch (request.state) {
+    case "paid": return `${amount} paid. The venue has it on record.`;
+    case "partially_refunded": return `${amount} paid. ${givenBackMinor > 0 ? documentMoney(givenBackMinor, request.currency) : "Part"} of it has been given back.`;
+    case "refunded": return `Your ${amount} deposit has been given back.`;
+    default: return null;
+  }
 }
 
 /** Where it stands, in the client's words, and whether they can pay now. */
-export function depositStandingWords(request: DepositRequestView): { readonly words: string | null; readonly payable: boolean } {
+export function depositStandingWords(request: DepositRequestView, records: ClientPayments | null = null): { readonly words: string | null; readonly payable: boolean } {
+  const recorded = recordedStandingWords(request, records);
+  if (recorded !== null) return { words: recorded, payable: false };
   const amount = documentMoney(request.amountMinor, request.currency);
   const attempt = latestAttempt(request);
   switch (request.state) {
@@ -77,18 +106,23 @@ export function depositStandingWords(request: DepositRequestView): { readonly wo
       return { words: "Your bank payment did not go through. You can pay again.", payable: true };
     case "expired":
       return { words: "The payment page closed before a payment was made. You can open it again.", payable: true };
+    // Asked for still, since the venue holds part of it itself: its records, which say how much, could not be read.
+    case "refunded":
+      return { words: `Your card payment of ${amount} has been refunded. Please ask the venue team what is still to pay.`, payable: false };
     default:
       return { words: null, payable: true };
   }
 }
 
 /** What a refused payment page says of the request on screen: that it is no
- *  longer the one in force, that it is paid or being paid, or nothing. */
-type Outdated = "changed" | "settling";
+ *  longer the one in force, that it is paid or being paid, that the venue has
+ *  written down money towards it, or nothing. */
+type Outdated = "changed" | "settling" | "recorded";
 
 function outdatedBy(error: unknown): Outdated | null {
   if (!(error instanceof ApiError)) return null;
   if (error.code === "DEPOSIT_REQUEST_CHANGED" || error.status === 404) return "changed";
+  if (error.code === "DEPOSIT_RECORDED") return "recorded";
   return error.code === "DEPOSIT_SETTLING" ? "settling" : null;
 }
 
@@ -104,6 +138,10 @@ const OUTDATED_WORDS: Readonly<Record<Outdated, { readonly shown: string; readon
   settling: {
     shown: "This deposit has been paid, or is being paid.",
     unread: "This deposit has been paid, or is being paid. Where it stands could not be read just now.",
+  },
+  recorded: {
+    shown: "The venue wrote down a payment towards this deposit while the page was open. It is shown as it now stands. Nothing was charged when you pressed Pay.",
+    unread: "The venue has written down a payment towards this deposit, and it could not be read again just now. Check again to see it as it stands. Nothing was charged when you pressed Pay.",
   },
 };
 
@@ -131,7 +169,20 @@ type Load =
   | { readonly kind: "error" }
   | { readonly kind: "ready"; readonly view: ClientDepositView | null };
 
-export function ClientDeposit({ token, returned }: { readonly token: string; readonly returned: DepositReturn }): ReactElement | null {
+export function ClientDeposit({ token, returned, acceptance = null, records = null, agreed = false, onRead, onCard }: {
+  readonly token: string;
+  readonly returned: DepositReturn;
+  /** The acceptance the page shows; without it the deposit does not say who accepted. */
+  readonly acceptance?: StandingAcceptance | null;
+  /** What the venue wrote down itself; null while there is nothing, or it could not be read. */
+  readonly records?: ClientPayments | null;
+  /** Payments were agreed, so the page says what is due and since when: that is read again as they come back to it. */
+  readonly agreed?: boolean;
+  /** Reads those payments again, whenever the deposit is read again. */
+  readonly onRead?: () => Promise<void>;
+  /** Told what can be paid by card here, or that a card payment is spoken of here, for whatever says above how to pay. */
+  readonly onCard?: (card: CardStands) => void;
+}): ReactElement | null {
   const headingId = useId();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [opening, setOpening] = useState(false);
@@ -146,16 +197,21 @@ export function ClientDeposit({ token, returned }: { readonly token: string; rea
   const reads = useLatestRequest();
   const replacedRef = useRef<HTMLParagraphElement | null>(null);
 
-  /** Reads the deposit as it now stands, and answers whether it could. */
-  const read = useCallback((): Promise<boolean> => {
+  const readDeposit = useCallback((): Promise<boolean> => {
     const owns = reads.begin();
     return getShareDeposit(token).then(
       (view) => { if (owns()) { setLoad({ kind: "ready", view }); setOutdated(null); } return true; },
       () => { if (owns()) setLoad((current) => current.kind === "ready" ? current : { kind: "error" }); return false; },
     );
   }, [reads, token]);
+  /** Reads the deposit as it now stands, and answers whether it could. The
+   *  venue's own records are read beside it, and never waited for. */
+  const read = useCallback((): Promise<boolean> => {
+    void onRead?.();
+    return readDeposit();
+  }, [readDeposit, onRead]);
 
-  useEffect(() => { void read(); }, [read]);
+  useEffect(() => { void readDeposit(); }, [readDeposit]);
   useEffect(() => {
     const back = (event: PageTransitionEvent): void => {
       if (!event.persisted) return;
@@ -165,6 +221,9 @@ export function ClientDeposit({ token, returned }: { readonly token: string; rea
     window.addEventListener("pageshow", back);
     return () => { window.removeEventListener("pageshow", back); };
   }, [read]);
+  // Not under a press, nor where the page has just said that this deposit changed: each of those reads it again itself.
+  const readBack = useCallback((): void => { if (!opening && outdated === null) void read(); }, [opening, outdated, read]);
+  useReadOnReturn(readBack, agreed);
 
   const request = load.kind === "ready" ? load.view?.request ?? null : null;
   // They came back from a page of this request's: every page opened for it is
@@ -179,6 +238,10 @@ export function ClientDeposit({ token, returned }: { readonly token: string; rea
     const timer = window.setTimeout(() => { setChecks((n) => n + 1); void read(); }, CONFIRMATION_GAP_MS);
     return () => { window.clearTimeout(timer); };
   }, [awaiting, checks, read]);
+
+  const payable = request !== null && load.kind === "ready" && load.view?.payable === true && outdated === null && depositStandingWords(request, records).payable;
+  const card = request === null ? "none" : awaiting || request.state === "processing" || request.state === "mismatch" ? "said" : payable ? request.amountMinor : "none";
+  useEffect(() => { onCard?.(card === "none" ? null : card === "said" ? "said below" : { payableMinor: card }); }, [card, onCard]);
 
   // The Pay button that was pressed is gone: the sentence in its place takes the focus.
   const replaced = !opening && ((outdated !== null) || (failure !== null && load.kind === "ready" && request === null));
@@ -208,9 +271,10 @@ export function ClientDeposit({ token, returned }: { readonly token: string; rea
   }
 
   const mode = load.view.mode;
-  const found = depositStandingWords(request);
-  // Read only once the link can no longer pay (withdrawn, or the proposal archived).
-  const standing = { ...found, payable: found.payable && load.view.payable };
+  const found = depositStandingWords(request, records);
+  // Read only once the link can no longer pay (withdrawn, or the proposal archived), and where nothing more is asked for
+  // above (standing-words.ts): the event the payments were agreed for is off.
+  const standing = { ...found, payable: found.payable && load.view.payable && records?.schedule?.goingAhead !== false };
   const amount = documentMoney(request.amountMinor, request.currency);
 
   const pay = (): void => {
@@ -266,7 +330,7 @@ export function ClientDeposit({ token, returned }: { readonly token: string; rea
   return (
     <section className="pd-decision pd-settle" data-register="forest" aria-labelledby={headingId} data-testid="client-deposit">
       <h2 id={headingId}>Your deposit</h2>
-      <p className="pd-decision__what">{depositAskWords(request)}</p>
+      <p className="pd-decision__what">{depositAskWords(request, acceptance)}</p>
       {standing.words !== null && <p className="pd-decision__notice" data-state={request.state} data-testid="deposit-standing">{standing.words}</p>}
       {awaiting && checks < CONFIRMATION_READS && <ActivityStatus>Waiting for Stripe to confirm your payment…</ActivityStatus>}
       {awaiting && checks >= CONFIRMATION_READS && (

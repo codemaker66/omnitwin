@@ -1,0 +1,334 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/ProposalPage.payments.test.tsx src/components/dashboard/ProposalsDesk.tsx src/components/dashboard/__tests__/ProposalsDesk.test.tsx src/components/dashboard/proposals/AgreedStanding.tsx src/components/dashboard/proposals/DepositPanel.tsx src/components/dashboard/proposals/ProposalPanel.tsx src/components/dashboard/proposals/ProposalsLedger.tsx src/components/dashboard/proposals/RecordedPayments.tsx src/components/dashboard/proposals/__tests__/AgreedStanding.test.tsx src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts src/components/dashboard/proposals/__tests__/standing-format.test.ts src/components/dashboard/proposals/payment-format.ts src/components/dashboard/proposals/proposals-desk-format.ts src/components/dashboard/proposals/standing-format.ts src/components/proposal/ClientDeposit.tsx src/components/proposal/ClientPayments.tsx src/components/proposal/__tests__/ClientPayments.test.tsx src/components/proposal/__tests__/standing-words.test.ts src/components/proposal/standing-words.ts src/hooks/use-read-on-return.ts src/lib/__tests__/confirm-words.test.ts src/lib/confirm-words.ts src/pages/ProposalPage.tsx src/test/agreed-payments.ts"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/helpers/confirm-rule-db.ts src/__tests__/schedule-standing-postgres.test.ts src/__tests__/schedule-standing.test.ts src/routes/payments.ts src/services/booking-readiness.ts src/services/desk-deposits.ts src/services/payments/hand-payments.ts src/services/proposal-days.ts src/services/schedule-standing.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/confirm-rule.test.ts src/__tests__/schedule.test.ts src/confirm-rule.ts src/payments.ts src/schedule.ts"
+        },
+        {
+          "name": "planted-faults-k",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs k"
+        },
+        {
+          "name": "planted-faults-o",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs o"
+        },
+        {
+          "name": "planted-faults-t",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs t"
+        },
+        {
+          "name": "planted-faults-v",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs v"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "event-access-gate",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/event-access.sh --unmigrated pnpm --filter @omnitwin/api test:event-access-db"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-r",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs r"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-standing.spec.ts .checks-lab/look-standing-answers.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-standing.spec.ts e2e/look-standing-answers.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-standing.spec.ts packages/web/e2e/look-standing-answers.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/proposals-desk.spec.ts e2e/button-action-audit.spec.ts e2e/keyboard-focus-performance.spec.ts e2e/proposal-deposit.spec.ts e2e/proposal-contract.spec.ts e2e/proposal-share-link.spec.ts e2e/accessibility-route-audit.spec.ts e2e/operational-state-visual-performance.spec.ts e2e/sspp-hardening.spec.ts e2e/dashboard-state-visual-performance.spec.ts e2e/ready-to-confirm.spec.ts e2e/enquiries-desk-truth.spec.ts --reporter=list --retries=0"
+        },
+        {
+          "name": "planted-faults-c",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs c"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-w",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs w"
+        }
+      ],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "web",
+        "names": [
+          "the-sentence-under-the-total-has-the-day-the-yes-was-given-the-list-the-day-it-was-written-down",
+          "a-client-with-a-card-payment-on-its-way-is-told-to-pay",
+          "a-client-can-pay-a-deposit-by-card-though-the-event-is-off",
+          "the-client-s-total-leaves-out-what-came-by-card",
+          "a-client-whose-payments-could-not-be-read-is-not-told-that-what-is-due-is-unread",
+          "the-client-s-list-from-an-older-read-does-not-say-so",
+          "the-client-is-not-told-that-paying-confirms-nothing",
+          "a-press-leaves-the-agreed-list-for-the-next-read",
+          "an-agreed-list-outlives-an-answer-that-says-nothing-of-it",
+          "a-payment-s-form-does-not-start-with-the-sum-due-next",
+          "the-office-s-unread-payments-do-not-say-that-what-is-due-is-unread",
+          "the-office-s-list-from-an-older-read-does-not-say-so",
+          "the-sum-held-leaves-out-what-came-by-card"
+        ]
+      }
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "w": {
+      "steps": [],
+      "faults": {
+        "against": "against-w.txt",
+        "pkg": "web",
+        "names": [
+          "a-page-left-open-over-midnight-keeps-what-is-due-as-to-come",
+          "the-client-reads-due-since-on-the-very-day-a-payment-is-due",
+          "the-office-reads-due-today-on-the-day-after",
+          "the-row-says-since-on-the-very-day",
+          "the-client-reads-due-since-of-a-yes-given-at-night",
+          "the-client-reads-due-since-of-a-day-nobody-agreed",
+          "a-yes-that-the-venue-wrote-down-has-no-word-of-that",
+          "the-next-payment-is-asked-for-though-the-event-is-off",
+          "a-request-for-another-sum-is-offered-as-the-whole-payment",
+          "the-office-reads-due-since-of-a-day-nobody-agreed",
+          "the-office-is-not-told-that-the-agreed-days-stay-as-the-event-moves",
+          "a-request-for-another-sum-hides-the-deposit-that-was-agreed",
+          "the-row-calls-all-that-is-due-as-old-as-the-first-of-it",
+          "the-row-says-no-deposit-is-held-where-none-was-agreed",
+          "the-row-leaves-out-what-is-due-beside-the-deposit",
+          "the-whole-of-a-deposit-is-called-the-card-s-test-money"
+        ]
+      }
+    },
+    "k": {
+      "steps": [],
+      "faults": {
+        "against": "against-k.txt",
+        "pkg": "web",
+        "names": [
+          "archive-is-pressed-with-no-word-of-what-is-not-on-record",
+          "a-row-goes-on-saying-what-was-due-as-somebody-comes-back",
+          "the-venue-s-day-turns-and-the-rows-go-on-from-the-old-reading",
+          "the-venue-s-day-turns-and-the-open-proposal-s-money-goes-on-from-the-old-reading",
+          "a-mere-return-reads-the-list-though-no-row-says-that-anything-is-due",
+          "the-quiet-read-of-the-list-is-announced"
+        ]
+      }
+    },
+    "o": {
+      "steps": [],
+      "faults": {
+        "against": "against-o.txt",
+        "pkg": "web",
+        "names": [
+          "the-row-leaves-out-what-is-due-beside-the-deposit-o"
+        ]
+      }
+    },
+    "c": {
+      "steps": [],
+      "faults": {
+        "against": "against-c.txt",
+        "pkg": "web",
+        "names": [
+          "a-client-who-comes-back-reads-what-was-due-the-evening-before",
+          "the-venue-s-day-turns-and-the-client-s-page-goes-on-from-the-old-reading",
+          "a-client-who-comes-back-over-midnight-has-it-read-twice",
+          "the-client-s-page-is-read-again-while-it-is-out-of-sight",
+          "a-proposal-that-agrees-no-payments-is-read-again-too"
+        ]
+      }
+    },
+    "t": {
+      "steps": [],
+      "faults": {
+        "against": "against-t.txt",
+        "pkg": "types",
+        "names": [
+          "agreed-payments-are-filled-from-the-last",
+          "every-agreed-payment-gets-the-whole-pot",
+          "an-agreed-payment-is-due-only-from-the-day-after",
+          "a-day-over-before-the-acceptance-went-on-record-still-stands",
+          "a-day-still-to-come-when-the-acceptance-was-written-down-moves-to-that-day",
+          "a-day-that-was-never-agreed-is-called-agreed",
+          "less-than-nothing-is-held",
+          "what-is-over-the-agreed-payments-is-lost",
+          "an-event-that-is-off-still-asks-for-its-payments",
+          "a-payment-due-after-the-event-is-a-deposit",
+          "a-typed-day-after-the-event-is-a-deposit-s",
+          "due-since-a-day-that-was-never-agreed",
+          "all-that-is-due-is-said-to-be-due-since-the-first-day",
+          "a-client-is-given-the-event-s-two-days",
+          "a-reader-without-sums-is-told-one-of-the-agreed-deposit",
+          "a-rule-does-not-say-that-no-payment-is-agreed-before-the-event",
+          "a-part-of-the-agreed-deposit-on-record-goes-unsaid"
+        ]
+      }
+    },
+    "v": {
+      "steps": [],
+      "faults": {
+        "against": "against-v.txt",
+        "pkg": "api",
+        "names": [
+          "a-card-payment-also-written-down-counts-twice",
+          "money-refunded-by-card-is-still-held",
+          "a-withdrawn-request-that-was-paid-is-not-held",
+          "a-request-for-another-sum-speaks-before-the-agreed-deposit",
+          "a-card-payment-on-its-way-goes-from-the-row",
+          "a-deposit-of-an-event-that-is-off-is-still-to-come",
+          "agreed-payments-that-cannot-be-read-are-taken-for-none",
+          "the-rule-counts-any-penny-of-an-agreed-deposit",
+          "money-for-a-later-payment-is-taken-for-a-deposit-nobody-agreed",
+          "a-deposit-that-rests-on-a-card-is-called-written-down",
+          "the-row-says-the-deposit-twice-as-due-since-too"
+        ]
+      }
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "a-payment-counts-from-the-day-the-yes-was-given-not-from-the-one-it-was-written-down",
+          "a-client-who-pressed-accept-has-a-payment-due-from-the-day-the-page-is-read",
+          "a-client-who-pressed-accept-is-said-to-have-been-written-down",
+          "the-day-a-yes-went-on-record-is-the-server-s-own",
+          "what-is-due-today-is-by-the-server-s-own-day",
+          "the-latest-version-s-payments-speak-not-the-accepted-one-s",
+          "a-proposal-open-again-still-speaks-of-agreed-payments",
+          "an-event-called-off-still-counts-what-is-due",
+          "a-payment-accepted-without-a-day-waits-for-the-event-s-old-one",
+          "where-none-was-agreed-the-answer-has-the-key-as-null",
+          "a-press-does-not-say-where-the-agreed-payments-stand",
+          "the-client-s-page-is-not-given-the-agreed-payments",
+          "more-than-was-accepted-leaves-out-the-card-s-money",
+          "one-agreed-deposit-stands-under-two-dates-once-a-request-was-made",
+          "a-proposal-that-was-filed-is-confirmed-on-any-penny-again",
+          "the-day-the-client-said-yes-is-the-one-it-was-written-down-in-the-rule"
+        ]
+      }
+    },
+    "r": {
+      "steps": [],
+      "faults": {
+        "against": "against-r.txt",
+        "pkg": "api",
+        "names": [
+          "a-proposal-that-was-filed-is-confirmed-on-any-penny-again-r",
+          "the-day-the-client-said-yes-is-the-one-it-was-written-down-in-the-rule-r"
+        ]
+      }
+    }
+  }
+}
