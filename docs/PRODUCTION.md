@@ -68,7 +68,7 @@ Tick each box when done. After each one, set the credential(s) on the site that 
 1. If you bought the domain at Cloudflare, you already have an account — skip to step 3.
 2. Otherwise: sign up at https://dash.cloudflare.com/sign-up → add your domain → follow the wizard to change your nameservers to Cloudflare's.
 3. Once your domain is managed at Cloudflare, DNS changes happen inside the Cloudflare dashboard.
-4. ✅ Send Claude: **"Cloudflare is set up"**. No token needed yet — I'll ask later if I need to automate DNS.
+4. ✅ Send Claude: **"Cloudflare is set up"**. No token is needed, and one is never asked for in a chat.
 
 
 ### 1.3 🧑 Railway account — `[BLAKE]`
@@ -194,7 +194,7 @@ Tick each box when done. After each one, set the credential(s) on the site that 
 2. Create project → Platform: **Node.js**. Name: `omnitwin-api`.
 3. On the "Install the SDK" screen you're shown a DSN — copy it (format: `https://abc123@o123.ingest.sentry.io/456`).
 4. Create a second project for the frontend: Platform **React**. Name: `omnitwin-web`. Copy its DSN too.
-5. ✅ Send Claude:
+5. ✅ Set these yourself, the first in Railway (`@omnitwin/api`, production), the second in Vercel:
    ```
    SENTRY_DSN=https://...@o....ingest.sentry.io/...    # API
    VITE_SENTRY_DSN=https://...@o....ingest.sentry.io/...  # web
@@ -276,7 +276,7 @@ Tick each box when done. After each one, set the credential(s) on the site that 
 1. Go to https://posthog.com/ → Cloud sign-up (free up to 1M events/month).
 2. Create project: `OMNITWIN`.
 3. Copy **Project API Key** and **host URL**.
-4. ✅ Send Claude:
+4. ✅ Set these yourself in Vercel:
    ```
    VITE_POSTHOG_KEY=phc_...
    VITE_POSTHOG_HOST=https://eu.i.posthog.com
@@ -343,7 +343,7 @@ After you own the domain and have Cloudflare set up, you'll need these DNS recor
 ## Phase 3 — Infrastructure I provision for you
 
 
-Once you've done Phase 1 and sent me the credentials, **tell me "go"** and I'll execute:
+Once you've done Phase 1 and set the keys yourself, **tell me "go"** and I'll execute:
 
 
 ### 3.1 🤖 Railway project

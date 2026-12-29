@@ -22,6 +22,8 @@ their products, stays.
 
 `docs/PRODUCTION.md` says at its top that a secret never goes through a chat, and five of its steps still asked for one there. They now say where the
 owner sets it: the sign-in service's keys (1.5), the picture store's (1.7), the database's address (1.8 and 3.3), Stripe's (1.10), Grafana's (1.12).
+What Sentry (1.9) and PostHog (1.14) hand out is no secret; it is set in the same places. Two sentences that still spoke of a token or of keys sent in
+a chat (1.2 and the start of Phase 3) say so no longer.
 
 Step 1.10 asked for a live Stripe key, with which the API does not start, and named a setting and events that nothing reads. It now names the three
 settings and the seven events that the deposits use, and the test key ([deposits](../../engineering/deposits-and-signatures.md)).
