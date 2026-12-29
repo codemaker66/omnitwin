@@ -826,26 +826,6 @@ function rejectDuplicateNodePaths(
   }
 }
 
-function rejectMixedSelectedAncestry(
-  selectedRanges: readonly RuntimeNodeRangeWithPath[],
-  ctx: z.RefinementCtx,
-): void {
-  for (const [index, left] of selectedRanges.entries()) {
-    for (const right of selectedRanges.slice(index + 1)) {
-      if (
-        isStrictAncestorNodePath(left.nodePath, right.nodePath) ||
-        isStrictAncestorNodePath(right.nodePath, left.nodePath)
-      ) {
-        addCompositionIssue(
-          ctx,
-          right.path,
-          "A fixed frontier cannot select both an ancestor and its descendant.",
-        );
-      }
-    }
-  }
-}
-
 function validateAncestorProofs(
   record: RuntimeCompositionDecisionV1Shape,
   selectedRanges: readonly RuntimeNodeRangeWithPath[],
@@ -896,7 +876,6 @@ function validateNodeSelection(
     "excludedAncestors",
   ]);
   rejectDuplicateNodePaths([...selectedRanges, ...ancestorRanges], ctx);
-  rejectMixedSelectedAncestry(selectedRanges, ctx);
   validateAncestorProofs(record, selectedRanges, ancestorRanges, ctx);
 }
 

@@ -54,7 +54,6 @@ export function buildAccessibilityCallouts(
   accessibility: AccessibilityRequirements | null,
 ): readonly AccessibilityCallout[] {
   if (accessibility === null) return [];
-  if (!hasAccessibilityRenderContent(accessibility)) return [];
 
   const callouts: AccessibilityCallout[] = [];
 
@@ -113,22 +112,6 @@ export function buildAccessibilityCallouts(
   // Stable severity sort — declaration order preserved within each tier.
   callouts.sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
   return callouts;
-}
-
-/**
- * Internal mirror of `hasAccessibilityContent` scoped to render-time —
- * we inline it to avoid a cross-file call for what is effectively a
- * single boolean. Both functions must stay in lockstep if either
- * changes.
- */
-function hasAccessibilityRenderContent(a: AccessibilityRequirements): boolean {
-  if (a.hearingLoopRequired) return true;
-  if (a.wheelchairSpaces > 0) return true;
-  if (a.stepFreeRouteRequired) return true;
-  if (a.signLanguageInterpreter) return true;
-  if (a.largePrintProgrammes > 0) return true;
-  if (a.notes.trim().length > 0) return true;
-  return false;
 }
 
 // ---------------------------------------------------------------------------
