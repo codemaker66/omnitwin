@@ -815,10 +815,6 @@ export const CRAFT_QUESTIONS = [
 ] as const satisfies readonly CraftQuizQuestion[];
 
 function requireQuestion(questionIndex: number): CraftQuizQuestion {
-  if (!Number.isInteger(questionIndex) || questionIndex < 0 || questionIndex >= CRAFT_QUESTIONS.length) {
-    throw new RangeError(`Question index ${String(questionIndex)} is outside the quiz.`);
-  }
-
   const question = CRAFT_QUESTIONS[questionIndex];
   if (question === undefined) {
     throw new RangeError(`Question index ${String(questionIndex)} is outside the quiz.`);
@@ -881,10 +877,6 @@ export function applyCraftQuizAnswer(
   optionIndex: number,
 ): CraftQuizProgress {
   const question = requireQuestion(questionIndex);
-  if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= question.options.length) {
-    throw new RangeError(`Option index ${String(optionIndex)} is outside question ${String(questionIndex)}.`);
-  }
-
   const option = question.options[optionIndex];
   if (option === undefined) {
     throw new RangeError(`Option index ${String(optionIndex)} is outside question ${String(questionIndex)}.`);

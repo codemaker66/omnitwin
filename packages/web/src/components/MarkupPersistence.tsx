@@ -49,7 +49,6 @@ export function MarkupPersistence(): null {
   const loadedStrokesRef = useRef<readonly MarkupStroke[] | null>(null);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
     const stored = readKeptMarkup(key);
     const markup = useMarkupStore.getState();
     const unkept = markup.unkeptDrawings.get(key);
@@ -61,7 +60,6 @@ export function MarkupPersistence(): null {
   }, [key]);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
     // The drawing the store holds now, never this render's: as a layout opens,
     // this render still holds what was on the page before (the last layout's
     // drawing, or none), and the load above has just replaced it.

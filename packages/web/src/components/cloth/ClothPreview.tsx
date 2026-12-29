@@ -24,10 +24,6 @@ import type { ClothShaderUniforms } from "./clothShader.js";
 import { ClothShadow } from "./ClothShadow.js";
 import { ClothParticles } from "./ClothParticles.js";
 
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
 /** Cloth radius in render units (~1.1m real = 2.2 render for 5ft round table). */
 const CLOTH_RADIUS = 2.2;
 
@@ -110,10 +106,6 @@ function createDiscGeometry(
   return geo;
 }
 
-// ---------------------------------------------------------------------------
-// Props
-// ---------------------------------------------------------------------------
-
 interface ClothPreviewProps {
   /** World position of the cursor on the floor plane [x, y, z]. */
   readonly position: readonly [number, number, number];
@@ -137,10 +129,6 @@ interface PhysicsInternal {
   initialized: boolean;
 }
 
-// ---------------------------------------------------------------------------
-// Component
-// ---------------------------------------------------------------------------
-
 export function ClothPreview({
   position,
   nearTable,
@@ -150,7 +138,6 @@ export function ClothPreview({
   const glowRef = useRef<Mesh>(null);
   const { invalidate } = useThree();
 
-  // Subdivided disc geometry in XZ plane (created once)
   const geometry = useMemo(
     () => createDiscGeometry(CLOTH_RADIUS, RADIAL_SEGMENTS, RING_COUNT),
     [],
@@ -190,7 +177,6 @@ export function ClothPreview({
       return;
     }
 
-    // Compute velocity from position delta
     const invDt = dt > 0.0001 ? 1 / dt : 0;
     const rawVelocity: [number, number, number] = [
       (position[0] - p.prevPosition[0]) * invDt,
@@ -216,14 +202,12 @@ export function ClothPreview({
     uniforms.uDisplacement.value = p.displacement;
     uniforms.uSpeed.value = p.speed;
 
-    // Move mesh to cursor XZ, rotation on Y
     const mesh = meshRef.current;
     if (mesh !== null) {
       mesh.position.set(position[0], 0, position[2]);
       mesh.rotation.y = p.rotationY;
     }
 
-    // Keep glow ring tracking cursor
     const glow = glowRef.current;
     if (glow !== null) {
       glow.position.set(position[0], CLOTH_HOVER_HEIGHT + 0.01, position[2]);

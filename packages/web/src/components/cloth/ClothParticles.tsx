@@ -16,19 +16,11 @@ import {
 import type { InstancedMesh } from "three";
 import { CLOTH_HOVER_HEIGHT } from "./useClothPhysics.js";
 
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
 const MAX_PARTICLES = 30;
 const PARTICLE_LIFETIME = 0.6;
 const PARTICLE_SIZE = 0.03;
 const SPAWN_THRESHOLD = 1.5;
 const SPAWN_RATE = 2;
-
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
 
 interface Particle {
   x: number;
@@ -51,10 +43,6 @@ interface ClothParticlesProps {
   readonly position: readonly [number, number, number];
   readonly physicsRef: React.RefObject<PhysicsSnapshot>;
 }
-
-// ---------------------------------------------------------------------------
-// Component
-// ---------------------------------------------------------------------------
 
 export function ClothParticles({
   position,
@@ -114,7 +102,6 @@ export function ClothParticles({
       }
     }
 
-    // Update all particles
     for (let i = 0; i < MAX_PARTICLES; i++) {
       const p = pool[i];
       if (p === undefined) continue;

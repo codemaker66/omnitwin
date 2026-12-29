@@ -17,7 +17,7 @@ import {
   type FoundryGuidedAdmissionDraft,
   type FoundryUniversalIntakeReceipt,
 } from "@omnitwin/reconstruction-foundry";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   LocalReferenceVerificationControllerV0,
   type LocalReferenceVerificationPublicV0,
@@ -27,8 +27,8 @@ import {
   type ReferenceVerificationSourceIdentityV0,
 } from "../reference-verification-bridge.js";
 import { REFERENCE_INTEGRITY_VERIFY_JOB_KIND_V0 } from "../reference-verification-job.js";
-import { LOCAL_OFFLINE_NORMALIZATION_PREVIEW_INITIAL_DTO } from "../local-offline-normalization-preview.js";
 import {
+  LOCAL_FOUNDRY_DEFAULT_SESSION_TTL_MS,
   startLocalFoundryApp,
   type LocalFoundryAppHandle,
   type LocalFoundryPublicState,
@@ -265,8 +265,6 @@ function expectNothingPrivateWhileStopping(
     planPreview: "not_built",
     planPreviewSha256: null,
   });
-  expect(current.state.offlineNormalizationPreview)
-    .toEqual(LOCAL_OFFLINE_NORMALIZATION_PREVIEW_INITIAL_DTO);
   expect(current.text).not.toContain("capture.obj");
   expect(current.text).not.toContain(receipt.receiptSha256);
 }
@@ -706,7 +704,6 @@ describe("local reference verification HTTP boundary", () => {
     expect(parseJson(stop)).toEqual({
       stopping: true,
       verificationStopped: true,
-      offlinePreviewStopped: true,
     });
   }, 20_000);
 
@@ -788,7 +785,6 @@ describe("local reference verification HTTP boundary", () => {
     expect(parseJson(stopped)).toEqual({
       stopping: true,
       verificationStopped: true,
-      offlinePreviewStopped: true,
     });
 
     const privateText = `${startedResponse.body}\n${queuedStart.body}\n${stopped.body}`;
@@ -1003,6 +999,35 @@ describe("local reference verification HTTP boundary", () => {
 
     expectNothingPrivateWhileStopping(during, receipt);
     await expect(app.closed).resolves.toEqual({ reason: "programmatic" });
+  });
+
+  it("keeps trying by itself after its time is up, until the stop is confirmed", async () => {
+    // The clock follows real time until the test moves it past the session's end.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    try {
+      const fixture = await makeVerificationFixture();
+      let confirmations = 0;
+      const app = await startLocalFoundryApp({
+        source: fixture.source,
+        privateStateRoot: fixture.privateStateRoot,
+        referenceVerificationTestHooks: {
+          beforeShutdownConfirmation: () => {
+            confirmations += 1;
+            if (confirmations <= 2) throw new Error("injected confirmation failure");
+          },
+        },
+      });
+      openApps.push(app);
+      await finishCheckThroughApp(app, await waitForReady(app));
+
+      await vi.advanceTimersByTimeAsync(LOCAL_FOUNDRY_DEFAULT_SESSION_TTL_MS);
+
+      await expect(app.closed).resolves.toEqual({ reason: "session_expired" });
+      expect(confirmations).toBe(3);
+      expect(app.getPhase()).toBe("stopped");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("fails closed with path-free copy when the startup source object or admission digest is stale", async () => {

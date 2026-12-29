@@ -459,7 +459,6 @@
 
 .gp-table {
   min-width: 0;
-  break-inside: avoid;
 }
 
 .gp-table__head {
@@ -527,7 +526,6 @@
   background: var(--reg-raised);
   box-shadow: var(--house-shadow-lift);
   text-align: center;
-  break-inside: avoid;
 }
 
 .gp-card__name {
@@ -602,7 +600,6 @@
   padding: 18px;
   border: 1px solid var(--house-rule-strong);
   background: var(--reg-raised);
-  break-inside: avoid;
 }
 
 /* A long or one-sided table too wide for one column takes the whole row, so its portraits print at a readable size. */
@@ -636,10 +633,6 @@
   stroke-width: 1.5;
 }
 
-.gp-ring__slot {
-  position: static;
-}
-
 .gp-ring__seat {
   position: absolute;
   display: inline-flex;
@@ -671,12 +664,6 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-}
-
-.gp-ring__monogram,
-.gp-ring__num {
-  font-size: calc(1400cqw / var(--ring-w));
-  line-height: 1;
 }
 
 .gp-ring__label {

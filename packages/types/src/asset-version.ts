@@ -412,7 +412,7 @@ export function assetKindAllowsExtension(kind: AssetKind, extension: RuntimeFile
   return ASSET_KIND_EXTENSIONS[kind].includes(extension);
 }
 
-function validateSupportedTradesHallRoom(
+export function validateSupportedTradesHallRoom(
   venueSlug: string,
   roomSlug: string | null | undefined,
   ctx: z.RefinementCtx,
