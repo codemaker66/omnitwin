@@ -171,7 +171,6 @@ export function PlannerCockpit({ mobile = false, hasLinkedEvent = false }: { rea
         className="cockpit-stage"
         data-cockpit-mode={activeMode}
         data-resolve-phase={resolvePhase}
-        data-layout-timeline-preview={String(timelinePreviewActive)}
         aria-label="Planner scene"
       >
         <Editor3D compactDesktop={!mobile} />

@@ -2,9 +2,6 @@
   --reference-left: 260px;
   --reference-right: 248px;
   --reference-inset: 14px;
-  --cockpit-rail-width: 54px;
-  --cockpit-topbar-height: 0px;
-  --cockpit-right-width: 248px;
   --cockpit-smoke: rgba(19, 18, 16, .92);
   --cockpit-hairline: rgba(220, 164, 117, .23);
   --cockpit-amber: #c98a5b;
@@ -61,7 +58,6 @@
 .reference-save { width: 26px; height: 30px; display: grid; place-items: center; border: 0; background: transparent; color: #c4b085; cursor: pointer; border-radius: 4px; }
 .reference-save:disabled { opacity: .5; cursor: default; }
 .reference-save-status { grid-column: 1 / -1; font-size: 11px; color: #929087; letter-spacing: .03em; }
-.reference-left-content .generated-furniture-proxy-badge { position: static; width: auto; max-width: none; border: 0; border-top: 1px solid rgba(224, 211, 188, .1); border-radius: 0; padding: 9px 12px; background: transparent; font-size: 11px; font-weight: 400; line-height: 1.5; text-align: left; text-transform: none; letter-spacing: 0; }
 .reference-inspector-dock,
 .reference-viewer > .cockpit-panel,
 .reference-viewer > .lens-panel,
@@ -74,7 +70,6 @@
 .reference-inspector-dock .reference-furniture-inspector { border: 0; border-radius: 0; background: transparent; }
 .reference-model-provenance { padding: 12px 14px; border-top: 1px solid rgba(224, 211, 188, .1); font-size: 11px; color: #bdb7aa; }
 .reference-model-provenance summary { cursor: pointer; }
-.reference-model-provenance .cockpit-panel { position: static; width: auto; margin: 12px 0 0; border: 0; padding: 0; background: transparent; }
 .reference-viewer .planner-tool-pill {
   top: 21px; min-height: 48px; box-sizing: border-box; padding: 6px 11px;
   border-radius: 28px; gap: 3px; z-index: 25; border-color: rgba(214, 201, 180, .26);

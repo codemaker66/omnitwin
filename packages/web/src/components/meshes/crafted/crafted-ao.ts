@@ -135,13 +135,6 @@ export function occlude(geometry: BufferGeometry, options: OcclusionOptions): Bu
   return geometry;
 }
 
-/** Marks every vertex of `geometry` open (parts the bake leaves alone still carry the attribute). */
-export function unoccluded(geometry: BufferGeometry): BufferGeometry {
-  const count = geometry.getAttribute("position").count;
-  geometry.setAttribute("ao", new BufferAttribute(new Float32Array(count).fill(1), 1));
-  return geometry;
-}
-
 /** One integer for a vertex's centimetre cell and the octant-quantised direction it faces. */
 function shareKey(px: number, py: number, pz: number, nx: number, ny: number, nz: number): number {
   const cx = Math.round(px / SHARE_CELL) & 1023;

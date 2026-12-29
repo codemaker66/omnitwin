@@ -3,15 +3,6 @@ import { INITIAL_PERF_METRICS, type PerfMetrics } from "../lib/perf-profiler.js"
 export type { PerfMetrics } from "../lib/perf-profiler.js";
 export { INITIAL_PERF_METRICS } from "../lib/perf-profiler.js";
 
-// ---------------------------------------------------------------------------
-// Metrics snapshot
-// ---------------------------------------------------------------------------
-
-
-// ---------------------------------------------------------------------------
-// Store interface
-// ---------------------------------------------------------------------------
-
 export interface PerfState {
   /** Current performance metrics snapshot. */
   readonly metrics: PerfMetrics;
@@ -27,10 +18,6 @@ export interface PerfState {
   readonly togglePaused: () => void;
   readonly reset: () => void;
 }
-
-// ---------------------------------------------------------------------------
-// Store
-// ---------------------------------------------------------------------------
 
 export const usePerfStore = create<PerfState>()((set) => ({
   metrics: INITIAL_PERF_METRICS,

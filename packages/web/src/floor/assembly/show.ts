@@ -18,7 +18,7 @@ import { isSceneFurniturePlacement } from "../../lib/table-dressing.js";
 import { normalizeFurnitureScale } from "../../lib/furniture-scale.js";
 import type { PresentationFrame, PresentedPiece } from "../presentation-channel.js";
 import { diffLayouts, hashString, type AssemblyPiece, type DescribePiece } from "./choreography.js";
-import { accioModel, accioWindows, type AccioWindow } from "./accio.js";
+import { accioModel } from "./accio.js";
 import {
   createAssemblyPlayback,
   emptyPose,
@@ -120,11 +120,8 @@ export interface AssemblyShowOptions {
 }
 
 export interface AssemblyShow {
-  /** The placed items it was made for; any other items mean it no longer applies. */
-  readonly items: readonly PlacedItem[];
   readonly pieces: readonly AssemblyPiece[];
   readonly playback: AssemblyPlayback;
-  readonly windows: readonly AccioWindow[];
   /** Step to `seconds` from its start; an earlier time replays from the start (same result). */
   advanceTo(seconds: number): void;
   /** This tick as the presentation channel draws it, or null once everything rests as placed. */
@@ -176,10 +173,8 @@ export function createAssemblyShow(items: readonly PlacedItem[], options: Assemb
   const shown = new Map<string, PresentedPiece>();
 
   return {
-    items,
     pieces,
     playback,
-    windows: accioWindows(),
     advanceTo: (seconds) => { playback.advanceTo(seconds); },
     frame: () => {
       if (playback.done()) return null;

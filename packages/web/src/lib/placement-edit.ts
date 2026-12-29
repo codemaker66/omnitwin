@@ -187,7 +187,7 @@ function landing(source: readonly PlacedItem[], offset: FloorOffset, world: Ghos
   return { offset: { dx: first.x - original.x, dz: first.z - original.z }, obstacle: null };
 }
 
-function refused(obstacle: GhostObstacle | null): EditPlan {
+export function refused(obstacle: GhostObstacle | null): Extract<EditPlan, { readonly ok: false }> {
   return { ok: false, obstacle, reason: refusalChip(obstacle) };
 }
 

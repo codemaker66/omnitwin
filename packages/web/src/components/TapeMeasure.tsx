@@ -12,17 +12,12 @@ import { useGuidelineStore } from "../stores/guideline-store.js";
 import { letter, useEscapeLayer, usePlannerKeyBindings, type KeyBinding } from "../lib/planner-keys.js";
 import type { GuidelineData } from "../lib/guideline.js";
 import {
-  formatGuidelineLabel,
   GUIDELINE_COLOR,
   GUIDELINE_DASH,
   GUIDELINE_GAP,
 } from "../lib/guideline.js";
-import { computeMidpoint } from "../lib/measurement.js";
+import { computeMidpoint, formatDistance } from "../lib/measurement.js";
 import { measuredWallHit } from "../lib/measure-pick.js";
-
-// ---------------------------------------------------------------------------
-// Styles
-// ---------------------------------------------------------------------------
 
 const labelStyle: React.CSSProperties = {
   padding: "3px 8px",
@@ -59,10 +54,6 @@ const dismissBtnStyle: React.CSSProperties = {
   justifyContent: "center",
   pointerEvents: "auto",
 };
-
-// ---------------------------------------------------------------------------
-// Sub-components
-// ---------------------------------------------------------------------------
 
 /** Renders a single dashed guideline with a distance label. */
 function GuidelineLine({ guideline }: { readonly guideline: GuidelineData }): React.ReactElement {
@@ -109,7 +100,7 @@ function GuidelineLine({ guideline }: { readonly guideline: GuidelineData }): Re
         <Html center>
           <div style={{ position: "relative" }}>
             <div style={labelStyle}>
-              {formatGuidelineLabel(realDistance)}
+              {formatDistance(realDistance)}
             </div>
             <button
               type="button"
@@ -126,10 +117,6 @@ function GuidelineLine({ guideline }: { readonly guideline: GuidelineData }): Re
     </group>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Main component
-// ---------------------------------------------------------------------------
 
 const TAPE_KEYS: readonly KeyBinding[] = [{
   keys: letter("t"),

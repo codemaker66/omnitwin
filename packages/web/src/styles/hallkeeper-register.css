@@ -8,15 +8,9 @@
    that appears nowhere else in the product — a second visual language inside
    one person's working day.
 
-   Two arrangements, one register:
+   One arrangement, PAPER: ivory ground, forest ink, copper accent, sage
+   signal. (The Day Board takes its grounds from the house's own tokens.)
 
-     PAPER   (sheet, room library) — ivory ground, forest ink, copper accent.
-             What a hallkeeper prints and carries.
-     TABLET  (Day Board, event-day board, handoff, mission record) — forest
-             ink ground, ivory text, copper accent, sage signal. What a wall
-             tablet shows in a room with the lights down.
-
-   Both use the same four colours; only which one is the ground changes.
    The full one-system re-skin is Release 2 (plan 18, Lane 6 Tier B); this
    file is the token pass that makes it a rename rather than a redesign.
 
@@ -51,28 +45,16 @@
   --hk-ink-dim: #575a4e;
   --hk-ink-faint: #726c61;
 
-  /* Tablet arrangement. */
-  --hk-forest-ink: #1e2721;
-  --hk-forest-raised: #263028;
-  --hk-forest-soft: #5b7a63;
-  --hk-paper: #f3efe4;
-  --hk-paper-dim: rgba(243, 239, 228, 0.7);
-  --hk-paper-faint: rgba(243, 239, 228, 0.52);
-  --hk-line-dark: rgba(243, 239, 228, 0.12);
-
   /* Accents. --hk-copper-ink is copper for SMALL text: the register's copper
      reads 4.46 against the ivory ground at 12px, a hair under AA, so uppercase
      kickers and pills take the deeper one. Headings and rules keep --hk-copper. */
   --hk-copper-ink: #8a5840;
-  --hk-copper-light: #c98a5e;
-  --hk-copper-bright: #d8a179;
   --hk-sage-deep: #6b8963;
 
-  /* Signal. One red, readable on either ground. There is no register amber:
+  /* Signal. One red. There is no register amber:
      amber is a status tone the House admits only as its named tokens
      (house-tokens.css), and nothing on these surfaces needed one. */
   --hk-alert: #c2503e;
-  --hk-alert-light: #e0917a;
 
   /* Type. The sheet's serif for headings, the app's sans for everything
      else — the same pairing on all six surfaces. */

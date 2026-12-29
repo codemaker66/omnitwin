@@ -3,9 +3,7 @@ import { Info, ShieldQuestion, X } from "lucide-react";
 import { TRUTH_MODE_TOKENS } from "@omnitwin/types";
 import type { TruthModeSceneSummary } from "../../lib/truth-mode-summary.js";
 import {
-  formatConfidenceTier,
   formatEvidenceState,
-  formatStalenessState,
 } from "../../lib/truth-mode-summary.js";
 import { evidenceChipStateFromVerificationState } from "../../lib/evidence-chip-model.js";
 import { EvidenceChip } from "../evidence/EvidenceChip.js";
@@ -41,7 +39,6 @@ const AVOID_SELECTORS = [
   "[data-floating-widget-id='planner-spatial-hud']",
   "[data-floating-widget-id='cockpit-minimap']",
   "[data-floating-widget-id='placement-coach']",
-  "[data-testid='generated-furniture-proxy-badge']",
   ".planner-command-deck",
   ".planner-section-slider-dock",
   "[data-testid='cockpit-bottom']",
@@ -315,12 +312,12 @@ export function TruthModeIndicator({ summary, embedded = false }: TruthModeIndic
             <SummaryRow label="Confidence">
               {summary.confidenceSummary}
               <div style={{ marginTop: 8 }}>
-                <Chip tone="neutral">{formatConfidenceTier(summary.confidenceTier)}</Chip>
+                <Chip tone="neutral">Not available</Chip>
               </div>
             </SummaryRow>
 
             <SummaryRow label="Freshness">
-              <Chip tone="neutral">{formatStalenessState(summary.stalenessState)}</Chip>
+              <Chip tone="neutral">Not available</Chip>
             </SummaryRow>
 
             {issueCount > 0 && (

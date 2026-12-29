@@ -200,11 +200,6 @@
   opacity: 0.85;
 }
 
-.when-ribbon__ingot:focus-visible {
-  outline: var(--vv-focus-ring);
-  outline-offset: var(--vv-focus-ring-offset);
-}
-
 .when-ribbon__ingot-title {
   font-size: 0.7rem;
   font-weight: 600;
@@ -310,7 +305,6 @@
    under what is said of the bar. */
 .when-ribbon__aside { flex-basis: 100%; }
 
-.when-ribbon__confirm { color: var(--house-text-1, #f4efe6); }
 /* A warning is not the accent. Fix round 1 swept these onto copper, the
    ribbon's own accent colour, so a move that needs a second look read
    exactly like an ordinary one. Sage is the register's signal hue; the
@@ -344,11 +338,6 @@
   cursor: default;
 }
 
-.when-ribbon__button:focus-visible {
-  outline: var(--vv-focus-ring);
-  outline-offset: var(--vv-focus-ring-offset);
-}
-
 .when-ribbon__sr {
   position: absolute;
   width: 1px;
@@ -378,10 +367,6 @@
   color: var(--house-text-1, #f4efe6);
 }
 .when-ribbon__input::placeholder { color: rgba(244, 239, 230, 0.45); }
-.when-ribbon__input:focus-visible {
-  outline: var(--vv-focus-ring);
-  outline-offset: var(--vv-focus-ring-offset);
-}
 .when-ribbon__state {
   font-size: 0.6875rem;
   letter-spacing: 0.02em;
@@ -416,10 +401,6 @@
   width: 1px;
   background: rgba(255, 235, 190, 0.9);
 }
-.when-ribbon__grip:focus-visible {
-  outline: var(--vv-focus-ring);
-  outline-offset: var(--vv-focus-ring-offset);
-}
 .when-ribbon__legend,
 .when-ribbon__price {
   font-size: 0.6875rem;
@@ -452,8 +433,4 @@
 .when-ribbon__toggle[aria-pressed="true"] {
   border-color: var(--house-accent-copper, #c98a5b);
   color: var(--house-accent-copper, #c98a5b);
-}
-.when-ribbon__toggle:focus-visible {
-  outline: var(--vv-focus-ring);
-  outline-offset: var(--vv-focus-ring-offset);
 }

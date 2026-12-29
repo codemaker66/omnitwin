@@ -67,10 +67,6 @@
   height: var(--cockpit-bottom-height, 292px);
 }
 
-.cockpit-shell.is-mobile > .cockpit-bottom.is-collapsed {
-  height: 56px;
-}
-
 .cockpit-bottom.is-collapsed {
   grid-template-rows: 1fr;
   gap: 0;
@@ -183,7 +179,6 @@
   border-radius: 6px;
   background: color-mix(in srgb, var(--house-status-oxblood, #b25454) 10%, transparent);
   color: var(--house-text-1, #f4efe6);
-  cursor: pointer;
   font: 600 11px/1 "Inter", system-ui, sans-serif;
 }
 
@@ -467,17 +462,13 @@
 
 .layout-phase.is-active::before { background: var(--house-accent-copper, #c98a5b); box-shadow: 0 0 8px color-mix(in srgb, var(--house-accent-copper, #c98a5b) 44%, transparent); }
 .layout-phase.is-frozen::before { background: var(--house-status-sage, #8fae8b); }
-.layout-phase.is-draft::before { background: var(--house-status-amber, #c99a5b); }
-.layout-phase.is-stale::before,
-.layout-phase.is-superseded::before { background: var(--house-status-grey, rgba(244, 239, 230, 0.38)); }
 
 .layout-phase.is-unavailable {
   color: var(--house-text-3, rgba(244, 239, 230, 0.38));
   cursor: help;
 }
 
-.layout-phase.is-missing,
-.layout-phase.is-draft {
+.layout-phase.is-missing {
   border: 1px dashed color-mix(in srgb, var(--dock-paper-ink) 42%, var(--dock-paper));
   background:
     linear-gradient(172deg, var(--dock-paper), var(--dock-paper-2));
@@ -488,23 +479,15 @@
 }
 
 .layout-phase.is-missing .layout-phase__time,
-.layout-phase.is-draft .layout-phase__time,
-.layout-phase.is-missing .layout-phase__event,
-.layout-phase.is-draft .layout-phase__event {
+.layout-phase.is-missing .layout-phase__event {
   color: color-mix(in srgb, var(--dock-paper-ink) 72%, var(--dock-paper));
 }
 
-.layout-phase.is-missing .layout-phase__name,
-.layout-phase.is-draft .layout-phase__name {
+.layout-phase.is-missing .layout-phase__name {
   color: var(--dock-paper-ink);
   font-family: var(--dock-hand);
   font-style: italic;
   font-weight: 560;
-}
-
-.layout-phase.is-missing:disabled .layout-phase__name,
-.layout-phase.is-draft:disabled .layout-phase__name {
-  color: color-mix(in srgb, var(--dock-paper-ink) 80%, var(--dock-paper));
 }
 
 .layout-phase.is-invalid { border-color: color-mix(in srgb, var(--dock-wax) 78%, transparent); }
@@ -543,8 +526,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-.layout-phase:disabled .layout-phase__name { color: var(--house-text-2, rgba(244, 239, 230, 0.62)); }
 
 .layout-phase__event {
   grid-area: event;
@@ -597,17 +578,10 @@
   padding: 3px 3px 3px 7px;
 }
 
-.layout-phase.is-micro .layout-phase__name {
-  font-size: 11px;
-}
-
 .layout-phase.is-missing .layout-phase__state { color: color-mix(in srgb, var(--dock-paper-ink) 66%, var(--dock-paper)); }
-.layout-phase.is-draft .layout-phase__state { color: color-mix(in srgb, var(--dock-wax) 82%, var(--dock-paper-ink)); }
 .layout-phase.is-invalid .layout-phase__state { color: var(--house-status-oxblood, #b25454); }
 .layout-phase.is-gap .layout-phase__state { color: var(--house-status-amber, #c99a5b); }
 .layout-phase.is-frozen .layout-phase__state { color: var(--house-status-sage, #8fae8b); }
-.layout-phase.is-stale .layout-phase__state,
-.layout-phase.is-superseded .layout-phase__state { color: var(--house-status-grey, rgba(244, 239, 230, 0.38)); }
 
 .layout-ruler {
   position: relative;
@@ -810,10 +784,6 @@
   color: var(--house-status-oxblood, #b25454);
 }
 
-.layout-filmstrip__card.is-draft { border-color: color-mix(in srgb, var(--house-status-amber, #c99a5b) 44%, transparent); }
-.layout-filmstrip__card.is-stale,
-.layout-filmstrip__card.is-superseded { border-color: var(--house-status-grey, rgba(244, 239, 230, 0.38)); }
-
 .layout-filmstrip__image {
   display: block;
   width: 100%;
@@ -907,7 +877,6 @@
   .layout-timeline__header { gap: 8px; }
   .layout-timeline__truth { display: none; }
   .layout-metric { min-width: 58px; padding-inline: 5px; }
-  .layout-metric__label { font-size: 11px; }
   .layout-range-title { min-width: 120px; max-width: 150px; }
   .layout-filmstrip__item { flex-basis: 156px; }
   .layout-metric.is-secondary { display: none; }
@@ -943,7 +912,6 @@
   .layout-timeline__metrics {
     grid-column: 1 / -1;
     grid-row: 2;
-    display: flex;
     justify-content: flex-start;
     justify-self: stretch;
     overflow-x: auto;

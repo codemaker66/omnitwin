@@ -15,7 +15,7 @@
 // texel whatever the face's depth, which is how the orthophotos were made.
 // ---------------------------------------------------------------------------
 
-import { HALL_HALF_LENGTH, HALL_HALF_WIDTH, HALL_WALLS, type HallWallId } from "./hall-spec.js";
+import { HALL_HALF_WIDTH, HALL_WALLS, type HallWallId } from "./hall-spec.js";
 
 /** Square atlas side, in texels. */
 export const WALL_ATLAS_SIZE = 4096;
@@ -53,7 +53,3 @@ export function atlasUvForPoint(index: number, point: readonly [number, number, 
   const u = (point[0] - wall.origin[0]) * wall.tangent[0] + (point[2] - wall.origin[2]) * wall.tangent[2];
   return wallAtlasUv(wall.id, u, point[1]);
 }
-
-/** Half-extents used to check that every strip fits its slot. */
-export const WALL_ATLAS_FITS = Math.ceil(HALL_HALF_LENGTH * 2 * WALL_ATLAS_PPM) <= WALL_ATLAS_SIZE
-  && WALL_ATLAS_ROW * 3 <= WALL_ATLAS_SIZE;

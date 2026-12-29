@@ -3,10 +3,6 @@ import { Plane, Vector3 } from "three";
 import { useThree } from "@react-three/fiber";
 import { useSectionStore } from "../stores/section-store.js";
 
-// ---------------------------------------------------------------------------
-// Shared clipping plane — single horizontal slice from above
-// ---------------------------------------------------------------------------
-
 /**
  * One clipping plane that cuts the room from the top down, letting users
  * peel back the ceiling to see inside. Materials that should be clipped
@@ -22,10 +18,6 @@ export const sectionClipPlane = sectionClipPlanes[0] as Plane;
 
 /** Empty array for materials that should never be clipped. */
 export const noClipPlanes: Plane[] = [];
-
-// ---------------------------------------------------------------------------
-// Component
-// ---------------------------------------------------------------------------
 
 /**
  * Updates the shared clipping plane based on the section store's height.
@@ -48,11 +40,6 @@ export function SectionPlane(): null {
     top.constant = height;
     invalidate();
   }, [height, invalidate]);
-
-  // Invalidate when store changes externally (e.g. slider drag)
-  useEffect(() => {
-    return useSectionStore.subscribe(() => { invalidate(); });
-  }, [invalidate]);
 
   // Clean up on unmount
   useEffect(() => {

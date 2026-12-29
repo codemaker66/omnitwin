@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
 import { create } from "zustand";
 import { ApiError } from "../api/client.js";
-import { claimTrackedDraft, trackedClaimSecret, type DraftClaim } from "../lib/planner-claim.js";
+import { claimTrackedDraft, type DraftClaim } from "../lib/planner-claim.js";
+import { trackedClaimSecret } from "../lib/tracked-claim-secret.js";
 import { layoutClaimedEventKind } from "../lib/event-kind-record.js";
 import { useAuthStore } from "../stores/auth-store.js";
 import { captureEditorSession, isCurrentEditorSession, useEditorStore } from "../stores/editor-store.js";
