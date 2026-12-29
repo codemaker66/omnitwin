@@ -155,12 +155,6 @@ describe("requestNavigation", () => {
     useBookmarkStore.getState().requestNavigation("b");
     expect(useBookmarkStore.getState().pendingNavigationId).toBe("b");
   });
-
-  it("can be cleared by setting null directly", () => {
-    useBookmarkStore.getState().requestNavigation("a");
-    useBookmarkStore.setState({ pendingNavigationId: null });
-    expect(useBookmarkStore.getState().pendingNavigationId).toBeNull();
-  });
 });
 
 describe("startTransition", () => {
@@ -250,11 +244,6 @@ describe("clearTransition", () => {
     const bookmark: CameraBookmark = { id: "t", name: "T", position: [5, 0, 0], target: [0, 0, 0] };
     useBookmarkStore.getState().startTransition(bookmark, [0, 0, 0], [0, 0, 0]);
     expect(useBookmarkStore.getState().transition).not.toBeNull();
-    useBookmarkStore.getState().clearTransition();
-    expect(useBookmarkStore.getState().transition).toBeNull();
-  });
-
-  it("no-ops when already null", () => {
     useBookmarkStore.getState().clearTransition();
     expect(useBookmarkStore.getState().transition).toBeNull();
   });

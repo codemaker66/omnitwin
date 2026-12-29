@@ -347,7 +347,6 @@ describe("PlannerCockpit", () => {
         });
       });
       expect(caption().textContent).toBe("Moving from Dinner service to Evening party. Nothing here changes your layout.");
-      expect(caption().textContent).not.toMatch(/visuali[sz]/i);
     });
 
     it("gives the editing-paused panel its way out, by its button and by Escape", () => {

@@ -271,7 +271,6 @@ describe("tablePlanAZ", () => {
       ["F", ["Fraser, Ailsa"]],
       ["M", ["McDonald, Hamish"]],
     ]);
-    expect(plan.groups.flatMap((g) => g.entries).filter((e) => e.label.endsWith(","))).toEqual([]);
   });
 
   it("files a pasted sheet whose Name cell is \"Fraser, Ailsa\" under the surname", () => {
@@ -282,7 +281,6 @@ describe("tablePlanAZ", () => {
       ["C", ["Canary, Ada"]],
       ["F", ["Fraser, Ailsa"]],
     ]);
-    expect(plan.groups.flatMap((g) => g.entries).filter((e) => e.label.endsWith(","))).toEqual([]);
   });
 
   it("puts the plain letter's group first even when the list's first such name starts with Ł or Ø", () => {

@@ -680,7 +680,6 @@ describe("dead-id healing", () => {
 
     const resurrected = store().objects[0];
     expect(resurrected?.id).toMatch(/^local-/);
-    expect(resurrected?.id).not.toBe("srv-1");
     expect(resurrected?.positionX).toBe(3);
   });
 

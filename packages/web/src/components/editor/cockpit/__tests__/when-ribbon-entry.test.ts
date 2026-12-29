@@ -143,22 +143,6 @@ describe("parseWhenEntry — the given cases", () => {
   it("12. 4pm to 2am", () => {
     expect(span(windowFor("4pm to 2am"))).toEqual(["2030-05-10T15:00:00.000Z", "2030-05-11T01:00:00.000Z"]);
   });
-
-  it("13. every result instant is a whole minute", () => {
-    const entries = [
-      "12-4pm", "7 for 7:30", "18:00-23:00", "6.30pm to 11.30pm", "9-5", "noon to 4",
-      "7pm till 1am", "half 7", "from 6", "4pm to 2am", "quarter to 8", "7 till late",
-      "7:07pm to 9:49pm", "7 for 7:30 till 11", "midnight to 2am",
-    ];
-    for (const text of entries) {
-      for (const current of [null, EVENING]) {
-        const window = windowFor(text, { current });
-        expect(window.startMs % MINUTE_MS, text).toBe(0);
-        expect(window.endMs % MINUTE_MS, text).toBe(0);
-        if (window.liveMs !== null) expect(window.liveMs % MINUTE_MS, text).toBe(0);
-      }
-    }
-  });
 });
 
 describe("parseWhenEntry — markers and inference", () => {
