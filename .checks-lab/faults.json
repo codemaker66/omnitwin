@@ -1,0 +1,72 @@
+{
+ "an-enquirys-key-answers-a-review": {
+  "file": "packages/api/src/services/plan-enquiry.ts",
+  "from": "before.kind === \"enquiry\" && ",
+  "to": ""
+ },
+ "other-words-are-answered-as-sent": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "kept?.words === true ?",
+  "to": "kept !== null ?"
+ },
+ "a-plain-enquirys-key-is-taken-over": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "      if (kept !== null) return SEND_KEY_REUSED;\n",
+  "to": "      if (kept !== null) return { ...NOTHING_NEW, enquiry: kept.enquiry, plan: await plan.freeze() };\n"
+ },
+ "what-is-not-an-enquirys-goes-too": {
+  "file": "packages/api/src/services/enquiry-versions.ts",
+  "from": "${outerColumn(planSends.kind)} = 'enquiry' AND NOT EXISTS",
+  "to": "NOT EXISTS"
+ },
+ "an-enquiry-of-the-plan-keeps-every-version": {
+  "file": "packages/api/src/services/enquiry-versions.ts",
+  "from": " AND came.\"idempotency_key\" = ${outerColumn(planSends.sendKey)})`",
+  "to": ")`"
+ },
+ "the-plan-is-not-held": {
+  "file": "packages/api/src/services/enquiry-versions.ts",
+  "from": ".where(eq(configurations.id, planId)).for(\"update\");",
+  "to": ".where(eq(configurations.id, planId));"
+ },
+ "it-is-not-asked-again": {
+  "file": "packages/api/src/services/enquiry-versions.ts",
+  "from": ".where(and(eq(planSends.configurationId, planId), itsEnquiryHasGone)).returning",
+  "to": ".where(and(eq(planSends.configurationId, planId), eq(planSends.kind, \"enquiry\"))).returning"
+ },
+ "what-was-approved-goes": {
+  "file": "packages/api/src/services/enquiry-versions.ts",
+  "from": "row.approvedAt === null && !inUse",
+  "to": "!inUse"
+ },
+ "what-is-used-goes": {
+  "file": "packages/api/src/services/enquiry-versions.ts",
+  "from": " && !inUse.has(row.id)",
+  "to": ""
+ },
+ "one-that-is-held-holds-the-rest-back": {
+  "file": "packages/api/src/services/enquiry-versions.ts",
+  "from": "if (state === null) throw error;",
+  "to": "throw error;"
+ },
+ "it-waits-for-as-long-as-it-takes": {
+  "file": "packages/api/src/services/enquiry-versions.ts",
+  "from": "    await setLockTimeout(tx, lockTimeoutMs);\n",
+  "to": ""
+ },
+ "the-send-is-left-behind": {
+  "file": "packages/api/src/services/enquiry-versions.ts",
+  "from": "const went = await tx.delete(planSends).where(and(eq(planSends.configurationId, planId), itsEnquiryHasGone)).returning({ snapshotId: planSends.snapshotId });",
+  "to": "const went = await tx.select({ snapshotId: planSends.snapshotId }).from(planSends).where(and(eq(planSends.configurationId, planId), itsEnquiryHasGone));"
+ },
+ "a-packs-version-goes": {
+  "file": "packages/api/src/services/sheet-snapshot.ts",
+  "from": "new Set([...handoffs, ...evidence, ...sends]",
+  "to": "new Set([...evidence, ...sends]"
+ },
+ "a-compared-version-goes": {
+  "file": "packages/api/src/services/sheet-snapshot.ts",
+  "from": "for (const row of rows) if (comparedHashes.has(row.sourceHash)) inUse.add(row.id);",
+  "to": ""
+ }
+}
