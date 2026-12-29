@@ -1,0 +1,2 @@
+src/components/dashboard/numbers-told/__tests__/NumbersToldSettings.test.tsx
+src/components/dashboard/__tests__/VenueSettings.test.tsx

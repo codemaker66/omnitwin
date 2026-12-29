@@ -1,0 +1,952 @@
+{
+ "seen-the-kitchen-says-so-itself": {
+  "file": "packages/web/src/components/shared/guest-numbers/numbers-seen-words.ts",
+  "from": "says: `${who(last.saidBy)} ${over ? \"said they knew\" : \"says they know\"} ${what}.`",
+  "to": "says: `They know ${what}.`"
+ },
+ "seen-what-they-knew-before-is-left-out": {
+  "file": "packages/web/src/components/shared/guest-numbers/numbers-seen-words.ts",
+  "from": "    before: last === null ? null : `",
+  "to": "    before: last !== null ? null : last === null ? null : `"
+ },
+ "seen-a-former-colleague-begins-small": {
+  "file": "packages/web/src/components/shared/guest-numbers/numbers-seen-words.ts",
+  "from": "name.charAt(0).toUpperCase() + name.slice(1)",
+  "to": "name"
+ },
+ "seen-another-number-now-is-not-said": {
+  "file": "packages/web/src/components/shared/guest-numbers/numbers-seen-words.ts",
+  "from": "return stands ? written : ",
+  "to": "return stands || first ? written : "
+ },
+ "seen-the-first-press-in-doubt-is-forgotten": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "said.find((one) => one.name === name)?.doubt ?? null;",
+  "to": "said.find((one) => one.name === `not ${name}`)?.doubt ?? null;"
+ },
+ "seen-nothing-is-read-after-a-lost-answer": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "const now = await readNow(eventId);",
+  "to": "const now = await Promise.resolve<NumbersSeen | null>(null);"
+ },
+ "seen-a-double-press-takes-back": {
+  "file": "packages/web/src/components/shared/guest-numbers/EventGuestNumbers.tsx",
+  "from": "if (!busy && !justCame(tap.timeStamp)) onPress(name);",
+  "to": "if (!busy) onPress(name);"
+ },
+ "seen-a-second-press-is-sent-beside-the-first": {
+  "file": "packages/web/src/lib/press-line.ts",
+  "from": "if (first === undefined || line.sending) return;",
+  "to": "if (first === undefined) return;"
+ },
+ "seen-the-keyboard-is-left-behind": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "      if (gone) focusNext.current = name;\n",
+  "to": ""
+ },
+ "seen-the-old-word-of-the-floor-stays": {
+  "file": "packages/web/src/components/shared/guest-numbers/EventGuestNumbers.tsx",
+  "from": "{ seen: { ...known.seen, numbers }, moved: true }",
+  "to": "{ seen: { ...known.seen, numbers }, moved: false }"
+ },
+ "seen-the-place-never-reads-again": {
+  "file": "packages/web/src/components/shared/guest-numbers/EventGuestNumbers.tsx",
+  "from": "    if (moved) again();\n",
+  "to": ""
+ },
+ "seen-a-link-ends-at-the-top": {
+  "file": "packages/web/src/components/shared/guest-numbers/EventGuestNumbers.tsx",
+  "from": "if (came && headingRef.current !== null) focusInSight(headingRef.current);",
+  "to": "if (came && headingRef.current === null) window.scrollTo(0, 0);"
+ },
+ "seen-an-older-api-is-a-failure": {
+  "file": "packages/web/src/components/shared/guest-numbers/numbers-seen-reading.ts",
+  "from": "(failure.status === 403 || failure.status === 404)",
+  "to": "failure.status === 403"
+ },
+ "seen-everybody-is-offered-the-list": {
+  "file": "packages/web/src/components/shared/guest-numbers/EventGuestNumbers.tsx",
+  "from": "{!over && departments.length === 0 && seen.mayName && (",
+  "to": "{!over && departments.length === 0 && ("
+ },
+ "seen-a-press-stands-on-a-day-that-is-over": {
+  "file": "packages/web/src/components/shared/guest-numbers/asked-first.ts",
+  "from": "if (row === undefined || seen.over) return null;",
+  "to": "if (row === undefined) return null;"
+ },
+ "seen-nothing-is-said-to-somebody-who-has-gone-on": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "    else if (one.done) useToastStore",
+  "to": "    else if (one.done) return;\n    else if (one.done) useToastStore"
+ },
+ "line-one-line-for-every-record": {
+  "file": "packages/web/src/lib/press-line.ts",
+  "from": "`${person}\\u0000${record}`",
+  "to": "person"
+ },
+ "line-the-providers-word-is-not-asked": {
+  "file": "packages/web/src/lib/press-line.ts",
+  "from": "  if (now !== null && identity !== null && now !== identity) return \"no\";\n",
+  "to": ""
+ },
+ "line-goes-on-while-access-is-checked": {
+  "file": "packages/web/src/lib/press-line.ts",
+  "from": "accessStatus === \"signed_out\" ? \"no\" : \"not yet\"",
+  "to": "\"yes\""
+ },
+ "line-is-dropped-while-access-is-checked": {
+  "file": "packages/web/src/lib/press-line.ts",
+  "from": "accessStatus === \"signed_out\" ? \"no\" : \"not yet\"",
+  "to": "\"no\""
+ },
+ "line-a-check-is-a-sign-out": {
+  "file": "packages/web/src/lib/press-line.ts",
+  "from": "  if (user === null && accessStatus !== \"signed_out\") return;\n",
+  "to": ""
+ },
+ "line-never-goes-on-after-a-check": {
+  "file": "packages/web/src/lib/press-line.ts",
+  "from": "{ goOn(line); continue; }",
+  "to": "{ continue; }"
+ },
+ "line-keeps-those-behind-the-first": {
+  "file": "packages/web/src/lib/press-line.ts",
+  "from": "line.waiting.slice(0, 1)",
+  "to": "line.waiting"
+ },
+ "line-is-sent-though-they-chose-to-go": {
+  "file": "packages/web/src/lib/press-line.ts",
+  "from": "letGo: (person) => { for (const line of lines.values()) if (line.person === person) line.waiting = NOTHING; },",
+  "to": "letGo: () => undefined,"
+ },
+ "line-somebody-elses-are-named": {
+  "file": "packages/web/src/lib/press-line.ts",
+  "from": "(line.person === person ? line.waiting.length : 0)",
+  "to": "line.waiting.length"
+ },
+ "line-no-page-hears-of-it": {
+  "file": "packages/web/src/lib/press-line.ts",
+  "from": "  for (const listener of [...listeners]) listener();\n",
+  "to": ""
+ },
+ "line-the-page-closes-over-another-kind": {
+  "file": "packages/web/src/lib/press-line.ts",
+  "from": "kinds.some((kind) => kind.waits())",
+  "to": "kinds[0]?.waits() === true"
+ },
+ "signout-presses-are-not-asked-about": {
+  "file": "packages/web/src/components/dashboard/proposals/sign-out-words.tsx",
+  "from": " && pressesOnTheirWay(person).length === 0",
+  "to": ""
+ },
+ "signout-presses-go-out-all-the-same": {
+  "file": "packages/web/src/components/dashboard/proposals/sign-out-words.tsx",
+  "from": "letPressesGo(asking.person); ",
+  "to": ""
+ },
+ "signout-the-question-names-none": {
+  "file": "packages/web/src/components/dashboard/proposals/sign-out-words.tsx",
+  "from": "questionFor(asking, presses)",
+  "to": "questionFor(asking, [])"
+ },
+ "signout-words-hide-the-presses": {
+  "file": "packages/web/src/components/dashboard/proposals/sign-out-words.tsx",
+  "from": "return presses.length === 0 ? words : {",
+  "to": "return words.message !== \"\" ? words : {"
+ },
+ "seen-the-oldest-word-stands": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": ".orderBy(asc(eventNumbersTold.recordedAt), asc(eventNumbersTold.id));",
+  "to": ".orderBy(desc(eventNumbersTold.recordedAt), desc(eventNumbersTold.id));"
+ },
+ "seen-taken-back-still-counts": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": "      notExists(db.select({ id: takingBack.id }).from(takingBack).where(eq(takingBack.takesBackId, eventNumbersTold.id))),\n",
+  "to": ""
+ },
+ "seen-a-press-holds-nothing": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": "where(liveEvent(eventId)).for(\"no key update\")",
+  "to": "where(liveEvent(eventId))"
+ },
+ "seen-every-press-is-a-row": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": "const first = !known && !newer;",
+  "to": "const first = !newer;"
+ },
+ "seen-written-for-the-number-of-now": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": "kind: \"told\", ...numbers, saidByKind",
+  "to": "kind: \"told\", ...eventNumbersOf(event), saidByKind"
+ },
+ "seen-an-event-that-is-over-takes-a-press": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": "return isOver(event, Date.now()) ? SETTLED : press(tx, event);",
+  "to": "return press(tx, event);"
+ },
+ "seen-another-venues-people-read-it": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": "return canAccessInternalEvent(user, event.venueId) ? null : NOT_ALLOWED;",
+  "to": "return null;"
+ },
+ "seen-an-outsider-hears-there-is-no-such-event": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": "export async function readNumbersSeen(db: Database, user: JwtUser, eventId: string): Promise<NumbersAnswer<NumbersSeen>> {\n  if (!canEverAccessInternalEvent(user)) return NOT_ALLOWED;\n",
+  "to": "export async function readNumbersSeen(db: Database, user: JwtUser, eventId: string): Promise<NumbersAnswer<NumbersSeen>> {\n"
+ },
+ "seen-a-part-of-the-day-asks-the-floor": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": "      eq(eventPlanChanges.sourceId, eventId),\n",
+  "to": ""
+ },
+ "seen-other-hours-ask-the-floor": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": "      sql`${eventPlanChanges.affectedSurfaces} @> '[\"guest_count\"]'::jsonb`,\n",
+  "to": ""
+ },
+ "seen-a-word-of-another-event-is-taken-back": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": "eq(eventNumbersTold.id, saidId), eq(eventNumbersTold.eventId, event.id), eq(",
+  "to": "eq(eventNumbersTold.id, saidId), eq("
+ },
+ "seen-a-hold-is-chased": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": "[\"confirmed\", \"in_planning\", \"ready_for_ops\"]",
+  "to": "[\"proposed\", \"confirmed\", \"in_planning\", \"ready_for_ops\"]"
+ },
+ "seen-an-event-that-has-been-is-chased": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": " or(gt(events.endsAt, now), and(isNull(events.endsAt), gt(events.startsAt, now))),",
+  "to": ""
+ },
+ "seen-another-venues-events-are-counted": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": "      eq(events.venueId, venueId), isNull(events.deletedAt), inArray(",
+  "to": "      isNull(events.deletedAt), inArray("
+ },
+ "seen-a-save-over-a-newer-list": {
+  "file": "packages/api/src/services/numbers-told.ts",
+  "from": ".where(and(eq(venueNumbersTold.venueId, venueId), eq(venueNumbersTold.revision, sent.seen)))",
+  "to": ".where(eq(venueNumbersTold.venueId, venueId))"
+ },
+ "seen-anybody-names-the-departments": {
+  "file": "packages/api/src/routes/numbers-seen.ts",
+  "from": "if (!canSetNumbersTold(request.user, venueId)) return reply.status(403).send(FORBIDDEN);",
+  "to": "if (!canReadDiary(request.user, venueId)) return reply.status(403).send(FORBIDDEN);"
+ },
+ "seen-an-answer-may-be-kept-on-the-way": {
+  "file": "packages/api/src/routes/numbers-seen.ts",
+  "from": "\"Cache-Control\", \"private, no-store\"",
+  "to": "\"Cache-Control\", \"private\""
+ },
+ "seen-an-event-without-an-end-is-never-counted": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": " or(gt(events.endsAt, now), and(isNull(events.endsAt), gt(events.startsAt, now))),",
+  "to": " gt(events.endsAt, now),"
+ },
+ "seen-an-event-without-an-end-is-always-counted": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": "and(isNull(events.endsAt), gt(events.startsAt, now))",
+  "to": "isNull(events.endsAt)"
+ },
+ "seen-the-form-names-somebody-for-a-day-that-is-over": {
+  "file": "packages/api/src/services/event-numbers.ts",
+  "from": "  if (isOver(event, Date.now())) return [];\n",
+  "to": ""
+ },
+ "seen-the-page-does-not-say-that-it-is-over": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": "    over: isOver(event, Date.now()),\n",
+  "to": "    over: false,\n"
+ },
+ "seen-an-older-word-hides-a-newer": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": "const first = !known && !newer;",
+  "to": "const first = !known;"
+ },
+ "seen-a-newer-word-hides-every-older-press": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": "const newer = last !== null && !sameNumbers(numbers, stand) && knowsNumbers(last.numbers, stand) && await saidSince(tx, event.id, last, over);",
+  "to": "const newer = !sameNumbers(numbers, stand);"
+ },
+ "seen-the-save-names-nobody": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "...(Object.keys(given).length === 0 ? {} : { departments: await departmentsLastTold(tx, next) })",
+  "to": ""
+ },
+ "seen-every-save-names-them": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "...(Object.keys(given).length === 0 ? {} : { departments: await departmentsLastTold(tx, next) })",
+  "to": "departments: await departmentsLastTold(tx, next)"
+ },
+ "seen-newer-goes-by-the-numbers-alone": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": " && await saidSince(tx, event.id, last, over)",
+  "to": ""
+ },
+ "seen-any-other-word-is-a-newer-one": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": "return shown === undefined || Date.parse(last.at) > shown.at.getTime();",
+  "to": "return true;"
+ },
+ "seen-a-word-nobody-knows-is-newer": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": "shown === undefined || Date",
+  "to": "shown !== undefined && Date"
+ },
+ "seen-another-events-word-counts": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": "and(eq(eventNumbersTold.id, over), eq(eventNumbersTold.eventId, eventId))",
+  "to": "eq(eventNumbersTold.id, over)"
+ },
+ "seen-a-venue-is-given-a-list": {
+  "file": "packages/api/drizzle/0133_numbers_seen.sql",
+  "from": "SET LOCAL lock_timeout TO DEFAULT;",
+  "to": "INSERT INTO \"venue_numbers_told\" (\"venue_id\", \"departments\", \"revision\", \"changed_by\") SELECT \"id\", '[\"Kitchen\"]'::jsonb, 1, \"id\" FROM \"venues\";\n--> statement-breakpoint\nSET LOCAL lock_timeout TO DEFAULT;"
+ },
+ "seen-a-lock-is-waited-for-for-ever": {
+  "file": "packages/api/drizzle/0133_numbers_seen.sql",
+  "from": "SET LOCAL lock_timeout = '5s';",
+  "to": "SET LOCAL lock_timeout = '0';"
+ },
+ "seen-what-was-said-may-be-changed": {
+  "file": "packages/api/drizzle/0133_numbers_seen.sql",
+  "from": "BEFORE UPDATE OR DELETE ON \"event_numbers_told\"",
+  "to": "BEFORE DELETE ON \"event_numbers_told\""
+ },
+ "seen-one-row-is-taken-back-twice": {
+  "file": "packages/api/drizzle/0133_numbers_seen.sql",
+  "from": "  CONSTRAINT \"event_numbers_told_taken_back_once\" UNIQUE (\"takes_back_id\"),\n",
+  "to": ""
+ },
+ "seen-the-database-takes-thirteen": {
+  "file": "packages/api/drizzle/0133_numbers_seen.sql",
+  "from": "jsonb_array_length(\"departments\") <= 12",
+  "to": "jsonb_array_length(\"departments\") <= 13"
+ },
+ "seen-a-column-nobody-declared": {
+  "file": "packages/api/drizzle/0133_numbers_seen.sql",
+  "from": "  \"said_by_kind\" varchar(20) NOT NULL,",
+  "to": "  \"said_by_kind\" varchar(20) NOT NULL,\n  \"said_by_name\" text,"
+ },
+ "seen-the-database-refuses-that-there-is-none": {
+  "file": "packages/api/drizzle/0133_numbers_seen.sql",
+  "from": "      THEN num_nonnulls(\"takes_back_id\", \"takes_back_kind\") = 0\n",
+  "to": "      THEN num_nonnulls(\"takes_back_id\", \"takes_back_kind\") = 0 AND num_nonnulls(\"headcount_guaranteed\", \"headcount_expected\", \"headcount_set_for\") > 0\n"
+ },
+ "seen-any-number-is-known": {
+  "file": "packages/types/src/numbers-seen.ts",
+  "from": "return last !== null && sameNumbers(last, numbers);",
+  "to": "return last !== null;"
+ },
+ "seen-one-number-of-three-is-enough": {
+  "file": "packages/types/src/numbers-seen.ts",
+  "from": "return EVENT_NUMBER_FIELDS.every((field) =>",
+  "to": "return EVENT_NUMBER_FIELDS.some((field) =>"
+ },
+ "seen-asked-about-no-number": {
+  "file": "packages/types/src/numbers-seen.ts",
+  "from": " && (last !== null || anyNumber(numbers))",
+  "to": ""
+ },
+ "seen-another-case-is-another-department": {
+  "file": "packages/types/src/numbers-seen.ts",
+  "from": ".toLowerCase();",
+  "to": ".trim();"
+ },
+ "seen-spaces-stay-in-a-name": {
+  "file": "packages/types/src/numbers-seen.ts",
+  "from": ".overwrite((name) => name.trim().replace(/\\s+/gu, \" \"))",
+  "to": ".overwrite((name) => name.trim())"
+ },
+ "seen-a-day-short": {
+  "file": "packages/types/src/numbers-seen.ts",
+  "from": "NUMBERS_CHASED_DAYS + 1",
+  "to": "NUMBERS_CHASED_DAYS"
+ },
+ "seen-the-list-has-no-end": {
+  "file": "packages/types/src/numbers-seen.ts",
+  "from": ".max(NUMBER_DEPARTMENTS_MAX)",
+  "to": ".max(1000)"
+ },
+ "seen-a-department-is-named-twice": {
+  "file": "packages/types/src/numbers-seen.ts",
+  "from": "namedTwice(departments).length === 0",
+  "to": "namedTwice(departments).length >= 0"
+ },
+ "seen-no-number-is-told": {
+  "file": "packages/types/src/numbers-seen.ts",
+  "from": "headcountGuaranteed: ToldHeadcountSchema, headcountExpected: ToldHeadcountSchema, headcountSetFor: ToldHeadcountSchema,\n  }).strict(),",
+  "to": "headcountGuaranteed: ToldHeadcountSchema, headcountExpected: ToldHeadcountSchema, headcountSetFor: ToldHeadcountSchema,\n  }).strict().refine(anyNumber, \"There is no number to know.\"),"
+ },
+ "seen-nobody-hears-that-there-is-none": {
+  "file": "packages/types/src/numbers-seen.ts",
+  "from": " && (last !== null || anyNumber(numbers))",
+  "to": " && anyNumber(numbers)"
+ },
+ "seen-the-form-names-nobody": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "${tell.length === 0 ? \"\" : ` You tell ${listed(tell)} yourself${noneNow(next)}: nothing is sent to them.`}",
+  "to": ""
+ },
+ "seen-the-form-names-who-knows-it-too": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "  const tell = toldByHand(departments, next);\n",
+  "to": "  const tell = toldByHand(departments?.map(({ name }) => ({ name, last: null })), next);\n"
+ },
+ "seen-an-hour-put-right-asks-the-kitchen": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "  const tell = moved ? toldByHand(departments, written) : [];\n",
+  "to": "  const tell = toldByHand(departments, written);\n"
+ },
+ "seen-that-there-is-none-any-more-is-not-said": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-number-words.ts",
+  "from": "anyNumber(numbers) ? \"\" : \" that there is no number any more\"",
+  "to": "anyNumber(numbers) ? \"\" : \"\""
+ },
+ "seen-no-way-there": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "{toTell && !onEventPage && (",
+  "to": "{toTell && onEventPage && ("
+ },
+ "seen-the-way-there-stands-on-its-own-page": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "{toTell && !onEventPage && (",
+  "to": "{toTell && ("
+ },
+ "seen-the-way-there-for-nobody": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "    setToTell(tells);\n",
+  "to": "    setToTell(true);\n"
+ },
+ "seen-the-way-there-stays-over-an-open-form": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "    setToTell(false);\n",
+  "to": ""
+ },
+ "seen-the-way-there-leaves-the-desk": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": " target=\"_blank\" rel=\"noreferrer\"",
+  "to": ""
+ },
+ "seen-a-lost-answer-has-no-way-there": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "numbers, followed, somebodyToTell(numbers, moves, departments));",
+  "to": "numbers, followed, false);"
+ },
+ "seen-the-way-there-is-thin": {
+  "file": "packages/web/src/components/shared/guest-numbers/guest-numbers.css",
+  "from": ".guest-numbers-place .guest-numbers-place__way {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-height: 44px;\n  color: inherit;\n  font-size: 15px;\n  font-weight: 600;\n  text-decoration: underline;\n  text-underline-offset: 3px;\n}",
+  "to": ".guest-numbers-place .guest-numbers-place__way {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-height: 20px;\n  color: inherit;\n  font-size: 15px;\n  font-weight: 600;\n  text-decoration: underline;\n  text-underline-offset: 3px;\n}"
+ },
+ "seen-the-save-names-whom-the-form-had": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "const departments = answer.value.departments ?? draft.reading.departments;",
+  "to": "const departments = draft.reading.departments;"
+ },
+ "seen-an-older-api-names-nobody": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "const departments = answer.value.departments ?? draft.reading.departments;",
+  "to": "const departments = answer.value.departments;"
+ },
+ "seen-the-form-holds-a-name-of-ours": {
+  "file": "packages/web/src/components/dashboard/numbers-told/numbers-told-format.ts",
+  "from": "names: rule === null ? [\"\"] : rule.departments",
+  "to": "names: rule === null ? [\"Kitchen\"] : rule.departments"
+ },
+ "seen-a-name-twice-is-saved": {
+  "file": "packages/web/src/components/dashboard/numbers-told/numbers-told-format.ts",
+  "from": "    if (keys.indexOf(keys[at] ?? \"\") !== at) return `${name.trim()} is there twice.`;\n",
+  "to": ""
+ },
+ "seen-what-stays-on-record-is-not-said": {
+  "file": "packages/web/src/components/dashboard/numbers-told/numbers-told-format.ts",
+  "from": "gone.length === 0 ? \"\" :",
+  "to": "gone.length >= 0 ? \"\" :"
+ },
+ "seen-a-newer-list-is-not-told": {
+  "file": "packages/web/src/components/dashboard/numbers-told/NumbersToldSettings.tsx",
+  "from": "changed: words.seen !== standing.revision",
+  "to": "changed: false"
+ },
+ "seen-cancel-keeps-the-names": {
+  "file": "packages/web/src/components/dashboard/numbers-told/NumbersToldSettings.tsx",
+  "from": "if (sent === undefined || recallWords(person, \"told\", venueId)?.draft === sent) keepWords",
+  "to": "if (sent !== undefined && recallWords(person, \"told\", venueId)?.draft === sent) keepWords"
+ },
+ "seen-the-keyboard-is-lost-with-a-name": {
+  "file": "packages/web/src/components/dashboard/numbers-told/NumbersToldSettings.tsx",
+  "from": "                      focusNext.current = at;\n",
+  "to": ""
+ },
+ "seen-the-rule-is-its-name-on-the-buttons": {
+  "file": "packages/web/src/components/dashboard/numbers-told/NumbersToldSettings.tsx",
+  "from": "      words={LIST_WORDS}\n",
+  "to": ""
+ },
+ "seen-ones-own-taking-off-is-somebody-elses": {
+  "file": "packages/web/src/components/dashboard/venue-rule/VenueRule.tsx",
+  "from": "      if (left !== null && !left.changed) kept?.keep(left.draft, now);\n",
+  "to": ""
+ },
+ "seen-somebody-elses-change-is-ones-own": {
+  "file": "packages/web/src/components/dashboard/venue-rule/VenueRule.tsx",
+  "from": "if (left !== null && !left.changed) kept",
+  "to": "if (left !== null) kept"
+ },
+ "seen-the-line-opens-the-event-at-its-top": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "href: guestNumbersHref(numbersAhead.soonest)",
+  "to": "href: guestNumbersHref(numbersAhead.soonest).replace(/#.*$/u, \"\")"
+ },
+ "seen-a-seller-is-asked-too": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "useNumbersToPassOn(passesNumbersOn ? replyVenueId : null)",
+  "to": "useNumbersToPassOn(replyVenueId)"
+ },
+ "seen-the-line-stands-for-none": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "numbersAhead === null || numbersAhead.soonest === null ? null",
+  "to": "numbersAhead === null ? null"
+ },
+ "seen-the-page-does-not-say-that-the-number-moved": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "[guests, ...requiredAcknowledgements.map((change) => change.id)].join(\" \")",
+  "to": "requiredAcknowledgements.map((change) => change.id).join(\" \")"
+ },
+ "seen-the-page-does-not-say-that-the-floor-has-it": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "[guests, ...requiredAcknowledgements.map((change) => change.id)].join(\" \")",
+  "to": "String(guests)"
+ },
+ "seen-a-sentence-outlives-what-it-was-said-of": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "  return sameNumbers(of.numbers, now.numbers) && of.over === now.over && (was === undefined) === (is === undefined) && was?.last?.id === is?.last?.id;",
+  "to": "  return true;"
+ },
+ "seen-another-number-keeps-the-sentence": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "return sameNumbers(of.numbers, now.numbers) && of.over === now.over",
+  "to": "return of.over === now.over"
+ },
+ "seen-a-word-taken-back-keeps-the-sentence": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": " && was?.last?.id === is?.last?.id;",
+  "to": ";"
+ },
+ "seen-off-the-list-keeps-the-sentence": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": " && (was === undefined) === (is === undefined) && was?.last?.id === is?.last?.id;",
+  "to": " && (is === undefined || was?.last?.id === is.last?.id);"
+ },
+ "seen-a-doubt-waits-for-ever": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "one.doubt !== null && !moved && one.of !== seen;",
+  "to": "one.doubt !== null && !moved && one.of === null;"
+ },
+ "seen-a-save-here-settles-a-press": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "one.doubt !== null && !moved && one.of !== seen;",
+  "to": "one.doubt !== null && one.of !== seen;"
+ },
+ "seen-press-again-is-said-before-it-is-known": {
+  "file": "packages/web/src/components/shared/guest-numbers/numbers-seen-words.ts",
+  "from": "whether it was written down. Once the connection is back, its line says how it stands.",
+  "to": "whether it was written down. When the connection is back, press again: it is written once."
+ },
+ "seen-press-again-is-said-before-it-is-known-taken-back": {
+  "file": "packages/web/src/components/shared/guest-numbers/numbers-seen-words.ts",
+  "from": "whether it was taken back. Once the connection is back, its line says how it stands.",
+  "to": "whether it was taken back. When the connection is back, press again: it is taken back once."
+ },
+ "seen-a-reading-takes-the-keyboard": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "      const { is, says } = foundOf(one.doubt, seen);\n",
+  "to": "      const { is, says } = foundOf(one.doubt, seen);\n      focusNext.current = one.name;\n"
+ },
+ "seen-a-refusal-says-press-again-on-another-button": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "const why = pressRefused(failure, what, still);",
+  "to": "const why = pressRefused(failure, what, true);"
+ },
+ "seen-the-alert-names-nobody": {
+  "file": "packages/web/src/components/shared/guest-numbers/EventGuestNumbers.tsx",
+  "from": "{!one.says.includes(one.names[0] ?? \"\") && `${listed(one.names)}. `}",
+  "to": ""
+ },
+ "seen-off-the-list-is-nothing-written": {
+  "file": "packages/web/src/components/shared/guest-numbers/numbers-seen-words.ts",
+  "from": "if (row === undefined) return cannotTell(",
+  "to": "if (row === undefined) return now.departments.length > 0 ? { is: \"not there\", says: IT_IS_NOT[what].so } : cannotTell("
+ },
+ "seen-a-newer-word-is-nothing-written": {
+  "file": "packages/web/src/components/shared/guest-numbers/numbers-seen-words.ts",
+  "from": "  if (last?.id === over?.id) {\n",
+  "to": "  if (what === \"told\" || last?.id === over?.id) {\n"
+ },
+ "seen-a-newer-word-is-taken-back": {
+  "file": "packages/web/src/components/shared/guest-numbers/numbers-seen-words.ts",
+  "from": "if (last === null || (over !== null && Date.parse(last.at) < Date.parse(over.at))) {",
+  "to": "if (last === null || over !== null) {"
+ },
+ "seen-nothing-left-is-written-down": {
+  "file": "packages/web/src/components/shared/guest-numbers/numbers-seen-words.ts",
+  "from": "return what === \"back\" ? { is: \"there\", says: takenBackWords(name) }\n",
+  "to": "return what !== null ? { is: \"there\", says: takenBackWords(name) }\n"
+ },
+ "seen-press-again-on-a-day-that-is-over": {
+  "file": "packages/web/src/components/shared/guest-numbers/numbers-seen-words.ts",
+  "from": "says: now.over ? so : `${so}",
+  "to": "says: `${so}"
+ },
+ "seen-press-again-for-another-number": {
+  "file": "packages/web/src/components/shared/guest-numbers/numbers-seen-words.ts",
+  "from": "${sameNumbers(numbers, now.numbers) ? again : anotherNow(now.numbers)}",
+  "to": "${again}"
+ },
+ "seen-a-second-refusal-settles-the-first-as-done-nothing": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "doubt !== null && found.is === \"untold\" ? `${why} ${FIRST_UNTOLD}` : why",
+  "to": "why"
+ },
+ "seen-a-button-settles-in-no-time": {
+  "file": "packages/web/src/lib/press-settles.ts",
+  "from": "PRESS_SETTLES_MS = 500;",
+  "to": "PRESS_SETTLES_MS = 0;"
+ },
+ "seen-a-button-settles-later-than-the-house-says": {
+  "file": "packages/web/src/lib/press-settles.ts",
+  "from": "PRESS_SETTLES_MS = 500;",
+  "to": "PRESS_SETTLES_MS = 5_000;"
+ },
+ "seen-a-press-after-ones-own-save-is-lost": {
+  "file": "packages/web/src/lib/press-settles.ts",
+  "from": "if (last.current !== null && !asked) cameAtMs",
+  "to": "if (last.current !== null) cameAtMs"
+ },
+ "seen-another-number-is-the-same-button": {
+  "file": "packages/web/src/components/shared/guest-numbers/EventGuestNumbers.tsx",
+  "from": "`told ${threeOf(seen.numbers)}`",
+  "to": "\"told\""
+ },
+ "seen-whoever-was-told-one-is-dropped": {
+  "file": "packages/web/src/components/shared/guest-numbers/EventGuestNumbers.tsx",
+  "from": "const rows = given ? departments : departments.filter(({ last }) => last !== null);",
+  "to": "const rows = given ? departments : [];"
+ },
+ "seen-whoever-was-never-told-one-stands-there-too": {
+  "file": "packages/web/src/components/shared/guest-numbers/EventGuestNumbers.tsx",
+  "from": "const rows = given ? departments : departments.filter(({ last }) => last !== null);",
+  "to": "const rows = departments;"
+ },
+ "seen-no-number-any-more-is-said-as-yet": {
+  "file": "packages/web/src/components/shared/guest-numbers/numbers-seen-words.ts",
+  "from": "if (departments.every(({ last }) => last === null)) return",
+  "to": "if (departments.length >= 0) return"
+ },
+ "seen-over-and-somebody-has-to-hear-it": {
+  "file": "packages/web/src/components/shared/guest-numbers/numbers-seen-words.ts",
+  "from": "return over || stillToTell(",
+  "to": "return stillToTell("
+ },
+ "seen-a-page-left-open-stands-still": {
+  "file": "packages/web/src/components/shared/guest-numbers/EventGuestNumbers.tsx",
+  "from": "if (document.visibilityState === \"visible\") again(); }",
+  "to": "if (document.visibilityState === \"visible\") return; }"
+ },
+ "seen-a-page-nobody-looks-at-is-read": {
+  "file": "packages/web/src/components/shared/guest-numbers/EventGuestNumbers.tsx",
+  "from": "if (document.visibilityState === \"visible\") again(); }",
+  "to": "again(); }"
+ },
+ "seen-it-is-read-beside-a-press": {
+  "file": "packages/web/src/components/shared/guest-numbers/EventGuestNumbers.tsx",
+  "from": "!read.reading && work.length === 0;",
+  "to": "!read.reading;"
+ },
+ "seen-it-is-read-for-somebody-who-may-not": {
+  "file": "packages/web/src/components/shared/guest-numbers/EventGuestNumbers.tsx",
+  "from": "const idle = headed && !read.reading",
+  "to": "const idle = !read.reading"
+ },
+ "seen-the-sentence-stands-over-the-list": {
+  "file": "packages/web/src/components/shared/guest-numbers/EventGuestNumbers.tsx",
+  "from": "        {(floor !== null || rows.length > 0) && (\n          <ul className=\"event-numbers__knowing\" aria-label=\"Who knows the numbers\" {...holding(held)}>\n            {floor !== null && <Row name=\"Floor\" said={floor} />}\n            {rows.map((department) => (\n              <DepartmentRow key={departmentKey(department.name)} department={department} seen={seen} moved={moved} at={at}\n                onItsWay={work.find((one) => one.name === department.name)?.what ?? null} onPress={press} />\n            ))}\n          </ul>\n        )}\n        {/* On the page before they have anything to say, or their first words go unheard. */}\n        <div className=\"event-numbers__came\" data-says={changed !== null || says.length > 0}>\n          <div className=\"event-numbers__changed\" role=\"status\">{changed !== null && <p>{changed}</p>}</div>\n          <div className=\"event-numbers__done\" role=\"status\">{done !== undefined && <p>{done.says}</p>}</div>\n          <div className=\"event-numbers__stopped\" role=\"alert\">\n            {stopped.map((one) => <p key={one.names.join()}>{!one.says.includes(one.names[0] ?? \"\") && `${listed(one.names)}. `}{one.says}</p>)}\n          </div>\n        </div>\n",
+  "to": "        {/* On the page before they have anything to say, or their first words go unheard. */}\n        <div className=\"event-numbers__came\" data-says={changed !== null || says.length > 0}>\n          <div className=\"event-numbers__changed\" role=\"status\">{changed !== null && <p>{changed}</p>}</div>\n          <div className=\"event-numbers__done\" role=\"status\">{done !== undefined && <p>{done.says}</p>}</div>\n          <div className=\"event-numbers__stopped\" role=\"alert\">\n            {stopped.map((one) => <p key={one.names.join()}>{!one.says.includes(one.names[0] ?? \"\") && `${listed(one.names)}. `}{one.says}</p>)}\n          </div>\n        </div>\n        {(floor !== null || rows.length > 0) && (\n          <ul className=\"event-numbers__knowing\" aria-label=\"Who knows the numbers\" {...holding(held)}>\n            {floor !== null && <Row name=\"Floor\" said={floor} />}\n            {rows.map((department) => (\n              <DepartmentRow key={departmentKey(department.name)} department={department} seen={seen} moved={moved} at={at}\n                onItsWay={work.find((one) => one.name === department.name)?.what ?? null} onPress={press} />\n            ))}\n          </ul>\n        )}\n"
+ },
+ "seen-a-row-shrinks-under-the-finger": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "    for (const row of rowsIn(placeRef.current)) row.style.minHeight = `${String(row.getBoundingClientRect().height)}px`;\n",
+  "to": ""
+ },
+ "seen-a-row-stays-as-high-for-ever": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "    for (const row of rowsIn(placeRef.current)) row.style.minHeight = \"\";\n",
+  "to": ""
+ },
+ "seen-the-button-is-as-wide-as-its-word": {
+  "file": "packages/web/src/components/shared/guest-numbers/event-guest-numbers.css",
+  "from": "min-width: 184px; ",
+  "to": ""
+ },
+ "seen-a-row-has-one-line-of-words": {
+  "file": "packages/web/src/components/shared/guest-numbers/event-guest-numbers.css",
+  "from": " min-height: 45px;",
+  "to": ""
+ },
+ "seen-read-again-loses-the-keyboard": {
+  "file": "packages/web/src/components/shared/guest-numbers/EventGuestNumbers.tsx",
+  "from": "    else if (headingRef.current !== null) focusInSight(headingRef.current);\n",
+  "to": ""
+ },
+ "seen-a-button-gone-loses-the-keyboard": {
+  "file": "packages/web/src/components/shared/guest-numbers/EventGuestNumbers.tsx",
+  "from": "if (row !== undefined || was.department !== null) (row ?? headingRef.current)?.focus({ preventScroll: true });",
+  "to": "if (row !== undefined || was.department !== null) return;"
+ },
+ "seen-a-refusal-leaves-the-keyboard-on-another-button": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "if (gone) focusNext.current = name;",
+  "to": "if (gone && done) focusNext.current = name;"
+ },
+ "seen-the-row-does-not-show-the-keyboard": {
+  "file": "packages/web/src/components/shared/guest-numbers/event-guest-numbers.css",
+  "from": "a, [tabindex=\"-1\"]):focus-visible",
+  "to": "a):focus-visible"
+ },
+ "seen-its-end-does-not-end-it": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": "  if (endsAt !== null) return endsAt.getTime() <= nowMs;\n",
+  "to": ""
+ },
+ "seen-it-is-over-once-it-begins": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": "  if (endsAt !== null) return endsAt.getTime() <= nowMs;\n",
+  "to": "  if (endsAt !== null && startsAt !== null) return startsAt.getTime() <= nowMs;\n"
+ },
+ "seen-the-last-minute-has-no-end": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": "return endsAt.getTime() <= nowMs;",
+  "to": "return endsAt.getTime() < nowMs;"
+ },
+ "seen-without-an-end-it-is-over-at-once": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": "startsAt.getTime() + WITHOUT_AN_END_MS <= nowMs",
+  "to": "startsAt.getTime() <= nowMs"
+ },
+ "seen-without-an-end-it-is-never-over": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": "return startsAt !== null && startsAt.getTime() + WITHOUT_AN_END_MS <= nowMs;",
+  "to": "return false;"
+ },
+ "seen-a-status-ends-nothing": {
+  "file": "packages/api/src/services/numbers-seen.ts",
+  "from": "if (NUMBERS_SETTLED_STATUSES.some((settled) => settled === status)) return true;",
+  "to": "if (status === \"closed\") return true;"
+ },
+ "seen-the-line-stops-after-one": {
+  "file": "packages/web/src/lib/press-line.ts",
+  "from": "      set(line, line.waiting.filter((one) => one !== first));\n      goOn(line);\n",
+  "to": "      set(line, line.waiting.filter((one) => one !== first));\n"
+ },
+ "seen-the-last-press-goes-first": {
+  "file": "packages/web/src/lib/press-line.ts",
+  "from": "const first = line.waiting[0];",
+  "to": "const first = line.waiting.at(-1);"
+ },
+ "seen-a-busy-button-takes-a-press": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "    if (numberLines.of(person, eventId).waiting.some((one) => one.name === name)) return;\n",
+  "to": ""
+ },
+ "seen-a-waiting-press-looks-idle": {
+  "file": "packages/web/src/components/shared/guest-numbers/EventGuestNumbers.tsx",
+  "from": "onItsWay={work.find((one) => one.name === department.name)?.what ?? null}",
+  "to": "onItsWay={work[0]?.name === department.name ? work[0].what : null}"
+ },
+ "seen-the-page-closes-over-a-press": {
+  "file": "packages/web/src/lib/press-line.ts",
+  "from": "  if (kinds.some((kind) => kind.waits())) window.addEventListener(\"beforeunload\", hold);\n  else window",
+  "to": "  window"
+ },
+ "seen-the-page-is-held-for-ever": {
+  "file": "packages/web/src/lib/press-line.ts",
+  "from": "  else window.removeEventListener(\"beforeunload\", hold);\n",
+  "to": ""
+ },
+ "seen-a-waiting-press-takes-the-newest-number": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "send: () => send(made, before) }",
+  "to": "send: () => send({ ...made, numbers: latest.current.numbers }, before) }"
+ },
+ "seen-every-press-is-said-at-once": {
+  "file": "packages/web/src/components/shared/guest-numbers/EventGuestNumbers.tsx",
+  "from": "{done !== undefined && <p>{done.says}</p>}",
+  "to": "{says.filter((one) => one.done).map((one) => <p key={one.name}>{one.says}</p>)}"
+ },
+ "seen-the-same-words-are-said-twice": {
+  "file": "packages/web/src/components/shared/guest-numbers/EventGuestNumbers.tsx",
+  "from": "stopped = together(says.filter((one) => !one.done));",
+  "to": "stopped = says.filter((one) => !one.done).map(({ name, says: words }) => ({ names: [name], says: words }));"
+ },
+ "seen-nothing-is-asked": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "if (first !== null) { setAsking(first); onMoved(); }\n      else if",
+  "to": "if"
+ },
+ "seen-a-change-is-not-asked-about": {
+  "file": "packages/web/src/components/shared/guest-numbers/asked-first.ts",
+  "from": "  const before = stoodBefore(read, now.numbers);\n  const told",
+  "to": "  const before: readonly Stood[] = [];\n  const told"
+ },
+ "seen-the-older-number-cannot-be-said": {
+  "file": "packages/web/src/components/shared/guest-numbers/asked-first.ts",
+  "from": "[told(now.numbers), ...before.filter(({ numbers }) => !knowsNumbers(last?.numbers ?? null, numbers)).map(({ numbers }) => told(numbers))]",
+  "to": "[told(now.numbers)]"
+ },
+ "seen-the-older-number-is-offered-again": {
+  "file": "packages/web/src/components/shared/guest-numbers/asked-first.ts",
+  "from": "...before.filter(({ numbers }) => !knowsNumbers(last?.numbers ?? null, numbers)).map(({ numbers }) => told(numbers))",
+  "to": "...before.map(({ numbers }) => told(numbers))"
+ },
+ "seen-the-older-answer-writes-the-newer": {
+  "file": "packages/web/src/components/shared/guest-numbers/asked-first.ts",
+  "from": "...before.filter(({ numbers }) => !knowsNumbers(last?.numbers ?? null, numbers)).map(({ numbers }) => told(numbers))",
+  "to": "...before.filter(({ numbers }) => !knowsNumbers(last?.numbers ?? null, numbers)).map(({ numbers }) => ({ ...told(numbers), made: told(now.numbers).made }))"
+ },
+ "seen-an-answer-moves-with-the-reading": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "      else make(made, asking.of.numbers);",
+  "to": "      else make({ ...made, numbers: seen.numbers }, asking.of.numbers);"
+ },
+ "seen-a-colleagues-word-is-taken-back-unasked": {
+  "file": "packages/web/src/components/shared/guest-numbers/asked-first.ts",
+  "from": "if (stood && before.length === 0) return null;",
+  "to": "if (before.length === 0) return null;"
+ },
+ "seen-a-word-taken-back-is-said-again-unasked": {
+  "file": "packages/web/src/components/shared/guest-numbers/asked-first.ts",
+  "from": "if (read.last === null || !knowsNumbers(read.last.numbers, now.numbers)) return null;",
+  "to": "return null;"
+ },
+ "seen-the-question-takes-a-double-press": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "{ setAsking(first); onMoved(); }",
+  "to": "setAsking(first);"
+ },
+ "seen-a-question-is-asked-for-ever": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "      if (made === null) hasRead(asking.name, asking.of);\n",
+  "to": "      if (made === null) return;\n"
+ },
+ "seen-one-answer-is-read-by-all": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "      if (made === null) hasRead(asking.name, asking.of);\n",
+  "to": "      if (made === null) setHad((rows) => withNumbers(rows, asking.of.numbers));\n"
+ },
+ "seen-who-has-told-one-is-asked-of-the-next": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "    if (what === \"told\" && sameNumbers(made.numbers, stood)) setHad((rows) => withNumbers(rows, stood));\n",
+  "to": ""
+ },
+ "seen-the-older-number-counts-as-the-newer-read": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "if (what === \"told\" && sameNumbers(made.numbers, stood)) setHad",
+  "to": "if (what === \"told\") setHad"
+ },
+ "seen-a-refusal-counts-as-read": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "      hasRead(name, now, numbers);\n",
+  "to": "      hasRead(name, now);\n"
+ },
+ "seen-ones-own-save-is-asked-about": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "    setHad((rows) => withNumbers(rows, mine));\n",
+  "to": ""
+ },
+ "seen-an-old-save-counts-again": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "const saved = useRef(mine);",
+  "to": "const saved = useRef<EventNumbers | null>(null);"
+ },
+ "seen-the-change-is-not-said": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "changed: seen.departments.map(({ name }) => changedMeanwhile(name, read(name), seen)).find((words) => words !== null) ?? null,",
+  "to": "changed: null,"
+ },
+ "seen-the-change-is-said-with-nobody-to-tell": {
+  "file": "packages/web/src/components/shared/guest-numbers/asked-first.ts",
+  "from": "pressOf(now, name) === null || before.length",
+  "to": "before.length"
+ },
+ "seen-the-change-is-not-heard": {
+  "file": "packages/web/src/components/shared/guest-numbers/EventGuestNumbers.tsx",
+  "from": "<div className=\"event-numbers__changed\" role=\"status\">",
+  "to": "<div className=\"event-numbers__changed\">"
+ },
+ "seen-no-number-any-more-has-no-button": {
+  "file": "packages/web/src/components/shared/guest-numbers/asked-first.ts",
+  "from": "  if (row.last === null) return anyNumber(seen.numbers) ? \"told\" : null;\n",
+  "to": "  if (row.last === null || !anyNumber(seen.numbers)) return row.last === null && anyNumber(seen.numbers) ? \"told\" : null;\n"
+ },
+ "seen-who-was-never-told-hears-of-none": {
+  "file": "packages/web/src/components/shared/guest-numbers/asked-first.ts",
+  "from": "if (row.last === null) return anyNumber(seen.numbers) ? \"told\" : null;",
+  "to": "if (row.last === null) return \"told\";"
+ },
+ "seen-a-colleagues-newer-word-is-hidden": {
+  "file": "packages/web/src/components/shared/guest-numbers/numbers-seen-words.ts",
+  "from": "if (!first && !stands && last !== null && knowsNumbers(last.numbers, seen.numbers)) {",
+  "to": "if (first && !stands && last !== null && knowsNumbers(last.numbers, seen.numbers)) {"
+ },
+ "seen-only-one-number-before-is-named": {
+  "file": "packages/web/src/components/shared/guest-numbers/asked-first.ts",
+  "from": "const NAMED_AT_MOST = 3;",
+  "to": "const NAMED_AT_MOST = 1;"
+ },
+ "seen-a-number-that-came-and-went-is-forgotten": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "read === undefined ? asItIs(seen, name) : withStanding(read, standing(seen, name))",
+  "to": "read ?? asItIs(seen, name)"
+ },
+ "seen-the-number-between-cannot-be-said": {
+  "file": "packages/web/src/components/shared/guest-numbers/asked-first.ts",
+  "from": "      ...sinceTheWord(before, last).map(({ numbers }) => told(numbers, `They were told ${knownWords(numbers)}`)),\n",
+  "to": ""
+ },
+ "seen-an-older-number-is-offered-over-a-newer-word": {
+  "file": "packages/web/src/components/shared/guest-numbers/asked-first.ts",
+  "from": "...sinceTheWord(before, last).map(",
+  "to": "...before.map("
+ },
+ "seen-the-change-is-said-though-a-colleague-told-them": {
+  "file": "packages/web/src/components/shared/guest-numbers/asked-first.ts",
+  "from": "  if (row.last !== null && knowsNumbers(row.last.numbers, now.numbers) && sinceTheWord(before, row.last).length === 0) return null;\n",
+  "to": ""
+ },
+ "seen-the-second-tap-goes-through-the-question": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "      setAsking(null);\n      onMoved();\n",
+  "to": "      setAsking(null);\n"
+ },
+ "seen-the-press-names-no-word-of-its-page": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "over: over?.id ?? null }",
+  "to": "over: null }"
+ },
+ "seen-the-page-opened-again-hears-nothing": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "    if (open !== null) open.current(one);\n    else if",
+  "to": "    if"
+ },
+ "seen-the-place-takes-every-tap": {
+  "file": "packages/web/src/components/shared/guest-numbers/EventGuestNumbers.tsx",
+  "from": " {...around}>",
+  "to": ">"
+ },
+ "seen-a-tap-counts-from-when-it-is-handed-over": {
+  "file": "packages/web/src/components/shared/guest-numbers/EventGuestNumbers.tsx",
+  "from": "justCame(tap.timeStamp)",
+  "to": "justCame()"
+ }
+}
