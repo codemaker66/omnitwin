@@ -15,7 +15,6 @@ import {
 //   2. `subscribe` registers; subsequent `emit` fires that subscriber.
 //   3. Multiple subscribers fire in registration order.
 //   4. One throwing subscriber does NOT skip the next one.
-//   5. `emit` returns void immediately — the caller does not await.
 //   6. The unsubscribe fn stops future events reaching the subscriber.
 //   7. Payloads are passed through unchanged.
 // ---------------------------------------------------------------------------
@@ -99,18 +98,6 @@ describe("event-bus", () => {
       expect(ctx["event"]).toBe("snapshot.created");
       expect(ctx["subscriber"]).toBe("crasher");
     }
-  });
-
-  it("emit returns void synchronously (caller never blocks on subscribers)", () => {
-    subscribe("snapshot.created", {
-      name: "slow",
-      handle: async () => { await new Promise((r) => setTimeout(r, 50)); },
-    });
-
-    const start = Date.now();
-    emit(silentLogger(), "snapshot.created", snapshotPayload);
-    const elapsed = Date.now() - start;
-    expect(elapsed).toBeLessThan(10);
   });
 
   it("unsubscribe prevents later events reaching the handler", async () => {

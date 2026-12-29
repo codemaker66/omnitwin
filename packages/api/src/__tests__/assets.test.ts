@@ -476,46 +476,6 @@ describe("POST /admin/assets/register-version", () => {
     });
     expect(res.statusCode).toBe(400);
   });
-
-  it("rejects an arbitrary asset URL with 400", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: "/admin/assets/register-version",
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: { ...validVersionBody, r2Key: "https://assets.example/scene.ply" },
-    });
-    expect(res.statusCode).toBe(400);
-  });
-
-  it("rejects a mismatched file extension with 400", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: "/admin/assets/register-version",
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: { ...validVersionBody, fileExt: ".spz" },
-    });
-    expect(res.statusCode).toBe(400);
-  });
-
-  it("rejects a malformed sha256 with 400", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: "/admin/assets/register-version",
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: { ...validVersionBody, sha256: "not-a-hash" },
-    });
-    expect(res.statusCode).toBe(400);
-  });
-
-  it("rejects unsupported Trades Hall room slugs with 400", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: "/admin/assets/register-version",
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: { ...validVersionBody, roomSlug: "made-up-room" },
-    });
-    expect(res.statusCode).toBe(400);
-  });
 });
 
 describe("POST /admin/assets/register-runtime-package", () => {

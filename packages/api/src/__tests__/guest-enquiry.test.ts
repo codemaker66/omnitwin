@@ -12,10 +12,6 @@ afterAll(async () => { await server.close(); });
 
 const CONFIG_ID = "00000000-0000-4000-8000-000000000050";
 
-// ---------------------------------------------------------------------------
-// POST /public/enquiries — guest enquiry submission
-// ---------------------------------------------------------------------------
-
 describe("POST /public/enquiries", () => {
   it("does not require auth", async () => {
     const res = await server.inject({

@@ -1,0 +1,33 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "a-python-with-ci-s-libraries",
+     "dir": ".",
+     "run": "python3 -m venv /tmp/py && /tmp/py/bin/pip install --quiet numpy scipy Pillow pye57 && /tmp/py/bin/python --version"
+    },
+    {
+     "name": "panorama-tools-as-ci-runs-them",
+     "dir": "tools/twin-forge",
+     "run": "pnpm --filter @omnitwin/types build && PYTHON=/tmp/py/bin/python pnpm test"
+    },
+    {
+     "name": "python-case-by-case",
+     "dir": "tools/twin-forge/e57-scripts",
+     "run": "/tmp/py/bin/python -B -m unittest discover -s tests -p 'test_*.py' -v 2>&1 | tail -20; for t in tests/test_nadir_geometry.py tests/test_nadir_vs_extractor.py tests/test_nadir_synthetic.py; do echo \"== $t\"; /tmp/py/bin/python -B $t || exit 1; done"
+    },
+    {
+     "name": "check-sh",
+     "dir": ".",
+     "run": "env -u CI -u GITHUB_ACTIONS -u LAB_PG $(env | grep -o '^VENVIEWER_[A-Z0-9_]*' | sed 's/^/-u /' | tr '\\n' ' ') CHECK_SECONDS=2000 bash scripts/check.sh"
+    },
+    {
+     "name": "every-type",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    }
+   ]
+  }
+ }
+}

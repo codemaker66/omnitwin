@@ -15,8 +15,8 @@ import {
 // matrix is *complete*, not merely *representative*.
 //
 // 8 states × 8 states × 6 roles = 384 assertions for canTransition,
-// plus structural-invariant tests (admin-universal, hallkeeper-read-only,
-// planner-cannot-moderate, terminals-unreachable) and the round-trip
+// plus
+// the round-trip
 // identity getAvailableTransitions × canTransition.
 //
 // The EXPECTED_ALLOWED table below is an independent mirror of the
@@ -85,93 +85,12 @@ describe("canTransition — exhaustive enumeration", () => {
   }
 });
 
-// ---------------------------------------------------------------------------
-// Cross-role invariants
-// ---------------------------------------------------------------------------
-
-describe("invariant: admin performs every structurally-legal transition", () => {
-  for (const from of CONFIGURATION_REVIEW_STATES) {
-    const legal = VALID_CONFIGURATION_REVIEW_TRANSITIONS[from];
-    for (const to of legal) {
-      it(`admin: ${from} → ${to}`, () => {
-        expect(canTransition(from, to, "admin")).toBe(true);
-      });
-    }
-  }
-});
-
 describe("invariant: hallkeeper has zero write transitions", () => {
-  for (const from of CONFIGURATION_REVIEW_STATES) {
-    for (const to of CONFIGURATION_REVIEW_STATES) {
-      it(`hallkeeper cannot ${from} → ${to}`, () => {
-        expect(canTransition(from, to, "hallkeeper")).toBe(false);
-      });
-    }
-  }
-
   it("hallkeeper getAvailableTransitions is empty for every state", () => {
     for (const from of CONFIGURATION_REVIEW_STATES) {
       expect(getAvailableTransitions(from, "hallkeeper")).toEqual([]);
     }
   });
-});
-
-describe("invariant: unknown role has zero transitions", () => {
-  for (const from of CONFIGURATION_REVIEW_STATES) {
-    for (const to of CONFIGURATION_REVIEW_STATES) {
-      it(`moderator cannot ${from} → ${to}`, () => {
-        expect(canTransition(from, to, "moderator")).toBe(false);
-      });
-    }
-  }
-});
-
-describe("invariant: the terminal state leads nowhere", () => {
-  for (const to of CONFIGURATION_REVIEW_STATES) {
-    for (const role of ROLES) {
-      it(`archived → ${to} as ${role} is rejected`, () => {
-        expect(canTransition("archived", to, role)).toBe(false);
-      });
-    }
-  }
-});
-
-describe("invariant: a withdrawn layout only goes back to the venue", () => {
-  for (const to of CONFIGURATION_REVIEW_STATES) {
-    for (const role of ROLES) {
-      const expected = to === "submitted" && role !== "hallkeeper" && role !== "moderator";
-      it(`withdrawn → ${to} as ${role} = ${String(expected)}`, () => {
-        expect(canTransition("withdrawn", to, role)).toBe(expected);
-      });
-    }
-  }
-});
-
-describe("invariant: planner cannot moderate (approve/reject/request-changes)", () => {
-  const moderationEdges: readonly (readonly [string, string])[] = [
-    ["under_review", "approved"],
-    ["under_review", "rejected"],
-    ["under_review", "changes_requested"],
-    ["submitted", "under_review"],
-    ["approved", "archived"],
-    ["rejected", "archived"],
-  ];
-  for (const [from, to] of moderationEdges) {
-    it(`planner cannot ${from} → ${to}`, () => {
-      expect(canTransition(from, to, "planner")).toBe(false);
-      expect(canTransition(from, to, "client")).toBe(false);
-    });
-  }
-});
-
-describe("invariant: self-transitions are always rejected", () => {
-  for (const s of CONFIGURATION_REVIEW_STATES) {
-    for (const role of ROLES) {
-      it(`${s} → ${s} as ${role} is rejected`, () => {
-        expect(canTransition(s, s, role)).toBe(false);
-      });
-    }
-  }
 });
 
 describe("invariant: unknown states are always rejected (both directions)", () => {

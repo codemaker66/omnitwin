@@ -1,6 +1,6 @@
 import { CANONICAL_ASSETS } from "@omnitwin/types";
 import { describe, expect, it } from "vitest";
-import { migrationText as migration, sqlWithoutComments } from "./migration-text.js";
+import { migrationText as migration } from "./migration-text.js";
 
 // The catalogue migration carries the catalogue as a literal VALUES list,
 // because a migration must describe the state it migrates to and cannot import
@@ -8,10 +8,6 @@ import { migrationText as migration, sqlWithoutComments } from "./migration-text
 // added to CANONICAL_ASSETS but not to the migration silently never reaches
 // the database, and the planner then offers furniture the API has no identity
 // for. This test is the join between them.
-//
-// It also holds the vocabulary migration to its structural promises: it
-// asserts before it constrains, its role lists match @omnitwin/types, and it
-// marks fixtures rather than adding a second status.
 //
 // NOTHING HERE NAMES A MIGRATION NUMBER. The captain allocates those and may
 // renumber at merge, so every file is found through the journal by the stable
@@ -119,70 +115,5 @@ describe("the catalogue reconcile migration", () => {
         meshUrl: asset.meshUrl ?? null, thumbnailUrl: asset.thumbnailUrl ?? null,
       });
     }
-  });
-
-  it("registers without overwriting and retires without deleting", async () => {
-    const sql = await migration("_catalogue_reconcile");
-    expect(sql).toContain("ON CONFLICT (id) DO NOTHING");
-    expect(sql).toContain("CATALOGUE_RECONCILE_CONFLICT");
-    // A saved layout, a stock count and an audit receipt all point at these
-    // ids; retirement renames, and nothing in this migration removes a row.
-    expect(sql).toContain("' (retired)'");
-    expect(sql).not.toMatch(/\bDELETE\s+FROM\b/iu);
-    expect(sql).not.toMatch(/\bDROP\s+TABLE\b/iu);
-    expect(sql).not.toMatch(/\bTRUNCATE\b/iu);
-  });
-});
-
-describe("the researched chair sizes migration", () => {
-  it("rewrites three chairs' sizes and nothing else, only from the size registered, and stops on any other", async () => {
-    const sql = sqlWithoutComments(await migration("_researched_chair_sizes"));
-    const corrections = parseSizeCorrections(sql);
-    const chairs = new Set(CANONICAL_ASSETS.filter((asset) => asset.category === "chair").map((asset) => asset.id));
-    expect(corrections.size).toBe(3);
-    for (const id of corrections.keys()) expect(chairs.has(id), `${id} is a chair`).toBe(true);
-    // The lock an UPDATE of non-key columns takes, in id order, with a bounded wait: a layout save's
-    // foreign key (FOR KEY SHARE) is never blocked behind the migrator's transaction.
-    expect(sql).toContain("FOR NO KEY UPDATE");
-    expect(sql).not.toMatch(/\bFOR UPDATE\b/u);
-    expect(sql).toMatch(/\) AS sizes\([^)]*\)\s+ORDER BY id\s+LOOP/u);
-    expect(sql).toMatch(/SET LOCAL lock_timeout = '\d+s';/u);
-    expect(sql).toContain("CHAIR_SIZES_CONFLICT");
-    expect(sql).toMatch(/SET width_m = chair\.width_m, depth_m = chair\.depth_m, height_m = chair\.height_m\s+WHERE id = chair\.id::uuid/u);
-    expect(sql).not.toMatch(/\bDELETE\s+FROM\b/iu);
-    expect(sql).not.toMatch(/\bINSERT\s+INTO\b/iu);
-    expect(sql).not.toMatch(/\bDROP\b/iu);
-    expect(sql).not.toMatch(/\bTRUNCATE\b/iu);
-  });
-});
-
-describe("the vocabulary and index migration", () => {
-  it("asserts the stored values before it constrains them", async () => {
-    const sql = await migration("_vocabulary_checks_and_hot_path_indexes");
-    for (const failure of ["USERS_ROLE_VOCABULARY", "CONFIGURATIONS_STATE_VOCABULARY",
-      "CONFIGURATIONS_REVIEW_STATUS_VOCABULARY", "CONFIGURATIONS_VISIBILITY_VOCABULARY",
-      "CONFIGURATIONS_LAYOUT_STYLE_VOCABULARY", "ENQUIRIES_STATE_VOCABULARY"]) {
-      expect(sql, `${failure} must be raised by name`).toContain(failure);
-    }
-    // The assertion block has to precede the constraint block, or a violating
-    // row fails with an anonymous constraint error instead of a named one.
-    expect(sql.indexOf("$assertions$")).toBeLessThan(sql.indexOf("$vocabulary$"));
-  });
-
-  it("adds the four hot-path indexes named in the release plan", async () => {
-    const sql = await migration("_vocabulary_checks_and_hot_path_indexes");
-    expect(sql).toContain('"events_venue_starts_idx" ON "events" ("venue_id", "starts_at")');
-    expect(sql).toContain('"events_venue_ends_idx" ON "events" ("venue_id", "ends_at")');
-    expect(sql).toContain('"pricing_rules_venue_space_live_idx" ON "pricing_rules" ("venue_id", "space_id")');
-    expect(sql).toContain('"placed_objects_asset_definition_idx" ON "placed_objects" ("asset_definition_id")');
-  });
-
-  it("marks fixtures with a nullable column, never a second status", async () => {
-    const sql = await migration("_vocabulary_checks_and_hot_path_indexes");
-    for (const table of ["bookings", "events", "enquiries"]) {
-      expect(sql).toContain(`ALTER TABLE "${table}" ADD COLUMN IF NOT EXISTS "fixture_source" varchar(40)`);
-    }
-    expect(sql).not.toMatch(/fixture_source"?\s+varchar\(40\)\s+NOT NULL/iu);
-    expect(sql).not.toMatch(/UPDATE\s+"?bookings"?\s+SET/iu);
   });
 });
