@@ -1,0 +1,523 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "check-sh",
+     "dir": ".",
+     "run": "env -u CI -u GITHUB_ACTIONS -u LAB_PG $(env | grep -o '^VENVIEWER_[A-Z0-9_]*' | sed 's/^/-u /' | tr '\\n' ' ') CHECK_SECONDS=2000 bash scripts/check.sh"
+    },
+    {
+     "name": "every-type",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "site-22",
+     "dir": ".",
+     "run": "node .checks-lab/state.mjs .checks-lab/state-22.txt && { test 1 = 0 || pnpm --filter @omnitwin/types build; } && cd packages/web && rm -rf dist && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && rm -rf /tmp/site-22 && mkdir /tmp/site-22 && cp -r dist/assets dist/*.html /tmp/site-22/ && echo \"files of the site: $(find dist -type f | wc -l)\""
+    },
+    {
+     "name": "built-site-tests",
+     "dir": "packages/web",
+     "run": "REQUIRE_WEB_DIST=1 node node_modules/vitest/vitest.mjs run src/__tests__/twin-chunk-budget.test.ts src/__tests__/public-copy-sweep.test.ts src/__tests__/hud-chunk-isolation.test.ts src/__tests__/bundle-splitting.test.ts"
+    },
+    {
+     "name": "site-21",
+     "dir": ".",
+     "run": "node .checks-lab/state.mjs .checks-lab/state-21.txt && { test 0 = 0 || pnpm --filter @omnitwin/types build; } && cd packages/web && rm -rf dist && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && rm -rf /tmp/site-21 && mkdir /tmp/site-21 && cp -r dist/assets dist/*.html /tmp/site-21/ && echo \"files of the site: $(find dist -type f | wc -l)\"",
+     "old": [
+      {
+       "commit": "0e673c0af27c005383ecb3abd6c4ff4eaa21e67b",
+       "paths": [
+        "packages/web/src/assets/experiments/grand-hall-reflections-1024.jpg",
+        "packages/web/src/components/editor/FurnitureLightingExperiment.tsx",
+        "packages/web/src/components/editor/FurnitureReflectionExperiment.tsx",
+        "packages/web/src/components/editor/PlannerScene.tsx",
+        "packages/web/src/components/editor/__tests__/PlannerSceneLighting.test.tsx",
+        "packages/web/src/data/grand-hall-furniture-lighting-probe.ts",
+        "packages/web/src/data/grand-hall-furniture-reflection-source.ts",
+        "packages/web/src/lib/__tests__/furniture-reflection-experiment.test.ts",
+        "packages/web/src/lib/furniture-lighting-experiment.ts",
+        "packages/web/src/lib/furniture-reflection-experiment.ts"
+       ]
+      },
+      {
+       "kept": {
+        "packages/web/src/lib/__tests__/furniture-lighting-experiment.test.ts": "kept-36-furniture-lighting-experiment.test.ts.txt"
+       }
+      }
+     ]
+    },
+    {
+     "name": "site-20",
+     "dir": ".",
+     "run": "node .checks-lab/state.mjs .checks-lab/state-20.txt && { test 0 = 0 || pnpm --filter @omnitwin/types build; } && cd packages/web && rm -rf dist && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && rm -rf /tmp/site-20 && mkdir /tmp/site-20 && cp -r dist/assets dist/*.html /tmp/site-20/ && echo \"files of the site: $(find dist -type f | wc -l)\"",
+     "old": [
+      {
+       "commit": "0e673c0af27c005383ecb3abd6c4ff4eaa21e67b",
+       "paths": [
+        "packages/web/src/assets/experiments/grand-hall-reflections-1024.jpg",
+        "packages/web/src/components/__tests__/RoundTableMesh.test.ts",
+        "packages/web/src/components/editor/FurnitureLightingExperiment.tsx",
+        "packages/web/src/components/editor/FurnitureReflectionExperiment.tsx",
+        "packages/web/src/components/editor/PlannerScene.tsx",
+        "packages/web/src/components/editor/__tests__/PlannerSceneLighting.test.tsx",
+        "packages/web/src/components/meshes/LaptopMesh.tsx",
+        "packages/web/src/components/meshes/LecternMesh.tsx",
+        "packages/web/src/components/meshes/MicStandMesh.tsx",
+        "packages/web/src/components/meshes/MicrophoneMesh.tsx",
+        "packages/web/src/components/meshes/PlatformMesh.tsx",
+        "packages/web/src/components/meshes/PoseurTableMesh.tsx",
+        "packages/web/src/components/meshes/ProjectorMesh.tsx",
+        "packages/web/src/components/meshes/ProjectorScreenMesh.tsx",
+        "packages/web/src/components/meshes/RoundTableMesh.tsx",
+        "packages/web/src/components/meshes/TrestleTableMesh.tsx",
+        "packages/web/src/data/grand-hall-furniture-lighting-probe.ts",
+        "packages/web/src/data/grand-hall-furniture-reflection-source.ts",
+        "packages/web/src/lib/__tests__/furniture-reflection-experiment.test.ts",
+        "packages/web/src/lib/furniture-lighting-experiment.ts",
+        "packages/web/src/lib/furniture-reflection-experiment.ts",
+        "packages/web/src/lib/round-table-mesh-visual.ts"
+       ]
+      },
+      {
+       "kept": {
+        "packages/web/src/components/FurnitureProxy.tsx": "kept-37-FurnitureProxy.tsx.txt",
+        "packages/web/src/components/__tests__/FurnitureProxy.test.ts": "kept-35-FurnitureProxy.test.ts.txt",
+        "packages/web/src/lib/__tests__/furniture-lighting-experiment.test.ts": "kept-36-furniture-lighting-experiment.test.ts.txt"
+       }
+      }
+     ]
+    },
+    {
+     "name": "site-19",
+     "dir": ".",
+     "run": "node .checks-lab/state.mjs .checks-lab/state-19.txt && { test 0 = 0 || pnpm --filter @omnitwin/types build; } && cd packages/web && rm -rf dist && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && rm -rf /tmp/site-19 && mkdir /tmp/site-19 && cp -r dist/assets dist/*.html /tmp/site-19/ && echo \"files of the site: $(find dist -type f | wc -l)\"",
+     "old": [
+      {
+       "commit": "0e673c0af27c005383ecb3abd6c4ff4eaa21e67b",
+       "paths": [
+        "packages/web/src/__tests__/GltfFurniture.test.ts",
+        "packages/web/src/assets/experiments/grand-hall-reflections-1024.jpg",
+        "packages/web/src/components/__tests__/RoundTableMesh.test.ts",
+        "packages/web/src/components/editor/FurnitureLightingExperiment.tsx",
+        "packages/web/src/components/editor/FurnitureReflectionExperiment.tsx",
+        "packages/web/src/components/editor/PlannerScene.tsx",
+        "packages/web/src/components/editor/TimelinePreviewFurniture.tsx",
+        "packages/web/src/components/editor/__tests__/PlannerSceneLighting.test.tsx",
+        "packages/web/src/components/meshes/LaptopMesh.tsx",
+        "packages/web/src/components/meshes/LecternMesh.tsx",
+        "packages/web/src/components/meshes/MicStandMesh.tsx",
+        "packages/web/src/components/meshes/MicrophoneMesh.tsx",
+        "packages/web/src/components/meshes/PlatformMesh.tsx",
+        "packages/web/src/components/meshes/PoseurTableMesh.tsx",
+        "packages/web/src/components/meshes/ProjectorMesh.tsx",
+        "packages/web/src/components/meshes/ProjectorScreenMesh.tsx",
+        "packages/web/src/components/meshes/RoundTableMesh.tsx",
+        "packages/web/src/components/meshes/TrestleTableMesh.tsx",
+        "packages/web/src/data/grand-hall-furniture-lighting-probe.ts",
+        "packages/web/src/data/grand-hall-furniture-reflection-source.ts",
+        "packages/web/src/lib/__tests__/furniture-reflection-experiment.test.ts",
+        "packages/web/src/lib/furniture-lighting-experiment.ts",
+        "packages/web/src/lib/furniture-reflection-experiment.ts",
+        "packages/web/src/lib/round-table-mesh-visual.ts"
+       ]
+      },
+      {
+       "kept": {
+        "packages/web/src/components/FurnitureProxy.tsx": "kept-34-FurnitureProxy.tsx.txt",
+        "packages/web/src/components/PlacedFurniture.tsx": "kept-32-PlacedFurniture.tsx.txt",
+        "packages/web/src/components/__tests__/FurnitureProxy.test.ts": "kept-35-FurnitureProxy.test.ts.txt",
+        "packages/web/src/lib/__tests__/furniture-lighting-experiment.test.ts": "kept-36-furniture-lighting-experiment.test.ts.txt"
+       }
+      }
+     ]
+    },
+    {
+     "name": "site-18",
+     "dir": ".",
+     "run": "node .checks-lab/state.mjs .checks-lab/state-18.txt && { test 0 = 0 || pnpm --filter @omnitwin/types build; } && cd packages/web && rm -rf dist && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && rm -rf /tmp/site-18 && mkdir /tmp/site-18 && cp -r dist/assets dist/*.html /tmp/site-18/ && echo \"files of the site: $(find dist -type f | wc -l)\"",
+     "old": [
+      {
+       "commit": "0e673c0af27c005383ecb3abd6c4ff4eaa21e67b",
+       "paths": [
+        "packages/web/src/__tests__/App.test.tsx",
+        "packages/web/src/__tests__/GltfFurniture.test.ts",
+        "packages/web/src/assets/experiments/grand-hall-reflections-1024.jpg",
+        "packages/web/src/assets/generated-furniture/banquet-chair-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/bar-counter-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/laptop-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/lectern-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/mic-stand-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/microphone-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/platform-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/platform-narrow-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/poseur-table-black-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/poseur-table-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/poseur-table-white-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/projector-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/projector-screen-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/provenance-manifest-v1.json",
+        "packages/web/src/assets/generated-furniture/round-table-6ft-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/trestle-4ft-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/trestle-6ft-imagegen-v1.png",
+        "packages/web/src/components/__tests__/FurnitureProxy.test.ts",
+        "packages/web/src/components/__tests__/RoundTableMesh.test.ts",
+        "packages/web/src/components/editor/FurnitureLightingExperiment.tsx",
+        "packages/web/src/components/editor/FurnitureReflectionExperiment.tsx",
+        "packages/web/src/components/editor/PlannerScene.tsx",
+        "packages/web/src/components/editor/TimelinePreviewFurniture.tsx",
+        "packages/web/src/components/editor/__tests__/InstancedFurnitureLayer.harvest.test.ts",
+        "packages/web/src/components/editor/__tests__/PlannerSceneLighting.test.tsx",
+        "packages/web/src/components/meshes/LaptopMesh.tsx",
+        "packages/web/src/components/meshes/LecternMesh.tsx",
+        "packages/web/src/components/meshes/MicStandMesh.tsx",
+        "packages/web/src/components/meshes/MicrophoneMesh.tsx",
+        "packages/web/src/components/meshes/PlatformMesh.tsx",
+        "packages/web/src/components/meshes/PoseurTableMesh.tsx",
+        "packages/web/src/components/meshes/ProjectorMesh.tsx",
+        "packages/web/src/components/meshes/ProjectorScreenMesh.tsx",
+        "packages/web/src/components/meshes/RoundTableMesh.tsx",
+        "packages/web/src/components/meshes/TrestleTableMesh.tsx",
+        "packages/web/src/components/meshes/crafted/__tests__/crafted-furniture.test.ts",
+        "packages/web/src/components/meshes/generated/GeneratedFurnitureProxy.tsx",
+        "packages/web/src/components/meshes/generated/__tests__/GeneratedFurnitureProxy.test.ts",
+        "packages/web/src/components/meshes/generated/__tests__/createBanquetChairProxy.test.ts",
+        "packages/web/src/components/meshes/generated/__tests__/createTrestle4ftProxy.test.ts",
+        "packages/web/src/components/meshes/generated/__tests__/generatedFurnitureAppearance.test.ts",
+        "packages/web/src/components/meshes/generated/__tests__/generatedFurnitureBatchFactories.test.ts",
+        "packages/web/src/components/meshes/generated/__tests__/generatedFurnitureRegistry.test.ts",
+        "packages/web/src/components/meshes/generated/__tests__/generatedFurnitureVisualFidelity.test.ts",
+        "packages/web/src/components/meshes/generated/createBanquetChairProxy.ts",
+        "packages/web/src/components/meshes/generated/createBarCounterProxy.ts",
+        "packages/web/src/components/meshes/generated/createRoundTableProxy.ts",
+        "packages/web/src/components/meshes/generated/createTrestle4ftProxy.ts",
+        "packages/web/src/components/meshes/generated/createTrestleTableProxy.ts",
+        "packages/web/src/components/meshes/generated/generatedFurnitureAppearance.ts",
+        "packages/web/src/components/meshes/generated/generatedFurniturePartManifest.ts",
+        "packages/web/src/components/meshes/generated/generatedFurnitureRegistry.ts",
+        "packages/web/src/data/grand-hall-furniture-lighting-probe.ts",
+        "packages/web/src/data/grand-hall-furniture-reflection-source.ts",
+        "packages/web/src/lib/__tests__/furniture-lighting-experiment.test.ts",
+        "packages/web/src/lib/__tests__/furniture-reflection-experiment.test.ts",
+        "packages/web/src/lib/furniture-instancing.ts",
+        "packages/web/src/lib/furniture-lighting-experiment.ts",
+        "packages/web/src/lib/furniture-reflection-experiment.ts",
+        "packages/web/src/lib/round-table-mesh-visual.ts"
+       ]
+      },
+      {
+       "kept": {
+        "packages/web/src/components/FurnitureProxy.tsx": "kept-31-FurnitureProxy.tsx.txt",
+        "packages/web/src/components/PlacedFurniture.tsx": "kept-32-PlacedFurniture.tsx.txt",
+        "packages/web/src/components/__tests__/PlacedFurniture.generated-proxy.test.ts": "kept-33-PlacedFurniture.generated-proxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createDanceFloorPanelProxy.test.ts": "kept-06-createDanceFloorPanelProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createLaptopProxy.test.ts": "kept-07-createLaptopProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createLecternProxy.test.ts": "kept-08-createLecternProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createMicStandProxy.test.ts": "kept-09-createMicStandProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createMicrophoneProxy.test.ts": "kept-10-createMicrophoneProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createPlatformNarrowProxy.test.ts": "kept-11-createPlatformNarrowProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createPoseurTableClothProxy.test.ts": "kept-12-createPoseurTableClothProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createPoseurTableProxy.test.ts": "kept-13-createPoseurTableProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createProjectorProxy.test.ts": "kept-14-createProjectorProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createProjectorScreenProxy.test.ts": "kept-15-createProjectorScreenProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createRoundTableProxy.test.ts": "kept-16-createRoundTableProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/createDanceFloorPanelProxy.ts": "kept-17-createDanceFloorPanelProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createLaptopProxy.ts": "kept-18-createLaptopProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createLecternProxy.ts": "kept-19-createLecternProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createMicStandProxy.ts": "kept-20-createMicStandProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createMicrophoneProxy.ts": "kept-21-createMicrophoneProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createPlatformNarrowProxy.ts": "kept-22-createPlatformNarrowProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createPlatformProxy.ts": "kept-23-createPlatformProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createPoseurTableClothProxy.ts": "kept-24-createPoseurTableClothProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createPoseurTableProxy.ts": "kept-25-createPoseurTableProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createProjectorProxy.ts": "kept-26-createProjectorProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createProjectorScreenProxy.ts": "kept-27-createProjectorScreenProxy.ts.txt",
+        "packages/web/src/lib/__tests__/furniture-presentation-runtime.test.ts": "kept-28-furniture-presentation-runtime.test.ts.txt",
+        "packages/web/src/lib/furniture-presentation-runtime.ts": "kept-29-furniture-presentation-runtime.ts.txt"
+       }
+      }
+     ]
+    },
+    {
+     "name": "site-17",
+     "dir": ".",
+     "run": "node .checks-lab/state.mjs .checks-lab/state-17.txt && { test 0 = 0 || pnpm --filter @omnitwin/types build; } && cd packages/web && rm -rf dist && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && rm -rf /tmp/site-17 && mkdir /tmp/site-17 && cp -r dist/assets dist/*.html /tmp/site-17/ && echo \"files of the site: $(find dist -type f | wc -l)\"",
+     "old": [
+      {
+       "commit": "0e673c0af27c005383ecb3abd6c4ff4eaa21e67b",
+       "paths": [
+        "packages/web/src/__tests__/App.test.tsx",
+        "packages/web/src/__tests__/GltfFurniture.test.ts",
+        "packages/web/src/__tests__/house-tokens.test.ts",
+        "packages/web/src/assets/experiments/grand-hall-reflections-1024.jpg",
+        "packages/web/src/assets/generated-furniture/banquet-chair-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/bar-counter-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/laptop-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/lectern-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/mic-stand-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/microphone-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/platform-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/platform-narrow-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/poseur-table-black-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/poseur-table-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/poseur-table-white-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/projector-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/projector-screen-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/provenance-manifest-v1.json",
+        "packages/web/src/assets/generated-furniture/round-table-6ft-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/trestle-4ft-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/trestle-6ft-imagegen-v1.png",
+        "packages/web/src/components/PlacedFurniture.tsx",
+        "packages/web/src/components/__tests__/FurnitureProxy.test.ts",
+        "packages/web/src/components/__tests__/MeasurementTool.surface.test.tsx",
+        "packages/web/src/components/__tests__/PlacedFurniture.fidelity.test.tsx",
+        "packages/web/src/components/__tests__/PlacedFurniture.generated-proxy.test.ts",
+        "packages/web/src/components/__tests__/PlacedFurniture.table-settings.test.tsx",
+        "packages/web/src/components/__tests__/RoundTableMesh.test.ts",
+        "packages/web/src/components/__tests__/placed-furniture-lean-rules.test.ts",
+        "packages/web/src/components/editor/FurnitureLightingExperiment.tsx",
+        "packages/web/src/components/editor/FurnitureReflectionExperiment.tsx",
+        "packages/web/src/components/editor/PlannerScene.tsx",
+        "packages/web/src/components/editor/TimelinePreviewFurniture.tsx",
+        "packages/web/src/components/editor/__tests__/InstancedFurnitureLayer.harvest.test.ts",
+        "packages/web/src/components/editor/__tests__/PlannerSceneLighting.test.tsx",
+        "packages/web/src/components/editor/cockpit/__tests__/CockpitRightDock.test.tsx",
+        "packages/web/src/components/meshes/LaptopMesh.tsx",
+        "packages/web/src/components/meshes/LecternMesh.tsx",
+        "packages/web/src/components/meshes/MicStandMesh.tsx",
+        "packages/web/src/components/meshes/MicrophoneMesh.tsx",
+        "packages/web/src/components/meshes/PlatformMesh.tsx",
+        "packages/web/src/components/meshes/PoseurTableMesh.tsx",
+        "packages/web/src/components/meshes/ProjectorMesh.tsx",
+        "packages/web/src/components/meshes/ProjectorScreenMesh.tsx",
+        "packages/web/src/components/meshes/RoundTableMesh.tsx",
+        "packages/web/src/components/meshes/TrestleTableMesh.tsx",
+        "packages/web/src/components/meshes/crafted/__tests__/crafted-furniture.test.ts",
+        "packages/web/src/components/meshes/generated/GeneratedFurnitureProxy.tsx",
+        "packages/web/src/components/meshes/generated/__tests__/GeneratedFurnitureProxy.test.ts",
+        "packages/web/src/components/meshes/generated/__tests__/createBanquetChairProxy.test.ts",
+        "packages/web/src/components/meshes/generated/__tests__/createTrestle4ftProxy.test.ts",
+        "packages/web/src/components/meshes/generated/__tests__/generatedFurnitureAppearance.test.ts",
+        "packages/web/src/components/meshes/generated/__tests__/generatedFurnitureBatchFactories.test.ts",
+        "packages/web/src/components/meshes/generated/__tests__/generatedFurnitureRegistry.test.ts",
+        "packages/web/src/components/meshes/generated/__tests__/generatedFurnitureVisualFidelity.test.ts",
+        "packages/web/src/components/meshes/generated/createBanquetChairProxy.ts",
+        "packages/web/src/components/meshes/generated/createBarCounterProxy.ts",
+        "packages/web/src/components/meshes/generated/createRoundTableProxy.ts",
+        "packages/web/src/components/meshes/generated/createTrestle4ftProxy.ts",
+        "packages/web/src/components/meshes/generated/createTrestleTableProxy.ts",
+        "packages/web/src/components/meshes/generated/generatedFurnitureAppearance.ts",
+        "packages/web/src/components/meshes/generated/generatedFurniturePartManifest.ts",
+        "packages/web/src/components/meshes/generated/generatedFurnitureRegistry.ts",
+        "packages/web/src/data/grand-hall-furniture-lighting-probe.ts",
+        "packages/web/src/data/grand-hall-furniture-reflection-source.ts",
+        "packages/web/src/lib/__tests__/furniture-lighting-experiment.test.ts",
+        "packages/web/src/lib/__tests__/furniture-reflection-experiment.test.ts",
+        "packages/web/src/lib/furniture-instancing.ts",
+        "packages/web/src/lib/furniture-lighting-experiment.ts",
+        "packages/web/src/lib/furniture-reflection-experiment.ts",
+        "packages/web/src/lib/round-table-mesh-visual.ts",
+        "packages/web/src/stores/__tests__/furniture-inspection-store.test.ts"
+       ]
+      },
+      {
+       "kept": {
+        "packages/web/src/components/FurnitureProxy.tsx": "kept-01-FurnitureProxy.tsx.txt",
+        "packages/web/src/components/editor/cockpit/CockpitRightDock.tsx": "kept-02-CockpitRightDock.tsx.txt",
+        "packages/web/src/components/editor/cockpit/FurnitureInspectionDock.css": "kept-03-FurnitureInspectionDock.css.txt",
+        "packages/web/src/components/editor/cockpit/FurnitureInspectionDock.tsx": "kept-04-FurnitureInspectionDock.tsx.txt",
+        "packages/web/src/components/editor/cockpit/__tests__/FurnitureInspectionDock.test.tsx": "kept-05-FurnitureInspectionDock.test.tsx.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createDanceFloorPanelProxy.test.ts": "kept-06-createDanceFloorPanelProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createLaptopProxy.test.ts": "kept-07-createLaptopProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createLecternProxy.test.ts": "kept-08-createLecternProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createMicStandProxy.test.ts": "kept-09-createMicStandProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createMicrophoneProxy.test.ts": "kept-10-createMicrophoneProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createPlatformNarrowProxy.test.ts": "kept-11-createPlatformNarrowProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createPoseurTableClothProxy.test.ts": "kept-12-createPoseurTableClothProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createPoseurTableProxy.test.ts": "kept-13-createPoseurTableProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createProjectorProxy.test.ts": "kept-14-createProjectorProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createProjectorScreenProxy.test.ts": "kept-15-createProjectorScreenProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createRoundTableProxy.test.ts": "kept-16-createRoundTableProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/createDanceFloorPanelProxy.ts": "kept-17-createDanceFloorPanelProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createLaptopProxy.ts": "kept-18-createLaptopProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createLecternProxy.ts": "kept-19-createLecternProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createMicStandProxy.ts": "kept-20-createMicStandProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createMicrophoneProxy.ts": "kept-21-createMicrophoneProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createPlatformNarrowProxy.ts": "kept-22-createPlatformNarrowProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createPlatformProxy.ts": "kept-23-createPlatformProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createPoseurTableClothProxy.ts": "kept-24-createPoseurTableClothProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createPoseurTableProxy.ts": "kept-25-createPoseurTableProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createProjectorProxy.ts": "kept-26-createProjectorProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createProjectorScreenProxy.ts": "kept-27-createProjectorScreenProxy.ts.txt",
+        "packages/web/src/lib/__tests__/furniture-presentation-runtime.test.ts": "kept-28-furniture-presentation-runtime.test.ts.txt",
+        "packages/web/src/lib/furniture-presentation-runtime.ts": "kept-29-furniture-presentation-runtime.ts.txt",
+        "packages/web/src/stores/furniture-inspection-store.ts": "kept-30-furniture-inspection-store.ts.txt"
+       }
+      }
+     ]
+    },
+    {
+     "name": "site-16",
+     "dir": ".",
+     "run": "node .checks-lab/state.mjs .checks-lab/state-16.txt && { test 0 = 0 || pnpm --filter @omnitwin/types build; } && cd packages/web && rm -rf dist && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && rm -rf /tmp/site-16 && mkdir /tmp/site-16 && cp -r dist/assets dist/*.html /tmp/site-16/ && echo \"files of the site: $(find dist -type f | wc -l)\"",
+     "old": [
+      {
+       "commit": "0e673c0af27c005383ecb3abd6c4ff4eaa21e67b",
+       "paths": [
+        "packages/web/src/__tests__/App.test.tsx",
+        "packages/web/src/__tests__/GltfFurniture.test.ts",
+        "packages/web/src/__tests__/hand-run-scripts.test.ts",
+        "packages/web/src/__tests__/house-tokens.test.ts",
+        "packages/web/src/assets/experiments/grand-hall-reflections-1024.jpg",
+        "packages/web/src/assets/generated-furniture/banquet-chair-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/bar-counter-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/laptop-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/lectern-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/mic-stand-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/microphone-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/platform-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/platform-narrow-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/poseur-table-black-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/poseur-table-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/poseur-table-white-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/projector-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/projector-screen-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/provenance-manifest-v1.json",
+        "packages/web/src/assets/generated-furniture/round-table-6ft-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/trestle-4ft-imagegen-v1.png",
+        "packages/web/src/assets/generated-furniture/trestle-6ft-imagegen-v1.png",
+        "packages/web/src/components/PlacedFurniture.tsx",
+        "packages/web/src/components/__tests__/FurnitureProxy.test.ts",
+        "packages/web/src/components/__tests__/MeasurementTool.surface.test.tsx",
+        "packages/web/src/components/__tests__/PlacedFurniture.fidelity.test.tsx",
+        "packages/web/src/components/__tests__/PlacedFurniture.generated-proxy.test.ts",
+        "packages/web/src/components/__tests__/PlacedFurniture.table-settings.test.tsx",
+        "packages/web/src/components/__tests__/RoundTableMesh.test.ts",
+        "packages/web/src/components/__tests__/placed-furniture-lean-rules.test.ts",
+        "packages/web/src/components/editor/FurnitureLightingExperiment.tsx",
+        "packages/web/src/components/editor/FurnitureReflectionExperiment.tsx",
+        "packages/web/src/components/editor/PlannerScene.tsx",
+        "packages/web/src/components/editor/TimelinePreviewFurniture.tsx",
+        "packages/web/src/components/editor/__tests__/InstancedFurnitureLayer.harvest.test.ts",
+        "packages/web/src/components/editor/__tests__/PlannerSceneLighting.test.tsx",
+        "packages/web/src/components/editor/cockpit/__tests__/CockpitRightDock.test.tsx",
+        "packages/web/src/components/meshes/LaptopMesh.tsx",
+        "packages/web/src/components/meshes/LecternMesh.tsx",
+        "packages/web/src/components/meshes/MicStandMesh.tsx",
+        "packages/web/src/components/meshes/MicrophoneMesh.tsx",
+        "packages/web/src/components/meshes/PlatformMesh.tsx",
+        "packages/web/src/components/meshes/PoseurTableMesh.tsx",
+        "packages/web/src/components/meshes/ProjectorMesh.tsx",
+        "packages/web/src/components/meshes/ProjectorScreenMesh.tsx",
+        "packages/web/src/components/meshes/RoundTableMesh.tsx",
+        "packages/web/src/components/meshes/TrestleTableMesh.tsx",
+        "packages/web/src/components/meshes/crafted/__tests__/crafted-furniture.test.ts",
+        "packages/web/src/components/meshes/generated/GeneratedFurnitureProxy.tsx",
+        "packages/web/src/components/meshes/generated/__tests__/GeneratedFurnitureProxy.test.ts",
+        "packages/web/src/components/meshes/generated/__tests__/createBanquetChairProxy.test.ts",
+        "packages/web/src/components/meshes/generated/__tests__/createTrestle4ftProxy.test.ts",
+        "packages/web/src/components/meshes/generated/__tests__/generatedFurnitureAppearance.test.ts",
+        "packages/web/src/components/meshes/generated/__tests__/generatedFurnitureBatchFactories.test.ts",
+        "packages/web/src/components/meshes/generated/__tests__/generatedFurniturePartManifest.test.ts",
+        "packages/web/src/components/meshes/generated/__tests__/generatedFurnitureRegistry.test.ts",
+        "packages/web/src/components/meshes/generated/__tests__/generatedFurnitureVisualFidelity.test.ts",
+        "packages/web/src/components/meshes/generated/createBanquetChairProxy.ts",
+        "packages/web/src/components/meshes/generated/createBarCounterProxy.ts",
+        "packages/web/src/components/meshes/generated/createRoundTableProxy.ts",
+        "packages/web/src/components/meshes/generated/createTrestle4ftProxy.ts",
+        "packages/web/src/components/meshes/generated/createTrestleTableProxy.ts",
+        "packages/web/src/components/meshes/generated/generatedFurnitureAppearance.ts",
+        "packages/web/src/components/meshes/generated/generatedFurniturePartManifest.ts",
+        "packages/web/src/components/meshes/generated/generatedFurnitureRegistry.ts",
+        "packages/web/src/data/grand-hall-furniture-lighting-probe.ts",
+        "packages/web/src/data/grand-hall-furniture-reflection-source.ts",
+        "packages/web/src/lib/__tests__/furniture-lighting-experiment.test.ts",
+        "packages/web/src/lib/__tests__/furniture-reflection-experiment.test.ts",
+        "packages/web/src/lib/furniture-instancing.ts",
+        "packages/web/src/lib/furniture-lighting-experiment.ts",
+        "packages/web/src/lib/furniture-reflection-experiment.ts",
+        "packages/web/src/lib/round-table-mesh-visual.ts",
+        "packages/web/src/stores/__tests__/furniture-inspection-store.test.ts"
+       ]
+      },
+      {
+       "kept": {
+        "packages/web/src/components/FurnitureProxy.tsx": "kept-01-FurnitureProxy.tsx.txt",
+        "packages/web/src/components/editor/cockpit/CockpitRightDock.tsx": "kept-02-CockpitRightDock.tsx.txt",
+        "packages/web/src/components/editor/cockpit/FurnitureInspectionDock.css": "kept-03-FurnitureInspectionDock.css.txt",
+        "packages/web/src/components/editor/cockpit/FurnitureInspectionDock.tsx": "kept-04-FurnitureInspectionDock.tsx.txt",
+        "packages/web/src/components/editor/cockpit/__tests__/FurnitureInspectionDock.test.tsx": "kept-05-FurnitureInspectionDock.test.tsx.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createDanceFloorPanelProxy.test.ts": "kept-06-createDanceFloorPanelProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createLaptopProxy.test.ts": "kept-07-createLaptopProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createLecternProxy.test.ts": "kept-08-createLecternProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createMicStandProxy.test.ts": "kept-09-createMicStandProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createMicrophoneProxy.test.ts": "kept-10-createMicrophoneProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createPlatformNarrowProxy.test.ts": "kept-11-createPlatformNarrowProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createPoseurTableClothProxy.test.ts": "kept-12-createPoseurTableClothProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createPoseurTableProxy.test.ts": "kept-13-createPoseurTableProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createProjectorProxy.test.ts": "kept-14-createProjectorProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createProjectorScreenProxy.test.ts": "kept-15-createProjectorScreenProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/__tests__/createRoundTableProxy.test.ts": "kept-16-createRoundTableProxy.test.ts.txt",
+        "packages/web/src/components/meshes/generated/createDanceFloorPanelProxy.ts": "kept-17-createDanceFloorPanelProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createLaptopProxy.ts": "kept-18-createLaptopProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createLecternProxy.ts": "kept-19-createLecternProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createMicStandProxy.ts": "kept-20-createMicStandProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createMicrophoneProxy.ts": "kept-21-createMicrophoneProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createPlatformNarrowProxy.ts": "kept-22-createPlatformNarrowProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createPlatformProxy.ts": "kept-23-createPlatformProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createPoseurTableClothProxy.ts": "kept-24-createPoseurTableClothProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createPoseurTableProxy.ts": "kept-25-createPoseurTableProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createProjectorProxy.ts": "kept-26-createProjectorProxy.ts.txt",
+        "packages/web/src/components/meshes/generated/createProjectorScreenProxy.ts": "kept-27-createProjectorScreenProxy.ts.txt",
+        "packages/web/src/lib/__tests__/furniture-presentation-runtime.test.ts": "kept-28-furniture-presentation-runtime.test.ts.txt",
+        "packages/web/src/lib/furniture-presentation-runtime.ts": "kept-29-furniture-presentation-runtime.ts.txt",
+        "packages/web/src/stores/furniture-inspection-store.ts": "kept-30-furniture-inspection-store.ts.txt"
+       }
+      }
+     ]
+    },
+    {
+     "name": "from-16-to-17",
+     "dir": ".",
+     "run": "node .checks-lab/compare.mjs /tmp/site-16 /tmp/site-17"
+    },
+    {
+     "name": "from-17-to-18",
+     "dir": ".",
+     "run": "node .checks-lab/compare.mjs /tmp/site-17 /tmp/site-18"
+    },
+    {
+     "name": "from-18-to-19",
+     "dir": ".",
+     "run": "node .checks-lab/compare.mjs /tmp/site-18 /tmp/site-19"
+    },
+    {
+     "name": "from-19-to-20",
+     "dir": ".",
+     "run": "node .checks-lab/compare.mjs /tmp/site-19 /tmp/site-20"
+    },
+    {
+     "name": "from-20-to-21",
+     "dir": ".",
+     "run": "node .checks-lab/compare.mjs /tmp/site-20 /tmp/site-21"
+    },
+    {
+     "name": "from-21-to-22",
+     "dir": ".",
+     "run": "node .checks-lab/compare.mjs /tmp/site-21 /tmp/site-22"
+    },
+    {
+     "name": "keep-both-ends",
+     "dir": ".",
+     "run": "for s in 16 22; do mkdir -p \"$LAB_OUT/site-$s\"; cp -r /tmp/site-$s/. \"$LAB_OUT/site-$s/\"; done; du -sh \"$LAB_OUT\"/site-*"
+    }
+   ]
+  }
+ }
+}

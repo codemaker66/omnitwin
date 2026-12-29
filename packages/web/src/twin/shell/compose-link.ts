@@ -50,8 +50,8 @@ import { TRADES_HALL_ROOM_CAPACITIES } from "@omnitwin/types/trades-hall-venue-t
 // verbatim.
 //
 // WHY THE VENUE-EXPLICIT ROUTE, when three shipped surfaces use `/plan?space=`
-// (lib/trades-hall-room-showcase.ts, pages/landing/rite-copy.ts,
-// pages/living-hall/living-hall-copy.ts): `/plan` with no venue segment opens
+// (pages/RoomsHomePage.tsx, pages/RoomWalkPage.tsx,
+// pages/fresh/FreshPage.tsx): `/plan` with no venue segment opens
 // `venues[0]` — the oldest row, whichever venue that is. For a page that is
 // already single-tenant marketing that is a fair shortcut. For a link composed
 // from a SPECIFIC venue's walkthrough it is a coincidence dressed as a

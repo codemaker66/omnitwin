@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { findUnsupportedProposalClaim, LAYOUT_STYLES, TRADES_HALL_ROOM_CAPACITIES, TRADES_HALL_ROOM_FLOORS, type FloorPlanPoint } from "@omnitwin/types";
 import {
   buildProposalCapacityGuidance,
-  CAPACITY_GUIDANCE_DISCLOSURE,
   CAPACITY_STYLE_LABELS,
   roomFloorAreaM2,
 } from "../proposal-capacity-note.js";
@@ -103,14 +102,5 @@ describe("CAPACITY_STYLE_LABELS", () => {
     for (const style of LAYOUT_STYLES) {
       expect(CAPACITY_STYLE_LABELS[style].length).toBeGreaterThan(0);
     }
-  });
-});
-
-describe("CAPACITY_GUIDANCE_DISCLOSURE", () => {
-  it("the disclosure carries no certainty claim and names the planning-estimate posture", () => {
-    expect(findUnsupportedProposalClaim(CAPACITY_GUIDANCE_DISCLOSURE)).toBeNull();
-    expect(CAPACITY_GUIDANCE_DISCLOSURE).toContain("Planning estimate");
-    expect(CAPACITY_GUIDANCE_DISCLOSURE).toContain("human review required");
-    expect(CAPACITY_GUIDANCE_DISCLOSURE).toContain("final capacity confirmed by the venue team");
   });
 });

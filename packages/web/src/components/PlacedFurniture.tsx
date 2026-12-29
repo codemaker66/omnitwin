@@ -19,7 +19,6 @@ import { useLayoutTimelinePreviewStore } from "../stores/layout-timeline-preview
 import { TimelinePreviewFurniture } from "./editor/TimelinePreviewFurniture.js";
 import { SAVED_LAYOUT_FURNITURE_GROUP } from "../lib/layout-timeline-capture.js";
 import { useCockpitStore } from "../stores/cockpit-store.js";
-import { useFurnitureInspectionStore } from "../stores/furniture-inspection-store.js";
 import { useRetainedTexture } from "../hooks/use-retained-texture.js";
 import { RetainedTextureCache, canvasFontGeneration } from "../lib/retained-texture-cache.js";
 import { getCatalogueItem } from "../lib/catalogue.js";
@@ -112,15 +111,12 @@ export interface PlannerFurnitureRenderPartition {
   readonly instancedIds: ReadonlySet<string>;
 }
 
-/** Keep the inspected hierarchy out of the detailed instanced batch. */
 export function plannerFurnitureRenderPartition(
   placedItems: readonly PlacedItem[],
-  inspectedPlacedItemId: string | null,
 ): PlannerFurnitureRenderPartition {
   const instancedItems: PlacedItem[] = [];
   const instancedIds = new Set<string>();
   for (const placed of placedItems) {
-    if (placed.id === inspectedPlacedItemId) continue;
     const item = getCatalogueItem(placed.catalogueItemId);
     // Keep a legacy applicator row in editor/save state, but exclude it from
     // every visual batch. It represents an action on a table, not furniture.
@@ -134,11 +130,10 @@ export function plannerFurnitureRenderPartition(
 }
 
 export function shouldRenderIndividualFurnitureModel(options: {
-  readonly inspected: boolean;
   readonly instanced: boolean;
   readonly instancingFailed: boolean;
 }): boolean {
-  return options.inspected || !options.instanced || options.instancingFailed;
+  return !options.instanced || options.instancingFailed;
 }
 
 export const EMPTY_VIOLATION_IDS: ReadonlySet<string> = new Set<string>();
@@ -675,10 +670,6 @@ interface PlacedFurnitureItemProps {
   readonly renderModel: boolean;
   /** Whether this piece shows its camera-facing nameplate: the primary selection's, or a camera reference's. */
   readonly renderNamePlate: boolean;
-  readonly generatedInspectionActive: boolean;
-  readonly generatedExplodeProgress: number;
-  readonly generatedSelectedPartId: string | null;
-  readonly onGeneratedPartSelect: (partId: string) => void;
   readonly onAnimationComplete: (id: string) => void;
 }
 
@@ -692,10 +683,6 @@ const PlacedFurnitureItem = memo(function PlacedFurnitureItem({
   tableSettingCount,
   renderModel,
   renderNamePlate,
-  generatedInspectionActive,
-  generatedExplodeProgress,
-  generatedSelectedPartId,
-  onGeneratedPartSelect,
   onAnimationComplete,
 }: PlacedFurnitureItemProps): React.ReactElement | null {
   const catalogueItem = getCatalogueItem(placed.catalogueItemId);
@@ -740,9 +727,6 @@ const PlacedFurnitureItem = memo(function PlacedFurnitureItem({
           rotationY={drawnRotationY(placed)}
           scale={presentationScale}
           name={`furniture-${placed.id}-mesh`}
-          generatedExplodeProgress={generatedInspectionActive ? generatedExplodeProgress : 0}
-          generatedSelectedPartId={generatedInspectionActive ? generatedSelectedPartId : null}
-          onGeneratedPartSelect={generatedInspectionActive ? onGeneratedPartSelect : undefined}
         />
       ) : null}
       {(!renderModel || isSelected) && (
@@ -862,19 +846,6 @@ export function PlacedFurniture(): React.ReactElement {
   const activeReferenceId = useBookmarkStore((s) => s.activeReferenceId);
   const roomDims = useRoomDimensionsStore((s) => s.dimensions);
   const cameraInteractionActive = useCockpitStore((s) => s.cameraInteractionActive);
-  const inspectedPlacedItemId = useFurnitureInspectionStore(
-    (state) => state.inspectedPlacedItemId,
-  );
-  const generatedSelectedPartId = useFurnitureInspectionStore(
-    (state) => state.selectedGeneratedPartId,
-  );
-  const generatedExplodeProgress = useFurnitureInspectionStore(
-    (state) => state.explodeProgress,
-  );
-  const closeInspection = useFurnitureInspectionStore((state) => state.closeInspection);
-  const selectGeneratedPart = useFurnitureInspectionStore(
-    (state) => state.selectGeneratedPart,
-  );
   const limitFurnitureOverlays = shouldLimitPlannerFurnitureOverlays(size.width, cameraInteractionActive);
   const [failedInstancedVariantIds, setFailedInstancedVariantIds] =
     useState<ReadonlySet<string>>(new Set());
@@ -884,14 +855,6 @@ export function PlacedFurniture(): React.ReactElement {
   // One geometry and material per cover part for every dressed table, created
   // here once and disposed with the layout.
   const tableSettingResources = useOwnedTableSettingResources(1);
-
-  useEffect(() => {
-    if (inspectedPlacedItemId === null) return;
-    const stillPlaced = placedItems.some(
-      (placed) => placed.id === inspectedPlacedItemId && isSceneFurniturePlacement(placed),
-    );
-    if (!stillPlaced || !selectedIds.has(inspectedPlacedItemId)) closeInspection();
-  }, [closeInspection, inspectedPlacedItemId, placedItems, selectedIds]);
 
   // Track which items are currently animating their cloth unfurl
   const [animatingIds, setAnimatingIds] = useState<ReadonlySet<string>>(new Set());
@@ -996,11 +959,10 @@ export function PlacedFurniture(): React.ReactElement {
 
   const tableSettingCounts = useMemo(() => tableGroupedChairCounts(placedItems), [placedItems]);
 
-  // Repeated procedural and imported models share detailed material batches.
-  // Imported templates refresh the batch when their GLB finishes loading.
+  // Repeated models share detailed material batches.
   const { instancedItems, instancedIds } = useMemo(
-    () => plannerFurnitureRenderPartition(placedItems, inspectedPlacedItemId),
-    [inspectedPlacedItemId, placedItems],
+    () => plannerFurnitureRenderPartition(placedItems),
+    [placedItems],
   );
 
   if (timelinePreviewMode !== "inactive") {
@@ -1030,14 +992,9 @@ export function PlacedFurniture(): React.ReactElement {
           hasConstraintViolation={renderedConstraintViolationIds.has(placed.id)}
           tableSettingCount={tableSettingCounts.get(placed.id)}
           renderNamePlate={canRenderNameplate(placed.id)}
-          generatedInspectionActive={placed.id === inspectedPlacedItemId}
-          generatedExplodeProgress={generatedExplodeProgress}
-          generatedSelectedPartId={generatedSelectedPartId}
-          onGeneratedPartSelect={selectGeneratedPart}
           onAnimationComplete={handleAnimationComplete}
           renderModel={
             shouldRenderIndividualFurnitureModel({
-              inspected: placed.id === inspectedPlacedItemId,
               instanced: instancedIds.has(placed.id),
               instancingFailed: failedInstancedVariantIds.has(placed.catalogueItemId),
             })

@@ -139,7 +139,7 @@ async function grepSrc(pattern: RegExp): Promise<readonly string[]> {
 
 // 02 §3 BOH canon — these values may not drift from the design language.
 // T-615: the brass accent token is GONE (not aliased) and copper took its
-// place; --house-text-0 was consumed by FurnitureInspectionDock.css with no
+// place; --house-text-0 was consumed by one style sheet with no
 // definition anywhere, and is now defined.
 const HOUSE_CANON: Readonly<Record<string, string>> = {
   "--house-bg-0": "#0B0A09",
@@ -559,7 +559,6 @@ const REGISTER_EXEMPT: readonly RegExp[] = [
   /DollhouseStage\.tsx/,
   /NavMarkers\.tsx/,
   /TravelControls\.tsx/,
-  /TwinMinimap\.tsx/,
   /CockpitEvidenceBeam\.tsx/,
   // Fix round 2: the same rule, applied to the venue's OWN materials and the
   // in-scene affordances drawn beside them. Round 1's by-hue sweep reached
@@ -605,14 +604,11 @@ const REGISTER_EXEMPT: readonly RegExp[] = [
  * makes this list wrong and fails too. Neither can pass quietly.
  */
 const GOLD_HANDOFF: Readonly<Record<string, string>> = {
-  "pages/landing/rite.css": "Lane 2 (retired page, redirected in R1)",
-  "pages/living-hall/living-hall.css": "Lane 2 (retired page, redirected in R1)",
   "twin/measure/measure.css": "Lane 3",
   "twin/shell/FloorConstellation.tsx": "Lane 3",
   "twin/shell/quick-actions.css": "Lane 3",
   "twin/shell/room-dossier.css": "Lane 3",
   "twin/shell/room-selector.css": "Lane 3",
-  "twin/shell/viewpoint-plan.css": "Lane 3",
   "twin/tags/tags.css": "Lane 3",
   "twin/tour/tour.css": "Lane 3",
   "twin/twin.css": "Lane 3",
@@ -677,8 +673,7 @@ const NOT_A_PAGE: readonly RegExp[] = [
   /^components[\\/](?:editor|planner-chrome|planner-hud|truth|evidence)[\\/]/,
   /^components[\\/](?:CameraReferenceComposer|CirculationOverlay|MeasurementOverlay|PlacementHint|SectionSlider|TapeMeasure)\.tsx$/,
   /^components[\\/]shared[\\/](?:FloatingWidgetFrame|RouteArrival)\.css$/,
-  /^pages[\\/](?:BlueprintPage\.tsx|EvidenceChipFixturePage\.css|RoomWalkPage\.css|RoomShowcasePage\.css|TradesHallVisualPage\.css)$/,
-  /^pages[\\/](?:landing|living-hall)[\\/]/,
+  /^pages[\\/](?:BlueprintPage\.tsx|EvidenceChipFixturePage\.css|RoomWalkPage\.css|TradesHallVisualPage\.css)$/,
 ];
 /** What is smaller and may be: two of the client's dock in the planner's shell, and what is only ever on paper. */
 const PAGE_FLOOR_HANDOFF: readonly string[] = [

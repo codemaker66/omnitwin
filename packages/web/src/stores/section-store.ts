@@ -1,9 +1,5 @@
 import { create } from "zustand";
 
-// ---------------------------------------------------------------------------
-// Store interface
-// ---------------------------------------------------------------------------
-
 export interface SectionState {
   /** Current section plane height in meters. Everything above this is clipped. */
   readonly height: number;
@@ -23,10 +19,6 @@ export interface SectionState {
 export function clampHeight(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
-
-// ---------------------------------------------------------------------------
-// Store
-// ---------------------------------------------------------------------------
 
 /**
  * Section store — controls the ceiling clipping plane height.

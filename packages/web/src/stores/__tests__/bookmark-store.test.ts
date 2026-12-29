@@ -157,43 +157,6 @@ describe("addReferenceBookmark", () => {
 });
 
 // ---------------------------------------------------------------------------
-// removeBookmark
-// ---------------------------------------------------------------------------
-
-describe("removeBookmark", () => {
-  it("removes a bookmark by ID", () => {
-    useBookmarkStore.getState().addBookmark("A", [0, 0, 0], [0, 0, 0]);
-    const id = useBookmarkStore.getState().bookmarks[0]?.id ?? "";
-    useBookmarkStore.getState().removeBookmark(id);
-    expect(useBookmarkStore.getState().bookmarks).toHaveLength(0);
-  });
-
-  it("only removes the matching bookmark", () => {
-    useBookmarkStore.getState().addBookmark("A", [0, 0, 0], [0, 0, 0]);
-    useBookmarkStore.getState().addBookmark("B", [1, 1, 1], [1, 1, 1]);
-    const idA = useBookmarkStore.getState().bookmarks[0]?.id ?? "";
-    useBookmarkStore.getState().removeBookmark(idA);
-    const remaining = useBookmarkStore.getState().bookmarks;
-    expect(remaining).toHaveLength(1);
-    expect(remaining[0]?.name).toBe("B");
-  });
-
-  it("no-ops for non-existent ID", () => {
-    useBookmarkStore.getState().addBookmark("A", [0, 0, 0], [0, 0, 0]);
-    useBookmarkStore.getState().removeBookmark("non-existent");
-    expect(useBookmarkStore.getState().bookmarks).toHaveLength(1);
-  });
-
-  it("can remove default bookmarks", () => {
-    useBookmarkStore.getState().initialize({ width: 21, length: 10.5, height: 7 });
-    useBookmarkStore.getState().removeBookmark("default-entrance");
-    const names = useBookmarkStore.getState().bookmarks.map((b) => b.name);
-    expect(names).not.toContain("Entrance View");
-    expect(useBookmarkStore.getState().bookmarks).toHaveLength(2);
-  });
-});
-
-// ---------------------------------------------------------------------------
 // requestNavigation
 // ---------------------------------------------------------------------------
 
