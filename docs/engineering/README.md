@@ -96,6 +96,20 @@ journal (refusing a drifted one), seeds it once (`src/db/seed.ts`, only while
 it has no Trades Hall venue), runs the suite and fails unless the report shows
 every test ran and passed. Its receipts are in `.test-results/integration-db/`.
 
+### Page tests on a slow machine
+
+React draws, does what comes after the drawing and draws again, in turns of five
+milliseconds. A slow machine ends a turn after the first piece, and a test that looked
+just then saw a page half way through: green on one machine, red on the next. In page
+tests a turn ends when its work is done (`packages/web/src/test/react-turns.ts`, which
+the set-up of every test file calls). A test of what is seen or pressed between two
+pieces has to ask for a browser's turns: `onEachDrawing` and `keyboardAsDrawn`
+(`src/test/each-drawing.ts`) do, and `turnsAsInABrowser` does nothing else. An answer
+that comes in its own time, from a server or from the device's store, is still waited
+for by the test itself. `findBy…` and `waitFor` give it five seconds
+(`src/test/page-waits.ts`); a shorter limit of a test's own is for proving that something
+comes quickly, not for saving time.
+
 ### Database concurrency regressions
 
 `packages/api/src/__tests__/route-atomicity-postgres.test.ts` exercises actual

@@ -185,9 +185,13 @@ beforeAll(async () => {
   // The persistent staff shell's code is asked for with Clerk's and the
   // page's while access is checked, so a browser holds it by the time an
   // account is confirmed. Transform it once here, so the first case does not
-  // pay for the whole shell's first compile inside its wait for the page.
-  await import("../../dashboard/DashboardLayout.js");
-});
+  // pay for the whole shell's first compile inside its wait for the page. The
+  // public pages that are the real ones here take as long.
+  await Promise.all([
+    import("../../dashboard/DashboardLayout.js"), import("../../../pages/SubscriptionsNotPublicPage.js"),
+    import("../../../pages/RoomsHomePage.js"), import("../../../pages/fresh/FreshPage.js"),
+  ]);
+}, 60_000);
 afterAll(() => {
   browserSettings.enableCSSFileLoading = previousCssLoading;
   browserSettings.handleDisabledFileLoadingAsSuccess = previousDisabledLoading;
@@ -441,7 +445,8 @@ describe("reaching for a link", () => {
     await screen.findByRole("heading", { name: "Venviewer subscriptions are not yet public" });
     expect(probe.loaded).toEqual([]);
     press(html);
-    await vi.waitFor(() => { expect(probe.loaded).toEqual(["ClerkRouteProvider", page]); });
+    // The two are read here for the first time, which can take a slow machine most of Vitest's own second.
+    await vi.waitFor(() => { expect(probe.loaded).toEqual(["ClerkRouteProvider", page]); }, { timeout: 5_000 });
     expect(probe.rendered).toEqual([]);
   });
 

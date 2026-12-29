@@ -8,6 +8,7 @@
 // The people are the made-up staff of the journeys' seed: admin, manager, staff, sales, hallkeeper, client; `guest` is
 // somebody not signed in. steps.mjs exports a default async function ({ page, size }) that presses and types as they
 // would, and throws when something is not as it should be; the pictures are taken after it, once the page is at rest.
+import { spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
@@ -17,7 +18,10 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const { chromium, devices } = createRequire(join(root, 'packages/web/package.json'))('@playwright/test');
 const WEB = 'http://127.0.0.1:5183';
 
-const [who, path, flag, file] = process.argv.slice(2);
+const [who, typed, flag, file] = process.argv.slice(2);
+// Git Bash on Windows hands "/dashboard" over as a folder of its own ("C:/Program Files/Git/dashboard").
+const bashRoot = process.platform === 'win32' && /^[a-z]:\//iu.test(typed ?? '') ? spawnSync('cygpath', ['-m', '/'], { encoding: 'utf8' }).stdout?.trim() : undefined;
+const path = bashRoot && typed.startsWith(bashRoot) ? `/${typed.slice(bashRoot.length).replace(/^\//u, '')}` : typed;
 if (who === undefined || !path?.startsWith('/') || (flag !== undefined && (flag !== '--do' || file === undefined))) {
   console.log('Usage: node .claude/skills/verify/look.mjs <person or guest> </path> [--do <steps.mjs>]');
   process.exit(2);

@@ -150,6 +150,8 @@ describe("RotaView", () => {
     expect(within(panel).getByText("13 hours 30 minutes, ending the next day.")).toBeDefined();
     expect(within(panel).getByText("Nobody is told until the week is published.")).toBeDefined();
 
+    // The week is read again once the shift is added. Here that reading never ends, so what is looked at below stands without it.
+    mocks.week.mockReturnValue(new Promise<RotaWeek>(() => undefined));
     fireEvent.click(within(panel).getByRole("button", { name: "Add shift" }));
     await waitFor(() => { expect(mocks.create).toHaveBeenCalledTimes(1); });
     expect(mocks.create).toHaveBeenCalledWith(VENUE, {
