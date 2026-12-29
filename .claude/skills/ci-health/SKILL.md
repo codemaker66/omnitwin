@@ -50,7 +50,9 @@ for or raced. The usual causes here, most common first:
 - a page test that looks before the page has caught up, or presses straight after the page first shows;
 - a fixed wait, or a limit in milliseconds, on a machine that was busy;
 - something left running by the test before: an e-mail, a timer, a connection;
-- a database or a browser that could not start.
+- a database or a browser that could not start;
+- a download of the code that crawled: the log holds `Operation too slow` and `Waiting … seconds before trying again`, and the job goes on by
+  itself (T-1106). Three in a row in one job fail it: that is GitHub's network, not the change.
 
 Show the cause before mending it: make the slow thing slow on purpose and see the test fail every time. After the mend,
 run it many times on a machine that is kept busy. If it only fails less often, the cause is still there.

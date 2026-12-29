@@ -82,18 +82,18 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# A download of the code that has gone silent is given up after three minutes
-# (less than 1 KB a second for that long), and the checkout action then tries
-# it again, up to three times in all. Left alone, git waits for good: on
-# 25 December 2026 five machines stood still like that, for 8 to 42 minutes,
-# until something else ended the job. Not sooner than three minutes:
-# of the 20,421 checkouts of the three weeks before, eight took longer than
-# that, and every one ended well. A job without a limit of its own may run for
-# six hours, so each has one. .github/scripts/silent-downloads.test.mjs holds
-# both.
+# A download of the code that stands still or crawls is given up after a
+# minute below 1 MB a second, and the checkout action then tries it again over
+# a new connection, up to three times in all. Left alone, git waits for good:
+# since 25 December 2026 about one download in five hundred has come at a few
+# hundred KB a second, and held its job for 8 to 45 minutes until something
+# else ended it. The first limit here, 1 KB a second for three minutes, let
+# them pass. One that is well brings 15 MB a second and more. A job without a
+# limit of its own may run for six hours, so each has one.
+# .github/scripts/silent-downloads.test.mjs holds both.
 env:
-  GIT_HTTP_LOW_SPEED_LIMIT: 1000
-  GIT_HTTP_LOW_SPEED_TIME: 180
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000000
+  GIT_HTTP_LOW_SPEED_TIME: 60
 
 jobs:
   changes:
