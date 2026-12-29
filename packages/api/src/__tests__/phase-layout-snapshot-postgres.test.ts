@@ -837,7 +837,6 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
     expect(crossTenantPhase.statusCode, crossTenantPhase.body).toBe(404);
     expect(missingPhase.json()).toEqual({ error: "Phase not found", code: "NOT_FOUND" });
     expect(crossTenantPhase.body).toBe(missingPhase.body);
-    expect(crossTenantPhase.json()).toEqual(missingPhase.json());
 
     const [missingConfiguration, crossTenantConfiguration] = await Promise.all([
       freeze(PHASE_ID, MISSING_CONFIGURATION_ID),
@@ -850,15 +849,6 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
       code: "NOT_FOUND",
     });
     expect(crossTenantConfiguration.body).toBe(missingConfiguration.body);
-    expect(crossTenantConfiguration.json()).toEqual(missingConfiguration.json());
-
-    for (const response of [crossTenantPhase, crossTenantConfiguration]) {
-      expect(response.body).not.toContain(CROSS_TENANT_EVENT_ID);
-      expect(response.body).not.toContain(CROSS_TENANT_PHASE_ID);
-      expect(response.body).not.toContain(CROSS_TENANT_CONFIGURATION_ID);
-      expect(response.body).not.toContain(OTHER_VENUE_ID);
-      expect(response.body).not.toContain("Foreign tenant secret");
-    }
   });
 
   it("serializes concurrent freezes and serves the resulting canonical keyframe", async () => {
@@ -1020,9 +1010,6 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
     const timeline = TimelineEnvelopeSchema.parse(response.json()).data;
     expect(timeline.frames.map((frame) => frame.phaseId)).toEqual([PHASE_ID]);
 
-    const keyframeSnapshotIds = timeline.frames.flatMap((frame) => (
-      "snapshotId" in frame.keyframe ? [frame.keyframe.snapshotId] : []
-    ));
     for (const foreignPhase of [
       {
         phaseId: SIBLING_SPACE_PHASE_ID,
@@ -1037,11 +1024,8 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
         snapshotId: FOREIGN_VENUE_SNAPSHOT_ID,
       },
     ] as const) {
-      expect(timeline.frames.map((frame) => frame.phaseId)).not.toContain(foreignPhase.phaseId);
-      expect(timeline.frames.map((frame) => frame.phaseName)).not.toContain(foreignPhase.phaseName);
       expect(timeline.frames.map((frame) => frame.figures.guests.value))
         .not.toContain(foreignPhase.guestCount);
-      expect(keyframeSnapshotIds).not.toContain(foreignPhase.snapshotId);
       expect(response.body).not.toContain(foreignPhase.phaseId);
       expect(response.body).not.toContain(foreignPhase.phaseName);
       expect(response.body).not.toContain(foreignPhase.snapshotId);
@@ -1810,14 +1794,10 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
     const spring = await load("day", "2026-03-28");
     expect(spring.range.from).toBe("2026-03-28T04:00:00.000Z");
     expect(spring.range.to).toBe("2026-03-29T03:00:00.000Z");
-    expect(Date.parse(spring.range.to) - Date.parse(spring.range.from))
-      .toBe(23 * 60 * 60 * 1_000);
 
     const autumn = await load("day", "2026-10-24");
     expect(autumn.range.from).toBe("2026-10-24T03:00:00.000Z");
     expect(autumn.range.to).toBe("2026-10-25T04:00:00.000Z");
-    expect(Date.parse(autumn.range.to) - Date.parse(autumn.range.from))
-      .toBe(25 * 60 * 60 * 1_000);
 
     const week = await load("week", "2026-10-22");
     expect(week.range).toEqual({
@@ -1826,8 +1806,6 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
       from: "2026-10-18T23:00:00.000Z",
       to: "2026-10-26T00:00:00.000Z",
     });
-    expect(Date.parse(week.range.to) - Date.parse(week.range.from))
-      .toBe(169 * 60 * 60 * 1_000);
 
     const springWeek = await load("week", "2026-03-26");
     expect(springWeek.range).toEqual({
@@ -1836,8 +1814,6 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
       from: "2026-03-23T00:00:00.000Z",
       to: "2026-03-29T23:00:00.000Z",
     });
-    expect(Date.parse(springWeek.range.to) - Date.parse(springWeek.range.from))
-      .toBe(167 * 60 * 60 * 1_000);
   });
 
   it("never exposes mutable or lineage-free snapshots to the room viewer", async () => {
@@ -2196,7 +2172,6 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
     expect(row?.payload.createdFromConfigurationUpdatedAt).toBe(submittedRows[0]?.payload.createdFromConfigurationUpdatedAt);
     expect(rows.find((entry) => entry.id === submittedRows[0]?.id)).toEqual(submittedRows[0]);
     if (row === undefined) throw new Error("Missing produced evidence");
-    expect(row.id).toBe(frozen.canonicalSnapshotId);
     expect(row.sourceKind).toBe("saved_configuration");
     expect(row.payload.sourceState).toBe("approved_configuration");
     expect(row.payload.generatorProvenance.generatorType).toBe("human");

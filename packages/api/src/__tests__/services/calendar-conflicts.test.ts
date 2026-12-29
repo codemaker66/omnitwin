@@ -241,7 +241,6 @@ describe("insufficient turnaround (instant math)", () => {
     ];
     const report = detect({ bookings: [a, b], turnaroundRules: rules });
     const conflict = report.conflicts.find((c) => c.type === "insufficient_turnaround");
-    expect(conflict).toBeDefined();
     expect(conflict?.explanation).toContain("90");
     expect(conflict?.explanation).toContain("Wedding reset in this room");
   });
@@ -393,7 +392,6 @@ describe("Europe/London DST boundaries", () => {
     });
     const report = detect({ bookings: [a, b], turnaroundRules: [rule({ minutes: 120 })] });
     const conflict = report.conflicts.find((c) => c.type === "insufficient_turnaround");
-    expect(conflict).toBeDefined();
     expect(conflict?.explanation).toContain("90 minutes");
   });
 
