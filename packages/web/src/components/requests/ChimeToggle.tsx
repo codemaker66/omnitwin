@@ -3,8 +3,6 @@ import { Bell, BellOff } from "lucide-react";
 import { isChimeEnabled, playArrivalChime, setChimeEnabled, subscribeChime, unlockChime } from "../../lib/sound-registry.js";
 import "./slot-requests.css";
 
-const NEVER_ON = (): boolean => false;
-
 /**
  * "Chime on arrivals": opt-in, per device, from the board (goal 19 D3
  * "Sound"). The press that turns it on is the gesture that unlocks audio, and
@@ -12,7 +10,7 @@ const NEVER_ON = (): boolean => false;
  * loses nothing; the ring and the words carry the signal.
  */
 export function ChimeToggle(): ReactElement {
-  const on = useSyncExternalStore(subscribeChime, isChimeEnabled, NEVER_ON);
+  const on = useSyncExternalStore(subscribeChime, isChimeEnabled);
   return (
     <button
       type="button"

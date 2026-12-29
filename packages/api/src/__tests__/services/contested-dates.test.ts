@@ -2,11 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { CalendarBookingEntry } from "@omnitwin/types";
 import { contestedDates } from "../../services/contested-dates.js";
 
-// ---------------------------------------------------------------------------
-// Contested dates (roadmap N3): the rooms and times more than one live
-// booking wants, grouped so each date is listed once with its ladder.
-// ---------------------------------------------------------------------------
-
 const HALL = "00000000-0000-4000-8000-0000000000a1";
 const SALOON = "00000000-0000-4000-8000-0000000000a2";
 

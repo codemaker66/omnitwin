@@ -14,7 +14,6 @@ import { useCardsStore } from "../../../stores/cards-store.js";
 import { useCatalogueStore } from "../../../stores/catalogue-store.js";
 import { useCockpitStore } from "../../../stores/cockpit-store.js";
 import { usePlacementStore } from "../../../stores/placement-store.js";
-import { useRailDropStore } from "../../../stores/rail-drop-store.js";
 import { useSelectionStore } from "../../../stores/selection-store.js";
 import { getCatalogueItemBySlug } from "../../../lib/catalogue.js";
 
@@ -22,8 +21,7 @@ import { getCatalogueItemBySlug } from "../../../lib/catalogue.js";
 // The rail (T-671 slice 12′; card-dock spec §3, §4, §7.1, §12; Q-13): eight
 // named mini-cards and More at rest, armed by a click or by keys 1–8, the
 // card again (or its digit) cancelling; never opening anything on hover; the
-// hint on a card's first three arms; hidden in Walk; and its place published
-// for putting a piece back.
+// hint on a card's first three arms; and hidden in Walk.
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
@@ -32,7 +30,6 @@ beforeEach(() => {
   useCatalogueStore.getState().disarm();
   useCockpitStore.getState().setWalkMode(false);
   usePlacementStore.getState().clearAll();
-  useRailDropStore.getState().reset();
   useSelectionStore.getState().clearSelection();
 });
 afterEach(() => {
@@ -172,13 +169,6 @@ describe("where it shows", () => {
     render(<Rail />);
     act(() => { useCockpitStore.getState().setWalkMode(true); });
     expect(screen.queryByRole("toolbar", { name: "Furniture cards" })).toBeNull();
-  });
-
-  it("publishes its place for putting a piece back, and forgets it when it goes", () => {
-    const { unmount } = render(<Rail />);
-    expect(useRailDropStore.getState().rect).not.toBeNull();
-    unmount();
-    expect(useRailDropStore.getState().rect).toBeNull();
   });
 });
 

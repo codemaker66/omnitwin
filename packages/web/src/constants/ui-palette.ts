@@ -10,12 +10,6 @@
 /** Primary brand accent — used for callouts, highlights, primary CTAs. */
 export const GOLD = "#c98a5b";
 
-/** Success / completion — checked rows, "Setup complete" state. */
-export const GREEN = "#5ba870";
-
-/** Page background on dark UIs (hallkeeper sheet). */
-export const DARK_BG = "#111";
-
 /** Slightly-lifted surface — panels, cards, headers on dark UIs. */
 export const CARD_BG = "#1a1a1d";
 

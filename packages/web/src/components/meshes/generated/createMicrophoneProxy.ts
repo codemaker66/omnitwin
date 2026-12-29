@@ -416,7 +416,7 @@ function createBase(
   registry: RuntimeRegistry,
   materials: MicrophoneMaterials,
   options: MicrophoneProxyOptions,
-): { readonly assembly: Group; readonly parts: readonly Object3D[]; readonly controls: readonly Object3D[] } {
+): { readonly parts: readonly Object3D[]; readonly controls: readonly Object3D[] } {
   const assembly = createContainer(root, registry, "base-assembly", boxCollider([0.10, 0.03345, 0.10]));
 
   const upperShell = createRoundedPart(
@@ -493,7 +493,6 @@ function createBase(
   );
 
   return {
-    assembly,
     parts: [upperShell, lowerPlinth, seam, feet],
     controls: [switchBezel, indicator],
   };
@@ -606,7 +605,7 @@ function createCapsule(
   registry: RuntimeRegistry,
   materials: MicrophoneMaterials,
   options: MicrophoneProxyOptions,
-): { readonly assembly: Group; readonly parts: readonly Object3D[] } {
+): { readonly parts: readonly Object3D[] } {
   const assembly = createContainer(root, registry, "capsule-assembly", cylinderCollider(0.010, 0.042, "z"));
   const rearCollar = createPart(
     assembly,
@@ -670,7 +669,6 @@ function createCapsule(
     true,
   );
   return {
-    assembly,
     parts: [rearCollar, transitionCollar, barrel, grilleRing, grilleFace, grilleCells],
   };
 }
@@ -744,15 +742,10 @@ export function createMicrophoneProxy(options: MicrophoneProxyOptions = {}): Gro
   root.userData.provenance = "generated";
   root.userData.authority = "presentation-only";
   root.userData.measuredGeometry = false;
-  root.userData.operational = false;
-  root.userData.sourceKind = "ai-generated-image";
-  root.userData.generator = "OpenAI ImageGen";
-  root.userData.geometryKind = "procedural-generated-stand-in";
   root.userData.evidenceSource =
     "packages/web/src/assets/generated-furniture/provenance-manifest-v1.json#microphone";
   root.userData.evidenceImage =
     "packages/web/src/assets/generated-furniture/microphone-imagegen-v1.png";
-  root.userData.colliderAuthority = "metadata-only";
   root.userData.limitations = [
     "AI-generated appearance reference; not measured venue evidence",
     "rear connector, cable routing, internals, and acoustic behaviour are not evidenced",

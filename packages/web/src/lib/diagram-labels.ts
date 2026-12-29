@@ -21,7 +21,7 @@ export interface DiagramLabel {
   readonly position: readonly [number, number, number];
 }
 
-/** Category → code prefix mapping (must match manifest-generator.ts). */
+/** Category → code prefix mapping. */
 const CATEGORY_PREFIX: Readonly<Record<string, string>> = {
   stage: "S",
   table: "T",

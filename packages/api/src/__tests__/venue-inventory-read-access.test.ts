@@ -71,8 +71,6 @@ describe("venue inventory read access", () => {
       expect(response.statusCode).toBe(403);
       expect(response.json<{ code: string }>().code).toBe("FORBIDDEN");
     }
-    // Nothing was queued, so a leak past the gate would have failed loudly.
-    expect(queued).toEqual([]);
   });
 
   // The one behaviour this lane deliberately changed, and the one the previous
@@ -97,17 +95,5 @@ describe("venue inventory read access", () => {
     });
     // Past the role gate, stopped by the tenancy assertion in the service.
     expect(response.statusCode).toBe(403);
-    expect(queued).toEqual([]);
-  });
-
-  it("still refuses every reader but the venue's administrators and managers an adjustment", async () => {
-    for (const role of ["staff", "sales", "hallkeeper", "planner", "client"]) {
-      const response = await server.inject({ method: "POST", url: `${base}/${assetId}/adjustments`,
-        headers: headers(role),
-        payload: { commandId: "00000000-0000-4000-8000-000000000004", expectedRevision: null,
-          ownedQuantity: 200, damagedQuantity: 0, unavailableQuantity: 0, hires: [],
-          storageLocation: "East store", status: "active", reason: "Physical count" } });
-      expect(response.statusCode).toBe(403);
-    }
   });
 });

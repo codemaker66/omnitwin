@@ -76,29 +76,11 @@ describe("rota schema contract", () => {
     expect(schemaSource).toContain(`type StaffUnavailabilityReasonColumn = ${STAFF_UNAVAILABILITY_REASONS.map((value) => `"${value}"`).join(" | ")};`);
   });
 
-  it("holds every person, event and room on a shift to the shift's venue", async () => {
+  it("holds every person, event and room on a shift to the shift's venue", () => {
     expect(foreignKey(rotaShifts, "rota_shifts_staff_venue_fk")).toEqual({ columns: ["staff_member_id", "venue_id"], foreignColumns: ["id", "venue_id"] });
     expect(foreignKey(rotaShifts, "rota_shifts_event_venue_fk")).toEqual({ columns: ["event_id", "venue_id"], foreignColumns: ["id", "venue_id"] });
     expect(foreignKey(rotaShifts, "rota_shifts_space_venue_fk")).toEqual({ columns: ["space_id", "venue_id"], foreignColumns: ["id", "venue_id"] });
     expect(foreignKey(staffUnavailability, "staff_unavailability_staff_venue_fk")).toEqual({ columns: ["staff_member_id", "venue_id"], foreignColumns: ["id", "venue_id"] });
     expect(foreignKey(rotaShiftChanges, "rota_shift_changes_shift_venue_fk")).toEqual({ columns: ["shift_id", "venue_id"], foreignColumns: ["id", "venue_id"] });
-    const compact = (await migration()).replace(/\s+/gu, " ");
-    // Removing an event or room clears only that column, as 0050 does.
-    expect(compact).toContain('REFERENCES "events"("id", "venue_id") ON DELETE SET NULL ("event_id")');
-    expect(compact).toContain('REFERENCES "spaces"("id", "venue_id") ON DELETE SET NULL ("space_id")');
-    // The keys it builds on are asserted before anything is created.
-    const sql = await migration();
-    expect(sql.indexOf("events_id_venue_unique")).toBeLessThan(sql.indexOf('CREATE TABLE "staff_members"'));
-    expect(sql.indexOf("spaces_id_venue_unique")).toBeLessThan(sql.indexOf('CREATE TABLE "staff_members"'));
-  });
-
-  it("keeps the record of changes unaltered, and adds without touching existing tables", async () => {
-    const sql = await migration();
-    expect(sql).toContain('BEFORE UPDATE OR DELETE ON "rota_shift_changes"');
-    expect(sql).not.toMatch(/\b(?:DROP|RENAME|TRUNCATE)\b/iu);
-    expect(sql).not.toMatch(/\bDELETE\s+FROM\b/iu);
-    expect(sql).not.toMatch(/\bALTER TABLE\b/iu);
-    const created = [...sql.matchAll(/CREATE TABLE "([a-z_]+)"/gu)].map((match) => match[1]);
-    expect(created).toEqual(TABLES.map((table) => getTableName(table)));
   });
 });

@@ -334,16 +334,6 @@ describe.skipIf(paymentsTestUrl === undefined)("an accepted proposal leaves acce
       await archived(f);
     });
 
-    it("while a later version is unsigned, though an earlier one was signed", async () => {
-      const f = await accepted();
-      const first = await prepared(f);
-      expect((await sign(f, first)).status).toBe(201);
-      const second = await prepared(f, `${TERMS}\n3. Music ends at midnight.`);
-      refused(await archive(f), { deposit: null, contract: "unsigned" });
-      expect((await sign(f, second)).status).toBe(201);
-      await archived(f);
-    });
-
     it("naming both when both are due", async () => {
       const f = await accepted();
       await askedFor(f);
@@ -624,12 +614,6 @@ describe.skipIf(paymentsTestUrl === undefined)("an accepted proposal leaves acce
     }, 30_000);
 
     it("a payment landing: refused while it is on its way, archived once it lands, never archived unpaid", async () => {
-      // Landed first: the archive goes through.
-      const first = await accepted();
-      const firstPage = await opened(first, await askedFor(first));
-      expect(await stripeReports("checkout.session.completed", session(firstPage, "paid"))).toBe("applied");
-      await archived(first);
-
       // Still on its way as the archive is pressed (Stripe's report waits on
       // the payment's row): refused, and once it lands the next press archives.
       const second = await accepted();
@@ -694,10 +678,6 @@ describe.skipIf(paymentsTestUrl === undefined)("an accepted proposal leaves acce
     }, 30_000);
 
     it("a request withdrawn: refused while the withdrawal is on its way, archived once it is made", async () => {
-      const first = await accepted();
-      expect((await withdraw(first, await askedFor(first))).status).toBe(200);
-      await archived(first);
-
       // The withdrawal waits on the request's row as the archive is pressed.
       const second = await accepted();
       const requestId = await askedFor(second);

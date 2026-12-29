@@ -3,22 +3,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { domainSeparatedSha256, toCanonicalJson } from "../canonical-json.js";
-import { inspectUniversalIntakeWithSourceFacts } from "../intake-receipt.js";
+import { inspectUniversalIntakeWithSourceFactsV5 } from "../intake-receipt.js";
 import {
-  FOUNDRY_OPERATOR_EVIDENCE_CHECKLIST_DIGEST_DOMAIN,
-  FoundryOperatorEvidenceChecklistV1Schema,
-  compileFoundryOperatorEvidenceChecklistV1,
-  serializeFoundryOperatorEvidenceChecklistV1,
-  verifyFoundryOperatorEvidenceChecklistV1,
-  type FoundryOperatorEvidenceChecklistV1,
-} from "../operator-evidence-checklist.js";
+  FOUNDRY_OPERATOR_EVIDENCE_CHECKLIST_V5_DIGEST_DOMAIN,
+  FoundryOperatorEvidenceChecklistV5Schema,
+  compileFoundryOperatorEvidenceChecklistV5,
+  serializeFoundryOperatorEvidenceChecklistV5,
+  verifyFoundryOperatorEvidenceChecklistV5,
+  type FoundryOperatorEvidenceChecklistV5,
+} from "../operator-evidence-checklist-v5.js";
 import {
   FOUNDRY_SOURCE_READINESS_LANE_IDS,
-  FOUNDRY_SOURCE_READINESS_MAP_DIGEST_DOMAIN,
-  FoundrySourceReadinessMapV1Schema,
-  compileFoundrySourceReadinessMapV1,
-  type FoundrySourceReadinessMapV1,
-} from "../source-readiness.js";
+  FOUNDRY_SOURCE_READINESS_MAP_V5_DIGEST_DOMAIN,
+  FoundrySourceReadinessMapV5Schema,
+  compileFoundrySourceReadinessMapV5,
+  type FoundrySourceReadinessMapV5,
+} from "../source-readiness-v5.js";
 
 const cleanup: string[] = [];
 
@@ -82,13 +82,13 @@ async function inspect(
   files: Readonly<Record<string, Uint8Array | string>>,
 ): Promise<{
   readonly root: string;
-  readonly readiness: FoundrySourceReadinessMapV1;
+  readonly readiness: FoundrySourceReadinessMapV5;
 }> {
   const root = await fixtureRoot(files);
-  const inspected = await inspectUniversalIntakeWithSourceFacts(root);
+  const inspected = await inspectUniversalIntakeWithSourceFactsV5(root);
   return {
     root,
-    readiness: compileFoundrySourceReadinessMapV1({
+    readiness: compileFoundrySourceReadinessMapV5({
       receipt: inspected.receipt,
       sourceFacts: inspected.sourceFacts,
     }),
@@ -102,23 +102,23 @@ type Mutable<T> = T extends readonly (infer Item)[]
     : T;
 
 function reissueChecklist(
-  value: FoundryOperatorEvidenceChecklistV1,
-  mutate: (draft: Mutable<FoundryOperatorEvidenceChecklistV1>) => void,
+  value: FoundryOperatorEvidenceChecklistV5,
+  mutate: (draft: Mutable<FoundryOperatorEvidenceChecklistV5>) => void,
 ): unknown {
   const draft = structuredClone(
     value,
-  ) as Mutable<FoundryOperatorEvidenceChecklistV1>;
+  ) as Mutable<FoundryOperatorEvidenceChecklistV5>;
   mutate(draft);
   const { checklistSha256: _checklistSha256, ...payload } = draft;
   draft.checklistSha256 = domainSeparatedSha256(
-    FOUNDRY_OPERATOR_EVIDENCE_CHECKLIST_DIGEST_DOMAIN,
+    FOUNDRY_OPERATOR_EVIDENCE_CHECKLIST_V5_DIGEST_DOMAIN,
     toCanonicalJson(payload),
   );
   return draft;
 }
 
 function reissueReadinessWithFutureUnknown(
-  value: Extract<FoundrySourceReadinessMapV1, { readonly state: "available" }>,
+  value: Extract<FoundrySourceReadinessMapV5, { readonly state: "available" }>,
 ): unknown {
   const draft = structuredClone(value) as Mutable<typeof value>;
   const file = draft.files.find((candidate) => candidate.path === "scene.obj");
@@ -136,7 +136,7 @@ function reissueReadinessWithFutureUnknown(
   laneUnknown.code = "ZZZ_FUTURE_UNKNOWN";
   const { readinessSha256: _readinessSha256, ...payload } = draft;
   draft.readinessSha256 = domainSeparatedSha256(
-    FOUNDRY_SOURCE_READINESS_MAP_DIGEST_DOMAIN,
+    FOUNDRY_SOURCE_READINESS_MAP_V5_DIGEST_DOMAIN,
     toCanonicalJson(payload),
   );
   return draft;
@@ -150,21 +150,21 @@ function injectUnexpectedField(
   (value as Record<string, unknown>)[key] = fieldValue;
 }
 
-describe("Foundry Operator Evidence Checklist V1", () => {
+describe("Foundry Operator Evidence Checklist V5", () => {
   it("builds one deterministic request per readiness gap and source-fact unknown", async () => {
     const inspected = await inspect({
       "geometry/survey.e57": e57Fixture(),
       "geometry/shell.glb": glbFixture(),
       "geometry/shell.obj": "v 0 0 0\nv 2 0 0\nv 0 3 0\nf 1 2 3\n",
-      "images/view.jpg": Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
-      "runtime/room.spz": Buffer.from([0x1f, 0x8b, 0x08, 0x00]),
-      "camera-calibration.yaml": "camera: pinhole\n",
+      "plans/floor.pdf": "a drawing\n",
+      "runtime/room.usda": "a scene\n",
+      "gnss_imu_data.log": "a sensor log\n",
       "notes.opaque": "operator notes\n",
     });
-    const first = compileFoundryOperatorEvidenceChecklistV1({
+    const first = compileFoundryOperatorEvidenceChecklistV5({
       readiness: inspected.readiness,
     });
-    const second = compileFoundryOperatorEvidenceChecklistV1({
+    const second = compileFoundryOperatorEvidenceChecklistV5({
       readiness: inspected.readiness,
     });
     if (first.state !== "available") throw new Error("expected an available checklist");
@@ -172,7 +172,7 @@ describe("Foundry Operator Evidence Checklist V1", () => {
 
     expect(second).toEqual(first);
     expect(first).toMatchObject({
-      schemaVersion: "omnitwin.foundry.operator-evidence-checklist.v1",
+      schemaVersion: "omnitwin.foundry.operator-evidence-checklist.v5",
       meaning: "pre_admission_operator_evidence_action_plan",
       basis: "exact_source_readiness_map",
       receiptSha256: inspected.readiness.receiptSha256,
@@ -255,7 +255,7 @@ describe("Foundry Operator Evidence Checklist V1", () => {
       OBJ_TRIANGULATION_UNKNOWN: "bounded_inspection:normal",
       OBJ_UNITS_UNKNOWN: "source_provenance:normal",
       OBJ_UP_AXIS_UNKNOWN: "source_provenance:normal",
-      OUTSIDE_SOURCE_FACTS_V1: "bounded_inspection:high",
+      OUTSIDE_SOURCE_FACTS_V5: "bounded_inspection:high",
       UNCLASSIFIED_FORMAT: "format_identification:high",
     });
     expect(
@@ -328,17 +328,17 @@ describe("Foundry Operator Evidence Checklist V1", () => {
       ]),
     );
     const outside = first.items.find(
-      (item) => item.evidenceCode === "OUTSIDE_SOURCE_FACTS_V1",
+      (item) => item.evidenceCode === "OUTSIDE_SOURCE_FACTS_V5",
     );
     expect(outside?.affectedSources.map((source) => source.path)).toEqual([
-      "camera-calibration.yaml",
-      "runtime/room.spz",
+      "plans/floor.pdf",
+      "runtime/room.usda",
     ]);
     expect(
       outside?.affectedSources.map((source) => [source.path, source.laneIds]),
     ).toEqual([
-      ["camera-calibration.yaml", ["registration_and_control"]],
-      ["runtime/room.spz", ["visual_scene_representation"]],
+      ["plans/floor.pdf", ["context_and_evidence"]],
+      ["runtime/room.usda", ["visual_scene_representation"]],
     ]);
     expect(
       first.items.find((item) => item.evidenceCode === "UNCLASSIFIED_FORMAT")
@@ -359,9 +359,9 @@ describe("Foundry Operator Evidence Checklist V1", () => {
       ),
     ).toBe(true);
 
-    const serialized = serializeFoundryOperatorEvidenceChecklistV1(first);
+    const serialized = serializeFoundryOperatorEvidenceChecklistV5(first);
     expect(serialized).toBe(
-      serializeFoundryOperatorEvidenceChecklistV1(second),
+      serializeFoundryOperatorEvidenceChecklistV5(second),
     );
     expect(serialized).not.toContain(inspected.root);
     expect(serialized).not.toContain("createdAt");
@@ -373,7 +373,7 @@ describe("Foundry Operator Evidence Checklist V1", () => {
 
   it("treats every absent family as one conditional opportunity, never a requirement", async () => {
     const inspected = await inspect({});
-    const checklist = compileFoundryOperatorEvidenceChecklistV1({
+    const checklist = compileFoundryOperatorEvidenceChecklistV5({
       readiness: inspected.readiness,
     });
     if (checklist.state !== "available") throw new Error("expected an available checklist");
@@ -410,7 +410,7 @@ describe("Foundry Operator Evidence Checklist V1", () => {
       "broken.e57": Buffer.from("ASTM-E57", "ascii"),
       "scene.gltf": "{}",
     });
-    const checklist = compileFoundryOperatorEvidenceChecklistV1({
+    const checklist = compileFoundryOperatorEvidenceChecklistV5({
       readiness: inspected.readiness,
     });
     if (checklist.state !== "available") throw new Error("expected an available checklist");
@@ -456,7 +456,7 @@ describe("Foundry Operator Evidence Checklist V1", () => {
     const inspected = await inspect({
       "calibration.ifc": "ISO-10303-21;\nEND-ISO-10303-21;\n",
     });
-    const checklist = compileFoundryOperatorEvidenceChecklistV1({
+    const checklist = compileFoundryOperatorEvidenceChecklistV5({
       readiness: inspected.readiness,
     });
     if (checklist.state !== "available") throw new Error("expected an available checklist");
@@ -480,7 +480,7 @@ describe("Foundry Operator Evidence Checklist V1", () => {
   it("preserves duplicate paths but counts identical bytes once", async () => {
     const obj = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
     const inspected = await inspect({ "a.obj": obj, "nested/b.obj": obj });
-    const checklist = compileFoundryOperatorEvidenceChecklistV1({
+    const checklist = compileFoundryOperatorEvidenceChecklistV5({
       readiness: inspected.readiness,
     });
     if (checklist.state !== "available") throw new Error("expected an available checklist");
@@ -509,7 +509,7 @@ describe("Foundry Operator Evidence Checklist V1", () => {
       "survey.e57": e57Fixture(),
       "vendor.xbin": Buffer.from("XBAGopaque", "ascii"),
     });
-    const checklist = compileFoundryOperatorEvidenceChecklistV1({
+    const checklist = compileFoundryOperatorEvidenceChecklistV5({
       readiness: inspected.readiness,
     });
 
@@ -530,7 +530,7 @@ describe("Foundry Operator Evidence Checklist V1", () => {
         affectedSources: [{ path: "vendor.xbin", inputType: "xgrids_xbin" }],
       },
     });
-    const serialized = serializeFoundryOperatorEvidenceChecklistV1(checklist);
+    const serialized = serializeFoundryOperatorEvidenceChecklistV5(checklist);
     expect(serialized).toContain("vendor.xbin");
     expect(serialized).not.toContain("open.obj");
     expect(serialized).not.toContain("survey.e57");
@@ -542,12 +542,12 @@ describe("Foundry Operator Evidence Checklist V1", () => {
       source.sha256 = "f".repeat(64);
     });
     expect(
-      FoundryOperatorEvidenceChecklistV1Schema.safeParse(
+      FoundryOperatorEvidenceChecklistV5Schema.safeParse(
         substitutedBlockedSource,
       ).success,
     ).toBe(true);
     expect(() =>
-      verifyFoundryOperatorEvidenceChecklistV1({
+      verifyFoundryOperatorEvidenceChecklistV5({
         readiness: inspected.readiness,
         checklist: substitutedBlockedSource,
       }),
@@ -564,11 +564,11 @@ describe("Foundry Operator Evidence Checklist V1", () => {
     const futureReadiness = reissueReadinessWithFutureUnknown(
       inspected.readiness,
     );
-    expect(FoundrySourceReadinessMapV1Schema.safeParse(futureReadiness).success).toBe(
+    expect(FoundrySourceReadinessMapV5Schema.safeParse(futureReadiness).success).toBe(
       true,
     );
     expect(() =>
-      compileFoundryOperatorEvidenceChecklistV1({
+      compileFoundryOperatorEvidenceChecklistV5({
         readiness: futureReadiness,
       }),
     ).toThrow("has no reviewed checklist mapping");
@@ -581,17 +581,17 @@ describe("Foundry Operator Evidence Checklist V1", () => {
     const second = await inspect({
       "scene.obj": "v 0 0 0\nv 2 0 0\nv 0 2 0\nf 1 2 3\n",
     });
-    const checklist = compileFoundryOperatorEvidenceChecklistV1({
+    const checklist = compileFoundryOperatorEvidenceChecklistV5({
       readiness: first.readiness,
     });
     expect(
-      verifyFoundryOperatorEvidenceChecklistV1({
+      verifyFoundryOperatorEvidenceChecklistV5({
         readiness: first.readiness,
         checklist,
       }),
     ).toEqual(checklist);
     expect(() =>
-      verifyFoundryOperatorEvidenceChecklistV1({
+      verifyFoundryOperatorEvidenceChecklistV5({
         readiness: second.readiness,
         checklist,
       }),
@@ -611,11 +611,11 @@ describe("Foundry Operator Evidence Checklist V1", () => {
       if (!changed) throw new Error("test fixture has no source ref");
     });
     expect(
-      FoundryOperatorEvidenceChecklistV1Schema.safeParse(sourceIdentityDrift)
+      FoundryOperatorEvidenceChecklistV5Schema.safeParse(sourceIdentityDrift)
         .success,
     ).toBe(true);
     expect(() =>
-      verifyFoundryOperatorEvidenceChecklistV1({
+      verifyFoundryOperatorEvidenceChecklistV5({
         readiness: first.readiness,
         checklist: sourceIdentityDrift,
       }),
@@ -628,7 +628,7 @@ describe("Foundry Operator Evidence Checklist V1", () => {
       item.completionEvidenceRequirements[0] = "Invented completion evidence";
     });
     expect(
-      FoundryOperatorEvidenceChecklistV1Schema.safeParse(alteredRequirement)
+      FoundryOperatorEvidenceChecklistV5Schema.safeParse(alteredRequirement)
         .success,
     ).toBe(false);
 
@@ -637,7 +637,7 @@ describe("Foundry Operator Evidence Checklist V1", () => {
       draft.items.reverse();
     });
     expect(
-      FoundryOperatorEvidenceChecklistV1Schema.safeParse(reordered).success,
+      FoundryOperatorEvidenceChecklistV5Schema.safeParse(reordered).success,
     ).toBe(false);
   });
 
@@ -645,14 +645,14 @@ describe("Foundry Operator Evidence Checklist V1", () => {
     const availableInspected = await inspect({
       "scene.obj": "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
     });
-    const available = compileFoundryOperatorEvidenceChecklistV1({
+    const available = compileFoundryOperatorEvidenceChecklistV5({
       readiness: availableInspected.readiness,
     });
     if (available.state !== "available") throw new Error("expected available checklist");
     const blockedInspected = await inspect({
       "vendor.xbin": Buffer.from("XBAGopaque", "ascii"),
     });
-    const blocked = compileFoundryOperatorEvidenceChecklistV1({
+    const blocked = compileFoundryOperatorEvidenceChecklistV5({
       readiness: blockedInspected.readiness,
     });
 
@@ -679,7 +679,7 @@ describe("Foundry Operator Evidence Checklist V1", () => {
     ];
     for (const candidate of candidates) {
       expect(
-        FoundryOperatorEvidenceChecklistV1Schema.safeParse(candidate).success,
+        FoundryOperatorEvidenceChecklistV5Schema.safeParse(candidate).success,
       ).toBe(false);
     }
   });

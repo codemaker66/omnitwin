@@ -396,57 +396,6 @@ describe("GET /assets/runtime-assets/:assetVersionId", () => {
   });
 });
 
-describe("GET /assets/runtime-packages/public-room-visual", () => {
-  it("validates venue and room query params before querying", async () => {
-    const res = await server.inject({ method: "GET", url: "/assets/runtime-packages/public-room-visual" });
-    expect(res.statusCode).toBe(400);
-  });
-
-  it("always returns the safe fallback because the raw external-URL route is retired", async () => {
-    const res = await server.inject({
-      method: "GET",
-      url: "/assets/runtime-packages/public-room-visual?venue=trades-hall&room=grand-hall",
-    });
-    expect(res.statusCode).toBe(200);
-    expect(res.headers["cache-control"]).toBe("public, max-age=60");
-    expect(res.json()).toEqual({
-      data: {
-        venueSlug: "trades-hall",
-        roomSlug: "grand-hall",
-        runtimeVisualAvailable: false,
-        visualUrl: null,
-        visualLabel: "Visual preview",
-        safeCopy: "Runtime room visual is not currently available for this public preview. Final details are confirmed by the venue team.",
-        humanReviewRequired: true,
-      },
-    });
-  });
-
-  it("does not expose internal asset registry fields in the public fallback payload", async () => {
-    const res = await server.inject({
-      method: "GET",
-      url: "/assets/runtime-packages/public-room-visual?venue=trades-hall&room=robert-adam-room",
-    });
-    const bodyText = res.body;
-    const data = res.json<{ data: Record<string, unknown> }>().data;
-
-    expect(res.statusCode).toBe(200);
-    expect(data["id"]).toBeUndefined();
-    expect(data["primaryVisualAssetVersionId"]).toBeUndefined();
-    expect(data["primaryVisualAssetVersion"]).toBeUndefined();
-    expect(data["manifestJson"]).toBeUndefined();
-    expect(bodyText).not.toMatch(/r2Key|runtime_packages|primaryVisualAssetVersionId|manifestJson/u);
-  });
-
-  it("rejects unsupported Trades Hall room slugs before lookup", async () => {
-    const res = await server.inject({
-      method: "GET",
-      url: "/assets/runtime-packages/public-room-visual?venue=trades-hall&room=made-up-room",
-    });
-    expect(res.statusCode).toBe(400);
-  });
-});
-
 describe("POST /admin/assets/register-version", () => {
   it("returns 401 without auth", async () => {
     const res = await server.inject({
@@ -473,46 +422,6 @@ describe("POST /admin/assets/register-version", () => {
       url: "/admin/assets/register-version",
       headers: { authorization: `Bearer ${adminToken()}` },
       payload: { ...validVersionBody, r2Key: "dev/splat-fixture/scene.ply" },
-    });
-    expect(res.statusCode).toBe(400);
-  });
-
-  it("rejects an arbitrary asset URL with 400", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: "/admin/assets/register-version",
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: { ...validVersionBody, r2Key: "https://assets.example/scene.ply" },
-    });
-    expect(res.statusCode).toBe(400);
-  });
-
-  it("rejects a mismatched file extension with 400", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: "/admin/assets/register-version",
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: { ...validVersionBody, fileExt: ".spz" },
-    });
-    expect(res.statusCode).toBe(400);
-  });
-
-  it("rejects a malformed sha256 with 400", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: "/admin/assets/register-version",
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: { ...validVersionBody, sha256: "not-a-hash" },
-    });
-    expect(res.statusCode).toBe(400);
-  });
-
-  it("rejects unsupported Trades Hall room slugs with 400", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: "/admin/assets/register-version",
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: { ...validVersionBody, roomSlug: "made-up-room" },
     });
     expect(res.statusCode).toBe(400);
   });

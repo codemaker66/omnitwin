@@ -11,10 +11,6 @@ import {
 } from "../lib/measurement.js";
 import { GUIDELINE_COLOR } from "../lib/guideline.js";
 
-// ---------------------------------------------------------------------------
-// Styles
-// ---------------------------------------------------------------------------
-
 const labelStyle: React.CSSProperties = {
   padding: "3px 8px",
   fontSize: 12,
@@ -41,10 +37,6 @@ const dotStyle: React.CSSProperties = {
   pointerEvents: "none",
 };
 
-// ---------------------------------------------------------------------------
-// Sub-components
-// ---------------------------------------------------------------------------
-
 /** What a measurement says to a screen reader: its length, as the label shows
  *  it, and nothing else. The tape judges no gap: whatever the length, the
  *  line, the dots and the label look the same. */
@@ -70,16 +62,13 @@ function MeasurementLine({ measurement }: { readonly measurement: Measurement })
 
   return (
     <group name={`measurement-${String(measurement.id)}`}>
-      {/* Distance line */}
       <lineSegments geometry={geometry}>
         <lineBasicMaterial color={color} linewidth={2} depthTest={false} />
       </lineSegments>
 
-      {/* Endpoint dots */}
       <EndpointDot position={pointA} color={color} />
       <EndpointDot position={pointB} color={color} />
 
-      {/* Distance label at midpoint */}
       <group position={[midpoint[0], midpoint[1], midpoint[2]]}>
         <Html center style={{ pointerEvents: "none" }}>
           <div
@@ -120,16 +109,11 @@ function PendingDot({ position }: { readonly position: Point3 }): React.ReactEle
           background: "#ffcc00",
           width: 10,
           height: 10,
-          animation: "pulse 1s ease-in-out infinite",
         }} />
       </Html>
     </group>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Main component
-// ---------------------------------------------------------------------------
 
 /**
  * Measurement tool — R3F component (must be inside Canvas).
@@ -188,12 +172,10 @@ export function MeasurementTool(): React.ReactElement {
 
   return (
     <group name="measurement-tool">
-      {/* Completed measurements */}
       {measurements.map((m) => (
         <MeasurementLine key={m.id} measurement={m} />
       ))}
 
-      {/* Pending first point */}
       {pendingPoint !== null && <PendingDot position={pendingPoint} />}
     </group>
   );

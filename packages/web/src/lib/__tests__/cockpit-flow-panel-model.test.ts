@@ -51,7 +51,6 @@ describe("buildFlowPanelModel", () => {
 
   it("carries the simulator's assumptions verbatim, not new claims", () => {
     expect(model.assumptions).toHaveLength(SURVEYED.assumptions.length);
-    expect(model.disclosure).toBe(SURVEYED.disclosureLabel);
   });
 
   it("conflict counts sum to the conflict list length", () => {

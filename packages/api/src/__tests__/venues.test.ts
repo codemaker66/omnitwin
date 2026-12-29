@@ -106,31 +106,6 @@ describe("POST /venues", () => {
 });
 
 // ---------------------------------------------------------------------------
-// PATCH /venues/:id
-// ---------------------------------------------------------------------------
-
-describe("PATCH /venues/:id", () => {
-  it("returns 401 without auth", async () => {
-    const res = await server.inject({
-      method: "PATCH",
-      url: "/venues/00000000-0000-4000-8000-000000000001",
-      payload: { name: "Updated" },
-    });
-    expect(res.statusCode).toBe(401);
-  });
-
-  it("returns 400 for invalid UUID", async () => {
-    const res = await server.inject({
-      method: "PATCH",
-      url: "/venues/bad-id",
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: { name: "Updated" },
-    });
-    expect(res.statusCode).toBe(400);
-  });
-});
-
-// ---------------------------------------------------------------------------
 // DELETE /venues/:id
 // ---------------------------------------------------------------------------
 

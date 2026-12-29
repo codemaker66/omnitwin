@@ -78,7 +78,6 @@ export const ArrivalFiligree = memo(function ArrivalFiligree({
         preserveAspectRatio="xMidYMid slice"
         focusable="false"
       >
-        {/* Subtle cardinal axis calibration hairlines at viewport edges */}
         <g className="vv-filigree__axes">
           <path className="vv-filigree__line vv-filigree__line--hair" pathLength={1} d="M 800 32 L 800 84" />
           <path className="vv-filigree__line vv-filigree__line--hair" pathLength={1} d="M 800 816 L 800 868" />
@@ -86,15 +85,12 @@ export const ArrivalFiligree = memo(function ArrivalFiligree({
           <path className="vv-filigree__line vv-filigree__line--hair" pathLength={1} d="M 1488 408 L 1556 408" />
         </g>
 
-        {/* Central neoclassical architectural elevation & coffered oculus compass */}
         <g className="vv-filigree__elevation">
-          {/* Horizon datum & vertical meridian plinth lines */}
           <path className="vv-filigree__line vv-filigree__line--datum" pathLength={1} d="M 420 408 L 584 408" />
           <path className="vv-filigree__line vv-filigree__line--datum" pathLength={1} d="M 1016 408 L 1180 408" />
           <path className="vv-filigree__line vv-filigree__line--datum" pathLength={1} d="M 800 144 L 800 220" />
           <path className="vv-filigree__line vv-filigree__line--datum" pathLength={1} d="M 800 596 L 800 682" />
 
-          {/* Venetian neoclassical arch springing curves flanking the oculus */}
           <path
             className="vv-filigree__glow vv-filigree__line--arch"
             pathLength={1}
@@ -111,14 +107,12 @@ export const ArrivalFiligree = memo(function ArrivalFiligree({
             d="M 564 676 L 564 408 A 236 236 0 0 1 1036 408 L 1036 676"
           />
 
-          {/* Outer & inner concentric coffered oculus rings with soft optical glow */}
           <circle className="vv-filigree__glow vv-filigree__ring--outer" pathLength={1} cx={800} cy={408} r={212} />
           <circle className="vv-filigree__line vv-filigree__ring--outer" pathLength={1} cx={800} cy={408} r={212} />
           <circle className="vv-filigree__line vv-filigree__ring--mid" pathLength={1} cx={800} cy={408} r={186} />
           <circle className="vv-filigree__glow vv-filigree__ring--inner" pathLength={1} cx={800} cy={408} r={128} />
           <circle className="vv-filigree__line vv-filigree__ring--inner" pathLength={1} cx={800} cy={408} r={128} />
 
-          {/* Octagonal neoclassical dome coffer rays */}
           {COFFER_RAYS.map((ray, index) => (
             <line
               key={index}
@@ -131,7 +125,6 @@ export const ArrivalFiligree = memo(function ArrivalFiligree({
             />
           ))}
 
-          {/* Slow watchmaker-precision 24-division coffer compass ring */}
           <g className="vv-filigree__compass">
             {COMPASS_TICKS.map((tick, index) => (
               <line
@@ -145,7 +138,6 @@ export const ArrivalFiligree = memo(function ArrivalFiligree({
             ))}
           </g>
 
-          {/* Architectural keystone diamond & optical centre */}
           <path
             className="vv-filigree__glow vv-filigree__diamond"
             pathLength={1}

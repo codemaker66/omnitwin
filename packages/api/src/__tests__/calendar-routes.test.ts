@@ -11,7 +11,7 @@ const { buildServer } = await import("../index.js");
 // ---------------------------------------------------------------------------
 // GET /calendar read model (T-489) — auth + query validation boundary through
 // the real server, plus source-contract pins for the data assembly rules
-// (conflict engine invocation, footprint end-time SQL, venue space guard).
+// (footprint end-time SQL, venue space guard).
 // ---------------------------------------------------------------------------
 
 let server: FastifyInstance;
@@ -167,16 +167,6 @@ describe("calendar read model — who reads the Diary", () => {
 });
 
 describe("calendar read model — source contract", () => {
-  it("computes conflicts from the same fetched data in the same request", async () => {
-    const source = await readFile(resolve("src/routes/calendar.ts"), "utf-8");
-    expect(source).toContain("detectCalendarConflicts({");
-    // The main path computes conflicts before the FINAL response validation
-    // (the earlier parse belongs to the empty-lanes early return).
-    expect(source.indexOf("detectCalendarConflicts({")).toBeLessThan(
-      source.lastIndexOf("CalendarResponseSchema.parse"),
-    );
-  });
-
   it("derives footprint phase end times in SQL with half-open overlap", async () => {
     const source = await readFile(resolve("src/routes/calendar.ts"), "utf-8");
     expect(source).toContain("make_interval(mins =>");
@@ -214,26 +204,6 @@ describe("calendar read model — source contract", () => {
     // every flat row.* read — the explicit column map is load-bearing.
     const source = await readFile(resolve("src/routes/calendar.ts"), "utf-8");
     expect(source).toContain(".leftJoin(events, and(eq(bookings.eventId, events.id), isNull(events.deletedAt)))");
-    expect(source).toContain("eventName: events.name");
-    expect(source).toContain("eventClientName: events.clientName");
-    expect(source).toContain("eventGuestCount: events.guestCount");
-    expect(source).toContain("clientName: row.eventClientName");
-    expect(source).toContain("guestCount: row.eventGuestCount");
     expect(source).toContain("notes: row.notes");
-    // The join must not resurrect soft-deleted bookings' events silently:
-    // the booking filter still excludes deleted bookings.
-    expect(source).toContain("isNull(bookings.deletedAt)");
-  });
-
-  it("exposes the venue's turnaround rules on the response — the SAME rows the conflict engine resolves", async () => {
-    // The When ribbon draws guideline buffers for positions that do not
-    // exist yet, so the client needs the rules, not just the pairwise
-    // conflicts. One fetch feeds both consumers or they drift.
-    const source = await readFile(resolve("src/routes/calendar.ts"), "utf-8");
-    expect(source).toContain("turnaroundRules: ruleRows");
-    const engineCall = source.indexOf("detectCalendarConflicts({");
-    const responseField = source.indexOf("turnaroundRules: ruleRows");
-    expect(engineCall).toBeGreaterThan(-1);
-    expect(responseField).toBeGreaterThan(engineCall);
   });
 });

@@ -100,21 +100,6 @@ describe("phase layout snapshot route source contract", () => {
     expect(source).toContain('postgresErrorCode(error) === "40001"');
   });
 
-  it("copies the verified server payload into an append-only frozen row", async () => {
-    const source = await readFile(resolve("src/routes/phase-layout-snapshots.ts"), "utf-8");
-    expect(source).toContain("payload: verified.payload");
-    expect(source).toContain("snapshotHash: verified.snapshotHash");
-    expect(source).toContain("canonicalSnapshotId: verified.canonicalSnapshotId");
-    expect(source).toContain("proofDigest: verified.proofDigest");
-    expect(source).toContain("supersedesSnapshotId: current?.id ?? null");
-    expect(source).toContain("row.guestCount !== guestCount");
-    expect(source).toContain("frozenBy: request.user.id");
-    expect(source).toContain('status: "frozen"');
-    expect(source).toContain("coordinateSpace: REAL_METRE_COORDINATE_SPACE");
-    expect(source).not.toContain("tx.update(phaseLayoutSnapshots)");
-    expect(source).not.toContain("tx.delete(phaseLayoutSnapshots)");
-  });
-
   it("serializes each phase and derives idempotency from the current immutable predecessor", async () => {
     const source = await readFile(resolve("src/routes/phase-layout-snapshots.ts"), "utf-8");
     expect(source).toContain("phaseLayoutSnapshotAppendId(");

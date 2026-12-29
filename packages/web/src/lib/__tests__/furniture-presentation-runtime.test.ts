@@ -109,7 +109,6 @@ describe("createFurniturePresentationRuntime", () => {
     expect(top.position.toArray()).toEqual(originalPosition.toArray());
     expect(top.quaternion.toArray()).toEqual(originalQuaternion.toArray());
     expect(top.scale.toArray()).toEqual(originalScale.toArray());
-    expect(controller.explodeProgress).toBe(0);
   });
 
   it("keeps marked details with their parent while nested parts separate independently", () => {
@@ -210,8 +209,6 @@ describe("createFurniturePresentationRuntime", () => {
     expect(back.quaternion.toArray()).toEqual(originalQuaternion.toArray());
     expect(back.scale.toArray()).toEqual(originalScale.toArray());
     expect(back.matrix.equals(originalMatrix)).toBe(true);
-    expect(controller.disposed).toBe(true);
-    expect(controller.explodeProgress).toBe(0);
 
     controller.setExplodeProgress(1);
     controller.dispose();

@@ -32,24 +32,6 @@ import {
   easeHeavyLanding,
   shouldUpdateBrickWallMatrices,
 } from "../lib/brick-wall.js";
-export {
-  BLOCK_DEPTH,
-  BLOCK_HEIGHT,
-  BLOCK_WIDTH,
-  BOUNCE_OVERSHOOT,
-  BRICK_JITTER,
-  IMPACT_POINT,
-  MAX_SCATTER_ROTATION,
-  MORTAR_GAP,
-  SCATTER_DISTANCE,
-  STAGGER_SPAN,
-  computeBrickLayout,
-  computeBrickProgress,
-  createSeededRandom,
-  easeHeavyLanding,
-  shouldUpdateBrickWallMatrices,
-} from "../lib/brick-wall.js";
-export type { BrickInstance } from "../lib/brick-wall.js";
 
 // ---------------------------------------------------------------------------
 // Component

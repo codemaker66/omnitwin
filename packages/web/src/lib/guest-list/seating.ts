@@ -215,12 +215,9 @@ export function setTables(list: GuestList, count: number, seats: number, ids: re
   );
   const tables: KitTable[] = list.tables.filter((t) => !removed.has(t.id));
 
-  const used = new Set(list.tables.map((t) => t.id));
   let nextNumber = tables.reduce((highest, t) => Math.max(highest, t.number), 0) + 1;
   for (const id of ids) {
     if (tables.length >= target || nextNumber > TABLE_NUMBER_MAX) break;
-    if (used.has(id)) continue;
-    used.add(id);
     tables.push({ id, number: nextNumber, name: "", seats: seatsEach });
     nextNumber += 1;
   }

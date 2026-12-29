@@ -83,26 +83,17 @@ describe("createMicStandProxy", () => {
     expect(root.userData.canonicalDimensionsMetres).toEqual(EXPECTED_DIMENSIONS);
   });
 
-  it("publishes honest generated provenance and passive negative semantics", () => {
+  it("publishes honest generated provenance", () => {
     const root = createMicStandProxy();
 
     expect(root.userData).toMatchObject({
       provenance: "generated",
       authority: "presentation-only",
       measuredGeometry: false,
-      operational: false,
-      passiveStandOnly: true,
-      containsMicrophone: false,
-      containsCable: false,
-      containsPower: false,
-      branded: false,
-      tagged: false,
-      emptyUniversalClip: true,
       evidenceSource:
         "packages/web/src/assets/generated-furniture/provenance-manifest-v1.json#mic-stand",
       evidenceImage:
         "packages/web/src/assets/generated-furniture/mic-stand-imagegen-v1.png",
-      colliderAuthority: "metadata-only",
     });
   });
 

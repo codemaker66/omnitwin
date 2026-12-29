@@ -135,15 +135,6 @@ export interface TimelineMarker {
   readonly when: string;
   readonly whenNote: string;
   readonly actorLabel: string;
-  /** True when the gesture added or removed objects, false for adjustments.
-   *  Lets the scrubber weight structural moments more heavily than nudges. */
-  readonly structural: boolean;
-}
-
-function isStructural(entry: AuditLogEntry): boolean {
-  return entry.intent === "object.place"
-    || entry.intent === "object.remove"
-    || entry.intent === "layout.restore";
 }
 
 /** The travellable points on the trail, newest first. Log-management records
@@ -162,7 +153,6 @@ export function timelineMarkers(entries: readonly AuditLogEntry[]): readonly Tim
       when: row.when,
       whenNote: row.whenNote,
       actorLabel: entry === undefined ? "Operator" : ACTOR_LABEL[entry.actor.kind] ?? entry.actor.kind,
-      structural: entry !== undefined && isStructural(entry),
     };
   });
 }
