@@ -10,6 +10,7 @@ import type { JwtUser } from "../middleware/auth.js";
 import { eventPlanningContextRoutes } from "../routes/event-planning-context.js";
 import { requireEventAccessTestDatabaseUrl } from "../scripts/run-event-access-postgres-tests.js";
 import { updateBookingCore } from "../services/booking-mutations.js";
+import { letInTo, takenOff } from "./helpers/let-in.js";
 
 // Real, fully migrated disposable PostgreSQL through the route. Only this
 // invocation's UUID fixtures are written. Never DATABASE_URL or an env file.
@@ -127,6 +128,8 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
       { eventId: eventIds[2], configurationId: configIds[3], linkType: "source_configuration" },
       { eventId: eventIds[0], configurationId: configIds[4], linkType: "source_configuration" },
     ]);
+    for (const who of [actor.client, actor.planner, actor.venuelessPlanner]) await letInTo(db, eventIds[0], who.id);
+    await letInTo(db, eventIds[2], actor.client.id);
     const internal = { title: "INTERNAL_BOOKING_TITLE", notes: "INTERNAL_BOOKING_NOTES", nextAction: "INTERNAL_NEXT_ACTION",
       ownerUserId: actor.staff.id, createdBy: actor.staff.id };
     await db.insert(schema.bookings).values([
@@ -314,13 +317,13 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
   });
 
   it.each(["public_preview", "layout_deleted", "variant_archived"] as const)(
-    "refuses a client, exactly as it answers no event, once their layout's link is no longer live: %s", async (change) => {
+    "refuses a client a layout whose link is no longer live, exactly as it answers no event, and keeps the event open to them: %s", async (change) => {
       const f = await fixture();
       const queries = ["", `?configurationId=${f.configIds[0]}`];
       const layout = eq(schema.configurations.id, f.configIds[0]);
       const variantId = randomUUID();
       if (change === "variant_archived") {
-        // The link runs through a layout variant: while the variant is live it admits.
+        // The link runs through a layout variant: while the variant is live the layout is the event's.
         await db.insert(schema.layoutVariants).values({ id: variantId, eventId: f.eventIds[0], configurationId: f.configIds[0],
           name: "INTERNAL_VARIANT_NAME", status: "candidate" });
         await db.update(schema.eventConfigurationLinks).set({ linkType: "variant_configuration", layoutVariantId: variantId })
@@ -330,6 +333,12 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
       if (change === "public_preview") await db.update(schema.configurations).set({ isPublicPreview: true }).where(layout);
       if (change === "layout_deleted") await db.update(schema.configurations).set({ deletedAt: new Date() }).where(layout);
       if (change === "variant_archived") await db.update(schema.layoutVariants).set({ status: "archived" }).where(eq(schema.layoutVariants.id, variantId));
+      const named = await read(f, "client", f.eventIds[0], queries[1]);
+      expect(named.statusCode).toBe(404);
+      expect(named.json()).toEqual(NOT_FOUND);
+      expect((await read(f, "client", f.eventIds[0])).statusCode).toBe(200);
+      // Taken off the event, both are refused.
+      await takenOff(db, f.eventIds[0], f.actor.client.id);
       for (const query of queries) {
         const response = await read(f, "client", f.eventIds[0], query);
         expect(response.statusCode, `after ${query}`).toBe(404);
@@ -338,10 +347,16 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
     },
   );
 
-  it("admits a client whose own layout is linked to another event of the same venue to that event, never to this one", async () => {
+  it("admits a client who is let in to another event of the same venue to that event, never to this one, and by no layout of theirs", async () => {
     const f = await fixture();
     await db.insert(schema.eventConfigurationLinks).values({ eventId: f.eventIds[3], configurationId: f.configIds[2],
       linkType: "source_configuration" });
+    for (const query of ["", `?configurationId=${f.configIds[2]}`]) {
+      const response = await read(f, "unlinkedClient", f.eventIds[3], query);
+      expect(response.statusCode, query).toBe(404);
+      expect(response.json(), query).toEqual(NOT_FOUND);
+    }
+    await letInTo(db, f.eventIds[3], f.actor.unlinkedClient.id);
     for (const query of ["", `?configurationId=${f.configIds[2]}`]) {
       const response = await read(f, "unlinkedClient", f.eventIds[0], query);
       expect(response.statusCode, query).toBe(404);

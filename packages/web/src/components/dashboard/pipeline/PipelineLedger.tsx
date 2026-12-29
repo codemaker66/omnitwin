@@ -2,6 +2,7 @@ import { useId, useRef, useState, type KeyboardEvent, type ReactElement } from "
 import { occasionLabel } from "@omnitwin/types";
 import type { PipelineOpportunity } from "../../../api/crm.js";
 import { formatMinorAsCurrency } from "../../../lib/money-input.js";
+import { statedGuestCount } from "../../../lib/stated-guest-count.js";
 import { eventDateLong, eventDateParts, eventLead } from "../enquiries/enquiry-desk-format.js";
 import { dealStageWords, dueIsPressing, dueWords, groupByDue, isClosed } from "./pipeline-desk-format.js";
 import { DealStageChip } from "./PipelineStages.js";
@@ -32,10 +33,11 @@ const MOVE_KEYS: Readonly<Record<string, (index: number, last: number) => number
 
 /** "Grand Hall wedding · Ailsa Henderson · 160 guests · £18,400" as its parts. */
 export function dealDetails(deal: PipelineOpportunity): string[] {
+  const guests = statedGuestCount(deal.guestCount);
   return [
     deal.contactName,
     occasionLabel(deal.eventType),
-    deal.guestCount === null ? null : `${deal.guestCount.toLocaleString("en-GB")} ${deal.guestCount === 1 ? "guest" : "guests"}`,
+    guests === null ? null : `${guests.toLocaleString("en-GB")} ${guests === 1 ? "guest" : "guests"}`,
     deal.estimatedValueMinor > 0 ? formatMinorAsCurrency(deal.estimatedValueMinor, deal.currency).replace(/\.00$/u, "") : null,
   ].filter((part): part is string => part !== null);
 }

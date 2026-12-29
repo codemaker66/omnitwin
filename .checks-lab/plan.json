@@ -1,0 +1,76 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/hallkeeper/ChangeLine.tsx src/components/hallkeeper/SheetChanges.tsx src/lib/__tests__/answer-in-sight.test.tsx src/lib/answer-in-sight.ts src/pages/__tests__/HallkeeperPage.change-line.test.tsx"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-line.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-line.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-line.spec.ts; exit $c"
+        },
+        {
+          "name": "every-journey-against-the-real-api",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+        },
+        {
+          "name": "planted-faults-z",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs z"
+        }
+      ]
+    },
+    "z": {
+      "steps": [],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "web",
+        "names": [
+          "s1-the-answer-is-not-held-while-the-sheet-grows",
+          "s2-the-page-is-held-from-somebody-who-has-it",
+          "s3-the-answer-is-held-by-a-glide",
+          "s4-the-scrollbar-does-not-have-the-page",
+          "s5-any-scroll-has-the-page",
+          "s6-the-glide-there-lets-go",
+          "s7-the-first-scroll-away-is-not-noticed",
+          "s8-touching-the-lower-edge-is-in-sight",
+          "n2-ones-own-lost-note-is-told-as-news"
+        ]
+      }
+    }
+  }
+}

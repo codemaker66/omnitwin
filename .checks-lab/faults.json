@@ -1,0 +1,47 @@
+{
+ "s1-the-answer-is-not-held-while-the-sheet-grows": {
+  "file": "packages/web/src/lib/answer-in-sight.ts",
+  "from": "    if (!held.current) return;\n    answer.current?.scrollIntoView",
+  "to": "    if (held.current || !held.current) return;\n    answer.current?.scrollIntoView"
+ },
+ "s2-the-page-is-held-from-somebody-who-has-it": {
+  "file": "packages/web/src/lib/answer-in-sight.ts",
+  "from": "window.addEventListener(kind, () => { held.current = false; }",
+  "to": "window.addEventListener(kind, () => { held.current = true; }"
+ },
+ "s3-the-answer-is-held-by-a-glide": {
+  "file": "packages/web/src/lib/answer-in-sight.ts",
+  "from": "scrollIntoView({ block: \"nearest\", behavior: \"instant\" })",
+  "to": "scrollIntoView({ block: \"nearest\" })"
+ },
+ "s4-the-scrollbar-does-not-have-the-page": {
+  "file": "packages/web/src/lib/answer-in-sight.ts",
+  "from": "if (stood.current && !stands) held.current = false;",
+  "to": "if (stood.current && !stands) held.current = true;"
+ },
+ "s5-any-scroll-has-the-page": {
+  "file": "packages/web/src/lib/answer-in-sight.ts",
+  "from": "if (stood.current && !stands) held.current = false;",
+  "to": "held.current = false;"
+ },
+ "s6-the-glide-there-lets-go": {
+  "file": "packages/web/src/lib/answer-in-sight.ts",
+  "from": "if (stood.current && !stands) held.current = false;",
+  "to": "if (!stands) held.current = false;"
+ },
+ "s7-the-first-scroll-away-is-not-noticed": {
+  "file": "packages/web/src/lib/answer-in-sight.ts",
+  "from": "      held.current = true;\n      stood.current = inSight(answer.current);",
+  "to": "      held.current = true;"
+ },
+ "s8-touching-the-lower-edge-is-in-sight": {
+  "file": "packages/web/src/lib/answer-in-sight.ts",
+  "from": "top < window.innerHeight",
+  "to": "top <= window.innerHeight"
+ },
+ "n2-ones-own-lost-note-is-told-as-news": {
+  "file": "packages/web/src/components/hallkeeper/line-work.ts",
+  "from": "read: { version: changes.version, last: own.number, note: said }",
+  "to": "read: { version: changes.version, last: own.number, note: work.read.note }"
+ }
+}

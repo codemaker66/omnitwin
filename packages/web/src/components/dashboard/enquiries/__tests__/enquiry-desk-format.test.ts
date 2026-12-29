@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { ENQUIRY_SOURCES, NON_BOOKING_ENQUIRY_TYPES } from "@omnitwin/types";
 import {
   countPhrase,
+  agreementsNotSigned,
+  depositsNotOnRecord,
   deskGreeting,
   deskSummary,
   enquiryAddress,
@@ -22,6 +24,7 @@ import {
   stageNouns,
   stageTone,
   summaryText,
+  nearDayWords,
   venueMoment,
   venueYear,
 } from "../enquiry-desk-format.js";
@@ -108,6 +111,15 @@ describe("moments", () => {
     expect(venueMoment("not a date")).toBeNull();
   });
 
+  it("says when something a few days away begins, by the venue's day and not by the hours until it", () => {
+    // Ten hours off, and tomorrow; nine hours ago, and yesterday; and across the end of a year, with no year to it.
+    expect(nearDayWords("2026-09-24T23:30:00.000Z", NOW)).toEqual({ short: "Tomorrow 00:30", spoken: "tomorrow, Friday 25 September, 00:30" });
+    expect(nearDayWords("2026-09-24T22:30:00.000Z", NOW)).toEqual({ short: "Today 23:30", spoken: "today, Thursday 24 September, 23:30" });
+    expect(nearDayWords("2026-09-23T22:30:00.000Z", Date.parse("2026-09-24T07:30:00.000Z"))).toEqual({ short: "Yesterday 23:30", spoken: "yesterday, Wednesday 23 September, 23:30" });
+    expect(nearDayWords("2027-01-02T13:00:00.000Z", Date.parse("2026-12-28T09:40:00.000Z"))).toEqual({ short: "Sat 2 Jan 13:00", spoken: "Saturday 2 January, 13:00" });
+    expect(nearDayWords("not a date", NOW)).toBeNull();
+  });
+
   it("says how long ago in plain words, by venue calendar day", () => {
     expect(relativeAge("2026-09-24T13:59:40.000Z", NOW)).toBe("just now");
     expect(relativeAge("2026-09-24T13:48:00.000Z", NOW)).toBe("12 minutes ago");
@@ -176,6 +188,21 @@ describe("desk greeting", () => {
     expect(deskGreeting(NOW, "Elaine MacGregor")).toEqual({ date: "Thursday 24 September", greeting: "Good afternoon, Elaine" });
     expect(deskGreeting(Date.parse("2026-09-24T07:30:00.000Z"), null).greeting).toBe("Good morning");
     expect(deskGreeting(Date.parse("2026-12-31T19:00:00.000Z"), "  ")).toEqual({ date: "Thursday 31 December", greeting: "Good evening" });
+  });
+});
+
+describe("the deposits not on record", () => {
+  it("are counted in the Proposals desk's words, one as one", () => {
+    expect(depositsNotOnRecord(1)).toBe("1 deposit not on record");
+    expect(depositsNotOnRecord(3)).toBe("3 deposits not on record");
+    expect(depositsNotOnRecord(1_250)).toBe("1,250 deposits not on record");
+  });
+});
+
+describe("the agreements not signed", () => {
+  it("are counted in the Proposals desk's words, one as one", () => {
+    expect(agreementsNotSigned(1)).toBe("1 agreement not signed");
+    expect(agreementsNotSigned(1_250)).toBe("1,250 agreements not signed");
   });
 });
 
