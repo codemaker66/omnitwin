@@ -369,7 +369,7 @@ describe("the save request", () => {
     expect(JSON.stringify(heldLast)).not.toContain("Morag");
   });
 
-  it("a brief is not a document this version saves", () => {
+  it("what is no brief is refused by the places that are wrong, and none of its words is said again", () => {
     expect(accepted(withAt(SAVE, ["document", "brief"], null))).toBe(true);
     const briefs: readonly Json[] = [
       { title: "Morag and Isla's wedding", activities: [{ key: "a1", use: "Ceilidh", from: "19:00" }] },
@@ -377,11 +377,10 @@ describe("the save request", () => {
     ];
     for (const brief of briefs) {
       const refusal = refusalOf(withAt(SAVE, ["document", "brief"], brief));
-      expect(refusal, JSON.stringify(brief)).toEqual({
-        code: "PLAN_DOCUMENT_INVALID",
-        details: { issues: [{ path: ["document", "brief"], rule: "invalid_type" }] },
-      });
-      expect(JSON.stringify(refusal)).not.toContain("Morag");
+      expect(refusal.code, JSON.stringify(brief)).toBe("PLAN_DOCUMENT_INVALID");
+      expect(refusal.details.issues.length).toBeGreaterThan(0);
+      for (const issue of refusal.details.issues) expect(issue.path.slice(0, 2)).toEqual(["document", "brief"]);
+      expect(JSON.stringify(refusal)).not.toMatch(/Morag|Ceilidh|forty/u);
     }
     // Nor is a document with no word on its brief: a whole document says null.
     expect(refusalOf(withoutAt(SAVE, ["document", "brief"]))).toEqual({
@@ -503,17 +502,19 @@ describe("the answers and the refusals' details", () => {
     ]);
 
     const state: PlanStateAnswer = { data: {
-      revision: 3, removals: 1, notesRemovedAt: 1, reviewStatus: "draft", sentAt: null, savedSinceSent: null,
+      revision: 3, removals: 1, notesRemovedAt: 1, reviewStatus: "draft", answeredAt: null, sentAt: null, savedSinceSent: null,
       access: { mode: "edit", viewReason: null, withheld: [] },
       savedAt: SAVED_AT, guests: null, serverNow: "2026-12-22T09:31:04.512Z",
     } };
     strictBothWays(PlanStateAnswerSchema, state);
     strictBothWays(PlanStateAnswerSchema, { data: { ...state.data, removals: 0, notesRemovedAt: 0, reviewStatus: "approved", sentAt: SAVED_AT, savedSinceSent: true, access: { mode: "view", viewReason: "approved", withheld: ["notes", "brief"] } } });
+    strictBothWays(PlanStateAnswerSchema, { data: { ...state.data, reviewStatus: "changes_requested", answeredAt: SAVED_AT } });
     refuses(PlanStateAnswerSchema, state, [
       ...each(["data", "revision"], notRevisions), ...each(["data", "removals"], notCounts), ...each(["data", "notesRemovedAt"], notCounts),
       ...each(["data", "reviewStatus"], ["open", "", null]), ...each(["data", "access", "mode"], ["admin", "", null]),
       ...each(["data", "access", "viewReason"], ["because", ""]), ...each(["data", "access", "withheld"], [["guests"], "notes", null]),
       ...each(["data", "savedAt"], notMoments), ...each(["data", "serverNow"], notMoments),
+      ...each(["data", "answeredAt"], notMoments.filter((value) => value !== null)),
       ...each(["data", "sentAt"], notMoments.filter((value) => value !== null)), ...each(["data", "savedSinceSent"], ["no", "", 0, 1]),
       // Guests' cards have no place in this version's answer.
       ...each(["data", "guests"], [{ revision: 1, removals: 0 }, {}, [], 0]),
@@ -549,10 +550,11 @@ describe("the answers and the refusals' details", () => {
     strictBothWays(RevisionConflictDetailsSchema, clash);
     // To a caller who may not be told who or when, and of a save the server cannot speak for.
     strictBothWays(RevisionConflictDetailsSchema, { ...clash, changedAt: null, changedBy: null, previousSaveLanded: { state: "cannot-say" } });
-    strictBothWays(RevisionConflictDetailsSchema, { ...clash, changedBy: { userId: null, name: null }, previousSaveLanded: { state: "none" } });
+    strictBothWays(RevisionConflictDetailsSchema, { ...clash, changedBy: { userId: null, name: null, you: true }, previousSaveLanded: { state: "none" } });
     refuses(RevisionConflictDetailsSchema, clash, [
       ...each(["expectedRevision"], notRevisions), ...each(["currentRevision"], notRevisions),
       ...each(["changedAt"], notMoments.filter((value) => value !== null)), ...each(["changedBy"], ["A Planner", [], {}]),
+      ...each(["changedBy"], [{ userId: "user-1", name: null, you: "yes" }]),
       ...each(["changedBy", "userId"], [7, {}]), ...each(["changedBy", "name"], [7, []]),
       ...each(["previousSaveLanded"], [null, "none", {}, { state: "maybe" }, { state: "landed" }, { state: "landed", saveId }, { state: "landed", revision: 3 },
         { state: "none", saveId, revision: 3 }, { state: "cannot-say", revision: 3 }]),

@@ -1,0 +1,28 @@
+{
+ "the-server-never-says-you": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "you: user !== null && changedBy.userId === user.id",
+  "to": "you: false"
+ },
+ "the-server-always-says-you": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "you: user !== null && changedBy.userId === user.id",
+  "to": "you: true"
+ },
+ "the-page-says-their-own-name": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "meaning.details.changedBy?.you === true ? CHANGED_WORDS.you : meaning.details.changedBy?.name ?? null",
+  "to": "meaning.details.changedBy?.name ?? null",
+  "by": [
+   "protocol/clash"
+  ]
+ },
+ "the-page-says-you-of-everybody": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "meaning.details.changedBy?.you === true ?",
+  "to": "meaning.details.changedBy !== null ?",
+  "by": [
+   "protocol/clash"
+  ]
+ }
+}

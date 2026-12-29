@@ -1,0 +1,2 @@
+src/__tests__/protocol/clash.test.ts
+src/__tests__/protocol/words.test.ts
