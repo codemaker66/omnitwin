@@ -535,7 +535,6 @@ export function createPlatformProxy(options: PlatformProxyOptions = {}): Group {
   root.userData.canonicalDimensionsMetres = [
     PLATFORM_WIDTH_METRES, PLATFORM_HEIGHT_METRES, PLATFORM_DEPTH_METRES,
   ];
-  root.userData.operationalSupportPlaneY = PLATFORM_HEIGHT_METRES;
   root.userData.evidenceSource =
     "packages/web/src/assets/generated-furniture/provenance-manifest-v1.json#platform";
   root.userData.evidenceImage =

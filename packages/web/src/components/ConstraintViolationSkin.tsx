@@ -10,8 +10,6 @@ interface ConstraintViolationSkinProps {
   readonly scale?: number;
 }
 
-export { buildViolationCrossMarks, type ViolationCrossMark } from "../lib/constraint-violation-skin.js";
-
 export function ConstraintViolationSkin({ item, y, scale }: ConstraintViolationSkinProps): ReactElement {
   const resolvedScale = normalizeFurnitureScale(scale);
   const marks = useMemo(

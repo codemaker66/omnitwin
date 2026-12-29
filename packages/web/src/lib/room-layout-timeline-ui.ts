@@ -521,30 +521,3 @@ export function timelinePhaseBlocks(
     clippedEnd: candidate.endsAtMs > toMs,
   }));
 }
-
-/** Maps playback elapsed time onto the real time span between keyframes. */
-export function wallClockPlaybackCursor(
-  frames: readonly { readonly startsAt: string }[],
-  availableIndices: readonly number[],
-  elapsedMs: number,
-  durationMs: number,
-  displayRange?: { readonly fromMs: number; readonly toMs: number },
-): { readonly cursor: number; readonly atMs: number } | null {
-  const firstIndex = availableIndices[0];
-  const lastIndex = availableIndices.at(-1);
-  if (firstIndex === undefined || lastIndex === undefined) return null;
-  const firstFrame = frames[firstIndex];
-  const lastFrame = frames[lastIndex];
-  if (firstFrame === undefined || lastFrame === undefined) return null;
-  const firstMs = Date.parse(firstFrame.startsAt);
-  const lastMs = Date.parse(lastFrame.startsAt);
-  if (!Number.isFinite(firstMs) || !Number.isFinite(lastMs)) return null;
-  const progress = durationMs <= 0
-    ? 1
-    : Math.min(1, Math.max(0, elapsedMs / durationMs));
-  const playbackFromMs = displayRange?.fromMs ?? firstMs;
-  const playbackToMs = displayRange?.toMs ?? lastMs;
-  const atMs = playbackFromMs + (playbackToMs - playbackFromMs) * progress;
-  const cursor = availableFrameCursorAtTime(frames, availableIndices, atMs);
-  return cursor === null ? null : { cursor, atMs };
-}

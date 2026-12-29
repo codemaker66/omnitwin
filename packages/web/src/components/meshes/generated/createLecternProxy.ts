@@ -775,9 +775,6 @@ export function createLecternProxy(options: LecternProxyOptions = {}): Group {
     "packages/web/src/assets/generated-furniture/provenance-manifest-v1.json#lectern";
   root.userData.evidenceImage =
     "packages/web/src/assets/generated-furniture/lectern-imagegen-v1.png";
-  root.userData.sourceKind = "ai-generated-image";
-  root.userData.generator = "OpenAI ImageGen";
-  root.userData.geometryKind = "procedural-generated-stand-in";
   root.userData.provenance = "generated";
   root.userData.authority = "presentation-only";
   root.userData.measuredGeometry = false;

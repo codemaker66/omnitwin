@@ -184,8 +184,4 @@ describe("the Grand Assembly show", () => {
     expect(show.follow(unsaved.slice(1), idNow)).toBe(false);
     expect([...(show.frame()?.pieces.keys() ?? [])].sort()).toEqual([...drawn.keys()].map(idNow).sort());
   });
-
-  it("knows the hall's five windows", () => {
-    expect(createAssemblyShow([], { seed }).windows).toHaveLength(5);
-  });
 });

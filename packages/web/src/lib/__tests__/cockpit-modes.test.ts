@@ -3,7 +3,6 @@ import {
   COCKPIT_MODES,
   COCKPIT_OVERLAY_KEYS,
   COCKPIT_LAYER_MODES,
-  isCockpitMode,
 } from "../cockpit-modes.js";
 
 describe("cockpit-modes", () => {
@@ -18,10 +17,5 @@ describe("cockpit-modes", () => {
     expect(COCKPIT_OVERLAY_KEYS).toContain("guestFlow");
     expect(COCKPIT_OVERLAY_KEYS).toContain("densityHeatmap");
     expect(COCKPIT_LAYER_MODES).toEqual(["mesh", "splat", "hybrid"]);
-  });
-
-  it("narrows arbitrary strings with isCockpitMode", () => {
-    expect(isCockpitMode("flow")).toBe(true);
-    expect(isCockpitMode("nope")).toBe(false);
   });
 });

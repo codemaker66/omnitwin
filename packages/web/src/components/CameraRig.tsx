@@ -540,10 +540,9 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
   });
 
   // The viewpoint can also end in the store, not here: Exit POV on the command
-  // deck clears it, as do deleting the viewpoint while looking through it and
-  // Present started from it. The rig follows, so none of them leaves the camera
-  // held at eye height with orbit and zoom off. A suspended rig is left to the
-  // preview holding the camera, and follows once it lets go.
+  // deck clears it, as does Present started from it. The rig follows, so neither
+  // leaves the camera held at eye height with orbit and zoom off. A suspended rig
+  // is left to the preview holding the camera, and follows once it lets go.
   const followEndedViewpoint = useCallback((): void => {
     if (suspendedRef.current) return;
     const store = useBookmarkStore.getState();

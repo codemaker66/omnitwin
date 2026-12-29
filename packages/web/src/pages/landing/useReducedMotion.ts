@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react";
 
 /**
- * True when the visitor prefers reduced motion. The Rite renders its
- * first-class static variant in that case — same content and order, no
- * choreography (design spec §2, "Reduced motion").
+ * True when the visitor prefers reduced motion.
  */
 export function useReducedMotion(): boolean {
   const [reduced, setReduced] = useState<boolean>(() => {

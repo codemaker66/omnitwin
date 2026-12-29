@@ -44,7 +44,7 @@ vi.mock("../../lib/guest-list/photo-normalize.js", async (importOriginal) => ({
 /** A portrait prepared on the device, as the stubbed preparation answers it. */
 const PREPARED: NormalizePhotoResult = {
   ok: true,
-  photo: { bytes: new Uint8Array([1, 2, 3]), contentType: "image/webp", width: 256, height: 256 },
+  photo: { bytes: new Uint8Array([1, 2, 3]), contentType: "image/webp" },
 };
 
 function picture(name: string): File {

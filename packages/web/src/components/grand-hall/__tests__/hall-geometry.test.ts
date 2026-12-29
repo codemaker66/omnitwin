@@ -23,15 +23,13 @@ import {
   wallPoint,
 } from "../hall-spec.js";
 import {
-  clipPolygonToHemisphere,
   hallAmbientOcclusion,
   hallChandelierIrradiance,
   hallDaylightIrradiance,
-  isInsideOpening,
   polygonFormFactor,
   type Vec3,
 } from "../hall-lighting-model.js";
-import { WALL_ATLAS_FITS, WALL_ATLAS_ORIGIN, WALL_ATLAS_PPM, WALL_ATLAS_ROW, WALL_ATLAS_SIZE, atlasUvForPoint, wallAtlasUv } from "../hall-atlas.js";
+import { WALL_ATLAS_ORIGIN, WALL_ATLAS_PPM, WALL_ATLAS_ROW, WALL_ATLAS_SIZE, atlasUvForPoint, wallAtlasUv } from "../hall-atlas.js";
 import { DOME_ARC, DOME_PROFILE, domeUv } from "../hall-ceiling.js";
 
 describe("Grand Hall survey", () => {
@@ -93,10 +91,9 @@ describe("Grand Hall survey", () => {
     expect(arch).toBeDefined();
     if (arch === undefined) return;
     expect(openingHeadAt(arch, arch.centre)).toBeCloseTo(arch.head + arch.width / 2);
+    expect(openingHeadAt(arch, arch.centre + arch.width / 4)).toBeCloseTo(arch.head + (arch.width / 2) * Math.cos(Math.PI / 6));
     expect(openingHeadAt(arch, arch.centre + arch.width / 2)).toBeCloseTo(arch.head);
     expect(openingHeadAt(arch, arch.centre + arch.width)).toBeNull();
-    expect(isInsideOpening(arch, arch.centre, arch.head + 0.5)).toBe(true);
-    expect(isInsideOpening(arch, arch.centre + arch.width / 2 - 0.05, arch.head + 0.5)).toBe(false);
   });
 
   it("profiles the dome from the ceiling at its foot to the crown, never rising outward", () => {
@@ -125,7 +122,6 @@ describe("Grand Hall survey", () => {
 
 describe("Grand Hall wall atlas", () => {
   it("fits all four walls in one square image without overlap", () => {
-    expect(WALL_ATLAS_FITS).toBe(true);
     const rects = HALL_WALLS.map((wall) => {
       const [x, y] = WALL_ATLAS_ORIGIN[wall.id];
       return { id: wall.id, x0: x, x1: x + Math.ceil(wall.length * WALL_ATLAS_PPM), y0: y, y1: y + WALL_ATLAS_ROW };
@@ -199,7 +195,6 @@ describe("Grand Hall light model", () => {
     expect(polygonFormFactor([0, 0, 0], UP, big)).toBeCloseTo(1, 2);
     expect(polygonFormFactor([0, 2, 0], UP, big)).toBe(0);
     const straddling: Vec3[] = [[-1, -1, -2], [1, -1, -2], [1, 1, -2], [-1, 1, -2]];
-    expect(clipPolygonToHemisphere(straddling, [0, 0, 0], UP).length).toBeGreaterThanOrEqual(3);
     expect(polygonFormFactor([0, 0, 0], UP, straddling)).toBeGreaterThan(0);
   });
 });

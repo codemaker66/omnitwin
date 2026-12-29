@@ -334,18 +334,6 @@ export function bandForGap(gapM: number | null): CirculationBand {
  * edge to edge (within JOINED_TABLE_TOLERANCE_M) are joined, not evaluated.
  */
 export function computeCirculation(footprints: readonly FurnitureFootprint[]): CirculationReport {
-  if (footprints.length < 2) {
-    return {
-      pairCount: 0,
-      tightestGapM: null,
-      tightestPair: null,
-      problemGaps: [],
-      tightCount: 0,
-      blockedCount: 0,
-      band: "open",
-    };
-  }
-
   const corners = footprints.map(footprintCorners);
   let tightestGapM = Infinity;
   let tightestPair: CirculationGap | null = null;
