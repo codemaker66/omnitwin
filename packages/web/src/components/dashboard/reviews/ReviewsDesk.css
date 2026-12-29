@@ -50,16 +50,95 @@
   border-radius: 3px;
   background: var(--enq-sheet);
 }
-.rev-plan__facts { display: grid; gap: 10px; min-width: 0; }
+.rev-plan__facts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
 .rev-plan__version { margin: 0; color: var(--enq-forest-ink-2); font-size: 13.5px; }
-.rev-plan__items { display: grid; gap: 6px; margin: 0; font-variant-numeric: tabular-nums; }
+.rev-plan__items { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0; font-variant-numeric: tabular-nums; }
 .rev-plan__items > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.rev-plan__items dt { overflow: hidden; color: var(--enq-forest-ink); font-size: 14.5px; text-overflow: ellipsis; white-space: nowrap; }
+.rev-plan__items dt { min-width: 0; color: var(--enq-forest-ink); font-size: 14.5px; line-height: 1.4; overflow-wrap: anywhere; }
 .rev-plan__items dd { margin: 0; color: var(--enq-forest-ink); font-size: 16px; font-weight: 300; }
 .rev-plan:only-child, .rev-plan:not(:has(.rev-plan__thumb)) { grid-template-columns: minmax(0, 1fr); }
 .rev-plan__retry { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .rev-plan__retry .enq-next__hint { margin: 0; }
 .rev-tools { margin-top: 16px; }
+
+/* The tight places on the plan, each by its mark in the list below it. With
+   them marked the plan takes the panel's whole width, so that a mark is read
+   as type and not guessed at. An accepted one is quiet; the ones that the
+   approval waits for are filled. The words of the list carry it too. */
+.rev-plan[data-marked="true"] { grid-template-columns: minmax(0, 1fr); }
+.rev-plan__gangway polyline, .rev-plan__gangway polygon { fill: none; stroke: var(--enq-copper); stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; }
+.rev-plan__gangway polygon { fill: var(--enq-copper); fill-opacity: 0.16; }
+.rev-plan__gangway rect { fill: var(--enq-copper); stroke: var(--enq-sheet); stroke-width: 1.5px; }
+.rev-plan__gangway text { fill: var(--enq-sheet); font-size: 38px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.rev-plan__gangway[data-accepted="true"] polyline, .rev-plan__gangway[data-accepted="true"] polygon { stroke: var(--enq-forest); }
+.rev-plan__gangway[data-accepted="true"] polygon { fill: var(--enq-forest); fill-opacity: 0.08; }
+.rev-plan__gangway[data-accepted="true"] rect { fill: var(--enq-sheet); stroke: var(--enq-forest); }
+.rev-plan__gangway[data-accepted="true"] text { fill: var(--enq-forest); }
+/* Where the plan is drawn large, a plate of the size that a phone needs would hide the floor under it. */
+@media (min-width: 761px) { .rev-plan__plate { transform: scale(0.78); transform-box: fill-box; transform-origin: center; } }
+
+/* The list of them: a number as on the plan, what was measured, who decided
+   what, and the presses. A line keeps its height while a press is out. */
+.rev-gangways__sum { margin: 0 0 12px; color: var(--enq-forest-ink); font-size: 15px; line-height: 1.45; text-wrap: pretty; }
+.rev-gangways__sum[data-waits="true"] { font-weight: 500; }
+.rev-gangways__list { margin: 0; padding: 0; list-style: none; }
+.rev-gangway {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 0 12px;
+  padding: 16px 0;
+  border-top: 1px solid var(--enq-forest-rule);
+}
+.rev-gangway:first-child { border-top: 0; padding-top: 4px; }
+.rev-gangway:focus, .rev-gangway__place:focus { outline: none; }
+.rev-gangway:focus-visible, .rev-gangway__place:focus-visible { outline: 2px solid var(--enq-forest-ink); outline-offset: 4px; border-radius: 3px; }
+.rev-gangway__mark {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  border: 1.5px solid #f0b68f;
+  border-radius: 50%;
+  background: #f0b68f;
+  color: var(--enq-forest);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+[data-settled="true"] > .rev-gangway__mark { background: transparent; border-color: var(--enq-forest-ink-2); color: var(--enq-forest-ink); }
+.rev-gangway__body { min-width: 0; }
+.rev-gangway__name { margin: 2px 0 0; color: var(--enq-forest-ink); font-size: 16px; font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
+.rev-gangway__width { margin: 2px 0 0; color: var(--enq-forest-ink-2); font-size: 14.5px; line-height: 1.45; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.rev-gangway__standing { margin: 8px 0 0; color: var(--enq-forest-ink); font-size: 14.5px; line-height: 1.45; }
+.rev-gangway__standing p { margin: 0; text-wrap: pretty; }
+.rev-gangway__standing q { display: block; margin-top: 4px; color: var(--enq-forest-ink-2); overflow-wrap: anywhere; white-space: pre-line; }
+.rev-gangway__presses { margin-top: 12px; }
+.rev-gangway__form { margin-top: 12px; }
+/* A note is read whole while it is written, also the ones that a refusal has put into the message to the planner. */
+@supports (field-sizing: content) {
+  .rev-gangway__form textarea, .rev-next .enq-confirm textarea { max-height: 280px; field-sizing: content; }
+}
+.rev-gangway__more {
+  min-height: 44px;
+  margin: 4px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--enq-forest-ink-2);
+  font: inherit;
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.rev-gangway__places { margin: 4px 0 0; padding: 0 0 0 14px; border-left: 1px solid var(--enq-forest-rule); list-style: none; }
+.rev-gangway__places[hidden] { display: none; }
+.rev-gangway__place { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; padding: 12px 0; }
+.rev-gangway__place > .rev-gangway__mark { width: auto; min-width: 28px; padding: 0 7px; border-radius: 14px; }
+.rev-gangway__place + .rev-gangway__place { border-top: 1px solid var(--enq-forest-rule); }
+.rev-gangway__lost { margin-top: 14px; }
+.rev-gangways > .enq-actions { margin-top: 14px; }
 
 /* The panel's closing words after a review leaves the queue. */
 .rev-panel .enq-overview h2:focus { outline: none; }
@@ -70,4 +149,6 @@
   .rev-stages .enq-stage:nth-child(4) { padding-left: 10px; border-left: 1px solid #b9906f88; }
   .rev-stages .enq-stage:nth-child(4)[aria-pressed="true"]::after { left: 10px; }
   .rev-plan { grid-template-columns: minmax(0, 1fr); }
+  .rev-gangway { grid-template-columns: 26px minmax(0, 1fr); gap: 0 10px; }
+  .rev-gangway__places { padding-left: 10px; }
 }

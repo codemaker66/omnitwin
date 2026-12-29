@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   flushAutoSave: vi.fn<() => Promise<boolean>>(),
   captureOrthographic: vi.fn<() => Promise<string | null>>(),
   updatePublicThumbnail: vi.fn<() => Promise<void>>(),
-  getConfig: vi.fn<() => Promise<{ readonly metadata: unknown }>>(),
+  getConfig: vi.fn<() => Promise<{ readonly metadata: unknown; readonly revision: number }>>(),
   patchConfigMetadata: vi.fn<() => Promise<unknown>>(),
   getAvailableTransitions: vi.fn(),
   getReviewHistory: vi.fn(),
@@ -134,6 +134,7 @@ beforeEach(() => {
   useEditorStore.getState().reset();
   useEditorStore.setState({
     configId: CONFIG_ID,
+    configRevision: 1,
     objects: [object],
     isPublicPreview: false,
     spaceId: GRAND_HALL.id,
@@ -141,7 +142,7 @@ beforeEach(() => {
   // The layout's own room has been read: its gangway review, which goes with a submit, is recorded for no other.
   useRoomDimensionsStore.getState().setRoomId(GRAND_HALL.id);
   mocks.flushAutoSave.mockResolvedValue(true);
-  mocks.getConfig.mockResolvedValue({ metadata: null });
+  mocks.getConfig.mockResolvedValue({ metadata: null, revision: 1 });
   mocks.patchConfigMetadata.mockResolvedValue({ id: CONFIG_ID });
   mocks.captureOrthographic.mockResolvedValue("data:image/png;base64,preview");
   mocks.updatePublicThumbnail.mockResolvedValue();

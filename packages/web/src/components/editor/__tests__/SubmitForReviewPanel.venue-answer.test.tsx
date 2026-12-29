@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   patchConfigMetadata: vi.fn(),
   getAvailableTransitions: vi.fn(),
   getReviewHistory: vi.fn(),
+  getReviewGangways: vi.fn(),
   submitForReview: vi.fn(),
   withdrawReview: vi.fn(),
 }));
@@ -35,6 +36,7 @@ vi.mock("../../../api/configuration-reviews.js", () => ({
   submitForReview: mocks.submitForReview,
   withdrawReview: mocks.withdrawReview,
 }));
+vi.mock("../../../api/review-gangways.js", () => ({ getReviewGangways: mocks.getReviewGangways }));
 vi.mock("../../../lib/ortho-capture.js", () => ({ captureOrthographic: vi.fn(), PLAN_THUMBNAIL: { width: 800, height: 533 } }));
 vi.mock("../../../observability/failure-reports.js", () => ({ reportFailure: vi.fn() }));
 
@@ -144,6 +146,7 @@ beforeEach(() => {
   mocks.patchConfigMetadata.mockResolvedValue({ id: MINE });
   mocks.getAvailableTransitions.mockResolvedValue(gates("draft", ["submitted"]));
   mocks.getReviewHistory.mockResolvedValue([]);
+  mocks.getReviewGangways.mockResolvedValue(null);
   mocks.submitForReview.mockResolvedValue({ reviewStatus: "submitted", notificationPolicy: "team_requested" });
   mocks.withdrawReview.mockResolvedValue("withdrawn");
 });
@@ -185,6 +188,28 @@ describe("the venue's answer, read as the plan opens", () => {
     const answer = await screen.findByTestId("venue-answer");
     expect(answer.querySelector(".submit-review__answer-title")?.textContent).toBe(title);
     expect(answer.querySelector(".submit-review__answer-note")?.textContent).toBe(note);
+  });
+
+  it("says beside the answer how the venue left the tight gangways, and asks for them only then", async () => {
+    const place = (decision: string): unknown => ({ decision: { decision } });
+    mocks.getReviewGangways.mockResolvedValue({ places: [place("approved"), place("denied"), place("approved")] });
+    const { unmount } = render(<SubmitForReviewPanel />);
+    await summary();
+    expect(mocks.getReviewGangways).not.toHaveBeenCalled();
+    unmount();
+    mocks.getAvailableTransitions.mockResolvedValue(gates("changes_requested", ["submitted", "draft", "withdrawn"]));
+    mocks.getReviewHistory.mockResolvedValue(sentBack(MINE, "changes_requested", "See the gangways."));
+    render(<SubmitForReviewPanel />);
+    await waitFor(() => { expect(screen.getByTestId("venue-answer").textContent).toContain("See the gangways.Tight gangways: 2 accepted, 1 refused."); });
+  });
+
+  it("shows the answer without them when they cannot be read", async () => {
+    mocks.getReviewGangways.mockRejectedValue(new Error("offline"));
+    mocks.getAvailableTransitions.mockResolvedValue(gates("changes_requested", ["submitted", "draft", "withdrawn"]));
+    mocks.getReviewHistory.mockResolvedValue(sentBack(MINE, "changes_requested", "See the gangways."));
+    render(<SubmitForReviewPanel />);
+    await waitFor(() => { expect(mocks.getReviewGangways).toHaveBeenCalledWith(MINE); });
+    expect((await screen.findByTestId("venue-answer")).textContent).toBe("The venue asked for changes18 December 2026See the gangways.");
   });
 
   it("gives an approval with no note its date, and stays folded: there is nothing to read or do", async () => {

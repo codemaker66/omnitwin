@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   loggedDeltaWithoutPieceNotes,
+  messageWithoutNotes,
   metadataWithoutNote,
   revisionWithoutPieceNotes,
   setupDetailWithoutNotes,
@@ -52,6 +53,17 @@ describe("piece note redaction", () => {
     for (const none of [{ displayLabel: "Table 5" }, { notes: "" }, { notes: null }, null, "text"]) {
       expect(metadataWithoutNote(none)).toBeNull();
     }
+  });
+
+  it("takes a gangway's notes out of the message that quoted them, and nothing else of it", () => {
+    const message = "Nearly there.\nBetween the door wall and Table 4's chairs (0.90 m): No trolley here\nNo hurry: Friday will do.";
+    expect(messageWithoutNotes(message, ["No trolley here"])).toBe("Nearly there.\nBetween the door wall and Table 4's chairs (0.90 m)\nNo hurry: Friday will do.");
+    // A short note is not looked for inside other words, and one that begins as another does goes whole.
+    expect(messageWithoutNotes("The middle (0.90 m): No\nNotice the stage.", ["No"])).toBe("The middle (0.90 m)\nNotice the stage.");
+    expect(messageWithoutNotes("The middle (0.90 m): No trolley here", ["No trolley", "No trolley here"])).toBe("The middle (0.90 m)");
+    expect(messageWithoutNotes("No trolley here", ["No trolley here"])).toBeNull();
+    // Nothing of a note in it: the same words, so that nothing is written.
+    for (const same of [message, null]) expect(messageWithoutNotes(same, ["Bring them in", ""])).toBe(same);
   });
 
   it("clears the save history's pieces, and says when there was nothing to clear", () => {

@@ -1,6 +1,7 @@
 import type { AccessibilityRequirements, DietarySummary } from "./event-requirements.js";
 import { PHASE_METADATA, type SetupPhase } from "./hallkeeper-accessories.js";
 import type { HallkeeperSheetV2 } from "./hallkeeper-v2.js";
+import { approvedNumbers } from "./sheet-line-changes.js";
 import { turnedCorners } from "./turned-footprint.js";
 import type { Zone } from "./zone.js";
 
@@ -58,6 +59,9 @@ export const PLANNER_TIME_NO_BOOKING = "The planner's time · no booking holds t
 export const EVENT_NOT_GOING_AHEAD = "The requested event is no longer going ahead.";
 /** The same, where the sheet's times would stand when nothing else holds the room. */
 export const NO_LONGER_GOING_AHEAD = "No longer going ahead";
+
+/** For a reader the hours are not given to (HallkeeperSheetV2.hoursWithVenue): never that there are none. */
+export const HOURS_WITH_THE_VENUE = "Ask the venue for the hours";
 
 /** What the sheet's three instants say together; sheetIntervals reads them, from a sheet or from the Day Board's summary. */
 export interface SheetIntervals {
@@ -404,6 +408,10 @@ const SEATED_CHAIRS = "Chairs for the tables";
  * whose quantities the generator has already multiplied per parent. A sheet
  * frozen without a plan falls back to the manifest's own totals, where the
  * chairs at a table live in the table's name ("… with 10 chairs").
+ *
+ * Counted as the plan was approved: a line the venue has changed since
+ * (sheet-line-changes.ts) changes nothing here, and whoever prints this list
+ * says so.
  */
 export function sheetStoreList(sheet: HallkeeperSheetV2): StoreGroup[] {
   const groups = new Map<string, Map<string, number>>();
@@ -414,10 +422,11 @@ export function sheetStoreList(sheet: HallkeeperSheetV2): StoreGroup[] {
     groups.set(title, items);
   };
   const plan = sheet.floorPlan ?? null;
+  const approved = approvedNumbers(sheet.lineChanges);
   if (plan !== null) {
     for (const object of plan.objects) add(object.category, object.name, 1);
     for (const phase of sheet.phases) for (const zone of phase.zones) for (const row of zone.rows) {
-      if (row.isAccessory) add(row.category, row.name, row.qty);
+      if (row.isAccessory) add(row.category, row.name, approved(row));
     }
   } else {
     for (const entry of sheet.totals.entries) {
@@ -480,6 +489,16 @@ export interface SetupItem {
   readonly accessory: boolean;
   /** The planner's names for these pieces ("Table 1"); formatTableLabels prints them. */
   readonly labels: readonly string[];
+  /**
+   * Where the venue has changed the number of any of these pieces since the
+   * plan was approved: how many the plan shows. `qty` and `where` hold what
+   * stands now; the chairs above stay the plan's. Null where none was changed.
+   */
+  readonly onPlan: number | null;
+  /** Whether the chairs here are those of another number of tables than stands now: the plan's, as it was approved. */
+  readonly chairsAsApproved: boolean;
+  /** The lines of the sheet this one is made of, by their keys. */
+  readonly rowKeys: readonly string[];
 }
 
 /** "Table 4" exactly: "Table 04" and "TABLE 4" are other tables' names. */
@@ -552,6 +571,9 @@ function splitNotes(text: string, whole: readonly WholeNote[]): string[] {
 interface ItemDraft {
   name: string;
   qty: number;
+  /** The same, as the plan was approved: what its chairs and its tables' names are counted by. */
+  onPlan: number;
+  rowKeys: string[];
   chairTotal: number;
   chairEach: Set<number>;
   /** A merged row carried no chairs, so "N chairs each" would overstate. */
@@ -666,7 +688,7 @@ function endToEnd(a: PlanPiece, b: PlanPiece): boolean {
  */
 function namesCover(draft: ItemDraft, names: readonly string[], plan: ReadonlyMap<string, PlanPiece> | null): boolean {
   const pieces = plan === null ? [] : draft.pieces.flatMap((id) => { const piece = plan.get(id); return piece === undefined ? [] : [piece]; });
-  if (pieces.length !== draft.qty) return names.length === draft.qty;
+  if (pieces.length !== draft.onPlan) return names.length === draft.onPlan;
   const nameOf = (piece: PlanPiece): string => piece.label?.trim() ?? "";
   const covered = new Set<PlanPiece>();
   for (const name of new Set(pieces.map(nameOf).filter((label) => label.length > 0))) {
@@ -687,7 +709,7 @@ function namesCover(draft: ItemDraft, names: readonly string[], plan: ReadonlyMa
     if (typedOn.some((piece) => !run.has(piece))) return false;
     for (const piece of run) covered.add(piece);
   }
-  return covered.size === draft.qty;
+  return covered.size === draft.onPlan;
 }
 
 /**
@@ -701,8 +723,8 @@ function namesCover(draft: ItemDraft, names: readonly string[], plan: ReadonlyMa
 function seatsAt(draft: ItemDraft, plan: ReadonlyMap<string, PlanPiece> | null): SeatsAt {
   const names = [...new Set(draft.labels.map((label) => label.trim()).filter((label) => label.length > 0))];
   const named = names.length > 0 && namesCover(draft, names, plan);
-  const tables = named ? formatTableLabels(names) : draft.qty > 1 ? `${String(draft.qty)}\u00A0× ${draft.name}` : draft.name;
-  const several = named ? names.length > 1 && names.length === draft.qty : draft.qty > 1;
+  const tables = named ? formatTableLabels(names) : draft.onPlan > 1 ? `${String(draft.onPlan)}\u00A0× ${draft.name}` : draft.name;
+  const several = named ? names.length > 1 && names.length === draft.onPlan : draft.onPlan > 1;
   return { qty: draft.chairTotal, each: several ? chairsEach(draft) : null, tables };
 }
 
@@ -725,6 +747,10 @@ export interface SetupStepsOptions {
  * chairs: how many go to which tables, with the seated chairs' notes. A note
  * prints once, where it first belongs, so an allergy on a table does not
  * repeat on its linen.
+ *
+ * A line the venue has changed since the plan was approved prints the number
+ * that holds; the chairs at the tables stay the plan's, counted from the
+ * approved number (sheet-line-changes.ts).
  */
 export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }: SetupStepsOptions = {}): SetupStep[] {
   // Late means after the room's ready-by time (sheetTimes), or after guests
@@ -737,10 +763,13 @@ export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }:
   const planNotes = new Map<string, string>();
   for (const object of sheet.floorPlan?.objects ?? []) if (object.note !== undefined) planNotes.set(object.objectId, object.note);
   const plan = sheet.floorPlan === null || sheet.floorPlan === undefined ? null : new Map(sheet.floorPlan.objects.map((object) => [object.objectId, object]));
+  const approved = approvedNumbers(sheet.lineChanges);
   let seatedTotal = 0;
   for (const phase of sheet.phases) for (const zone of phase.zones) for (const row of zone.rows) {
-    seatedTotal += row.qty * (tableWithChairs(row)?.each ?? 0);
+    seatedTotal += approved(row) * (tableWithChairs(row)?.each ?? 0);
   }
+  const renumbered = new Set(sheet.phases.flatMap((phase) => phase.zones.flatMap((zone) => zone.rows)).filter((row) => approved(row) !== row.qty).map((row) => row.key));
+  const anyChanged = (draft: ItemDraft): boolean => draft.rowKeys.some((key) => renumbered.has(key));
   const chairs = seatedChairs(sheet, seatedTotal);
   const anyWhole = wholeNotes([...planNotes.values()]);
   // A row's notes are its own pieces' notes, so only those can stand whole in
@@ -756,14 +785,16 @@ export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }:
       const table = tableWithChairs(row);
       const name = table?.name ?? row.name;
       const key = `${name}|${String(row.afterDepth)}|${String(row.isAccessory)}`;
-      const draft = drafts.get(key) ?? { name, qty: 0, chairTotal: 0, chairEach: new Set<number>(), someBare: false, where: new Map<Zone, number>(), notes: [], accessory: row.isAccessory, labels: [], pieces: [] };
+      const draft = drafts.get(key) ?? { name, qty: 0, onPlan: 0, rowKeys: [], chairTotal: 0, chairEach: new Set<number>(), someBare: false, where: new Map<Zone, number>(), notes: [], accessory: row.isAccessory, labels: [], pieces: [] };
       draft.qty += row.qty;
+      draft.onPlan += approved(row);
+      draft.rowKeys.push(row.key);
       draft.labels.push(...(row.labels ?? []));
       draft.pieces.push(...row.positions.map((position) => position.objectId));
       if (table === null) {
         draft.someBare = true;
       } else {
-        draft.chairTotal += row.qty * table.each;
+        draft.chairTotal += approved(row) * table.each;
         draft.chairEach.add(table.each);
       }
       draft.where.set(zone.zone, (draft.where.get(zone.zone) ?? 0) + row.qty);
@@ -782,10 +813,14 @@ export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }:
       qty: draft.qty,
       chairs: draft.chairEach.size === 0 ? null : { total: draft.chairTotal, each: chairsEach(draft) },
       seats: null,
-      where: [...draft.where].map(([zone, qty]) => ({ zone, qty })).sort((a, b) => b.qty - a.qty),
+      // A part of the room that needs none any more is named only where no other is.
+      where: [...draft.where].map(([zone, qty]) => ({ zone, qty })).sort((a, b) => b.qty - a.qty).filter((place, index) => index === 0 || place.qty > 0),
       notes: draft.notes,
       accessory: draft.accessory,
       labels: draft.labels,
+      onPlan: anyChanged(draft) ? draft.onPlan : null,
+      chairsAsApproved: draft.chairEach.size > 0 && anyChanged(draft),
+      rowKeys: draft.rowKeys,
     }));
     // The chairs' notes are claimed only where their line prints, so under the brief a later line still carries them.
     if (chairsLine && seatingTables.length > 0) {
@@ -804,6 +839,9 @@ export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }:
         notes,
         accessory: false,
         labels: [],
+        onPlan: null,
+        chairsAsApproved: seatingTables.some(anyChanged),
+        rowKeys: [],
       });
     }
     const deadline = phaseDeadline(sheet.instructions, phase.phase);
@@ -836,6 +874,19 @@ export function sheetNoteMarkers(sheet: HallkeeperSheetV2): Map<string, number> 
     if (object.note !== undefined && !markers.has(object.note)) markers.set(object.note, markers.size + 1);
   }
   return markers;
+}
+
+/**
+ * The notes on the plan that a line of the sheet has changed since: those of
+ * the changed line's own pieces. The plan keeps their numbers, as it was
+ * approved, and whoever lists its notes says that they were changed.
+ */
+export function planNotesChanged(sheet: HallkeeperSheetV2): ReadonlySet<string> {
+  const changed = new Set((sheet.lineChanges?.lines ?? []).filter((line) => line.noteChanged).map((line) => line.rowKey));
+  if (changed.size === 0) return new Set();
+  const pieces = new Set(sheet.phases.flatMap((phase) => phase.zones.flatMap((zone) => zone.rows))
+    .filter((row) => changed.has(row.key)).flatMap((row) => row.positions.map((position) => position.objectId)));
+  return new Set((sheet.floorPlan?.objects ?? []).flatMap((object) => (object.note !== undefined && pieces.has(object.objectId) ? [object.note] : [])));
 }
 
 // ----------------------------------------------------------- keep in view --

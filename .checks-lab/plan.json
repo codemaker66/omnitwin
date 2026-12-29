@@ -1,0 +1,448 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/button-action-audit.spec.ts e2e/dashboard-state-visual-performance.spec.ts e2e/keyboard-focus-performance.spec.ts e2e/reviews-desk.spec.ts e2e/staff-review.spec.ts src/__tests__/gangway-review-room.test.tsx src/__tests__/submit-after-a-clash.test.tsx src/__tests__/timeline-preview-action-isolation.test.tsx src/api/review-gangways.ts src/components/dashboard/ReviewsView.tsx src/components/dashboard/__tests__/ReviewGangways.test.tsx src/components/dashboard/__tests__/ReviewsView.test.tsx src/components/dashboard/__tests__/gangway-press.test.ts src/components/dashboard/desk-words.ts src/components/dashboard/reviews/ReviewGangways.tsx src/components/dashboard/reviews/ReviewPanel.tsx src/components/dashboard/reviews/gangway-marks.ts src/components/dashboard/reviews/gangway-press.ts src/components/dashboard/reviews/use-review-gangways.ts src/components/editor/SubmitForReviewPanel.tsx src/components/editor/__tests__/SubmitForReviewPanel.venue-answer.test.tsx src/components/editor/__tests__/submit-what-is-on-screen.test.tsx src/components/hallkeeper/HallkeeperWorkspace.tsx src/components/hallkeeper/SheetGangways.tsx src/components/hallkeeper/__tests__/SheetGangways.test.tsx src/lib/__tests__/gangway-review-record.test.ts src/lib/__tests__/gangway-review.against-walls.test.ts src/lib/__tests__/gangway-review.test.ts src/lib/auto-fill.ts src/lib/gangway-review-record.ts src/lib/hallkeeper-frozen-plan.ts src/lib/press-settles.ts src/pages/HallkeeperPage.tsx src/stores/editor-store.ts"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/admin-dietary-retention.test.ts src/__tests__/dietary-retention-postgres.test.ts src/__tests__/gangway-decisions-migration.test.ts src/__tests__/gangway-decisions-postgres.test.ts src/__tests__/gangway-decisions-table-postgres.test.ts src/__tests__/long-request.test.ts src/__tests__/piece-note-removals-postgres.test.ts src/__tests__/piece-note-retention.test.ts src/__tests__/preview-sweep-kept-postgres.test.ts src/__tests__/run-cleanup.test.ts src/__tests__/services/hallkeeper-sheet-v2-data.test.ts src/__tests__/sheet-pdf-privacy.test.ts src/__tests__/sheet-release-identity.test.ts src/db/schema.ts src/routes/configuration-reviews.ts src/scripts/run-platform-postgres-tests.ts src/services/cleanup.ts src/services/gangway-decisions.ts src/services/hallkeeper-day-data.ts src/services/hallkeeper-pdf-v2.ts src/services/hallkeeper-sheet-v2-data.ts src/services/people-erasure.ts src/services/piece-note-retention.ts src/services/sheet-pdf/blocks.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/gangway-decisions.test.ts src/gangway-decisions.ts src/gangway-review.ts src/index.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "event-access-gate",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/event-access.sh --unmigrated pnpm --filter @omnitwin/api test:event-access-db"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-u",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs u"
+        },
+        {
+          "name": "planted-faults-n",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs n"
+        },
+        {
+          "name": "planted-faults-x",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs x"
+        },
+        {
+          "name": "planted-faults-d",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs d"
+        },
+        {
+          "name": "planted-faults-m",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs m"
+        },
+        {
+          "name": "planted-faults-t",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs t"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-gang.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-gang.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-gang.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/reviews-desk.spec.ts e2e/staff-review.spec.ts e2e/button-action-audit.spec.ts e2e/keyboard-focus-performance.spec.ts e2e/planner-submit.spec.ts e2e/hallkeeper.spec.ts --reporter=list --retries=0"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-v",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs v"
+        },
+        {
+          "name": "planted-faults-w",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs w"
+        },
+        {
+          "name": "planted-faults-p",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs p"
+        },
+        {
+          "name": "planted-faults-s",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs s"
+        }
+      ],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "web",
+        "names": [
+          "the-label-says-it-where-others-are-decided",
+          "the-press-writes-the-whole-room",
+          "a-decided-place-is-written-over",
+          "what-was-seen-is-not-sent",
+          "a-second-key-for-the-same-press",
+          "one-key-for-every-press",
+          "two-presses-at-once",
+          "a-lost-answer-is-a-refusal",
+          "a-lost-answer-is-not-looked-for",
+          "a-newer-decision-is-not-seen",
+          "the-next-reading-settles-nothing",
+          "a-refused-press-settles-the-one-before",
+          "said-to-nobody-who-has-gone-on",
+          "a-layout-that-moved-is-not-read-again",
+          "what-stands-is-not-shown",
+          "the-note-stays-after-the-save",
+          "the-keyboard-is-taken-from-elsewhere",
+          "the-keyboard-is-left-nowhere",
+          "a-double-tap-presses-twice",
+          "refused-without-a-note",
+          "an-empty-note-is-sent",
+          "escape-throws-the-note-away",
+          "escape-closes-the-review",
+          "a-note-goes-without-a-word",
+          "the-reader-can-press",
+          "nobody-measured-is-none",
+          "an-older-decision-looks-new",
+          "the-approval-does-not-wait",
+          "the-button-does-not-say-why",
+          "confirmed-over-a-refusal",
+          "the-notes-are-not-in-the-message",
+          "the-server-s-list-is-not-shown",
+          "saving-failed-is-said",
+          "moved-on-is-said-where-it-goes",
+          "a-second-wall-is-dropped",
+          "all-go-at-once",
+          "the-next-is-never-sent",
+          "those-that-waited-are-sent-to-the-old-version",
+          "those-that-waited-are-not-named",
+          "the-page-closes-over-a-press",
+          "it-asks-for-ever",
+          "another-version-is-not-shown",
+          "another-version-is-not-heard",
+          "a-press-for-the-old-version-counts-on-the-new",
+          "approved-over-a-press-on-its-way",
+          "only-the-first-is-shown-on-its-way"
+        ]
+      }
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "u": {
+      "steps": [],
+      "faults": {
+        "against": "against-u.txt",
+        "pkg": "types",
+        "names": [
+          "the-sheet-does-not-say-between-what",
+          "a-note-shares-its-line",
+          "a-number-that-nothing-shows-on-the-sheet",
+          "a-fourth-table-is-named",
+          "the-widest-table-is-named-first",
+          "a-name-under-a-width-they-did-not-see",
+          "the-version-of-that-width-is-not-said",
+          "the-message-names-no-table",
+          "half-a-note-is-sent",
+          "what-is-left-out-is-not-said",
+          "nobody-measured-is-claimed",
+          "a-decision-carried-twice-forgets-its-width"
+        ]
+      }
+    },
+    "v": {
+      "steps": [],
+      "faults": {
+        "against": "against-v.txt",
+        "pkg": "web",
+        "names": [
+          "a-message-goes-with-a-colleague-s-decision",
+          "decided-apart-there-is-nowhere-to-read-it",
+          "an-open-form-goes-with-its-list",
+          "the-note-goes-and-its-message-stays",
+          "let-go-is-not-said-in-words",
+          "a-press-that-arrived-is-never-found",
+          "nothing-was-saved-is-claimed",
+          "rejecting-opens-empty",
+          "the-form-does-not-say-what-is-left-out",
+          "the-middle-is-marked-where-it-was-planned",
+          "any-two-of-its-pieces-are-the-gap",
+          "a-wall-is-marked-between-pieces",
+          "the-closest-two-are-not-first",
+          "the-whole-wall-is-heard",
+          "how-the-rest-stands-is-not-heard",
+          "another-wall-by-another-number",
+          "the-form-is-about-the-whole-wall"
+        ]
+      }
+    },
+    "w": {
+      "steps": [],
+      "faults": {
+        "against": "against-w.txt",
+        "pkg": "web",
+        "names": [
+          "nothing-tight-is-not-recorded",
+          "an-empty-list-is-written-while-drawing",
+          "an-older-page-writes-over-a-newer-list",
+          "nobody-is-told-that-the-page-is-behind",
+          "its-own-save-is-another-page-s",
+          "sent-though-it-was-not-checked",
+          "no-way-to-the-newer-version"
+        ]
+      }
+    },
+    "n": {
+      "steps": [],
+      "faults": {
+        "against": "against-n.txt",
+        "pkg": "api",
+        "names": [
+          "the-months-take-the-reviewer-s-own-words"
+        ]
+      }
+    },
+    "x": {
+      "steps": [],
+      "faults": {
+        "against": "against-x.txt",
+        "pkg": "api",
+        "names": [
+          "the-sheet-has-no-version-of-the-decision",
+          "the-pieces-are-not-handed-on",
+          "a-layout-taken-back-tells-its-planner",
+          "the-erasure-leaves-the-message",
+          "the-erasure-leaves-the-history",
+          "the-months-leave-the-message",
+          "the-months-leave-the-history"
+        ]
+      }
+    },
+    "d": {
+      "steps": [],
+      "faults": {
+        "against": "against-d.txt",
+        "pkg": "api",
+        "names": [
+          "the-approval-asks-nothing",
+          "the-approval-asks-before-it-holds-the-layout",
+          "a-written-state-is-shown-on-the-version",
+          "a-written-state-is-shown-on-the-sheet",
+          "the-press-does-not-hold-the-layout",
+          "the-press-is-taken-in-any-state",
+          "the-press-is-taken-on-an-older-version",
+          "a-place-that-is-not-there-is-passed-over",
+          "a-colleague-is-written-over",
+          "the-refusal-names-nobody",
+          "a-key-answers-for-another-decision",
+          "a-key-answers-for-another-place",
+          "a-key-answers-for-another-person",
+          "a-key-answers-for-other-words",
+          "the-same-press-is-refused",
+          "the-number-begins-again",
+          "the-first-decision-stands",
+          "a-decision-is-carried-to-any-width",
+          "no-decision-is-carried",
+          "the-planner-reads-it-while-the-venue-looks",
+          "the-planner-reads-the-name",
+          "the-sheet-names-somebody-to-an-outsider",
+          "everybody-is-given-the-key",
+          "the-floor-decides",
+          "the-floor-reads-what-is-not-approved",
+          "another-venue-reads",
+          "a-layout-taken-back-is-still-read",
+          "no-key-is-asked-for",
+          "the-erasure-leaves-the-note",
+          "the-erasure-reads-one-spelling",
+          "the-months-leave-the-note",
+          "a-note-alone-is-not-looked-for",
+          "the-day-print-forgets-them",
+          "the-pdf-forgets-them",
+          "the-pdf-forgets-the-note"
+        ]
+      }
+    },
+    "p": {
+      "steps": [],
+      "faults": {
+        "against": "against-p.txt",
+        "pkg": "web",
+        "names": [
+          "one-place-is-enough",
+          "never-untold",
+          "a-gone-place-is-not-there",
+          "the-others-are-not-named",
+          "a-gone-layout-is-a-refusal",
+          "a-colleague-is-not-named",
+          "half-a-list-is-taken",
+          "a-mark-is-turned-over",
+          "the-floor-is-turned-over",
+          "a-mark-is-cut-by-the-wall",
+          "asked-to-change-looks-accepted",
+          "one-mark-for-the-whole-wall"
+        ]
+      }
+    },
+    "s": {
+      "steps": [],
+      "faults": {
+        "against": "against-s.txt",
+        "pkg": "web",
+        "names": [
+          "paper-is-closed",
+          "the-note-is-left-out",
+          "an-approved-sheet-waits",
+          "an-empty-heading",
+          "the-planner-is-not-told",
+          "asked-for-without-an-answer"
+        ]
+      }
+    },
+    "m": {
+      "steps": [],
+      "faults": {
+        "against": "against-m.txt",
+        "pkg": "api",
+        "names": [
+          "no-limit-on-the-wait",
+          "a-press-can-be-written-twice",
+          "a-number-can-be-used-twice",
+          "another-word-for-a-decision",
+          "a-longer-note",
+          "a-shorter-place",
+          "nobody-need-have-decided",
+          "the-table-can-be-emptied"
+        ]
+      }
+    },
+    "t": {
+      "steps": [],
+      "faults": {
+        "against": "against-t.txt",
+        "pkg": "types",
+        "names": [
+          "a-refusal-needs-no-word",
+          "a-place-twice",
+          "a-press-on-nothing",
+          "any-number-of-places",
+          "who-decided-can-be-sent",
+          "two-walls-are-one",
+          "the-widest-first",
+          "two-of-one-name",
+          "every-place-has-one-mark",
+          "a-lone-place-has-a-letter",
+          "the-marks-begin-again-after-z",
+          "a-width-is-rounded-up",
+          "paper-says-you",
+          "an-older-version-is-not-said",
+          "a-refusal-holds-nothing-up",
+          "a-change-asked-for-holds-nothing-up",
+          "what-waits-holds-nothing-up",
+          "an-accepted-note-is-sent-back",
+          "one-note-many-times",
+          "a-note-with-the-gangway-s-width",
+          "approved-without-a-word-of-it",
+          "one-line-for-two-answers"
+        ]
+      }
+    }
+  }
+}

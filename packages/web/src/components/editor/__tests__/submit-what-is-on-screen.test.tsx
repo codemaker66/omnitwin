@@ -92,9 +92,9 @@ function serve(): Server {
   return server;
 }
 
-/** The layout as the API answers a read of it. */
+/** The layout as the API answers a read of it: at the revision its last save made. */
 function layoutRead(): Configuration {
-  return { id: CONFIG_ID, revision: 2, spaceId: ROOM.id, venueId: ROOM.venueId, userId: "user-1", name: "Wedding breakfast", isPublicPreview: false, objects: [], metadata: null };
+  return { id: CONFIG_ID, revision: server.revision, spaceId: ROOM.id, venueId: ROOM.venueId, userId: "user-1", name: "Wedding breakfast", isPublicPreview: false, objects: [], metadata: null };
 }
 
 /** The API's refusal of a save made from a layout older than the one it holds. */
@@ -123,7 +123,7 @@ beforeEach(() => {
   useEditorStore.getState().addObject("test-chair", 1, 0, 0);
   // The layout's own room has been read, so its aisle check is worked out from it.
   useRoomDimensionsStore.getState().setRoomId(ROOM.id);
-  vi.mocked(configApi.getConfig).mockResolvedValue(layoutRead());
+  vi.mocked(configApi.getConfig).mockImplementation(() => Promise.resolve(layoutRead()));
   vi.mocked(configApi.patchConfigMetadata).mockResolvedValue({});
   vi.mocked(configApi.updatePublicThumbnail).mockResolvedValue(layoutRead());
   mocks.captureOrthographic.mockResolvedValue("data:image/jpeg;base64,plan");

@@ -6,6 +6,7 @@ import { HallkeeperPage } from "../HallkeeperPage.js";
 import { getAuthToken } from "../../api/client.js";
 import { openCache, type CacheHandle } from "../../lib/idb-cache.js";
 import { deviceStoreRows, emptyDeviceStores } from "../../test/device-store.js";
+import { tickName } from "../../lib/sheet-tick-sender.js";
 import { ELAINE, signIn, workOf } from "../../test/floor-people.js";
 import {
   ackProgress,
@@ -80,7 +81,7 @@ function sheet(configId: string, name: string): HallkeeperSheetV2 {
     diagramUrl: null,
     floorPlan: null,
     webViewUrl: `https://example.test/hallkeeper/${configId}`,
-    generatedAt: "2026-09-07T08:00:00.000Z",
+    generatedAt: new Date().toISOString(),
     approval: null,
   });
 }
@@ -91,8 +92,8 @@ interface Write {
   readonly checked: boolean;
 }
 
-/** What the server does with a write or a read: take it, or answer otherwise. */
-type Answer = "take" | Response;
+/** What the server does with a write or a read: take it, take it and have its answer lost to a 503, or answer otherwise. */
+type Answer = "take" | "take unheard" | Response;
 
 interface VenueServer {
   /** Every write that reached the server, in the order it arrived. */
@@ -125,15 +126,16 @@ function serve(handlers: {
   readonly onWrite?: (write: Write, nth: number, authorization: string | null) => Answer | Promise<Answer>;
   readonly onRead?: (configId: string, nth: number, authorization: string | null) => Answer | Promise<Answer>;
 } = {}): VenueServer {
-  const ticks = new Set<string>();
+  // Each ticked row, and when it was given: at its press, as the API keeps it.
+  const ticks = new Map<string, string>();
   const writes: Write[] = [];
   let reads = 0;
   const key = (configId: string, rowKey: string): string => `${configId}|${rowKey}`;
   const json = (data: unknown): Response => new Response(JSON.stringify({ data }), { status: 200 });
   const checkedOf = (configId: string): Record<string, string> => {
     const checked: Record<string, string> = {};
-    for (const tick of ticks) {
-      if (tick.startsWith(`${configId}|`)) checked[tick.slice(configId.length + 1)] = "2026-09-07T08:00:00.000Z";
+    for (const [tick, at] of ticks) {
+      if (tick.startsWith(`${configId}|`)) checked[tick.slice(configId.length + 1)] = at;
     }
     return checked;
   };
@@ -146,18 +148,19 @@ function serve(handlers: {
     if (!path.endsWith("/progress")) throw new Error(`Unexpected request: ${url}`);
     const authorization = new Headers(init?.headers).get("Authorization");
     if (init?.method === "PATCH") {
-      const body = JSON.parse(typeof init.body === "string" ? init.body : "{}") as { rowKey: string; checked: boolean };
+      const body = JSON.parse(typeof init.body === "string" ? init.body : "{}") as { rowKey: string; checked: boolean; pressedAt: string };
       const write: Write = { configId, rowKey: body.rowKey, checked: body.checked };
       writes.push(write);
       const answer = await (handlers.onWrite?.(write, writes.length, authorization) ?? "take");
-      if (answer !== "take") return answer;
-      if (write.checked) ticks.add(key(configId, write.rowKey));
+      if (answer instanceof Response) return answer;
+      if (write.checked) ticks.set(key(configId, write.rowKey), body.pressedAt);
       else ticks.delete(key(configId, write.rowKey));
+      if (answer === "take unheard") return unavailable();
       return json({ configId, eventId: null, rowKey: write.rowKey, checked: write.checked });
     }
     reads += 1;
     const answer = await (handlers.onRead?.(configId, reads, authorization) ?? "take");
-    if (answer !== "take") return answer;
+    if (answer instanceof Response) return answer;
     return json({ configId, eventId: null, linkedEvents: 0, checked: checkedOf(configId) });
   }));
   return {
@@ -165,7 +168,7 @@ function serve(handlers: {
     reads: () => reads,
     ticked: (configId, rowKey = ROW_KEY) => ticks.has(key(configId, rowKey)),
     set: (configId, rowKey, checked) => {
-      if (checked) ticks.add(key(configId, rowKey));
+      if (checked) ticks.set(key(configId, rowKey), "2026-09-07T08:00:00.000Z");
       else ticks.delete(key(configId, rowKey));
     },
   };
@@ -242,9 +245,9 @@ afterEach(async () => {
 // never send an older one after a newer one.
 describe("a row's ticks reach the server in the order they were made", () => {
   it("never replays a queued tick over a later untick the server took", async () => {
-    // The tick meets a 503 (an API restart: the WiFi never dropped) and waits
-    // in the queue. The untick, seconds later, gets through.
-    const server = serve({ onWrite: (_write, nth) => (nth === 1 ? unavailable() : "take") });
+    // The server takes the tick and answers 503 (an API restart: the WiFi never
+    // dropped), so it waits in the queue. The untick, seconds later, gets through.
+    const server = serve({ onWrite: (_write, nth) => (nth === 1 ? "take unheard" : "take") });
     mount();
     fireEvent.click(await row(false));
     await screen.findByRole("status", { name: ONE_PENDING });
@@ -308,7 +311,7 @@ describe("a row's ticks reach the server in the order they were made", () => {
   });
 
   it("keeps a newer queued untick when the server turns out to hold the older tick already", async () => {
-    // The tick is queued on a 503. Another hallkeeper ticks the same row, so
+    // The tick is queued on a 503 that the server gave after it had taken it, so
     // the next sync finds the server already agrees with the queued tick.
     // While that sync is reading the server, this hallkeeper unticks the row
     // and that write is queued too: it is the newer word and must survive.
@@ -316,24 +319,23 @@ describe("a row's ticks reach the server in the order they were made", () => {
     const syncRead = deferred<Answer>();
     let holdReads = false;
     const server = serve({
-      onWrite: () => (serverDown ? unavailable() : "take"),
+      onWrite: (_write, nth) => (nth === 1 ? "take unheard" : serverDown ? unavailable() : "take"),
       onRead: () => (holdReads ? syncRead.promise : "take"),
     });
     mount();
     fireEvent.click(await row(false));
     await screen.findByRole("status", { name: ONE_PENDING });
-    server.set(CONFIG_A, ROW_KEY, true);
 
     holdReads = true;
     const readsBefore = server.reads();
     act(() => { window.dispatchEvent(new Event("online")); });
     await waitFor(() => { expect(server.reads()).toBeGreaterThan(readsBefore); });
     fireEvent.click(await row(true));
-    await waitFor(() => { expect(server.writes).toHaveLength(2); });
     await settle();
 
     holdReads = false;
     await act(async () => { syncRead.resolve("take"); await syncRead.promise; });
+    await waitFor(() => { expect(server.writes).toHaveLength(2); });
     await settle();
     expect(await listPendingProgress()).toEqual([
       expect.objectContaining({ configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: false }),
@@ -460,7 +462,7 @@ describe("a waiting tick is looked up as it was stored, at the moment it is deal
     const held = deferred<Answer>();
     const server = serve({ onRead: (configId) => (configId === CONFIG_B ? held.promise : "take") });
     await enqueueProgress(CONFIG_B, ROW_KEY, true, null, workOf(ELAINE));
-    await enqueueProgress(CONFIG_B, OTHER_ROW_KEY, true, null, workOf(ELAINE));
+    const other = await enqueueProgress(CONFIG_B, OTHER_ROW_KEY, true, null, workOf(ELAINE));
     mount();
     await row(false);
     // The sync has listed both and asks what the server holds. Meanwhile one is changed on this device.
@@ -469,7 +471,8 @@ describe("a waiting tick is looked up as it was stored, at the moment it is deal
     await act(async () => { held.resolve(new Response(null, { status: 404 })); await held.promise; });
 
     const setAside = async (): Promise<readonly string[]> => (await deviceStoreRows("omnitwin-hallkeeper-refused/refused")).map((kept) => kept.key);
-    const theOther = progressQueueKey(CONFIG_B, OTHER_ROW_KEY, null);
+    // Set aside under the tick's own name, so that a later one of the same row never takes its place.
+    const theOther = tickName(other);
     await waitFor(async () => { expect(await setAside()).toEqual([theOther]); });
     await settle();
     expect(await setAside()).toEqual([theOther]);
