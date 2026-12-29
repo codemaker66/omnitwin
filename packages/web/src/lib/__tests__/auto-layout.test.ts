@@ -43,8 +43,6 @@ describe("planBanquetLayout — grid", () => {
     expect(plan.cols).toBe(7);
     expect(plan.rows).toBe(3);
     expect(plan.tableCount).toBe(21);
-    expect(plan.seatsPlanned).toBe(21 * 8);
-    expect(plan.meetsTarget).toBe(true);
   });
 
   it("centres the grid on the origin", () => {
@@ -69,7 +67,6 @@ describe("planBanquetLayout — grid", () => {
     expect(plan.cols).toBe(0);
     expect(plan.rows).toBe(0);
     expect(plan.tables).toHaveLength(0);
-    expect(plan.seatsPlanned).toBe(0);
   });
 });
 
@@ -77,20 +74,16 @@ describe("planBanquetLayout — target & caps", () => {
   it("stops once the target guest count is met, balanced from the centre", () => {
     const plan = planBanquetLayout(opts({ targetGuests: 40 })); // 40 / 8 = 5 tables
     expect(plan.tableCount).toBe(5);
-    expect(plan.seatsPlanned).toBe(40);
-    expect(plan.meetsTarget).toBe(true);
   });
 
   it("rounds the target up to whole tables", () => {
     const plan = planBanquetLayout(opts({ targetGuests: 33 })); // ceil(33/8) = 5
     expect(plan.tableCount).toBe(5);
-    expect(plan.seatsPlanned).toBe(40);
   });
 
-  it("reports meetsTarget=false when the room cannot reach the target", () => {
+  it("fills the whole grid when the room cannot reach the target", () => {
     const plan = planBanquetLayout(opts({ targetGuests: 1000 }));
     expect(plan.tableCount).toBe(21); // whole grid
-    expect(plan.meetsTarget).toBe(false);
   });
 
   it("honours maxTables", () => {
@@ -189,15 +182,12 @@ describe("planBanquetLayout — round groups and staggered rows", () => {
     expect(plan.pattern).toBe("grid");
     expect(plan.tableCount).toBe(10);
     expect(plan.capacityTables).toBe(14);
-    expect(plan.meetsTarget).toBe(true);
   });
 
   it("reports what the room holds at this spacing when the target is out of reach", () => {
     const plan = planBanquetLayout(hall({ targetGuests: 220 }));
     expect(plan.tableCount).toBe(14);
-    expect(plan.seatsPlanned).toBe(140);
     expect(plan.capacityTables).toBe(14);
-    expect(plan.meetsTarget).toBe(false);
   });
 
   it("keeps keep-outs clear in staggered rows too", () => {

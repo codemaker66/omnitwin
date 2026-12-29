@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CRAFTED_FURNITURE_SLUGS } from "../../../components/meshes/crafted/crafted-slugs.js";
 import { computeBoundingBox, roomGeometries } from "../../../data/room-geometries.js";
-import { bandEnergy, brightnessHz, kWeightedLoudness, octaveBandpassSteep, onsetTimesMs, schroederT20, spectralCentroidHz } from "../analysis.js";
+import { bandEnergy, brightnessHz, octaveBandpassSteep, onsetTimesMs, schroederT20 } from "../analysis.js";
 import { earlyReflections, reflectionRoomFor, type Reflection } from "../reflections.js";
 import { renderSetDown, type SetDownInput, type SetDownRender } from "../render.js";
 import { ROOM_ACOUSTICS } from "../rooms.js";
@@ -19,8 +19,8 @@ import { SR, clickShare, energy, inputFor, loudness, setDown } from "./set-down-
 // play-to-play spreads over 200 seeds (500 for the bare poseur and the bare
 // trestle), 2,200 plays in all, and how often the safety limiter above
 // -6 dBFS holds a play, over those plays and the whole catalogue on every
-// surface (ruling R42). Loudness is the renderer's (momentary, ruling R45),
-// with Task 1's gated reading beside it; the rattling pieces' rattle is read
+// surface (ruling R42). Loudness is the renderer's (momentary, ruling R45);
+// the rattling pieces' rattle is read
 // against the same set-down without it (ruling R44).
 //
 // It also times every piece's render on this machine (ruling R52): the median
@@ -125,7 +125,6 @@ describe.skipIf(OUT === "")("set-down renders for listening (SET_DOWN_WAV_DIR)",
         slug,
         peakDb: round(r.peakDb),
         loudnessDb: round(loudness(r)),
-        gatedLoudnessDb: round(kWeightedLoudness(r.left, r.right, SR)),
         lengthMs: round((r.left.length / SR) * 1000, 0),
         brightnessHz: round(brightnessHz(r.left, SR), 0),
         above2kIn50msPct: round(100 * clickShare(r.left, 50, 2000), 2),
@@ -155,7 +154,6 @@ describe.skipIf(OUT === "")("set-down renders for listening (SET_DOWN_WAV_DIR)",
       return {
         seed,
         brightnessHz: { oak: round(brightnessHz(oak.left, SR), 0), carpet: round(brightnessHz(carpet.left, SR), 0) },
-        hannCentroidHz: { oak: round(spectralCentroidHz(oak.left, SR), 0), carpet: round(spectralCentroidHz(carpet.left, SR), 0) },
         t20S: { oak: round(schroederT20(oak.left, SR), 3), carpet: round(schroederT20(carpet.left, SR), 3) },
         share60to200: { oak: round(lowShare(oak.left), 3), deck: round(lowShare(deck.left), 3), reception: round(lowShare(reception.left), 3) },
         onsetsMs: onsetTimesMs(oak.left, SR),

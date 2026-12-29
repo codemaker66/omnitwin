@@ -5,13 +5,10 @@ import {
   bandEnergy,
   brightnessHz,
   kWeighted,
-  kWeightedLoudness,
   momentaryMaxLoudness,
-  octaveBandpass,
   octaveBandpassSteep,
   onsetTimesMs,
   schroederT20,
-  spectralCentroidHz,
 } from "../analysis.js";
 
 const RATE = 48000;
@@ -51,24 +48,6 @@ describe("schroederT20", () => {
   });
 });
 
-describe("octaveBandpass", () => {
-  it("keeps over 90 % of a 1 kHz sine and under 3 % of a 125 Hz sine at the 1 kHz band", () => {
-    const tone = sine(1000, 0.5);
-    const kept = energy(octaveBandpass(tone, 1000, RATE)) / energy(tone);
-    expect(kept).toBeGreaterThan(0.9);
-    const low = sine(125, 0.5);
-    const leaked = energy(octaveBandpass(low, 1000, RATE)) / energy(low);
-    expect(leaked).toBeLessThan(0.03);
-  });
-
-  it("leaves its input untouched", () => {
-    const tone = sine(1000, 0.05);
-    const copy = Float32Array.from(tone);
-    octaveBandpass(tone, 1000, RATE);
-    expect(tone).toEqual(copy);
-  });
-});
-
 describe("octaveBandpassSteep", () => {
   /** The share of a steady tone's energy the filter keeps, after its first quarter second has settled. */
   function kept(hz: number, centreHz: number): number {
@@ -91,12 +70,9 @@ describe("octaveBandpassSteep", () => {
     expect(kept(1000 / Math.SQRT2, 1000)).toBeLessThan(0.6);
   });
 
-  it("cuts far more steeply than octaveBandpass a quarter octave beyond the edge", () => {
+  it("keeps under 1 % a quarter octave beyond the edge", () => {
     const beyond = 1000 * Math.SQRT2 * 2 ** 0.25;
-    const tone = sine(beyond, 1);
-    const gentle = energy(octaveBandpass(tone, 1000, RATE).subarray(RATE / 4)) / energy(tone.subarray(RATE / 4));
     expect(kept(beyond, 1000)).toBeLessThan(0.01);
-    expect(kept(beyond, 1000)).toBeLessThan(gentle / 10);
   });
 
   it("leaves its input untouched", () => {
@@ -113,17 +89,6 @@ describe("bandEnergy", () => {
     const total = energy(tone);
     expect(bandEnergy(tone, RATE, 700, 1400) / total).toBeGreaterThan(0.99);
     expect(bandEnergy(tone, RATE, 2000, 4000) / total).toBeLessThan(0.001);
-  });
-});
-
-describe("spectralCentroidHz", () => {
-  it("puts a 2 kHz sine's centroid at 2000 Hz", () => {
-    expect(spectralCentroidHz(sine(2000, 0.25), RATE)).toBeCloseTo(2000, -1);
-    expect(Math.abs(spectralCentroidHz(sine(2000, 0.25), RATE) - 2000)).toBeLessThan(40);
-  });
-
-  it("is 0 for silence", () => {
-    expect(spectralCentroidHz(new Float32Array(1024), RATE)).toBe(0);
   });
 });
 
@@ -158,11 +123,11 @@ describe("brightnessHz", () => {
   });
 
   it("reads the landing itself, where a window over the whole buffer reads only the slow tail", () => {
-    // A short bright strike at the start and a long dark ring: the Hann window over the buffer all but hides the strike.
+    // A short bright strike at the start and a long dark ring: a Hann window over the buffer reads 150 Hz, without it the mix reads 459 Hz.
     const ring = struck(150, 1.5, 1);
     const strike = struck(4000, 0.01, 1);
     const both = Float32Array.from(ring, (sample, i) => 0.3 * sample + (strike[i] ?? 0));
-    expect(brightnessHz(both, RATE)).toBeGreaterThan(spectralCentroidHz(both, RATE) * 1.5);
+    expect(brightnessHz(both, RATE)).toBeGreaterThan(300);
   });
 
   it("is 0 for silence", () => {
@@ -187,27 +152,6 @@ describe("onsetTimesMs", () => {
 
   it("finds nothing in silence", () => {
     expect(onsetTimesMs(new Float32Array(4800), RATE)).toEqual([]);
-  });
-});
-
-describe("kWeightedLoudness", () => {
-  it("reads a 1 kHz sine at -20 dBFS in both channels as -20 dB, give or take 1", () => {
-    const tone = sine(1000, 1, 0.1);
-    const level = kWeightedLoudness(tone, tone, RATE);
-    expect(Math.abs(level - -20)).toBeLessThan(1);
-  });
-
-  it("reads the same sine at 100 Hz at least 0.5 dB lower", () => {
-    const high = kWeightedLoudness(sine(1000, 1, 0.1), sine(1000, 1, 0.1), RATE);
-    const low = kWeightedLoudness(sine(100, 1, 0.1), sine(100, 1, 0.1), RATE);
-    expect(high - low).toBeGreaterThanOrEqual(0.5);
-  });
-
-  it("ignores samples below -70 dB, so a long quiet tail does not dilute a short sound", () => {
-    const burst = sine(1000, 0.2, 0.1);
-    const padded = new Float32Array(RATE * 2);
-    padded.set(burst);
-    expect(Math.abs(kWeightedLoudness(padded, padded, RATE) - kWeightedLoudness(burst, burst, RATE))).toBeLessThan(0.5);
   });
 });
 

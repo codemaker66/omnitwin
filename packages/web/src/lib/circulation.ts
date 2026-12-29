@@ -102,8 +102,6 @@ export interface CirculationGap {
 }
 
 export interface CirculationReport {
-  /** Number of footprint pairs evaluated as aisles (joined tables are not). */
-  readonly pairCount: number;
   /** Tightest gap between any two footprints, or null with fewer than 2. */
   readonly tightestGapM: number | null;
   /** The pair that produced `tightestGapM`, or null with fewer than 2. */
@@ -115,10 +113,6 @@ export interface CirculationReport {
    * list is what lets the planner see *every* pinch point, not just the worst.
    */
   readonly problemGaps: readonly CirculationGap[];
-  /** Gaps in [blockedM, tightM) — passable but below comfortable. */
-  readonly tightCount: number;
-  /** Gaps below blockedM (including overlaps at 0). */
-  readonly blockedCount: number;
   readonly band: CirculationBand;
 }
 
@@ -329,9 +323,6 @@ export function computeCirculation(footprints: readonly FurnitureFootprint[]): C
   let tightestGapM = Infinity;
   let tightestPair: CirculationGap | null = null;
   const problemGaps: CirculationGap[] = [];
-  let tightCount = 0;
-  let blockedCount = 0;
-  let pairCount = 0;
 
   for (let i = 0; i < footprints.length; i += 1) {
     for (let j = i + 1; j < footprints.length; j += 1) {
@@ -344,10 +335,6 @@ export function computeCirculation(footprints: readonly FurnitureFootprint[]): C
       const gapM = closest.distance;
       // Tables set edge to edge are one table; their seam is not an aisle.
       if (gapM <= JOINED_TABLE_TOLERANCE_M && convexPolygonPenetration(ca, cb) <= JOINED_TABLE_TOLERANCE_M) continue;
-      pairCount += 1;
-
-      if (gapM < CIRCULATION_AISLE.blockedM) blockedCount += 1;
-      else if (gapM < CIRCULATION_AISLE.tightM) tightCount += 1;
 
       const gap: CirculationGap = {
         aId: a.id,
@@ -376,12 +363,9 @@ export function computeCirculation(footprints: readonly FurnitureFootprint[]): C
 
   const tightest = tightestPair === null ? null : tightestGapM;
   return {
-    pairCount,
     tightestGapM: tightest,
     tightestPair,
     problemGaps,
-    tightCount,
-    blockedCount,
     band: bandForGap(tightest),
   };
 }

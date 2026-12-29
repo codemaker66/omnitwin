@@ -38,7 +38,7 @@ describe("placedCirculationFootprints", () => {
       // A footprint turns the opposite way to three.js's rotationY.
       width: item.width * 1.5, depth: item.depth * 1.5, rotation: -Math.PI / 4,
     });
-    expect(placedItemsCirculation([equipment, table]).pairCount).toBe(1);
+    expect(placedItemsCirculation([equipment, table]).tightestPair).not.toBeNull();
   });
 
   it("outlines a turned piece where the scene draws it", () => {
@@ -143,7 +143,6 @@ describe("placedItemsCirculation", () => {
     expect(tablesAlone.band === "comfortable" || tablesAlone.band === "generous").toBe(true);
 
     const seated = placedItemsCirculation([...left, ...right]);
-    expect(seated.pairCount).toBe(1);
     // Bounded by the chairs themselves: never further than the nearest chair pair across the two
     // rounds, and short of it by at most each ring's sagitta, where the outline runs straight
     // between two neighbouring chairs (R(1 - cos(pi/10)) for a ring of ten): on the safe side.
@@ -167,7 +166,7 @@ describe("placedItemsCirculation", () => {
   it("counts a round's own chairs as its outline, never as an aisle against it", () => {
     if (roundTable === undefined) throw new Error("fixture round table missing");
     const report = placedItemsCirculation(createTableGroup(roundTable.id, 0, 0, 0, 10));
-    expect(report.pairCount).toBe(0);
+    expect(report.tightestPair).toBeNull();
     expect(placedCirculationFootprints(createTableGroup(roundTable.id, 0, 0, 0, 10))).toHaveLength(1);
   });
 
@@ -177,7 +176,6 @@ describe("placedItemsCirculation", () => {
       createPlacedItem(roundTable.id, 0, 0, 0),
       createPlacedItem(roundTable.id, 8, 0, 0),
     ]);
-    expect(report.pairCount).toBe(1);
     expect(report.band).not.toBe("open");
     expect(report.tightestPair).not.toBeNull();
   });
@@ -194,7 +192,6 @@ describe("placedItemsCirculation", () => {
       createPlacedItem(micStand.id, 3, 0),
     ]);
 
-    expect(report.pairCount).toBe(1);
     expect(report.tightestPair?.bLabel).toBe("Mic Stand");
   });
 });
@@ -217,24 +214,18 @@ describe("circulationOverlaySegment", () => {
     gapM: number,
   ): CirculationReport {
     return {
-      pairCount: 1,
       tightestGapM: gapM,
       tightestPair: { aId: "a", bId: "b", aLabel: "A", bLabel: "B", gapM, pointA, pointB },
       problemGaps: [],
-      tightCount: band === "tight" ? 1 : 0,
-      blockedCount: band === "blocked" ? 1 : 0,
       band,
     };
   }
 
   it("returns null when there is nothing to draw (open band)", () => {
     const open: CirculationReport = {
-      pairCount: 0,
       tightestGapM: null,
       tightestPair: null,
       problemGaps: [],
-      tightCount: 0,
-      blockedCount: 0,
       band: "open",
     };
     expect(circulationOverlaySegment(open)).toBeNull();
@@ -244,7 +235,6 @@ describe("circulationOverlaySegment", () => {
     const seg = circulationOverlaySegment(
       reportWith("comfortable", { x: 1, z: 0 }, { x: 2, z: 0 }, 1),
       2,
-      CIRCULATION_OVERLAY_Y,
     );
     expect(seg).not.toBeNull();
     if (seg === null) return;
@@ -252,15 +242,7 @@ describe("circulationOverlaySegment", () => {
     expect(seg.to).toEqual([4, CIRCULATION_OVERLAY_Y, 0]); // 2 m × 2 = 4
     expect(seg.mid).toEqual([3, CIRCULATION_OVERLAY_Y, 0]);
     expect(seg.gapM).toBe(1);
-    expect(seg.emphasis).toBe(false);
     expect(seg.color).toBe(circulationBandColor("comfortable"));
-  });
-
-  it("flags emphasis for tight and blocked bands", () => {
-    const tight = circulationOverlaySegment(reportWith("tight", { x: 0, z: 0 }, { x: 0.3, z: 0 }, 0.6), 2);
-    const blocked = circulationOverlaySegment(reportWith("blocked", { x: 0, z: 0 }, { x: 0.1, z: 0 }, 0), 2);
-    expect(tight?.emphasis).toBe(true);
-    expect(blocked?.emphasis).toBe(true);
   });
 
   it("defaults to RENDER_SCALE when no scale is supplied", () => {

@@ -94,8 +94,6 @@ export interface TimelineItemTransitionPlan {
   readonly pairs: readonly TimelineItemTransitionPair[];
   readonly unmatchedFrom: readonly PlacedItem[];
   readonly unmatchedTo: readonly PlacedItem[];
-  /** Diagnostic proving the nearest-SKU search cost is paid at plan time only. */
-  readonly pairSearchComparisons: number;
 }
 
 /** Above this count the renderer samples the immutable plan directly into instance buffers. */
@@ -122,7 +120,6 @@ export function buildTimelineItemTransitionPlan(
   const pairedFromIds = new Set<string>();
   const toById = new Map(toItems.map((item) => [item.id, item] as const));
   const pairs: TimelineItemTransitionPair[] = [];
-  let pairSearchComparisons = 0;
 
   for (const from of fromItems) {
     const stable = toById.get(from.id);
@@ -138,7 +135,6 @@ export function buildTimelineItemTransitionPlan(
     let nearestDistance = Number.POSITIVE_INFINITY;
     for (const candidate of toItems) {
       if (usedToIds.has(candidate.id) || candidate.catalogueItemId !== from.catalogueItemId) continue;
-      pairSearchComparisons += 1;
       const candidateDistance = distanceSquared(from, candidate);
       if (
         candidateDistance < nearestDistance
@@ -160,7 +156,6 @@ export function buildTimelineItemTransitionPlan(
     pairs,
     unmatchedFrom: fromItems.filter((item) => !pairedFromIds.has(item.id)),
     unmatchedTo: toItems.filter((item) => !usedToIds.has(item.id)),
-    pairSearchComparisons,
   };
 }
 

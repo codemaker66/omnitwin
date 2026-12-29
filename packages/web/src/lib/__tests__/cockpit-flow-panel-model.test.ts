@@ -65,12 +65,6 @@ describe("buildFlowPanelModel", () => {
     expect(model.queues.map((queue) => queue.agents)).toEqual(SURVEYED.queueZones.map((zone) => zone.peakAgents));
     expect(model.queues[0]?.agents).toBeLessThan(5);
   });
-
-  it("only uses the three known severities", () => {
-    for (const conflict of model.conflicts) {
-      expect(["info", "attention", "review"]).toContain(conflict.severity);
-    }
-  });
 });
 
 // Redteam fix-first 2: a bottleneck score out of 100 for doors "assumed

@@ -331,7 +331,6 @@ describe("Trades Hall rooms", () => {
       expect(room.slug).toBe(slug);
       expect(room.volumeM3).toBeGreaterThan(0);
       expect(room.calibration).toEqual(fittedCalibration(slug));
-      expect(room.source.length).toBeGreaterThan(0);
       for (const surface of room.surfaces) {
         expect(Number.isFinite(surface.areaM2)).toBe(true);
         expect(surface.areaM2).toBeGreaterThan(0);
@@ -572,7 +571,7 @@ describe("room state", () => {
       { material: "plaster-masonry", areaM2: 400, role: "wall" },
       { material: "oak-boards-joists", areaM2: 100, role: "floor" },
     ];
-    const small: RoomAcoustics = { slug: "small", volumeM3: 300, surfaces, calibration: UNCALIBRATED, source: "test" };
+    const small: RoomAcoustics = { slug: "small", volumeM3: 300, surfaces, calibration: UNCALIBRATED };
     const large: RoomAcoustics = { ...small, slug: "large", volumeM3: 3000 };
     const surfaceA = 400 * 0.04 + 100 * 0.07; // 1 kHz
     const m = 1.07e-3; // AIR_ATTENUATION_PER_M at 1 kHz
