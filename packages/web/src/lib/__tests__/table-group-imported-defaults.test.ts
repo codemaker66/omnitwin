@@ -5,7 +5,7 @@ import { createTableGroup, rearrangeTableGroup, tableGroupChairFootprint, tableG
 import { usePlacementStore } from "../../stores/placement-store.js";
 import { useRoomDimensionsStore } from "../../stores/room-dimensions-store.js";
 import { toRealWorld, toRenderSpace } from "../../constants/scale.js";
-import { convexPolygonDistance, footprintCorners } from "../circulation.js";
+import { convexPolygonClosestPoints, footprintCorners } from "../circulation.js";
 import { BANQUET_CHAIR_CLEARANCE_M } from "../auto-fill.js";
 
 function catalogue(slug: string): NonNullable<ReturnType<typeof getCatalogueItemBySlug>> {
@@ -100,7 +100,7 @@ describe("complete imported seating footprints", () => {
       expect(isWithinRoomBounds(item.x, item.z, asset, item.rotationY, room)).toBe(true);
       for (const other of items) {
         if (other.groupId === item.groupId) continue;
-        expect(convexPolygonDistance(outline(item), outline(other))).toBeGreaterThanOrEqual(BANQUET_CHAIR_CLEARANCE_M - 1e-6);
+        expect(convexPolygonClosestPoints(outline(item), outline(other)).distance).toBeGreaterThanOrEqual(BANQUET_CHAIR_CLEARANCE_M - 1e-6);
       }
     }
   });

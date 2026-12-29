@@ -306,15 +306,6 @@ export function convexPolygonClosestPoints(a: readonly Vec2[], b: readonly Vec2[
   return { distance: min, pointA, pointB };
 }
 
-/**
- * Exact minimum distance between two convex polygons. 0 when they overlap or
- * touch; otherwise the closest vertex-to-edge distance (which, for convex
- * polygons, is the true separation).
- */
-export function convexPolygonDistance(a: readonly Vec2[], b: readonly Vec2[]): number {
-  return convexPolygonClosestPoints(a, b).distance;
-}
-
 // ---------------------------------------------------------------------------
 // Circulation report
 // ---------------------------------------------------------------------------

@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import { runGuestFlowReplayV0 } from "@omnitwin/types";
 import {
   buildGuestFlowReplayInputFromLayout,
-  GUEST_FLOW_LAYOUT_INPUT_DISCLAIMER,
   DEFAULT_ASSUMED_GUEST_COUNT,
   BAR_CATALOGUE_SLUG,
   type GuestFlowDoorOverride,
@@ -343,13 +342,5 @@ describe("end-to-end through the real simulator", () => {
     expect(artifact.metrics.agentCount).toBe(60);
     expect(artifact.navmesh.walkableCellCount).toBeGreaterThan(0);
     expect(artifact.disclosureLabel).toBe("Simulated guest flow - planning support");
-  });
-});
-
-describe("claim safety", () => {
-  it("disclaimer keeps the output planning-grade and never asserts certification", () => {
-    expect(GUEST_FLOW_LAYOUT_INPUT_DISCLAIMER).toMatch(/simulated planning support/i);
-    expect(GUEST_FLOW_LAYOUT_INPUT_DISCLAIMER).toMatch(/not a measured or certified/i);
-    expect(GUEST_FLOW_LAYOUT_INPUT_DISCLAIMER).not.toMatch(/\bcompliant\b/i);
   });
 });

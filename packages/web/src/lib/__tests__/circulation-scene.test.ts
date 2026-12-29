@@ -3,7 +3,7 @@ import { getCatalogueItemBySlug } from "../catalogue.js";
 import { createPlacedItem } from "../placement.js";
 import { createTableGroup } from "../table-group.js";
 import { RENDER_SCALE } from "../../constants/scale.js";
-import { computeCirculation, convexPolygonDistance, footprintCorners, footprintOfPlacement, type CirculationReport, type FurnitureFootprint } from "../circulation.js";
+import { computeCirculation, convexPolygonClosestPoints, footprintCorners, footprintOfPlacement, type CirculationReport, type FurnitureFootprint } from "../circulation.js";
 import {
   placedCirculationFootprints,
   placedItemsCirculation,
@@ -154,7 +154,7 @@ describe("placedItemsCirculation", () => {
         if (item === undefined) throw new Error("fixture chair missing");
         return footprintCorners(footprintOfPlacement(piece, item, RENDER_SCALE));
       });
-    const nearestChairs = Math.min(...chairsOf(left).flatMap((a) => chairsOf(right).map((b) => convexPolygonDistance(a, b))));
+    const nearestChairs = Math.min(...chairsOf(left).flatMap((a) => chairsOf(right).map((b) => convexPolygonClosestPoints(a, b).distance)));
     const gap = seated.tightestGapM ?? Number.NaN;
     const ringRadius = Math.max(...chairsOf(left).flat().map((corner) => Math.hypot(corner.x, corner.z)));
     const sagitta = ringRadius * (1 - Math.cos(Math.PI / 10));

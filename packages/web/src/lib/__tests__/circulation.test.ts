@@ -5,7 +5,6 @@ import {
   closestPointOnSegment,
   polygonCentroid,
   convexPolygonsOverlap,
-  convexPolygonDistance,
   convexPolygonClosestPoints,
   convexPolygonPenetration,
   computeCirculation,
@@ -140,20 +139,6 @@ describe("convexPolygonPenetration", () => {
   });
   it("is negative, the clear gap, for separated boxes", () => {
     expect(convexPolygonPenetration(footprintCorners(box("a", 0, 0)), footprintCorners(box("b", 1.5, 0)))).toBeCloseTo(-0.5, 6);
-  });
-});
-
-describe("convexPolygonDistance", () => {
-  it("is 0 for overlapping boxes", () => {
-    expect(convexPolygonDistance(footprintCorners(box("a", 0, 0)), footprintCorners(box("b", 0.5, 0)))).toBe(0);
-  });
-  it("measures the axis-aligned gap between two boxes", () => {
-    // 1×1 boxes centred 2 apart → 1.0 m clear gap.
-    expect(convexPolygonDistance(footprintCorners(box("a", 0, 0)), footprintCorners(box("b", 2, 0)))).toBeCloseTo(1, 6);
-  });
-  it("measures the diagonal corner-to-corner gap", () => {
-    // Closest corners (0.5,0.5) and (1.5,1.5) → √2.
-    expect(convexPolygonDistance(footprintCorners(box("a", 0, 0)), footprintCorners(box("b", 2, 2)))).toBeCloseTo(Math.SQRT2, 6);
   });
 });
 

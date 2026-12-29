@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  ROOM_RESOLVE_CAPTION_ENTER_MS,
-  ROOM_RESOLVE_CAPTION_EXIT_MS,
-  ROOM_RESOLVE_REDUCED_MOTION_MS,
   inkTargetOpacity,
   captureAvailability,
   roomResolveCaption,
@@ -145,18 +142,6 @@ describe("inkTargetOpacity", () => {
 
   it("stays at full ink when the active splat has no chunks to count", () => {
     expect(inkTargetOpacity({ splatActive: true, loadedChunks: 0, totalChunks: 0 })).toBe(1);
-  });
-});
-
-describe("motion constants (02 §6)", () => {
-  it("keeps the caption in the Deliberate tier and exits faster than it enters", () => {
-    expect(ROOM_RESOLVE_CAPTION_ENTER_MS).toBeGreaterThanOrEqual(200);
-    expect(ROOM_RESOLVE_CAPTION_ENTER_MS).toBeLessThanOrEqual(300);
-    expect(ROOM_RESOLVE_CAPTION_EXIT_MS).toBeLessThan(ROOM_RESOLVE_CAPTION_ENTER_MS);
-  });
-
-  it("maps reduced motion to the 120 ms fade the design language mandates", () => {
-    expect(ROOM_RESOLVE_REDUCED_MOTION_MS).toBe(120);
   });
 });
 

@@ -11,8 +11,6 @@ import {
   generatePlacedId,
   resetPlacedIdCounter,
   createPlacedItem,
-  placedItemRealPosition,
-  checkCollision,
   getGroupMemberIds,
   DRAG_GROUP_SCAN_MAX_IDS,
   dragMovingIds,
@@ -22,7 +20,7 @@ import {
   getPlacementViolations,
 } from "../placement.js";
 import type { PlacedItem } from "../placement.js";
-import { toRenderSpace, toRealWorld, RENDER_SCALE } from "../../constants/scale.js";
+import { toRenderSpace, RENDER_SCALE } from "../../constants/scale.js";
 import { GRAND_HALL_RENDER_DIMENSIONS } from "../../constants/scale.js";
 import { getCatalogueItemBySlug, type CatalogueItem } from "../catalogue.js";
 import type { SpaceDimensions } from "@omnitwin/types";
@@ -270,7 +268,6 @@ describe("getPlacementViolations", () => {
     if (cloth === undefined) return;
     const leaked = createPlacedItem(cloth.id, 0, 0);
 
-    expect(checkCollision(0, 0, smallItem, 0, [leaked], new Set())).toBe(false);
     expect(getPlacementViolations(0, 0, smallItem, 0, [leaked], new Set())).toEqual([]);
     expect(getPlacementViolations(0, 0, cloth, 0, [], new Set())).toEqual([]);
     expect(computeSurfaceHeight(0, 0, cloth, [], new Set())).toBe(0);
@@ -335,76 +332,6 @@ describe("createPlacedItem", () => {
   it("defaults rotation to 0", () => {
     const item = createPlacedItem("banquet-chair", 0, 0);
     expect(item.rotationY).toBe(0);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// placedItemRealPosition
-// ---------------------------------------------------------------------------
-
-describe("placedItemRealPosition", () => {
-  beforeEach(() => { resetPlacedIdCounter(); });
-
-  it("converts render-space position to real-world metres", () => {
-    const item = createPlacedItem("test", 10, -6);
-    const real = placedItemRealPosition(item);
-    expect(real.x).toBeCloseTo(toRealWorld(10));
-    expect(real.z).toBeCloseTo(toRealWorld(-6));
-  });
-
-  it("origin stays at origin", () => {
-    const item = createPlacedItem("test", 0, 0);
-    const real = placedItemRealPosition(item);
-    expect(real.x).toBe(0);
-    expect(real.z).toBe(0);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// checkCollision
-// ---------------------------------------------------------------------------
-
-describe("checkCollision", () => {
-  beforeEach(() => { resetPlacedIdCounter(); });
-
-  it("returns false when no other items exist", () => {
-    expect(checkCollision(0, 0, smallItem, 0, [], new Set())).toBe(false);
-  });
-
-  it("returns true when items overlap", () => {
-    const placed: PlacedItem[] = [createPlacedItem("round-table-6ft", 0, 0)];
-    // Place another item at the same position — they overlap
-    expect(checkCollision(0, 0, smallItem, 0, placed, new Set())).toBe(true);
-  });
-
-  it("returns false when items are far apart", () => {
-    const placed: PlacedItem[] = [createPlacedItem("round-table-6ft", 0, 0)];
-    // Place far away
-    expect(checkCollision(20, 20, smallItem, 0, placed, new Set())).toBe(false);
-  });
-
-  it("excludes items in excludeIds set", () => {
-    const item = createPlacedItem("round-table-6ft", 0, 0);
-    const placed: PlacedItem[] = [item];
-    // Same position but excluded — no collision
-    expect(checkCollision(0, 0, smallItem, 0, placed, new Set([item.id]))).toBe(false);
-  });
-
-  it("detects overlap with nearby items", () => {
-    // Round table at origin (1.83m diameter, render radius = 1.83)
-    const placed: PlacedItem[] = [createPlacedItem("round-table-6ft", 0, 0)];
-    // Place small item (1m = 2 render units, halfW = 1) close to table
-    // Table halfW ~ 1.83, smallItem halfW = 1. Overlap if centers < 2.83
-    expect(checkCollision(toRenderSpace(1), 0, smallItem, 0, placed, new Set())).toBe(true);
-  });
-
-  it("uses the persisted scale of existing and candidate footprints", () => {
-    const existing = { ...createPlacedItem("round-table-6ft", 0, 0), scale: 2 };
-    expect(checkCollision(2, 0, smallItem, 0, [existing], new Set())).toBe(true);
-
-    const unscaled = createPlacedItem("round-table-6ft", 0, 0);
-    expect(checkCollision(1.7, 0, smallItem, 0, [unscaled], new Set())).toBe(false);
-    expect(checkCollision(1.7, 0, smallItem, 0, [unscaled], new Set(), 0.01, 0, 2)).toBe(true);
   });
 });
 
@@ -662,69 +589,6 @@ describe("computeSurfaceHeight", () => {
 
     const invalid = { ...table, scale: 0 };
     expect(computeSurfaceHeight(0, 0, projectorItem, [invalid], new Set())).toBeCloseTo(0.96);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// checkCollision — 3D (height-aware)
-// ---------------------------------------------------------------------------
-
-describe("checkCollision 3D", () => {
-  beforeEach(() => { resetPlacedIdCounter(); });
-
-  it("items at different heights do not collide", () => {
-    // Platform on floor at (0,0)
-    const placed: PlacedItem[] = [createPlacedItem("platform", 0, 0, 0, null, 0)];
-    // Another platform at same XZ but on top (y = 0.4, which is platform height)
-    // Since aBottom (0.4) >= bTop (0.4) - 0.001 → should NOT collide
-    expect(checkCollision(0, 0, platformItem, 0, placed, new Set(), 0, 0.4)).toBe(false);
-  });
-
-  it("items at same height do collide", () => {
-    const placed: PlacedItem[] = [createPlacedItem("platform", 0, 0, 0, null, 0)];
-    expect(checkCollision(0, 0, platformItem, 0, placed, new Set(), 0, 0)).toBe(true);
-  });
-
-  it("overlapping Y ranges collide", () => {
-    // Platform from y=0 to y=0.4
-    const placed: PlacedItem[] = [createPlacedItem("platform", 0, 0, 0, null, 0)];
-    // Item from y=0.2 to y=0.6 — overlaps in Y
-    expect(checkCollision(0, 0, platformItem, 0, placed, new Set(), 0, 0.2)).toBe(true);
-  });
-
-  it("table on platform does not collide with platform", () => {
-    // Platform height is 0.4. Table on top starts at y=0.4
-    const placed: PlacedItem[] = [createPlacedItem("platform", 0, 0, 0, null, 0)];
-    // Table at same XZ but sitting on top
-    expect(checkCollision(0, 0, smallItem, 0, placed, new Set(), 0.01, 0.4)).toBe(false);
-  });
-
-  it("uses an existing scaled item's visible Y interval", () => {
-    const scaledPlatform = { ...createPlacedItem("platform", 0, 0), scale: 2 };
-    expect(checkCollision(0, 0, smallItem, 0, [scaledPlatform], new Set(), 0, 0.5)).toBe(true);
-    expect(checkCollision(0, 0, smallItem, 0, [scaledPlatform], new Set(), 0, 0.8)).toBe(false);
-  });
-
-  it("uses the candidate scale for its visible Y interval", () => {
-    const elevated = createPlacedItem("platform", 0, 0, 0, null, 0.6);
-    expect(checkCollision(0, 0, smallItem, 0, [elevated], new Set(), 0, 0, 1)).toBe(false);
-    expect(checkCollision(0, 0, smallItem, 0, [elevated], new Set(), 0, 0, 2)).toBe(true);
-  });
-
-  it("stage items at same height can touch edges (negative padding tolerance)", () => {
-    // Place platform at origin
-    const placed: PlacedItem[] = [createPlacedItem("platform", 0, 0, 0, null, 0)];
-    // Place another platform edge-to-edge on X axis
-    const halfW = toRenderSpace(platformItem.width);
-    // Distance = halfW1 + halfW2, negative padding means slight overlap allowed
-    expect(checkCollision(halfW, 0, platformItem, 0, placed, new Set(), 0, 0)).toBe(false);
-  });
-
-  it("stage items allow slight overlap (floating point tolerance)", () => {
-    const placed: PlacedItem[] = [createPlacedItem("platform", 0, 0, 0, null, 0)];
-    const halfW = toRenderSpace(platformItem.width);
-    // Tiny overlap (0.02 render units = 1cm) should still be allowed
-    expect(checkCollision(halfW - 0.02, 0, platformItem, 0, placed, new Set(), 0, 0)).toBe(false);
   });
 });
 

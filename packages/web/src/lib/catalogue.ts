@@ -157,7 +157,7 @@ const itemBySlug = new Map<string, CatalogueItem>(
  * Returns a catalogue item by ID (UUID), falling back to slug lookup.
  *
  * The primary key is the deterministic UUID. The slug fallback exists
- * because internal functions (checkCollision, computeSurfaceHeight,
+ * because internal functions (computeSurfaceHeight,
  * findNearestTable) call this with the placed item's catalogueItemId,
  * which may be a slug in test fixtures. The API's Zod validation
  * (`z.string().uuid()`) on the save path ensures that production data
