@@ -17,7 +17,7 @@ import {
   type ConfigurationReviewStatus,
   type ConfigurationSheetSnapshot,
 } from "@omnitwin/types";
-import { PLAN_SEND_KEY_HEADER, PlanSendRequestSchema, type PlanMovedDetails, type PlanSendAnswer, type PlanSendRequest, type PlanWithVenueDetails } from "@omnitwin/types/plan-send";
+import { PLAN_SEND_KEY_HEADER, PlanSendRequestSchema, type PlanSendAnswer, type PlanSendRequest } from "@omnitwin/types/plan-send";
 import { PLAN_FORMAT_NEWER_REFUSAL, isRowPlanFormat } from "../lib/plan-format.js";
 import { canTransition, isVenueReviewRole, VENUE_REVIEW_ROLES } from "../state-machines/config-review.js";
 import { authenticate, isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
@@ -42,13 +42,13 @@ import {
   SnapshotNotFoundError,
 } from "../services/sheet-snapshot.js";
 import { pendingReviewFacts } from "../services/pending-review-facts.js";
-import { writeOrRefuse } from "../services/people-records.js";
-import { goingByTheSwitches, openPlanFor, storedValue, type ReadPlanSwitches, type Transaction } from "../services/plan-access.js";
-import { StoredPlanUnreadable } from "../services/plan-load.js";
-import { sentAtOf } from "../services/plan-review-facts.js";
-import { frozenPlanOf, keptSend, recordSend, standsAsSeen, type KeptSend } from "../services/plan-send.js";
+import { plannedDayWords, plansAsSent } from "../services/planned-event.js";
+import { openPlanFor, storedValue, type ReadPlanSwitches, type Transaction } from "../services/plan-access.js";
+import { asOneSend, frozenPlanOf, keptSend, recordSend, sendAnswer, standsAsSeen, type KeptSend } from "../services/plan-send.js";
+import {
+  SENDING_NOT_OPEN, SEND_FORBIDDEN, SEND_KEY_REUSED, SEND_NOT_FOUND, SEND_RETRY, notAsSeen, notFromThisState, type SendRefusal,
+} from "../services/plan-send-refusals.js";
 import { planSendFactsOf, planSendVerdict, reviewRole } from "../services/plan-send-verdict.js";
-import { readPlanSwitches } from "../services/plan-switches.js";
 import { internalDemoReviewScope, InternalDemoReviewForbiddenError, recordSuppressedReviewNotifications } from "../services/internal-demo-review.js";
 import { incrementCounter } from "../observability/metrics.js";
 import { reportFailureAfterWrite } from "../observability/report-failure.js";
@@ -587,36 +587,12 @@ interface PlanSend {
   readonly baseUrl: string;
 }
 
-interface SendRefusal {
-  readonly kind: "refused";
-  readonly status: 403 | 404 | 409;
-  readonly body: { readonly error: string; readonly code: string; readonly currentStatus?: ConfigurationReviewStatus; readonly details?: unknown };
-}
-
 /** A send that went, now or before, with the plan as it stands. `movedFrom` is the state this request moved it from; null for a replay. */
 interface SentPlan {
   readonly kind: "sent";
   readonly send: KeptSend;
   readonly plan: ConfigLookup;
   readonly movedFrom: ConfigurationReviewStatus | null;
-}
-
-function sendRefused(status: SendRefusal["status"], code: string, error: string, details?: unknown): SendRefusal {
-  return { kind: "refused", status, body: { error, code, ...(details === undefined ? {} : { details }) } };
-}
-
-const SEND_NOT_FOUND = sendRefused(404, "NOT_FOUND", "Configuration not found");
-const SEND_FORBIDDEN = sendRefused(403, "FORBIDDEN", "Insufficient permissions");
-const SENDING_NOT_OPEN = sendRefused(409, "SENDING_NOT_OPEN", "This plan is saved. Sending it to the venue from here is not open yet.");
-/** A plan whose stored document cannot be read: not the sender's fault, and nothing they can send again would mend it. */
-const SEND_UNREADABLE = sendRefused(409, "SENDING_NOT_OPEN", "This plan cannot be sent at the moment. It stays as it is saved.");
-const SEND_KEY_REUSED = sendRefused(409, "IDEMPOTENCY_KEY_REUSED", "This key was already used for another send.");
-const SEND_RETRY = sendRefused(409, RETRY_ANSWER.code, RETRY_ANSWER.error);
-
-/** The refusal of a plan kept as a document that cannot go to the venue from the state it is in: that state, and since when the venue has it. */
-function notFromThisState(status: ConfigurationReviewStatus, submittedAt: Date | null): SendRefusal {
-  const details: PlanWithVenueDetails = { sentAt: sentAtOf(status, submittedAt) };
-  return { kind: "refused", status: 409, body: { error: `Cannot submit from state '${status}'`, code: "INVALID_TRANSITION", currentStatus: status, details } };
 }
 
 /** What a send that is kept under its key is answered from: the record, and the plan as this transaction sees it. */
@@ -647,14 +623,7 @@ async function sendUnderTheLock(
   if (!verdict.accept) return verdict.code === "INVALID_TRANSITION" ? notFromThisState(reviewStatus, plan.submittedAt) : SENDING_NOT_OPEN;
 
   const seen = await standsAsSeen(tx, plan, request);
-  if (seen.kind === "moved") {
-    const details: PlanMovedDetails = { expectedRevision: request.revision, currentRevision: seen.currentRevision };
-    return sendRefused(409, "PLAN_MOVED", "The plan changed after you opened it, so it was not sent.", details);
-  }
-  if (seen.kind === "words-removed") {
-    const { removals, notesRemovedAt } = seen;
-    return sendRefused(409, "WORDS_REMOVED", "Words were removed from this plan for privacy, so it was not sent.", { removals, notesRemovedAt });
-  }
+  if (seen.kind !== "stands") return notAsSeen(request, seen);
 
   // Before the version is made, which carries the name.
   if (request.name !== undefined) await tx.update(configurations).set({ name: request.name }).where(eq(configurations.id, plan.id));
@@ -677,19 +646,9 @@ async function sendUnderTheLock(
 
 /** Sends a plan kept as one document, or answers why not: all of it is stored, or nothing is. `config` is the plan as the request found it. */
 async function sendPlanDocument(db: Database, config: ConfigLookup, ask: PlanSend, log: FastifyBaseLogger): Promise<SentPlan | SendRefusal> {
-  try {
-    return await goingByTheSwitches(readPlanSwitches, log, (switches) =>
-      writeOrRefuse<SentPlan | SendRefusal>(db, (tx, refuse) => sendUnderTheLock(tx, refuse, ask, switches)));
-  } catch (error) {
-    const pgCode = lockConflictOf(error);
-    if (pgCode !== null || error instanceof SnapshotConflictError) {
-      log.warn({ event: "configuration_reviews.submit.retry", ...inTheLog(config), pgCode }, "submit met a lock conflict");
-      return SEND_RETRY;
-    }
-    if (!(error instanceof StoredPlanUnreadable)) throw error;
-    log.error({ event: "plan.document_unreadable" }, error.message);
-    return SEND_UNREADABLE;
-  }
+  return asOneSend<SentPlan>(db, log, (pgCode) => {
+    log.warn({ event: "configuration_reviews.submit.retry", ...inTheLog(config), pgCode }, "submit met a lock conflict");
+  }, (tx, refuse, switches) => sendUnderTheLock(tx, refuse, ask, switches));
 }
 
 // ---------------------------------------------------------------------------
@@ -724,6 +683,7 @@ export async function configurationReviewRoutes(
     const baseFeUrl = frontendUrl ?? `${request.protocol}://${request.hostname}`;
     await noticesAfterMove(request.log, "submit", config.id, async () => {
       const ctx = await loadReviewEmailContext(db, config, request.user);
+      const plannedDate = (await plansAsSent(db, [config.id])).get(config.id)?.planned?.date ?? null;
       // The dashboard has never had a `/dashboard/reviews/:id` route — that URL
       // fell through to the router's catch-all, so every "Open Review" button in
       // every submission email led nowhere. `?view=` is the dashboard's real
@@ -745,6 +705,7 @@ export async function configurationReviewRoutes(
             spaceName: ctx.spaceName,
             snapshotVersion: submitted.version,
             submittedByName: ctx.actor.displayName,
+            plannedDay: plannedDate === null ? null : plannedDayWords(plannedDate),
             reviewUrl,
           }),
         );
@@ -779,10 +740,7 @@ export async function configurationReviewRoutes(
     if (plan.reviewStatus === "submitted" && plan.submittedAt?.getTime() === send.sentAt.getTime()) {
       await announceSubmission(request, plan, { id: send.snapshotId, version: send.version }, send.sentAt);
     }
-    const answer: PlanSendAnswer = { data: {
-      snapshot: { version: send.version, revision: send.revision, contentDigest: send.contentDigest, frozenAt: send.frozenAt.toISOString(), created: send.created },
-      sentAt: send.sentAt.toISOString(), name: plan.name, reviewStatus: plan.reviewStatus, replayed: movedFrom === null,
-    } };
+    const answer: PlanSendAnswer = { data: sendAnswer(send, plan, movedFrom === null) };
     return reply.header("idempotency-replay", String(movedFrom === null)).send(answer);
   }
 
@@ -1530,6 +1488,7 @@ export async function configurationReviewRoutes(
           submittedAt: r.submittedAt === null ? null : r.submittedAt.toISOString(),
           updatedAt: r.updatedAt.toISOString(),
           guestCount: r.guestCount,
+          // Of a plan sent from Studio, the number it was sent with takes that one's place.
           ...facts.get(r.id),
         })),
       },
