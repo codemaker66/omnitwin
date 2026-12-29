@@ -285,12 +285,6 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: each job run has its own Sentr
 
   const traceOf = (name: string): string | undefined => eventFor(name).contexts?.trace?.trace_id;
 
-  it("the control: a breadcrumb a handler leaves is on its own job's alert", () => {
-    expect(crumbsOf(eventFor("B"))).toContain("B");
-    expect(crumbsOf(eventFor("D"))).toContain("D");
-    expect(crumbsOf(eventFor("C"))).toContain("C");
-  });
-
   it("no breadcrumb crosses from one job to another, in one pass or the next", () => {
     expect({
       B: crumbsOf(eventFor("B")),
@@ -305,18 +299,13 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: each job run has its own Sentr
     expect({ P: crumbsOf(eventFor("P")), Q: crumbsOf(eventFor("Q")) }).toEqual({ P: ["P"], Q: ["Q"] });
   });
 
-  it("each job run has its own trace, in one pass and across passes", () => {
-    const traces = { B: traceOf("B"), D: traceOf("D"), C: traceOf("C") };
-    for (const trace of Object.values(traces)) expect(trace).toMatch(/^[0-9a-f]{32}$/u);
-    expect(new Set(Object.values(traces)).size, JSON.stringify(traces)).toBe(3);
-  });
-
-  it("each pass's own work has a scope and trace of its own, apart from its jobs", () => {
+  it("each job run has its own trace, and each pass's own work has a scope and trace of its own, apart from its jobs", () => {
     expect({ "orphan-1": crumbsOf(eventFor("orphan-1")), "orphan-2": crumbsOf(eventFor("orphan-2")) })
       .toEqual({ "orphan-1": [], "orphan-2": [] });
     const traces = {
       "orphan-1": traceOf("orphan-1"), "orphan-2": traceOf("orphan-2"), B: traceOf("B"), D: traceOf("D"), C: traceOf("C"),
     };
+    for (const trace of [traces.B, traces.D, traces.C]) expect(trace).toMatch(/^[0-9a-f]{32}$/u);
     expect(new Set(Object.values(traces)).size, JSON.stringify(traces)).toBe(5);
   });
 

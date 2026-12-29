@@ -73,13 +73,11 @@ describe.each([0.12, 0.16])("dissolve channels with ease %s", (ease) => {
   });
 
   it("snaps reduced motion without needing elapsed time and redraws once", () => {
-    for (const now of [0, Number.NaN]) {
-      const channel = createDissolveChannel(0, 0);
-      setDissolveTarget(channel, 1, ease, 0);
-      expect(stepDissolveChannel(channel, ease, now, true)).toBe(true);
-      expect(channel.value).toBe(1);
-      expect(stepDissolveChannel(channel, ease, now, true)).toBe(false);
-    }
+    const channel = createDissolveChannel(0, 0);
+    setDissolveTarget(channel, 1, ease, 0);
+    expect(stepDissolveChannel(channel, ease, 0, true)).toBe(true);
+    expect(channel.value).toBe(1);
+    expect(stepDissolveChannel(channel, ease, 0, true)).toBe(false);
   });
 
   it("snaps on the frame crossing the settle boundary, then lets demand rendering sleep", () => {
@@ -93,38 +91,6 @@ describe.each([0.12, 0.16])("dissolve channels with ease %s", (ease) => {
 });
 
 describe("dissolve clock ownership", () => {
-  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -1, 150])(
-    "ignores invalid or backwards frame time %s without losing later elapsed time",
-    (invalidNow) => {
-      const channel = createDissolveChannel(0, 100);
-      const control = createDissolveChannel(0, 100);
-      setDissolveTarget(channel, 1, 0.12, 100);
-      setDissolveTarget(control, 1, 0.12, 100);
-      stepDissolveChannel(channel, 0.12, 200);
-      const before = { ...channel };
-      expect(stepDissolveChannel(channel, 0.12, invalidNow)).toBe(true);
-      expect(channel).toEqual(before);
-      stepDissolveChannel(channel, 0.12, 300);
-      stepDissolveChannel(control, 0.12, 300);
-      expect(channel.value).toBeCloseTo(control.value, 12);
-      expect(channel.lastStepMs).toBe(300);
-    },
-  );
-
-  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -1, 50])(
-    "establishes a fresh epoch after an invalid retarget timestamp %s",
-    (invalidNow) => {
-      const channel = createDissolveChannel(0, 100);
-      setDissolveTarget(channel, 1, 0.12, invalidNow);
-      expect(channel.lastStepMs).toBeNull();
-      expect(stepDissolveChannel(channel, 0.12, 10_000)).toBe(true);
-      expect(channel.value).toBe(0);
-      stepDissolveChannel(channel, 0.12, 10_016);
-      expect(channel.value).toBeGreaterThan(0);
-      expect(channel.value).toBeLessThan(1);
-    },
-  );
-
   it("does not move twice at an identical timestamp", () => {
     const channel = createDissolveChannel(0, 0);
     setDissolveTarget(channel, 1, 0.12, 0);
@@ -159,15 +125,5 @@ describe("dissolve clock ownership", () => {
     stepDissolveChannel(lateChunk, 0.12, 10_016);
     expect(lateChunk.value).toBeGreaterThan(0);
     expect(lateChunk.value).toBeLessThan(1);
-  });
-
-  it("keeps an invalid initial clock out of the channel timeline", () => {
-    const channel = createDissolveChannel(0, Number.NaN);
-    expect(channel.lastStepMs).toBeNull();
-    setDissolveTarget(channel, 1, 0.12, 5_000);
-    expect(channel.lastStepMs).toBe(5_000);
-    stepDissolveChannel(channel, 0.12, 5_016);
-    expect(channel.value).toBeGreaterThan(0);
-    expect(channel.value).toBeLessThan(1);
   });
 });

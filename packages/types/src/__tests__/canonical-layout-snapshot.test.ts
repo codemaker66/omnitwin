@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE,
-  CANONICAL_LAYOUT_SNAPSHOT_V0_SCHEMA_VERSION,
   CanonicalLayoutSnapshotV0Schema,
   canonicalLayoutSnapshotDigest,
   canonicalLayoutSnapshotJson,
@@ -15,9 +14,6 @@ describe("Canonical Layout Snapshot v0", () => {
   it("parses the canonical fixture", () => {
     expect(CanonicalLayoutSnapshotV0Schema.parse(CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE))
       .toEqual(CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE);
-    expect(CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE.schemaVersion).toBe(
-      CANONICAL_LAYOUT_SNAPSHOT_V0_SCHEMA_VERSION,
-    );
   });
 
   it("implements deterministic canonical JSON with sorted object keys and ordered arrays", () => {

@@ -75,7 +75,7 @@ export interface BanquetLayoutOptions {
    * between circles, and staggered rows are tried as well as the grid.
    */
   readonly tableRadiusM?: number;
-  /** Seats arranged per table — used to total planned guests. */
+  /** Seats arranged per table — used for the number of tables wanted. */
   readonly seatsPerTable: number;
   /** Target clear walkway between neighbouring tables, metres. Default: the
    *  comfortable two-way aisle from CIRCULATION_AISLE. */
@@ -105,12 +105,9 @@ export interface BanquetLayoutOptions {
 export interface BanquetLayoutPlan {
   readonly tables: readonly BanquetTablePlacement[];
   readonly tableCount: number;
-  readonly seatsPlanned: number;
   /** Grid dimensions the room can hold (before target/keep-out trimming). */
   readonly cols: number;
   readonly rows: number;
-  /** True when no `targetGuests` was set, or the plan reaches it. */
-  readonly meetsTarget: boolean;
   /** The arrangement the tables were set in. */
   readonly pattern: BanquetPattern;
   /** Tables the room holds at this spacing whatever the target (after keep-outs). */
@@ -274,8 +271,6 @@ export function planBanquetLayout(options: BanquetLayoutOptions): BanquetLayoutP
       ...base,
       tables: [],
       tableCount: 0,
-      seatsPlanned: 0,
-      meetsTarget: options.targetGuests === undefined || options.targetGuests <= 0,
       pattern: "grid",
       capacityTables: 0,
     };
@@ -353,16 +348,10 @@ export function planBanquetLayout(options: BanquetLayoutOptions): BanquetLayoutP
   // returned list is stable and pleasant to iterate, independent of fill order.
   tables.sort((a, b) => (a.zM - b.zM) || (a.xM - b.xM));
 
-  const seatsPlanned = tables.length * seatsPerTable;
   return {
     ...base,
     tables,
     tableCount: tables.length,
-    seatsPlanned,
-    meetsTarget:
-      options.targetGuests === undefined || options.targetGuests <= 0
-        ? true
-        : seatsPlanned >= options.targetGuests,
     pattern: chosen.pattern,
     capacityTables,
   };

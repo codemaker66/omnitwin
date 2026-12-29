@@ -22,12 +22,6 @@ import {
   RevenueScenarioStatusSchema,
 } from "./revenue-analytics.js";
 
-/**
- * Eight elapsed days admits a seven-wall-day venue week across both DST
- * boundaries while keeping the response and snapshot payloads bounded.
- */
-export const ROOM_LAYOUT_TIMELINE_MAX_RANGE_MS = 8 * 24 * 60 * 60 * 1_000;
-
 export const RoomLayoutTimelineScopeSchema = z.enum(["day", "week"]);
 export type RoomLayoutTimelineScope = z.infer<typeof RoomLayoutTimelineScopeSchema>;
 
@@ -44,46 +38,16 @@ const TimelineIdentitySchema = {
   spaceId: SpaceIdSchema,
 };
 
-const ExplicitTimelineQuerySchema = z.object({
-  ...TimelineIdentitySchema,
-  from: z.iso.datetime(),
-  to: z.iso.datetime(),
-}).strict();
-
-const ScopedTimelineQuerySchema = z.object({
+/**
+ * Day/week callers send a venue-local date and the API resolves the
+ * authoritative UTC bounds from the venue timezone. The strict object rejects
+ * partial or mixed forms.
+ */
+export const RoomLayoutTimelineQuerySchema = z.object({
   ...TimelineIdentitySchema,
   scope: RoomLayoutTimelineScopeSchema,
   anchorDate: RoomLayoutTimelineLocalDateSchema,
 }).strict();
-
-/**
- * Existing callers may supply an explicit UTC interval. Day/week callers send
- * a venue-local date and the API resolves the authoritative UTC bounds from
- * the venue timezone. The strict union rejects partial or mixed forms.
- */
-export const RoomLayoutTimelineQuerySchema = z.union([
-  ExplicitTimelineQuerySchema,
-  ScopedTimelineQuerySchema,
-]).superRefine((query, context) => {
-  if (!("from" in query)) return;
-  const fromMs = Date.parse(query.from);
-  const toMs = Date.parse(query.to);
-  if (toMs <= fromMs) {
-    context.addIssue({
-      code: "custom",
-      path: ["to"],
-      message: "to must be later than from",
-    });
-    return;
-  }
-  if (toMs - fromMs > ROOM_LAYOUT_TIMELINE_MAX_RANGE_MS) {
-    context.addIssue({
-      code: "custom",
-      path: ["to"],
-      message: "Timeline range cannot exceed eight elapsed days",
-    });
-  }
-});
 export type RoomLayoutTimelineQuery = z.infer<typeof RoomLayoutTimelineQuerySchema>;
 
 export const RoomLayoutTimelineInvalidReasonSchema = z.enum([
@@ -420,24 +384,12 @@ export const RoomLayoutTimelineFrameSchema = z.object({
 });
 export type RoomLayoutTimelineFrame = z.infer<typeof RoomLayoutTimelineFrameSchema>;
 
-const ExplicitAuthoritativeRangeSchema = z.object({
-  scope: z.literal("custom"),
-  anchorDate: z.null(),
-  from: z.iso.datetime(),
-  to: z.iso.datetime(),
-}).strict();
-
-const ScopedAuthoritativeRangeSchema = z.object({
+export const RoomLayoutTimelineRangeSchema = z.object({
   scope: RoomLayoutTimelineScopeSchema,
   anchorDate: RoomLayoutTimelineLocalDateSchema,
   from: z.iso.datetime(),
   to: z.iso.datetime(),
 }).strict();
-
-export const RoomLayoutTimelineRangeSchema = z.discriminatedUnion("scope", [
-  ExplicitAuthoritativeRangeSchema,
-  ScopedAuthoritativeRangeSchema,
-]);
 export type RoomLayoutTimelineRange = z.infer<typeof RoomLayoutTimelineRangeSchema>;
 
 export const RoomLayoutTimelineResponseSchema = z.object({

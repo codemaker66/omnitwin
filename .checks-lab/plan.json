@@ -1,0 +1,40 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "broken-1",
+     "dir": ".",
+     "run": "SKIP=skip-1.txt GROUP=4 CONSTANTS=1000 FOCUS='{\"workers\":1,\"fileCap\":90,\"chunk\":150,\"lGone\":true,\"gPasses\":600,\"gMinutes\":8,\"lMinutes\":7,\"hPasses\":40}' bash .checks-lab/broken.sh 1 1 40"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "broken-2",
+     "dir": ".",
+     "run": "SKIP=skip-2.txt GROUP=4 CONSTANTS=1000 FOCUS='{\"workers\":1,\"fileCap\":90,\"chunk\":150,\"lGone\":true,\"gPasses\":600,\"gMinutes\":8,\"lMinutes\":7,\"hPasses\":40}' bash .checks-lab/broken.sh 1 3 40"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "broken-3",
+     "dir": ".",
+     "run": "SKIP=skip-2.txt GROUP=4 CONSTANTS=1000 FOCUS='{\"workers\":1,\"fileCap\":90,\"chunk\":150,\"lGone\":true,\"gPasses\":600,\"gMinutes\":8,\"lMinutes\":7,\"hPasses\":40}' bash .checks-lab/broken.sh 2 3 40"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "broken-4",
+     "dir": ".",
+     "run": "SKIP=skip-2.txt GROUP=4 CONSTANTS=1000 FOCUS='{\"workers\":1,\"fileCap\":90,\"chunk\":150,\"lGone\":true,\"gPasses\":600,\"gMinutes\":8,\"lMinutes\":7,\"hPasses\":40}' bash .checks-lab/broken.sh 3 3 40"
+    }
+   ]
+  }
+ }
+}
