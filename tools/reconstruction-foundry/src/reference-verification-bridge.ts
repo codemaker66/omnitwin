@@ -38,16 +38,12 @@ export const REFERENCE_VERIFICATION_PRIVATE_NAMESPACE_V0 =
 export const REFERENCE_VERIFICATION_RECORD_AUTHENTICATION_KEY_FILE_V0 =
   "record-authentication.key";
 export const REFERENCE_VERIFICATION_RECORD_AUTHENTICATION_KEY_BYTES_V0 = 32;
-export const REFERENCE_VERIFICATION_LOCAL_TRUST_BOUNDARY_V0 =
-  "local_os_user_profile";
 export const REFERENCE_VERIFICATION_DEFAULT_PRIVATE_STATE_DIRECTORY_V0 =
   "omnitwin-reconstruction-foundry-private-state-v0";
 
 const PREFIXED_SHA256_PATTERN = /^sha256:(?<digest>[a-f0-9]{64})$/u;
-const KEY_SCHEMA = "omnitwin.reference-integrity-record-authentication/v0";
 const KEY_CREATE_RETRY_COUNT = 100;
 const KEY_CREATE_RETRY_DELAY_MS = 5;
-const CUSTOM_INSPECT = Symbol.for("nodejs.util.inspect.custom");
 const SOURCE_IDENTITY_SCHEMA = "omnitwin.reference-verification-source-identity/v0";
 const KEY_TEMP_FILE_PATTERN = /^\.record-authentication\.key\.(?<pid>[1-9][0-9]{0,9})\.(?<nonce>[a-f0-9]{32})\.partial$/u;
 const MAX_RECOGNIZED_ABANDONED_KEY_TEMPS = 64;
@@ -113,12 +109,6 @@ export interface ReferenceVerificationRecordAuthenticationTestHooksV0 {
   readonly onConcurrentReadRetry?: (code: string) => Promise<void> | void;
 }
 
-export interface ReferenceVerificationRecordAuthenticationJsonV0 {
-  readonly schemaVersion: typeof KEY_SCHEMA;
-  readonly keyId: string;
-  readonly trustBoundary: typeof REFERENCE_VERIFICATION_LOCAL_TRUST_BOUNDARY_V0;
-}
-
 /**
  * Holds the local record-authentication secret without making it enumerable or
  * serializable. `keyId` is deliberately public and non-secret: it is only the
@@ -131,7 +121,6 @@ export interface ReferenceVerificationRecordAuthenticationJsonV0 {
  */
 export class ReferenceVerificationRecordAuthenticationV0 {
   public readonly keyId: string;
-  public readonly trustBoundary = REFERENCE_VERIFICATION_LOCAL_TRUST_BOUNDARY_V0;
   readonly #keyBytes: Buffer;
 
   public constructor(keyBytes: Uint8Array) {
@@ -149,22 +138,6 @@ export class ReferenceVerificationRecordAuthenticationV0 {
   /** Returns a defensive copy for the in-process verification coordinator. */
   public copyKeyBytes(): Uint8Array {
     return Uint8Array.from(this.#keyBytes);
-  }
-
-  public toJSON(): ReferenceVerificationRecordAuthenticationJsonV0 {
-    return {
-      schemaVersion: KEY_SCHEMA,
-      keyId: this.keyId,
-      trustBoundary: this.trustBoundary,
-    };
-  }
-
-  public toString(): string {
-    return `[ReferenceVerificationRecordAuthenticationV0 keyId=${this.keyId} trustBoundary=${this.trustBoundary}]`;
-  }
-
-  public [CUSTOM_INSPECT](): string {
-    return this.toString();
   }
 }
 
