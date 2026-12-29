@@ -21,36 +21,18 @@ function generatedPlacedItems(): ReturnType<typeof createPlacedItem>[] {
 }
 
 describe("plannerFurnitureRenderPartition", () => {
-  it("keeps an inspected generated hierarchy out of the instanced batch", () => {
+  it("keeps all procedural furniture eligible for instancing", () => {
     const generated = generatedPlacedItems();
-    const inspected = generated[2];
-    if (inspected === undefined) throw new Error("missing generated inspection fixture");
-    const partition = plannerFurnitureRenderPartition(generated, inspected.id);
-    const expectedIds = generated
-      .filter((item) => item.id !== inspected.id)
-      .map((item) => item.id);
-
-    expect(partition.instancedItems.map((item) => item.id)).toEqual(expectedIds);
-    expect([...partition.instancedIds]).toEqual(expectedIds);
-  });
-
-  it("keeps all non-inspected procedural furniture eligible for instancing", () => {
-    const generated = generatedPlacedItems();
-    const partition = plannerFurnitureRenderPartition(generated, null);
+    const partition = plannerFurnitureRenderPartition(generated);
 
     expect([...partition.instancedIds]).toEqual(generated.map((item) => item.id));
   });
 
-  it("batches every repeated imported chair while retaining one inspected hierarchy", () => {
+  it("batches every repeated chair", () => {
     const chairs = Array.from({ length: 144 }, (_, index) => (
       createPlacedItem(catalogueId("burgess-turini-18-3"), index % 12, Math.floor(index / 12))
     ));
-    expect(plannerFurnitureRenderPartition(chairs, null).instancedItems).toHaveLength(144);
-    const inspected = chairs[0];
-    if (inspected === undefined) throw new Error("missing imported chair fixture");
-    const partition = plannerFurnitureRenderPartition(chairs, inspected.id);
-    expect(partition.instancedItems).toHaveLength(143);
-    expect(partition.instancedIds.has(inspected.id)).toBe(false);
+    expect(plannerFurnitureRenderPartition(chairs).instancedItems).toHaveLength(144);
   });
 
   it("retains leaked dressing rows in state but excludes them from every model batch", () => {
@@ -61,7 +43,7 @@ describe("plannerFurnitureRenderPartition", () => {
       createPlacedItem(catalogueId("dinner-place-setting"), 6, 0),
     ];
     const input = [table, ...leakedApplicators];
-    const partition = plannerFurnitureRenderPartition(input, null);
+    const partition = plannerFurnitureRenderPartition(input);
 
     expect(input).toHaveLength(4);
     expect(partition.instancedItems).toEqual([table]);
@@ -72,17 +54,8 @@ describe("plannerFurnitureRenderPartition", () => {
 describe("shouldRenderIndividualFurnitureModel", () => {
   it("renders a visible per-item fallback when instancing fails", () => {
     expect(shouldRenderIndividualFurnitureModel({
-      inspected: false,
       instanced: true,
       instancingFailed: true,
-    })).toBe(true);
-  });
-
-  it("always keeps the inspected hierarchy detailed, including during camera motion", () => {
-    expect(shouldRenderIndividualFurnitureModel({
-      inspected: true,
-      instanced: false,
-      instancingFailed: false,
     })).toBe(true);
   });
 });
