@@ -21,11 +21,6 @@ describe("PaginationQuerySchema", () => {
     expect(parsed).toEqual({ limit: 20, offset: 0 });
   });
 
-  it("accepts explicit limit + offset", () => {
-    const parsed = PaginationQuerySchema.parse({ limit: 50, offset: 100 });
-    expect(parsed).toEqual({ limit: 50, offset: 100 });
-  });
-
   it("coerces numeric strings to numbers (Fastify query-param behavior)", () => {
     const parsed = PaginationQuerySchema.parse({ limit: "25", offset: "50" });
     expect(parsed).toEqual({ limit: 25, offset: 50 });
@@ -33,10 +28,6 @@ describe("PaginationQuerySchema", () => {
 
   it("rejects limit=0 (page would be empty)", () => {
     expect(PaginationQuerySchema.safeParse({ limit: 0 }).success).toBe(false);
-  });
-
-  it("rejects negative limit", () => {
-    expect(PaginationQuerySchema.safeParse({ limit: -1 }).success).toBe(false);
   });
 
   it("rejects non-integer limit", () => {

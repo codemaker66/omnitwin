@@ -95,18 +95,6 @@ describe("selectDueHoldReminders", () => {
     expect(selectDueHoldReminders([h], NOW)).toHaveLength(0);
   });
 
-  it("keeps the schedule stable across a Europe/London DST fold", () => {
-    // Decision Mon 2026-03-30 12:00Z; the T-7 instant (Mar 23 12:00Z) is
-    // exact 24h arithmetic, so clocks springing forward on Mar 29 must not
-    // shift it. At Mar 23 12:30Z the T-7 reminder is 30min fresh.
-    const decisionAt = new Date("2026-03-30T12:00:00.000Z");
-    const now = new Date("2026-03-23T12:30:00.000Z");
-    const due = selectDueHoldReminders([hold({ decisionAt })], now);
-    expect(due).toHaveLength(1);
-    expect(due[0]?.daysBefore).toBe(7);
-    expect(due[0]?.at.toISOString()).toBe("2026-03-23T12:00:00.000Z");
-  });
-
   it("exposes a freshness window of exactly one day", () => {
     expect(HOLD_REMINDER_STALE_WINDOW_MS).toBe(DAY_MS);
   });

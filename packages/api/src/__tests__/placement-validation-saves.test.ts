@@ -10,8 +10,7 @@ import { placementOutOfBoundsBody, refusedPlacements } from "../lib/placement-va
 //
 // The stand-in ignores every condition, so nothing here shows which room or
 // which layout is read. placement-floor-postgres.test.ts proves that on
-// PostgreSQL. The wall's millimetre, the half millimetre that is no move and
-// the L-shaped room are in placement-validation.test.ts.
+// PostgreSQL.
 // ---------------------------------------------------------------------------
 
 /** What the database answers with, under the names the reads select. */

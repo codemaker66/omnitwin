@@ -252,7 +252,6 @@ describe("a hot season with a 2nd option", () => {
 describe("a quiet season", () => {
   // Tuesday evenings in November: one sold in two years. The record begins
   // with that booking on 12 November 2024, so 5 November is not counted.
-  const quietNovembers = ["2024-11-12", "2024-11-19", "2024-11-26", "2025-11-04", "2025-11-11", "2025-11-18", "2025-11-25"];
   const sold = evening("2024-11-12", { createdAt: new Date("2024-09-01T09:00:00Z") });
   // Six November 2026 evenings were on the book a year ago; two for 2027 now.
   const lastNovember = ["2026-11-05", "2026-11-06", "2026-11-07", "2026-11-12", "2026-11-13", "2026-11-14"]
@@ -260,7 +259,6 @@ describe("a quiet season", () => {
   const thisNovember = ["2027-11-05", "2027-11-06"].map((date) => evening(date, { createdAt: new Date("2026-09-01T09:00:00Z") }));
 
   it("suggests a lower rate, within the cap, with its reasons", () => {
-    expect(quietNovembers).toHaveLength(7);
     const advice = advise({ bookings: [sold, ...lastNovember, ...thisNovember] });
     const item = advice.items.find((entry) => entry.date === "2027-11-16");
     expect(item?.kind).toBe("lower");
