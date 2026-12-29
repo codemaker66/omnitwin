@@ -24,7 +24,10 @@ import {
   WITH_CHAIRS,
   LayoutVariantSchema,
   PhaseLayoutSnapshotSchema,
+  approvedWithWords,
   eventDisplayName,
+  guestsInOneLine,
+  guestsOnSheet,
   opsHandoffPayloadDigest,
   safePlanningLanguage,
   type BeoDocument,
@@ -40,6 +43,7 @@ import {
   type OpsTask,
   type PickListItem,
   type RoomFlipPlan,
+  type SheetEventNumbers,
   type SnapshotDiff,
   type SnapshotDiffPayload,
   type SupplierInstruction,
@@ -71,6 +75,7 @@ import {
   taskGroups,
   venues,
 } from "../db/schema.js";
+import { eventNumbersNow } from "./hallkeeper-sheet-v2-data.js";
 import { parseHallkeeperSnapshotPayload } from "./layout-coordinate-space.js";
 import { newestHandoffPack } from "./newest-handoff-pack.js";
 import {
@@ -888,8 +893,21 @@ function compileRoomFlipTasks(plans: readonly DraftRoomFlipPlan[]): readonly Dra
   }));
 }
 
+/**
+ * How many the room is set for, as the pack says it: the event's number at the
+ * moment the pack is made, and what the layout was approved with where that is
+ * another. A pack is kept as it was made, so it says so; when the number
+ * changes the next compile makes a new pack, since these words are part of it.
+ */
+function guestsWhenMade(snapshot: ConfigurationSheetSnapshot, eventNumbers: SheetEventNumbers | null): string {
+  const guests = guestsOnSheet({ numbers: eventNumbers, layout: snapshot.payload.config.guestCount, approved: true });
+  return [`${guestsInOneLine(guests)}.`, approvedWithWords(guests)].filter((words) => words !== null).join(" ");
+}
+
 interface BeoInput {
   readonly snapshot: ConfigurationSheetSnapshot;
+  /** guestsWhenMade's words. */
+  readonly guests: string;
   readonly eventGraph: EventPhaseGraph | null;
   /** The special instructions and the client's notes, each in the parts it is carried in: the first stands here. */
   readonly specialInstructions: readonly string[];
@@ -921,7 +939,7 @@ function beoBodyOf(input: BeoInput): string {
     `BEO internal operations handoff for ${payload.config.name}.`,
     eventLine,
     `Venue: ${payload.venue.name}; room: ${payload.space.name}.`,
-    `Guest count from approved snapshot: ${String(payload.config.guestCount)}.`,
+    `Guests when this pack was made: ${input.guests}`,
     `Snapshot: v${String(input.snapshot.version)}; hash ${input.snapshot.sourceHash}.`,
     `Pick list items: ${String(input.pickList.length)}; total quantity ${String(input.pickList.reduce((sum, item) => sum + item.quantity, 0))}.`,
     `Setup tasks: ${String(input.setupTaskCount)}; supplier notes: ${String(input.supplierInstructionCount)}.`,
@@ -976,13 +994,17 @@ export function compileOpsHandoffDraft(input: {
   readonly snapshot: ConfigurationSheetSnapshot;
   readonly previousSnapshot: ConfigurationSheetSnapshot | null;
   readonly eventGraph: EventPhaseGraph | null;
+  /** What the pack's event says now of how many it is for; null when it has none going ahead. */
+  readonly eventNumbers: SheetEventNumbers | null;
   readonly clientNotes: string | null;
 }): DraftOpsHandoff {
   const pickListItems = compilePickList(input.snapshot);
   const supplierInstructions = compileSupplierInstructions(input.snapshot);
   const rowTasks = compileSetupTasks(input.snapshot);
+  const guests = guestsWhenMade(input.snapshot, input.eventNumbers);
   const beo = {
     snapshot: input.snapshot,
+    guests,
     eventGraph: input.eventGraph,
     pickList: pickListItems,
     supplierInstructionCount: supplierInstructions.length,
@@ -1033,6 +1055,7 @@ export function compileOpsHandoffDraft(input: {
   ];
   const digest = opsHandoffPayloadDigest({
     snapshotHash: input.snapshot.sourceHash,
+    guests,
     taskTitles: allTasks.map((task) => task.title),
     pickList: pickListItems.map((item) => ({ name: item.name, quantity: item.quantity })),
     supplierInstructionTitles: supplierInstructions.map((instruction) => instruction.title),
@@ -1652,7 +1675,8 @@ async function carryTaskProgress(
  * exactly what this compile would, it is returned: its tasks keep what the
  * floor has marked, and no supplier pass is told the plan changed. Otherwise
  * a new pack is made and becomes the event's: a new snapshot, a change to the
- * event's own plan (its room flips, its name or status, the notes given), or
+ * event's own plan (its room flips, its name or status, how many the room is
+ * set for or are expected, the notes given), or
  * another layout's pack standing for the event since. A new pack that takes
  * the place of this layout's own standing pack keeps the floor's marks on
  * every line it still asks for (carryTaskProgress); another layout's pack is
@@ -1748,6 +1772,7 @@ export async function compileOpsHandoffPackFromConfiguration(
       snapshot,
       previousSnapshot,
       eventGraph,
+      eventNumbers: input.eventId === null ? null : await eventNumbersNow(tx, input.eventId, config.venueId),
       clientNotes: input.clientNotes,
     });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { REPORTED_RESPONSE_CHANNELS } from "@omnitwin/types";
 import { summaryText } from "../enquiry-desk-format.js";
-import { REPLY_CHANNEL_CHOICES, replyAlarmSummary, replyRecordLine, waitedFor } from "../reply-format.js";
+import { REPLY_CHANNEL_CHOICES, replyAlarmSummary, replyRecordLine, untoldSummary, waitedFor } from "../reply-format.js";
 
 // Thursday 24 September 2026, 15:00 in Glasgow (BST).
 const NOW = Date.parse("2026-09-24T14:00:00.000Z");
@@ -51,5 +51,13 @@ describe("the alarm's sentence", () => {
     const several = replyAlarmSummary({ overdue: 3, thresholdHours: 24, longestArrivedAtMs: NOW - 80 * HOUR, nowMs: NOW });
     expect(several === null ? null : summaryText(several)).toBe("3 enquiries have waited more than 24 hours with no reply recorded; the longest, 3 days.");
     expect(several?.[0]).toEqual({ strong: "3 enquiries", tone: "alarm" });
+  });
+
+  it("says apart from them how many may not have been told what was decided", () => {
+    const said = (count: number): string | null => { const line = untoldSummary(count); return line === null ? null : summaryText(line); };
+    expect([said(0), said(-1)]).toEqual([null, null]);
+    expect(said(1)).toBe("1 client may not have been told what was decided.");
+    expect(said(4)).toBe("4 clients may not have been told what was decided.");
+    expect(untoldSummary(4)?.[0]).toEqual({ strong: "4 clients", tone: "alarm" });
   });
 });

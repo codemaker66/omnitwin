@@ -1,0 +1,436 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/button-action-audit.spec.ts e2e/journeys/job-12-update-final-numbers.journey.ts e2e/journeys/support/stack.ts e2e/keyboard-focus-performance.spec.ts e2e/operational-state-visual-performance.spec.ts e2e/sspp-hardening.spec.ts e2e/support/guest-numbers-server.ts e2e/support/numbers-seen.ts src/__tests__/EventDayOpsPage.test.tsx src/__tests__/EventDayOpsPage.work-kept.test.tsx src/api/numbers-seen.ts src/components/dashboard/EnquiriesView.tsx src/components/dashboard/VenueSettings.tsx src/components/dashboard/__tests__/EnquiriesRequestsLine.test.tsx src/components/dashboard/__tests__/VenueSettings.test.tsx src/components/dashboard/desk-words.ts src/components/dashboard/enquiries/__tests__/WhatWaits.test.tsx src/components/dashboard/enquiries/__tests__/enquiry-desk-format.test.ts src/components/dashboard/enquiries/enquiry-desk-format.ts src/components/dashboard/enquiries/use-numbers-to-pass-on.ts src/components/dashboard/numbers-told/NumbersToldSettings.tsx src/components/dashboard/numbers-told/__tests__/NumbersToldSettings.test.tsx src/components/dashboard/numbers-told/numbers-told-format.ts src/components/dashboard/venue-rule/VenueRule.tsx src/components/dashboard/venue-rule/venue-rule-format.ts src/components/shared/guest-numbers/EventGuestNumbers.tsx src/components/shared/guest-numbers/GuestNumbers.tsx src/components/shared/guest-numbers/__tests__/EventGuestNumbers.test.tsx src/components/shared/guest-numbers/__tests__/GuestNumbers.test.tsx src/components/shared/guest-numbers/__tests__/guest-number-words.test.ts src/components/shared/guest-numbers/asked-first.ts src/components/shared/guest-numbers/guest-number-words.ts src/components/shared/guest-numbers/guest-numbers-link.ts src/components/shared/guest-numbers/numbers-seen-reading.ts src/components/shared/guest-numbers/numbers-seen-words.ts src/components/shared/guest-numbers/use-number-presses.ts src/lib/listed.ts src/lib/press-settles.ts src/pages/DashboardPage.tsx src/pages/EventDayOpsPage.tsx"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/client-doors-postgres.test.ts src/__tests__/event-mutations-postgres.test.ts src/__tests__/journeys-seed.test.ts src/__tests__/numbers-seen-migration.test.ts src/__tests__/numbers-seen-over.test.ts src/__tests__/numbers-seen-postgres.test.ts src/__tests__/numbers-seen-table-postgres.test.ts src/db/schema.ts src/index.ts src/routes/numbers-seen.ts src/scripts/journeys-seed.ts src/scripts/journeys-stack.ts src/scripts/run-platform-postgres-tests.ts src/services/event-mutations.ts src/services/event-numbers.ts src/services/numbers-seen.ts src/services/numbers-told.ts src/utils/query.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/numbers-seen.test.ts src/event-numbers.ts src/index.ts src/numbers-seen.ts"
+        },
+        {
+          "name": "planted-faults-n",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs n"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "event-access-gate",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/event-access.sh --unmigrated pnpm --filter @omnitwin/api test:event-access-db"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-m",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs m"
+        },
+        {
+          "name": "planted-faults-t",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs t"
+        },
+        {
+          "name": "planted-faults-v",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs v"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-seen.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-seen.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-seen.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/button-action-audit.spec.ts e2e/keyboard-focus-performance.spec.ts e2e/sspp-hardening.spec.ts --reporter=list --retries=0"
+        },
+        {
+          "name": "every-journey-against-the-real-api",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+        },
+        {
+          "name": "planted-faults-a",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs a"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-o",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs o"
+        },
+        {
+          "name": "planted-faults-s",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs s"
+        },
+        {
+          "name": "planted-faults-w",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs w"
+        },
+        {
+          "name": "planted-faults-p",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs p"
+        }
+      ],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "web",
+        "names": [
+          "seen-the-kitchen-says-so-itself",
+          "seen-what-they-knew-before-is-left-out",
+          "seen-a-former-colleague-begins-small",
+          "seen-another-number-now-is-not-said",
+          "seen-the-first-press-in-doubt-is-forgotten",
+          "seen-nothing-is-read-after-a-lost-answer",
+          "seen-a-double-press-takes-back",
+          "seen-a-second-press-is-sent-beside-the-first",
+          "seen-the-keyboard-is-left-behind",
+          "seen-the-old-word-of-the-floor-stays",
+          "seen-the-place-never-reads-again",
+          "seen-a-link-ends-at-the-top",
+          "seen-an-older-api-is-a-failure",
+          "seen-everybody-is-offered-the-list",
+          "seen-a-press-stands-on-a-day-that-is-over",
+          "seen-nothing-is-said-to-somebody-who-has-gone-on"
+        ]
+      }
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "seen-the-oldest-word-stands",
+          "seen-taken-back-still-counts",
+          "seen-a-press-holds-nothing",
+          "seen-every-press-is-a-row",
+          "seen-written-for-the-number-of-now",
+          "seen-an-event-that-is-over-takes-a-press",
+          "seen-another-venues-people-read-it",
+          "seen-an-outsider-hears-there-is-no-such-event",
+          "seen-a-part-of-the-day-asks-the-floor",
+          "seen-other-hours-ask-the-floor",
+          "seen-a-word-of-another-event-is-taken-back",
+          "seen-a-hold-is-chased",
+          "seen-an-event-that-has-been-is-chased",
+          "seen-another-venues-events-are-counted",
+          "seen-a-save-over-a-newer-list",
+          "seen-anybody-names-the-departments",
+          "seen-an-answer-may-be-kept-on-the-way",
+          "seen-an-event-without-an-end-is-never-counted",
+          "seen-an-event-without-an-end-is-always-counted",
+          "seen-the-form-names-somebody-for-a-day-that-is-over",
+          "seen-the-page-does-not-say-that-it-is-over",
+          "seen-an-older-word-hides-a-newer",
+          "seen-a-newer-word-hides-every-older-press",
+          "seen-the-save-names-nobody",
+          "seen-every-save-names-them"
+        ]
+      }
+    },
+    "m": {
+      "steps": [],
+      "faults": {
+        "against": "against-m.txt",
+        "pkg": "api",
+        "names": [
+          "seen-a-venue-is-given-a-list",
+          "seen-a-lock-is-waited-for-for-ever",
+          "seen-what-was-said-may-be-changed",
+          "seen-one-row-is-taken-back-twice",
+          "seen-the-database-takes-thirteen",
+          "seen-a-column-nobody-declared",
+          "seen-the-database-refuses-that-there-is-none"
+        ]
+      }
+    },
+    "t": {
+      "steps": [],
+      "faults": {
+        "against": "against-t.txt",
+        "pkg": "types",
+        "names": [
+          "seen-any-number-is-known",
+          "seen-one-number-of-three-is-enough",
+          "seen-asked-about-no-number",
+          "seen-another-case-is-another-department",
+          "seen-spaces-stay-in-a-name",
+          "seen-a-day-short",
+          "seen-the-list-has-no-end",
+          "seen-a-department-is-named-twice",
+          "seen-no-number-is-told",
+          "seen-nobody-hears-that-there-is-none"
+        ]
+      }
+    },
+    "o": {
+      "steps": [],
+      "faults": {
+        "against": "against-o.txt",
+        "pkg": "web",
+        "names": [
+          "seen-the-form-names-nobody",
+          "seen-the-form-names-who-knows-it-too",
+          "seen-an-hour-put-right-asks-the-kitchen",
+          "seen-that-there-is-none-any-more-is-not-said",
+          "seen-no-way-there",
+          "seen-the-way-there-stands-on-its-own-page",
+          "seen-the-way-there-for-nobody",
+          "seen-the-way-there-stays-over-an-open-form",
+          "seen-the-way-there-leaves-the-desk",
+          "seen-a-lost-answer-has-no-way-there",
+          "seen-the-way-there-is-thin",
+          "seen-the-save-names-whom-the-form-had",
+          "seen-an-older-api-names-nobody"
+        ]
+      }
+    },
+    "s": {
+      "steps": [],
+      "faults": {
+        "against": "against-s.txt",
+        "pkg": "web",
+        "names": [
+          "seen-the-form-holds-a-name-of-ours",
+          "seen-a-name-twice-is-saved",
+          "seen-what-stays-on-record-is-not-said",
+          "seen-a-newer-list-is-not-told",
+          "seen-cancel-keeps-the-names",
+          "seen-the-keyboard-is-lost-with-a-name",
+          "seen-the-rule-is-its-name-on-the-buttons",
+          "seen-ones-own-taking-off-is-somebody-elses",
+          "seen-somebody-elses-change-is-ones-own"
+        ]
+      }
+    },
+    "w": {
+      "steps": [],
+      "faults": {
+        "against": "against-w.txt",
+        "pkg": "web",
+        "names": [
+          "seen-the-line-opens-the-event-at-its-top",
+          "seen-a-seller-is-asked-too",
+          "seen-the-line-stands-for-none"
+        ]
+      }
+    },
+    "p": {
+      "steps": [],
+      "faults": {
+        "against": "against-p.txt",
+        "pkg": "web",
+        "names": [
+          "seen-the-page-does-not-say-that-the-number-moved",
+          "seen-the-page-does-not-say-that-the-floor-has-it"
+        ]
+      }
+    },
+    "n": {
+      "steps": [],
+      "faults": {
+        "against": "against-n.txt",
+        "pkg": "web",
+        "names": [
+          "seen-a-sentence-outlives-what-it-was-said-of",
+          "seen-another-number-keeps-the-sentence",
+          "seen-a-word-taken-back-keeps-the-sentence",
+          "seen-off-the-list-keeps-the-sentence",
+          "seen-a-doubt-waits-for-ever",
+          "seen-a-save-here-settles-a-press",
+          "seen-press-again-is-said-before-it-is-known",
+          "seen-press-again-is-said-before-it-is-known-taken-back",
+          "seen-a-reading-takes-the-keyboard",
+          "seen-a-refusal-says-press-again-on-another-button",
+          "seen-the-alert-names-nobody",
+          "seen-off-the-list-is-nothing-written",
+          "seen-a-newer-word-is-nothing-written",
+          "seen-a-newer-word-is-taken-back",
+          "seen-nothing-left-is-written-down",
+          "seen-press-again-on-a-day-that-is-over",
+          "seen-press-again-for-another-number",
+          "seen-a-second-refusal-settles-the-first-as-done-nothing",
+          "seen-a-button-settles-in-no-time",
+          "seen-a-button-settles-later-than-the-house-says",
+          "seen-a-press-after-ones-own-save-is-lost",
+          "seen-another-number-is-the-same-button",
+          "seen-whoever-was-told-one-is-dropped",
+          "seen-whoever-was-never-told-one-stands-there-too",
+          "seen-no-number-any-more-is-said-as-yet",
+          "seen-over-and-somebody-has-to-hear-it",
+          "seen-a-page-left-open-stands-still",
+          "seen-a-page-nobody-looks-at-is-read",
+          "seen-it-is-read-beside-a-press",
+          "seen-it-is-read-for-somebody-who-may-not",
+          "seen-the-sentence-stands-over-the-list",
+          "seen-a-row-shrinks-under-the-finger",
+          "seen-a-row-stays-as-high-for-ever",
+          "seen-the-button-is-as-wide-as-its-word",
+          "seen-a-row-has-one-line-of-words",
+          "seen-read-again-loses-the-keyboard",
+          "seen-a-button-gone-loses-the-keyboard",
+          "seen-a-refusal-leaves-the-keyboard-on-another-button",
+          "seen-the-row-does-not-show-the-keyboard"
+        ]
+      }
+    },
+    "v": {
+      "steps": [],
+      "faults": {
+        "against": "against-v.txt",
+        "pkg": "api",
+        "names": [
+          "seen-its-end-does-not-end-it",
+          "seen-it-is-over-once-it-begins",
+          "seen-the-last-minute-has-no-end",
+          "seen-without-an-end-it-is-over-at-once",
+          "seen-without-an-end-it-is-never-over",
+          "seen-a-status-ends-nothing"
+        ]
+      }
+    },
+    "a": {
+      "steps": [],
+      "faults": {
+        "against": "against-a.txt",
+        "pkg": "web",
+        "names": [
+          "seen-the-line-stops-after-one",
+          "seen-the-last-press-goes-first",
+          "seen-a-busy-button-takes-a-press",
+          "seen-a-waiting-press-looks-idle",
+          "seen-the-page-closes-over-a-press",
+          "seen-the-page-is-held-for-ever",
+          "seen-a-waiting-press-takes-the-newest-number",
+          "seen-every-press-is-said-at-once",
+          "seen-the-same-words-are-said-twice",
+          "seen-nothing-is-asked",
+          "seen-a-change-is-not-asked-about",
+          "seen-the-older-number-cannot-be-said",
+          "seen-the-older-number-is-offered-again",
+          "seen-the-older-answer-writes-the-newer",
+          "seen-an-answer-moves-with-the-reading",
+          "seen-a-colleagues-word-is-taken-back-unasked",
+          "seen-a-word-taken-back-is-said-again-unasked",
+          "seen-the-question-takes-a-double-press",
+          "seen-a-question-is-asked-for-ever",
+          "seen-one-answer-is-read-by-all",
+          "seen-who-has-told-one-is-asked-of-the-next",
+          "seen-the-older-number-counts-as-the-newer-read",
+          "seen-a-refusal-counts-as-read",
+          "seen-ones-own-save-is-asked-about",
+          "seen-an-old-save-counts-again",
+          "seen-the-change-is-not-said",
+          "seen-the-change-is-said-with-nobody-to-tell",
+          "seen-the-change-is-not-heard",
+          "seen-no-number-any-more-has-no-button",
+          "seen-who-was-never-told-hears-of-none",
+          "seen-a-colleagues-newer-word-is-hidden"
+        ]
+      }
+    }
+  }
+}

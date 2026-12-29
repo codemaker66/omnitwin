@@ -118,6 +118,12 @@ export function rememberShownScope(configId: string, address: string | null, sco
   writeEntries([...others, shown.data].slice(-SHEET_SCOPE_KEEP_ADDRESSES));
 }
 
+/** The addresses of one layout's sheet that this device has shown and still
+ *  remembers: an event's id for each, or null for the one with none. */
+export function addressesShown(configId: string, now: Date = new Date()): readonly (string | null)[] {
+  return readEntries(now).filter((entry) => entry.configId === configId).map((entry) => entry.address);
+}
+
 /** The address has nothing to show: its layout is gone. */
 export function forgetShownScope(configId: string, address: string | null): void {
   writeEntries(readEntries(new Date()).filter((entry) => !isAddress(entry, configId, address)));

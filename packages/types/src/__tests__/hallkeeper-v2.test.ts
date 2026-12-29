@@ -9,6 +9,7 @@ import {
   TimingSchema,
   HallkeeperSheetV2Schema,
   HallkeeperFloorPlanSchema,
+  tickStandsFor,
 } from "../hallkeeper-v2.js";
 
 const SAMPLE_ROW = {
@@ -21,6 +22,19 @@ const SAMPLE_ROW = {
   notes: "",
   positions: [],
 } as const;
+
+describe("a row's tick, and the number it was pressed at", () => {
+  it("stands while the row reads the number it was pressed at, and for no other, more or fewer", () => {
+    expect(tickStandsFor(2, 2)).toBe(true);
+    expect(tickStandsFor(2, 12)).toBe(false);
+    expect(tickStandsFor(12, 2)).toBe(false);
+    expect(tickStandsFor(0, 1)).toBe(false);
+  });
+  it("stands whatever the row reads when it carries no number", () => {
+    expect(tickStandsFor(null, 12)).toBe(true);
+    expect(tickStandsFor(undefined, 12)).toBe(true);
+  });
+});
 
 describe("frozen floor plan geometry", () => {
   const plan = { coordinateSpace: "real_m_v1", outline: [{ x: -2, z: -1 }, { x: 2, z: -1 }, { x: 2, z: 1 }], objects: [] };

@@ -562,6 +562,22 @@ describe.skipIf(target === undefined)("event mutation atomicity on disposable Po
       expect(await copies(b)).toEqual(UNTOUCHED);
     });
 
+    it("says how many a proposal was sent with as guaranteed, and nothing of one that was sent without", async () => {
+      const b = await booked();
+      const facts = (more: Record<string, unknown>) => JSON.stringify({ facts: { eventDate: null, guestCount: 126, occasion: null, roomName: null, roomSlug: null, ...more } });
+      const wanted = new Map<string, unknown>();
+      for (const [more, guaranteed] of [[{ guestsGuaranteed: 110 }, 110], [{}, undefined], [{ guestsGuaranteed: 0 }, undefined]] as const) {
+        const id = randomUUID();
+        await pool.query("INSERT INTO proposals (id, venue_id, event_id, title, status, current_version, sent_version, sent_at) VALUES ($1, $2, $3, 'Sent proposal', 'sent', 1, 1, now())", [id, b.venueId, b.eventId]);
+        await pool.query("INSERT INTO proposal_versions (proposal_id, version, payload, source_hash) VALUES ($1, 1, $2, repeat('a', 64))", [id, facts(more)]);
+        wanted.set(id, { id, name: "Sent proposal", version: 1, guests: 126, ...(guaranteed === undefined ? {} : { guestsGuaranteed: guaranteed }) });
+      }
+      expect((await patch(b, { headcountGuaranteed: 118 })).statusCode).toBe(200);
+      const response = await server.inject({ method: "GET", url: `/events/${b.eventId}/numbers`, headers: { authorization: `Bearer ${JSON.stringify(b.actor)}` } });
+      const { proposals } = response.json<{ data: { keeps: { proposals: { id: string }[] } } }>().data.keeps;
+      expect(new Map(proposals.map((sent) => [sent.id, sent]))).toEqual(wanted);
+    });
+
     it("says what will follow a new number and what keeps the number it was sent or approved with, to the office alone", async () => {
       const b = await booked();
       const sent = randomUUID(), draft = randomUUID(), withdrawn = randomUUID(), approved = randomUUID(), reopened = randomUUID();
@@ -604,6 +620,8 @@ describe.skipIf(target === undefined)("event mutation atomicity on disposable Po
           proposals: [{ id: sent, name: "Sent proposal", version: 1, guests: 118 }],
           layouts: [{ id: approved, name: "Dinner layout", version: 2, guests: 116 }],
         },
+        // The venue has named no department that is told its numbers (numbers-seen-postgres).
+        departments: [],
       } });
 
       // And a new number leaves every one of them as it was.

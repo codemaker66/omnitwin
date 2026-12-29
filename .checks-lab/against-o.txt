@@ -1,0 +1,2 @@
+src/components/shared/guest-numbers/__tests__/guest-number-words.test.ts
+src/components/shared/guest-numbers/__tests__/GuestNumbers.test.tsx

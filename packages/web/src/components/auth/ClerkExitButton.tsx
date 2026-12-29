@@ -1,5 +1,6 @@
 import { useContext, useState } from "react";
 import { useClerk } from "@clerk/react";
+import { useNavigate } from "react-router-dom";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { ActivityIndicator } from "../shared/Activity.js";
 import { SignOutAskContext } from "../dashboard/staff-shell.js";
@@ -9,6 +10,9 @@ import { useSignOutLayouts } from "./sign-out-layouts.js";
 
 export interface ExitButtonProps {
   readonly onLocalSignOut: () => void;
+  /** Where the next person signs in: the sign-in page, with the place to come back to where there is one. */
+  readonly next: string;
+  readonly className: string;
 }
 
 /**
@@ -29,7 +33,7 @@ export interface ExitButtonProps {
  * asked first, this device's alerts forgotten, and only then signed out, so
  * the next person at the same screen is shown nothing meant for this one.
  */
-export function ClerkExitButton({ onLocalSignOut }: ExitButtonProps): React.ReactElement {
+export function ClerkExitButton({ onLocalSignOut, next, className }: ExitButtonProps): React.ReactElement {
   const clerk = useClerk();
   // Inside the staff shell its header asks first (staff-shell.ts). Outside it
   // nobody else would, so this exit says what waits here to be sent under the
@@ -39,13 +43,14 @@ export function ClerkExitButton({ onLocalSignOut }: ExitButtonProps): React.Reac
   // staying needs no other focus.
   const shellAsk = useContext(SignOutAskContext);
   const person = useAuthStore((state) => state.user?.id ?? null);
-  const keptWork = useSignOutKeptWork(shellAsk === null ? person : null, () => undefined);
+  const navigate = useNavigate();
+  const keptWork = useSignOutKeptWork(shellAsk === null ? person : null, () => undefined, (address) => { void navigate(address); });
   const ownAsk = useSignOutLayouts(shellAsk === null ? person : null, () => undefined);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
 
   const finishSignOut = async (): Promise<void> => {
-    const out = await signOutHere({ provider: clerk, next: "/login", onThisPage: onLocalSignOut });
+    const out = await signOutHere({ provider: clerk, next, onThisPage: onLocalSignOut });
     if (!out) setSignOutError(SIGN_OUT_UNFINISHED);
     setSigningOut(false);
   };
@@ -61,7 +66,7 @@ export function ClerkExitButton({ onLocalSignOut }: ExitButtonProps): React.Reac
 
   return (
     <>
-      <button type="button" className="vv-button primary" aria-disabled={signingOut} aria-busy={signingOut}
+      <button type="button" className={className} aria-disabled={signingOut} aria-busy={signingOut}
         onClick={handleSignOut}>
         {signingOut && <ActivityIndicator size={18} />}
         {signingOut ? "Signing out…" : "Use another account"}

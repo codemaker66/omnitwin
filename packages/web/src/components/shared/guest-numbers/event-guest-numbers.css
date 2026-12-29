@@ -1,0 +1,134 @@
+/* "Guest numbers" on an event's own day (EventGuestNumbers.tsx): an ivory sheet
+   with the three as they stand, who knows them, and the form that changes them
+   (guest-numbers.css) at its foot. */
+
+.event-numbers {
+  display: grid;
+  gap: 16px;
+  justify-items: start;
+  margin: 0 0 22px;
+  padding: 24px;
+  border: 1px solid var(--house-rule-strong);
+  border-radius: 12px;
+  background: var(--house-sheet);
+  color: var(--house-ink-1);
+  font-family: var(--house-sans);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.event-numbers > * { max-width: 100%; }
+.event-numbers :is(p, ul, dl, dd) { margin: 0; }
+.event-numbers p { max-width: 62ch; text-wrap: pretty; overflow-wrap: anywhere; }
+
+/* What takes the keyboard comes to rest below the staff header, which stays at
+   the top of the screen, and above what is said at its foot. */
+.event-numbers,
+.event-numbers :is(button, a, [tabindex="-1"]) { scroll-margin-block: 190px 150px; }
+
+.event-day-page .event-numbers__title {
+  margin: 0;
+  font: 400 24px/1.2 var(--house-serif);
+}
+
+/* -- The three numbers ---------------------------------------------------- */
+
+.event-numbers__figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 36px;
+}
+
+.event-numbers__figures > div { display: flex; flex-direction: column-reverse; }
+.event-numbers__figures dt { color: var(--house-ink-2); font-size: 13px; line-height: 1.4; }
+
+.event-numbers__figures dd {
+  font: 400 40px/1.1 var(--house-serif);
+  font-variant-numeric: lining-nums tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+/* Copper while a department has yet to hear it: its own row says so in words. */
+.event-numbers__figures[data-waits="true"] [data-given="true"] dd { color: var(--house-copper-text); }
+.event-numbers__figures [data-given="false"] dd { display: flex; align-items: flex-end; min-height: 44px; padding-bottom: 5px; color: var(--house-ink-2); font-size: 20px; letter-spacing: 0; }
+
+/* -- Who knows them ------------------------------------------------------- */
+
+.event-numbers__who { width: 100%; }
+.event-numbers__knowing { padding: 0; border-top: 1px solid var(--house-rule); list-style: none; }
+.event-numbers p + .event-numbers__knowing { margin-top: 16px; }
+
+/* A press changes what a row says, and no button may move under the finger: the
+   button stands beside the name, as wide with one word as with another, and the
+   words have two lines from the start. */
+.event-numbers__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 12px;
+  align-items: center;
+  align-content: start;
+  box-sizing: border-box;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--house-rule);
+}
+
+.event-numbers__name { grid-area: 1 / 1; font-weight: 600; }
+.event-numbers__says { grid-area: 2 / 1 / auto / -1; display: grid; gap: 4px; align-content: start; min-height: 45px; }
+.event-numbers__row > :is(.event-numbers__cta, .event-numbers__quiet) { grid-area: 1 / 2; min-width: 184px; white-space: nowrap; }
+.event-numbers__when { color: var(--house-ink-2); font-size: 13px; white-space: nowrap; }
+.event-numbers__before { color: var(--house-ink-2); font-size: 14px; }
+.event-numbers__hint { color: var(--house-ink-2); font-size: 14px; }
+.event-numbers__hint a { display: inline-flex; align-items: center; min-height: 44px; color: var(--house-ink-1); font-weight: 600; text-underline-offset: 3px; }
+
+/* What came of a press, below the list so that nothing in it moves. It stays at
+   the foot of the screen for as long as the list goes on below, and is seen
+   from the row that was pressed. Empty, it takes no room. */
+.event-numbers__came {
+  position: sticky;
+  bottom: 12px;
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--house-rule-strong);
+  border-radius: 8px;
+  background: var(--house-sheet);
+  font-weight: 600;
+}
+
+.event-numbers__came[data-says="false"] { position: absolute; bottom: auto; margin: 0; padding: 0; border: 0; }
+.event-numbers__came > :empty { position: absolute; }
+.event-numbers__changed { color: var(--house-copper-text); }
+.event-numbers__done { color: var(--house-sage-text); }
+.event-numbers__stopped { color: var(--house-brick-text); }
+
+.event-numbers__cta,
+.event-numbers__quiet {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 9px 18px;
+  border: 1px solid var(--house-edge);
+  border-radius: var(--house-radius-key);
+  background: transparent;
+  color: var(--house-ink-1);
+  font: 600 15px/1.3 var(--house-sans);
+  cursor: pointer;
+}
+
+.event-numbers__cta { border-color: var(--house-forest); background: var(--house-forest); color: var(--house-forest-ink-1); }
+.event-numbers__cta:hover { background: var(--house-forest-deep); }
+.event-numbers__quiet:hover { background: var(--house-sheet-hover); }
+.event-numbers :is(.event-numbers__cta, .event-numbers__quiet, a, [tabindex="-1"]):focus-visible { outline: 3px solid var(--house-ink-1); outline-offset: 3px; }
+.event-numbers :is(.event-numbers__cta, .event-numbers__quiet)[aria-disabled="true"] { cursor: default; opacity: 0.74; }
+
+/* The form at the foot brings its own room. */
+.event-numbers .guest-numbers-place { padding: 0; }
+
+@media (min-width: 720px) {
+  .event-numbers__row { grid-template-columns: 180px minmax(0, 1fr) auto; column-gap: 20px; align-content: stretch; }
+  .event-numbers__says { grid-area: 1 / 2; align-content: center; }
+  .event-numbers__row > :is(.event-numbers__cta, .event-numbers__quiet) { grid-area: 1 / 3; }
+}

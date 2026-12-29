@@ -20,6 +20,7 @@ import {
   type AccessibilityAuditResult,
   type AccessibilityViewport,
 } from "./support/accessibility-audit.js";
+import { nobodyNamed } from "./support/numbers-seen.js";
 
 const API = "http://localhost:3001";
 const NOW = "2026-06-18T12:00:00.000Z";
@@ -987,6 +988,14 @@ async function mockEventDayRoutes(page: Page): Promise<void> {
   });
   await page.route(`${API}/events/${EVENT_ID}/ops-board`, (route) => {
     void route.fulfill({ json: { data: eventDayBoardFixture() } });
+  });
+  // Who knows its guest numbers.
+  await page.route(`${API}/events/${EVENT_ID}/numbers-seen`, (route) => {
+    void route.fulfill({ json: { data: nobodyNamed(120) } });
+  });
+  // Who on the client's side can open the event's page: nobody here, as a colleague on the floor reads it.
+  await page.route(`${API}/events/${EVENT_ID}/participants`, (route) => {
+    void route.fulfill({ json: { data: { mayChange: false, eventId: EVENT_ID, people: [] } } });
   });
   await page.route(`${API}/events/${EVENT_ID}/change-feed**`, (route) => {
     void route.fulfill({ json: { data: [changeFeedFixture()] } });

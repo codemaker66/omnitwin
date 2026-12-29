@@ -18,6 +18,7 @@ vi.mock("../../../pages/EventArchitectPage.js", () => ({
   EventArchitectPage: () => { mountTool(); return <div>Event Architect engine</div>; },
 }));
 vi.mock("../../../api/client-event-schedule.js", () => ({ getClientEventSchedule: getProjection }));
+vi.mock("../../../api/event-invitations.js", () => ({ takeUpEventInvitations: () => Promise.resolve({ takenUp: 0, worksForAVenue: false }) }));
 vi.mock("../../../pages/LoginPage.js", () => ({ LoginPage: () => <div>Sign in page</div> }));
 // Staff tools open under the persistent staff shell (roadmap N2), whose
 // header reads the venue's name and the unread notifications; neither is

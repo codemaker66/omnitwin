@@ -1,0 +1,5 @@
+src/__tests__/event-mutations-postgres.test.ts
+src/__tests__/numbers-seen-postgres.test.ts
+src/__tests__/numbers-seen-table-postgres.test.ts
+src/__tests__/dietary-retention-postgres.test.ts
+src/__tests__/people-erasure-postgres.test.ts
