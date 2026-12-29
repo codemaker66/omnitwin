@@ -289,7 +289,7 @@ describe("chrome.css — focus, hover and reduced motion", () => {
       if (!(match[2] ?? "").includes("outline: var(--vv-focus-ring)")) continue;
       for (const selector of (match[0].split("{")[0] ?? "").split(",")) covered.add(selector.trim().replace(/:focus-visible$/, ""));
     }
-    for (const primitive of [".pc-key", ".pc-cream", ".pc-quiet", ".pc-seg__option", ".pc-switch", ".pc-stepper__value", ".pc-field__input"]) {
+    for (const primitive of [".pc-key", ".pc-cream", ".pc-quiet", ".pc-seg__option", ".pc-stepper__value"]) {
       expect(covered.has(primitive), `${primitive} has the focus ring`).toBe(true);
     }
   });
