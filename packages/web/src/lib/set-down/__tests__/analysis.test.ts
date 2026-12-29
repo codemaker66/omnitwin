@@ -159,6 +159,11 @@ describe("momentaryMaxLoudness (ruling R45)", () => {
   const tone = (seconds: number, amplitude: number, total = 1): Float32Array =>
     Float32Array.from({ length: Math.round(total * RATE) }, (_, i) => (i < seconds * RATE ? amplitude * Math.sin((2 * Math.PI * 1000 * i) / RATE) : 0));
 
+  it("counts a low tone less: 40 Hz reads at least 5 dB under 1 kHz of the same strength", () => {
+    const level = (hz: number): number => momentaryMaxLoudness(sine(hz, 1, 0.1), sine(hz, 1, 0.1), RATE);
+    expect(level(1000) - level(40)).toBeGreaterThan(5);
+  });
+
   it("reads a -20 dBFS 1 kHz sine in both channels at -20 dB plus K-weighting's gain at 1 kHz", () => {
     const sine = tone(1, 0.1);
     // K-weighting's gain at 1 kHz, from its steady state over the second half of a long sine (about 0.69 dB, BS.1770's offset).

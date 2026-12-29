@@ -16,9 +16,10 @@ describe("room card copy", () => {
   // T-616 / gate line 3: these two used to pin the WORDS "alignment in review",
   // "not yet walkable" and "Dimensions under review" — our vocabulary for our
   // problems, printed to a couple looking for a wedding venue. The guarantee
-  // they were written to protect is asserted in RoomsHomePage.test.tsx, for the rooms of today: a closed or
-  // unmeasured room still publishes no dimensions. Only the reader-facing
-  // string changed, so the withholding stays pinned and the jargon does not.
+  // they were written to protect is asked of the page: an unmeasured room prints
+  // no dimensions (RoomsHomePage.test.tsx), nor does a closed one
+  // (splat-access.test.tsx). Only the reader-facing string changed, so the
+  // withholding stays pinned and the jargon does not.
   it("says that a room is closed, even when its mesh alignment is confident", () => {
     const reception = bundle("reception-room");
     const state = stateLine(reception, false);

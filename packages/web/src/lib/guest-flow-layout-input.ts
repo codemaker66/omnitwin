@@ -28,8 +28,8 @@
 // SAFE LANGUAGE. The output drives SIMULATED planning support, never a measured
 // or certified evacuation route. Door positions and guest count are planning
 // assumptions until replaced with surveyed venue data; every assumption is
-// recorded in `assumptions` and surfaced by the lens, beside
-// the artifact's own disclosure label.
+// recorded in `assumptions` and surfaced by the lens. The artifact carries its
+// own disclosure label.
 // ---------------------------------------------------------------------------
 
 import {

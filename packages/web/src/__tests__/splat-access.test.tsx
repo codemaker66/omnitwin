@@ -81,6 +81,8 @@ describe("production Gaussian splat hold", () => {
     expect(screen.getByTestId("room-card-robert-adam-room").textContent).toContain("Dinner 60 · Reception 150");
     // A room the venue publishes no figures for shows no state line at all.
     expect(screen.getByTestId("room-card-lady-convenors-room").querySelector(".rooms__state")).toBeNull();
+    // Held splats close every room, so no scan dimensions either: not on a card, not on the hero.
+    expect(document.querySelector(".rooms__measure")).toBeNull();
     router.dispose();
   });
 
