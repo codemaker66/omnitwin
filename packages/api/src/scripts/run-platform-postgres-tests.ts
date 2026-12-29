@@ -121,6 +121,10 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/plan-closed-postgres.test.ts",
   // Where a plan stands, held to what the load tells the same reader of the same plan (T-926).
   "src/__tests__/plan-state-postgres.test.ts",
+  // Links that only show a plan: who may make, see and stop them, and when they stop by themselves.
+  "src/__tests__/plan-share-links-postgres.test.ts",
+  // One given out before a link could go on past the claim keeps to the words it was given out under.
+  "src/__tests__/plan-link-promise-migration-postgres.test.ts",
   // A plan kept as one document has its rows written only by its declared writers, and a row plan's as before (T-926).
   "src/__tests__/plan-rows-guard-postgres.test.ts",
   // The older write routes refuse a plan kept as one document in the write itself, and save a row plan exactly as before (T-926).
@@ -140,6 +144,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/plan-save-races-postgres.test.ts",
   // ...and cut off at each statement, or with its answer lost: the same save sent again leaves one version.
   "src/__tests__/plan-save-failures-postgres.test.ts",
+  // ...and the requests of the bridge's own recorded sessions, answered as the platform made up for it answers them (T-1044).
+  "src/__tests__/plan-save-traces-postgres.test.ts",
   // ...and many devices at once, beside everything else that happens to a plan: one seeded history, read back from the database and judged (T-1105).
   "src/__tests__/plan-save-history-postgres.test.ts",
   // A new plan kept as one document, with the switch open: whole or not at all, the same request again the same plan, another's id taken,
@@ -157,6 +163,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/plan-send-races-postgres.test.ts",
   // ...and what its planner is told of it: whether they may send it, which is what the send then does, and what the venue has of it since (T-1052).
   "src/__tests__/plan-sent-reads-postgres.test.ts",
+  // ...and the plan's earlier versions: a line for each sitting, who is shown which, and a room that is brought back.
+  "src/__tests__/plan-earlier-postgres.test.ts",
   // The layout check at a freeze and the room's timeline: stored chairs are no seats and a slanted piece is measured as it stands;
   // what was frozen or set out before that is frozen again once, for one approval of the stock (T-926, T-1027).
   "src/__tests__/seat-check-stacks-postgres.test.ts",

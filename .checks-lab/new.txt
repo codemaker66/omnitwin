@@ -1,0 +1,7 @@
+src/__tests__/protocol/names.test.ts
+src/__tests__/protocol/sending.test.ts
+src/__tests__/protocol/sharing.test.ts
+src/__tests__/protocol/history.test.ts
+src/__tests__/protocol/words.test.ts
+src/__tests__/records/store.test.ts
+src/__tests__/kit/checks.test.ts

@@ -1,0 +1,67 @@
+{
+ "marks-the-plans-own-line-says-it": {
+  "file": "packages/studio-bridge/src/core/records/names.ts",
+  "from": "(beforeASend || !known.toolSays)",
+  "to": "(beforeASend || known.line !== null)",
+  "by": [
+   "protocol/names",
+   "protocol/sending"
+  ]
+ },
+ "marks-the-form-is-silent": {
+  "file": "packages/studio-bridge/src/core/protocol/send-form.ts",
+  "from": "standingLines(names, true)",
+  "to": "standingLines(names)",
+  "by": [
+   "protocol/sending"
+  ]
+ },
+ "marks-refused-while-looking": {
+  "file": "packages/studio-bridge/src/core/records/shelves.ts",
+  "from": "if (to !== \"read\" && !looking && ",
+  "to": "if (to !== \"read\" && ",
+  "by": [
+   "records/store"
+  ]
+ },
+ "marks-the-room-is-changed-while-looking": {
+  "file": "packages/studio-bridge/src/core/records/names.ts",
+  "from": "  row(\"room\", \"plan\"),",
+  "to": "  row(\"room\", \"plan\", null, { looking: true }),",
+  "by": [
+   "records/store"
+  ]
+ },
+ "marks-are-sent": {
+  "file": "packages/studio-bridge/src/core/records/names.ts",
+  "from": "row(\"marks\", \"device-only\"",
+  "to": "row(\"marks\", \"plan\"",
+  "by": [
+   "protocol/names"
+  ]
+ },
+ "marks-a-ticket-is-refused": {
+  "file": "packages/studio-bridge/src/core/records/shelves.ts",
+  "from": "to === \"write\" && !looking && this.readOnly()",
+  "to": "to === \"write\" && this.readOnly()",
+  "by": [
+   "records/store"
+  ]
+ },
+ "kit-a-board-is-bound-with-the-event-only": {
+  "file": "packages/studio-bridge/src/kit/checks.ts",
+  "from": "\"bind a stall board\": { always: [\"market\"], besides: [\"event\"] }",
+  "to": "\"bind a stall board\": { always: [\"event\", \"market\"] }",
+  "by": [
+   "kit/checks"
+  ]
+ },
+ "kit-a-board-may-be-bound-twice": {
+  "file": "packages/studio-bridge/src/kit/checks.ts",
+  "from": "\"bind a set-ups book\": { always: [\"setups\"], besides: [\"event\"] }",
+  "to": "\"bind a set-ups book\": { always: [], besides: [\"event\", \"setups\"] }",
+  "by": [
+   "kit/checks"
+  ]
+ }
+}

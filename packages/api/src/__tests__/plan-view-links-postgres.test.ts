@@ -13,6 +13,7 @@ import {
   PlanViewTokenSchema,
   type IssuedPlanViewLink,
 } from "@omnitwin/types";
+import { planDocuments } from "../db/plan-schema.js";
 import * as schema from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { publicConfigRoutes } from "../routes/public-configs.js";
@@ -33,7 +34,8 @@ import { pdfPageTexts } from "./support/pdf-text.js";
 //     the provenance line, and names furniture as the planner does;
 //   * cannot write, and cannot reach another plan;
 //   * stops working when stopped, when it expires, or when its plan is claimed
-//     or deleted;
+//     or deleted (one that whoever the plan belongs to made goes on when it is
+//     claimed: plan-share-links-postgres.test.ts);
 // and that a working link keeps its plan out of the 72-hour sweep while a
 // stopped or expired one does not.
 //
@@ -82,7 +84,7 @@ describe.skipIf(testUrl === undefined)("view-only links on isolated PostgreSQL",
   // that is in anybody's work, so it reads each table that can say so:
   // enquiries, handoff_packs and the rest of PLAN_KEPT_BY).
   const tables: PgTable[] = [...new Set<PgTable>([
-    schema.venues, schema.spaces, schema.assetDefinitions, schema.configurations, schema.placedObjects,
+    schema.venues, schema.spaces, schema.assetDefinitions, schema.configurations, schema.placedObjects, schema.users, planDocuments,
     ...PLAN_KEPT_BY.map((key) => key.table),
   ])];
 
@@ -98,15 +100,18 @@ describe.skipIf(testUrl === undefined)("view-only links on isolated PostgreSQL",
         let defaultSql = "";
         if (column.name === "id") defaultSql = " primary key default gen_random_uuid()";
         else if (column.name === "created_at" || column.name === "updated_at") defaultSql = " default now()";
-        else if (column.name === "revision") defaultSql = " default 1";
+        else if (column.name === "revision" || column.name === "plan_format") defaultSql = " default 1";
+        else if (column.name === "review_status") defaultSql = " default 'draft'";
         return `"${column.name}" ${column.getSQLType()}${defaultSql}`;
       });
       await pool.query(`CREATE TABLE "${config.name}" (${columns.join(", ")})`);
     }
-    // The link table exactly as the migration makes it: its FK, cascade,
-    // uniqueness and checks are part of what is under test.
-    for (const statement of (await migrationText("configuration_view_tokens")).split("--> statement-breakpoint")) {
-      if (statement.trim() !== "") await pool.query(statement);
+    // The link table exactly as its two migrations make it: its FK, cascade,
+    // uniqueness, checks and defaults are part of what is under test.
+    for (const migration of ["configuration_view_tokens", "_links_past_the_claim"]) {
+      for (const statement of (await migrationText(migration)).split("--> statement-breakpoint")) {
+        if (statement.trim() !== "") await pool.query(statement);
+      }
     }
     db = drizzle(pool, { schema });
     server = Fastify();
@@ -201,6 +206,8 @@ describe.skipIf(testUrl === undefined)("view-only links on isolated PostgreSQL",
     const links = listed.json<{ data: unknown[] }>().data.map((entry) => PlanViewLinkSchema.strict().parse(entry));
     expect(links).toEqual([{
       id: link.id, prefix: link.prefix, createdAt: link.createdAt, expiresAt: link.expiresAt, timezone: "Europe/London",
+      // It ends when the plan is saved to an account, as its page says beside it.
+      outlivesClaim: false,
     }]);
     expect(listed.body).not.toContain(link.token);
 
@@ -222,6 +229,7 @@ describe.skipIf(testUrl === undefined)("view-only links on isolated PostgreSQL",
       roomName: "Grand Hall",
       planName: null,
       provenance: "Drawn by a visitor; not reviewed by the venue.",
+      standing: { kind: "visitor", approvedAt: null },
       linkExpiresAt: link.expiresAt,
     });
     expect(plan.items).toEqual([
