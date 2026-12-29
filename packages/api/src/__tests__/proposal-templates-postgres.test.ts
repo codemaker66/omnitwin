@@ -269,10 +269,6 @@ describe.skipIf(testUrl === undefined)("proposal templates on isolated PostgreSQ
     }
   }, 60_000);
 
-  // -------------------------------------------------------------------------
-  // Who may read and keep them
-  // -------------------------------------------------------------------------
-
   describe("who may read and keep templates", () => {
     it.each([
       ["sales", SALES], ["staff", STAFF], ["a manager", MANAGER], ["an admin", ADMIN], ["a platform admin", PLATFORM_ADMIN],
@@ -318,10 +314,6 @@ describe.skipIf(testUrl === undefined)("proposal templates on isolated PostgreSQ
       expect(await stored()).toEqual([]);
     });
   });
-
-  // -------------------------------------------------------------------------
-  // A template belongs to its venue
-  // -------------------------------------------------------------------------
 
   describe("a template held to its own venue", () => {
     it("keeps a template for a room of this venue only, and not for a room no longer listed", async () => {
@@ -378,18 +370,7 @@ describe.skipIf(testUrl === undefined)("proposal templates on isolated PostgreSQ
       expect((await restore(ours.id, OTHER_ADMIN, OTHER_VENUE)).statusCode).toBe(404);
       expect(await stored()).toEqual([{ id: ours.id, venue_id: VENUE, name: "Grand Hall wedding", message: ours.message, removed: true }]);
     });
-
-    it("refuses at the database a template filed under another venue's room", async () => {
-      await expect(pool.query(
-        "INSERT INTO proposal_templates (venue_id, space_id, name, message) VALUES ($1, $2, 'Stray', 'Hello')",
-        [VENUE, FOREIGN_ROOM],
-      )).rejects.toMatchObject({ code: "23503" });
-    });
   });
-
-  // -------------------------------------------------------------------------
-  // What the price-list lines may be
-  // -------------------------------------------------------------------------
 
   describe("price-list lines", () => {
     it("refuses an entry now priced differently from how it was saved", async () => {
@@ -420,10 +401,6 @@ describe.skipIf(testUrl === undefined)("proposal templates on isolated PostgreSQ
       expect(widened.code).toBe("ROOM_PRICE_NEEDS_ROOM");
     });
   });
-
-  // -------------------------------------------------------------------------
-  // Names
-  // -------------------------------------------------------------------------
 
   describe("names", () => {
     it("allows one live template per name whatever its case, and shows the one that has it", async () => {
@@ -475,10 +452,6 @@ describe.skipIf(testUrl === undefined)("proposal templates on isolated PostgreSQ
       expect((await restore(first.id)).statusCode).toBe(404);
     });
   });
-
-  // -------------------------------------------------------------------------
-  // Changes that land at once
-  // -------------------------------------------------------------------------
 
   describe("changes that land at once", () => {
     it("replaces a template for one of two people who read it at the same moment, and shows the other what it says now", async () => {
@@ -556,10 +529,6 @@ describe.skipIf(testUrl === undefined)("proposal templates on isolated PostgreSQ
     });
   });
 
-  // -------------------------------------------------------------------------
-  // Reading
-  // -------------------------------------------------------------------------
-
   describe("reading templates", () => {
     it("lists templates by name, with their room, and who last saved them", async () => {
       const wedding = await made();
@@ -604,10 +573,6 @@ describe.skipIf(testUrl === undefined)("proposal templates on isolated PostgreSQ
       expect(await list()).toEqual([]);
     });
   });
-
-  // -------------------------------------------------------------------------
-  // What a template may say
-  // -------------------------------------------------------------------------
 
   describe("what a template may say", () => {
     it.each([

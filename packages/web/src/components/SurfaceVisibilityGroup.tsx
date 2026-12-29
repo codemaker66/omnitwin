@@ -127,12 +127,6 @@ function applyTreeOpacity(root: Object3D, surfaceOpacity: number): void {
   });
 }
 
-export {
-  stepWallAssemblyOpacity,
-  wallAssemblyTargetFromBaseOpacity,
-  wallKeyFromSurfaceKey,
-} from "../lib/surface-visibility-group.js";
-
 export function SurfaceVisibilityGroup({
   surfaceKey,
   name,

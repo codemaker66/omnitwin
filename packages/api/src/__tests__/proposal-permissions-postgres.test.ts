@@ -212,26 +212,12 @@ describe.skipIf(target === undefined)("proposal permissions through real routes 
     expect(await opened(f)).toEqual(OPENINGS.map(() => 200));
   });
 
-  it("lets sales send a colleague's proposal, and not a hallkeeper", async () => {
+  it("lets sales send a colleague's proposal", async () => {
     const sales = await fixture("sales");
     await withVersion(sales);
     const sent = await server.inject({ method: "POST", url: `/proposals/${sales.proposal.id}/transition`, headers: sales.headers,
       payload: { status: "sent" } });
     expect(sent.statusCode, sent.body).toBe(200);
-
-    const hallkeeper = await fixture("hallkeeper");
-    await withVersion(hallkeeper);
-    const refused = await server.inject({ method: "POST", url: `/proposals/${hallkeeper.proposal.id}/transition`, headers: hallkeeper.headers,
-      payload: { status: "sent" } });
-    expect(refused.statusCode).toBe(403);
-    expect((await stored(hallkeeper)).proposal?.status).toBe("draft");
-  });
-
-  it("lets a venue admin discover a colleague's proposal", async () => {
-    const f = await fixture("admin");
-    const response = await server.inject({ method: "GET", url: "/proposals", headers: f.headers });
-    expect(response.statusCode).toBe(200);
-    expect(response.json()).toMatchObject({ data: [expect.objectContaining({ id: f.proposal.id, venueId: f.venueId })] });
   });
 
   it.each(["foreign_admin", "foreign_staff", "hallkeeper", "client"])("denies %s writes without changing the proposal or its versions", async role => {

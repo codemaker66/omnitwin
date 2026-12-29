@@ -9,7 +9,6 @@ import {
   createCameraReferenceBookmark,
   resolveCameraEyeHeight,
   updateCameraReferenceHeight,
-  advanceTransition,
   sampleTransition,
   SITTING_EYE_HEIGHT_M,
   STANDING_EYE_HEIGHT_M,
@@ -313,41 +312,6 @@ describe("computeDefaultBookmarks", () => {
       for (const v of b.position) expect(Number.isFinite(v)).toBe(true);
       for (const v of b.target) expect(Number.isFinite(v)).toBe(true);
     }
-  });
-});
-
-// ---------------------------------------------------------------------------
-// advanceTransition
-// ---------------------------------------------------------------------------
-
-describe("advanceTransition", () => {
-  const baseTransition: CameraTransition = {
-    fromPosition: [0, 0, 0],
-    fromTarget: [0, 0, 0],
-    toPosition: [10, 0, 0],
-    toTarget: [5, 0, 0],
-    duration: 1.0,
-    elapsed: 0,
-  };
-
-  it("advances elapsed by delta", () => {
-    expect(advanceTransition(baseTransition, 0.1)).toBeCloseTo(0.1);
-  });
-
-  it("clamps to duration", () => {
-    const late = { ...baseTransition, elapsed: 0.95 };
-    expect(advanceTransition(late, 0.2)).toBe(1.0);
-  });
-
-  it("negative delta reduces elapsed (but callers never pass negative)", () => {
-    const midway = { ...baseTransition, elapsed: 0.5 };
-    // advanceTransition is a pure math helper — callers are responsible for positive delta
-    expect(advanceTransition(midway, -0.1)).toBeCloseTo(0.4);
-  });
-
-  it("stays at duration when already complete", () => {
-    const done = { ...baseTransition, elapsed: 1.0 };
-    expect(advanceTransition(done, 0.1)).toBe(1.0);
   });
 });
 

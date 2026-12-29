@@ -67,6 +67,24 @@ upgrade brief (`final__judge.json`,
   when the PDF is made or the page is opened, so paper printed before the
   cancellation does not say it, and neither does the check behind the code.
 
+## A note stands at every line that has it
+
+Every line of the PDF's setup prints its own notes, also where another line has
+the same words: a line without one reads as a line that has none, and a note can
+be an allergy (`sheetSetupSteps` in `packages/types/src/sheet-brief.ts`, for a
+setup on its own page and for a short one under the brief). One line that
+gathers the same item from several parts of the room says a note once; its
+number beside the plan's pieces shows which of them have it. An accessory's
+line is given the notes of the pieces it goes on, so it leaves out what a line
+of its own part of the room says for it, what the chairs' line says, and what an
+accessory before it said: a table's note is not on its linen as well. Notes on
+the plan that no line prints are listed after the steps, as before. A guest's
+chair at a table is one of those pieces on a short setup, where the chairs have
+no line: its note is listed there also where a table's line has the same words
+(`planNoteUnits` in `packages/api/src/services/sheet-pdf/blocks.ts`). Which
+table a chair stands at, an approved sheet does not hold; the plan shows it by
+the note's number.
+
 ## A time on another day
 
 An hour alone is read as the hour on the event's day. The PDF therefore gives a

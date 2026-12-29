@@ -355,10 +355,6 @@ export function computeFoldDerivative(theta: number, amplitude: number): number 
   return (dp * 0.7 + ds * 0.3) * amplitude;
 }
 
-// ---------------------------------------------------------------------------
-// Smoothstep helper
-// ---------------------------------------------------------------------------
-
 /** Smoothstep interpolation from edge0 to edge1. */
 export function smoothstep(x: number, edge0: number, edge1: number): number {
   if (edge0 === edge1) return x >= edge0 ? 1 : 0;
@@ -452,6 +448,3 @@ export interface ClothGeometryResult {
 
 /** Cloth colour — black fabric. */
 export const CLOTH_COLOR = "#1a1a1a";
-
-/** Number of folds (exported for testing). */
-export const FOLD_COUNT = NUM_FOLDS;

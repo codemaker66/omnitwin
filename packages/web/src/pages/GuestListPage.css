@@ -1505,10 +1505,6 @@
   stroke-dasharray: 4 4;
 }
 
-.gl-ring-slot {
-  position: static;
-}
-
 .gl-ring-seat {
   appearance: none;
   position: absolute;
@@ -1890,14 +1886,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .gl-button,
-  .gl-chip-button,
-  .gl-ring-seg__btn,
-  .gl-ring-seat,
-  .gl-ring-action {
-    transition: none;
-  }
-
   .gl-button:active:not(:disabled):not([aria-disabled="true"]) {
     transform: none;
   }

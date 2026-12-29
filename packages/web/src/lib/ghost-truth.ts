@@ -215,10 +215,6 @@ function escapeCandidates(violations: readonly Violation[], limit: number): read
   return candidates.sort((a, b) => a.length - b.length);
 }
 
-// ---------------------------------------------------------------------------
-// Naming what is in the way
-// ---------------------------------------------------------------------------
-
 /** What a piece is called when it has no label: "round", "trestle", "bar counter". */
 function kindNoun(item: CatalogueItem): string {
   if (isDiningTableItem(item)) {
@@ -405,9 +401,4 @@ export function refusalChip(obstacle: GhostObstacle | null): string {
 /** The chip's second line: what letting go does. */
 export function refusalSubLine(fromCardDrag: boolean): string {
   return fromCardDrag ? "Let go and it goes back to the card" : "Move it clear to set it down";
-}
-
-/** Whether the refusal chip shows yet: only after REFUSAL_CHIP_DELAY_MS of continuous refusal. */
-export function refusalChipVisible(refusedSinceMs: number | null, nowMs: number): boolean {
-  return refusedSinceMs !== null && nowMs - refusedSinceMs >= REFUSAL_CHIP_DELAY_MS;
 }

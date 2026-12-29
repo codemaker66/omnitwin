@@ -5,7 +5,7 @@ import {
   OPEN_OPPORTUNITY_STAGES,
   SENT_PROPOSAL_STATUSES,
 } from "@omnitwin/types";
-import { sqlList, type InvariantReader } from "./event-binding.js";
+import { countFrom, sqlList, type InvariantReader } from "./event-binding.js";
 
 // ---------------------------------------------------------------------------
 // The spine's count (stage 1, the links): nine numbers that must all read
@@ -72,14 +72,6 @@ export interface SpineInvariant {
   readonly disagreeingLinks: number;
   readonly linksToClosedEvents: number;
   readonly eventDealPointersInUse: number;
-}
-
-function countFrom(value: unknown, label: string): number {
-  const count = typeof value === "string" ? Number(value) : value;
-  if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) {
-    throw new Error(`The spine invariant returned no ${label} count`);
-  }
-  return count;
 }
 
 /** Each field of SpineInvariant named once: the compiler refuses a field left out, one too many, or a misspelling. */
@@ -179,14 +171,14 @@ export async function readSpineInvariant(conn: InvariantReader, venueId: string 
   `);
   const row = result.rows[0];
   return {
-    proposalsWithoutEvent: countFrom(row?.["proposals_without_event"], "proposal without event"),
-    agreementsWithoutEvent: countFrom(row?.["agreements_without_event"], "agreement without event"),
-    depositRequestsWithoutEvent: countFrom(row?.["deposit_requests_without_event"], "deposit request without event"),
-    openDealsWithoutEvent: countFrom(row?.["open_deals_without_event"], "open deal without event"),
-    workedEnquiriesWithoutEvent: countFrom(row?.["worked_enquiries_without_event"], "worked enquiry without event"),
-    eventsWithTwoOpenDeals: countFrom(row?.["events_with_two_open_deals"], "event with two open deals"),
-    disagreeingLinks: countFrom(row?.["disagreeing_links"], "disagreeing link"),
-    linksToClosedEvents: countFrom(row?.["links_to_closed_events"], "link to a closed event"),
-    eventDealPointersInUse: countFrom(row?.["event_deal_pointers_in_use"], "event deal pointer"),
+    proposalsWithoutEvent: countFrom("spine", row?.["proposals_without_event"], "proposal without event"),
+    agreementsWithoutEvent: countFrom("spine", row?.["agreements_without_event"], "agreement without event"),
+    depositRequestsWithoutEvent: countFrom("spine", row?.["deposit_requests_without_event"], "deposit request without event"),
+    openDealsWithoutEvent: countFrom("spine", row?.["open_deals_without_event"], "open deal without event"),
+    workedEnquiriesWithoutEvent: countFrom("spine", row?.["worked_enquiries_without_event"], "worked enquiry without event"),
+    eventsWithTwoOpenDeals: countFrom("spine", row?.["events_with_two_open_deals"], "event with two open deals"),
+    disagreeingLinks: countFrom("spine", row?.["disagreeing_links"], "disagreeing link"),
+    linksToClosedEvents: countFrom("spine", row?.["links_to_closed_events"], "link to a closed event"),
+    eventDealPointersInUse: countFrom("spine", row?.["event_deal_pointers_in_use"], "event deal pointer"),
   };
 }

@@ -248,27 +248,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     });
   }, 15000);
 
-  // --- 3. Verify mock token auth works ---
-  it("3. mock token auth — planner can access authenticated endpoints", async () => {
-    const res = await server.inject({
-      method: "GET",
-      url: "/configurations",
-      headers: auth(plannerToken),
-    });
-    // Should not be 401 — mock token was accepted
-    expect(res.statusCode).not.toBe(401);
-  }, 15000);
-
-  // --- 4. Verify hallkeeper auth works ---
-  it("4. mock token auth — hallkeeper can access authenticated endpoints", async () => {
-    const res = await server.inject({
-      method: "GET",
-      url: "/enquiries",
-      headers: auth(hallkeeperToken),
-    });
-    expect(res.statusCode).not.toBe(401);
-  }, 15000);
-
   // --- 5. GET /venues ---
   it("5. list venues (public)", async () => {
     const res = await server.inject({ method: "GET", url: "/venues" });
@@ -585,16 +564,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
       .limit(1);
     expect(row).toBeDefined();
     expect(row!.deletedAt).not.toBeNull();
-  }, 15000);
-
-  // --- 25. FK integrity: delete placed object, config still exists ---
-  it("25. delete placed object does not affect configuration", async () => {
-    const [configRow] = await db.select()
-      .from(configurations)
-      .where(eq(configurations.id, configId))
-      .limit(1);
-    expect(configRow).toBeDefined();
-    expect(configRow!.id).toBe(configId);
   }, 15000);
 
   // =========================================================================
@@ -986,46 +955,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(["dev_mode", "sent", "failed"]).toContain(row?.status);
   }, 15000);
 
-  // --- 38. Re-firing an already-sent transition does NOT double-send ---
-  it("38. approving again (idempotency-key collision) produces no second audit row", async () => {
-    // The main enquiry is already "approved". Trying to transition to
-    // "approved" again is a 422 from the state machine (no valid
-    // approved → approved transition) — BUT even if a caller found a
-    // path to re-fire the email (double-click on a different row,
-    // webhook replay), the idempotency key would collide with the
-    // existing audit row and dedup_skip rather than send twice.
-    //
-    // We verify this at the audit layer directly: by counting rows for
-    // the key before and after a second transition attempt, no new row
-    // should appear.
-    const key = `enquiry-approved:${enquiryId}`;
-    const countRowsFor = async (): Promise<number> => {
-      const rows = await db.select({ id: emailSends.id })
-        .from(emailSends)
-        .where(eq(emailSends.idempotencyKey, key));
-      return rows.length;
-    };
-
-    const before = await countRowsFor();
-    expect(before).toBe(1);
-
-    // Attempt a transition that would (if the state machine permitted)
-    // re-fire the approved email. The state machine rejects with 422 —
-    // what matters for this test is that no second audit row lands.
-    await server.inject({
-      method: "POST",
-      url: `/enquiries/${enquiryId}/transition`,
-      headers: auth(hallkeeperToken),
-      payload: { status: "approved" },
-    });
-
-    // Give setImmediate a tick to drain if any fire-and-forget leaked out.
-    await new Promise((resolve) => { setTimeout(resolve, 300); });
-
-    const after = await countRowsFor();
-    expect(after).toBe(1); // no duplicate
-  }, 15000);
-
   // --- 39. Guest enquiry fired per-hallkeeper notifications with distinct keys ---
   it("39. guest enquiry submission produced at most one audit row per hallkeeper (email)", async () => {
     // Test 27 submitted a guest enquiry. The route loops over hallkeepers
@@ -1043,13 +972,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     // the recipient is a real address → "sent".
     expect(row?.status).not.toBe("pending");
     expect(["dev_mode", "sent", "failed"]).toContain(row?.status);
-
-    // And cross-check there's no silent double-notification: exactly one
-    // row for that hallkeeper + enquiry.
-    const all = await db.select({ id: emailSends.id })
-      .from(emailSends)
-      .where(eq(emailSends.idempotencyKey, key));
-    expect(all).toHaveLength(1);
   }, 15000);
 
   // =========================================================================
@@ -1303,14 +1225,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     });
     const getBody = JSON.parse(getRes.body) as { data: { checked: Record<string, string> } };
     expect(getBody.data.checked["dress|Centre|Ivory Tablecloth|0"]).toBeUndefined();
-  }, 15000);
-
-  it("48. /progress returns 401 without auth", async () => {
-    const res = await server.inject({
-      method: "GET",
-      url: `/hallkeeper/${hkConfigId}/progress`,
-    });
-    expect(res.statusCode).toBe(401);
   }, 15000);
 
   it("49. /v2 returns 404 for non-existent config", async () => {

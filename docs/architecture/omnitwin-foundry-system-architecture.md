@@ -1,5 +1,11 @@
 # OmniTwin Foundry system architecture
 
+**Paused since July 2026, and taken apart from December 2026 on (T-1136).** This is the plan as it was. The handing out
+of work, the comparison of providers, the run ledger, the source worker, the container and the readers of signed evidence
+are no longer in the code, nor are the rules for quality reports, the canonical package, dispatch and provider plans,
+which had no caller outside tests; to see one: `git show 68a0307b6897ef250fe29f77978b5adb0bf9cf80:<path>`. What is in use
+is in `docs/architecture/reconstruction-foundry.md`.
+
 **Status:** proposed architecture for review; it does not supersede accepted ADRs.
 
 **Boundary:** ingest-to-canonical-package. The existing Reconstruction Foundry remains the downstream review, signing, publication and active-channel boundary.

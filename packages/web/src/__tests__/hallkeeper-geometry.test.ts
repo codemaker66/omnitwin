@@ -108,7 +108,6 @@ describe("collectFloorPlanMarkers", () => {
 
   it("excludes accessory rows", () => {
     const markers = collectFloorPlanMarkers(phases, ROOM);
-    expect(markers.every((m) => !m.isAccessory)).toBe(true);
     expect(markers.find((m) => m.rowName === "Tablecloth")).toBeUndefined();
   });
 

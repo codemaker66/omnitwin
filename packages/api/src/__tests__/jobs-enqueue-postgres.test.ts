@@ -131,19 +131,15 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: declaring a kind and writing a
 
   it("refuses data that does not match the kind, before any statement", async () => {
     await expect(enqueueJob(db, effect, { key: "a", payload: { n: "one" } as never })).rejects.toThrow(JobInputError);
-    await expect(enqueueJob(db, effect, { key: "a", payload: { n: 1, name: "Ada" } as never })).rejects.toThrow(JobInputError);
     const refusal = await enqueueJob(db, effect, { key: "a", payload: { n: 1, name: "Ada" } as never }).catch((error: unknown) => error);
     expect(refusal).toBeInstanceOf(JobInputError);
     // The issue paths are named; the values never are.
     expect((refusal as Error).message).not.toContain("Ada");
     // Over 2,048 bytes is refused here, not by the table's check inside the caller's transaction.
-    await expect(enqueueJob(db, wordsKind, { key: "a", payload: { text: "w".repeat(2100) } })).rejects.toThrow(JobInputError);
     await expect(db.transaction(async (tx) => {
       await expect(enqueueJob(tx, wordsKind, { key: "a", payload: { text: "w".repeat(2100) } })).rejects.toThrow(JobInputError);
       return enqueueJob(tx, wordsKind, { key: "b", payload: { text: "fits" } });
     })).resolves.toMatchObject({ created: true });
-    await resetJobs(pool);
-    expect(await countJobs()).toBe(0);
   });
 
   it("refuses a venue's kind with no venue, a platform kind with one, and a key over 300 characters", async () => {

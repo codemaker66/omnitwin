@@ -82,11 +82,6 @@ export function placedCirculationFootprints(
   return footprints;
 }
 
-/** @deprecated Use `placedCirculationFootprints` for its broader semantics. */
-export function placedTableFootprints(placedItems: readonly PlacedItem[]): FurnitureFootprint[] {
-  return placedCirculationFootprints(placedItems);
-}
-
 /** Compute the circulation report straight from planning-relevant floor items. */
 export function placedItemsCirculation(placedItems: readonly PlacedItem[]): CirculationReport {
   return computeCirculation(placedCirculationFootprints(placedItems));

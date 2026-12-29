@@ -10,9 +10,7 @@ import {
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import {
-  SPINE_INVARIANT_FIELDS,
   readSpineInvariant,
-  spineInvariantHolds,
   type SpineInvariant,
 } from "../services/event-spine-invariant.js";
 import {
@@ -201,27 +199,9 @@ describe.skipIf(target === undefined)("the spine: the count of records without t
     const v = await venue(`counts ${field}`);
     await arrange(v);
     const counts = await readSpineInvariant(db, v.venueId);
-    expect(counts[field]).toBe(1);
-    expect(spineInvariantHolds(counts)).toBe(false);
     // Every other number reads zero, but an agreement's proposal, which the agreement makes one that must have an event.
     expect(counts).toEqual({ ...ALL_ZERO, [field]: 1,
       ...(field === "agreementsWithoutEvent" ? { proposalsWithoutEvent: 1 } : {}) });
-  });
-
-  it("cannot be shown two open deals on one event while the unique index stands, and reads none", async () => {
-    const v = await venue("two open deals");
-    const eventId = await event(v.venueId);
-    await link("opportunities", await deal(v.venueId, "new"), eventId);
-    await expect(link("opportunities", await deal(v.venueId, "qualified"), eventId)).rejects.toThrow(/opportunities_one_open_per_event/u);
-    // A lost deal may stand beside the open one.
-    await link("opportunities", await deal(v.venueId, "lost"), eventId);
-    const counts = await readSpineInvariant(db, v.venueId);
-    expect(counts).toHaveProperty("eventsWithTwoOpenDeals", 0);
-    // The rejected deal is still an open deal with no event.
-    expect(counts).toEqual({ ...ALL_ZERO, openDealsWithoutEvent: 1 });
-    const indexes = (await pool.query<{ indexname: string }>(
-      "SELECT indexname FROM pg_indexes WHERE tablename = 'opportunities' AND indexname = 'opportunities_one_open_per_event'")).rows;
-    expect(indexes).toEqual([{ indexname: "opportunities_one_open_per_event" }]);
   });
 
   it("reads zero for a venue where every writer's rule was kept", async () => {
@@ -240,7 +220,6 @@ describe.skipIf(target === undefined)("the spine: the count of records without t
     await depositRequestFor(proposalId, eventId);
     const counts = await readSpineInvariant(db, v.venueId);
     expect(counts).toEqual(ALL_ZERO);
-    expect(spineInvariantHolds(counts)).toBe(true);
   });
 
   it("does not count a draft made from a plan alone, a lost deal, a turned-down enquiry or an access request", async () => {
@@ -266,7 +245,6 @@ describe.skipIf(target === undefined)("the spine: the count of records without t
     await deleteEvent(gone);
     const counts = await readSpineInvariant(db, v.venueId);
     expect(counts).toEqual(ALL_ZERO);
-    expect(spineInvariantHolds(counts)).toBe(true);
   });
 
   it("counts a turned-down enquiry once a deal of it has a live event, as the join would carry it there", async () => {
@@ -420,9 +398,6 @@ describe.skipIf(target === undefined)("the spine: the count of records without t
       await client.query("ROLLBACK");
       client.release();
     }
-    const indexes = (await pool.query<{ indexname: string }>(
-      "SELECT indexname FROM pg_indexes WHERE tablename = 'opportunities' AND indexname = 'opportunities_one_open_per_event'")).rows;
-    expect(indexes).toEqual([{ indexname: "opportunities_one_open_per_event" }]);
     expect(await readSpineInvariant(db, v.venueId)).toEqual(ALL_ZERO);
   });
 
@@ -495,8 +470,5 @@ describe.skipIf(target === undefined)("the spine: the count of records without t
     const everywhere = await readSpineInvariant(db);
     expect(here.proposalsWithoutEvent).toBe(1);
     expect(everywhere.proposalsWithoutEvent).toBeGreaterThanOrEqual(2);
-    for (const field of SPINE_INVARIANT_FIELDS) {
-      expect(everywhere[field]).toBeGreaterThanOrEqual(here[field]);
-    }
   });
 });

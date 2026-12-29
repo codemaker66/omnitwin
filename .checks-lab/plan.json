@@ -1,0 +1,77 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "check-sh",
+     "dir": ".",
+     "run": "bash .checks-lab/check-sh.sh"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "api-tests-1-of-3",
+     "dir": ".",
+     "run": "bash .checks-lab/ci-api.sh 1"
+    },
+    {
+     "name": "api-tests-2-of-3",
+     "dir": ".",
+     "run": "bash .checks-lab/ci-api.sh 2"
+    },
+    {
+     "name": "packages-suites",
+     "dir": ".",
+     "run": "bash .checks-lab/ci-tools.sh packages"
+    },
+    {
+     "name": "real-server-after",
+     "dir": ".",
+     "run": "bash .checks-lab/real-server.sh after"
+    },
+    {
+     "name": "real-server-before",
+     "dir": ".",
+     "run": "bash .checks-lab/real-server.sh before",
+     "old": {
+      "commit": "0e673c0af27c005383ecb3abd6c4ff4eaa21e67b",
+      "paths": [
+       "packages"
+      ]
+     }
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "api-tests-3-of-3",
+     "dir": ".",
+     "run": "bash .checks-lab/ci-api.sh 3"
+    },
+    {
+     "name": "database-gates",
+     "dir": ".",
+     "run": "bash .checks-lab/ci-gates.sh"
+    },
+    {
+     "name": "workflow-scripts",
+     "dir": ".",
+     "run": "bash .checks-lab/ci-tools.sh workflow-scripts"
+    },
+    {
+     "name": "every-type",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-everything",
+     "dir": ".",
+     "run": "node .github/scripts/lint-in-parts.mjs"
+    }
+   ]
+  }
+ }
+}

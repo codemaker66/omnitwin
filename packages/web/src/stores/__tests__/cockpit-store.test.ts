@@ -45,12 +45,11 @@ describe("cockpit-store", () => {
     expect(useCockpitStore.getState().selectedPhaseId).toBe("dinner");
   });
 
-  it("defaults runtimeAssetStatus to the SAFE atelier fallback label and the layers menu closed", () => {
+  it("defaults runtimeAssetStatus to the SAFE atelier fallback label", () => {
     const s = useCockpitStore.getState();
     expect(s.runtimeAssetStatus).toBe(
       "Captured visual layer not yet available — planning on reviewed geometry",
     );
-    expect(s.layersOpen).toBe(false);
   });
 
   it("defaults walk mode off, toggles it, and clears it on reset", () => {
@@ -81,12 +80,6 @@ describe("cockpit-store", () => {
       loadedChunks: 3,
       totalChunks: 7,
     });
-  });
-
-  it("toggleLayers flips the layers menu open state", () => {
-    expect(useCockpitStore.getState().layersOpen).toBe(false);
-    useCockpitStore.getState().toggleLayers();
-    expect(useCockpitStore.getState().layersOpen).toBe(true);
   });
 
   it("defaults to no evidence beam and no camera focus request", () => {
@@ -130,7 +123,6 @@ describe("cockpit-store", () => {
     api.selectPhase("ceremony");
     api.setRuntimeAssetStatus("Captured visual layer loaded / not yet signed");
     api.setRoomResolve({ phase: "resolved", loadedChunks: 7, totalChunks: 7 });
-    api.toggleLayers();
     api.setBeam({ anchor: [0, 0, 0], label: "x", tone: "info" });
     api.requestFocus(1, 1);
     api.setCameraInteractionActive(true);
@@ -146,7 +138,6 @@ describe("cockpit-store", () => {
       "Captured visual layer not yet available — planning on reviewed geometry",
     );
     expect(s.roomResolve).toEqual({ phase: "ink", loadedChunks: 0, totalChunks: 0 });
-    expect(s.layersOpen).toBe(false);
     expect(s.beam).toBeNull();
     expect(s.focusRequest).toBeNull();
     expect(s.cameraInteractionActive).toBe(false);

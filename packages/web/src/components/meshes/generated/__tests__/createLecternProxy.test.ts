@@ -69,9 +69,6 @@ describe("createLecternProxy", () => {
         "packages/web/src/assets/generated-furniture/provenance-manifest-v1.json#lectern",
       evidenceImage:
         "packages/web/src/assets/generated-furniture/lectern-imagegen-v1.png",
-      sourceKind: "ai-generated-image",
-      generator: "OpenAI ImageGen",
-      geometryKind: "procedural-generated-stand-in",
       provenance: "generated",
       authority: "presentation-only",
       measuredGeometry: false,

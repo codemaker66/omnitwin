@@ -83,10 +83,6 @@ export class HallSectionUniforms {
     const cut = this.cuts[index];
     if (cut !== undefined) cut.value = height;
   }
-
-  get(index: number): number {
-    return this.cuts[index]?.value ?? 100;
-  }
 }
 
 /**
@@ -337,10 +333,6 @@ export class HallGlazingUniforms {
 
   set(open: boolean): void {
     this.open.value = open ? 1 : 0;
-  }
-
-  get isOpen(): boolean {
-    return this.open.value > 0.5;
   }
 }
 

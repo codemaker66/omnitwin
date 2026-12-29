@@ -125,8 +125,6 @@ export function reduceConvener(
         utterance: { text: CONVENER_DOZE, kind: "doze", seq },
       };
     }
-    default:
-      return state;
   }
 }
 

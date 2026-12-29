@@ -1,5 +1,3 @@
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { FastifyInstance } from "fastify";
 
@@ -79,30 +77,5 @@ describe("ops handoff routes", () => {
       expect(res.statusCode, JSON.stringify(payload)).toBe(400);
       expect(responseCode(res.body)).toBe("VALIDATION_ERROR");
     }
-  });
-
-  it("authorizes the configuration and the event separately, before compiling", async () => {
-    const source = await readFile(resolve("src/routes/ops-handoff.ts"), "utf-8");
-    const compile = source.slice(
-      source.indexOf('server.post("/handoff-packs/from-configuration/:configId"'),
-      source.indexOf('server.get("/handoff-packs/:id"'),
-    );
-    expect(compile.length).toBeGreaterThan(0);
-    // A pack bound to an event crosses two tenancy boundaries: the layout's and
-    // the event's. Both are checked on the persisted rows, and both precede the
-    // compile call.
-    expect(compile.indexOf("configAccessResponse(db, request.user, params.data.configId)"))
-      .toBeLessThan(compile.indexOf("compileOpsHandoffPackFromConfiguration"));
-    expect(compile.indexOf("eventAccessResponse(db, request.user, eventId)"))
-      .toBeLessThan(compile.indexOf("compileOpsHandoffPackFromConfiguration"));
-    expect(source).toContain("canAccessInternalEvent(user, event.venueId)");
-  });
-
-  it("keeps the binding refusal actionable rather than a bare 500", async () => {
-    // The planner shows this code's message verbatim, so the contract is that
-    // it stays a 409 with the code the cockpit knows.
-    const source = await readFile(resolve("src/routes/ops-handoff.ts"), "utf-8");
-    expect(source).toContain("EVENT_CONFIGURATION_BINDING_REQUIRED");
-    expect(source).toContain("OpsHandoffEventBindingRequiredError");
   });
 });

@@ -32,7 +32,7 @@ import {
 // bundle's imagery mode.
 //
 // EQUIRECT (the current pipeline): one seamless WORLD-frame equirectangular
-// pano per node (extract_equirect.py). The fragment shader maps each three
+// pano per node (extract_equirect_v2.py). The fragment shader maps each three
 // sampling direction into the E57 world (the inverse of the twin-basis point
 // map — threeDirToE57, pinned by test) and reads the pano at
 // u = az/2π, v = ½ + asin(z_e)/π. Because the pano is world-aligned the mesh
@@ -150,7 +150,6 @@ void main() {
 const equirectFragmentShader = /* glsl */ gradeGLSL + `
 uniform sampler2D uMap;
 uniform float uOpacity;
-uniform vec3 uCrownColor;
 uniform float uCrownStart;
 uniform float uUSign;
 uniform float uUOffset;
@@ -210,7 +209,6 @@ interface EquirectPanoUniforms extends GradeUniforms {
   [uniform: string]: IUniform;
   uMap: IUniform<Texture | null>;
   uOpacity: IUniform<number>;
-  uCrownColor: IUniform<Color>;
   uCrownStart: IUniform<number>;
   uUSign: IUniform<number>;
   uUOffset: IUniform<number>;
@@ -439,7 +437,6 @@ function EquirectPanoStage({
     const uniforms: EquirectPanoUniforms = {
       uMap: { value: null },
       uOpacity: { value: 1 },
-      uCrownColor: { value: new Color(PANO_CROWN_COLOR) },
       uCrownStart: { value: PANO_CROWN_START },
       uUSign: { value: EQUIRECT_U_FLIP ? -1 : 1 },
       uUOffset: { value: EQUIRECT_U_OFFSET },

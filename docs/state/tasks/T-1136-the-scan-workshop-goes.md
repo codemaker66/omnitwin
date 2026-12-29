@@ -1,0 +1,83 @@
+# T-1136: the scan workshop goes
+
+- Status: In review: the first of several requests under this number, the API's part, in the pull request that adds this file.
+- Impact: 2. Effort: large, in small requests. Dependencies: none. No page changes, no migration, no setting.
+- Source: the owner's decision of 27 December 2026, after the reading of the whole code from 24 to 26 December.
+
+## What it was
+
+Machinery of July 2026 that was to take in new scans, check them by itself and have computers work on them. No page and no job of the site uses it, and it
+has been paused since that month. About 76,600 lines in five places. The owner was told that it can be fetched back from the history on the day somebody
+wants it, and said that it goes. To see any file of it again: `git show 68a0307b6897ef250fe29f77978b5adb0bf9cf80:<path>`.
+
+That number also holds some 1,860 lines of an older thing, April's machinery for training a model on a rented computer (`infra/runpod`,
+`venviewer_training`, `configs/training`). It was not named to the owner, and decision D-016a keeps it, so it stays until the owner has been asked about it.
+
+## In which order
+
+| Request | What goes | State |
+| --- | --- | --- |
+| 1 | the API's part: six admin addresses that nothing calls, and the modules that were to start work on other computers | this request |
+| 2 | the website's part: a review screen that no page opens, and its calls to the API | next |
+| 3 | the container plan of the tool and its package, which nothing starts | made ready |
+| 4 and on | what else the package, the tool and the shared rules keep only for the workshop | after these |
+
+## What the owner was promised, and how it is kept
+
+1. **The small app that looks at a scan's files stays.** It is the command `local-app` of `tools/reconstruction-foundry`, on the parts of
+   `packages/reconstruction-foundry` that it stands on: those parts stay too. After each request it is started on a small folder and used: its page
+   opens, it makes its four papers, refuses a wrong key and stops. With the first two requests taken out it did all of this on 28 December, on one of
+   GitHub's machines and on a Windows PC. The 701 tests of its package and its own 370 passed as well.
+2. **A look for checklists that were saved in July, and what is needed to read them is kept.** This request takes nothing that reads them. The look
+   goes on: by the names of the files and by the mark inside them, folder by folder. Until now it has found notes about such checklists, in commit
+   `9c98b293e984ddf2876c65360d873e7ed03ab539`, and no checklist itself. What reads the older versions (1 to 4) stays until the look has ended.
+3. **The check on the Grand Hall's alignment records and the three small tools for building the tour stay.** This request does not touch them.
+
+## What else stays
+
+- Every scan, photograph and result of one. Every migration, table, stored row and stored file.
+- In the API, the register of scan releases: `routes/reconstruction-foundry.ts`, with its admin addresses under `/admin/reconstruction-foundry` and the
+  public address of a venue's active release. No page calls it today either, but the owner has not been asked about it.
+- What the live API takes from `packages/reconstruction-foundry`: the picture reader that it checks at its start (`index.ts`), the storage, release and
+  signature checks of the register (`services/reconstruction-foundry-integrations.ts`), and the two functions that stored checksums rest on
+  (`services/runtime-package-revisions.ts`). The required check of the API's image goes through the same package. The later
+  requests keep all of this as it is, and that check proves no less than before.
+- `scripts/register-reception-room-mobile-frontier.ts`, which takes a part of the tool: it stays, or its part moves to it first.
+
+## What went in the first request: 27,106 lines
+
+- 31 whole files (26,999 lines). The route file `foundry-derivative-rights.ts` with its two services: six addresses under
+  `/admin/reconstruction-foundry/derivative-rights` for the terms and the reviews of what may be made out of a scan. Nine modules that were to start work
+  on a rented machine or in a closed box on a computer of one's own. Their 15 test files, three test helpers and one fixture.
+- 107 lines in four files that stay: in `index.ts` the lines that made the two services and opened the six addresses; one name in the list of
+  `refused-connection-answered-503.test.ts`; one line of the table of test times; and in `foundry-product-lock-postgres.test.ts` the part that read a
+  refusal of the database through one of these modules (four cases, added on 25 December). The lock cases beside it stay.
+
+## How it was shown that nothing uses them
+
+- For each file one search over the whole tree for its path, its bare name, the names it exports and the addresses it answers: code, tests, tools,
+  scripts, workflows and notes. Outside the files that go, only the four files above named them. Older plans and reports that name them are history.
+- The API was started before and after, without a database, and wrote out every address it answers: 410 lines before, 404 after. The six that are gone are
+  the six above; all others are the same.
+- No package of the API loses its last user. No test helper that stays loses its last user.
+- How the API reads a refusal of the database (`utils/sql-state.ts`) keeps its own tests, on made-up errors and on a real PostgreSQL: a duplicate in
+  `forward-book-postgres.test.ts`, a deadlock in `placed-object-batch-postgres.test.ts`, a value that cannot be stored in
+  `refused-input-postgres.test.ts`.
+- Of the open requests one changes one of these files, #849, three other lines of `index.ts`; the two join by machine. A waiting branch of T-1058 changes
+  the line beside ours in `refused-connection-answered-503.test.ts`: whichever lands second joins that one line by hand.
+- The six addresses were the only code that wrote or read their five tables. Nobody has looked whether the live database holds a row in them: that takes
+  the owner's word. If a terms document was ever stored there, it stays there and can be read only in the database itself.
+
+## Checked
+
+On one of GitHub's machines, with this change on 9d2b8a65f4d:
+
+- `scripts/check.sh`: lint, types and the tests related to the change. In the API 1,289 cases passed; 627 were left out there, because they need a
+  database.
+- The types of all nine packages, and the API's production build.
+- The addresses that the API answers, written out before and after: 410 lines and 404.
+
+The suites on a real PostgreSQL (the ten lock cases of `foundry-product-lock-postgres.test.ts` among them), the whole suite of the API and the check of its
+image run in the pull request's own CI.
+
+Going back: a plain revert, the newest request of this number first.

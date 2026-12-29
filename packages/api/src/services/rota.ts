@@ -819,7 +819,7 @@ export async function removeDraftShift(
 }
 
 export type CancelShiftOutcome =
-  | { readonly kind: "cancelled"; readonly shift: RotaShift; readonly told: boolean }
+  | { readonly kind: "cancelled"; readonly shift: RotaShift }
   | { readonly kind: "not_found" }
   | { readonly kind: "draft"; readonly shift: RotaShift }
   | { readonly kind: "stale"; readonly shift: RotaShift };
@@ -859,22 +859,21 @@ export async function cancelPublishedShift(
       venueId, shiftId, kind: "cancelled", changedBy: actor.id, changedAt: now, noticeHours,
       before: snapshot(current.shift), after: null,
     });
-    let told = 0;
     if (row.staffMemberId !== null) {
       const day = rotaWeekdayName(rotaLocalDate(row.startsAt.getTime(), timeZone));
-      told = await notifyPeople(tx, venueId, rotaWeekStartOf(row.startsAt.getTime(), timeZone), [{
+      await notifyPeople(tx, venueId, rotaWeekStartOf(row.startsAt.getTime(), timeZone), [{
         staffMemberId: row.staffMemberId, severity: "attention",
         title: `Your ${day} shift is cancelled`,
         body: `${rotaShiftLine(row, current.spaceName, timeZone)}. Cancelled by ${actor.name}, ${noticeWords(now.getTime(), current.shift.startsAt.getTime())}.`,
       }]);
     }
-    return { told: told > 0 };
+    return row;
   });
 
   const after = await loadShift(conn, venueId, shiftId);
   if (after === null) return { kind: "not_found" };
   if (result === null) return { kind: "stale", shift: await shiftForManager(conn, venueId, timeZone, after) };
-  return { kind: "cancelled", shift: serializeShift(after, []), told: result.told };
+  return { kind: "cancelled", shift: serializeShift(after, []) };
   });
 }
 

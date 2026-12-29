@@ -1,10 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { FastifyInstance } from "fastify";
 
-// ---------------------------------------------------------------------------
-// Enquiry route tests
-// ---------------------------------------------------------------------------
-
 process.env["DATABASE_URL"] = "postgresql://mock:mock@localhost/mock";
 process.env["JWT_SECRET"] = "test-jwt-secret-that-is-at-least-32-characters-long";
 
@@ -65,10 +61,6 @@ function expectRefusedOver(answer: Answer, issue: { readonly path: readonly stri
   });
 }
 
-// ---------------------------------------------------------------------------
-// GET /enquiries
-// ---------------------------------------------------------------------------
-
 describe("GET /enquiries", () => {
   it("returns 401 without auth", async () => {
     const res = await server.inject({ method: "GET", url: "/enquiries" });
@@ -125,10 +117,6 @@ describe("GET /enquiries", () => {
   );
 });
 
-// ---------------------------------------------------------------------------
-// GET /enquiries/:id
-// ---------------------------------------------------------------------------
-
 describe("GET /enquiries/:id", () => {
   it("returns 401 without auth", async () => {
     const res = await server.inject({ method: "GET", url: `/enquiries/${ENQUIRY_ID}` });
@@ -144,10 +132,6 @@ describe("GET /enquiries/:id", () => {
     expect(res.statusCode).toBe(400);
   });
 });
-
-// ---------------------------------------------------------------------------
-// POST /enquiries
-// ---------------------------------------------------------------------------
 
 describe("POST /enquiries", () => {
   it("returns 401 without auth", async () => {
@@ -225,10 +209,6 @@ describe("POST /enquiries", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// PATCH /enquiries/:id
-// ---------------------------------------------------------------------------
-
 describe("PATCH /enquiries/:id", () => {
   it("returns 401 without auth", async () => {
     const res = await server.inject({
@@ -263,10 +243,6 @@ describe("PATCH /enquiries/:id", () => {
     for (const changes of STILL_TAKEN) expect((await edit(changes)).statusCode, JSON.stringify(changes)).not.toBe(400);
   });
 });
-
-// ---------------------------------------------------------------------------
-// POST /enquiries/:id/transition
-// ---------------------------------------------------------------------------
 
 describe("POST /enquiries/:id/transition", () => {
   it("returns 401 without auth", async () => {
@@ -318,10 +294,6 @@ describe("POST /enquiries/:id/transition", () => {
     expect(res.statusCode).not.toBe(400);
   });
 });
-
-// ---------------------------------------------------------------------------
-// GET /enquiries/:id/history
-// ---------------------------------------------------------------------------
 
 describe("GET /enquiries/:id/history", () => {
   it("returns 401 without auth", async () => {

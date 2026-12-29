@@ -83,7 +83,6 @@ export interface AssemblyDirector {
   /** Draw the show at this time on the next frame (manual shows). */
   setTime(seconds: number): void;
   skip(): void;
-  cancel(): void;
   show(): AssemblyShow | null;
   /** The last frame's playback step and writes, ms. */
   lastApplyMs(): number;
@@ -602,7 +601,6 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
         invalidate();
       },
       skip,
-      cancel: () => { cancel(); },
       show: () => (stage.current.kind === "playing" ? stage.current.show : null),
       lastApplyMs: () => applyMs.current,
       frames: () => framesDrawn.current,
@@ -616,7 +614,7 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
       live = false;
       uninstall?.();
     };
-  }, [cancel, get, invalidate, play, skip]);
+  }, [get, invalidate, play, skip]);
 
   useFrame((_state, delta) => {
     framesDrawn.current += 1;
@@ -733,5 +731,3 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
     </group>
   );
 }
-
-export default GrandAssembly;

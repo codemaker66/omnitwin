@@ -130,7 +130,9 @@ const EnvSchema = z.object({
   SENTRY_TRACES_SAMPLE_RATE: z.coerce.number().min(0).max(1).default(0.1),
   // AI assistant — disabled unless explicitly enabled and fully configured.
   // Product code talks to an adapter abstraction; these vars configure the
-  // optional HTTP adapter and are never returned to clients.
+  // provider behind it, and its key is never returned to a client. The only
+  // provider is `anthropic`: with any other name the API starts and drafts are
+  // off, saying why (services/ai-assistant.ts).
   AI_ASSISTANT_ENABLED: z.enum(["true", "false"]).default("false"),
   AI_ASSISTANT_PROVIDER: z.string().min(1).max(80).optional(),
   AI_ASSISTANT_MODEL: z.string().min(1).max(120).optional(),
@@ -525,10 +527,6 @@ const EnvSchema = z.object({
     const missingAiFields: string[] = [];
     if (env.AI_ASSISTANT_PROVIDER === undefined) missingAiFields.push("AI_ASSISTANT_PROVIDER");
     if (env.AI_ASSISTANT_MODEL === undefined) missingAiFields.push("AI_ASSISTANT_MODEL");
-    // Anthropic's SDK knows its own endpoint; a generic provider must be given one.
-    if (env.AI_ASSISTANT_BASE_URL === undefined && env.AI_ASSISTANT_PROVIDER !== "anthropic") {
-      missingAiFields.push("AI_ASSISTANT_BASE_URL");
-    }
     if (env.AI_ASSISTANT_API_KEY === undefined) missingAiFields.push("AI_ASSISTANT_API_KEY");
     if (missingAiFields.length > 0) {
       ctx.addIssue({
@@ -566,12 +564,13 @@ function isReplyAddress(replyTo: string): boolean {
 /** What is set but will not do what it looks like, one sentence each, for the log at start-up. A sentence names the
  *  variable and what happens, and never holds its value. Nothing here stops the API. */
 export function environmentWarnings(
-  env: Pick<Env, "EMAIL_REPLY_TO" | "TWIN_PUBLIC_VENUE_SLUGS" | "LEGACY_PROPOSAL_SHARE_CODE_SUNSET">,
+  env: Pick<Env, "EMAIL_REPLY_TO" | "TWIN_PUBLIC_VENUE_SLUGS" | "LEGACY_PROPOSAL_SHARE_CODE_SUNSET" | "AI_ASSISTANT_ENABLED" | "AI_ASSISTANT_PROVIDER">,
 ): readonly string[] {
   const warnings: string[] = [];
   // Each is read as its reader reads it: resolveEmailReplyTo (services/email.ts),
   // twinPublicVenueSlugs (routes/public-enquiries.ts), where blank is not the
-  // same as unset, and legacyShareCodeSunset (routes/proposals.ts).
+  // same as unset, legacyShareCodeSunset (routes/proposals.ts), and
+  // createAIGenerationAdapterFromEnv (services/ai-assistant.ts), which does not trim.
   const replyTo = (env.EMAIL_REPLY_TO ?? "").trim();
   if (replyTo !== "" && !isReplyAddress(replyTo)) {
     warnings.push("EMAIL_REPLY_TO is set but is not an email address: the mail provider may refuse every email this server sends.");
@@ -582,6 +581,9 @@ export function environmentWarnings(
   const sunset = (env.LEGACY_PROPOSAL_SHARE_CODE_SUNSET ?? "").trim();
   if (sunset !== "" && Number.isNaN(new Date(sunset).getTime())) {
     warnings.push("LEGACY_PROPOSAL_SHARE_CODE_SUNSET is not a date: old proposal links retire on the built-in date instead.");
+  }
+  if (env.AI_ASSISTANT_ENABLED === "true" && env.AI_ASSISTANT_PROVIDER !== "anthropic") {
+    warnings.push("AI_ASSISTANT_PROVIDER is not exactly \"anthropic\", the only provider this service can call: AI drafts are off for every venue.");
   }
   return warnings;
 }

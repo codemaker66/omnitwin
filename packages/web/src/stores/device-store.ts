@@ -7,10 +7,6 @@ import {
   type QualitySettings,
 } from "../lib/device-tier.js";
 
-// ---------------------------------------------------------------------------
-// Store interface
-// ---------------------------------------------------------------------------
-
 export interface DeviceState {
   /** Current detected device tier. */
   readonly tier: DeviceTier;
@@ -25,10 +21,6 @@ export interface DeviceState {
   /** Manually override the tier (e.g. from user settings). */
   readonly override: (tier: DeviceTier) => void;
 }
-
-// ---------------------------------------------------------------------------
-// Store
-// ---------------------------------------------------------------------------
 
 /**
  * Device capability store. Defaults to "low" tier until detection runs.
