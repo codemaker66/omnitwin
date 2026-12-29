@@ -1,0 +1,547 @@
+{
+ "a-tick-set-still-opens-a-line-s-vat": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "{venue !== null && tick !== null && (tick.set\n",
+  "to": "{venue !== null && tick !== null && (!tick.set\n"
+ },
+ "a-save-goes-without-a-total-that-was-read": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "              if (quote === null) {\n                setSaveWaits(true);",
+  "to": "              if (quote === null) {\n                void onSaveVersion(draft, composer, basedOn, heldTo, composedQuote(draft, \"absent\", null, day));\n                setSaveWaits(true);"
+ },
+ "a-statement-that-could-not-be-read-is-not-asked-for-again": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "if (venueVat.status === \"error\") onRetryVat();",
+  "to": ""
+ },
+ "words-about-a-press-outlive-the-lines-they-were-said-of": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "const refusal = refused !== null && refused.of === vatKey(draft) ? refused : null;",
+  "to": "const refusal = refused;"
+ },
+ "the-total-under-the-lines-is-the-page-s-after-a-refusal": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "agreedQuote(composedQuote(draft, stands, occasion, day), refusal);",
+  "to": "composedQuote(draft, stands, occasion, day);"
+ },
+ "a-turn-while-somebody-writes-is-not-said": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "const turned = refusal === null && quoted && turnedSince(",
+  "to": "const turned = refusal !== null && quoted && turnedSince("
+ },
+ "the-answers-do-not-close-at-a-choice": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "onChoose={(vat) => { setLine(index, { vat }); }}",
+  "to": "onChoose={() => undefined}"
+ },
+ "the-occasion-shown-is-not-the-one-the-tick-goes-by": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "const occasion = occasionKeyOf(known === null ? proposal.eventType : known.occasion);",
+  "to": "const occasion = null;"
+ },
+ "an-occasion-given-by-its-name-does-not-set-the-tick": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "const occasion = occasionKeyOf(known === null ? proposal.eventType : known.occasion);",
+  "to": "const occasion = known === null ? proposal.eventType : known.occasion;"
+ },
+ "the-open-price-list-is-not-told-of-the-tick": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "whole={tick === null ? null : tick.set}",
+  "to": "whole={null}"
+ },
+ "the-save-is-not-described-by-the-total": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "...(quoted ? [totalId] : []),",
+  "to": ""
+ },
+ "a-venue-that-has-not-said-reads-no-word-of-it": {
+  "file": "packages/web/src/components/dashboard/proposals/ComposerVat.tsx",
+  "from": "{venue.value.vat === null && <> {VAT_NOT_STATED}",
+  "to": "{venue.value.vat === null && settles && <> {VAT_NOT_STATED}"
+ },
+ "a-clerk-is-sent-to-settings-they-may-not-change": {
+  "file": "packages/web/src/components/dashboard/proposals/ComposerVat.tsx",
+  "from": "{settles && <> <Link",
+  "to": "{<> <Link"
+ },
+ "escape-leaves-the-answers-open": {
+  "file": "packages/web/src/components/dashboard/proposals/ComposerVat.tsx",
+  "from": "      pressRef.current?.focus();\n      onOpen(false);",
+  "to": "      pressRef.current?.focus();"
+ },
+ "what-the-api-said-of-the-venue-is-not-taken-over": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "if (vat !== null && vatVenueRef.current === proposal.venueId) seedVat(proposal.venueId, vat.stands);",
+  "to": ""
+ },
+ "a-quote-without-its-vat-is-taken-from-an-older-api": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "if (read.vat !== undefined && vatBasis === null) {",
+  "to": "if (read.vat === undefined && vatBasis !== null) {"
+ },
+ "a-statement-read-long-ago-is-not-read-again": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "vatBack: current.vatBack + Number(composing)",
+  "to": "vatBack: current.vatBack"
+ },
+ "a-price-taken-off-the-list-loses-the-line-s-vat": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "return make(lines.map(({ pricingRuleId: _gone, ...line }) => line));",
+  "to": "return make(lines.map(({ pricingRuleId: _gone, vatTreatment: _word, ...line }) => line));"
+ },
+ "an-api-without-the-page-stops-the-composer": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "if (routeNotThere(error)) return \"absent\";",
+  "to": ""
+ },
+ "the-settings-occasion-does-not-set-the-tick": {
+  "file": "packages/web/src/components/dashboard/proposals/composer-vat.ts",
+  "from": "const set = draft.whole ?? namedFor !== null;",
+  "to": "const set = draft.whole ?? false;"
+ },
+ "a-cleared-tick-comes-back": {
+  "file": "packages/web/src/components/dashboard/proposals/composer-vat.ts",
+  "from": "const set = draft.whole ?? namedFor !== null;",
+  "to": "const set = draft.whole || namedFor !== null;"
+ },
+ "the-tick-is-shown-where-it-does-nothing": {
+  "file": "packages/web/src/components/dashboard/proposals/composer-vat.ts",
+  "from": "(namedFor !== null || set || draft.lines.some(",
+  "to": "(namedFor !== null || !set || draft.lines.some("
+ },
+ "the-line-does-not-know-its-price-s-vat": {
+  "file": "packages/web/src/components/dashboard/proposals/composer-vat.ts",
+  "from": "entry: line.listed?.vatTreatment, usual",
+  "to": "entry: undefined, usual"
+ },
+ "the-line-does-not-hear-the-person": {
+  "file": "packages/web/src/components/dashboard/proposals/composer-vat.ts",
+  "from": "whole, own: line.vat,",
+  "to": "whole, own: undefined,"
+ },
+ "the-sum-goes-by-the-lines-without-the-tick": {
+  "file": "packages/web/src/components/dashboard/proposals/composer-vat.ts",
+  "from": "const whole = venue !== null && wholeQuoteTick(draft, venue, occasion).set;",
+  "to": "const whole = false;"
+ },
+ "a-venue-that-has-not-said-is-sent-as-not-registered": {
+  "file": "packages/web/src/components/dashboard/proposals/composer-vat.ts",
+  "from": "const basis = vat === \"absent\" ? null : vat.vat?.basis ?? null;",
+  "to": "const basis = vat === \"absent\" ? null : vat.vat?.basis ?? \"not_registered\";"
+ },
+ "the-ceiling-is-not-asked-of-the-total-with-vat": {
+  "file": "packages/web/src/components/dashboard/proposals/composer-vat.ts",
+  "from": "if (totalMinor > MAX_MINOR_UNIT_AMOUNT) return",
+  "to": "if (subtotalMinor > MAX_MINOR_UNIT_AMOUNT) return"
+ },
+ "a-venue-at-0-is-said-to-add-vat": {
+  "file": "packages/web/src/components/dashboard/proposals/composer-vat.ts",
+  "from": "if (!carriesVat(vat.usualTreatment)) return VENUE_TURNED;",
+  "to": ""
+ },
+ "no-vat-reads-as-0-00-of-it": {
+  "file": "packages/web/src/components/dashboard/proposals/composer-vat.ts",
+  "from": "if (quote.vatMinor === 0) return { total, rest: \", with no VAT.\" };",
+  "to": ""
+ },
+ "a-refusal-that-names-no-figures-is-guessed-at": {
+  "file": "packages/web/src/components/dashboard/proposals/composer-vat.ts",
+  "from": "now: vatMinor === null || totalMinor === null ? null : { vatMinor, totalMinor },",
+  "to": "now: { vatMinor: vatMinor ?? 0, totalMinor: totalMinor ?? 0 },"
+ },
+ "the-page-keeps-its-own-sum-after-a-refusal": {
+  "file": "packages/web/src/components/dashboard/proposals/composer-vat.ts",
+  "from": "return { ...quote, ...refusal.now, vat: { basis: quote.vat.basis, ...refusal.now } };",
+  "to": "return quote;"
+ },
+ "the-figures-of-another-way-of-pricing-are-taken": {
+  "file": "packages/web/src/components/dashboard/proposals/composer-vat.ts",
+  "from": "|| refusal.now === null || refusal.stands.vat?.basis !== quote.vat.basis) return quote;",
+  "to": "|| refusal.now === null) return quote;"
+ },
+ "the-refusal-has-the-two-totals-the-wrong-way-round": {
+  "file": "packages/web/src/components/dashboard/proposals/composer-vat.ts",
+  "from": "so this quote comes to ${now} instead of ${was}.",
+  "to": "so this quote comes to ${was} instead of ${now}."
+ },
+ "a-version-that-says-nothing-of-vat-is-followed-in-silence": {
+  "file": "packages/web/src/components/dashboard/proposals/composer-vat.ts",
+  "from": "const why = !statesVat(before) ? \"VAT is stated for the first time\"",
+  "to": "const why = !statesVat(before) ? null"
+ },
+ "a-person-s-word-is-called-a-new-rate": {
+  "file": "packages/web/src/components/dashboard/proposals/composer-vat.ts",
+  "from": "&& before.vat.vatMinor !== quote.vatMinor && !otherwiseStated(from, quote) ?",
+  "to": "&& before.vat.vatMinor !== quote.vatMinor ?"
+ },
+ "vat-on-top-that-is-left-out-is-not-said": {
+  "file": "packages/web/src/components/dashboard/proposals/composer-vat.ts",
+  "from": "if (from.quote === null || from.quote.vat === undefined || !statesVat(from.quote)) return null;",
+  "to": "if (from.quote !== null) return null;"
+ },
+ "a-turn-that-changes-nothing-here-is-said": {
+  "file": "packages/web/src/components/dashboard/proposals/composer-vat.ts",
+  "from": "return by(began) !== by(now);",
+  "to": "return JSON.stringify(began) !== JSON.stringify(now);"
+ },
+ "a-version-with-another-word-of-vat-is-taken-for-the-one-that-was-sent": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "[description, quantity, unitAmountMinor, vat?.treatment, vat?.rateBasisPoints, vat?.vatMinor]),",
+  "to": "[description, quantity, unitAmountMinor]),"
+ },
+ "the-next-version-ticks-what-was-cleared": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "...(otherwise ? { whole: false } : {}),",
+  "to": ""
+ },
+ "a-line-carried-over-loses-its-word": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "...(item.vat === undefined ? {} : { vat: item.vat.treatment }),",
+  "to": ""
+ },
+ "changing-a-line-s-vat-is-not-unsaved-work": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "line.pounds.trim(), line.vat ?? null]",
+  "to": "line.pounds.trim()]"
+ },
+ "setting-the-tick-is-not-unsaved-work": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "JSON.stringify([of.whole ?? null, ...of.lines",
+  "to": "JSON.stringify([...of.lines"
+ },
+ "the-list-does-not-mark-a-figure-that-lacks-its-vat": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "(row.latestVatUnstated ?? null) === null ? \"\" : \", VAT not stated\"",
+  "to": "\"\""
+ },
+ "a-send-is-not-told-that-the-client-reads-too-little": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "if (latestVatUnstated === \"added\") {",
+  "to": "if (latestVatUnstated === \"included\" && currentVersion < 0) {"
+ },
+ "what-is-not-carried-is-said-where-it-is": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "export function notCarriedWords(from: ProposalVersionPayload | null, vatLeftOut: boolean): string | null {",
+  "to": "export function notCarriedWords(from: ProposalVersionPayload | null, _vatLeftOut: boolean): string | null {\n  const vatLeftOut = true;"
+ },
+ "an-hourly-price-before-vat-does-not-say-so": {
+  "file": "packages/web/src/components/dashboard/proposals/quote-lines.ts",
+  "from": "beforeVat ? \"$1 before VAT)\" : \"$1)\"",
+  "to": "\"$1)\""
+ },
+ "a-price-from-the-list-does-not-bring-its-vat": {
+  "file": "packages/web/src/components/dashboard/proposals/price-list-format.ts",
+  "from": "...((rule.vatTreatment ?? null) === null ? {} : { vatTreatment: rule.vatTreatment }),",
+  "to": ""
+ },
+ "the-client-s-sum-before-vat-is-the-total": {
+  "file": "packages/web/src/components/proposal/quote-vat.ts",
+  "from": "`Before VAT: ${money(quote.totalMinor - (quote.vat?.vatMinor ?? 0), quote)}.`",
+  "to": "`Before VAT: ${money(quote.totalMinor, quote)}.`"
+ },
+ "the-settings-say-a-venue-not-registered-adds-vat": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "registered !== \"yes\" ? \"New quotes say nothing about VAT.\"",
+  "to": "registered === \"later\" ? \"New quotes say nothing about VAT.\""
+ },
+ "a-price-with-vat-where-the-usual-has-none-does-not-say-whether-it-is-in-the-figure": {
+  "file": "packages/web/src/components/dashboard/pricing/rate-vat.ts",
+  "from": "return !carriesVat(treatment) || carriesVat(vat.usualTreatment) ? mark :",
+  "to": "return !carriesVat(treatment) || carriesVat(treatment) ? mark :"
+ },
+ "a-price-before-vat-is-said-to-have-it-in": {
+  "file": "packages/web/src/components/dashboard/pricing/rate-vat.ts",
+  "from": "vat.basis === \"included\" ? \"included\" : \"not in this price\"",
+  "to": "vat.basis === \"added\" ? \"included\" : \"not in this price\""
+ },
+ "every-price-with-vat-says-it-needed-or-not": {
+  "file": "packages/web/src/components/dashboard/pricing/rate-vat.ts",
+  "from": "return !carriesVat(treatment) || carriesVat(vat.usualTreatment) ? mark :",
+  "to": "return !carriesVat(treatment) ? mark :"
+ },
+ "the-rate-s-form-does-not-say-it": {
+  "file": "packages/web/src/components/dashboard/pricing/rate-vat.ts",
+  "from": "return priceVatMark(choice, vat) === vatMark(choice, vat.day) ? KEPT : ownVatWords(choice, vat);",
+  "to": "return KEPT;"
+ },
+ "all-three-say-again-that-a-quote-has-no-vat": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "export const ADDED_TO_QUOTE = \"any VAT is added to the quote\";",
+  "to": "export const ADDED_TO_QUOTE = \"Venviewer adds no VAT to a quote yet\";"
+ },
+ "venue-settings-alone-say-it-again": {
+  "file": "packages/web/src/components/dashboard/billing-details/billing-details-form.ts",
+  "from": "added: `Are before VAT, and ${ADDED_TO_QUOTE}`",
+  "to": "added: `Are before VAT, and no VAT is added to a quote yet`"
+ },
+ "the-price-list-alone-says-nothing-of-the-quote": {
+  "file": "packages/web/src/components/dashboard/pricing/rate-vat.ts",
+  "from": "carriesVat(vat.usualTreatment)) ? `${begun(ADDED_TO_QUOTE)}.` : null;",
+  "to": "carriesVat(vat.usualTreatment)) && wholeBooking !== null ? `${begun(ADDED_TO_QUOTE)}.` : null;"
+ },
+ "a-rate-s-form-says-again-that-quotes-do-not-show-vat": {
+  "file": "packages/web/src/components/dashboard/pricing/rate-vat.ts",
+  "from": "\"New quotes take this VAT with the price. Quotes already saved do not change.\"",
+  "to": "\"This is kept with the price. Quotes do not show VAT yet.\""
+ },
+ "the-desk-s-row-goes-by-the-shorter-words": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": "priceVatMark(other, vat);",
+  "to": "priceVatMark(other, { ...vat, usualTreatment: \"standard\" });"
+ },
+ "the-composer-s-price-goes-by-the-shorter-words": {
+  "file": "packages/web/src/components/dashboard/proposals/PriceList.tsx",
+  "from": ": priceVatMark(treatment, vat);",
+  "to": ": vatMark(treatment, day);"
+ },
+ "the-open-price-list-goes-by-the-occasion-whatever-the-tick": {
+  "file": "packages/web/src/components/dashboard/proposals/PriceList.tsx",
+  "from": "const wholeBooking = whole === null ? forOccasion :",
+  "to": "const wholeBooking = whole !== undefined ? forOccasion :"
+ },
+ "the-desk-does-not-say-what-a-quote-makes-of-prices-before-vat": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": "{addedToQuote !== null && <p>{addedToQuote}</p>}",
+  "to": ""
+ },
+ "the-deal-s-quote-does-not-say-its-vat": {
+  "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+  "from": "<p className=\"pl-value__quote\">The latest quote's total{quoteVat}.</p>",
+  "to": "<p className=\"pl-value__quote\">The latest quote's total.</p>"
+ },
+ "a-deal-s-silent-quote-is-not-marked": {
+  "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+  "from": "quote?.vatUnstated === true ? \", VAT not stated\"",
+  "to": "quote?.vatUnstated === undefined ? \", VAT not stated\""
+ },
+ "every-client-reads-the-sum-before-vat": {
+  "file": "packages/web/src/components/proposal/ProposalDocument.tsx",
+  "from": "{vat !== null && proposal.saysBeforeVat === true && ",
+  "to": "{vat !== null && "
+ },
+ "the-desk-says-it-of-none": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "linesOtherVat === 0 ? \"\"",
+  "to": "linesOtherVat === -1 ? \"\""
+ },
+ "the-desk-does-not-say-it": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "linesOtherVat === 0 ? \"\"",
+  "to": "linesOtherVat >= 0 ? \"\""
+ },
+ "the-tick-gives-way-to-a-person-s-word": {
+  "file": "packages/types/src/vat.ts",
+  "from": "return whole && its !== \"outside\" ? \"standard\" : its;",
+  "to": "return whole && its !== \"outside\" && own == null ? \"standard\" : its;"
+ },
+ "the-tick-gives-way-to-the-price-s-own-word": {
+  "file": "packages/types/src/vat.ts",
+  "from": "return whole && its !== \"outside\" ? \"standard\" : its;",
+  "to": "return whole && its !== \"outside\" && entry == null ? \"standard\" : its;"
+ },
+ "the-tick-takes-money-passed-on-into-the-sale": {
+  "file": "packages/types/src/vat.ts",
+  "from": "return whole && its !== \"outside\" ? \"standard\" : its;",
+  "to": "return whole ? \"standard\" : its;"
+ },
+ "the-price-s-word-goes-before-the-person-s": {
+  "file": "packages/types/src/vat.ts",
+  "from": "const its = own ?? entry ?? usual;",
+  "to": "const its = entry ?? own ?? usual;"
+ },
+ "the-price-s-word-is-not-heard": {
+  "file": "packages/types/src/vat.ts",
+  "from": "const its = own ?? entry ?? usual;",
+  "to": "const its = own ?? usual;"
+ },
+ "the-venue-s-usual-goes-before-all": {
+  "file": "packages/types/src/vat.ts",
+  "from": "const its = own ?? entry ?? usual;",
+  "to": "const its = usual ?? own ?? entry;"
+ },
+ "prices-with-vat-have-it-added": {
+  "file": "packages/types/src/vat.ts",
+  "from": "totalMinor: basis === \"added\" ? subtotalMinor + vatMinor : subtotalMinor };",
+  "to": "totalMinor: subtotalMinor + vatMinor };"
+ },
+ "prices-before-vat-are-the-total": {
+  "file": "packages/types/src/vat.ts",
+  "from": "totalMinor: basis === \"added\" ? subtotalMinor + vatMinor : subtotalMinor };",
+  "to": "totalMinor: subtotalMinor };"
+ },
+ "prices-with-vat-are-reckoned-as-before-it": {
+  "file": "packages/types/src/vat.ts",
+  "from": "const reckon = basis === \"included\" ? vatIncludedIn : vatAddedTo;",
+  "to": "const reckon = basis === \"included\" ? vatAddedTo : vatAddedTo;"
+ },
+ "a-venue-not-registered-keeps-a-word-on-each-line": {
+  "file": "packages/types/src/vat.ts",
+  "from": "if (basis === \"not_registered\") return { lineVat: null, subtotalMinor, vatMinor: 0, totalMinor: subtotalMinor };",
+  "to": ""
+ },
+ "vat-of-the-whole-and-not-of-each-line": {
+  "file": "packages/types/src/vat.ts",
+  "from": "const vatMinor = lineVat.reduce((sum, line) => sum + line.vatMinor, 0);\n  return { lineVat,",
+  "to": "const vatMinor = reckon(subtotalMinor, lineVat[0]?.rateBasisPoints ?? 0);\n  return { lineVat,"
+ },
+ "a-quote-with-vat-may-leave-a-line-s-word-out": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "if ((line.vatTreatment !== undefined) === stated) return;",
+  "to": "if (line.vatTreatment === undefined || stated) return;"
+ },
+ "lines-may-say-vat-on-a-quote-that-says-none": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "if ((line.vatTreatment !== undefined) === stated) return;",
+  "to": "if (line.vatTreatment !== undefined || !stated) return;"
+ },
+ "nobody-holds-the-venue-s-answers": {
+  "file": "packages/api/src/services/billing-details.ts",
+  "from": ".where(eq(venueBillingDetails.venueId, venueId)).for(\"share\");",
+  "to": ".where(eq(venueBillingDetails.venueId, venueId));"
+ },
+ "another-way-of-pricing-is-taken-in-silence": {
+  "file": "packages/api/src/services/quote-money.ts",
+  "from": "if (vat?.basis !== sent.basis) {",
+  "to": "if (vat === null) {"
+ },
+ "another-vat-than-the-one-read-is-saved": {
+  "file": "packages/api/src/services/quote-money.ts",
+  "from": "if (money.vatMinor !== sent.vatMinor || money.totalMinor !== sent.totalMinor) {",
+  "to": "if (money.totalMinor !== sent.totalMinor) {"
+ },
+ "another-total-than-the-one-read-is-saved": {
+  "file": "packages/api/src/services/quote-money.ts",
+  "from": "if (money.vatMinor !== sent.vatMinor || money.totalMinor !== sent.totalMinor) {",
+  "to": "if (money.vatMinor !== sent.vatMinor) {"
+ },
+ "a-refused-total-does-not-say-the-right-one": {
+  "file": "packages/api/src/services/quote-money.ts",
+  "from": "{ ...stands, vatMinor: money.vatMinor, totalMinor: money.totalMinor });",
+  "to": "stands);"
+ },
+ "a-quote-silent-on-vat-is-saved-at-a-venue-that-adds-it": {
+  "file": "packages/api/src/services/quote-money.ts",
+  "from": "if (vat?.basis === \"added\") {",
+  "to": "if (vat?.basis === undefined && vat !== null) {"
+ },
+ "a-quote-silent-on-vat-is-refused-at-any-registered-venue": {
+  "file": "packages/api/src/services/quote-money.ts",
+  "from": "if (vat?.basis === \"added\") {",
+  "to": "if (vat?.basis === \"added\" || vat?.basis === \"included\") {"
+ },
+ "the-ceiling-is-not-asked-of-the-total-with-vat-g": {
+  "file": "packages/api/src/services/quote-money.ts",
+  "from": "  withinCeiling(money);\n",
+  "to": ""
+ },
+ "the-ceiling-does-not-say-it-is-the-vat": {
+  "file": "packages/api/src/services/quote-money.ts",
+  "from": "subtotalMinor > MAX_MINOR_UNIT_AMOUNT ? TOO_MUCH.error",
+  "to": "totalMinor > MAX_MINOR_UNIT_AMOUNT ? TOO_MUCH.error"
+ },
+ "a-line-is-added-without-its-word-of-vat": {
+  "file": "packages/api/src/services/quote-money.ts",
+  "from": "if (line.vatTreatment === undefined) {",
+  "to": "if (line.vatTreatment === undefined && line.quantity < 0) {"
+ },
+ "a-line-s-word-of-vat-is-dropped-from-a-quote-without": {
+  "file": "packages/api/src/services/quote-money.ts",
+  "from": "if (line.vatTreatment !== undefined) throw refuse(422, \"LINE_VAT_NOT_TAKEN\"",
+  "to": "if (line.vatTreatment !== undefined && line.quantity < 0) throw refuse(422, \"LINE_VAT_NOT_TAKEN\""
+ },
+ "a-line-added-leaves-its-vat-out-of-the-total": {
+  "file": "packages/api/src/services/quote-money.ts",
+  "from": "const vatMinor = sumMinor([...before.map((one) => one ?? 0), its.vatMinor]);",
+  "to": "const vatMinor = sumMinor(before.map((one) => one ?? 0));"
+ },
+ "a-line-is-added-to-vat-kept-only-in-part": {
+  "file": "packages/api/src/services/quote-money.ts",
+  "from": "if (before.includes(null)) throw",
+  "to": "if (before.length < 0) throw"
+ },
+ "the-ceiling-is-not-asked-of-a-line-s-vat": {
+  "file": "packages/api/src/services/quote-money.ts",
+  "from": "  const totalMinor = vatBasis === \"added\" ? subtotalMinor + vatMinor : subtotalMinor;\n  withinCeiling({ subtotalMinor, totalMinor });",
+  "to": "  const totalMinor = vatBasis === \"added\" ? subtotalMinor + vatMinor : subtotalMinor;"
+ },
+ "a-refused-quote-leaves-its-event-behind": {
+  "file": "packages/api/src/routes/quotes.ts",
+  "from": "const figures = await newQuoteFigures(tx, parsed.data);",
+  "to": "const figures = await newQuoteFigures(tx, parsed.data).catch((error: unknown) => { if (error instanceof QuoteRefused) return error; throw error; });\n      if (figures instanceof QuoteRefused) return figures;"
+ },
+ "the-deal-is-worth-the-lines-without-their-vat": {
+  "file": "packages/api/src/routes/quotes.ts",
+  "from": ".set({ estimatedValueMinor: figures.quote.totalMinor, updatedAt: new Date() })",
+  "to": ".set({ estimatedValueMinor: figures.quote.subtotalMinor, updatedAt: new Date() })"
+ },
+ "a-version-brings-vat-of-its-own-making": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "if (parsed.data.quote?.vat !== undefined && parsed.data.quote.quoteId === null) return",
+  "to": "if (parsed.data.quote?.vat !== undefined && parsed.data.quote.quoteId === \"\") return"
+ },
+ "a-quote-whose-vat-is-not-whole-is-refused-without-saying-so": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "return ofVat ? \"QUOTE_VAT_NOT_WHOLE\" : \"QUOTE_MISMATCH\";",
+  "to": "return \"QUOTE_MISMATCH\";"
+ },
+ "an-exempt-venue-is-told-its-usual-vat-comes-on-top": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "IN ('standard', 'reduced') THEN 'added'",
+  "to": "IN ('standard', 'reduced', 'zero', 'exempt', 'outside') THEN 'added'"
+ },
+ "a-venue-not-registered-is-told-its-figures-lack-vat": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "AND ${venueBillingDetails.vatBasis} IN ('included', 'added')\n        AND ${latestQuote(\"totalMinor\")}",
+  "to": "AND ${latestQuote(\"totalMinor\")}"
+ },
+ "a-household-reads-the-sum-before-vat": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "return account?.kind === \"organisation\";",
+  "to": "return account !== undefined;"
+ },
+ "an-organisation-reads-a-sum-before-no-vat": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "...((payload.data.quote?.vat?.vatMinor ?? 0) > 0 && await isForAnOrganisation",
+  "to": "...(await isForAnOrganisation"
+ },
+ "a-deal-s-quote-is-marked-whatever-it-says": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": "IS NULL AND EXISTS (SELECT 1",
+  "to": "IS NOT DISTINCT FROM NULL OR EXISTS (SELECT 1"
+ },
+ "a-deal-s-quote-is-marked-at-a-venue-not-registered": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": "AND ${outerColumn(venueBillingDetails.vatBasis)} IN ('included', 'added'))",
+  "to": ")"
+ },
+ "a-deal-does-not-say-what-of-its-quote-is-vat": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": "        vatMinor: quotes.vatMinor,\n",
+  "to": "        vatMinor: sql<number | null>`NULL`,\n"
+ },
+ "lines-written-the-other-way-are-counted": {
+  "file": "packages/api/src/services/pricing-desk-data.ts",
+  "from": "return (line === \"added\") === (venue?.basis === \"added\");",
+  "to": "return true;"
+ },
+ "a-line-silent-on-vat-is-counted-after-the-way-was-changed": {
+  "file": "packages/api/src/services/pricing-desk-data.ts",
+  "from": "if (line === null) return (venue?.changedAt ?? null) === null;",
+  "to": "if (line === null) return true;"
+ },
+ "a-line-silent-on-vat-is-never-counted": {
+  "file": "packages/api/src/services/pricing-desk-data.ts",
+  "from": "if (line === null) return (venue?.changedAt ?? null) === null;",
+  "to": "if (line === null) return false;"
+ },
+ "nobody-hears-how-many-are-left-out": {
+  "file": "packages/api/src/services/pricing-desk-data.ts",
+  "from": "salesOtherVat: sold.length - alike.length,",
+  "to": "salesOtherVat: 0,"
+ },
+ "the-advice-does-not-pass-the-number-on": {
+  "file": "packages/api/src/services/pricing-advice.ts",
+  "from": "linesOtherVat: input.salesOtherVat,",
+  "to": "linesOtherVat: 0,"
+ }
+}

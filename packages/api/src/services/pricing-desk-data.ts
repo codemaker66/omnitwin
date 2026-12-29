@@ -11,6 +11,7 @@ import {
   quotes,
   spaces,
   users,
+  venueBillingDetails,
   venues,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
@@ -166,6 +167,18 @@ export async function recordAdviceDecision(
   });
 }
 
+/**
+ * Whether an accepted line's price is written as the list's prices are now:
+ * before VAT, or as the client pays it. Set beside each other otherwise they
+ * would show a rise of a fifth that nobody asked for. A line of a quote that
+ * says nothing of VAT is as the list is, until the venue has changed its way:
+ * then nobody can tell.
+ */
+function writtenAsTheList(line: string | null, venue: { readonly basis: string | null; readonly changedAt: Date | null } | undefined): boolean {
+  if (line === null) return (venue?.changedAt ?? null) === null;
+  return (line === "added") === (venue?.basis === "added");
+}
+
 /** The venue's own record, read for suggestions. Null when the venue is
  *  not there. */
 export async function loadPricingAdvice(
@@ -188,7 +201,7 @@ export async function loadPricingAdvice(
     lte(bookings.startsAt, horizonEnd),
   );
 
-  const [rooms, ruleRows, bookingRows, historyRows, enquiryRows, saleRows, dismissed] = await Promise.all([
+  const [rooms, ruleRows, bookingRows, historyRows, enquiryRows, saleRows, dismissed, [vat]] = await Promise.all([
     db.select({ id: spaces.id, name: spaces.name }).from(spaces)
       .where(and(eq(spaces.venueId, venueId), isNull(spaces.deletedAt)))
       .orderBy(asc(spaces.sortOrder), asc(spaces.name)),
@@ -222,6 +235,7 @@ export async function loadPricingAdvice(
       id: quoteLineItems.id,
       ruleId: pricingRules.id,
       unitMinor: quoteLineItems.unitAmountMinor,
+      vatBasis: quotes.vatBasis,
       date: sql<string | null>`coalesce(${enquiries.preferredDate}, ${opportunities.preferredDate})::text`,
     }).from(quoteLineItems)
       .innerJoin(quotes, eq(quotes.id, quoteLineItems.quoteId))
@@ -230,6 +244,8 @@ export async function loadPricingAdvice(
       .leftJoin(opportunities, eq(opportunities.id, quotes.opportunityId))
       .where(and(eq(quotes.venueId, venueId), eq(quotes.status, "accepted"), isNull(quotes.deletedAt), isNotNull(pricingRules.spaceId))),
     loadDismissedAdvice(db, venueId),
+    db.select({ basis: venueBillingDetails.vatBasis, changedAt: venueBillingDetails.vatBasisChangedAt })
+      .from(venueBillingDetails).where(eq(venueBillingDetails.venueId, venueId)).limit(1),
   ]);
 
   // How each booking's life went: was it ever a hold, when was that
@@ -273,9 +289,9 @@ export async function loadPricingAdvice(
   }));
 
   const earliest = new Date(options.now.getTime() - HISTORY_YEARS_MS).toISOString().slice(0, 10);
-  const sales: AdviceSale[] = saleRows.flatMap((row) => (row.date === null || row.date < earliest ? [] : [{
-    id: row.id, ruleId: row.ruleId, date: row.date, unitMinor: row.unitMinor,
-  }]));
+  const sold = saleRows.flatMap(({ date, ...row }) => (date === null || date < earliest ? [] : [{ ...row, date }]));
+  const alike = sold.filter((row) => writtenAsTheList(row.vatBasis, vat));
+  const sales: AdviceSale[] = alike.map(({ id, ruleId, date, unitMinor }) => ({ id, ruleId, date, unitMinor }));
 
   return computePricingAdvice({
     now: options.now,
@@ -286,6 +302,7 @@ export async function loadPricingAdvice(
     bookings: adviceBookings,
     enquiries: adviceEnquiries,
     sales,
+    salesOtherVat: sold.length - alike.length,
     dismissed,
     limit: options.limit,
   });

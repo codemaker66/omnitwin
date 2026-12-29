@@ -1,0 +1,3 @@
+src/components/dashboard/pricing/__tests__/rate-vat.test.ts
+src/components/dashboard/pricing/__tests__/RateVat.test.tsx
+src/components/dashboard/billing-details/__tests__/billing-details-form.test.ts

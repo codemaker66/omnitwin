@@ -1,16 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { EventInstructionsSchema, ManifestRowV2Schema, PhaseSchema, type HallkeeperSheetV2 } from "@omnitwin/types";
-import { summarizeSheet } from "../lib/hallkeeper-summary.js";
+import { summarizeSheet, type CheckMark } from "../lib/hallkeeper-summary.js";
 
 // ---------------------------------------------------------------------------
 // The Day Board's line about a sheet counts as the sheet counts: every row of
-// every zone of every phase, checked when its key carries a mark.
+// every zone of every phase, checked when its key carries a mark given to the
+// number the row reads now.
 // ---------------------------------------------------------------------------
 
 const CONFIG = "00000000-0000-4000-8000-000000000501";
 
-function row(key: string): unknown {
-  return ManifestRowV2Schema.parse({ key, name: key.split("|")[2] ?? key, category: "table", qty: 1, afterDepth: 0, isAccessory: false });
+function row(key: string, qty = 1): unknown {
+  return ManifestRowV2Schema.parse({ key, name: key.split("|")[2] ?? key, category: "table", qty, afterDepth: 0, isAccessory: false });
+}
+
+/** Marks that carry no number, as every mark did before migration 0127. */
+function marks(...rowKeys: readonly string[]): readonly CheckMark[] {
+  return rowKeys.map((rowKey) => ({ rowKey, quantity: null }));
 }
 
 const phases: HallkeeperSheetV2["phases"] = [
@@ -37,7 +43,7 @@ describe("summarizeSheet", () => {
   // code would refuse any key it does not know and freeze its line until
   // reloaded (#454 round 1).
   it("counts every row across phases and zones, and those checked, ready when guests come in", () => {
-    expect(summarizeSheet(CONFIG, { phases, timing, instructions: null }, ["furniture|Centre|Round table|0", "dress|Centre|Tablecloth|1"])).toEqual({
+    expect(summarizeSheet(CONFIG, { phases, timing, instructions: null }, marks("furniture|Centre|Round table|0", "dress|Centre|Tablecloth|1"))).toEqual({
       configId: CONFIG,
       readyBy: "2026-10-03T17:30:00.000Z",
       eventStart: "2026-10-03T17:30:00.000Z",
@@ -82,9 +88,9 @@ describe("summarizeSheet", () => {
   });
 
   it("does not count a mark left on a row a re-save removed, or the same mark twice", () => {
-    const summary = summarizeSheet(CONFIG, { phases, timing, instructions: null }, [
+    const summary = summarizeSheet(CONFIG, { phases, timing, instructions: null }, marks(
       "furniture|Centre|Chair|0", "furniture|Centre|Chair|0", "furniture|Centre|Trestle table|0",
-    ]);
+    ));
     expect(summary.checked).toBe(1);
     expect(summary.total).toBe(4);
   });
@@ -98,6 +104,24 @@ describe("summarizeSheet", () => {
   });
 
   it("reads nothing placed as none of none", () => {
-    expect(summarizeSheet(CONFIG, { phases: [], timing, instructions: null }, ["furniture|Centre|Chair|0"])).toMatchObject({ total: 0, checked: 0 });
+    expect(summarizeSheet(CONFIG, { phases: [], timing, instructions: null }, marks("furniture|Centre|Chair|0"))).toMatchObject({ total: 0, checked: 0 });
+  });
+
+  // T-1042: "Round table" ticked at 2 stayed ticked when the layout went to 12,
+  // and the board counted a row nobody had finished.
+  it("counts a mark only for the number it was given to: more or fewer than that leaves the row open", () => {
+    const tables = "furniture|Centre|Round table|0";
+    const layoutOf = (qty: number): HallkeeperSheetV2["phases"] => [
+      PhaseSchema.parse({ phase: "furniture", zones: [{ zone: "Centre", rows: [row(tables, qty), row("furniture|Centre|Chair|0", 8)] }] }),
+    ];
+    const checked = (qty: number, given: number | null): number =>
+      summarizeSheet(CONFIG, { phases: layoutOf(qty), timing, instructions: null }, [{ rowKey: tables, quantity: given }]).checked;
+    expect(checked(2, 2)).toBe(1);
+    expect(checked(12, 2)).toBe(0);
+    expect(checked(1, 2)).toBe(0);
+    // Back to the number it was given to, it stands again.
+    expect(checked(12, 12)).toBe(1);
+    // A mark from before marks carried a number stands whatever the row says.
+    expect(checked(12, null)).toBe(1);
   });
 });

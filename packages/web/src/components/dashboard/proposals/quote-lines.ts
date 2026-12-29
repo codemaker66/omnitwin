@@ -1,4 +1,4 @@
-import { MAX_LINE_ITEM_QUANTITY, MAX_MINOR_UNIT_AMOUNT, MAX_QUOTE_LINE_DESCRIPTION_LENGTH, MAX_QUOTE_LINE_ITEMS, MAX_QUOTE_NAME_LENGTH } from "@omnitwin/types";
+import { MAX_LINE_ITEM_QUANTITY, MAX_MINOR_UNIT_AMOUNT, MAX_QUOTE_LINE_DESCRIPTION_LENGTH, MAX_QUOTE_LINE_ITEMS, MAX_QUOTE_NAME_LENGTH, type VatTreatment } from "@omnitwin/types";
 import { formatMinorAsCurrency, parsePoundsToMinor, poundsRefusal, tooManyPounds } from "../../../lib/money-input.js";
 import type { QuoteLineDraft } from "./proposals-desk-format.js";
 
@@ -17,6 +17,8 @@ export interface QuoteLineRead {
   readonly unitAmountMinor: number;
   /** The price-list entry the line was added from, while its words are unchanged. */
   readonly pricingRuleId?: string;
+  /** How it stands with VAT, on the quote of a venue that is registered (composer-vat.ts). */
+  readonly vatTreatment?: VatTreatment;
 }
 
 export type LineRead =
@@ -61,15 +63,26 @@ function forHours(hundredths: number, unitMinor: number): number {
   return left > 50 || (left === 50 && whole % 2 === 1) ? whole + 1 : whole;
 }
 
+/** The words that part hours put after a line's own, as this file writes them. */
+const HOURS_IN_WORDS = /( \(\d+(?:\.\d{1,2})? hours at £[\d,]+(?:\.\d\d)? an hour)(?: before VAT)?\)$/u;
+
+/** A line's words with its hourly price said to be before VAT, or not: the
+ *  client reads the line with its VAT in it, and would not get from that price
+ *  to that line. So in a line carried over from an earlier version too. */
+export function hourlyWords(description: string, beforeVat: boolean): string {
+  return description.replace(HOURS_IN_WORDS, beforeVat ? "$1 before VAT)" : "$1)");
+}
+
 /**
  * One line as the quote takes it. A quote line counts whole things, so part
  * hours of a price an hour go in as one charge for the exact time, and the
  * line says how it is made up: "Sound engineer (2.5 hours at £120 an hour)".
  * Such a line does not name its entry of the price list: its unit price is the
  * whole charge, and the Pricing desk reads the unit prices of lines that name
- * an entry as what that entry sold at.
+ * an entry as what that entry sold at. `beforeVat` says of an hourly price that
+ * VAT comes on top of it.
  */
-export function readQuoteLine(line: QuoteLineDraft): LineRead {
+export function readQuoteLine(line: QuoteLineDraft, beforeVat = false): LineRead {
   const refuse = (problem: string): LineRead => ({ ok: false, problem });
   const words = line.description.trim();
   if (words === "") return refuse("needs a description.");
@@ -88,7 +101,7 @@ export function readQuoteLine(line: QuoteLineDraft): LineRead {
   const quantity = inPart ? 1 : count;
   const unitAmountMinor = inPart ? forHours(hundredths, unitMinor) : unitMinor;
   if (quantity * unitAmountMinor > MAX_MINOR_UNIT_AMOUNT) return refuse(`comes to more than ${money(MAX_MINOR_UNIT_AMOUNT)}, the most one line can hold.`);
-  const description = inPart ? `${words} (${hoursText(hundredths)} hours at ${money(unitMinor)} an hour)` : words;
+  const description = hourlyWords(inPart ? `${words} (${hoursText(hundredths)} hours at ${money(unitMinor)} an hour)` : words, beforeVat);
   if (description.length > MAX_QUOTE_LINE_DESCRIPTION_LENGTH) {
     return refuse(`has a description of ${String(description.length)} characters${inPart ? ", its hours with it" : ""}; the most is ${String(MAX_QUOTE_LINE_DESCRIPTION_LENGTH)}.`);
   }
@@ -100,13 +113,13 @@ export function readQuoteLine(line: QuoteLineDraft): LineRead {
 }
 
 /** Every line, or the first thing wrong, in a sentence that names its line. */
-export function readQuoteLines(lines: readonly QuoteLineDraft[]): LinesRead {
+export function readQuoteLines(lines: readonly QuoteLineDraft[], beforeVat: (line: QuoteLineDraft) => boolean = () => false): LinesRead {
   if (lines.length > MAX_QUOTE_LINE_ITEMS) {
     return { ok: false, problem: `A quote holds at most ${String(MAX_QUOTE_LINE_ITEMS)} lines, and this one has ${lines.length.toLocaleString("en-GB")}.` };
   }
   const read: QuoteLineRead[] = [];
   for (const [index, line] of lines.entries()) {
-    const one = readQuoteLine(line);
+    const one = readQuoteLine(line, beforeVat(line));
     if (!one.ok) return { ok: false, problem: `Quote line ${String(index + 1)} ${one.problem}` };
     read.push(one.line);
   }
