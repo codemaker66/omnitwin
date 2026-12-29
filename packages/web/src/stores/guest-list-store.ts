@@ -490,17 +490,6 @@ const sawAtRecord = new WeakMap<PrintPress, { readonly loaded: Stamp | null; rea
 const deletesGoing = new Set<object>();
 
 /**
- * Whether anything is waiting: a change waiting to be kept or being kept, or a
- * delete asked for here still going, on the page's plan or on one the page
- * has left. This is the one definition of what waits: `changeWaiting()`
- * answers it. Whether the browser is asked is `asksOnLeaving()`, which
- * differs from it in one case.
- */
-function waitingNow(): boolean {
-  return retiring !== null || deletesGoing.size > 0 || (current !== null && (current.unsaved || current.running !== null));
-}
-
-/**
  * Whether the browser is asked to confirm as the tab is closed or reloaded:
  * while anything waits, but for one case. On a device that is not keeping the
  * list, a change waits for as long as the tab lives, and the page says to
@@ -1210,7 +1199,7 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
       },
 
       changeWaiting() {
-        return waitingNow();
+        return retiring !== null || deletesGoing.size > 0 || (current !== null && (current.unsaved || current.running !== null));
       },
 
       listDownloaded() {

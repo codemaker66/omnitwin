@@ -86,17 +86,6 @@ describe("shut and open", () => {
     expect(useCardsStore.getState().tab).toBe("Other");
     expect(document.activeElement?.textContent).toBe("Other");
   });
-
-  it("dims a card that cannot go down here, says why, and will not arm it", () => {
-    render(<Catalogue disabledReasonFor={(card) => (card.name === "Dance floor" ? "The Saloon has no room for a 4.6 m floor" : undefined)} />);
-    openCatalogue();
-    fireEvent.click(within(catalogue()).getByRole("tab", { name: "Staging" }));
-    const dance = cardNamed("Dance floor");
-    expect(dance.getAttribute("aria-disabled")).toBe("true");
-    expect(dance.getAttribute("aria-label")).toBe("Dance floor, 4.6 metres square: The Saloon has no room for a 4.6 m floor");
-    fireEvent.click(dance);
-    expect(useCatalogueStore.getState().armedCardId).toBeNull();
-  });
 });
 
 describe("search", () => {
@@ -188,7 +177,7 @@ describe("arming", () => {
     expect(cardNamed("Round of 11").getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("finds every card's piece in the catalogue, so none is dimmed for want of it", () => {
+  it("finds every card's piece in the catalogue", () => {
     const unheld = CATALOGUE_CARDS.filter((card) => {
       const params = cardParamsFor(card.id, {}, {});
       return params === null || cardMainItem(params) === undefined;

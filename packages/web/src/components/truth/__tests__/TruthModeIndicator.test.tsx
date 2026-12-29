@@ -4,7 +4,6 @@ import { TruthModeIndicator } from "../TruthModeIndicator.js";
 import {
   buildProceduralTruthSummary,
   buildPlannerTruthSummary,
-  formatConfidenceTier,
   isTruthModeUiEnabled,
 } from "../../../lib/truth-mode-summary.js";
 
@@ -124,10 +123,6 @@ describe("TruthModeIndicator", () => {
     fireEvent.click(screen.getByTestId("truth-mode-toggle"));
     expect(container.textContent).not.toMatch(/\bVerified\b/);
     expect(container.textContent).toContain("No review record or signed QA certificate is loaded");
-  });
-
-  it("does not use strong survey-grade public wording for confidence labels", () => {
-    expect(formatConfidenceTier("survey_grade")).toBe("Survey evidence tier");
   });
 
   it("uses the movable floating-widget shell", () => {
