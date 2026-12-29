@@ -32,6 +32,6 @@ export function signIn(person: FloorPerson | null): void {
 }
 
 /** What a row of theirs in a queue keeps of them. */
-export function workOf(person: FloorPerson): KeptWork & { readonly authorUserId: string } {
+export function workOf(person: FloorPerson): KeptWork & { readonly authorUserId: string; readonly venueId: string } {
   return { authorUserId: person.id, authorName: person.name, venueId: person.venueId };
 }

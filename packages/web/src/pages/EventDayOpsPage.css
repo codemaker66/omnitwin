@@ -307,6 +307,18 @@
   margin: 4px 0 0;
 }
 
+/* What was made from the plan, where a line of its sheet was changed since. */
+.event-day-since {
+  color: #3a453b;
+  font-weight: 600;
+  margin: 4px 0 12px;
+  max-width: 66ch;
+}
+
+a.event-day-button {
+  text-decoration: none;
+}
+
 /* Work a colleague left on this device, beside what it is about. */
 .event-day-kept,
 .event-day-taken {

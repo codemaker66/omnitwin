@@ -1,13 +1,14 @@
+import { VAT_TREATMENTS } from "@omnitwin/types";
 import { useId, type FormEvent, type ReactElement, type RefObject } from "react";
 import type { CreatePricingRuleInput } from "../../../api/pricing.js";
 import type { DeskRule } from "../../../api/pricing-desk.js";
 import { useFigureFault } from "../../../hooks/use-figure-fault.js";
 import { ActivityIndicator } from "../../shared/Activity.js";
-import { savedElsewhereWords } from "../changed-elsewhere.js";
+import { treatmentName } from "../billing-details/billing-details-form.js";
 import { useDeskWords } from "../desk-words.js";
 import { WINDOW_COPY } from "../pricing-rule-window.js";
 import { changedByBoth, changeRecord, unsavedChanges, withChanges, type Changes } from "../record-changes.js";
-import { chargedSinceWords, rateFieldWords, rateRecord, rateStanding, shownChanges, type RateOpened, type RateWords, type UnfinishedDate } from "./pricing-unsaved.js";
+import { besideWords, chargedSinceWords, rateFieldWords, rateRecord, rateStanding, shownChanges, type RateOpened, type RateWords, type UnfinishedDate } from "./pricing-unsaved.js";
 import {
   amountMinor,
   consequenceWords,
@@ -17,6 +18,7 @@ import {
   type DraftField,
   type RateDraft,
 } from "./pricing-desk-format.js";
+import { choiceHint, choiceWords, type ListVat } from "./rate-vat.js";
 
 // ---------------------------------------------------------------------------
 // Add or change a rate, in the forest panel beside the list. What saving
@@ -34,9 +36,9 @@ const TYPES: readonly { readonly value: RateDraft["type"]; readonly label: strin
 ];
 
 /** The parts of a rate that each part of the form holds. */
-const FIELDS_OF: Readonly<Record<DraftField | "room" | "type" | "offered", readonly (keyof RateDraft)[]>> = {
+const FIELDS_OF: Readonly<Record<DraftField | "room" | "type" | "offered" | "vat", readonly (keyof RateDraft)[]>> = {
   name: ["name"], amount: ["amount"], time: ["from", "until"], dates: ["validFrom", "validTo"], minimum: ["minGuests", "minHours"],
-  room: ["spaceId"], type: ["type"], offered: ["isActive"],
+  room: ["spaceId"], type: ["type"], offered: ["isActive"], vat: ["vatTreatment"],
 };
 
 export interface RateFormProps {
@@ -49,6 +51,8 @@ export interface RateFormProps {
   /** The venue's other live rates, to say which of them a dated rate replaces,
    *  and which take its place. */
   readonly others: readonly DeskRule[];
+  /** How the list stands with VAT; null where a rate's is not asked. */
+  readonly vat: ListVat | null;
   readonly saving: boolean;
   /** Another change is being saved, and this one waits for it. */
   readonly waiting: boolean;
@@ -62,7 +66,11 @@ export interface RateFormProps {
 export function RateForm(props: RateFormProps): ReactElement {
   const { venueId, form, rule, rooms, currency, others, waiting, error, headingRef } = props;
   const { mode } = form;
+  // A rate whose VAT could not be read is not asked for it, and keeps it.
+  const vat = rule !== null && rule.vatTreatment === undefined ? null : props.vat;
   const [kept, keep] = useDeskWords("rate", rateRecord(venueId, form));
+  const [presses] = useDeskWords("presses", venueId);
+  const own = (presses ?? []).filter(({ ruleId }) => ruleId === form.ruleId).map(({ sent }) => sent);
   // Sent from here, or from a desk the person has left and come back to.
   const saving = props.saving || kept?.sending === true;
   const { standing, opened: openedWith } = rateStanding(form, rule);
@@ -72,16 +80,17 @@ export function RateForm(props: RateFormProps): ReactElement {
   // All that was typed is kept; what the rate no longer takes is neither
   // shown, nor said above Save, nor sent, and is here again if it does.
   const typed = kept === null ? openedWith : kept.changes;
-  const changes = shownChanges(standing, typed);
+  const shown = (all: Changes<RateDraft>): Changes<RateDraft> => shownChanges(standing, all, vat !== null);
+  const changes = shown(typed);
   const draft = withChanges(standing, changes);
   const dirty = kept !== null;
   const both = original === null ? [] : changedByBoth(standing, changes);
   const unfinished = kept?.unfinished ?? [];
   // A colleague has taken it off the list: nothing can be saved on it there.
   const retired = rule !== null && rule.deletedAt !== null;
-  const ids = { title: useId(), problem: useId(), time: useId(), dates: useId(), consequence: useId(), elsewhere: useId(), bands: useId(), charged: useId() };
+  const ids = { title: useId(), problem: useId(), time: useId(), dates: useId(), consequence: useId(), elsewhere: useId(), bands: useId(), charged: useId(), vat: useId() };
 
-  const reading = readDraft(draft);
+  const reading = readDraft(draft, vat !== null);
   const problem: { readonly field: DraftField; readonly text: string } | null = unfinished.length > 0
     ? { field: "dates", text: "Finish the date, or clear it." }
     : reading.ok ? null : { field: reading.field, text: reading.problem };
@@ -90,7 +99,7 @@ export function RateForm(props: RateFormProps): ReactElement {
   const saidAbove = problem?.field === "amount" && price.fault !== null;
   const unchanged = original !== null && unsavedChanges(standing, changes).length === 0;
   const consequence = reading.ok && problem === null && !unchanged
-    ? consequenceWords({ mode, original, body: reading.body, currency, others, tiers: rule?.tiers })
+    ? consequenceWords({ mode, original, body: reading.body, currency, others, tiers: rule?.tiers, vat })
     : [];
 
   const words = (next: Changes<RateDraft>, begun: readonly UnfinishedDate[]): RateWords =>
@@ -99,7 +108,7 @@ export function RateForm(props: RateFormProps): ReactElement {
     // A date field says so as it closes for a save: what is on its way stays as it was sent.
     if (saving) return;
     // Put back to what the form opened with, there is nothing to keep.
-    const shows = (all: Changes<RateDraft>): string => JSON.stringify(withChanges(standing, shownChanges(standing, all)));
+    const shows = (all: Changes<RateDraft>): string => JSON.stringify(withChanges(standing, shown(all)));
     const asOpened = begun.length === 0 && shows(next) === shows(openedWith);
     keep(asOpened ? null : words(next, begun));
   };
@@ -120,12 +129,12 @@ export function RateForm(props: RateFormProps): ReactElement {
   };
 
   const elsewhereId = (field: keyof RateDraft): string => `${ids.elsewhere}-${field}`;
-  /** What a colleague has saved in a field this person has changed too. */
+  /** What a colleague, or an earlier press of this person's own, has saved in a field they have changed too. */
   const savedElsewhere = (field: keyof RateDraft, part = ""): ReactElement | null => !both.some((change) => change.field === field) ? null : (
-    <p className="pdk-quiet pdk-field--wide" id={elsewhereId(field)}>{part}{savedElsewhereWords(rateFieldWords(field, standing, rooms))}</p>
+    <p className="pdk-quiet pdk-field--wide" id={elsewhereId(field)}>{part}{besideWords(field, rateFieldWords(field, standing, rooms, vat), rule, own)}</p>
   );
 
-  const describedBy = (field: DraftField | "room" | "type" | "offered", ...more: string[]): string | undefined => {
+  const describedBy = (field: DraftField | "room" | "type" | "offered" | "vat", ...more: string[]): string | undefined => {
     const said = both.filter((change) => FIELDS_OF[field].includes(change.field)).map((change) => elsewhereId(change.field));
     const list = [problem?.field === field && !saidAbove ? ids.problem : "", ...said, ...more].filter((id) => id !== "");
     return list.length === 0 ? undefined : list.join(" ");
@@ -186,6 +195,21 @@ export function RateForm(props: RateFormProps): ReactElement {
         )}
         {price.fault !== null && <p className="pdk-problem pdk-field--wide" id={price.faultId} role="alert">{price.fault}</p>}
         {savedElsewhere("amount")}
+
+        {vat !== null && (
+          <>
+            <label className="pdk-field">
+              <span>VAT</span>
+              <select value={draft.vatTreatment} disabled={saving} aria-describedby={describedBy("vat", ids.vat)}
+                onChange={(event) => { set("vatTreatment", event.target.value as RateDraft["vatTreatment"]); }}>
+                <option value="">{choiceWords("", vat).replace("as", "As")}</option>
+                {VAT_TREATMENTS.map((treatment) => <option key={treatment} value={treatment}>{treatmentName(treatment, vat.day)}</option>)}
+              </select>
+            </label>
+            <p className="pdk-hint" id={ids.vat}>{choiceHint(draft.vatTreatment, vat)}</p>
+            {savedElsewhere("vatTreatment")}
+          </>
+        )}
 
         {least !== null && (
           <label className="pdk-field">

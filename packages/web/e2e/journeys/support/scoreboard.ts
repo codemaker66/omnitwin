@@ -62,7 +62,7 @@ export interface Row {
 }
 
 /** The everyday office jobs, numbered 1 to this. */
-export const JOB_COUNT = 20;
+export const JOB_COUNT = 21;
 
 /** A journey's file: `job-NN-some-words.journey.ts`, where NN is its job's number. */
 export const JOURNEY_FILE = /^job-(\d{2})-[a-z0-9]+(?:-[a-z0-9]+)*\.journey\.ts$/u;
@@ -86,7 +86,7 @@ function countOrNull(value: unknown, what: string): number | null {
 }
 
 /**
- * The targets file, checked: every job from 1 to 20 once, each with its stated
+ * The targets file, checked: every job from 1 to 21 once, each with its stated
  * words, its reading and a count or null for clicks and for fields. A pin sits
  * inside its target. Anything else throws and says what is wrong, so a journey
  * can never be scored against a target that was misread.
@@ -326,7 +326,7 @@ function handsOfRow(row: Readonly<Record<string, unknown>>): Hands | null {
 }
 
 /**
- * The report: one row for each of the twenty jobs. A job with no journey file
+ * The report: one row for each of the twenty-one jobs. A job with no journey file
  * is "not-built", unless the targets file pins its path: a pinned job without
  * its journey is "fail". A job whose journey ran once and passed, and wrote
  * exactly one row in this run with whole counts that are inside the committed

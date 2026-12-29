@@ -67,7 +67,7 @@ describe.skipIf(testUrl === undefined)("opportunities on isolated PostgreSQL", (
   const tables: PgTable[] = [
     schema.opportunities, schema.followUpTasks, schema.activities,
     schema.opportunityStatusHistory, schema.proposals, schema.proposalVersions,
-    schema.users, schema.contacts, schema.clientAccounts, schema.enquiries, schema.spaces, schema.quotes,
+    schema.users, schema.contacts, schema.clientAccounts, schema.enquiries, schema.spaces, schema.quotes, schema.venueBillingDetails,
     // A deal timeline reads who won a lost deal (the competitor watch).
     schema.competitorVenues, schema.competitorLosses,
     // A new deal is given its event as it is made.
@@ -426,6 +426,7 @@ describe.skipIf(testUrl === undefined)("opportunities on isolated PostgreSQL", (
     expect(data["room"]).toBe("Grand Hall");
     expect(data["latestQuote"]).toEqual({
       id: expect.any(String) as unknown, name: "Wedding quote", status: "issued", currency: "GBP", totalMinor: 1_840_000, createdAt: "2026-09-05T10:00:00.000Z",
+      vatBasis: null, vatMinor: null, vatUnstated: false,
     });
     // The deal itself, then its seven parts, all asked for at once.
     expect(use.acquired).toBe(8);
@@ -445,6 +446,34 @@ describe.skipIf(testUrl === undefined)("opportunities on isolated PostgreSQL", (
     await pool.query("UPDATE opportunities SET deleted_at = now() WHERE id = $1", [opportunityId(2)]);
     const gone = await server.inject({ method: "GET", url: `/opportunities/${opportunityId(2)}`, headers: headers() });
     expect(gone.statusCode).toBe(404);
+  });
+
+  it("says of a deal's latest quote what of it is VAT, and that it is not stated only where the venue is registered", async () => {
+    await pool.query("TRUNCATE venue_billing_details");
+    await pool.query("INSERT INTO users (id, email, name, role) VALUES ($1, 'catherine@example.test', 'Catherine Tait', 'staff')", [STAFF]);
+    await pool.query("INSERT INTO quotes (venue_id, opportunity_id, name, status, currency, subtotal_minor, total_minor) VALUES ($1, $2, 'Gala quote', 'draft', 'GBP', 133000, 133000)", [VENUE, opportunityId(1)]);
+    const latest = async (): Promise<unknown> => {
+      const { statusCode, body } = await server.inject({ method: "GET", url: `/opportunities/${opportunityId(1)}`, headers: headers() });
+      expect(statusCode).toBe(200);
+      return (JSON.parse(body) as { data: { latestQuote: unknown } }).data.latestQuote;
+    };
+    const unsaid = { totalMinor: 133_000, vatBasis: null, vatMinor: null };
+    expect(await latest()).toMatchObject({ ...unsaid, vatUnstated: false });
+    await pool.query("INSERT INTO venue_billing_details (venue_id, vat_basis) VALUES ($1, 'not_registered')", [VENUE]);
+    expect(await latest()).toMatchObject({ ...unsaid, vatUnstated: false });
+    for (const basis of ["included", "added"]) {
+      await pool.query("UPDATE venue_billing_details SET vat_basis = $2, vat_number = 'GB123456789', usual_vat_treatment = 'standard' WHERE venue_id = $1", [VENUE, basis]);
+      expect(await latest()).toMatchObject({ ...unsaid, vatUnstated: true });
+    }
+    // From while the venue was not registered: that says nothing of VAT either.
+    await pool.query("UPDATE quotes SET vat_basis = 'not_registered', vat_minor = 0");
+    expect(await latest()).toMatchObject({ totalMinor: 133_000, vatBasis: "not_registered", vatUnstated: true });
+    await pool.query("UPDATE quotes SET vat_basis = NULL, vat_minor = NULL");
+    // Another venue's answer says nothing here.
+    await pool.query("UPDATE venue_billing_details SET venue_id = $1", [OTHER_VENUE]);
+    expect(await latest()).toMatchObject({ ...unsaid, vatUnstated: false });
+    await pool.query("UPDATE quotes SET vat_basis = 'added', vat_minor = 17600, total_minor = 150600");
+    expect(await latest()).toMatchObject({ totalMinor: 150_600, vatBasis: "added", vatMinor: 17_600, vatUnstated: false });
   });
 
   it("closes a deal as won or lost only with the reason it was", async () => {
