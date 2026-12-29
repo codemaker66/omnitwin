@@ -6,7 +6,7 @@ import {
   eventArchitectOpsReviews, eventArchitectRuns, eventConfigurationLinks, eventPlanChanges, evidenceItems,
   evidencePacks, files, guestFlowReplays, guestFlowScenarios, hallkeeperProgress, handoffPacks, layoutVariants,
   navmeshVersions, phaseLayoutSnapshots, photoReferences, placedObjects, proposals, referencePhotos,
-  revenueScenarios, reviewGates, staleEvidenceEvents, venueNightItemPhotos,
+  revenueScenarios, reviewGates, sheetLineChanges, staleEvidenceEvents, venueNightItemPhotos,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { NIGHT_PHOTO_CONTEXT, releaseLapsedNightPhotos } from "./night-photos.js";
@@ -33,7 +33,8 @@ import { NIGHT_PHOTO_CONTEXT, releaseLapsedNightPhotos } from "./night-photos.js
  * Every foreign key into configurations is either here or one of the plan's
  * own pieces, which go with it: placed_objects,
  * configuration_layout_revisions, layout_aliases,
- * configuration_claim_secrets, review_sessions, action_log and
+ * configuration_claim_secrets, review_sessions, action_log,
+ * hallkeeper_unticks (a tick keeps a plan; one taken off does not) and
  * configuration_view_tokens (only a working link keeps a plan, below).
  * remembered_dietary_notes outlives the layout it was saved from by design.
  * preview-sweep-kept-postgres.test.ts reads the keys from the catalogue and
@@ -51,10 +52,11 @@ export const PLAN_KEPT_BY: readonly AnyPgColumn[] = [
   eventPlanChanges.configurationId,
   proposals.configurationId,
   revenueScenarios.configurationId,
-  // Reviewed or approved: the sheet versions, the review trail, the ticks.
+  // Reviewed or approved: the sheet versions, the review trail, the ticks, the changed lines.
   configurationSheetSnapshots.configurationId,
   configurationReviewHistory.configurationId,
   hallkeeperProgress.configId,
+  sheetLineChanges.configurationId,
   // Evidence compiled from it.
   canonicalLayoutSnapshots.configurationId,
   evidenceItems.configId,
@@ -170,13 +172,32 @@ export interface UploadObjectStore {
 export interface OrphanedFileCleanup {
   /** File rows deleted, each after its object was deleted. */
   readonly deleted: number;
+  /** Those of them that were sent for an enquiry, and whose enquiry is gone. */
+  readonly ofEnquiries: number;
+  /** Files of gone enquiries that wait for the next runs, because one run
+   *  deletes only ENQUIRY_FILES_A_RUN of them. */
+  readonly enquiryFilesWaiting: number;
   /** Orphans kept for the next run: their object could not be deleted. */
   readonly kept: number;
 }
 
-/** The most orphans one pass deletes: each is a call to the bucket made
- *  while its row is locked, so a backlog drains over a few nights. */
+/** The most orphaned photographs one pass deletes: each is a call to the
+ *  bucket made while its row is locked, so a backlog drains over a few nights. */
 export const ORPHANED_FILE_BATCH = 200;
+
+/** The most files of gone enquiries one run deletes, the oldest first. What
+ *  is deleted does not come back, and an enquiry can be missing by mistake,
+ *  after a restore or a slip by hand: that mistake then costs ten files, and
+ *  the next morning's log shows it. */
+export const ENQUIRY_FILES_A_RUN = 10;
+
+/** How many of them a run reads to find those ten, so that one whose object
+ *  cannot be deleted does not hold up the ones after it. */
+const ENQUIRY_FILES_READ = 50;
+
+/** The upload context of a file sent for an enquiry; its context id is the
+ *  enquiry's (routes/uploads.ts). */
+const ENQUIRY_CONTEXT = "enquiry";
 
 /**
  * Deletes loadout-context uploads that are older than 24 hours and have no
@@ -186,7 +207,16 @@ export const ORPHANED_FILE_BATCH = 200;
  * (the Remove Photo dialog says that the file goes). A photograph of a night
  * (context night_close) goes the same way once no item of its night names it;
  * the ones past their year are taken off their items first, so that they go
- * in the same pass. Scoped to these two contexts to avoid touching
+ * in the same pass. A file sent for an enquiry (context enquiry) belongs to
+ * the enquiry itself, so it goes once no such enquiry stands. One that still
+ * stands keeps its files whatever its state, a draft nobody ever sent among
+ * them: the address to upload to is given only for an enquiry that is there
+ * (routes/uploads.ts `resolveUploadScope`), and no code brings an enquiry
+ * back under its id, so there is no "not there yet" to mistake for "gone".
+ * Rows copied back by hand from a backup are the exception: this pass stays
+ * off until the copy is complete (docs/operations/disaster-recovery.md), and
+ * one run deletes no more than ENQUIRY_FILES_A_RUN of these files.
+ * Scoped to these three contexts to avoid touching
  * venue/space/asset files which are referenced differently (direct URL
  * columns, not reference_photos). See F17 in audit findings.
  *
@@ -208,30 +238,45 @@ export async function cleanupOrphanedFiles(
   await releaseLapsedNightPhotos(db, now);
 
   return db.transaction(async (tx) => {
-    const stale = await tx.select({ id: files.id, fileKey: files.fileKey, visibility: files.visibility })
-      .from(files)
-      .where(and(
-        inArray(files.context, ["loadout", NIGHT_PHOTO_CONTEXT]),
-        lt(files.uploadedAt, cutoff),
-        notExists(
-          tx.select({ one: sql`1` })
-            .from(referencePhotos)
-            .where(eq(referencePhotos.fileId, files.id)),
-        ),
-        notExists(
-          tx.select({ one: sql`1` })
-            .from(venueNightItemPhotos)
-            .where(eq(venueNightItemPhotos.fileId, files.id)),
-        ),
-      ))
+    const read = { id: files.id, fileKey: files.fileKey, visibility: files.visibility };
+    // A day old, and kept by no loadout and no night.
+    const loose = and(
+      lt(files.uploadedAt, cutoff),
+      notExists(
+        tx.select({ one: sql`1` })
+          .from(referencePhotos)
+          .where(eq(referencePhotos.fileId, files.id)),
+      ),
+      notExists(
+        tx.select({ one: sql`1` })
+          .from(venueNightItemPhotos)
+          .where(eq(venueNightItemPhotos.fileId, files.id)),
+      ),
+    );
+    const enquiryGone = and(
+      eq(files.context, ENQUIRY_CONTEXT),
+      notExists(
+        tx.select({ one: sql`1` })
+          .from(enquiries)
+          .where(eq(enquiries.id, files.contextId)),
+      ),
+      loose,
+    );
+    const photographs = await tx.select(read).from(files)
+      .where(and(inArray(files.context, ["loadout", NIGHT_PHOTO_CONTEXT]), loose))
       .orderBy(files.uploadedAt)
       .limit(ORPHANED_FILE_BATCH)
       .for("update", { skipLocked: true });
-    if (stale.length === 0) return { deleted: 0, kept: 0 };
+    const sent = await tx.select(read).from(files)
+      .where(enquiryGone)
+      .orderBy(files.uploadedAt)
+      .limit(ENQUIRY_FILES_READ)
+      .for("update", { skipLocked: true });
+    if (photographs.length + sent.length === 0) return { deleted: 0, ofEnquiries: 0, enquiryFilesWaiting: 0, kept: 0 };
 
     // Read again under the locks: a photo committed while this pass waited
     // keeps its file.
-    const ids = stale.map((row) => row.id);
+    const ids = [...photographs, ...sent].map((row) => row.id);
     const attached = new Set([
       ...await tx.select({ fileId: referencePhotos.fileId }).from(referencePhotos).where(inArray(referencePhotos.fileId, ids)),
       ...await tx.select({ fileId: venueNightItemPhotos.fileId }).from(venueNightItemPhotos).where(inArray(venueNightItemPhotos.fileId, ids)),
@@ -239,8 +284,9 @@ export async function cleanupOrphanedFiles(
 
     const gone: string[] = [];
     let kept = 0;
-    for (const row of stale) {
-      if (attached.has(row.id)) continue;
+    /** Deletes the file's object. Its row goes with the others at the end, or stays for the next run. */
+    const remove = async (row: (typeof sent)[number]): Promise<void> => {
+      if (attached.has(row.id)) return;
       let removed: boolean;
       try {
         removed = await store.remove(row.fileKey, row.visibility === "public" ? "public" : "private");
@@ -249,9 +295,22 @@ export async function cleanupOrphanedFiles(
       }
       if (removed) gone.push(row.id);
       else kept += 1;
+    };
+    for (const row of photographs) await remove(row);
+    const [ofPhotographs, photographsKept] = [gone.length, kept];
+    for (const row of sent) {
+      if (gone.length - ofPhotographs === ENQUIRY_FILES_A_RUN) break;
+      await remove(row);
     }
 
     if (gone.length > 0) await tx.delete(files).where(inArray(files.id, gone));
-    return { deleted: gone.length, kept };
+    // Counted once the rows are gone, so what is left of them waits, or could not be deleted.
+    const [left] = await tx.select({ count: sql<number>`count(*)::int` }).from(files).where(enquiryGone);
+    return {
+      deleted: gone.length,
+      ofEnquiries: gone.length - ofPhotographs,
+      enquiryFilesWaiting: Math.max(0, (left?.count ?? 0) - (kept - photographsKept)),
+      kept,
+    };
   });
 }

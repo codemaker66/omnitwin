@@ -1045,6 +1045,11 @@ async function mockApiRoutes(page: Page): Promise<MockState> {
       void route.fulfill({ json: { data: eventDayBoardFixture(taskStatus) } });
       return;
     }
+    if (path === `/events/${EVENT_ID}/participants`) {
+      // Who on the client's side can open the event's page, as a colleague on the floor reads it.
+      void route.fulfill({ json: { data: { mayChange: false, eventId: EVENT_ID, people: [] } } });
+      return;
+    }
     if (path === `/events/${EVENT_ID}/change-feed` || path === `/events/${EVENT_ID}/changes-awaiting-acknowledgement`) {
       void route.fulfill({ json: { data: [changeFeedFixture()] } });
       return;

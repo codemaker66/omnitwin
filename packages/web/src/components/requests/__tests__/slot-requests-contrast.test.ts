@@ -142,10 +142,28 @@ describe("the request card on the paper arrangement", () => {
 
   it.each([
     ".vv-request-what", ".vv-request-who", ".vv-request-detail", ".vv-request-handover-note", ".vv-request-choices legend",
-    ".vv-request-field", ".vv-request-action--take",
+    ".vv-request-field", ".vv-request-action--take", ".vv-request-readers", ".vv-request-reach", ".vv-request-words-who", ".vv-request-words-body",
+    ".vv-request-unread", ".vv-request-more", ".vv-request-asked-by",
   ])("keeps the %s words at AA on the card", (selector) => {
     const ink = colourOf(colourRule(slab, selector), tokens);
     expect(contrast(ink, card), `${selector} on the card`).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe("the button that leads once an answer is written", () => {
+  it("keeps its word at AA on its forest, and the forest at 3:1 on the card", () => {
+    const tokens = registerTokens();
+    const slab = css("src/components/requests/slot-requests.css");
+    const ground = colourOf(backgroundRule(slab, ".vv-request-action--lead:hover"), tokens);
+    expect(contrast(colourOf(colourRule(slab, ".vv-request-action--lead:hover"), tokens), ground)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(ground, colourOf(backgroundRule(slab, ".vv-request"), tokens))).toBeGreaterThanOrEqual(3);
+  });
+
+  it("is as tall as every other press on the card, and the empty field with them", () => {
+    const slab = css("src/components/requests/slot-requests.css");
+    expect(/\.vv-request-action,\s*\.vv-request-ask,\s*\.vv-request-choice\s*\{[^}]*min-height:\s*44px/u.test(slab)).toBe(true);
+    expect(/\.vv-request-action--(?:lead|take)[^{]*\{[^}]*min-height/u.test(slab)).toBe(false);
+    expect(/\.vv-request-field textarea\s*\{[^}]*min-height:\s*44px/u.test(slab)).toBe(true);
   });
 });
 
