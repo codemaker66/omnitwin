@@ -1,14 +1,13 @@
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { FastifyInstance } from "fastify";
 
 // Route-level cover for the Ops handoff surface. The compiler itself is tested
 // in ops-compiler.test.ts against a real graph; what matters here is the HTTP
 // contract the planner corridor depends on — an optional eventId on the compile
-// body, and both the configuration and the event authorized before any
-// compilation work starts. No database is reachable, so every assertion is
-// deliberately about what happens BEFORE the first query.
+// body. That the configuration and the event are authorized before any
+// compilation work starts is asked in ops-handoff-access-postgres.test.ts.
+// No database is reachable, so every assertion is deliberately about what
+// happens BEFORE the first query.
 
 process.env["DATABASE_URL"] = "postgresql://mock:mock@localhost/mock";
 process.env["JWT_SECRET"] = "test-jwt-secret-that-is-at-least-32-characters-long";
@@ -79,30 +78,5 @@ describe("ops handoff routes", () => {
       expect(res.statusCode, JSON.stringify(payload)).toBe(400);
       expect(responseCode(res.body)).toBe("VALIDATION_ERROR");
     }
-  });
-
-  it("authorizes the configuration and the event separately, before compiling", async () => {
-    const source = await readFile(resolve("src/routes/ops-handoff.ts"), "utf-8");
-    const compile = source.slice(
-      source.indexOf('server.post("/handoff-packs/from-configuration/:configId"'),
-      source.indexOf('server.get("/handoff-packs/:id"'),
-    );
-    expect(compile.length).toBeGreaterThan(0);
-    // A pack bound to an event crosses two tenancy boundaries: the layout's and
-    // the event's. Both are checked on the persisted rows, and both precede the
-    // compile call.
-    expect(compile.indexOf("configAccessResponse(db, request.user, params.data.configId)"))
-      .toBeLessThan(compile.indexOf("compileOpsHandoffPackFromConfiguration"));
-    expect(compile.indexOf("eventAccessResponse(db, request.user, eventId)"))
-      .toBeLessThan(compile.indexOf("compileOpsHandoffPackFromConfiguration"));
-    expect(source).toContain("canAccessInternalEvent(user, event.venueId)");
-  });
-
-  it("keeps the binding refusal actionable rather than a bare 500", async () => {
-    // The planner shows this code's message verbatim, so the contract is that
-    // it stays a 409 with the code the cockpit knows.
-    const source = await readFile(resolve("src/routes/ops-handoff.ts"), "utf-8");
-    expect(source).toContain("EVENT_CONFIGURATION_BINDING_REQUIRED");
-    expect(source).toContain("OpsHandoffEventBindingRequiredError");
   });
 });

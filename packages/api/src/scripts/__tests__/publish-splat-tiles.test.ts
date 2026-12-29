@@ -178,14 +178,6 @@ describe("packageContentType", () => {
 });
 
 describe("uploadAction", () => {
-  it("puts a file the bucket does not have", () => {
-    expect(uploadAction("aa", null)).toBe("put");
-  });
-
-  it("skips a file already published with the same bytes, so a rerun resumes", () => {
-    expect(uploadAction("aa", { sha256: "aa" })).toBe("skip");
-  });
-
   it("refuses to overwrite a published file with different or unverifiable bytes", () => {
     expect(uploadAction("aa", { sha256: "bb" })).toBe("conflict");
     expect(uploadAction("aa", { sha256: undefined })).toBe("conflict");

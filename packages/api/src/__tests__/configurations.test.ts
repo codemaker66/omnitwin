@@ -1,10 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { FastifyInstance } from "fastify";
 
-// ---------------------------------------------------------------------------
-// Configuration route tests
-// ---------------------------------------------------------------------------
-
 process.env["DATABASE_URL"] = "postgresql://mock:mock@localhost/mock";
 process.env["JWT_SECRET"] = "test-jwt-secret-that-is-at-least-32-characters-long";
 
@@ -24,10 +20,6 @@ const SPACE_ID = "00000000-0000-4000-8000-000000000010";
 const adminToken = (): string => signToken({ id: "u1", email: "admin@test.com", role: "admin", venueId: VENUE_ID });
 const clientToken = (): string => signToken({ id: "u3", email: "client@test.com", role: "client", venueId: null });
 
-// ---------------------------------------------------------------------------
-// GET /configurations
-// ---------------------------------------------------------------------------
-
 describe("GET /configurations", () => {
   it("returns 401 without auth", async () => {
     const res = await server.inject({ method: "GET", url: "/configurations" });
@@ -45,10 +37,6 @@ describe("GET /configurations", () => {
     expect(res.statusCode).not.toBe(403);
   });
 });
-
-// ---------------------------------------------------------------------------
-// GET /configurations/:id
-// ---------------------------------------------------------------------------
 
 describe("GET /configurations/:id", () => {
   it("returns 401 without auth", async () => {
@@ -68,10 +56,6 @@ describe("GET /configurations/:id", () => {
     expect(res.statusCode).toBe(400);
   });
 });
-
-// ---------------------------------------------------------------------------
-// POST /configurations
-// ---------------------------------------------------------------------------
 
 describe("POST /configurations", () => {
   const validBody = {
@@ -139,10 +123,6 @@ describe("POST /configurations", () => {
     }
   });
 });
-
-// ---------------------------------------------------------------------------
-// PATCH /configurations/:id
-// ---------------------------------------------------------------------------
 
 describe("PATCH /configurations/:id", () => {
   it("returns 401 without auth", async () => {
@@ -283,10 +263,6 @@ describe("PATCH /configurations/:id", () => {
     expect(res.statusCode).not.toBe(400);
   });
 });
-
-// ---------------------------------------------------------------------------
-// DELETE /configurations/:id
-// ---------------------------------------------------------------------------
 
 describe("DELETE /configurations/:id", () => {
   it("returns 401 without auth", async () => {

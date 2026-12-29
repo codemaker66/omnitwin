@@ -31,28 +31,6 @@ import { migrationText, tagEndingWith } from "./migration-text.js";
 // T-656 on migrated PostgreSQL: the AI usage ledger and each venue's monthly
 // allowance, where their guarantees live.
 //
-//   - The migration makes the ledger append-only (no update, delete or
-//     truncate) and holds every row to its shape.
-//   - A call through the Anthropic adapter (the real SDK, only its HTTP
-//     boundary replaced) is one row: the venue, the person, the feature, the
-//     model that served it, its request id, its tokens and its exact cost in
-//     micro-dollars, for an answer, a draft the fallback wrote after a
-//     refusal (refused in turn: a draft is the asked model's or none), a
-//     refusal, a cut-off and a failure; and one structured log line with no
-//     words, person or key in it.
-//   - A provider that reports no usage (the bespoke HTTP gateway, here with
-//     as long a name as the environment allows) is charged each call's whole
-//     reservation, its row marked as an estimate, and is held to the
-//     allowance like Claude.
-//   - The allowance blocks at its boundary, counts only this UTC month, keeps
-//     venues apart, and cannot be overshot by concurrent calls: a burst
-//     reserves under a per-venue advisory lock, so exactly as many calls run
-//     as their worst cases fit.
-//   - A reservation left by a process that died lapses.
-//   - GET /venues/:venueId/ai-usage answers the venue's own managers and
-//     admins and platform admins, with the right sums; every other role, and
-//     every other venue's people, are refused.
-//
 // Never loads .env or DATABASE_URL: only the explicit disposable platform
 // cluster (127.0.0.1:55477/venviewer_platform_test), migrated by the platform
 // gate and again here. Each test owns fresh venues and people.

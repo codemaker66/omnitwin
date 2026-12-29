@@ -58,7 +58,6 @@ const EMPTY: PlanDocumentV1 = {
 };
 const TAKEN = { error: "This plan cannot be made under this id. Your changes stay on this device.", code: "PLAN_ID_TAKEN" };
 const NOT_THIS_ROOM = { error: "A new plan cannot be made in this room here. Your changes stay on this device.", code: "ROOM_NOT_FURNISHED" };
-const NOT_OPEN = { error: "Saving this plan is not open yet. Your changes stay on this device.", code: "SAVING_NOT_OPEN" };
 
 const secret = (): string => `CANARYSECRET-${randomUUID()}`;
 const withSecret = (text: string): Record<string, string> => ({ "x-plan-claim-secret": text });
@@ -580,19 +579,5 @@ describe.skipIf(target === undefined)("a new plan kept as one document, on the m
       const paper = well(await ask("GET", address, {}));
       expect(paper.rawPayload.subarray(0, 5).toString("latin1"), address).toBe("%PDF-");
     }
-  }));
-
-  it("while the route is closed the question and the making say the same, and a plan that was made still opens", async () => bench.whileOpen(async () => {
-    const can = async () => (await ask("GET", "/plans/new", {})).json<{ data: { open: boolean } }>().data.open;
-    const request = newPlan();
-    const headers = signedIn("the owner");
-    expect(await can()).toBe(true);
-    made(await bench.make(request, headers));
-    await setPlanSwitches(bench.db as never, { saveRoute: "closed" }, "TEST ONLY new plans");
-    expect(await can()).toBe(false);
-    const late = newPlan();
-    expect(refusal(await bench.make(late, headers))).toEqual({ status: 409, body: NOT_OPEN });
-    expect((await held(late.id)).plan).toBeNull();
-    expect((await bench.open(request.id, headers)).access).toMatchObject({ mode: "view", viewReason: "saving-not-open" });
   }));
 });

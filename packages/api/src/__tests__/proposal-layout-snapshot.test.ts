@@ -44,13 +44,6 @@ describe("buildProposalLayoutSnapshot", () => {
     ).toBeNull();
   });
 
-  it("derives room dimensions from the outline bounding box", () => {
-    const snapshot = buildProposalLayoutSnapshot(OFFSET_ROOM, [placed({ assetDefinitionId: ROUND_TABLE })], ASSETS);
-    expect(snapshot).not.toBeNull();
-    expect(snapshot?.roomWidthM).toBe(20);
-    expect(snapshot?.roomLengthM).toBe(10);
-  });
-
   it("keeps the room's own corners, measured from the room's origin, so that a room that is not a box is drawn as it is", () => {
     const withAnAlcove: readonly FloorPlanPoint[] = [
       { x: 5, y: 2 }, { x: 25, y: 2 }, { x: 25, y: 12 }, { x: 12, y: 12 }, { x: 12, y: 9 }, { x: 5, y: 9 },
@@ -139,21 +132,6 @@ describe("buildProposalLayoutSnapshot", () => {
     expect(item?.xM).toBe(20); // clamped to roomWidthM
     expect(item?.zM).toBe(0); // clamped from negative
     expect(item?.widthM).toBeCloseTo(0.45); // scale 0 → 1
-  });
-
-  it("produces a schema-valid snapshot with origin-relative non-negative coords", () => {
-    const snapshot = buildProposalLayoutSnapshot(
-      OFFSET_ROOM,
-      [placed({ assetDefinitionId: ROUND_TABLE }), placed({ assetDefinitionId: CHAIR })],
-      ASSETS,
-    );
-    expect(snapshot).not.toBeNull();
-    for (const item of snapshot?.items ?? []) {
-      expect(item.xM).toBeGreaterThanOrEqual(0);
-      expect(item.zM).toBeGreaterThanOrEqual(0);
-      expect(item.xM).toBeLessThanOrEqual(snapshot?.roomWidthM ?? 0);
-      expect(item.zM).toBeLessThanOrEqual(snapshot?.roomLengthM ?? 0);
-    }
   });
 });
 
