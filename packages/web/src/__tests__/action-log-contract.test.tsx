@@ -615,7 +615,6 @@ async function recordOneOfEveryKind(configId: string): Promise<{
   useLightingRigStore.getState().setImportedCount(spotId, 8); // lighting.rig.set-imported-count
   useLightingRigStore.getState().setImportedCount(washId, 0); // lighting.rig.remove-fixture
   useLightingRigStore.getState().removeImportedFixture(spotId);
-  useLightingRigStore.getState().reset(); // lighting.rig.reset
   useLightingRigStore.getState().setCount("wash", 20);
   useLightingRigStore.getState().clear(); // lighting.rig.clear
 

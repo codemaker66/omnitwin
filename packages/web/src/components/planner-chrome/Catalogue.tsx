@@ -66,7 +66,7 @@ const UNHELD: ReadonlySet<CardId> = new Set(
 );
 
 /** What an empty search says: plainly, with the words typed. */
-export function nothingFoundLine(query: string): string {
+function nothingFoundLine(query: string): string {
   return `Nothing called “${query.trim()}” in the catalogue`;
 }
 

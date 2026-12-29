@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { StrictMode } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Catalogue, nothingFoundLine } from "../Catalogue.js";
+import { Catalogue } from "../Catalogue.js";
 import { Rail } from "../Rail.js";
 import { placedCount, roomCounts } from "../card-counts.js";
 import { cardChoices } from "../CatalogueCard.js";
@@ -115,14 +115,6 @@ describe("search", () => {
     expect(useCardsStore.getState().catalogueOpen).toBe(true);
   });
 
-  it("says plainly when nothing is called that", () => {
-    render(<Catalogue />);
-    openCatalogue();
-    fireEvent.change(within(catalogue()).getByRole("searchbox", { name: "Search the catalogue" }), { target: { value: "zzzz" } });
-    expect(within(catalogue()).getByRole("status").textContent).toBe("Nothing called “zzzz” in the catalogue");
-    expect(nothingFoundLine(" zzzz ")).toBe("Nothing called “zzzz” in the catalogue");
-  });
-
   // #357 V7: a status region inserted already holding its words is often not spoken.
   it("says what a search found in one voice, there and empty from the moment it opens", () => {
     render(<Catalogue />);
@@ -130,7 +122,7 @@ describe("search", () => {
     const voice = within(catalogue()).getByRole("status");
     expect(voice.textContent).toBe("");
     const search = within(catalogue()).getByRole("searchbox", { name: "Search the catalogue" });
-    fireEvent.change(search, { target: { value: "zzzz" } });
+    fireEvent.change(search, { target: { value: " zzzz " } });
     expect(within(catalogue()).getByRole("status")).toBe(voice);
     expect(voice.textContent).toBe("Nothing called “zzzz” in the catalogue");
     fireEvent.change(search, { target: { value: "mic" } });

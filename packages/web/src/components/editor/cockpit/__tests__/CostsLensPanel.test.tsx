@@ -19,7 +19,7 @@ const { formatMinorAsCurrency } = await import("../../../../lib/money-input.js")
 
 beforeEach(() => {
   venue.status = "trades-hall";
-  useLightingRigStore.getState().reset();
+  useLightingRigStore.getState().startNewLayout();
   fixtures.resetPlannerTruth();
   fixtures.openRoom(fixtures.plannerRoom());
 });
@@ -29,7 +29,7 @@ afterEach(() => {
   useCostStore.getState().reset();
   useCockpitStore.getState().reset();
   usePlacementStore.setState({ placedItems: [] });
-  useLightingRigStore.getState().reset();
+  useLightingRigStore.getState().startNewLayout();
   fixtures.resetPlannerTruth();
 });
 
