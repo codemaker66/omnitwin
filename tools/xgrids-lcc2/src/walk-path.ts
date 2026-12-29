@@ -27,9 +27,6 @@ export interface WalkPose {
   readonly position: Vec3;
 }
 
-/** Below this there is not enough of a walk to conclude anything from. */
-const MIN_POSES = 8;
-
 function finiteTriple(value: unknown): Vec3 | null {
   if (!Array.isArray(value) || value.length < 3) return null;
   const parts: number[] = [];
@@ -75,7 +72,6 @@ export function parseWalkPoses(raw: string): WalkPose[] {
  */
 export function medoidPose(walk: readonly WalkPose[]): WalkPose | null {
   if (walk.length === 0) return null;
-  if (walk.length === 1) return walk[0] ?? null;
 
   const sampleStride = Math.max(1, Math.floor(walk.length / 400));
   const samples: WalkPose[] = [];
@@ -148,17 +144,6 @@ function trimmedSpan(values: readonly number[]): readonly [number, number] | nul
  * inside it and still be somewhere the scanner saw from.
  */
 export function denseWalkRegion(walk: readonly WalkPose[]): WalkRegion | null {
-  if (walk.length < MIN_POSES) {
-    if (walk.length === 0) return null;
-    const xs = walk.map((p) => p.position[0]);
-    const ys = walk.map((p) => p.position[1]);
-    const zs = walk.map((p) => p.position[2]);
-    return {
-      min: [Math.min(...xs), Math.min(...ys), Math.min(...zs)],
-      max: [Math.max(...xs), Math.max(...ys), Math.max(...zs)],
-    };
-  }
-
   const spans: (readonly [number, number])[] = [];
   for (const axis of [0, 1, 2] as const) {
     const span = trimmedSpan(walk.map((pose) => pose.position[axis]));
