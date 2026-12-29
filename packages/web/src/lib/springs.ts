@@ -2,11 +2,8 @@
 // springs — the shared spring-physics core.
 //
 // House rule: springs, never tweens, for anything that moves in response to
-// input. Promoted out of pages/landing/rite-motion.ts (The Rite's motion core)
-// when the twin walkthrough became the second consumer; rite-motion re-exports
-// everything here so existing landing imports are untouched. Pure and
-// allocation-free — callers own the SpringState objects and feed real
-// frame-clock deltas.
+// input. Pure and allocation-free — callers own the SpringState objects and
+// feed real frame-clock deltas.
 // -----------------------------------------------------------------------------
 
 export interface SpringConfig {

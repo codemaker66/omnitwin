@@ -123,9 +123,6 @@ export const TRADES_HALL_CAP_RULE: DollhouseCapRule = {
 /** `geometry.userData` flag — the caps split ran on this (shared) geometry. */
 export const DOLLHOUSE_CAPS_FLAG = "dollhouseCapsApplied";
 
-/** `Object3D.userData` key the split report is stored under on the root. */
-export const DOLLHOUSE_CAPS_REPORT_KEY = "dollhouseCapsReport";
-
 /** What one application of the caps split did, for logs and tests. */
 export interface DollhouseCapReport {
   /** Meshes visited that carried an indexed geometry with positions. */
@@ -136,7 +133,6 @@ export interface DollhouseCapReport {
   readonly totalTriangles: number;
   /** Geometries skipped because a previous run already split them. */
   readonly alreadyApplied: number;
-  readonly elapsedMs: number;
 }
 
 /**
@@ -226,7 +222,6 @@ export function applyDollhouseCaps(
   rule: DollhouseCapRule = TRADES_HALL_CAP_RULE,
   worldFromRoot?: Matrix4,
 ): DollhouseCapReport {
-  const startedAt = Date.now();
   if (
     typeof (root as { updateMatrixWorld?: unknown }).updateMatrixWorld !== "function" ||
     typeof (root as { traverse?: unknown }).traverse !== "function"
@@ -237,7 +232,6 @@ export function applyDollhouseCaps(
       cappedTriangles: 0,
       totalTriangles: 0,
       alreadyApplied: 0,
-      elapsedMs: 0,
     };
   }
   root.updateMatrixWorld(true);
@@ -332,13 +326,6 @@ export function applyDollhouseCaps(
     cappedTriangles,
     totalTriangles,
     alreadyApplied,
-    elapsedMs: Date.now() - startedAt,
   };
-  // Keep the report of the run that DID the split. StrictMode double-invokes
-  // the mounting memo, and the second, idempotent pass would otherwise
-  // overwrite the real cost figures with a row of zeros.
-  if (meshesCapped > 0 || !(DOLLHOUSE_CAPS_REPORT_KEY in root.userData)) {
-    root.userData[DOLLHOUSE_CAPS_REPORT_KEY] = report;
-  }
   return report;
 }

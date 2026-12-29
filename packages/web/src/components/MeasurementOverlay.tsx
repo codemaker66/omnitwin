@@ -2,10 +2,6 @@ import { useEffect } from "react";
 import { useMeasurementStore } from "../stores/measurement-store.js";
 import { useIsCoarsePointer, useIsNarrowViewport } from "../hooks/use-media-query.js";
 
-// ---------------------------------------------------------------------------
-// Styles
-// ---------------------------------------------------------------------------
-
 const barStyle: React.CSSProperties = {
   position: "absolute",
   top: 12,
@@ -44,10 +40,6 @@ const kbdStyle: React.CSSProperties = {
   fontFamily: "monospace",
 };
 
-// ---------------------------------------------------------------------------
-// Component
-// ---------------------------------------------------------------------------
-
 /**
  * HTML overlay for the measurement tool.
  *
@@ -62,7 +54,6 @@ export function MeasurementOverlay(): React.ReactElement | null {
   const isTouch = useIsCoarsePointer();
   const isNarrow = useIsNarrowViewport();
 
-  // Set crosshair cursor on the canvas when active
   useEffect(() => {
     const canvas = document.querySelector("canvas");
     if (!canvas) return;

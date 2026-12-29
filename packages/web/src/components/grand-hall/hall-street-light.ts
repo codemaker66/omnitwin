@@ -34,8 +34,8 @@
 
 import { z } from "zod";
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, ClampToEdgeWrapping, Color, DataTexture, DoubleSide, FrontSide,
-  InstancedBufferAttribute, LinearFilter, LinearMipmapLinearFilter, NearestFilter, NoColorSpace, RGBAFormat, Sphere,
+  AdditiveBlending, BufferAttribute, BufferGeometry, Color, DataTexture, DoubleSide, FrontSide,
+  InstancedBufferAttribute, LinearFilter, LinearMipmapLinearFilter, NearestFilter, RGBAFormat, Sphere,
   UnsignedByteType, Vector2, Vector3, Vector4,
 } from "three";
 import { MeshBasicNodeMaterial, SpriteNodeMaterial, type Node, type TextureNode } from "three/webgpu";
@@ -335,10 +335,6 @@ function poolTexture(texels: Uint8Array, size: number): DataTexture {
   map.minFilter = LinearMipmapLinearFilter;
   map.magFilter = LinearFilter;
   map.generateMipmaps = true;
-  map.wrapS = ClampToEdgeWrapping;
-  map.wrapT = ClampToEdgeWrapping;
-  map.colorSpace = NoColorSpace;
-  map.flipY = false;
   map.needsUpdate = true;
   return map;
 }
@@ -348,11 +344,6 @@ function headTexture(texels: Uint8Array, size: number): DataTexture {
   const map = new DataTexture(texels, size, size, RGBAFormat, UnsignedByteType);
   map.minFilter = NearestFilter;
   map.magFilter = NearestFilter;
-  map.generateMipmaps = false;
-  map.wrapS = ClampToEdgeWrapping;
-  map.wrapT = ClampToEdgeWrapping;
-  map.colorSpace = NoColorSpace;
-  map.flipY = false;
   map.needsUpdate = true;
   return map;
 }

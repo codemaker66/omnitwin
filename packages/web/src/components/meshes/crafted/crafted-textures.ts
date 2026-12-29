@@ -303,8 +303,3 @@ export function setCraftedTexturePainter(factory: (() => CraftedTexturePainter |
   asked.clear();
   deferred.clear();
 }
-
-/** Metres covered by one tile of a crafted texture. */
-export function craftedTextureTileMetres(id: CraftedTextureId): number {
-  return craftedTextureFormat(id).tileMetres;
-}

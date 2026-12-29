@@ -78,7 +78,6 @@ interface CockpitState {
   readonly runtimeAssetStatus: string;
   readonly roomResolve: CockpitRoomResolve;
   readonly sceneSource: PlannerSceneSourceEvidence | null;
-  readonly layersOpen: boolean;
   readonly beam: CockpitBeam | null;
   readonly focusRequest: CockpitFocusRequest | null;
   readonly cameraInteractionActive: boolean;
@@ -100,8 +99,6 @@ interface CockpitState {
   readonly setRoomResolve: (resolve: CockpitRoomResolve) => void;
   readonly setSceneSource: (source: PlannerSceneSourceEvidence) => void;
   readonly clearSceneSource: (owner: PlannerSceneSourceEvidence) => void;
-  readonly toggleLayers: () => void;
-  readonly setLayersOpen: (open: boolean) => void;
   readonly setBeam: (beam: CockpitBeam | null) => void;
   readonly clearBeam: () => void;
   readonly requestFocus: (x: number, z: number) => void;
@@ -128,7 +125,6 @@ export const useCockpitStore = create<CockpitState>((set) => ({
   runtimeAssetStatus: DEFAULT_RUNTIME_ASSET_STATUS,
   roomResolve: DEFAULT_ROOM_RESOLVE,
   sceneSource: null,
-  layersOpen: false,
   beam: null,
   focusRequest: null,
   cameraInteractionActive: false,
@@ -170,8 +166,6 @@ export const useCockpitStore = create<CockpitState>((set) => ({
         : { roomResolve: resolve }
     ));
   },
-  toggleLayers: () => { set((state) => ({ layersOpen: !state.layersOpen })); },
-  setLayersOpen: (open) => { set({ layersOpen: open }); },
   setBeam: (beam) => { set({ beam }); },
   clearBeam: () => { set({ beam: null }); },
   requestFocus: (x, z) => {
@@ -192,7 +186,6 @@ export const useCockpitStore = create<CockpitState>((set) => ({
       roomResolve: DEFAULT_ROOM_RESOLVE,
       sceneSource: null,
       walkMode: false,
-      layersOpen: false,
       beam: null,
       focusRequest: null,
       cameraInteractionActive: false,

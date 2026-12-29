@@ -548,10 +548,8 @@ for (const viewport of VIEWPORTS) {
     test("plan", async ({ page }) => {
       const errors = collectRuntimeErrors(page);
       await openTwinState(page, `/tour?node=${ENTRY_ID}&mode=plan`);
-      // Plan is the mode switcher's third segment over the real building mesh
-      // — shell/ViewpointPlan.tsx is deliberately not mounted (TwinViewer's
-      // own record of that decision), so the segmented control's selected
-      // state is what says "this is plan mode", not a second overhead map.
+      // Plan is the mode switcher's third segment over the real building mesh:
+      // the segmented control's selected state is what says "this is plan mode".
       await expectModeSelected(page, TWIN_MODE_PLAN_LABEL);
 
       await expectHudText(page, "plan");

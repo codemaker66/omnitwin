@@ -56,10 +56,5 @@
 @media (prefers-reduced-motion: reduce) {
   .room-resolve-caption {
     transform: translateY(0);
-    transition: opacity 120ms linear, visibility 0s linear 120ms;
-  }
-  .room-resolve-caption[data-visible="true"] {
-    transform: translateY(0);
-    transition: opacity 120ms linear, visibility 0s linear 0s;
   }
 }

@@ -37,7 +37,6 @@ export interface FurniturePresentationRuntimeOptions {
 export interface FurnitureInspectionPart {
   readonly id: string;
   readonly node: Object3D;
-  readonly parentPartId: string | null;
   readonly explodeWithParent: boolean;
 }
 
@@ -199,19 +198,6 @@ function fallbackDirection(id: string): Vector3 {
   );
 }
 
-function nearestParentPartId(
-  node: Object3D,
-  idsByNode: ReadonlyMap<Object3D, string>,
-): string | null {
-  let cursor = node.parent;
-  while (cursor !== null) {
-    const id = idsByNode.get(cursor);
-    if (id !== undefined) return id;
-    cursor = cursor.parent;
-  }
-  return null;
-}
-
 function worldExplodeDirection(node: Object3D, originWorld: Vector3, id: string): Vector3 {
   const worldPosition = new Vector3().setFromMatrixPosition(node.matrixWorld);
   const direction = worldPosition.sub(originWorld);
@@ -279,7 +265,6 @@ function capturePart(
   id: string,
   node: Object3D,
   runtimeMesh: Mesh | undefined,
-  idsByNode: ReadonlyMap<Object3D, string>,
   originWorld: Vector3,
   explodeDistance: number,
 ): CapturedFurniturePart {
@@ -293,7 +278,6 @@ function capturePart(
     inspectionPart: {
       id,
       node,
-      parentPartId: nearestParentPartId(node, idsByNode),
       explodeWithParent: followsParent,
     },
     original: {
@@ -314,10 +298,9 @@ function captureParts(
 ): CapturedFurniturePart[] {
   root.updateWorldMatrix(true, true);
   const entries = validatePartEntries(root, runtime);
-  const idsByNode = new Map(entries.map(([id, node]) => [node, id]));
   const originWorld = originRootLocal.applyMatrix4(root.matrixWorld);
   return entries.map(([id, node]) =>
-    capturePart(id, node, runtime.meshes[id], idsByNode, originWorld, explodeDistance),
+    capturePart(id, node, runtime.meshes[id], originWorld, explodeDistance),
   );
 }
 
@@ -343,7 +326,6 @@ export class FurniturePresentationRuntime {
   readonly #partByNode = new Map<Object3D, FurnitureInspectionPart>();
   #root: Object3D | null;
   #parts: CapturedFurniturePart[];
-  #explodeProgress = 0;
   #disposed = false;
 
   private constructor(
@@ -373,25 +355,15 @@ export class FurniturePresentationRuntime {
     return this.#parts.map((part) => part.inspectionPart);
   }
 
-  public get explodeProgress(): number {
-    return this.#explodeProgress;
-  }
-
-  public get disposed(): boolean {
-    return this.#disposed;
-  }
-
   public setExplodeProgress(progress: number): void {
     if (this.#disposed) return;
     assertProgress(progress);
     for (const part of this.#parts) applyPartProgress(part, progress);
-    this.#explodeProgress = progress;
   }
 
   public restore(): void {
     if (this.#disposed) return;
     for (const part of this.#parts) applyPartProgress(part, 0);
-    this.#explodeProgress = 0;
   }
 
   public resolveInspectionPart(object: Object3D): FurnitureInspectionPart | null {

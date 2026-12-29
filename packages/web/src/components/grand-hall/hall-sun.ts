@@ -27,7 +27,7 @@
 
 import { DirectionalLight, Matrix4, Vector3, type BufferGeometry, type LightShadow } from "three";
 import { shadow } from "three/tsl";
-import type { Node, ShadowNode } from "three/webgpu";
+import type { Node } from "three/webgpu";
 
 /** A box in the hall's frame, metres. */
 export interface ShadowBox {
@@ -89,9 +89,7 @@ export function hallSunCasterParts(sources: HallCasterSources): SunCasterPart[] 
 
 export interface HallSun {
   readonly light: DirectionalLight;
-  /** The map's sampling node, as the light uses it. */
-  readonly shadow: ShadowNode;
-  /** The same node as a shader value: 1 lit, 0 in shadow. */
+  /** The map's sampling node as a shader value: 1 lit, 0 in shadow. */
   readonly factor: Node<"float">;
   /** Aims the light along `toward` (a unit vector toward the sun or moon) and refits the map. */
   aim(toward: readonly [number, number, number]): void;
@@ -183,7 +181,6 @@ export function createSunCaster(options: SunCasterOptions): HallSun {
 
   return {
     light,
-    shadow: node,
     factor: node,
     aim,
     redraw: () => { light.shadow.needsUpdate = true; },

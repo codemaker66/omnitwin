@@ -51,11 +51,6 @@ function frontDirection(du: number, dz: number, dproud: number): V3 {
   return [-du, dz, -dproud];
 }
 
-/** Planner y of a height over the pavement. */
-export function frontY(z: number): number {
-  return z + FRONT_PAVEMENT_Y;
-}
-
 /** Height over the pavement of a planner y. */
 export function frontZ(y: number): number {
   return y - FRONT_PAVEMENT_Y;

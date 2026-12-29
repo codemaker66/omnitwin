@@ -250,22 +250,6 @@ async function setupMocks(page, role) {
     void route.fulfill({ json: { data: null } });
   });
 
-  await page.route(`${API}/assets/runtime-packages/public-room-visual?*`, (route) => {
-    void route.fulfill({
-      json: {
-        data: {
-          venueSlug: "trades-hall",
-          roomSlug: "reception-room",
-          runtimeVisualAvailable: false,
-          visualUrl: null,
-          visualLabel: "Visual preview",
-          safeCopy: "Runtime room visual is not currently available for this public preview. Final details are confirmed by the venue team.",
-          humanReviewRequired: true,
-        },
-      },
-    });
-  });
-
   await page.route(`${API}/venues/${VENUE_ID}`, (route) => {
     void route.fulfill({
       json: {
