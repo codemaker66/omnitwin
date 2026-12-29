@@ -959,8 +959,7 @@ export function PlacedFurniture(): React.ReactElement {
 
   const tableSettingCounts = useMemo(() => tableGroupedChairCounts(placedItems), [placedItems]);
 
-  // Repeated procedural and imported models share detailed material batches.
-  // Imported templates refresh the batch when their GLB finishes loading.
+  // Repeated models share detailed material batches.
   const { instancedItems, instancedIds } = useMemo(
     () => plannerFurnitureRenderPartition(placedItems),
     [placedItems],

@@ -2,15 +2,14 @@
 // GltfFurniture / model pipeline (#28) — source-grep tripwire
 //
 // The asset pipeline lets catalogue items optionally specify a .glb model
-// URL. When meshUrl is non-null, GltfFurniture loads the model via drei's
-// useGLTF. When null, the existing procedural mesh renders as the fallback.
+// URL. The planner draws crafted models and loads none of them; the furniture
+// lab (/dev/furniture) shows one beside its crafted piece with GltfFurniture.
 //
-// These tests pin four structural properties:
+// These tests pin three structural properties:
 //   1. CatalogueItem has the meshUrl field
 //   2. All catalogue items have meshUrl (even if null — proves the field
 //      was added to every entry, not just the interface)
-//   3. FurnitureProxy checks meshUrl and renders GltfFurniture when non-null
-//   4. GltfFurniture uses useGLTF for model loading
+//   3. GltfFurniture uses useGLTF for model loading
 //
 // Behavioural testing would require a real WebGL context and a .glb file.
 // Source-grep is the right tool here.
@@ -61,40 +60,6 @@ describe("CatalogueItem meshUrl field (#28)", () => {
       expect(item).toBeDefined();
       expect(item?.meshUrl).toBeNull();
     }
-  });
-});
-
-describe("FurnitureProxy glTF routing (#28)", () => {
-  it("imports GltfFurniture", async () => {
-    const { codeOnly } = await readSource("src/components/FurnitureProxy.tsx");
-    expect(codeOnly).toContain("GltfFurniture");
-    expect(codeOnly).toMatch(/import[\s\S]*?GltfFurniture[\s\S]*?from/);
-  });
-
-  it("checks item.meshUrl before rendering", async () => {
-    const { codeOnly } = await readSource("src/components/FurnitureProxy.tsx");
-    expect(codeOnly).toContain("item.meshUrl");
-  });
-
-  it("wraps GltfFurniture in Suspense with procedural fallback", async () => {
-    const { codeOnly } = await readSource("src/components/FurnitureProxy.tsx");
-    expect(codeOnly).toContain("<Suspense");
-    expect(codeOnly).toContain("fallback={procedural}");
-  });
-
-  it("wraps GltfFurniture in MeshErrorBoundary so a bad GLB doesn't crash the scene", async () => {
-    const proxySource = await readSource("src/components/FurnitureProxy.tsx");
-    const boundarySource = await readSource("src/components/MeshErrorBoundary.tsx");
-    expect(proxySource.codeOnly).toContain("<MeshErrorBoundary");
-    expect(proxySource.codeOnly).toMatch(/import[\s\S]*?MeshErrorBoundary[\s\S]*?from/);
-    expect(boundarySource.codeOnly).toContain("class MeshErrorBoundary");
-    expect(boundarySource.codeOnly).toContain("getDerivedStateFromError");
-  });
-
-  it("renders procedural mesh directly when meshUrl is null", async () => {
-    const { codeOnly } = await readSource("src/components/FurnitureProxy.tsx");
-    // The ternary: meshUrl !== null ? <Suspense>...<GltfFurniture/> : procedural
-    expect(codeOnly).toMatch(/meshUrl\s*!==\s*null\s*\?/);
   });
 });
 

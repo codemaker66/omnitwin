@@ -1,7 +1,4 @@
-import { Suspense } from "react";
 import type { CatalogueItem } from "../lib/catalogue.js";
-import { MeshErrorBoundary } from "./MeshErrorBoundary.js";
-import { GltfFurniture } from "./meshes/GltfFurniture.js";
 import { RoundTableMesh } from "./meshes/RoundTableMesh.js";
 import { TrestleTableMesh } from "./meshes/TrestleTableMesh.js";
 import { PlatformMesh } from "./meshes/PlatformMesh.js";
@@ -42,16 +39,7 @@ export function normalizedFurniturePresentationScale(scale: number | undefined):
   return normalizeFurnitureScale(scale);
 }
 
-/**
- * Renders the correct mesh component for a catalogue item.
- *
- * Punch list #28: when item.meshUrl is non-null, loads the .glb model
- * via GltfFurniture (drei's useGLTF). The procedural mesh renders as the
- * Suspense fallback while the model loads, then as the permanent fallback
- * for items that don't have a .glb yet. This means adding a meshUrl to
- * any catalogue entry automatically upgrades it from procedural geometry
- * to the imported model — zero code changes needed per item.
- */
+/** Renders the correct mesh component for a catalogue item. */
 export function FurnitureProxy({
   item,
   position,
@@ -61,50 +49,14 @@ export function FurnitureProxy({
   name,
   scale,
 }: FurnitureProxyProps): React.ReactElement {
-  const resolvedScale = normalizedFurniturePresentationScale(scale);
-  if (resolveFurnitureMeshKind(item) === "crafted") {
-    return (
-      <group
-        name={name}
-        position={[position[0], position[1], position[2]]}
-        rotation={[0, rotationY, 0]}
-        scale={resolvedScale}
-      >
-        <CraftedFurniture item={item} opacity={opacity} colorOverride={colorOverride} />
-      </group>
-    );
-  }
-  const meshUrl = standaloneFurnitureMeshUrl(item);
-  const procedural = renderMesh(item, opacity, colorOverride);
-
   return (
     <group
       name={name}
       position={[position[0], position[1], position[2]]}
       rotation={[0, rotationY, 0]}
-      scale={resolvedScale}
+      scale={normalizedFurniturePresentationScale(scale)}
     >
-      {meshUrl !== null ? (
-        // Suspense covers the LOAD path (procedural shows while drei fetches);
-        // MeshErrorBoundary covers the FAIL path (404, malformed GLB, network
-        // error). Without the boundary, a single bad meshUrl would propagate
-        // up to the root error boundary and crash the entire scene — every
-        // other piece of furniture, the camera rig, the editor UI all gone.
-        // Falling back to the procedural mesh keeps the rest of the scene
-        // alive and the user can still interact with their layout.
-        <MeshErrorBoundary fallback={procedural} meshUrl={meshUrl}>
-          <Suspense fallback={procedural}>
-            <GltfFurniture
-              meshUrl={meshUrl}
-              item={item}
-              opacity={opacity}
-              colorOverride={colorOverride}
-            />
-          </Suspense>
-        </MeshErrorBoundary>
-      ) : (
-        procedural
-      )}
+      {renderMesh(item, opacity, colorOverride)}
     </group>
   );
 }
