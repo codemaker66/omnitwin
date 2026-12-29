@@ -38,12 +38,12 @@ async function settledBox(block: Locator): Promise<{ readonly x: number; readonl
 
 test("job 5: a hold dragged on the Diary's timeline is saved at its new time, from the first screen", async ({ context, page }, testInfo) => {
   const stack = await journeyStack();
-  const { moveAHold, people, venue } = stack;
+  const { moveAHold, people, venue, whoDoes } = stack;
   const { hold, moveMinutes } = moveAHold;
   const time = (instant: string): string => venueTime(instant, venue.timeZone);
   const later = (instant: string): string => new Date(Date.parse(instant) + moveMinutes * 60_000).toISOString();
   await countHands(context, WEB_ORIGIN);
-  await signIn(context, people.staff, { metTheDiaryBefore: true });
+  await signIn(context, whoDoes.job5, { metTheDiaryBefore: true });
   await landAfterSignIn(page, "/dashboard");
 
   // Click 1: the Diary, in the staff header.

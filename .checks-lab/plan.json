@@ -1,0 +1,662 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/journeys/job-13-change-a-line.journey.ts e2e/journeys/support/stack.ts src/__tests__/EventDayOpsPage.test.tsx src/__tests__/EventDayOpsPage.work-kept.test.tsx src/__tests__/OpsHandoffPage.test.tsx src/api/__tests__/changeover-api.test.ts src/api/__tests__/hallkeeper-summary.test.ts src/api/changeover.ts src/api/hallkeeper-summary.ts src/api/next-sheets.ts src/api/sheet-lines.ts src/api/sheet-paper-check.ts src/components/dashboard/EnquiriesView.tsx src/components/dashboard/__tests__/DashboardLayout.test.tsx src/components/dashboard/__tests__/EnquiriesNextSheets.test.tsx src/components/dashboard/enquiries/EnquiryOverview.tsx src/components/dashboard/enquiries/NextSheets.tsx src/components/dashboard/enquiries/__tests__/NextSheets.test.tsx src/components/dashboard/enquiries/__tests__/enquiry-desk-format.test.ts src/components/dashboard/enquiries/enquiry-desk-format.ts src/components/dashboard/enquiries/use-next-sheets.ts src/components/hallkeeper/ChangeLine.tsx src/components/hallkeeper/ChangedSincePack.tsx src/components/hallkeeper/HallkeeperWorkspace.tsx src/components/hallkeeper/PaperCopyStamp.tsx src/components/hallkeeper/SheetChanges.tsx src/components/hallkeeper/SheetStandingMark.tsx src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx src/components/hallkeeper/__tests__/second-tap.test.tsx src/components/hallkeeper/line-work.ts src/components/hallkeeper/second-tap.ts src/components/hallkeeper/useLineWork.ts src/lib/__tests__/kept-ticks.test.ts src/lib/__tests__/role-capabilities.test.ts src/lib/kept-ticks.ts src/lib/progress-sync-queue.ts src/lib/role-capabilities.ts src/lib/sheet-tick-sender.ts src/pages/DashboardPage.tsx src/pages/EventDayOpsPage.tsx src/pages/HallkeeperPage.tsx src/pages/OpsHandoffPage.tsx src/pages/SheetCheckPage.tsx src/pages/__tests__/DashboardPage.next-sheets.test.tsx src/pages/__tests__/HallkeeperPage.author.test.tsx src/pages/__tests__/HallkeeperPage.change-line-doubt.test.tsx src/pages/__tests__/HallkeeperPage.change-line.test.tsx src/pages/__tests__/HallkeeperPage.release.test.tsx src/pages/__tests__/SheetCheckPage.test.tsx src/pages/hallkeeper/DayBoardChangeover.tsx src/pages/hallkeeper/SheetKeptTicks.tsx src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/test/changed-sheet.tsx"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/admin-dietary-retention.test.ts src/__tests__/changeover.test.ts src/__tests__/client-doors-postgres.test.ts src/__tests__/dietary-retention-postgres.test.ts src/__tests__/hallkeeper-day-postgres.test.ts src/__tests__/hallkeeper-summary.test.ts src/__tests__/helpers/changed-sheet-db.ts src/__tests__/internal-demo-review-postgres.test.ts src/__tests__/journeys-seed.test.ts src/__tests__/long-request.test.ts src/__tests__/next-setup-sheets-postgres.test.ts src/__tests__/piece-note-removals-postgres.test.ts src/__tests__/pool-work-after-a-commit.test.ts src/__tests__/preview-sweep-kept-postgres.test.ts src/__tests__/run-cleanup.test.ts src/__tests__/sheet-line-changes-migration.test.ts src/__tests__/sheet-line-changes-postgres.test.ts src/__tests__/sheet-line-changes-table-postgres.test.ts src/__tests__/sheet-line-changes.test.ts src/__tests__/sheet-line-notes-pdf.test.ts src/__tests__/sheet-paper-check-postgres.test.ts src/__tests__/sheet-pdf-privacy.test.ts src/__tests__/sheet-readers-guard.test.ts src/__tests__/sheet-release-identity-postgres.test.ts src/__tests__/sheet-release-identity.test.ts src/db/schema.ts src/index.ts src/lib/changeover.ts src/lib/hallkeeper-progress.ts src/lib/hallkeeper-summary.ts src/lib/sheet-line-changes.ts src/routes/event-plan-lifecycle.ts src/routes/hallkeeper-sheet.ts src/routes/next-setup-sheets.ts src/scripts/journeys-seed.ts src/scripts/journeys-stack.ts src/scripts/run-platform-postgres-tests.ts src/services/booking-move-feed.ts src/services/change-sheet-line.ts src/services/cleanup.ts src/services/hallkeeper-day-data.ts src/services/hallkeeper-day-facts.ts src/services/hallkeeper-pdf-v2.ts src/services/hallkeeper-sheet-v2-data.ts src/services/next-setup-sheets.ts src/services/people-erasure.ts src/services/piece-note-retention.ts src/services/sheet-line-changes.ts src/services/sheet-paper-check.ts src/services/sheet-pdf/blocks.ts src/utils/query.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/sheet-brief.test.ts src/__tests__/sheet-line-changes.test.ts src/__tests__/sheet-line-notes.test.ts src/changeover.ts src/hallkeeper-v2.ts src/index.ts src/next-setup-sheets.ts src/sheet-brief.ts src/sheet-line-changes.ts src/sheet-paper-check.ts"
+        },
+        {
+          "name": "planted-faults-a",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs a"
+        },
+        {
+          "name": "planted-faults-c",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs c"
+        },
+        {
+          "name": "planted-faults-n",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs n"
+        },
+        {
+          "name": "planted-faults-x",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs x"
+        },
+        {
+          "name": "planted-faults-q",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs q"
+        },
+        {
+          "name": "planted-faults-d",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs d"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "event-access-gate",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/event-access.sh --unmigrated pnpm --filter @omnitwin/api test:event-access-db"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs h"
+        },
+        {
+          "name": "planted-faults-m",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs m"
+        },
+        {
+          "name": "planted-faults-t",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs t"
+        },
+        {
+          "name": "planted-faults-u",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs u"
+        },
+        {
+          "name": "planted-faults-v",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs v"
+        },
+        {
+          "name": "planted-faults-p",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs p"
+        },
+        {
+          "name": "planted-faults-i",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs i"
+        },
+        {
+          "name": "planted-faults-j",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs j"
+        },
+        {
+          "name": "planted-faults-k",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs k"
+        },
+        {
+          "name": "planted-faults-e",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs e"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-line.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-line.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-line.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/hallkeeper.spec.ts e2e/button-action-audit.spec.ts e2e/keyboard-focus-performance.spec.ts e2e/sspp-hardening.spec.ts e2e/operational-state-visual-performance.spec.ts e2e/floor-work-its-author.spec.ts --reporter=list --retries=0"
+        },
+        {
+          "name": "every-journey-against-the-real-api",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-w",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs w"
+        },
+        {
+          "name": "planted-faults-y",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs y"
+        },
+        {
+          "name": "planted-faults-z",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs z"
+        }
+      ],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "web",
+        "names": [
+          "escape-lets-go",
+          "a-second-press-on-change-lets-go",
+          "an-untouched-form-is-kept-as-typed",
+          "a-note-alone-is-not-kept",
+          "a-reason-alone-is-not-kept",
+          "the-line-says-nothing-of-what-waits",
+          "unheard-is-called-not-made",
+          "refused-is-called-unknown",
+          "not-said-while-out-of-view",
+          "what-is-typed-lives-with-the-sheet-only",
+          "kept-for-whoever-comes-next",
+          "a-reload-takes-it-unasked",
+          "asked-about-with-nothing-typed",
+          "not-held-against-the-sheet-on-return",
+          "a-line-that-is-gone-is-not-told",
+          "nothing-of-theirs-was-changed",
+          "a-reading-speaks-of-a-press",
+          "another-number-after-a-lost-press-says-nothing-was-changed",
+          "what-was-typed-after-a-lost-press-goes-with-it",
+          "the-keyboard-is-on-nothing-after-looked",
+          "the-keyboard-goes-to-the-heading-though-there-is-a-list",
+          "the-keyboard-is-taken-from-elsewhere"
+        ]
+      }
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "a": {
+      "steps": [],
+      "faults": {
+        "against": "against-a.txt",
+        "pkg": "web",
+        "names": [
+          "sales-are-asked-for",
+          "a-planner-is-asked-for",
+          "the-desk-is-given-no-venue",
+          "asked-with-no-panel",
+          "rows-that-move",
+          "waits-for-ever-on-lost-counts",
+          "waits-for-no-room",
+          "one-that-is-over-stays",
+          "days-by-the-hours",
+          "another-clock",
+          "the-sheet-of-no-event",
+          "a-rest-that-is-not-there",
+          "a-guess-at-the-rest",
+          "two-layouts-that-read-alike",
+          "a-link-with-no-day-in-its-name"
+        ]
+      }
+    },
+    "c": {
+      "steps": [],
+      "faults": {
+        "against": "against-c.txt",
+        "pkg": "web",
+        "names": [
+          "a-changed-line-reads-as-another-version",
+          "the-lines-mark-is-not-sent",
+          "may-have-changed-said-as-changed",
+          "the-events-are-not-sent",
+          "an-older-api-leaves-the-floor-without-a-changeover"
+        ]
+      }
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "the-line-as-somebody-else-left-it-is-overwritten",
+          "any-version-of-the-page",
+          "an-event-that-is-off",
+          "the-same-press-is-a-second-change",
+          "a-key-used-for-another-change-is-answered-as-made",
+          "changes-nothing-is-written",
+          "every-change-is-told-by-itself",
+          "a-hallkeeper-may-change",
+          "another-venues-manager-may-change",
+          "a-new-version-has-the-old-ones-changes",
+          "the-old-changes-are-not-spoken-of",
+          "the-summary-counts-the-old-check",
+          "the-summary-counts-for-the-old-number",
+          "a-check-of-an-unread-note-is-kept",
+          "the-days-print-leaves-the-change-out",
+          "the-paper-has-no-mark-of-its-lines"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "api",
+        "names": [
+          "half-a-character-of-a-name"
+        ]
+      }
+    },
+    "n": {
+      "steps": [],
+      "faults": {
+        "against": "against-n.txt",
+        "pkg": "api",
+        "names": [
+          "a-layout-taken-back-is-listed",
+          "a-layout-with-no-version-is-listed",
+          "any-layout-is-listed",
+          "another-rooms-layout",
+          "the-first-layout-only",
+          "a-sheet-for-each-booking",
+          "a-sheet-for-one-event-only",
+          "a-hold-is-listed",
+          "a-cancelled-event-is-listed",
+          "one-that-is-over-is-listed",
+          "one-that-has-begun-is-gone",
+          "the-eighth-day-too",
+          "seven-times-24-hours",
+          "days-from-midnight",
+          "the-eighth-days-whole-hire",
+          "another-venues-too",
+          "the-rest-uncounted",
+          "a-count-that-is-not-one",
+          "a-title-of-any-length",
+          "anyone-signed-in-may-ask",
+          "sales-may-ask",
+          "a-venue-is-found-out"
+        ]
+      }
+    },
+    "m": {
+      "steps": [],
+      "faults": {
+        "against": "against-m.txt",
+        "pkg": "api",
+        "names": [
+          "a-change-can-be-deleted",
+          "no-limit-on-the-wait",
+          "one-press-can-make-two"
+        ]
+      }
+    },
+    "t": {
+      "steps": [],
+      "faults": {
+        "against": "against-t.txt",
+        "pkg": "types",
+        "names": [
+          "nought-is-a-number",
+          "the-plans-number-lost",
+          "you-on-paper",
+          "two-lines-that-meet-again-read-as-approved",
+          "an-outsider-reads-as-the-venue",
+          "removed-words-not-said",
+          "a-damaged-mark-is-dropped",
+          "chairs-follow-the-changed-tables",
+          "the-store-list-follows-a-change",
+          "every-changed-lines-note-is-marked-on-the-plan"
+        ]
+      }
+    },
+    "u": {
+      "steps": [],
+      "faults": {
+        "against": "against-u.txt",
+        "pkg": "api",
+        "names": [
+          "an-outsider-is-told-who",
+          "everybody-gets-the-press",
+          "the-linen-keeps-the-old-note",
+          "a-check-stands-for-any-note",
+          "a-note-changed-back-is-another",
+          "last-change-of-the-sheet-not-of-the-line"
+        ]
+      }
+    },
+    "v": {
+      "steps": [],
+      "faults": {
+        "against": "against-v.txt",
+        "pkg": "api",
+        "names": [
+          "a-table-more-is-not-counted",
+          "the-chairs-follow-the-tables",
+          "said-to-a-page-that-did-not-ask"
+        ]
+      }
+    },
+    "p": {
+      "steps": [],
+      "faults": {
+        "against": "against-p.txt",
+        "pkg": "web",
+        "names": [
+          "the-number-is-not-selected",
+          "two-presses-make-two",
+          "every-press-a-new-key",
+          "another-number-under-the-old-key",
+          "offline-after-a-lost-answer-says-nothing-changed",
+          "a-lost-answer-is-not-looked-for",
+          "the-colleagues-change-is-not-named",
+          "the-keyboard-is-lost",
+          "anybody-sees-change",
+          "the-check-is-not-spoken-of",
+          "the-new-version-is-looked-at",
+          "a-refused-tick-is-lost"
+        ]
+      }
+    },
+    "w": {
+      "steps": [],
+      "faults": {
+        "against": "against-w.txt",
+        "pkg": "web",
+        "names": [
+          "m3-the-number-on-the-page-holds-a-doubted-press-back",
+          "m3-the-button-does-not-name-the-number",
+          "m4-the-reset-does-not-say-it",
+          "m4-the-reset-says-it-of-every-sheet",
+          "m5-the-other-plan-is-not-said",
+          "m5-the-floor-is-told-of-the-other-plan",
+          "m5-the-first-plan-is-looked-at-for-each",
+          "m6-what-was-typed-after-has-read-the-colleagues-change",
+          "m6-the-news-gives-the-colleagues-number-as-ones-own",
+          "m7-a-later-change-is-not-said",
+          "m7-not-in-sight",
+          "m7-the-news-outlives-its-reading",
+          "m8-not-read-when-the-connection-is-back",
+          "m8-not-read-when-looked-at-again",
+          "m8-not-read-once-a-minute",
+          "m8-two-readings-at-a-time",
+          "m8-the-doubt-stays-though-the-sheet-does-not-have-it",
+          "m8-never-stops-reading",
+          "m8-an-older-reading-ends-a-newer-doubt",
+          "m9-kept-by-the-event-of-the-sheet",
+          "m9-put-into-another-events-form",
+          "m9-not-said-where-the-event-has-gone",
+          "m10-the-second-tap-is-taken",
+          "m10-a-key-held-down-presses",
+          "m10-typing-does-not-end-the-wait",
+          "m10-closing-is-no-move",
+          "m10-opening-is-no-move",
+          "m11-a-note-alone-is-called-a-number",
+          "m11-the-note-beside-the-number-is-not-said",
+          "m12-a-press-on-its-way-is-called-not-sent",
+          "m12-its-end-is-not-heard",
+          "m12-made-and-not-said-where-the-sheet-cannot-be-read",
+          "m13-a-second-press-refused-says-nothing-was-changed",
+          "m13-a-server-of-another-release-is-pressed-again",
+          "m15-the-old-copies-say-it-themselves",
+          "m15-the-note-does-not-say-who-reads-it",
+          "m15-the-reason-does-not-say-where-it-is-printed"
+        ]
+      }
+    },
+    "x": {
+      "steps": [],
+      "faults": {
+        "against": "against-x.txt",
+        "pkg": "web",
+        "names": [
+          "m2-the-owner-is-told-to-read-again",
+          "m2-a-sheet-served-so-says-nothing-of-itself",
+          "m2-the-venue-is-told-to-ask-the-venue",
+          "m2-the-paper-check-asks-for-a-new-copy",
+          "m4-no-way-to-the-sheet",
+          "m4-a-way-from-every-change",
+          "m4-the-way-names-no-event",
+          "m4-said-where-no-line-differs",
+          "m4-not-asked-again",
+          "m4-the-event-page-does-not-say-it",
+          "m4-the-pack-does-not-say-it",
+          "m4-the-link-is-printed",
+          "m8-somebody-at-the-venue-is-ones-self"
+        ]
+      }
+    },
+    "i": {
+      "steps": [],
+      "faults": {
+        "against": "against-i.txt",
+        "pkg": "api",
+        "names": [
+          "m1-the-page-does-not-ask-the-approved-sheet-for-a-check",
+          "m2-a-sheet-of-no-event-is-served-as-the-one-that-holds",
+          "m2-paper-of-no-event-says-nothing",
+          "m2-the-check-drops-what-the-copy-has-to-say",
+          "m4-the-summary-counts-unasked",
+          "m5-another-events-changes-are-said",
+          "m5-another-rooms-changes-are-said",
+          "m5-the-floor-is-served-another-plans-changes",
+          "m5-one-made-since-is-looked-at-too",
+          "m5-anothers-venue-may-be-looked-at",
+          "m14-another-reason-is-the-same-press",
+          "m14-a-note-is-compared-uncleaned",
+          "m14-another-note-that-changed-nothing-is-the-same-press"
+        ]
+      }
+    },
+    "j": {
+      "steps": [],
+      "faults": {
+        "against": "against-j.txt",
+        "pkg": "types",
+        "names": [
+          "m4-counts-a-line-changed-back",
+          "m4-counts-the-cloths-with-the-tables",
+          "m5-counts-presses-and-not-lines",
+          "m1-the-cloths-do-not-say-the-tables-change"
+        ]
+      }
+    },
+    "k": {
+      "steps": [],
+      "faults": {
+        "against": "against-k.txt",
+        "pkg": "api",
+        "names": [
+          "m1-a-changed-number-of-cloths-brings-the-old-note-back",
+          "m1-the-old-words-go-though-another-line-has-them",
+          "m1-the-new-words-do-not-come",
+          "m1-tables-of-another-part-of-the-room-count",
+          "m1-a-new-note-is-guessed-onto-the-cloths",
+          "m1-the-cloths-check-outlives-the-tables-note",
+          "m1-the-tables-change-is-not-named-for-the-cloths",
+          "m2-an-owner-is-sent-to-an-event-they-cannot-open",
+          "m2-an-owner-not-let-in-is-told-nothing",
+          "m5-one-looked-at-is-said-again",
+          "m5-one-changed-back-is-said",
+          "m5-one-made-after-the-approval-is-said"
+        ]
+      }
+    },
+    "y": {
+      "steps": [],
+      "faults": {
+        "against": "against-y.txt",
+        "pkg": "web",
+        "names": [
+          "n1-an-answer-stays-below-the-edge",
+          "n2-only-the-first-answer-is-shown",
+          "n3-the-whole-form-is-moved-instead",
+          "n4-a-refusal-with-no-lost-answer-before-it-is-in-doubt"
+        ]
+      }
+    },
+    "q": {
+      "steps": [],
+      "faults": {
+        "against": "against-q.txt",
+        "pkg": "types",
+        "names": [
+          "n1-a-line-leaves-out-the-words-that-another-line-has",
+          "n1-the-cloths-own-new-note-is-left-out",
+          "n1-the-cloths-say-the-tables-new-note-again",
+          "n1-cloths-leave-out-what-only-another-part-says",
+          "n1-the-cloths-say-the-tables-note-again",
+          "n1-the-sash-says-the-chairs-note-again",
+          "n1-the-second-of-two-says-the-chairs-note-again",
+          "n1-the-chairs-leave-out-what-their-table-says",
+          "n1-nobody-says-whose-a-changed-note-is",
+          "n1-an-approved-line-names-its-places",
+          "n1-two-lines-in-one-part-are-not-told-apart",
+          "n1-a-note-of-the-day-wears-the-plans-number",
+          "n1-a-note-that-went-leads-to-its-number",
+          "n1-cloths-without-a-piece-lose-the-plans-number",
+          "n5-the-chairs-same-note-is-called-changed",
+          "n5-the-cloths-note-takes-the-tables"
+        ]
+      }
+    },
+    "d": {
+      "steps": [],
+      "faults": {
+        "against": "against-d.txt",
+        "pkg": "api",
+        "names": [
+          "n1-paper-gives-every-same-word-the-number",
+          "n1-paper-does-not-say-whose-note",
+          "n5-paper-lists-no-number-that-holds-for-some",
+          "n5-paper-says-the-words-of-a-note-that-went",
+          "n5-paper-does-not-say-that-only-some-have-it",
+          "n5-any-line-speaks-for-a-guests-chair"
+        ]
+      }
+    },
+    "e": {
+      "steps": [],
+      "faults": {
+        "against": "against-e.txt",
+        "pkg": "api",
+        "names": [
+          "n3-cloths-put-back-keep-words-of-their-own",
+          "n3-cloths-put-back-to-the-approved-note-keep-it",
+          "n3-put-back-is-only-to-the-approved-note",
+          "n3-put-back-counts-as-the-approved-note",
+          "n3-a-space-more-is-another-note",
+          "n3-held-against-the-approved-note-alone",
+          "n3-the-tables-change-meanwhile-is-forgotten",
+          "n3-the-tables-change-is-told-of-cloths-with-their-own",
+          "n3-the-copy-from-before-the-mistake-stays-wrong",
+          "n3-words-that-stand-twice-are-two-notes"
+        ]
+      }
+    },
+    "z": {
+      "steps": [],
+      "faults": {
+        "against": "against-z.txt",
+        "pkg": "web",
+        "names": [
+          "n2-the-form-does-not-say-the-new-note",
+          "n2-a-note-put-back-is-not-told-by-the-sheet",
+          "n2-a-note-put-back-is-not-told-to-a-press",
+          "n2-a-press-forgets-the-note-it-was-told",
+          "n2-ones-own-lost-note-is-told-as-news",
+          "n4-counted-by-when-the-page-got-to-the-tap",
+          "n4-a-tap-before-the-page-was-drawn-is-taken",
+          "n4-the-half-second-begins-before-the-page-is-drawn",
+          "n4-a-key-does-not-end-it-before-the-page-is-drawn",
+          "n4-closing-a-message-starts-no-wait",
+          "n4-letting-words-go-starts-no-wait",
+          "n6-stops-looking-once-a-sheet-did-not-have-it"
+        ]
+      }
+    }
+  }
+}

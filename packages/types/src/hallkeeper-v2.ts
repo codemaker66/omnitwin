@@ -6,6 +6,8 @@ import { GangwayReviewSchema } from "./gangway-review.js";
 import { TimezoneSchema, DEFAULT_VENUE_TIMEZONE } from "./venue.js";
 import { ZONES, ZoneSchema, type Zone } from "./zone.js";
 import { SheetPaperCheckSchema } from "./sheet-paper-check.js";
+import { SheetEventNumbersSchema } from "./sheet-guests.js";
+import { LinesSinceApprovedSchema, SheetLineChangesSchema } from "./sheet-line-changes.js";
 
 // Re-export the Zone primitives so existing import paths through
 // hallkeeper-v2 (including the `index.ts` re-export block) continue to
@@ -253,6 +255,29 @@ export const HallkeeperSheetV2Schema = z.object({
   }),
   timing: TimingSchema.nullable(),
   /**
+   * How many the event is for, as it stands now: the numbers of the event
+   * that gives this sheet its times, null when none does (sheet-guests.ts).
+   * Added when the sheet is served, never stored in a frozen snapshot;
+   * absent from snapshots and older servers, and a page from before it
+   * leaves it out.
+   */
+  eventNumbers: SheetEventNumbersSchema.nullable().optional(),
+  /**
+   * The lines the venue has changed since this version was approved, for the
+   * event this sheet stands for (sheet-line-changes.ts). The rows below carry
+   * the numbers and notes that hold; this says what the plan shows, what was
+   * changed, by whom and when. Added when the sheet is served, never stored in
+   * a frozen snapshot; a page from before it leaves it out.
+   */
+  lineChanges: SheetLineChangesSchema.optional(),
+  /**
+   * True where this plan serves an event that its reader, on the client's side,
+   * is not let in to: `timing` leaves that event's hours out, and whoever draws
+   * the sheet says to ask the venue for them, never that there are none. It is
+   * the reader's answer alone and is written into no snapshot.
+   */
+  hoursWithVenue: z.boolean().optional(),
+  /**
    * Planner-authored human context — special instructions, day-of
    * contact, per-phase deadlines, access notes. Null when the planner
    * hasn't filled any of it out yet; renderers should hide the
@@ -305,12 +330,70 @@ export const HallkeeperSheetV2Schema = z.object({
 export type HallkeeperSheetV2 = z.infer<typeof HallkeeperSheetV2Schema>;
 
 // ---------------------------------------------------------------------------
+// A row's tick, and the number it was pressed at
+//
+// A row's key says what stands where, and not how many: "Round table" keeps
+// its key when the layout goes from 2 to 12, and with it the tick somebody
+// gave it at 2. So a tick says the number the row read when it was pressed,
+// and the sheet, the paper and the Day Board's count all ask this one rule
+// whether it still stands.
+// ---------------------------------------------------------------------------
+
+/**
+ * Whether a row's tick stands for the row as the sheet lists it now: the
+ * number is the one it was pressed at. A tick that carries none (from before
+ * ticks kept their number, or from an older page or server) stands whatever
+ * the row says, as every tick did.
+ */
+export function tickStandsFor(tickedAt: number | null | undefined, qtyNow: number): boolean {
+  return tickedAt === null || tickedAt === undefined || tickedAt === qtyNow;
+}
+
+// ---------------------------------------------------------------------------
+// When a tick was pressed, and what the server may answer it
+//
+// A tablet in a dead spot can hold a tick for hours, a weak signal for a
+// minute, and the room goes on without it. So every tick and every clearing
+// says when it was pressed, and the server answers 409 where that press is no
+// longer the last word. One from a page of before says nothing, is taken as
+// made when it arrives, and never meets that answer. Every tick made on an
+// event's sheet says which event it was for.
+// ---------------------------------------------------------------------------
+
+/** The row was taken off, by anybody, after the tick was pressed. */
+export const TICK_CLEARED_SINCE = "TICK_CLEARED_SINCE";
+
+export const TickClearedSinceSchema = z.object({
+  code: z.literal(TICK_CLEARED_SINCE),
+  details: z.object({
+    /** Who took it off, or null when their account is gone. */
+    clearedBy: z.string().nullable(),
+    /** When they did, by their own press. */
+    clearedAt: z.iso.datetime(),
+  }),
+});
+
+export type TickClearedSince = z.infer<typeof TickClearedSinceSchema>;
+
+/** The row was checked, by anybody, after the clearing was pressed. */
+export const TICK_CHECKED_SINCE = "TICK_CHECKED_SINCE";
+
+export const TickCheckedSinceSchema = z.object({ code: z.literal(TICK_CHECKED_SINCE) });
+
+/** The tick says which event it was pressed for, and the layout no longer
+ *  serves that one: it is never given to the next. */
+export const TICK_EVENT_NOT_SERVED = "TICK_EVENT_NOT_SERVED";
+
+export const TickEventNotServedSchema = z.object({ code: z.literal(TICK_EVENT_NOT_SERVED) });
+
+// ---------------------------------------------------------------------------
 // HallkeeperSheetSummary — the Day Board's one line about a sheet
 //
 // "Ready by 16:00 · 12 of 43 checked" on each room's slot, counted by the
 // server from the sheet's own rows and the shared check marks, so the board
 // and the sheet can never disagree. Checks left from rows a re-save removed
-// are not counted, as the sheet does not count them.
+// are not counted, as the sheet does not count them, and neither is a check
+// given to another number of the row's pieces (tickStandsFor).
 // ---------------------------------------------------------------------------
 
 export const HallkeeperSheetSummarySchema = z.object({
@@ -328,6 +411,12 @@ export const HallkeeperSheetSummarySchema = z.object({
    * #454's first review round, too.
    */
   setupFrom: z.iso.datetime().nullable().optional(),
+  /**
+   * How many lines read otherwise than they were approved, for this event
+   * (linesSinceApproved). Sent only to a request that asks with
+   * `changedLines=true`, for the same reason. Absent from servers older than it.
+   */
+  changedLines: LinesSinceApprovedSchema.optional(),
   /** The sheet's rows. */
   total: z.number().int().nonnegative(),
   /** Of those rows, how many are checked. */

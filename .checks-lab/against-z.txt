@@ -1,0 +1,3 @@
+src/pages/__tests__/HallkeeperPage.change-line-doubt.test.tsx
+src/pages/__tests__/HallkeeperPage.change-line.test.tsx
+src/components/hallkeeper/__tests__/second-tap.test.tsx
