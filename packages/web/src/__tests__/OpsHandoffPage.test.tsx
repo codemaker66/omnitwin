@@ -38,6 +38,10 @@ vi.mock("../api/ops-handoff.js", () => ({
   getOpsHandoffPack: mockGetOpsHandoffPack,
 }));
 
+// Whether a line of the pack's sheet was changed since its plan was approved.
+const sinceApproved = vi.hoisted(() => ({ get: vi.fn() }));
+vi.mock("../api/hallkeeper-summary.js", () => ({ getLinesSinceApproved: sinceApproved.get }));
+
 vi.mock("../components/ai/AIDraftPanel.js", () => ({
   AIDraftPanel: ({ title }: { readonly title: string }) => (
     <section aria-label={title}>AI draft panel mocked for ops handoff tests.</section>
@@ -286,6 +290,8 @@ function renderPage(): void {
 
 beforeEach(() => {
   mockGetOpsHandoffPack.mockReset();
+  sinceApproved.get.mockReset();
+  sinceApproved.get.mockResolvedValue({ lines: 0, numbers: 0 });
 });
 
 afterEach(() => {
@@ -313,6 +319,27 @@ describe("OpsHandoffPage", () => {
     expect(screen.getAllByText("Supplier coordination check").length).toBeGreaterThan(0);
     expect(screen.getByText("What changed")).toBeTruthy();
     expect(screen.getByText("BEO internal operations handoff from approved planning data.")).toBeTruthy();
+  });
+
+  it("says that a pack is from the plan as approved once lines of its sheet were changed, with the way to the sheet that is left off the print", async () => {
+    const event = "00000000-0000-4000-8000-0000000004e1";
+    const bundle = fixtureBundle();
+    mockGetOpsHandoffPack.mockResolvedValue({ ...bundle, pack: { ...bundle.pack, eventId: event } });
+    sinceApproved.get.mockResolvedValue({ lines: 2, numbers: 2 });
+    renderPage();
+    const words = await screen.findByText("Made from the plan as approved. 2 lines have been changed since: the setup sheet has the numbers that hold.");
+    expect(words.compareDocumentPosition(screen.getByText("Pick list")) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(screen.getByRole("link", { name: "Open the setup sheet" }).getAttribute("href")).toBe(`/hallkeeper/${bundle.pack.configId}?eventId=${event}`);
+    const css = readFileSync(resolve(import.meta.dirname, "../pages/OpsHandoffPage.css"), "utf8");
+    expect(css.slice(css.indexOf("@media print"))).toMatch(/\.ops-handoff-since a[^{]*\{[^}]*display: none/u);
+  });
+
+  it("does not ask after changed lines for a pack that names no event", async () => {
+    mockGetOpsHandoffPack.mockResolvedValue(fixtureBundle());
+    renderPage();
+    await screen.findByText("Pick list");
+    expect(sinceApproved.get).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Made from the plan as approved/u)).toBeNull();
   });
 
   it("gives the compile time on the venue's clock, and names it for a device on another", async () => {

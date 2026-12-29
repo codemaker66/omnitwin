@@ -5,6 +5,7 @@ import { ApiError } from "../../../api/client.js";
 import { __resetClockForTests, clockSampleCount } from "../../../lib/clock-offset.js";
 import { forgetUnsentWords } from "../../../lib/unsent-words.js";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
+import { REPLY_FINISHED, REPLY_NOT_CONFIRMED, REPLY_READERS } from "../ClientReply.js";
 import {
   ALREADY_OPEN,
   ASK_NOT_CONFIRMED,
@@ -31,12 +32,14 @@ const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   list: vi.fn(),
   reopen: vi.fn(),
+  send: vi.fn(),
 }));
 vi.mock("../../../api/conversations.js", () => ({
   getEventConversation: mocks.conversation,
   createEventRequest: mocks.create,
   listEventRequests: mocks.list,
   reopenEventRequest: mocks.reopen,
+  sendMessage: mocks.send,
 }));
 
 const EVENT = "00000000-0000-4000-8000-00000000e001";
@@ -627,6 +630,223 @@ describe("the words and the slot", () => {
   });
 });
 
+describe("a request the client made by phone", () => {
+  const opening = (over: Partial<Message>): Message => ({ ...said("Asked by phone.\nChairs × 10 · Soon\nTen more for the top table.", 1), kind: "request", ...over });
+  const phoned = made({ bookingId: live.bookingId, kind: "chairs", quantity: 10, urgency: "soon", detail: "Ten more for the top table." });
+  const LINE = "Asked by phone, written down by Elaine.";
+  const card = async (): Promise<HTMLElement> => within(await screen.findByRole("list", { name: "Your requests" })).getByRole("listitem");
+
+  it("stands among their own, says who wrote it down, and can be written back on", async () => {
+    requestsNow = [phoned];
+    conversationNow = snapshot([opening({})]);
+    renderRequests();
+    expect(await screen.findByText(LINE)).toBeTruthy();
+    const place = await card();
+    expect(within(place).getByText(LINE)).toBeTruthy();
+    expect(within(place).getByText("Ten more for the top table.")).toBeTruthy();
+    expect(within(place).getByRole("textbox", { name: "Write back about Chairs × 10" })).toBeTruthy();
+    // The opening words are the request itself, and no message of the house's.
+    expect(within(place).queryByRole("list", { name: "Messages about Chairs × 10" })).toBeNull();
+  });
+
+  it("says nothing of a phone where the client typed it", async () => {
+    requestsNow = [phoned];
+    conversationNow = snapshot([opening({ authorUserId: morag.id, authorName: "Morag", authorRole: "client" }), step("The house has seen this.", 2)]);
+    renderRequests();
+    expect(await within(await card()).findByText("The house has seen this.")).toBeTruthy();
+    expect(screen.queryByText(/by phone/u)).toBeNull();
+  });
+});
+
+describe("writing back on a request", () => {
+  const WORDS = "Could they be the gilt ones?";
+  const LOST = new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
+  const chairs = (over: Partial<VenueRequest> = {}): VenueRequest => ({
+    ...made({ bookingId: live.bookingId, kind: "chairs", quantity: 10, urgency: "soon", detail: null }), ...over,
+  });
+  const mine = (body: string, cursor: number): Message => ({ ...said(body, cursor), authorUserId: morag.id, authorName: "Morag", authorRole: "client" });
+  const field = (): Promise<HTMLTextAreaElement> => screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Write back about Chairs × 10" });
+  const form = (): HTMLElement => screen.getByRole("form", { name: "Write back about Chairs × 10" });
+  const press = (name: string): void => { fireEvent.click(within(form()).getByRole("button", { name })); };
+  const trouble = async (): Promise<string> => (await within(form()).findByRole("alert")).textContent ?? "";
+  const keys = (): readonly string[] => mocks.send.mock.calls.map((call) => (call[1] as { idempotencyKey: string }).idempotencyKey);
+  async function write(words: string): Promise<void> { fireEvent.change(await field(), { target: { value: words } }); }
+
+  it("goes into that request's own conversation and stands there at once, with the field empty again", async () => {
+    requestsNow = [chairs()];
+    conversationNow = snapshot([said("We can only spare 6. Is that all right?", 2)]);
+    mocks.send.mockResolvedValue(mine(WORDS, 3));
+    renderRequests();
+    // Who reads it is said before anything is written.
+    expect((await field()).getAttribute("aria-describedby")).not.toBeNull();
+    expect(within(form()).getByText(REPLY_READERS)).toBeTruthy();
+    await write(`  ${WORDS} `);
+    press("Send");
+    const messages = await screen.findByRole("list", { name: "Messages about Chairs × 10" });
+    expect(await within(messages).findByText(WORDS)).toBeTruthy();
+    expect(within(messages).getByText("You")).toBeTruthy();
+    expect(mocks.send).toHaveBeenCalledTimes(1);
+    expect(mocks.send).toHaveBeenCalledWith(THREAD, { body: WORDS, idempotencyKey: expect.any(String) as string });
+    expect((await field()).value).toBe("");
+    const status = screen.getByRole("region", { name: "Requests" }).querySelector(".client-request-announcer");
+    expect(status?.textContent).toBe("Chairs × 10: your message was sent");
+    // The next readings bring it again, and it is no news to its writer.
+    conversationNow = snapshot([said("We can only spare 6. Is that all right?", 2), mine(WORDS, 3)]);
+    const polls = mocks.conversation.mock.calls.length;
+    await waitFor(() => { expect(mocks.conversation.mock.calls.length).toBeGreaterThan(polls + 1); });
+    expect(within(messages).getAllByText(WORDS)).toHaveLength(1);
+    expect(status?.textContent).toBe("Chairs × 10: your message was sent");
+  });
+
+  it("sends nothing when nothing is written, and leads to the field", async () => {
+    requestsNow = [chairs()];
+    renderRequests();
+    const box = await field();
+    press("Send");
+    expect(mocks.send).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(box);
+  });
+
+  it("is kept when no clear answer comes, and goes under the same key when it is sent again as it is", async () => {
+    requestsNow = [chairs()];
+    mocks.send.mockRejectedValueOnce(LOST).mockResolvedValueOnce(mine(WORDS, 3));
+    renderRequests();
+    await write(WORDS);
+    press("Send");
+    expect(await trouble()).toBe(REPLY_NOT_CONFIRMED);
+    expect((await field()).value).toBe(WORDS);
+    press("Send again");
+    await waitFor(() => { expect(within(form()).queryByRole("alert")).toBeNull(); });
+    expect(await screen.findByText(WORDS)).toBeTruthy();
+    expect(keys()).toHaveLength(2);
+    expect(keys()[1]).toBe(keys()[0]);
+    expect((await field()).value).toBe("");
+  });
+
+  it("leaves the field by itself once the conversation shows that it had arrived", async () => {
+    requestsNow = [chairs()];
+    // The same words, sent earlier: they are no sign of this one.
+    conversationNow = snapshot([mine(WORDS, 2)]);
+    renderRequests();
+    await screen.findByText(WORDS);
+    mocks.send.mockRejectedValueOnce(LOST);
+    await write(WORDS);
+    press("Send");
+    expect(await trouble()).toBe(REPLY_NOT_CONFIRMED);
+    const polls = mocks.conversation.mock.calls.length;
+    await waitFor(() => { expect(mocks.conversation.mock.calls.length).toBeGreaterThan(polls + 1); });
+    expect((await field()).value).toBe(WORDS);
+    conversationNow = snapshot([mine(WORDS, 2), mine(WORDS, 5)]);
+    await waitFor(() => { expect(within(form()).queryByRole("alert")).toBeNull(); });
+    expect((await field()).value).toBe("");
+    expect(screen.getAllByText(WORDS)).toHaveLength(2);
+  });
+
+  it("is a new message once its words are changed, and says what is not known of the one before", async () => {
+    requestsNow = [chairs()];
+    mocks.send.mockRejectedValueOnce(LOST).mockResolvedValueOnce(mine("The red ones, please.", 4));
+    renderRequests();
+    await write(WORDS);
+    press("Send");
+    await trouble();
+    await write("The red ones, please.");
+    expect(await trouble()).toBe(`This page cannot tell whether the house has “${WORDS}”. If it does, it shows above. What is written here now has not been sent.`);
+    press("Send");
+    await waitFor(() => { expect(mocks.send).toHaveBeenCalledTimes(2); });
+    expect(keys()[1]).not.toBe(keys()[0]);
+    expect(mocks.send.mock.calls[1]?.[1]).toMatchObject({ body: "The red ones, please." });
+  });
+
+  it("says a refusal in the house's words, and speaks of that try alone after one nobody could confirm", async () => {
+    requestsNow = [chairs()];
+    const busy = new ApiError(429, "Too many messages. Try again in a minute.", "RATE_LIMITED");
+    mocks.send.mockRejectedValueOnce(busy).mockRejectedValueOnce(LOST).mockRejectedValueOnce(busy);
+    renderRequests();
+    await write(WORDS);
+    press("Send");
+    expect(await trouble()).toBe("Too many messages. Try again in a minute.");
+    press("Send");
+    await waitFor(async () => { expect(await trouble()).toBe(REPLY_NOT_CONFIRMED); });
+    press("Send again");
+    await waitFor(async () => { expect(await trouble()).toBe("Too many messages. Try again in a minute. This try was not sent; the house may have the one before it."); });
+    expect(new Set(keys()).size).toBe(1);
+    expect((await field()).value).toBe(WORDS);
+  });
+
+  it("keeps what is written after it while it is on its way", async () => {
+    requestsNow = [chairs()];
+    let land: () => void = () => undefined;
+    mocks.send.mockImplementation(() => new Promise<Message>((resolve) => { land = () => { resolve(mine(WORDS, 3)); }; }));
+    renderRequests();
+    await write(WORDS);
+    press("Send");
+    expect(within(form()).getByRole("button", { name: "Sending…" }).getAttribute("aria-busy")).toBe("true");
+    press("Sending…");
+    await write(`${WORDS} And two for the stage.`);
+    await act(async () => { land(); await Promise.resolve(); });
+    expect((await field()).value).toBe("And two for the stage.");
+    expect(mocks.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("is kept for the person and the request while the page is open, and a reload asks first", async () => {
+    const reloadIsAsked = (): boolean => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    requestsNow = [chairs()];
+    renderRequests();
+    await write(WORDS);
+    expect(reloadIsAsked()).toBe(true);
+    cleanup();
+    renderRequests();
+    expect((await field()).value).toBe(WORDS);
+    act(() => { useAuthStore.getState().setUser({ ...morag, id: "00000000-0000-4000-8000-0000000000ac", name: "Isla" }); });
+    expect(screen.queryByDisplayValue(WORDS)).toBeNull();
+    act(() => { useAuthStore.getState().setUser(morag); });
+    await write("");
+    expect(reloadIsAsked()).toBe(false);
+  });
+
+  it("does not open a finished request again, says so, and offers to ask for something else", async () => {
+    requestsNow = [chairs({ state: "resolved", outcome: "done", ownerName: "Elaine", resolvedAt: "2026-10-10T13:05:00.000Z" })];
+    mocks.send.mockResolvedValue(mine(WORDS, 3));
+    renderRequests();
+    await field();
+    expect(form().textContent).toContain(REPLY_FINISHED);
+    await write(WORDS);
+    press("Send");
+    expect(await screen.findByText(WORDS)).toBeTruthy();
+    expect(mocks.reopen).not.toHaveBeenCalled();
+    expect(screen.getByText("Done.")).toBeTruthy();
+    press("Ask for something else");
+    const composer = await screen.findByRole("form", { name: "Ask the house for something" });
+    await waitFor(() => { expect(composer.contains(document.activeElement)).toBe(true); });
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it("says nothing of a finished request while it is open, and is offered only on this person's own", async () => {
+    requestsNow = [
+      chairs({ state: "accepted", ownerName: "Elaine" }),
+      chairs({ id: "00000000-0000-4000-8000-0000000000d3", kind: "tables", quantity: 2, requestedByUserId: "00000000-0000-4000-8000-0000000000ab" }),
+      chairs({ id: "00000000-0000-4000-8000-0000000000d4", kind: "cleaning", quantity: null, threadId: null }),
+    ];
+    renderRequests();
+    await field();
+    expect(screen.getAllByRole("form")).toHaveLength(1);
+    expect(form().textContent).not.toContain(REPLY_FINISHED);
+    expect(within(form()).queryByRole("button", { name: "Ask for something else" })).toBeNull();
+  });
+
+  it("stays, and cannot be sent, once the link to the event has gone", async () => {
+    requestsNow = [chairs()];
+    renderRequests();
+    await write(WORDS);
+    conversationNow = () => Promise.reject(new ApiError(403, "This conversation is not yours to read.", "FORBIDDEN"));
+    await screen.findByText(LINK_REVOKED);
+    expect((await field()).value).toBe(WORDS);
+    expect(within(form()).getByRole("button", { name: "Send" })).toHaveProperty("disabled", true);
+    fireEvent.submit(form());
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+});
+
 describe("a finished request that is not right", () => {
   const REASON = "The benches are too low for the older guests.";
   const finished = (): VenueRequest => ({
@@ -710,6 +930,33 @@ describe("a finished request that is not right", () => {
     expect(await screen.findByText(/This request is open again/u)).toBeTruthy();
     expect(reason().value).toBe(REASON);
     expect(screen.getByRole("button", { name: "Reopen it" })).toHaveProperty("disabled", true);
+    const reopenedBy = (words: string, cursor: number): Message => ({ ...step(words, cursor), createdAt: new Date(Date.now() + 2_000).toISOString() });
+    const wrote = (body: string, cursor: number): Message => ({ ...said(body, cursor), authorUserId: morag.id, authorName: "Morag", authorRole: "client" });
+    // The same words from before it was reopened are not these.
+    conversationNow = snapshot([wrote(REASON, 2), reopenedBy("Reopened by Morag.", 4)]);
+    expect(await screen.findByText("Reopened by Morag.")).toBeTruthy();
+    expect(reason().value).toBe(REASON);
+    // Nor are the same words from somebody else who is linked to the event.
+    const theirs = (): readonly HTMLElement[] => within(screen.getByRole("list", { name: "Messages about Chairs × 10" })).getAllByText(REASON);
+    const another: Message = { ...wrote(REASON, 5), authorUserId: "00000000-0000-4000-8000-0000000000ab", authorName: "Ruaridh" };
+    conversationNow = snapshot([wrote(REASON, 2), reopenedBy("Reopened by Morag.", 4), another]);
+    await waitFor(() => { expect(theirs()).toHaveLength(2); });
+    expect(reason().value).toBe(REASON);
+    conversationNow = snapshot([wrote(REASON, 2), reopenedBy("Reopened by Morag.", 4), another, wrote(REASON, 6)]);
+    await waitFor(() => { expect(screen.queryByLabelText("What is still needed")).toBeNull(); });
+    // It stands on the page as a message of theirs, under the house's own line.
+    expect(theirs()).toHaveLength(3);
+    expect(screen.getByText("Reopened by Morag.")).toBeTruthy();
+  });
+
+  it("knows its reason in the line of a house that keeps it there, and still shows it", async () => {
+    requestsNow = [finished()];
+    mocks.reopen.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    renderRequests();
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Reopen it" }));
+    await screen.findByText(/cannot tell whether it was reopened/u);
+    requestsNow = [reopened()];
     conversationNow = snapshot([{ ...step(`Reopened by Morag: ${REASON}`, 4), createdAt: new Date(Date.now() + 2_000).toISOString() }]);
     await waitFor(() => { expect(screen.queryByLabelText("What is still needed")).toBeNull(); });
     expect(screen.getByText(`Reopened by Morag: ${REASON}`)).toBeTruthy();

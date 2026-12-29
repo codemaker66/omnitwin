@@ -2104,18 +2104,20 @@ export function gangwayReview(
     return [{ placed, unit: unitOf(placed), points: floorOutline(placed, item), disc }];
   });
   const pinches = new Map<string, Pinch>();
-  // One pinch per gangway and pair either side: its narrowest width, the whole stretch it narrows, every piece narrowing it.
+  // One pinch per gangway and pair either side: its narrowest width, the whole stretch it narrows, every piece narrowing it,
+  // those of the narrowest first: the venue's plan marks a middle gangway between them (gangway-marks of the shared types).
   const note = (key: string, pinch: Pinch): void => {
     const known = pinches.get(key);
     if (known === undefined) {
       pinches.set(key, pinch);
       return;
     }
+    const [narrowest, other] = pinch.widthM < known.widthM ? [pinch, known] : [known, pinch];
     pinches.set(key, {
-      ...(pinch.widthM < known.widthM ? pinch : known),
+      ...narrowest,
       from: Math.min(known.from, pinch.from),
       to: Math.max(known.to, pinch.to),
-      pieceIds: [...new Set([...known.pieceIds, ...pinch.pieceIds])],
+      pieceIds: [...new Set([...narrowest.pieceIds, ...other.pieceIds])],
     });
   };
 
