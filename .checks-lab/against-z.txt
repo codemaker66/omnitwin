@@ -1,0 +1,2 @@
+src/lib/__tests__/chair-note-marks.test.ts
+src/pages/__tests__/HallkeeperPage.chair-notes.test.tsx

@@ -753,6 +753,33 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     expect(await progressRecorded(secondPack.id)).toEqual({ fromPackId: firstPack.id, kept: 1, leftOnEarlierPack: 1 });
   });
 
+  it("asks the crew to read the notes on guests' chairs again on a new pack, and names none of them in it", async () => {
+    const f = await fixture();
+    const allergy = "TEST ONLY sesame allergy";
+    await approveChanged(f, async () => {
+      const written = await db.update(schema.placedObjects).set({ metadata: { groupId: f.tableId, notes: allergy }, coordinateWriteToken: randomUUID() })
+        .where(and(eq(schema.placedObjects.configurationId, f.configId), eq(schema.placedObjects.positionZ, "2"))).returning({ id: schema.placedObjects.id });
+      expect(written).toHaveLength(1);
+    });
+    const first = await f.compile();
+    expect(first.statusCode, first.body).toBe(201);
+    expect(first.body).not.toContain(allergy);
+    const lines = await tasksOf(first.json<PackBody>().data.pack.id);
+    const read = taskOf(lines, (task) => task.title === "Read the note on a guest's chair", "task to read the chair's note");
+    expect(lines[0]?.id).toBe(read.id);
+    const placed = taskOf(lines, (task) => task.kind === "setup" && task.id !== read.id, "other set-up task");
+    await updateOpsTaskStatus(db, { opsTaskId: read.id, status: "done", actorUserId: f.userId });
+    await updateOpsTaskStatus(db, { opsTaskId: placed.id, status: "done", actorUserId: f.userId });
+
+    // Its words are the same whatever the note says, so a mark on it cannot say which one was read.
+    await db.update(schema.events).set({ status: "confirmed" }).where(eq(schema.events.id, f.eventId));
+    const second = await f.compile();
+    expect(second.statusCode, second.body).toBe(201);
+    const after = await tasksOf(second.json<PackBody>().data.pack.id);
+    expect(after.map((task) => [task.title, task.status])).toEqual(lines.map((task) => [task.title, task.id === placed.id ? "done" : "todo"]));
+    expect(await progressRecorded(second.json<PackBody>().data.pack.id)).toEqual({ fromPackId: first.json<PackBody>().data.pack.id, kept: 1, leftOnEarlierPack: 1 });
+  });
+
   // Long texts go on in tasks of their own (ops-compiler.ts): each is a line
   // like any other, so what the floor did on it goes with it.
   it("keeps the marks on the tasks that carry the rest of long instructions, on a new pack and a newly approved plan", async () => {
