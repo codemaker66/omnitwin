@@ -10,16 +10,16 @@ build (`build-room.py`) reads every room fact from the config; the Grand Hall's 
 | File | What it is |
 | --- | --- |
 | `room.schema.json` | JSON Schema (Draft 2020-12) for a room config |
-| `grand-hall.room.json` | the Grand Hall, as built in `tools/grand-hall-survey` and `hall-spec.ts` |
+| `grand-hall.room.json` | the Grand Hall, as published and as in `hall-spec.ts` |
 | `saloon.room.json` | the Saloon, measured from the twin (T-662) |
 | `roomlib.py` | frames, wall geometry and view generation (standard library only) |
 | `room-views.py` | writes a room's `views-walls.json` and `views-ceiling.json` for `render.mjs` |
 | `check_room.py` | validates a config against the schema, then checks its geometry |
 | `prove-grand-hall.py` | the proof that the Grand Hall's config carries today's values |
 | `build-room.py`, `build-room.sh` | the survey build for any room, from its config |
-| `roombuild/` | the build's steps (one process per step, as `build.sh` runs one script) |
-| `render-depth-room.mjs` | depth cubemaps for the config's stations (`render-depth.mjs` with a station list) |
-| `relief-mesh-room.mjs` | meshes depth maps into a GHR1 file from a job file (`relief-mesh.mjs` with its constants moved out) |
+| `roombuild/` | the build's steps (one process per step) |
+| `render-depth-room.mjs` | depth cubemaps for the config's stations |
+| `relief-mesh-room.mjs` | meshes depth maps into a GHR1 file from a job file |
 | `nodemods.mjs` | resolves meshoptimizer as `modules.mjs` does (`SURVEYED_ROOMS_NODE_ROOT` borrows another checkout's: gate B22) |
 | `measure/saloon/` | the scripts that measured the Saloon (`32_glass_split.py`: where its glass changes plane) |
 | `measure/walls/` | measures of a finished build's wall photographs, for judging a change to how the walls are coloured on a real room: `compare_builds.py` (two builds, on the texels whose station changed: as rates, and as pairs that turned worse, turned better or stayed, by texel and by connected patch, beside the same count on clean texels), `doubtful_rules.py` (the rules for a doubtful view, each view against its own station's clean wall), `raw_bar_chance.py` (how often `compare_builds.py`'s per-wall tests, read raw, would name some wall by chance on their own patch counts), `changed_crops.py` (where two builds' walls differ, to be looked at), `unlike_reference_crops.py` (the texels one build gives a station that is neither an earlier build's nor a reference build's, cut out cluster by cluster to be looked at), `three_way.py` (three builds side by side at named places, from the atlas or the walls step's photographs), `forecast_labels.py` (the labels step as coded, run on a build's saved statistics: a forecast of a build's labels before it is built), `labels_diff.py` (where two builds label a texel differently, by kind, whether that is as forecast, and with `--photographs` whether a wall labelled the same in both has the same photograph files, array for array), `former_holes.py` (a view against the atlas step's fill, for texels a build left without a station), `stations_in_box.py` (which stations coloured a box of a wall in two builds), `patch_seams.py` (one build's patches replayed with the atlas step's own patch function: for each feathered edge of each patch, how much of what lies beneath it is the photograph of a thing that stood before the wall, or the atlas step's fill of a place no station coloured, when the patch was laid and with every patch applied). They take the builds' work folders; no scan data is kept with them |
@@ -288,26 +288,26 @@ statistics.
         [--expect-legacy] [--relief keep|rebuild] [--list] [--only ID] [--resume]
     bash tools/surveyed-rooms/build-room.sh <room.json> <work-dir> [<publish-dir>]
 
-| # | Step | Runs (in the work directory) | The Grand Hall's script |
+| # | Step | Runs (in the work directory) | From `tools/grand-hall-survey` |
 | --- | --- | --- | --- |
-| 0 | check | `check_room` and the build's own checks; writes `room.json`, `views/`, `build/{stations,ledger,plan}.json` | `wall-views.py`, committed views |
+| 0 | check | `check_room` and the build's own checks; writes `room.json`, `views/`, `build/{stations,ledger,plan}.json` | |
 | 1 | inputs | `roombuild/step.py inputs`, `dump-mesh.mjs` | `fetch_inputs.py`, `dump-mesh.mjs` |
-| 2 | depth | `render-depth-room.mjs build/stations.json 1024 data/depth1024` | `render-depth.mjs` |
+| 2 | depth | `render-depth-room.mjs build/stations.json 1024 data/depth1024` | `depth-file.mjs`, `page-server.mjs` |
 | 3 | surfaces | `render.mjs views/views-walls.json out-walls`, and the ceiling's | `render.mjs` |
-| 4 | corners | `step.py corners`: the corners' fins moved back onto their walls (`out-walls/*.fixed.f32`) | `fix-corners.py --positions-only` |
+| 4 | corners | `step.py corners`: the corners' fins moved back onto their walls (`out-walls/*.fixed.f32`) | |
 | 5 | labels | `step.py labels <wall>` per wall: each block's sharpest station (`proj/labels-<wall>.npz`) | `label-views.py` |
 | 6 | walls | `step.py wall-photo <wall>` per wall: the 2.5 mm and 5 mm orthophotos, seams levelled; then `step.py canvases <wall>` for each wall with a `canvas` edit | `project-walls.py --labels`, `canvas-veil.py` |
-| 7 | project | `step.py project-ceiling`, `project-dome <id>`, `project-floor` | `project-ceiling.py`, `project-dome.py`, `project-floor.py` |
-| 8 | windows | `step.py windows`: the masks, the layers and `build/glass.json` (with the scan check) | `window-relief.py` |
-| 9 | atlas | `step.py atlas` | `pack-atlas.py` |
-| 10 | relief | `step.py wall-depth`, `relief-mesh-room.mjs build/relief-walls.json`; with a ceiling relief, `step.py ceiling-relief` and its GHR1 | `wall-depth.py`, `relief-mesh.mjs` |
-| 11 | overhead | `step.py overhead proj` | `pack-overhead.py` |
-| 12 | floor | `step.py flatten-floor`, `step.py pack-floor` | `flatten-floor.py`, `pack-floor.py` |
+| 7 | project | `step.py project-ceiling`, `project-dome <id>`, `project-floor` | `project.py`, `surface-offset.mjs` |
+| 8 | windows | `step.py windows`: the masks, the layers and `build/glass.json` (with the scan check) | `window-relief.py`'s helpers |
+| 9 | atlas | `step.py atlas` | `pack-atlas.py`'s fills, `canvasveil.py` |
+| 10 | relief | `step.py wall-depth`, `relief-mesh-room.mjs build/relief-walls.json`; with a ceiling relief, `step.py ceiling-relief` and its GHR1 | `wall-depth.py`'s fill and denoise |
+| 11 | overhead | `step.py overhead proj` | |
+| 12 | floor | `step.py flatten-floor`, `step.py pack-floor` | |
 | 13 | detail | `step.py detail <wall>` per wall, then `step.py pack-detail`: the walls at `survey.detail`'s texel, cut into tiles with `detail/index.json` | `project-detail.py`, `pack-detail.py` |
-| 14 | things | `step.py things`, only for a room whose config has `things` (gate B28): each thing cut from the scan's mesh (`data/mesh`) into `proj/thing-<id>.bin` and `proj/thing-<id>.webp`, with `proj/things.json` | none: this driver's own |
-| 15 | publish | `build/survey.json` (schema version 2, below); with `--publish`, the outputs (the things' files among them) and the detail folder (DIR must be `survey.publish.folder`) | the tail of `build.sh` |
+| 14 | things | `step.py things`, only for a room whose config has `things` (gate B28): each thing cut from the scan's mesh (`data/mesh`) into `proj/thing-<id>.bin` and `proj/thing-<id>.webp`, with `proj/things.json` | |
+| 15 | publish | `build/survey.json` (schema version 2, below); with `--publish`, the outputs (the things' files among them) and the detail folder (DIR must be `survey.publish.folder`) | `check-atlas.py`, for an atlas that keeps its alpha |
 
-The order is `build.sh`'s. A room without `things` has no `things` sub-command at all, so the
+A room without `things` has no `things` sub-command at all, so the
 Grand Hall's list, its ids and its 32 rows are as they were.
 
 ### How the walls are coloured
@@ -332,10 +332,8 @@ texels (a block is 8 x 8, seams feather over 8 and blend over 24), so `wallViews
 Grand Hall's 40 mm blocks. A `canvas` edit names a varnished canvas (`id`, `wall`, `u`, `v`, and
 `veil: false` to return it to its photograph's level only); a room without one runs no canvas step.
 
-Two pieces are still ports, because their scripts are flat and built round the Grand Hall's four
-walls: `roombuild/corners.py` (`fix-corners.py`, with four gates inside its loop) and
-`roombuild/atlas.py` (`pack-atlas.py`'s body; its `fill` and `fill_sparse` are taken from the
-script's source and `canvasveil.py` is imported).
+The rest of the walls' work is in this folder: `roombuild/corners.py`, and `roombuild/atlas.py`, which
+takes `fill` and `fill_sparse` from `pack-atlas.py`'s source and imports `canvasveil.py`.
 
 Inputs and depth maps already in the work directory are kept. `--inputs-from` hard-links (or
 copies) another work directory's manifest, mesh, mesh dump and this room's panoramas; the inputs
@@ -362,8 +360,8 @@ and the digests of the files it wrote are appended to `build/steps.json`.
 The walls' steps run on four threads (`SURVEY_THREADS`) at below-normal priority, hold one
 panorama at a time, and pause between stations while the file `SURVEY_PAUSE_FILE` names exists.
 The labels step holds BLAS to one thread: `roombuild/step.py` sets `OPENBLAS_NUM_THREADS`,
-`OMP_NUM_THREADS` and `MKL_NUM_THREADS` to 1 for it before anything loads numpy, as `build.sh` and
-`label-views.py` do for the Grand Hall. Its four band threads each call BLAS, and with BLAS running
+`OMP_NUM_THREADS` and `MKL_NUM_THREADS` to 1 for it before anything loads numpy, as
+`label-views.py` does when it is run by hand. Its four band threads each call BLAS, and with BLAS running
 threads of its own under them the calls deadlocked or crashed on Windows (three runs of four on the
 Grand Hall's end wall). Set nothing higher for that step. The thread counts do not change the
 result: on a region of that wall round its portrait (u 2.5 to 8.1 m, v 1.5 to 5.0 m; 12,549 blocks),
@@ -391,8 +389,8 @@ and the surfaces are each one sub-command for the whole room, and a patch copied
 wall (B20) rewrites its wall's detail image, so `--resume` projects that wall's detail again.
 
 **Publishing.** `--publish DIR` copies `survey.outputs` and replaces `DIR/detail` whole. A config
-with `survey.atlas.alphaFrom: "published"` (the Grand Hall) is published as `build.sh` publishes
-it: `step.py atlas --alpha-from DIR` keeps the alpha of the atlas already in DIR (its glazing was
+with `survey.atlas.alphaFrom: "published"` (the Grand Hall) is published
+like this: `step.py atlas --alpha-from DIR` keeps the alpha of the atlas already in DIR (its glazing was
 measured against that glass), the relief in DIR stands unless `--relief rebuild`, and
 `check-atlas.py` must pass before anything is copied. Without `--publish` the same config builds
 its own glass and relief. Other rooms' alpha is always their
@@ -535,18 +533,18 @@ Both are recorded in the ledger, and `--publish` refuses either. `survey.json` r
 meshoptimizer version that simplified each GHR1 file. `--publish` also refuses glass that the
 scan disagrees with.
 
-The Grand Hall's scripts in `tools/grand-hall-survey` still build it with `build.sh`. Five of them
-carry a seam for this driver, each with its old value as the default: `project.py` (`VIEWS`, the
-folder `load_views` reads; `STATION_IDS`, a room's stations in place of scan 0 to 48), `bestview.py`
+The build runs the scripts in `tools/grand-hall-survey`. Five of them carry a seam for it, whose default
+serves the Grand Hall: `project.py` (`VIEWS`, the folder `load_views` reads: the work directory's
+`views/`; `STATION_IDS`, a room's stations in place of scan 0 to 48), `bestview.py`
 (`COS_MIN`, `MAX_DIST`, the two limits `visibility` held as literals; `OCCLUDER_MARGIN`, 0.0, with
 the functions that apply it), `label-views.py` (its statistics and texel labels read
 `bestview.OCCLUDER_MARGIN`: at 0.0 they run as written, B25), `pack-detail.py` (`ATLAS`,
 the atlas file's name; `GLASS_STRIPS`, the glazed walls' strips, where it assumed the window wall
 at the atlas's origin; its wall loop reads `LENGTH`) and `project-detail.py` (`SRC_COLUMNS`, empty:
 the orthophoto columns of a wall whose tiles are narrower than its rounded length, B23). The steps import `project.py`, run the
-walls' scripts whole (above), use `window-relief.py`'s and `wall-depth.py`'s helpers and
-`fetch_inputs.py`, call `dump-mesh.mjs`, `render.mjs`, `surface-offset.mjs` and `page-server.mjs`,
-and port the rest of the scripts' statements with their literals replaced by config values.
+walls' scripts whole (above), use `window-relief.py`'s, `wall-depth.py`'s and `pack-atlas.py`'s helpers
+and `fetch_inputs.py`, and call `dump-mesh.mjs`, `render.mjs`, `surface-offset.mjs`, `depth-file.mjs`
+and `page-server.mjs`.
 
 ### Gates and the ledger
 
@@ -571,7 +569,7 @@ gates a config opens, computed before any work; `--plan` prints them and writes 
 | B19 | boards run along z | refills roll along rows |
 | B29 | a `floor-patch` edit | after the refills, or with none (B17), each patch's rectangle of the flattened floor takes the same floor its `from` offset away, feathered inward over 5 cm (`floor.patch_floor`); every patch takes from the floor as it was before any of them, and they are laid in the config's order, a later one over an earlier where they overlap. One ledger row a patch, in that order: its rectangle, its offset and its source's rectangle |
 | B20 | a `copy` patch | the patch is taken from another wall, after every wall's own edits, in the atlas (which then holds every wall's orthophoto at once) and in the detail images (`roombuild/walls.py`) |
-| B23 | a wall's tiles are narrower than its rounded length | each tile's width is rounded on its own, so the tiles can add up to fewer columns than `round(length x ppm)` (the Saloon's fireplace wall: 1556 against 1557). The Grand Hall's scripts count the wall's right end, its relief's width and its atlas crop from the rounded length, which lies inside its tiles (4227 of 4228); such a wall ends at its tiles' last column instead, in the corners, the relief, the atlas and the detail's mapping onto the atlas |
+| B23 | a wall's tiles are narrower than its rounded length | each tile's width is rounded on its own, so the tiles can add up to fewer columns than `round(length x ppm)` (the Saloon's fireplace wall: 1556 against 1557). The Grand Hall's walls have their right end, their relief's width and their atlas crop from the rounded length, which lies inside its tiles (4227 of 4228); such a wall ends at its tiles' last column instead, in the corners, the relief, the atlas and the detail's mapping onto the atlas |
 | B24 | `survey.wallViews.strayTexels` is set | the corners step leaves out of each elevation tile (uncovered, as where the mesh has a hole) the covered texels whose rendered point lies more than 1 mm from the texel's own centre, up to that many a tile, and lists them in `build/stray-texels.json`; a tile with more stops the build. `render.mjs` draws a surface seen edge-on (the floor under a wall) as a sliver less than a texel high and can extrapolate along it, so the point it writes lies metres off the view's slab and millimetres off the texel. The labels and the photographs place every texel at its centre and refuse a tile with one elsewhere (`bestview.Grid`, as before): that check is unchanged and still runs on what the corners step wrote |
 | B25 | `survey.projection.walls.occluderMargin` is set | the walls' labels count a station's view of a texel only where nothing nearer stands within that margin of the ray, measured at the occluder (`bestview.OCCLUDER_MARGIN`, `occluder_cube`, `clear_of_occluders`; `label-views.py`). The scan's mesh outlines a thing standing proud of a wall smaller than the panoramas show it, so along the edge of the zone it hides from a station, the station's photograph still shows the thing on wall the mesh says is in view; one station a block prints that rim sharply, far from the thing. A surface counts as an occluder when it is nearer than the texel by more than the visibility test's tolerance plus what the wall's own slope explains over the margin. That allowance is the wall's alone, so a floor, a ceiling, a side wall or a pilaster's flank that meets the wall counts as an occluder of the texels beside it, though it hides nothing: a known cost, a band along every such junction about as wide as the margin, in which a station that faces the wall loses its view (0.50% of the views in an empty room at 50 mm, all within 5 cm of a junction; measured under "Real data, the ghosts above the Saloon's pediments"). The margin is looked for in a square of up to 16 cubemap texels round the ray, measured with the ray's own texel: along the square's diagonals it reaches up to 1.4 times the margin, and it reaches the margin in full only where the occluder stands far enough from the station (for 50 mm on 1024-texel depth maps, 1.6 m at a cube face's centre, 2.7 m at the middle of an edge and 3.65 m in a corner; nearer than that it is what 16 texels span there, at half a metre 16 mm at a face's centre and 7 mm in a corner). `labels-<wall>.json` counts the views the margin left out and those of them for which it was so capped; that second count is of views left out, and says nothing of the views the cap let through (a view whose occluder lies beyond the 16 texels, though within the margin, counts as clear). A texel none of its block's six ranked stations sees clear asks the block's one sequence (`block_sequence`: the block's ranked stations, then every station by how much of the block it saw at all, in a stable sort where a tie goes to the earlier station, so that a build made again is the same build): it takes the first station of the sequence that saw it clear (`clear_views`), and where none did, the first that saw it at all, a doubtful view (`doubtful_views`), so nothing a station saw becomes a hole; `labels-<wall>.json` counts both under `occluder_margin`, with how far the doubtful views given pass from the occluder's outline (`bestview.occluder_clearance`), which is reported and decides nothing |
 | B26 | a `behind` edit | the corners step moves the covered texels of the edit's rectangle that stand more than 0.06 m before its row's depth back to that depth, as it moves a corner's fin: each row's depth is the median depth of the strip of wall just beyond the rectangle on the named side (0.10 m wide; a row with no wall in the strip, where it lies in an opening (B7) or a hole in the mesh, takes a depth interpolated from the nearest rows that have one, and the step counts such rows), or the one depth given for every row (metres before the face; `check_room` holds it inside `survey.relief.depthRange`). Two edits on one wall each read the wall as scanned: where they overlap, a texel the later one moves takes its depth. An edit that can move nothing stops the build and says why: its rectangle lies between two texel rows or columns, or the strip lies in an opening or a hole on every row. The labels, the photographs, the 2 mm detail and the relief all read those positions (`out-walls/<view>.fixed.f32`), so the wall behind is photographed from the stations whose distance maps show it past the thing, the station that faces the thing no longer counts there, and the relief has no lump. Texels that no station saw stay without a photograph, as anywhere: a patch covers those |

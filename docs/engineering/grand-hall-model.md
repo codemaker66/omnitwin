@@ -4,8 +4,8 @@ The planner draws the Grand Hall as the room surveyed on 11 July 2026, not as a 
 the walls are the scan's measured relief, and every surface wears the scan's own photographs,
 relit for the chosen light. Code: `packages/web/src/components/grand-hall/`. Data:
 `packages/web/public/rooms/grand-hall/survey-2026-07-11/`, rebuilt from the public scan by
-[`tools/grand-hall-survey`](../../tools/grand-hall-survey/README.md), which also lists every
-place the photographs were edited rather than measured.
+[`tools/surveyed-rooms/build-room.py`](../../tools/grand-hall-survey/README.md#build); that README also
+lists every place the photographs were edited rather than measured.
 
 ## Where it runs
 

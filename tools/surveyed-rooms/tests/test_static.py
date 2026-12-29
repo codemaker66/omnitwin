@@ -18,7 +18,7 @@
   build's labels alone.
 - the driver's refusals before anything is written (--reuse-depth without --inputs-from, --publish
   with another checkout's node modules, a pinned atlas with nothing published to take the alpha
-  from), publishing a pinned atlas as build.sh does, the canvases' walls,
+  from), publishing a pinned atlas, the canvases' walls,
   the config refusals (a recess on the photo, a glass block the build would ignore), the inputs
   link (depth maps only with --reuse-depth, every link recorded), publishing refused on a glass
   disagreement, and a CRLF checkout of a config hashing as its LF one.
@@ -1055,7 +1055,7 @@ class Refusals(unittest.TestCase):
         shutil.rmtree(work, ignore_errors=True)
         return work
 
-    def test_publishing_a_pinned_atlas_follows_build_sh(self):
+    def test_publishing_a_pinned_atlas_keeps_its_alpha_and_its_relief(self):
         """survey.atlas.alphaFrom "published" (the Grand Hall): with a publish folder the atlas takes
         that folder's alpha, the published relief stands and check-atlas.py runs; --relief rebuild
         meshes the relief and tells check-atlas.py so. Without a folder, and for any other room,
@@ -1273,7 +1273,7 @@ class SurveyRecord(unittest.TestCase):
         self.assertEqual(record["floor"]["files"], ["floor-1463.webp", "floor-732.webp"])
         self.assertEqual(record["floor"]["orientation"], "columns planner +x, rows from planner +z")
         self.assertEqual(record["ceiling"]["orientation"], record["floor"]["orientation"])
-        # The floor's extent is the rectangle project-floor's texels cover: whole texels from the
+        # The floor's extent is the rectangle surfaces.floor_grid's texels cover: whole texels from the
         # bounding box's lowest x and highest z.
         pts, w, h, ppm = surfaces.floor_grid(room)
         x0, x1, z0, z1 = room.bbox()
@@ -1807,7 +1807,7 @@ class SurveyRecord(unittest.TestCase):
 
     def test_publishing_copies_the_record_only_for_a_room_that_names_one(self):
         """The Saloon's folder gets survey.json, byte for byte the build's; the Grand Hall's gets its
-        nine files and its detail folder and no record, as build.sh leaves it. A record the reader
+        nine files and its detail folder and no record. A record the reader
         would refuse stops the Saloon publishing, with nothing copied."""
         from roombuild import publish
         room, work = self.staged(SALOON, "publish-saloon")
@@ -1980,6 +1980,15 @@ class SurveyScripts(unittest.TestCase):
             self.assertNotIn(self.PART_OF_A_WALL, r.stdout + r.stderr, args)
             self.assertIn("FileNotFoundError", r.stderr, args)
 
+    def test_a_script_run_by_hand_reads_the_views_the_build_wrote(self):
+        work = os.path.join(T0, "views-by-hand")
+        os.makedirs(os.path.join(work, "views"), exist_ok=True)
+        with open(os.path.join(work, "views", "views-walls.json"), "w", encoding="utf-8") as f:
+            f.write('[{"name": "of this build"}]')
+        r = py("-c", "import sys; sys.path.insert(0, sys.argv[1]); import project; print(project.load_views('views-walls.json'))",
+               self.SURVEY, cwd=work)
+        self.assertEqual(r.stdout.strip(), "[{'name': 'of this build'}]", r.stderr[-800:])
+
     def test_the_skyline_script_names_the_line_it_cannot_find(self):
         spec = importlib.util.spec_from_file_location("gh_skyline", os.path.join(self.SURVEY, "skyline", "skyline.py"))
         skyline = importlib.util.module_from_spec(spec)
@@ -2009,7 +2018,7 @@ class SurveyScripts(unittest.TestCase):
         def git(*args):
             return subprocess.run(["git", *args], cwd=os.path.dirname(os.path.dirname(ROOMS)), capture_output=True, text=True, check=True).stdout.splitlines()
         scripts = git("ls-files", "tools/grand-hall-survey/*.sh", "tools/surveyed-rooms/*.sh")
-        self.assertIn("tools/grand-hall-survey/build.sh", scripts)
+        self.assertIn("tools/surveyed-rooms/build-room.sh", scripts)
         self.assertEqual(git("check-attr", "eol", "--", *scripts), [f"{script}: eol: lf" for script in scripts])
 
     def test_the_saloons_first_check_runs_without_a_second_dump(self):

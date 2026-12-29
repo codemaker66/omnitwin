@@ -2,7 +2,8 @@
 
 The Grand Hall in the planner is drawn as surveyed: its walls are the scan's measured relief, and
 the walls, floor, ceiling and dome wear the scan's own panoramas, projected onto the measured
-surfaces. These scripts make those files from the public scan alone. The web reads them from
+surfaces. These scripts, run by the build in [`tools/surveyed-rooms`](../surveyed-rooms/README.md),
+make those files from the public scan alone. The web reads them from
 `packages/web/public/rooms/grand-hall/survey-2026-07-11/` (`hall-photos.ts`, `hall-relief.ts`).
 
 ## Sources
@@ -35,7 +36,7 @@ under 1.3 GB of memory; the ceiling, dome and floor's projection takes most of t
 build's two hours. Two runs of the walls give byte-identical labels, orthophotos and atlases.
 `label-views.py` runs each station's bands on four threads (`SURVEY_THREADS`) and holds BLAS to one
 thread: it sets `OPENBLAS_NUM_THREADS`, `OMP_NUM_THREADS` and `MKL_NUM_THREADS` to 1 before numpy
-loads, and `build.sh` sets the same. With BLAS running threads of its own under the four bands, their
+loads, and the build's labels step sets the same. With BLAS running threads of its own under the four bands, their
 concurrent matrix products deadlocked or crashed on Windows (OpenBLAS 0.3.31: three runs of four on
 the end wall, 13-14 November 2026, the stall inside `project.depth_lookup`), and the extra threads
 only oversubscribed the cores. The labels do not depend on either count: on a region of the end
@@ -45,32 +46,32 @@ walls' 2 mm detail takes about 15 minutes more (2.5 to 5.3 a wall, at most 1.25 
 byte-identical tiles. The portraits' varnish veil takes about a minute and a quarter a canvas (each
 panorama that saw it read once, under 0.8 GB); two runs give byte-identical corrections.
 
-    bash tools/grand-hall-survey/build.sh <work-dir> packages/web/public/rooms/grand-hall/survey-2026-07-11
+    python -X utf8 tools/surveyed-rooms/build-room.py tools/surveyed-rooms/grand-hall.room.json <work-dir> --publish packages/web/public/rooms/grand-hall/survey-2026-07-11
 
-Without the second argument nothing outside the work directory is written. After publishing,
-raise `HALL_SURVEY_REVISION` in `packages/web/src/components/grand-hall/hall-photos.ts`: the folder
+Without `--publish` nothing outside the work directory is written. After publishing,
+raise `HALL_SURVEY_REVISION` in `packages/web/src/components/grand-hall/hall-survey-files.ts`: the folder
 is cached by browsers for up to a week, and the revision is what tells them the files changed. Every script runs in
-the work directory; `build.sh` shows each command (`$SURVEY` in the scripts' usage lines is this
-folder). Inputs and depth maps already in the work directory are kept, so a rerun after changing a
-later step skips the downloads.
+the work directory (`$SURVEY` in the scripts' usage lines is this folder); a script run there by hand
+takes the views the build wrote to `views/`. Inputs and depth maps already in the work directory are kept, so a rerun after changing a
+later step skips the downloads. The build's steps are in `tools/surveyed-rooms/roombuild/`, and the
+hall's own numbers (views, edits, openings, the dome's profile, sizes) in
+`tools/surveyed-rooms/grand-hall.room.json`; the scripts named here are this folder's.
 
 | Step | Scripts | Result |
 | --- | --- | --- |
 | Inputs | `fetch_inputs.py`, `dump-mesh.mjs` | `data/`: manifest, mesh, 49 panoramas, each checked against the manifest's hash; the mesh as world-space arrays |
-| Occlusion | `render-depth.mjs` | `data/depth1024/`: each station's distance cubemap (six 1024² faces) rendered from the mesh |
-| Surfaces | `render.mjs` with `views-walls.json`, `views-ceiling.json` | `out-walls/`: the world position of every texel of each wall's elevation (200 px/m, seen from 1.2 m inside the room) and of the ceiling (150 px/m) |
-| Corners | `fix-corners.py --positions-only` | each wall's corners without the neighbouring walls' fittings: their texels moved back onto the wall (`out-walls/*.fixed.f32`) |
+| Occlusion | `depth-file.mjs`, `page-server.mjs` | `data/depth1024/`: each station's distance cubemap (six 1024² faces) rendered from the mesh |
+| Surfaces | `render.mjs` with the build's `views/views-walls.json` and `views/views-ceiling.json` | `out-walls/`: the world position of every texel of each wall's elevation (200 px/m, seen from 1.2 m inside the room) and of the ceiling (150 px/m) |
+| Corners | | each wall's corners without the neighbouring walls' fittings: their texels moved back onto the wall (`out-walls/*.fixed.f32`) |
 | Labels | `label-views.py` (with `bestview.py`) | `proj/labels-<wall>.npz`: each 40 mm block's station, its ranking of the others, and the depth where its best views agree (recorded, not applied); `labels-<wall>.json`: the counts behind them |
 | Walls' photographs | `project-walls.py --labels` | `proj/<view>.fine.npz`: the 2.5 mm orthophoto (sRGB); `proj/<view>.npz`: the 5 mm one (linear, as the blend wrote it); `proj/composite-<wall>.json`: seam steps and colour offsets |
-| Portraits' canvases | `canvas-veil.py` (with `canvasveil.py`) | `proj/canvas-<wall>.npz`: for each canvas in `canvasveil.CANVASES`, the correction of its varnish veil on the 5 mm grid, which `pack-atlas.py` and `project-detail.py` apply (below); `proj/canvas-<wall>.json`: the views, their registration, the veil and the canvas before and after |
-| Ceiling, dome, floor | `project-ceiling.py`, `project-dome.py`, `project-floor.py` | `proj/*.npz`: linear colour and weight per texel; `proj/floor-patches.json`: the stations with a strong tripod patch |
-| Windows | `window-relief.py` | the glass mask and a two-layer relief (curtains, then glazing) inside each window |
-| Walls | `pack-atlas.py`, `check-atlas.py`, `wall-depth.py`, `relief-mesh.mjs` | `walls-4096.webp`, `walls-2048.webp` (alpha marks glass), `walls-relief.bin`; before publishing, `check-atlas.py` compares the atlas with the one it replaces (sizes, glass only in the window openings, glass area within 2%) |
+| Portraits' canvases | `canvas-veil.py` (with `canvasveil.py`) | `proj/canvas-<wall>.npz`: for each canvas in `canvasveil.CANVASES`, the correction of its varnish veil on the 5 mm grid, which the atlas step and `project-detail.py` apply (below); `proj/canvas-<wall>.json`: the views, their registration, the veil and the canvas before and after |
+| Ceiling, dome, floor | `project.py`, `surface-offset.mjs` | `proj/*.npz`: linear colour and weight per texel; `proj/floor-patches.json`: the stations with a strong tripod patch |
+| Windows | `window-relief.py` (its helpers) | the glass mask and a two-layer relief (curtains, then glazing) inside each window |
+| Walls | `pack-atlas.py` and `wall-depth.py` (their fills and denoise), `check-atlas.py` | `walls-4096.webp`, `walls-2048.webp` (alpha marks glass), `walls-relief.bin`; before publishing, `check-atlas.py` compares the atlas with the one it replaces (sizes, glass only in the window openings, glass area within 2%) |
 | Walls at 2 mm | `project-detail.py`, `pack-detail.py` | `proj/detail-<wall>.npy`: each wall's photograph at 2 mm; `detail/<wall>/<column>_<row>.webp` and `detail/index.json`: the tiles the planner streams where it looks closely (below) |
-| Ceiling and dome | `pack-overhead.py` | `ceiling-3072.webp`, `ceiling-1536.webp`, `dome-4096.webp`, `dome-2048.webp` |
-| Floor | `flatten-floor.py`, `pack-floor.py` | `floor-2560.webp`, `floor-1280.webp` |
-
-`wall-views.py` regenerates `views-walls.json`.
+| Ceiling and dome | | `ceiling-3072.webp`, `ceiling-1536.webp`, `dome-4096.webp`, `dome-2048.webp` |
+| Floor | | `floor-2560.webp`, `floor-1280.webp` |
 
 ## How a texel gets its colour
 
@@ -129,11 +130,11 @@ station at the scanned relief, and levels the seams in three steps:
    whole wall's solution to within one level and keeps the build under 1.5 GB.
 3. The seams are feathered over one block.
 
-`pack-atlas.py` reduces the 2.5 mm orthophoto to the atlas's 5.2 mm in one Lanczos step. Going
+The atlas step reduces the 2.5 mm orthophoto to the atlas's 5.2 mm in one Lanczos step. Going
 through the 5 mm orthophoto first loses most of what the atlas can hold: from one station, the
 deacon boards' names read 12.5% that way and 33.6% in one step. With a published atlas
-(`build.sh`'s second argument) it keeps that atlas's alpha, the windows' glass, unchanged: the
-glazing and its measurements were made against it, and `window-relief.py`'s colour test, run on the
+(`--publish`) it keeps that atlas's alpha, the windows' glass, unchanged: the
+glazing and its measurements were made against it, and the windows step's colour test, run on the
 sharper photograph, read 10,830 of its glass texels (a median 28 mm in from the edge) as opaque.
 
 What the rebuild measured against the blend it replaced (S4a, 21 October 2026; method and files in
@@ -151,7 +152,7 @@ seam membrane at 2 mm instead of 2.5 mm, laid out in the planner's own frame (u 
 its left end, down from 6.72 m), so each detail texel shows what the atlas texel under it shows, only
 sharper: reduced to the atlas's 5.2 mm, the detail matches the published atlas to a mean of 2.0-2.9
 sRGB levels with no shift (0.0-0.3 mm). The seam corrections live on the 5 mm grid and are
-recomputed exactly as `project-walls.py` computes them; pack-atlas.py's patches (the movable
+recomputed exactly as `project-walls.py` computes them; the atlas's patches (the movable
 equipment, the end door's leaves) and its fill are repeated at 2 mm. Work goes in chunks of eight
 tile columns, so the window wall's accumulator stays near 170 MB.
 
@@ -181,7 +182,7 @@ portrait's canvas at 2.2 mm a panorama pixel; its photograph of the lower canvas
 of 91 sRGB levels by white lobes of reflected light, where the eight views that photographed that
 canvas darkest (scan_039, 022, 036, 023, 012, 019, 013, 017, at 7-11 mm a pixel) show a median of 57.
 Labelling those views instead would trade the veil for their blur. So `canvas-veil.py` measures the
-veil against every view of the canvas and writes a correction that `pack-atlas.py` (on the 2.5 mm
+veil against every view of the canvas and writes a correction that the atlas step (on the 2.5 mm
 orthophoto, after its fill) and `project-detail.py` (at 2 mm, after its fill) apply; `canvasveil.py`
 holds the method and the list of canvases, in linear light:
 
@@ -260,8 +261,8 @@ proud of the profile are coloured where they are.
 ## What is edited rather than measured
 
 - Movable equipment (speakers, a lectern, an equipment rack) is replaced by panelling copied or
-  mirrored from the same wall, in both the photographs and the relief (`PATCHES` in
-  `pack-atlas.py` and `wall-depth.py`).
+  mirrored from the same wall, in both the photographs and the relief (the `patch`
+  edits of `grand-hall.room.json`).
 - Two doors stood open during the scan. The end door takes the photograph and relief of the
   fireplace-end door's closed leaves; the main door becomes a plain 0.3 m recess, and
   `hall-walls.ts` models its closed mahogany leaves.
@@ -275,7 +276,7 @@ proud of the profile are coloured where they are.
   the neighbours' oblique, softer views remained, out to where the station's own view counts
   again (0.4–0.9 m).
 - In the relief, where a neighbouring wall's bench seen end-on in a corner stands out to the depth
-  limit, the wall keeps its own face (`wall-depth.py`); what is left of the bench lies inside the
+  limit, the wall keeps its own face (`roombuild/relief.py`); what is left of the bench lies inside the
   one its own wall draws.
 - Texels no station saw (behind the chandeliers' stems) are filled from their neighbours.
 

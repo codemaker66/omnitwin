@@ -757,7 +757,7 @@
             },
             "vRange": { "$ref": "#/$defs/pair" },
             "featherTexels": { "type": "integer", "minimum": 0 },
-            "alphaFrom": { "enum": ["published"], "description": "Publishing keeps the alpha (the glass) of the atlas already published, and its relief, as the Grand Hall's build.sh does: its glazing was measured against them." },
+            "alphaFrom": { "enum": ["published"], "description": "Publishing keeps the alpha (the glass) of the atlas already published, and its relief: the Grand Hall's glazing was measured against them." },
             "placement": {
               "type": "array",
               "description": "Where each wall's strip goes. Without it the survey packs the strips on shelves in wall order.",
