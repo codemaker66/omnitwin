@@ -46,9 +46,8 @@ import {
 //
 // IT COVERS NOTHING AT REST. happy-dom performs no layout, so a rendering test
 // cannot see two panels overlapping. The HUD-slot section therefore does the
-// arithmetic against the shipped stylesheets, in the idiom ViewpointPlan.test
-// established: model every rectangle from CSS, pin every declaration the model
-// used, prove disjointness.
+// arithmetic against the shipped stylesheets: model every rectangle from CSS,
+// pin every declaration the model used, prove disjointness.
 // -----------------------------------------------------------------------------
 
 function node(id: string, x: number, y: number, floor: number): TwinScanNode {
@@ -765,7 +764,7 @@ describe("RoomSelector — the HUD slot", () => {
   it("stays clear of the controls a visitor reaches for most, at every size", () => {
     // Share, Fullscreen and Enquire live in the utility rail, and a panel that
     // disables one of them is the failure this whole section exists to prevent
-    // (ViewpointPlan's first slot did exactly that, at top:150px right:18px).
+    // (a small map's first slot did exactly that, at top:150px right:18px).
     for (const viewport of RENDERS_AT) {
       const trigger = triggerRect(viewport);
       const rects = occupiedHudRects(viewport, 1);
@@ -788,6 +787,9 @@ describe("RoomSelector — the HUD slot", () => {
 
   it("pins every placement number the model used to the stylesheet it came from", () => {
     for (const declaration of [
+      "top: calc(18px + env(safe-area-inset-top));", // .vv-twin-mode
+      "top: calc(62px + env(safe-area-inset-top));", // .vv-twin-surface
+      "right: calc(18px + env(safe-area-inset-right));", // …and the whole right-hand column
       "bottom: calc(64px + env(safe-area-inset-bottom));", // .vv-twin-coach
       "bottom: calc(14px + env(safe-area-inset-bottom));", // .vv-twin-viewer-disclosure
       "bottom: calc(10px + env(safe-area-inset-bottom));", // …at ≤480px
@@ -804,8 +806,11 @@ describe("RoomSelector — the HUD slot", () => {
 
     for (const declaration of [
       "top: calc(62px + env(safe-area-inset-top));",
+      "left: calc(18px + env(safe-area-inset-left));",
+      "width: min(340px, calc(100vw - 150px));",
       "max-height: calc(100dvh - 200px);",
       "top: calc(56px + env(safe-area-inset-top));",
+      "width: min(320px, calc(100vw - 130px));",
       "max-height: calc(100dvh - 230px);",
       "--vv-dossier-bottom-clearance: 103px;",
       "--vv-dossier-bottom-clearance: 135px;",
@@ -818,6 +823,7 @@ describe("RoomSelector — the HUD slot", () => {
 
     for (const declaration of [
       "bottom: calc(56px + env(safe-area-inset-bottom));",
+      "max-width: min(300px, calc(100vw - 110px));",
       "bottom: calc(88px + env(safe-area-inset-bottom));",
       "gap: 8px;",
       "padding: 6px 32px 6px 0;",

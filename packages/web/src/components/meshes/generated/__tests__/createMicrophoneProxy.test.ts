@@ -88,15 +88,10 @@ describe("createMicrophoneProxy", () => {
       provenance: "generated",
       authority: "presentation-only",
       measuredGeometry: false,
-      operational: false,
-      sourceKind: "ai-generated-image",
-      generator: "OpenAI ImageGen",
-      geometryKind: "procedural-generated-stand-in",
       evidenceSource:
         "packages/web/src/assets/generated-furniture/provenance-manifest-v1.json#microphone",
       evidenceImage:
         "packages/web/src/assets/generated-furniture/microphone-imagegen-v1.png",
-      colliderAuthority: "metadata-only",
     });
     expect(root.userData.limitations.join(" ")).toContain("not measured venue evidence");
     expect(root.userData.limitations.join(" ")).toContain("cable routing");

@@ -6,7 +6,7 @@
  * ink, flame gold. Phase 1 dresses the route states; the viewer canvas
  * (PanoStage, Task 7+) mounts inside `.vv-twin-main` and inherits the same
  * palette. The 2026-07-05 polish pass sets the HUD chrome: hairline gold
- * pills, mono node label, quiet disclosure, breathing minimap — every new
+ * pills, mono node label, quiet disclosure — every new
  * animation carries a prefers-reduced-motion counterpart (grouped at the
  * bottom of this file).
  *
@@ -55,8 +55,7 @@
 /* Keyboard focus is a candle-glow halo, not a default ring. The second
  * selector restates the halo at (0,4,0) so global.css's planner-cyan rule
  * for [tabindex] controls ((0,3,0)) can never reach into the twin. The halo
- * follows each control's own border-radius, so pills stay pills and the
- * minimap stays a soft card (its base radius lives on the element). */
+ * follows each control's own border-radius, so pills stay pills. */
 .vv-twin :focus-visible,
 .vv-twin [tabindex]:not([tabindex="-1"]):focus-visible {
   outline: none;
@@ -838,123 +837,6 @@
   }
 }
 
-/* — minimap (Task 10) — */
-
-@keyframes vv-twin-rise {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.vv-twin .twin-minimap {
-  position: fixed;
-  right: calc(18px + env(safe-area-inset-right));
-  bottom: calc(18px + env(safe-area-inset-bottom));
-  z-index: 3;
-  display: grid;
-  gap: 8px;
-  padding: 10px;
-  background: rgba(7, 16, 15, 0.72);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  animation: vv-twin-rise 400ms var(--settle) both;
-}
-
-/* North anchor — a quiet fixed reference the rotating view cone turns against. */
-.vv-twin .twin-minimap-north {
-  position: absolute;
-  top: 2px;
-  left: 50%;
-  transform: translateX(-50%);
-  font-family: var(--mono);
-  font-size: 9px;
-  letter-spacing: 0.1em;
-  color: var(--ink-3);
-  opacity: 0.55;
-  pointer-events: none;
-}
-
-.vv-twin .twin-minimap-map {
-  display: block;
-  width: 200px;
-  height: auto;
-  max-height: 240px;
-  /* Rounds the keyboard-focus halo — invisible at rest (no fill/border). */
-  border-radius: 6px;
-}
-
-.vv-twin .twin-minimap-map [role="option"] {
-  cursor: pointer;
-}
-
-/* Dot hover: a 1.4× lean-in, no tooltip clutter — the aria-label carries
- * the name for assistive tech; sighted visitors read position. */
-.vv-twin .twin-minimap-dot {
-  transform-box: fill-box;
-  transform-origin: center;
-  transition: transform 150ms var(--settle);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .vv-twin .twin-minimap-map [role="option"]:hover .twin-minimap-dot {
-    transform: scale(1.4);
-  }
-}
-
-/* The standing node breathes — a 2 s ring exhale, subtle by design. */
-@keyframes vv-twin-minimap-pulse {
-  0% {
-    transform: scale(1);
-    opacity: 0.55;
-  }
-  70% {
-    transform: scale(1.9);
-    opacity: 0;
-  }
-  100% {
-    transform: scale(1.9);
-    opacity: 0;
-  }
-}
-
-.vv-twin .twin-minimap-pulse {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: vv-twin-minimap-pulse 2s var(--settle) infinite;
-}
-
-.vv-twin .twin-minimap-floors {
-  display: flex;
-  gap: 6px;
-}
-
-.vv-twin .twin-minimap-floor {
-  appearance: none;
-  border: 1px solid var(--rule);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--ink-3);
-  font-size: 0.7rem;
-  letter-spacing: 0.06em;
-  padding: 3px 10px;
-  cursor: pointer;
-  transition:
-    border-color 150ms var(--settle),
-    color 150ms var(--settle);
-}
-
-.vv-twin .twin-minimap-floor--active {
-  color: var(--gold-2);
-  border-color: var(--gold);
-}
-
 /* — mobile (≤ 480 px): the HUD shrinks, nothing overlaps, safe areas hold — */
 
 @media (max-width: 480px) {
@@ -998,19 +880,6 @@
     right: calc(12px + env(safe-area-inset-right));
     font-size: 0.62rem;
     padding: 6px 12px;
-  }
-
-  /* Minimap: ~40% smaller, lifted clear of the disclosure's two lines. */
-  .vv-twin .twin-minimap {
-    right: calc(12px + env(safe-area-inset-right));
-    bottom: calc(58px + env(safe-area-inset-bottom));
-    padding: 7px;
-    gap: 6px;
-  }
-
-  .vv-twin .twin-minimap-map {
-    width: 120px;
-    max-height: 144px;
   }
 
   /* The disclosure takes the freed bottom strip — full width, two lines. */
@@ -1065,7 +934,6 @@
   .vv-twin-controls > *,
   .vv-twin-enquire,
   .vv-twin-utility-btn,
-  .vv-twin .twin-minimap,
   .vv-twin-coach {
     border: 1px solid CanvasText;
     background: Canvas;
@@ -1082,15 +950,6 @@
   .vv-twin-utility-btn[aria-pressed="true"] {
     outline: 2px solid Highlight;
     outline-offset: -2px;
-  }
-
-  /* Preserve the minimap's brand colours so current-vs-other + the north cue
-   * stay legible where forced-colors would flatten them to one system colour. */
-  .vv-twin .twin-minimap-dot,
-  .vv-twin .twin-minimap-cone,
-  .vv-twin .twin-minimap-pulse,
-  .vv-twin .twin-minimap-north {
-    forced-color-adjust: none;
   }
 }
 
@@ -1114,19 +973,5 @@
   .vv-twin-coach,
   .vv-twin-coach--out {
     animation: none;
-  }
-
-  .vv-twin .twin-minimap {
-    animation: none;
-  }
-
-  .vv-twin .twin-minimap-pulse {
-    animation: none;
-    transform: scale(1.35);
-    opacity: 0.3;
-  }
-
-  .vv-twin .twin-minimap-dot {
-    transition: none;
   }
 }
