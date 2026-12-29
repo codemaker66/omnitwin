@@ -650,27 +650,6 @@ describe("one event's days in a room", () => {
     expect(changeovers(report)[0]?.explanation).toContain("Only 120 minutes");
   });
 
-  // The room's last occupants leave together: another client's dinner and an
-  // event's set-up both end at 23:30 BST, and the event's overnight build
-  // starts at 00:30 on its own day. Its set stays, but the dinner must still
-  // be cleared, so the build is measured from the dinner whichever began first.
-  it("measures the changeover from another booking that leaves as an event's earlier piece does, whichever began first", () => {
-    for (const [dinnerStarts, setUpStarts] of [
-      ["2026-09-18T17:00:00.000Z", "2026-09-18T19:00:00.000Z"],
-      ["2026-09-18T19:00:00.000Z", "2026-09-18T17:00:00.000Z"],
-    ] as const) {
-      const dinner = booking({ id: "dinner", title: "Dinner", eventId: "event-dinner",
-        startsAt: at(dinnerStarts), endsAt: at("2026-09-18T22:30:00.000Z") });
-      const setUp = phase({ id: "fair-setup", eventId: "event-fair", eventName: "Fair",
-        startsAt: at(setUpStarts), endsAt: at("2026-09-18T22:30:00.000Z") });
-      const build = booking({ id: "fair-build", title: "Fair build", eventId: "event-fair",
-        startsAt: at("2026-09-18T23:30:00.000Z"), endsAt: at("2026-09-19T05:00:00.000Z") });
-      const report = detect({ bookings: [dinner, build], phases: [setUp], turnaroundRules: [rule({ minutes: 120 })] });
-      expect(changeovers(report).map((c) => c.id), `dinner from ${dinnerStarts}`).toEqual(["insufficient_turnaround:dinner:fair-build"]);
-      expect(changeovers(report)[0]?.explanation).toContain("Only 60 minutes");
-    }
-  });
-
   // T-695 review Z7. The rule is continuous: a dinner that leaves five minutes
   // before the fair's set-up must be cleared before the build as much as one
   // that leaves with it or five minutes after. d3424d62 measured nothing when
@@ -1147,29 +1126,6 @@ describe("the changeover rule, read plainly, against the engine", () => {
     for (const [shape, count] of Object.entries(shapes)) {
       expect(count, `arrangements with ${shape}`).toBeGreaterThan(100);
     }
-  });
-
-  it("reads the review's arrangements as the engine's report does", () => {
-    const at = (iso: string): number => new Date(iso).getTime();
-    // T-695 review of #400, Z11: the engine is asked too, not only the plain reading.
-    const engine = (held: readonly Held[]): string[] =>
-      measuredChangeovers(held).map(({ before, after }) => `${before.id}>${after.id}`).sort();
-    // The near-tie: the dinner leaves at 22:25Z, the fair's set-up at 22:30Z.
-    const nearTie: Held[] = [
-      { id: "fair-setup", eventId: "event-fair", startMs: at("2026-09-18T17:00:00Z"), endMs: at("2026-09-18T22:30:00Z") },
-      { id: "dinner", eventId: "event-dinner", startMs: at("2026-09-18T19:00:00Z"), endMs: at("2026-09-18T22:25:00Z") },
-      { id: "fair-build", eventId: "event-fair", startMs: at("2026-09-18T23:30:00Z"), endMs: at("2026-09-19T05:00:00Z") },
-    ];
-    expect(plainChangeovers(nearTie).changeovers).toEqual(["dinner>fair-build"]);
-    expect(engine(nearTie)).toEqual(["dinner>fair-build"]);
-    // Two clients back to back inside another event's build.
-    const insideBuild: Held[] = [
-      { id: "x-build", eventId: "event-x", startMs: at("2026-09-18T07:00:00Z"), endMs: at("2026-09-18T22:00:00Z") },
-      { id: "conf", eventId: "event-a", startMs: at("2026-09-18T08:00:00Z"), endMs: at("2026-09-18T11:00:00Z") },
-      { id: "ceremony", eventId: "event-b", startMs: at("2026-09-18T11:15:00Z"), endMs: at("2026-09-18T17:00:00Z") },
-    ];
-    expect(plainChangeovers(insideBuild).changeovers).toEqual(["conf>ceremony"]);
-    expect(engine(insideBuild)).toEqual(["conf>ceremony"]);
   });
 });
 

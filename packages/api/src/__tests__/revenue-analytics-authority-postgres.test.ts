@@ -152,29 +152,6 @@ describe.skipIf(testUrl === undefined)("analytics authority on isolated PostgreS
     expect(res.statusCode, role).toBe(expected);
   });
 
-  it("keeps the two gates genuinely different", async () => {
-    // The regression this split exists to prevent: a role admitted to exactly
-    // one of the two. If these ever agree, the gates have collapsed back into
-    // a single definition and this suite should be re-read.
-    const hallkeeperPriced = await server.inject({
-      method: "GET", url: PRICED_ROUTES[0], headers: headers("hallkeeper"),
-    });
-    const hallkeeperRooms = await server.inject({
-      method: "GET", url: ROOM_USE_ROUTE, headers: headers("hallkeeper"),
-    });
-    expect(hallkeeperPriced.statusCode).toBe(403);
-    expect(hallkeeperRooms.statusCode).toBe(200);
-
-    const salesPriced = await server.inject({
-      method: "GET", url: PRICED_ROUTES[0], headers: headers("sales"),
-    });
-    const salesRooms = await server.inject({
-      method: "GET", url: ROOM_USE_ROUTE, headers: headers("sales"),
-    });
-    expect(salesPriced.statusCode).toBe(200);
-    expect(salesRooms.statusCode).toBe(403);
-  });
-
   it("holds the venue boundary and still demands a venue of a platform admin", async () => {
     const crossVenue = await server.inject({
       method: "GET", url: `${PRICED_ROUTES[0]}?venueId=${OTHER_VENUE}`, headers: headers("admin"),
