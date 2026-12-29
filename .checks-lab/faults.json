@@ -1,0 +1,16 @@
+{
+ "the-check-as-it-was": {
+  "edits": [
+   {
+    "file": "packages/api/src/__tests__/api-hot-paths-postgres.test.ts",
+    "from": "          // Which of the two costs less is reckoned from what the table was last seen to hold: this venue's\n          // enquiries among them, and not only what other suites had left there by then.\n          await client.query(\"ANALYZE enquiries\");\n",
+    "to": ""
+   },
+   {
+    "file": "packages/api/src/__tests__/api-hot-paths-postgres.test.ts",
+    "from": "      await pool.query(\n        `INSERT INTO enquiries (venue_id, space_id, state, name, email, created_at)\n         SELECT $1, $2, CASE WHEN n % 50 = 0 THEN 'withdrawn' ELSE 'approved' END, 'Planned ' || n, 'p@hot-paths.invalid', now() - n * interval '1 minute'\n         FROM generate_series(1, 300) AS n`, [own.venueId, own.rooms[0]]);\n",
+    "to": ""
+   }
+  ]
+ }
+}

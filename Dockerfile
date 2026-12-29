@@ -45,6 +45,7 @@ COPY packages/api/package.json ./packages/api/
 # pnpm-workspace.yaml globs packages/* AND tools/*.
 COPY packages/web/package.json ./packages/web/
 COPY packages/reconstruction-foundry/package.json ./packages/reconstruction-foundry/
+COPY packages/studio-bridge/package.json ./packages/studio-bridge/
 COPY tools/capture-factory/package.json ./tools/capture-factory/
 COPY tools/reconstruction-foundry/package.json ./tools/reconstruction-foundry/
 COPY tools/twin-forge/package.json ./tools/twin-forge/
