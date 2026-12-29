@@ -8,7 +8,6 @@ import {
   type CalendarConflict,
   type CalendarPhaseEventBooking,
   type ConflictReport,
-  type ConflictSeverity,
 } from "@omnitwin/types";
 
 // ---------------------------------------------------------------------------
@@ -542,5 +541,3 @@ export function detectCalendarConflictsInDetail(input: DetectCalendarConflictsIn
   };
   return { report, uncoveredGaps, shortTurnarounds };
 }
-
-export type { ConflictReport, CalendarConflict, ConflictSeverity };

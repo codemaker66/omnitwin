@@ -15,7 +15,7 @@ import {
 // gating on top — defining not just "is this transition legal" but
 // "is THIS ROLE allowed to perform this transition".
 //
-// Roles (matches TransitionRole in enquiry state machine):
+// Roles (UserRole, as in the enquiry state machine):
 //   - "client" / "planner"  — event booker, interchangeable names
 //                              (legacy "client" rows coexist with the
 //                              Clerk-default "planner")
