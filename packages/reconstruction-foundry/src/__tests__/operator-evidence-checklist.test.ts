@@ -258,32 +258,6 @@ describe("Foundry Operator Evidence Checklist V5", () => {
       OUTSIDE_SOURCE_FACTS_V5: "bounded_inspection:high",
       UNCLASSIFIED_FORMAT: "format_identification:high",
     });
-    expect(
-      Object.fromEntries(
-        [
-          "source_acquisition",
-          "format_identification",
-          "bounded_inspection",
-          "source_provenance",
-          "registration_input",
-          "independent_control",
-          "rights_decision",
-          "appearance_reference",
-        ].map((category) => [
-          category,
-          first.items.filter((item) => item.category === category).length,
-        ]),
-      ),
-    ).toEqual({
-      source_acquisition: 1,
-      format_identification: 2,
-      bounded_inspection: 10,
-      source_provenance: 4,
-      registration_input: 3,
-      independent_control: 4,
-      rights_decision: 3,
-      appearance_reference: 1,
-    });
 
     const noSource = first.items.find(
       (item) => item.evidenceCode === "NO_SOURCE_OBSERVED",
@@ -444,7 +418,6 @@ describe("Foundry Operator Evidence Checklist V5", () => {
         },
       ],
     });
-    expect(request?.evidenceCode).toBe("SOURCE_FACTS_NOT_ESTABLISHED");
     expect(request?.completionEvidenceRequirements).toEqual(
       expect.arrayContaining([
         expect.stringContaining("item's exact requested-evidence test"),

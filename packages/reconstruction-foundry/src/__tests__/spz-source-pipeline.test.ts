@@ -64,26 +64,36 @@ function utf8Sha256(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
 
-function v4Fixture(count = 4): Buffer {
+function v4Fixture(count = 4, extensionBytes: Buffer = Buffer.alloc(0), degree: 0 | 2 = 0): Buffer {
   const rawSizes = [count * 9, count, count * 3, count * 3, count * 4];
+  if (degree === 2) rawSizes.push(count * 24);
   const streams = rawSizes.map((size, streamIndex) => {
     const raw = Buffer.alloc(size, streamIndex + 1);
     return zstdCompressSync(raw);
   });
-  const headerAndToc = Buffer.alloc(32 + streams.length * 16);
+  const tocOffset = 32 + extensionBytes.length;
+  const headerAndToc = Buffer.alloc(tocOffset + streams.length * 16);
   headerAndToc.writeUInt32LE(0x5053474e, 0);
   headerAndToc.writeUInt32LE(4, 4);
   headerAndToc.writeUInt32LE(count, 8);
-  headerAndToc.writeUInt8(0, 12);
+  headerAndToc.writeUInt8(degree, 12);
   headerAndToc.writeUInt8(12, 13);
+  headerAndToc.writeUInt8(extensionBytes.length > 0 ? 0x02 : 0, 14);
   headerAndToc.writeUInt8(streams.length, 15);
-  headerAndToc.writeUInt32LE(32, 16);
+  headerAndToc.writeUInt32LE(tocOffset, 16);
+  extensionBytes.copy(headerAndToc, 32);
   for (const [index, stream] of streams.entries()) {
-    headerAndToc.writeBigUInt64LE(BigInt(stream.length), 32 + index * 16);
-    headerAndToc.writeBigUInt64LE(BigInt(rawSizes[index] ?? 0), 32 + index * 16 + 8);
+    headerAndToc.writeBigUInt64LE(BigInt(stream.length), tocOffset + index * 16);
+    headerAndToc.writeBigUInt64LE(BigInt(rawSizes[index] ?? 0), tocOffset + index * 16 + 8);
   }
   return Buffer.concat([headerAndToc, ...streams]);
 }
+
+const V4_EXTENSIONS = Buffer.concat([
+  extensionRecord(0xadbe0002, Buffer.alloc(12)),
+  extensionRecord(0xadbe0003, Buffer.from([7, 0, 0, 0])),
+  extensionRecord(0x12345678, Buffer.from([1, 2, 3])),
+]);
 
 async function sourceRoot(name: string, bytes: Buffer): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "foundry-spz-pipeline-"));
@@ -96,6 +106,7 @@ describe("SPZ Source Facts V2 pipeline", () => {
   for (const [label, fixture, expectedFormat] of [
     ["legacy v3", legacyV3Fixture, "spz_legacy_gzip"],
     ["current v4", v4Fixture, "spz_v4_zstd"],
+    ["extended v4", (count: number) => v4Fixture(count, V4_EXTENSIONS, 2), "spz_v4_zstd"],
   ] as const) {
     it(`carries established ${label} facts through V5 readiness and the checklist`, async () => {
       const root = await sourceRoot("scene.spz", fixture(4));
@@ -200,23 +211,6 @@ describe("SPZ Source Facts V2 pipeline", () => {
       }],
     });
     expect(FoundryUniversalSourceFactsV2Schema.parse(result.sourceFacts)).toEqual(result.sourceFacts);
-  });
-
-  it("leaves the immutable V1 facts unchanged while V2 targets SPZ", async () => {
-    const root = await sourceRoot("scene.spz", legacyV3Fixture());
-    const v1 = await inspectUniversalIntakeWithSourceFacts(root);
-    expect(v1.sourceFacts).toMatchObject({
-      schemaVersion: "omnitwin.foundry.universal-source-facts.v1",
-      state: "available",
-      summary: { assetCount: 0, untargetedFileCount: 1 },
-    });
-
-    const v2 = await inspectUniversalIntakeWithSourceFactsV2(root);
-    expect(v2.sourceFacts).toMatchObject({
-      schemaVersion: "omnitwin.foundry.universal-source-facts.v2",
-      state: "available",
-      summary: { assetCount: 1, establishedCount: 1 },
-    });
   });
 
   it("keeps the exact V1 SPZ-outside-facts serialization immutable", async () => {

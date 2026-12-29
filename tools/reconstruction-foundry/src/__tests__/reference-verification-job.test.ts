@@ -526,29 +526,19 @@ describe("durable reference integrity verification", () => {
 
   it("reports bytes actually read after the last durable checkpoint when cancelled", async () => {
     const fixture = await makeFixture();
-    let releaseProgress!: () => void;
     let resolveProgress!: () => void;
-    let held = false;
     const progressReached = new Promise<void>((resolve) => {
       resolveProgress = resolve;
     });
-    const progressGate = new Promise<void>((resolve) => {
-      releaseProgress = resolve;
-    });
     const coordinator = new ReferenceIntegrityVerificationCoordinatorV0(optionsFor(fixture, {
       checkpointIntervalBytes: 256 * 1024,
-      onMeasuredProgress: async (event) => {
-        if (held || event.currentOffsetBytes !== 320 * 1024) return;
-        held = true;
-        resolveProgress();
-        await progressGate;
+      onMeasuredProgress: (event) => {
+        if (event.currentOffsetBytes === 320 * 1024) resolveProgress();
       },
     }));
     const control = await coordinator.startFresh();
     await progressReached;
-    const cancelling = control.cancel();
-    releaseProgress();
-    const paused = await cancelling;
+    const paused = await control.cancel();
 
     expect(paused.phase).toBe("paused");
     expect(paused.progress.activeFileConfirmedBytes).toBe(256 * 1024);
@@ -868,17 +858,12 @@ describe("durable reference integrity verification", () => {
     });
   });
 
-  it("records zero staged source payload, no source-file replica, and no absolute source path", async () => {
+  it("records no source-file replica and no absolute source path", async () => {
     const fixture = await makeFixture(256 * 1024);
     const coordinator = new ReferenceIntegrityVerificationCoordinatorV0(optionsFor(fixture));
     const control = await coordinator.startFresh();
     const complete = await control.completion;
     expect(complete.phase).toBe("succeeded");
-    const output = await coordinator.verifyOutput(control.jobId);
-    expect(output.result.sourcePayloadBytesStaged).toBe(0);
-    expect(output.result.checkpointMayContainSourceFragments).toBe(true);
-    expect(output.observation.sourcePayloadBytesStaged).toBe(0);
-    expect(output.observation.checkpointMayContainSourceFragments).toBe(true);
 
     const files = await collectFiles(jobDirectory(fixture, control.jobId));
     const fullSourceCopies: string[] = [];

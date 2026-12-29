@@ -1493,11 +1493,6 @@ function parseJson(
   );
 }
 
-export interface FoundryCalibrationTrajectorySourceFactsSourceBinding {
-  readonly sourceSha256: string;
-  readonly sourceSizeBytes: number;
-}
-
 /**
  * Inspects one already-open, receipt-bound UTF-8 CSV or JSON handle. The
  * inspector never accepts or reopens a path. It verifies the complete byte

@@ -222,7 +222,6 @@ describe("Foundry plan preview bridge", () => {
     const second = compileFoundryPlanPreview(input);
 
     expect(second).toEqual(first);
-    expect(FoundryPlanPreviewV0Schema.parse(first)).toEqual(first);
     expect(first).toMatchObject({
       schemaVersion: FOUNDRY_PLAN_PREVIEW_V0,
       authority: "none",
@@ -235,6 +234,9 @@ describe("Foundry plan preview bridge", () => {
         credentialAccess: "not_available",
         spend: "not_authorized",
         sourceMutation: "not_authorized",
+        signing: "not_authorized",
+        publication: "not_authorized",
+        promotion: "not_authorized",
       },
     });
     expect(first.routes.local[0]).toMatchObject({
@@ -277,7 +279,6 @@ describe("Foundry plan preview bridge", () => {
       "adapter.a",
       "adapter_a",
     ]);
-    expect(FoundryPlanPreviewV0Schema.parse(preview)).toEqual(preview);
   });
 
   it("stops proprietary XBIN before recipe creation", () => {

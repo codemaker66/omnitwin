@@ -277,7 +277,7 @@ export interface ReferenceIntegrityVerificationCoordinatorOptionsV0 {
   readonly onDurableCheckpoint?: (
     event: ReferenceVerificationDurableCheckpointEventV0,
   ) => void | PromiseLike<void>;
-  /** Awaited best-effort measured-read hook. Hook failures are isolated from the job. */
+  /** Never awaited; a hook failure cannot change the job. */
   readonly onMeasuredProgress?: (
     event: ReferenceVerificationMeasuredProgressEventV0,
   ) => void | PromiseLike<void>;

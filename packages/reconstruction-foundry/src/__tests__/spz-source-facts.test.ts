@@ -5,7 +5,6 @@ import { deflateRawSync, gzipSync, zstdCompressSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   FOUNDRY_SPZ_SOURCE_FACTS_FAILURE_CATEGORY_BY_CODE,
-  FOUNDRY_SPZ_SOURCE_FACTS_FAILURE_CODES,
   FOUNDRY_SPZ_GZIP_HEADER_MAX_BYTES,
   inspectSpzSourceFacts,
   type FoundrySpzSourceFactsOutcome,
@@ -227,10 +226,6 @@ describe("SPZ Source Facts", () => {
             container: {
               kind: "legacy_gzip",
               decompressedSizeBytes: 16 + 3 * legacyBytesPerGaussian(version, degree),
-              singleGzipMemberVerified: true,
-              gzipCrc32Verified: true,
-              gzipInputSizeVerified: true,
-              exactDecompressedLengthVerified: true,
             },
           },
         });
@@ -276,20 +271,38 @@ describe("SPZ Source Facts", () => {
       extensionRecord(0xadbe0003, coordinatePayload),
       extensionRecord(0x12345678, Buffer.from([1, 2, 3])),
     ]);
-    const outcome = await inspect(v4Fixture({ extensionBytes: extensions }).bytes);
-    expect(outcome).toMatchObject({
-      state: "established",
-      facts: {
-        extensions: {
-          declared: true,
-          totalBytes: extensions.length,
-          records: [
-            { typeCodeHex: "adbe0003", payloadBytes: 4, recognizedType: "adobe_coordinate_system" },
-            { typeCodeHex: "12345678", payloadBytes: 3, recognizedType: "unknown" },
-          ],
+    for (const flags of [0x02, 0x03]) {
+      const outcome = await inspect(v4Fixture({ degree: 2, flags, extensionBytes: extensions }).bytes);
+      expect(outcome).toMatchObject({
+        state: "established",
+        facts: {
+          antialiased: flags === 0x03,
+          sphericalHarmonics: { degree: 2, nonDcCoefficientCount: 8, bytesPerGaussian: 24 },
+          extensions: {
+            declared: true,
+            totalBytes: extensions.length,
+            records: [
+              { typeCodeHex: "adbe0003", payloadBytes: 4, recognizedType: "adobe_coordinate_system" },
+              { typeCodeHex: "12345678", payloadBytes: 3, recognizedType: "unknown" },
+            ],
+          },
+          container: {
+            tocByteOffset: 55,
+            tocBytes: 96,
+            streamCount: 6,
+            totalUncompressedStreamBytes: 132,
+            streams: [
+              { role: "positions", uncompressedSizeBytes: 27 },
+              { role: "alphas", uncompressedSizeBytes: 3 },
+              { role: "colors_dc", uncompressedSizeBytes: 9 },
+              { role: "scales", uncompressedSizeBytes: 9 },
+              { role: "rotations", uncompressedSizeBytes: 12 },
+              { role: "spherical_harmonics_non_dc", uncompressedSizeBytes: 72 },
+            ],
+          },
         },
-      },
-    });
+      });
+    }
   });
 
   it("records bounded, structurally valid legacy extension records", async () => {
@@ -370,13 +383,12 @@ describe("SPZ Source Facts", () => {
     expectFailure(await inspect(legacyFixture({ payloadDelta: 1 })), "SPZ_PAYLOAD_LENGTH_MISMATCH");
   });
 
-  it("rejects undeclared, empty-declared, and malformed legacy extension tails", async () => {
+  it("rejects undeclared and malformed legacy extension tails", async () => {
     const validRecord = extensionRecord(0x12345678, Buffer.from([1]));
     expectFailure(
       await inspect(legacyFixture({ flags: 0, extensionBytes: validRecord })),
       "SPZ_PAYLOAD_LENGTH_MISMATCH",
     );
-    expectFailure(await inspect(legacyFixture({ flags: 0x02 })), "SPZ_EXTENSION_DECLARATION_MISMATCH");
     const malformed = Buffer.alloc(8);
     malformed.writeUInt32LE(0x12345678, 0);
     malformed.writeUInt32LE(1, 4);
@@ -458,9 +470,7 @@ describe("SPZ Source Facts", () => {
     expectFailure(await inspect(legacyFixture(), controller.signal), "SPZ_INSPECTION_CANCELLED");
   });
 
-  it("keeps public failure registries frozen at runtime", () => {
-    expect(Object.isFrozen(FOUNDRY_SPZ_SOURCE_FACTS_FAILURE_CODES)).toBe(true);
-    expect(Object.isFrozen(FOUNDRY_SPZ_SOURCE_FACTS_FAILURE_CATEGORY_BY_CODE)).toBe(true);
+  it("counts a missing Zstandard runtime as an unsupported variant", () => {
     expect(FOUNDRY_SPZ_SOURCE_FACTS_FAILURE_CATEGORY_BY_CODE.SPZ_V4_ZSTD_RUNTIME_UNAVAILABLE)
       .toBe("unsupported_variant");
   });

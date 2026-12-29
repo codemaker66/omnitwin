@@ -62,9 +62,7 @@ export interface ResumableFileHashCheckpoint {
   readonly expectedSha256: string;
   readonly fileIdentity: ResumableFileIdentity;
   readonly confirmedOffsetBytes: number;
-  /** Sensitive opaque state; handle it with the same controls as source data. */
   readonly hashStateBase64: string;
-  /** Public corruption diagnostic; authentication is provided by the HMAC below. */
   readonly checkpointSha256: string;
   readonly authenticationHmacSha256: string;
 }
