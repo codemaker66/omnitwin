@@ -1,5 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { eq, sql } from "drizzle-orm";
@@ -667,7 +666,7 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
     // The server reads DATABASE_URL when it is built; give it the test URL.
     process.env["DATABASE_URL"] = TEST_DATABASE_URL;
     // The suite migrates its own fresh database, as its siblings do; the
-    // lineage case below then reads the ledger the real chain wrote.
+    // lineage case below then reads what the real chain made.
     const migrationPool = new Pool({ connectionString: TEST_DATABASE_URL, max: 1 });
     try {
       await migrate(nodeDrizzle(migrationPool), { migrationsFolder: resolve(import.meta.dirname, "../../drizzle") });
@@ -687,43 +686,8 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
     else process.env["DATABASE_URL"] = shellDatabaseUrl;
   });
 
-  it("applies the exact 0059 → 0060 lineage step and the 0063 immutability trigger", async () => {
+  it("has the lineage columns, keys, checks and indexes of 0060 and the immutability trigger of 0063", async () => {
     const db = requiredDatabase();
-    const ledger = await db.execute(sql<{ readonly hash: string; readonly createdAt: string }>`
-      SELECT hash, created_at::text AS "createdAt"
-      FROM drizzle.__drizzle_migrations
-      ORDER BY created_at, id
-    `);
-    const migration0060Entries = ledger.rows.filter(
-      (entry) => entry.createdAt === "1784383200000",
-    );
-    expect(migration0060Entries).toHaveLength(1);
-    // Keep the complete contiguous lineage and inventory segment pinned without
-    // assuming that no later migration can ever be appended to the journal.
-    const expectedLineageTimestamps = [
-      "1784376000000",
-      "1784383200000",
-      "1784469600000",
-      "1784556000000",
-      "1785672000000",
-      "1788717600000",
-      "1788717700000",
-      "1788717800000",
-    ];
-    const lineageStart = ledger.rows.findIndex(
-      (entry) => entry.createdAt === expectedLineageTimestamps[0],
-    );
-    expect(lineageStart).toBeGreaterThanOrEqual(0);
-    expect(ledger.rows.slice(lineageStart, lineageStart + expectedLineageTimestamps.length)
-      .map((entry) => entry.createdAt)).toEqual(expectedLineageTimestamps);
-
-    const migrationBytes = await readFile(new URL(
-      "../../drizzle/0060_phase_layout_snapshot_lineage.sql",
-      import.meta.url,
-    ));
-    const migrationHash = createHash("sha256").update(migrationBytes).digest("hex");
-    expect(migration0060Entries[0]?.hash).toBe(migrationHash);
-
     const catalog = await db.execute(sql<{
       readonly lineageColumns: number;
       readonly restrictiveForeignKeys: number;

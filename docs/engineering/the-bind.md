@@ -189,8 +189,9 @@ out), and every existing event whose status changed, with the status it had
   database gate): the three numbers, what follows and what does not, two people
   at once, a deal closed and an enquiry gone while the change waits, the same
   press twice, and that a booking being written onto the event is not waited for.
-- `packages/api/src/__tests__/booking-event-bind.test.ts`: the migration text,
-  the Drizzle schema and the types agree.
+- `packages/api/src/__tests__/booking-event-bind.test.ts`: that the Drizzle
+  schema declares the rule and both RESTRICT keys; the reader of the two counts;
+  what the bind names a new event from.
 - Production (read only without `--join`):
   `pnpm --filter @omnitwin/api exec tsx src/scripts/check-booking-event-bind.ts`
   prints `unboundBookings`, `contradictingEvents` (both must be 0) and the
