@@ -53,8 +53,8 @@ describe("parseObjVertices", () => {
 });
 
 describe("denseSpan", () => {
-  it("run mode returns the dominant occupied run and drops a sparse tail", () => {
-    const span = denseSpan(boxRoomVertices().map((v) => v[1]), "run");
+  it("returns the dominant occupied run and drops a sparse tail", () => {
+    const span = denseSpan(boxRoomVertices().map((v) => v[1]));
     expect(span).not.toBeNull();
     expect(span?.[0]).toBeCloseTo(0, 0);
     expect(span?.[1]).toBeCloseTo(6, 0);

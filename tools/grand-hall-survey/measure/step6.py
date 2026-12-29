@@ -8,7 +8,6 @@ def bands(name, xcols, axis):
     v, P = load(name)
     img = np.asarray(Image.open(f'out/{name}.png').convert('RGB')).astype(float)
     H, W = img.shape[:2]
-    h_per_row = None
     # z of each row from the position buffer (median over valid pixels)
     Zrow = np.array([np.nanmedian(np.where(P[r, :, 3] > 0.5, P[r, :, 2], np.nan)) if (P[r, :, 3] > 0.5).any() else np.nan for r in range(H)])
     # world coordinate along the wall for each column

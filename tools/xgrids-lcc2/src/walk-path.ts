@@ -21,13 +21,10 @@
 // ---------------------------------------------------------------------------
 
 export type Vec3 = [number, number, number];
-export type Quat = [number, number, number, number];
 
 export interface WalkPose {
   /** Scanner position, XGRIDS Z-up metres. */
   readonly position: Vec3;
-  /** Scanner orientation as a quaternion, as recorded. */
-  readonly rotation: Quat;
 }
 
 /** Below this there is not enough of a walk to conclude anything from. */
@@ -42,13 +39,6 @@ function finiteTriple(value: unknown): Vec3 | null {
     parts.push(part);
   }
   return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0];
-}
-
-function finiteQuat(value: unknown): Quat {
-  if (!Array.isArray(value) || value.length < 4) return [0, 0, 0, 1];
-  const parts = value.slice(0, 4);
-  if (!parts.every((part) => typeof part === "number" && Number.isFinite(part))) return [0, 0, 0, 1];
-  return parts as Quat;
 }
 
 /**
@@ -71,7 +61,7 @@ export function parseWalkPoses(raw: string): WalkPose[] {
     if (typeof entry !== "object" || entry === null) continue;
     const position = finiteTriple((entry as { T?: unknown }).T);
     if (position === null) continue;
-    walk.push({ position, rotation: finiteQuat((entry as { R?: unknown }).R) });
+    walk.push({ position });
   }
   return walk;
 }
@@ -181,23 +171,4 @@ export function denseWalkRegion(walk: readonly WalkPose[]): WalkRegion | null {
     readonly [number, number],
   ];
   return { min: [sx[0], sy[0], sz[0]], max: [sx[1], sy[1], sz[1]] };
-}
-
-/**
- * Thins a walk to at most `budget` poses, keeping both ends.
- *
- * A walk of twenty thousand poses is far more than a viewer needs, and all of
- * it would be shipped to the browser. Even sampling preserves the shape.
- */
-export function decimateWalk(walk: readonly WalkPose[], budget: number): WalkPose[] {
-  if (budget <= 0) return [];
-  if (walk.length <= budget) return [...walk];
-
-  const kept: WalkPose[] = [];
-  const stride = (walk.length - 1) / (budget - 1);
-  for (let index = 0; index < budget; index += 1) {
-    const pose = walk[Math.round(index * stride)];
-    if (pose !== undefined) kept.push(pose);
-  }
-  return kept;
 }

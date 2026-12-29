@@ -60,8 +60,6 @@ def openings(name, thresh=-0.22, min_px=4000):
     return out
 if __name__ == "__main__":
     import json
-    if __name__ != "__main__":
-        pass
     res = {}
     for name in ['elev-window', 'elev-door', 'elev-fire', 'elev-end']:
         res[name] = openings(name)

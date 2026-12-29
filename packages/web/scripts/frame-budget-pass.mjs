@@ -6,7 +6,6 @@ import { dirname, join } from "node:path";
 const BASE_URL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:5173";
 const API = process.env.VITE_API_URL ?? "http://localhost:3001";
 const OUTPUT_FILE = process.env.FRAME_BUDGET_OUTPUT ?? join(tmpdir(), "venviewer-frame-budget-latest.json");
-const TRACE_DIR = process.env.FRAME_BUDGET_TRACE_DIR ?? null;
 const SAMPLE_MS = Number(process.env.FRAME_BUDGET_SAMPLE_MS ?? "1800");
 const SETTLE_MS = Number(process.env.FRAME_BUDGET_SETTLE_MS ?? "1800");
 const BUDGET_MS = 16.7;
@@ -597,50 +596,6 @@ function summarizeCpuProfile(profile) {
     .slice(0, 16);
 }
 
-async function readCdpStream(cdp, handle) {
-  const chunks = [];
-  let eof = false;
-  while (!eof) {
-    const chunk = await cdp.send("IO.read", { handle });
-    if (chunk.base64Encoded === true) {
-      chunks.push(Buffer.from(chunk.data, "base64").toString("utf8"));
-    } else {
-      chunks.push(chunk.data);
-    }
-    eof = chunk.eof === true;
-  }
-  await cdp.send("IO.close", { handle });
-  return chunks.join("");
-}
-
-async function startTrace(cdp, outputPath) {
-  const complete = new Promise((resolve) => {
-    cdp.once("Tracing.tracingComplete", async (event) => {
-      if (typeof event.stream !== "string") {
-        resolve(null);
-        return;
-      }
-      const trace = await readCdpStream(cdp, event.stream);
-      await mkdir(dirname(outputPath), { recursive: true });
-      await writeFile(outputPath, trace);
-      resolve(outputPath);
-    });
-  });
-  await cdp.send("Tracing.start", {
-    transferMode: "ReturnAsStream",
-    categories: [
-      "devtools.timeline",
-      "disabled-by-default-devtools.timeline",
-      "blink.user_timing",
-      "toplevel",
-      "v8",
-      "cc",
-      "gpu",
-    ].join(","),
-  });
-  return complete;
-}
-
 async function run() {
   const browser = await chromium.launch({
     headless: true,
@@ -691,10 +646,6 @@ async function run() {
           ? summarizeCpuProfile((await cdp.send("Profiler.stop")).profile)
           : [];
         const idleLongTasks = await stopLongTaskCollection(page);
-        const tracePath = TRACE_DIR === null
-          ? null
-          : `${TRACE_DIR.replace(/[\\/]$/u, "")}/${route.name}-${viewport.name}-interaction-trace.json`;
-        const traceComplete = tracePath === null ? null : await startTrace(cdp, tracePath);
         await startLongTaskCollection(page);
         if (CPU_PROFILE) {
           await cdp.send("Profiler.start");
@@ -709,11 +660,6 @@ async function run() {
           await cdp.send("Profiler.disable");
         }
         const longTasks = await stopLongTaskCollection(page);
-        let traceFile = null;
-        if (traceComplete !== null) {
-          await cdp.send("Tracing.end");
-          traceFile = await traceComplete;
-        }
         const afterMetrics = cdpMetricMap(await cdp.send("Performance.getMetrics"));
         const idle = summarize(idleFrames);
         const interaction = summarize(interactionFrames);
@@ -739,7 +685,6 @@ async function run() {
           idleCpuProfile,
           cpuProfile,
           pageErrors: allPageErrors,
-          traceFile,
           cdp: {
             jsHeapUsedDelta: Number(((afterMetrics.JSHeapUsedSize ?? 0) - (beforeMetrics.JSHeapUsedSize ?? 0)).toFixed(0)),
             taskDurationDelta: Number(((afterMetrics.TaskDuration ?? 0) - (beforeMetrics.TaskDuration ?? 0)).toFixed(4)),

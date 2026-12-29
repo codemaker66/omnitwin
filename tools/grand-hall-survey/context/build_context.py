@@ -102,7 +102,6 @@ P = dict(
     rim_step_deg=1.5, terrain_cut_y=-1.0, terrain_sigma=3.0,
     tree_max_area=1000.0, tree_min_residual=0.2, tree_max_height=22.0, frame_bearing_deg=102.96, centre_local=[3.0, 8.0],
 )
-V2_CENTRE_LOCAL = list(P["centre_local"])
 
 # v3's registration (--front-cut): the planner's origin (the hall floor's centre) in NGR-local metres, the one
 # number a later correction changes (a centre between cell corners is handled: OFF_E, OFF_N). It stays v2's
@@ -476,7 +475,6 @@ def rectangle(x0, x1, z0, z1):
 
 
 CUT_RECT = rectangle(-HX, HX, FZ, HZ)
-RC, SEGL, SCUM, PER = CUT_RECT
 FRONT_RECT = rectangle(*P["front_cut_x"], *P["front_cut_z"]) if FRONT_CUT else None
 
 

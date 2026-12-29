@@ -2,7 +2,6 @@ import os, sys, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from buffers import load
-FLOOR = 0.045
 v, P = load('rcp')
 valid = P[..., 3] > 0.5
 Z = np.where(valid, P[..., 2], np.nan)

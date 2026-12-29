@@ -324,7 +324,6 @@ sd = V @ f
 smz, _, _, _ = raster(su[I], sv[I], sd[I], SM, SM)
 
 def render_view(cam, tgt, fname, W_=1600, H_=1000, near=0.3):
-    W_, H_ = 1600, 1000
     fw = tgt - cam; fw /= np.linalg.norm(fw)
     cr_ = np.cross(fw, [0, 1, 0]); cr_ /= np.linalg.norm(cr_)
     cu = np.cross(cr_, fw)

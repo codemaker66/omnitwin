@@ -3,7 +3,6 @@ import numpy as np, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from hallmesh import *
-from PIL import Image
 st = stations()
 def strip(h, lo, hi, scale, name):
     segs = np.load(f'analysis/plan_{h:.1f}.npy')

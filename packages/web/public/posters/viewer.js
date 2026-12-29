@@ -58,12 +58,6 @@ function init() {
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const plainUrl = () => location.pathname + location.search;
   const visibleInfos = () => infos.filter((info) => !info.card.closest("[hidden]"));
-  const warm = (url) => {
-    if (!url) return;
-    const img = new Image();
-    img.decoding = "async";
-    img.src = url;
-  };
   const onScreen = (r) => r.width > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
   const mostlyOnScreen = (r) =>
     r.width > 0 && Math.min(r.bottom, innerHeight) - Math.max(r.top, 0) > r.height * 0.6 && r.left >= -1 && r.right <= innerWidth + 1;
@@ -666,7 +660,6 @@ function init() {
     prevBtn.disabled = nextBtn.disabled = n < 2;
     for (const s of slots) s.slide.setAttribute("aria-hidden", String(s !== slot));
     slot.frame.setAttribute("aria-label", `${info.code} — ${info.title}${outside ? " (outside the Hall)" : ""}`);
-    viewer.dataset.show = which;
   }
 
   function say(text) {

@@ -1,8 +1,8 @@
 """Shared helpers for the Robert Adam Room measurement pass (E57 frame, Z up, metres).
 
 Inputs as the Saloon's and the Reception Room's passes: a work directory named by ROOMS_SURVEY_WORK holding
-the twin's manifest.json and the decoded mesh under mesh/; ROOMS_SURVEY_PANO512 (the twin's 512 px
-panoramas, default <work>/pano512); E57_CUBE_FACES (the export's native 4096 px cube faces, with a trailing
+the twin's manifest.json and the decoded mesh under mesh/;
+E57_CUBE_FACES (the export's native 4096 px cube faces, with a trailing
 slash). Outputs go to ROBERT_ADAM_MEASURE_OUT (default <work>/robert-adam-measure). The other rooms'
 loaders, ray caster and samplers are imported, not copied."""
 import os
@@ -19,7 +19,6 @@ OUT = os.environ.get("ROBERT_ADAM_MEASURE_OUT", ROOT + "/robert-adam-measure")
 os.environ["RECEPTION_MEASURE_OUT"] = OUT
 from rlib import cast, subset, near_rays, robust_mean, tri_points, band_points, grid_png  # noqa: E402,F401
 
-PANO = os.environ.get("ROOMS_SURVEY_PANO512", ROOT + "/pano512").rstrip("/") + "/"
 os.makedirs(OUT + "/scripts", exist_ok=True)
 os.makedirs(OUT + "/img", exist_ok=True)
 
