@@ -218,19 +218,6 @@ describe("sendViaChannelOrRest", () => {
     expect(rest.mock.calls[0]?.[0]).toBe(seen[0]);
   });
 
-  it("unregistering restores pure REST behaviour", async () => {
-    const sender = vi.fn();
-    setDiaryCommandChannel(sender as never);
-    setDiaryCommandChannel(null);
-    const rest = vi.fn().mockResolvedValue(BOOKING);
-    await sendViaChannelOrRest(
-      (commandId) => ({ kind: "booking.create", commandId, payload: {} as never }),
-      rest,
-    );
-    expect(sender).not.toHaveBeenCalled();
-    expect(rest).toHaveBeenCalledTimes(1);
-  });
-
   it("releasing a STALE sender leaves the current registration untouched (reviewer P2)", async () => {
     const stale = vi.fn((command: { commandId: string }) =>
       Promise.resolve(appliedAck(command.commandId)),

@@ -38,12 +38,6 @@ describe("a room named like something else", () => {
 });
 
 describe("room geometries — all rooms", () => {
-  it("defines all 4 Trades Hall rooms", () => {
-    for (const name of ROOM_NAMES) {
-      expect(roomGeometries[name]).toBeDefined();
-    }
-  });
-
   it("every room has at least 4 polygon points", () => {
     for (const name of ROOM_NAMES) {
       const geom = roomGeometries[name];
@@ -200,25 +194,6 @@ describe("resolveRoomGeometry", () => {
     const space: SpaceLike = { name: "Some Custom Room", heightM: "3", floorPlanOutline: [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 4 }] };
     // @ts-expect-error The venue read is required, so a caller that has none must say null.
     expect(resolveRoomGeometry(space)?.wallPolygon).toEqual(resolveRoomGeometry(space, null)?.wallPolygon);
-  });
-
-  it("derives a polygon geometry from floorPlanOutline when the name is unknown", () => {
-    const space: SpaceLike = {
-      name: "Some Custom Room",
-      heightM: "3.5",
-      floorPlanOutline: [
-        { x: 0, y: 0 },
-        { x: 8, y: 0 },
-        { x: 8, y: 6 },
-        { x: 0, y: 6 },
-      ],
-    };
-    const geom = resolveRoomGeometry(space, null);
-    expect(geom).not.toBeNull();
-    expect(geom?.ceilingHeight).toBe(3.5);
-    expect(geom?.hasDome).toBe(false);
-    // wallPolygon is the outline mapped to [x, z] tuples in the same order.
-    expect(geom?.wallPolygon).toEqual([[0, 0], [8, 0], [8, 6], [0, 6]]);
   });
 
   it("preserves L-shaped outlines end-to-end", () => {

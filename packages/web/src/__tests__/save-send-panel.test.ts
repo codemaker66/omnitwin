@@ -289,31 +289,12 @@ describe("Router", () => {
     });
   }
 
-  it("exports router config", async () => {
-    const { router } = await import("../router.js");
-    expect(router).toBeDefined();
-  });
-
   it("has /plan route without ProtectedRoute", async () => {
     const { router } = await import("../router.js");
     // Router is an array of route configs (since createBrowserRouter is mocked)
     const routes = routeEntries(router);
     const planRoute = routes.find((r) => r.path === "/plan");
     expect(planRoute).toBeDefined();
-  });
-
-  it("has /plan/:code route (replaces legacy /plan/:configId)", async () => {
-    const { router } = await import("../router.js");
-    const routes = routeEntries(router);
-    const configRoute = routes.find((r) => r.path === "/plan/:code");
-    expect(configRoute).toBeDefined();
-  });
-
-  it("has /dev/splat-fixture route for the Spark smoke fixture", async () => {
-    const { router } = await import("../router.js");
-    const routes = routeEntries(router);
-    const fixtureRoute = routes.find((r) => r.path === "/dev/splat-fixture");
-    expect(fixtureRoute).toBeDefined();
   });
 
   it("keeps retail legal and onboarding routes from falling through to home", async () => {

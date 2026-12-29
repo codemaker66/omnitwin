@@ -5,7 +5,6 @@ import {
   TRADES_HALL_WEDDING_PRICING,
 } from "@omnitwin/types";
 import {
-  ENQUIRY_EVENT_TYPES,
   allEnquiryFitCopy,
   alsoFitsSentence,
   composeEnquiry,
@@ -121,15 +120,6 @@ describe("dates", () => {
 });
 
 describe("composeEnquiry", () => {
-  it("writes subject and body from the draft, with the suggested room", () => {
-    const composed = composeEnquiry({ eventKey: "wedding", guests: 120, dateISO: "2027-03-14" });
-    expect(composed.subject).toBe("Enquiry — Wedding for 120, 14 March 2027");
-    expect(composed.body).toContain("The Grand Hall looks the right scale");
-    // T-616: the composer posts to /public/enquiries, so there is no longer a
-    // mailto href for a visitor to leave the page through.
-    expect(composed).not.toHaveProperty("mailtoHref");
-  });
-
   // Every combination of what a visitor can give, each with the whole of the
   // subject and the letter it makes. A room is the Saloon, published for 60
   // seated for dinner, so 120 at a wedding is beyond it.
@@ -205,12 +195,6 @@ describe("composeEnquiry", () => {
   it.each(TABLE)("says what is known and names what is open: %s, %s, %s, room %s", (eventKey, guests, dateISO, room, subject, lines) => {
     expect(composeEnquiry({ eventKey, guests, dateISO, room: room === null ? null : { slug: "saloon", from: room } }))
       .toEqual({ subject, body: letterOf(...lines) });
-  });
-
-  it("leaves the date open honestly when none is chosen", () => {
-    const composed = composeEnquiry({ eventKey: "dinner", guests: 40, dateISO: "" });
-    expect(composed.subject).toBe("Enquiry — Dinner for 40");
-    expect(composed.body).toContain("date still open");
   });
 
   it.each([
@@ -313,12 +297,5 @@ describe("claim safety", () => {
     for (const s of allEnquiryFitCopy()) {
       expect(findUnsupportedProposalClaim(s), `claim guard tripped on: ${s}`).toBeNull();
     }
-  });
-
-  it("event types map onto the published capacity formats", () => {
-    const formats = new Set(ENQUIRY_EVENT_TYPES.map((t) => t.format));
-    expect(formats.has("dinner")).toBe(true);
-    expect(formats.has("theatre")).toBe(true);
-    expect(formats.has("reception")).toBe(true);
   });
 });

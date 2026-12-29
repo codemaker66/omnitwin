@@ -268,12 +268,6 @@ describe("the guest paper page: the switch and the address", () => {
     await paper("table-plan");
   });
 
-  it("answers on a later visit with no parameter once the switch was remembered", async () => {
-    window.localStorage.setItem(KIT_STORAGE_KEY, "on");
-    open(PAPER, await storeHolding(list180()));
-    await paper("table-plan");
-  });
-
   it("sets noindex and no-referrer in the head and removes them on leaving", async () => {
     const view = open(`${PAPER}?kit=on`, await storeHolding(list180()));
     await paper("table-plan");

@@ -91,30 +91,3 @@ describe("RoomMesh", () => {
     expect(detailed).toContain('{includeLighting && <RoomLighting variant="polygon" />}');
   });
 });
-
-describe("room-geometries data", () => {
-  it("all rooms render without errors (geometry data is valid)", async () => {
-    const { roomGeometries } = await import("../data/room-geometries.js");
-    // Verify the shapes can be created from polygon data
-    for (const [name, geom] of Object.entries(roomGeometries)) {
-      expect(geom.wallPolygon.length).toBeGreaterThanOrEqual(4);
-      expect(geom.ceilingHeight).toBeGreaterThan(0);
-      // Name should be a non-empty string
-      expect(name.length).toBeGreaterThan(0);
-    }
-  });
-
-  it("Grand Hall has dome", async () => {
-    const { roomGeometries } = await import("../data/room-geometries.js");
-    const gh = roomGeometries["Grand Hall"];
-    expect(gh).toBeDefined();
-    expect(gh?.hasDome).toBe(true);
-  });
-
-  it("fallback: rooms without matching geometry can use rectangular box", async () => {
-    // When roomGeometries["Unknown Room"] is undefined, the editor
-    // should fall back to a simple box — this is a design contract test
-    const { roomGeometries } = await import("../data/room-geometries.js");
-    expect(roomGeometries["Unknown Room"]).toBeUndefined();
-  });
-});

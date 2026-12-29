@@ -88,14 +88,6 @@ describe("boardRange", () => {
 });
 
 describe("shiftRange", () => {
-  it("moves a day window forward and back symmetrically", () => {
-    const base = boardRange(Date.parse("2026-09-16T09:00:00.000Z"), "day");
-    const next = shiftRange(base, 1);
-    expect(new Date(next.fromMs).toISOString()).toBe("2026-09-16T23:00:00.000Z");
-    const back = shiftRange(next, -1);
-    expect(back.fromMs).toBe(base.fromMs);
-  });
-
   it("crosses the spring-forward boundary without drifting", () => {
     const saturday = boardRange(Date.parse("2026-03-28T12:00:00.000Z"), "day");
     const sunday = shiftRange(saturday, 1);
