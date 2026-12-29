@@ -228,15 +228,7 @@ function responseForQuery(
   query: RoomLayoutTimelineQuery,
   frames: readonly RoomLayoutTimelineFrame[],
 ): RoomLayoutTimelineResponse {
-  if ("scope" in query) {
-    return response(frames, query.scope, query.anchorDate, query.venueId, query.spaceId);
-  }
-  return {
-    ...response(frames, "day", "2026-07-18", query.venueId, query.spaceId),
-    from: query.from,
-    to: query.to,
-    range: { scope: "custom", anchorDate: null, from: query.from, to: query.to },
-  };
+  return response(frames, query.scope, query.anchorDate, query.venueId, query.spaceId);
 }
 
 function responseForQueryInZone(
@@ -244,7 +236,6 @@ function responseForQueryInZone(
   frames: readonly RoomLayoutTimelineFrame[],
   timeZone: string,
 ): RoomLayoutTimelineResponse {
-  if (!("scope" in query)) return responseForQuery(query, frames);
   const exactRange = timelineScopedRequestRange(query.scope, query.anchorDate, timeZone);
   if (exactRange === null) throw new Error("Test timeline range is invalid.");
   return {
