@@ -553,19 +553,6 @@ function patternReading(text: string): PatternReading {
 const SENTENCE_END = /(?<![.!?])(?<!\b(?:approx|e\.g|i\.e|vs|mr|mrs|ms|dr|st|incl|excl|tel|ref|cf|ca))(?<!^[ \t]*\d{1,3})[.!?]+["'\u201d\u2019)\]]*(?=\s|$)/gimu;
 const SENTENCE_END_LOWER = wholeText(SENTENCE_END);
 
-/** A line in sentences, losslessly: the pieces join back into the line. */
-export function sentencesOf(line: string): readonly string[] {
-  const pieces: string[] = [];
-  let start = 0;
-  for (const end of line.matchAll(SENTENCE_END)) {
-    const stop = end.index + end[0].length;
-    pieces.push(line.slice(start, stop));
-    start = stop;
-  }
-  if (start < line.length) pieces.push(line.slice(start));
-  return pieces;
-}
-
 /** The index of the last start at or before the offset. */
 function lastStartAtOrBefore(starts: readonly number[], offset: number): number {
   let low = 0;
