@@ -56,10 +56,6 @@ describe("severityRank", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// buildAccessibilityCallouts
-// ---------------------------------------------------------------------------
-
 describe("buildAccessibilityCallouts", () => {
   it("returns empty array for null input", () => {
     expect(buildAccessibilityCallouts(null)).toEqual([]);
@@ -179,10 +175,6 @@ describe("buildAccessibilityCallouts", () => {
     ]);
   });
 });
-
-// ---------------------------------------------------------------------------
-// buildDoorScheduleSummary
-// ---------------------------------------------------------------------------
 
 describe("buildDoorScheduleSummary", () => {
   it("returns null for null input", () => {

@@ -8,12 +8,6 @@
         "*.md"
       ]
     },
-    ".gitattributes": {
-      "why": "A line-ending rule for one set of specs under docs/. It names no record file.",
-      "lines": [
-        "docs/specs/omnitwin-foundry-*.md text eol=lf"
-      ]
-    },
     ".github/gpu/gpu-scope.mjs": {
       "why": "A path pattern of the GPU scope rule: it leaves the gate folder's own prose and tests out of GPU scope by their names. It matches changed paths and opens no file.",
       "lines": [

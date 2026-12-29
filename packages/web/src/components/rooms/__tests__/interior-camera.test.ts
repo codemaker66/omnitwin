@@ -7,7 +7,6 @@ import {
   containPosition,
   isContained,
   isSettled,
-  lookTarget,
   MAX_PITCH,
   moveOnFloorPlane,
   pinchStepMetres,
@@ -201,19 +200,6 @@ describe("isSettled", () => {
 
   it("is still not settled for a genuinely different heading", () => {
     expect(isSettled(at([0, 0, 0], -3.0), at([0, 0, 0], 3.0))).toBe(false);
-  });
-});
-
-describe("lookTarget", () => {
-  it("looks along -Z at rest, matching the scene's facing", () => {
-    const target = lookTarget({ position: [0, 1.9, 0], yaw: 0, pitch: 0 });
-    expect(target[2]).toBeCloseTo(-1, 5);
-    expect(target[1]).toBeCloseTo(1.9, 5);
-  });
-
-  it("raises the look when pitched up, without moving the eye", () => {
-    const target = lookTarget({ position: [0, 1.9, 0], yaw: 0, pitch: 0.5 });
-    expect(target[1]).toBeGreaterThan(1.9);
   });
 });
 

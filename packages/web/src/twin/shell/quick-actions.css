@@ -17,9 +17,9 @@
  * clips it away while it stays in the tab order.
  *
  * The slot is the left column, above the disclosure (bottom 14) and below the
- * dossier, clear of the coach pill (bottom 64, centred) and the minimap (bottom
- * right). Width is capped for the same reason the dossier's is: the right-hand
- * control stack owns that column.
+ * dossier, clear of the coach pill (bottom 64, centred). Width is capped for
+ * the same reason the dossier's is: the right-hand control stack owns that
+ * column.
  * -------------------------------------------------------------------------- */
 
 .vv-twin-quick {
@@ -189,16 +189,16 @@
   }
 }
 
-/* Small screens: twin.css's own max-width:700px block spreads the disclosure
- * into a full-width two-line strip and lifts the minimap to bottom 58, so the
- * rail needs more floor beneath it. Placement only — the 480px block above
- * still owns the switch to a scrolling row, and this must not undo it.
+/* Small screens: at 480px and under, twin.css spreads the disclosure into a
+ * full-width two-line strip, so the rail needs more floor beneath it. Placement
+ * only — the 480px block above still owns the switch to a scrolling row, and
+ * this must not undo it.
  *
  * Ordered AFTER that block deliberately: same specificity, so whatever is
- * declared here wins. Hence the width cap is expressed against the minimap's
- * real footprint (120px map + 7px padding each side + 12px inset ≈ 146px)
- * rather than a flat percentage — a full-bleed row would scroll its last chips
- * underneath the map, where they can be neither read nor pressed. */
+ * declared here wins. The width cap leaves the bottom-right corner free, where
+ * the small map stood until August 2026 and the Rooms button stands now
+ * (RoomSelector.tsx, ROOMS_SLOT): a full-bleed row would scroll its last chips
+ * underneath it, where they can be neither read nor pressed. */
 @media (max-width: 700px) {
   .vv-twin-quick {
     left: calc(12px + env(safe-area-inset-left));

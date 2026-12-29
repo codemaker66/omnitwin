@@ -24,7 +24,6 @@ describe.skipIf(PLATFORM_TARGET === undefined)("duplicate suggestions on the mig
     return new Set((await duplicateSuggestions(f.db, f.venueId, personId)).map((suggestion) => suggestion.person.id));
   }
 
-  /** A merge or an undo, by SQL, as Task 11 will write it: both columns together. */
   async function mergeInto(mergedId: string, survivorId: string | null): Promise<void> {
     await f.pool.query(
       `UPDATE contacts SET merged_into_id = $2, deleted_at = CASE WHEN $2::uuid IS NULL THEN NULL ELSE now() END

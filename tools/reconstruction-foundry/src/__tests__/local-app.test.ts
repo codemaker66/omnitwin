@@ -363,6 +363,7 @@ describe("Foundry local companion app", () => {
       path: `/api/receipt?token=${token}`,
     });
     expect(receiptResponse.status).toBe(200);
+    expect(receiptResponse.headers["content-type"]).toBe("application/json; charset=utf-8");
     expect(receiptResponse.headers["content-disposition"]).toBe(
       "attachment; filename=\"foundry-universal-intake-receipt-v0.json\"",
     );
@@ -987,12 +988,14 @@ describe("Foundry local companion app", () => {
 
     const shell = await sendRequest(app, { path: `/?token=${encodeURIComponent(token)}` });
     expect(shell.status).toBe(200);
+    expect(shell.headers["content-type"]).toBe("text/html; charset=utf-8");
     expect(shell.headers["content-security-policy"]).toContain("default-src 'none'");
     expect(shell.headers["referrer-policy"]).toBe("no-referrer");
     expect(shell.headers["cache-control"]).toContain("no-store");
     expect(shell.headers["access-control-allow-origin"]).toBeUndefined();
     const browserScript = await sendRequest(app, { path: "/app.js" });
     expect(browserScript.status).toBe(200);
+    expect(browserScript.headers["content-type"]).toBe("text/javascript; charset=utf-8");
     expect(browserScript.body).toContain("if (!response.ok)");
     expect(browserScript.body).toContain("The server may still be running");
 

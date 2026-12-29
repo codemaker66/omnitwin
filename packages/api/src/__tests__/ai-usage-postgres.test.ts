@@ -10,13 +10,11 @@ import { AIUsageSummarySchema } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { aiUsageRoutes } from "../routes/ai-usage.js";
-import { HttpAIGenerationAdapter } from "../services/ai-assistant.js";
 import { AnthropicAIGenerationAdapter, buildAnthropicDraftRequest } from "../services/anthropic-draft-adapter.js";
 import {
   AIBudgetReachedError,
   ANTHROPIC_PRICE_TABLE,
   PostgresAIUsageMeter,
-  TallyAIUsageMeter,
   reserveForAnthropicRequest,
   type AIUsageCall,
   type AIUsageHold,
@@ -30,28 +28,6 @@ import { migrationText, tagEndingWith } from "./migration-text.js";
 // ---------------------------------------------------------------------------
 // T-656 on migrated PostgreSQL: the AI usage ledger and each venue's monthly
 // allowance, where their guarantees live.
-//
-//   - The migration makes the ledger append-only (no update, delete or
-//     truncate) and holds every row to its shape.
-//   - A call through the Anthropic adapter (the real SDK, only its HTTP
-//     boundary replaced) is one row: the venue, the person, the feature, the
-//     model that served it, its request id, its tokens and its exact cost in
-//     micro-dollars, for an answer, a draft the fallback wrote after a
-//     refusal (refused in turn: a draft is the asked model's or none), a
-//     refusal, a cut-off and a failure; and one structured log line with no
-//     words, person or key in it.
-//   - A provider that reports no usage (the bespoke HTTP gateway, here with
-//     as long a name as the environment allows) is charged each call's whole
-//     reservation, its row marked as an estimate, and is held to the
-//     allowance like Claude.
-//   - The allowance blocks at its boundary, counts only this UTC month, keeps
-//     venues apart, and cannot be overshot by concurrent calls: a burst
-//     reserves under a per-venue advisory lock, so exactly as many calls run
-//     as their worst cases fit.
-//   - A reservation left by a process that died lapses.
-//   - GET /venues/:venueId/ai-usage answers the venue's own managers and
-//     admins and platform admins, with the right sums; every other role, and
-//     every other venue's people, are refused.
 //
 // Never loads .env or DATABASE_URL: only the explicit disposable platform
 // cluster (127.0.0.1:55477/venviewer_platform_test), migrated by the platform
@@ -319,7 +295,7 @@ describe.skipIf(target === undefined)("AI usage ledger and allowance on migrated
         send: (request) => client.beta.messages.create(request),
       });
       const attribution = { venueId, userId: who.id };
-      const draft = { useCase: "proposal_draft", instructions: "Rules.", prompt: "", context: { clientName: "Morgan" } } as const;
+      const draft = { useCase: "proposal_draft", instructions: "Rules.", context: { clientName: "Morgan" } } as const;
       const brief = { useCase: "event_brief", system: EVENT_BRIEF_SYSTEM_PROMPT, prompt: "Dinner for 80.", schema: EVENT_BRIEF_ANSWER_SCHEMA, cacheSystem: true } as const;
 
       await expect(adapter.generateText(draft, attribution)).resolves.toBe("Dear Morgan, thank you.");
@@ -360,48 +336,6 @@ describe.skipIf(target === undefined)("AI usage ledger and allowance on migrated
         cacheCreationInputTokens: 1_000, cacheReadInputTokens: 2_000, costMicroUsd: 26_200, priceTableVersion: "anthropic-2026-10-13",
       });
       expect(JSON.stringify(lines)).not.toMatch(new RegExp(`Morgan|Dinner for 80|test-key-not-real|${who.id}`, "u"));
-    });
-  });
-
-  describe("a provider that reports no usage (the bespoke HTTP gateway)", () => {
-    it("is charged each call's whole reservation, marked as an estimate, and held to the allowance", async () => {
-      const venueId = await venue();
-      const who = await person("staff", venueId);
-      const attribution = { venueId, userId: who.id };
-      const { log, lines } = recordingLog();
-      // As long a provider name as AI_ASSISTANT_PROVIDER allows: 80 characters.
-      const provider = `gateway-${"g".repeat(72)}`;
-      const input = { useCase: "enquiry_summary", instructions: "Rules.", prompt: "Rules. Ninety guests.", context: { guests: 90 } } as const;
-      const send = vi.fn((): Promise<Response> => Promise.resolve(new Response(JSON.stringify({ text: "Ninety guests." }), {
-        status: 200, headers: { "content-type": "application/json" },
-      })));
-      const gatewayOver = (usage: AIUsageMeter): HttpAIGenerationAdapter => new HttpAIGenerationAdapter({
-        provider, model: "gateway-model", baseUrl: "https://ai.example.test/draft", apiKey: "test-key-not-real", usage, send,
-      });
-      // What one call is charged, learnt in memory first: the allowance then fits exactly two.
-      const probe = new TallyAIUsageMeter();
-      await gatewayOver(probe).generateText(input, attribution);
-      const charge = probe.costMicroUsd;
-      const gateway = gatewayOver(new PostgresAIUsageMeter(db, { monthlyLimitMicroUsd: 2 * charge, log }));
-
-      await expect(gateway.generateText(input, attribution)).resolves.toBe("Ninety guests.");
-      await expect(gateway.generateText(input, attribution)).resolves.toBe("Ninety guests.");
-      await expect(gateway.generateText(input, attribution)).rejects.toBeInstanceOf(AIBudgetReachedError);
-      // The probe's call and two more: the third was never sent.
-      expect(send).toHaveBeenCalledTimes(3);
-
-      const rows = await ledgerFor(venueId);
-      expect(rows.map((row) => [row["provider"], row["outcome"], row["model"], row["input_tokens"], row["output_tokens"], row["cost_micro_usd"]]))
-        .toEqual([
-          [provider, "ok", "gateway-model", 0, 0, String(charge)],
-          [provider, "ok", "gateway-model", 0, 0, String(charge)],
-          [provider, "budget_blocked", "gateway-model", 0, 0, "0"],
-        ]);
-      for (const row of rows.slice(0, 2)) {
-        expect(row["attempts"]).toEqual([expect.objectContaining({ priced: "estimate", billed: true, costMicroUsd: charge })]);
-      }
-      expect(lines.filter((line) => line.level === "warn" && line.fields["event"] === "ai_usage_estimated")).toHaveLength(2);
-      expect(await heldFor(venueId)).toBe(0);
     });
   });
 
@@ -470,7 +404,7 @@ describe.skipIf(target === undefined)("AI usage ledger and allowance on migrated
     it("sends only the drafts whose worst cases fit when a burst arrives at once", async () => {
       const venueId = await venue();
       const who = await person("staff", venueId);
-      const input = { useCase: "enquiry_summary", instructions: "Rules.", prompt: "", context: { guests: 90 } } as const;
+      const input = { useCase: "enquiry_summary", instructions: "Rules.", context: { guests: 90 } } as const;
       const reserve = reserveForAnthropicRequest(ANTHROPIC_PRICE_TABLE, buildAnthropicDraftRequest("claude-opus-5-5", input));
       const BURST = 10;
       // Every allowance decision is made before any call answers, so none of

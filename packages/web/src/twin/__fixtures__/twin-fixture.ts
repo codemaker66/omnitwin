@@ -14,9 +14,6 @@ import { TwinManifestSchema, type TwinManifest } from "@omnitwin/types";
 // identity quaternions (level tripod) and metre-round translations — never
 // real capture data (real bundles are gitignored, plan Global Constraints).
 //
-// Consumers: e2e/twin-walk.spec.ts (Playwright network mocks),
-// src/__tests__/twin-chunk-budget.test.ts (fixture validation), and
-// src/__tests__/TwinPage.test.tsx (mode-control show/hide, Phase 2 Task 5).
 // Plan: docs/superpowers/plans/2026-07-02-twin-phase1-walk.md (Task 11);
 // mesh descriptor: …/2026-07-02-twin-phase2-dollhouse.md (Task 5).
 // -----------------------------------------------------------------------------

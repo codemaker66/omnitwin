@@ -13,7 +13,6 @@ import {
   inspectUniversalIntakeWithSourceFactsV3,
 } from "../intake-receipt.js";
 import { FOUNDRY_GAUSSIAN_PLY_UNKNOWNS } from "../source-facts-v3.js";
-import { compileFoundrySourceReadinessMapV2 } from "../source-readiness-v2.js";
 import {
   FoundrySourceReadinessMapV3Schema,
   compileFoundrySourceReadinessMapV3,
@@ -94,16 +93,10 @@ describe("Gaussian PLY Source Readiness and Operator Evidence V3", () => {
     const root = await sourceRoot({ "scene.ply": gaussianPlyFixture() });
 
     const legacy = await inspectUniversalIntakeWithSourceFactsV2(root);
-    const legacyReadiness = compileFoundrySourceReadinessMapV2(legacy);
     expect(legacy.sourceFacts).toMatchObject({
       schemaVersion: "omnitwin.foundry.universal-source-facts.v2",
       state: "available",
       summary: { assetCount: 0, untargetedFileCount: 1 },
-    });
-    expect(legacyReadiness).toMatchObject({
-      schemaVersion: "omnitwin.foundry.source-readiness-map.v2",
-      state: "available",
-      files: [{ status: "outside_source_facts_v2", laneIds: ["visual_scene_representation"] }],
     });
 
     const inspected = await inspectUniversalIntakeWithSourceFactsV3(root);

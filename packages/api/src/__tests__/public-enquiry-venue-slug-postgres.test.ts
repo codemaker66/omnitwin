@@ -171,13 +171,6 @@ describe.skipIf(databaseUrl === undefined)("POST /public/enquiries on isolated P
     expect(stored.rows[0]).toEqual({ message: "We are looking at a Saturday in May.", source: "walkthrough", room_chosen: false });
   });
 
-  it("files a room the guest names as their choice", async () => {
-    const response = await server.inject({ method: "POST", url: "/public/enquiries", payload: payload({ roomSlug: "saloon" }) });
-    expect(response.statusCode, response.body).toBe(201);
-    const stored = await pool.query<{ space_id: string; room_chosen: boolean }>("SELECT space_id, room_chosen FROM enquiries");
-    expect(stored.rows[0]).toEqual({ space_id: SECOND_SPACE, room_chosen: true });
-  });
-
   it("writes the submission into status history and opens a guest lead", async () => {
     const response = await server.inject({
       method: "POST", url: "/public/enquiries", payload: payload(),

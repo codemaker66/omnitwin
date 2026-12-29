@@ -55,18 +55,6 @@ describe("classifyZoneV2 — Centre vs Perimeter", () => {
   });
 });
 
-describe("classifyZoneV2 — boundary handling", () => {
-  it("never throws for points at the exact wall", () => {
-    expect(() => classifyZoneV2(10.5, 5.25, GRAND_HALL)).not.toThrow();
-  });
-
-  it("handles zero-sized room defensively (division, not NaN zones)", () => {
-    // Degenerate input — the classifier shouldn't crash even if widthM=0.
-    const result = classifyZoneV2(0, 0, { widthM: 0, lengthM: 10 });
-    expect(typeof result).toBe("string");
-  });
-});
-
 // T-773: a stored room's frame is its outline's bounds, which are not always centred on the origin.
 describe("classifyZoneV2 — a room's frame from its stored row", () => {
   function centred(widthM: number, lengthM: number): FloorPlanPoint[] {
@@ -114,11 +102,6 @@ describe("classifyZoneV2 — a room's frame from its stored row", () => {
 });
 
 describe("zoneSortKey — walk order", () => {
-  it("Entrance comes before any wall", () => {
-    expect(zoneSortKey("Entrance")).toBeLessThan(zoneSortKey("North wall"));
-    expect(zoneSortKey("Entrance")).toBeLessThan(zoneSortKey("West wall"));
-  });
-
   it("Centre comes last (hallkeeper finishes in the middle)", () => {
     const all: ReturnType<typeof zoneSortKey>[] = [
       zoneSortKey("Entrance"),

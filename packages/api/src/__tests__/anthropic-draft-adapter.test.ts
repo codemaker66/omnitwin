@@ -5,7 +5,6 @@ import { validateEnv } from "../env.js";
 import { AIAccessPolicy, AIAssistantDisabledError, AIDraftsUnavailableError, isOutOfCredit, missingAccessLists } from "../services/ai-access.js";
 import {
   DisabledAIGenerationAdapter,
-  HttpAIGenerationAdapter,
   buildAIDraftInstructions,
   createAIGenerationAdapterFromEnv,
   generateAIDraft,
@@ -21,7 +20,7 @@ import {
   readAnthropicDraftText,
   type AnthropicDraftRequest,
 } from "../services/anthropic-draft-adapter.js";
-import { AIBudgetReachedError, TallyAIUsageMeter } from "../services/ai-usage.js";
+import { TallyAIUsageMeter } from "../services/ai-usage.js";
 
 const ATTRIBUTION = { venueId: "00000000-0000-4000-8000-0000000065a1", userId: "00000000-0000-4000-8000-0000000065a2" };
 /** AI switched on for the attributed venue's proposal drafts and briefs only (C1). */
@@ -35,7 +34,6 @@ const BASE_ENV = {
 const INPUT: AIGenerationInput = {
   useCase: "proposal_draft",
   instructions: "Draft rules.",
-  prompt: "Draft rules.\nStructured context:\n{}",
   context: { clientName: "Morgan", guestCount: 120 },
 };
 
@@ -283,45 +281,6 @@ describe("Anthropic adapter", () => {
     expect(adapter.status).toMatchObject({ configured: false, provider: null, model: null });
     expect(adapter.status.disabledReason).toContain("claude-unpriced-9 has no price in the usage table");
   });
-
-  it("builds the gateway for any other provider, held to the allowance too (T-656)", async () => {
-    const env = validateEnv({
-      ...BASE_ENV,
-      AI_ASSISTANT_ENABLED: "true",
-      ...PILOT,
-      AI_ASSISTANT_PROVIDER: "gateway",
-      AI_ASSISTANT_MODEL: "gateway-model",
-      AI_ASSISTANT_BASE_URL: "https://ai.example.test/draft",
-      AI_ASSISTANT_API_KEY: "test-key-not-real",
-    });
-    // No room in the allowance: the gateway the environment builds refuses and sends nothing.
-    const usage = new TallyAIUsageMeter({ limitMicroUsd: 1 });
-    const adapter = createAIGenerationAdapterFromEnv(env, usage);
-    expect(adapter).toBeInstanceOf(HttpAIGenerationAdapter);
-    expect(adapter.status).toEqual({ configured: true, provider: "gateway", model: "gateway-model", disabledReason: null });
-    const fetch = vi.fn<typeof globalThis.fetch>();
-    vi.stubGlobal("fetch", fetch);
-    try {
-      await expect(adapter.generateText(INPUT, ATTRIBUTION)).rejects.toBeInstanceOf(AIBudgetReachedError);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-    expect(fetch).not.toHaveBeenCalled();
-    expect(usage.entries).toEqual([expect.objectContaining({
-      provider: "gateway", model: "gateway-model", feature: "proposal_draft", outcome: "budget_blocked", costMicroUsd: 0,
-    })]);
-  });
-
-  it("still requires a base URL for a generic provider", () => {
-    expect(() => validateEnv({
-      ...BASE_ENV,
-      AI_ASSISTANT_ENABLED: "true",
-      ...PILOT,
-      AI_ASSISTANT_PROVIDER: "other",
-      AI_ASSISTANT_MODEL: "some-model",
-      AI_ASSISTANT_API_KEY: "test-key-not-real",
-    })).toThrow(/AI_ASSISTANT_BASE_URL/u);
-  });
 });
 
 /** The SDK's own error for an API answer, as the client raises it. */
@@ -358,10 +317,9 @@ describe("which venues and drafts a provider will take (C1)", () => {
   it("is what the environment builds: only the listed venue's listed drafts reach the provider", async () => {
     const env = validateEnv({
       ...BASE_ENV, AI_ASSISTANT_ENABLED: "true", ...PILOT,
-      AI_ASSISTANT_PROVIDER: "gateway", AI_ASSISTANT_MODEL: "gateway-model",
-      AI_ASSISTANT_BASE_URL: "https://ai.example.test/draft", AI_ASSISTANT_API_KEY: "test-key-not-real",
+      AI_ASSISTANT_PROVIDER: "anthropic", AI_ASSISTANT_MODEL: "claude-opus-5-5", AI_ASSISTANT_API_KEY: "test-key-not-real",
     });
-    const fetch = vi.fn<typeof globalThis.fetch>(() => Promise.resolve(Response.json({ text: "Dear Morgan" })));
+    const fetch = vi.fn<typeof globalThis.fetch>(() => Promise.resolve(Response.json(message([text("Dear Morgan")]))));
     vi.stubGlobal("fetch", fetch);
     try {
       const adapter = createAIGenerationAdapterFromEnv(env, new TallyAIUsageMeter());
@@ -397,8 +355,7 @@ describe("which venues and drafts a provider will take (C1)", () => {
   it("is what the environment builds with AI on and no lists: nothing reaches the provider", async () => {
     const env = validateEnv({
       ...BASE_ENV, AI_ASSISTANT_ENABLED: "true",
-      AI_ASSISTANT_PROVIDER: "gateway", AI_ASSISTANT_MODEL: "gateway-model",
-      AI_ASSISTANT_BASE_URL: "https://ai.example.test/draft", AI_ASSISTANT_API_KEY: "test-key-not-real",
+      AI_ASSISTANT_PROVIDER: "anthropic", AI_ASSISTANT_MODEL: "claude-opus-5-5", AI_ASSISTANT_API_KEY: "test-key-not-real",
     });
     const fetch = vi.fn<typeof globalThis.fetch>();
     vi.stubGlobal("fetch", fetch);
@@ -451,14 +408,5 @@ describe("a provider out of credit (C1)", () => {
       model: "claude-opus-5-5", apiKey: "test-key-not-real", usage: new TallyAIUsageMeter(), send: () => Promise.reject(error),
     });
     await expect(adapter.generateText(INPUT, ATTRIBUTION)).rejects.toBe(error);
-  });
-
-  it("is unavailable when the gateway answers 402, and a failure for any other status", async () => {
-    const gateway = (status: number): HttpAIGenerationAdapter => new HttpAIGenerationAdapter({
-      provider: "gateway", model: "gateway-model", baseUrl: "https://ai.example.test/draft", apiKey: "k",
-      usage: new TallyAIUsageMeter(), send: () => Promise.resolve(new Response("{}", { status })),
-    });
-    await expect(gateway(402).generateText(INPUT, ATTRIBUTION)).rejects.toBeInstanceOf(AIDraftsUnavailableError);
-    await expect(gateway(500).generateText(INPUT, ATTRIBUTION)).rejects.toThrow("AI adapter request failed with 500");
   });
 });

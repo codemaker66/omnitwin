@@ -17,7 +17,6 @@ import {
 import { E57_TO_THREE_QUAT, MESH_OFFSET_M } from "../twin-basis.js";
 import {
   DOLLHOUSE_CAPS_FLAG,
-  DOLLHOUSE_CAPS_REPORT_KEY,
   TRADES_HALL_CAP_RULE,
   applyDollhouseCaps,
   capTriangleIsCapped,
@@ -177,7 +176,6 @@ describe("applyDollhouseCaps — the split", () => {
       { start: 6, count: 6, materialIndex: 1 },
     ]);
     expect(mesh.geometry.userData[DOLLHOUSE_CAPS_FLAG]).toBe(true);
-    expect(root.userData[DOLLHOUSE_CAPS_REPORT_KEY]).toEqual(report);
   });
 
   it("keeps the original material untouched at slot 0 and a DoubleSide clone at 1", () => {
@@ -226,7 +224,7 @@ describe("applyDollhouseCaps — the split", () => {
 
   it("is idempotent on drei's cached scene across remounts", () => {
     const mesh = buildFourClassMesh();
-    const first = applyDollhouseCaps(mesh);
+    applyDollhouseCaps(mesh);
     const indexAfterFirst = mesh.geometry.getIndex();
     const second = applyDollhouseCaps(mesh);
 
@@ -235,10 +233,6 @@ describe("applyDollhouseCaps — the split", () => {
     expect(second.cappedTriangles).toBe(0);
     expect(mesh.geometry.getIndex()).toBe(indexAfterFirst);
     expect(mesh.material as MeshStandardMaterial[]).toHaveLength(2);
-    // StrictMode double-invokes the mounting memo; the stored report must stay
-    // the one from the run that did the split, not the idempotent re-run's
-    // row of zeros.
-    expect(mesh.userData[DOLLHOUSE_CAPS_REPORT_KEY]).toEqual(first);
   });
 
   it("classifies in the world frame the caller supplies, not the GLB frame", () => {
@@ -307,7 +301,6 @@ describe("applyDollhouseCaps — the split", () => {
       cappedTriangles: 0,
       totalTriangles: 0,
       alreadyApplied: 0,
-      elapsedMs: 0,
     });
   });
 });

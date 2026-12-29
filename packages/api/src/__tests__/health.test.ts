@@ -1,11 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { FastifyInstance } from "fastify";
 
-// ---------------------------------------------------------------------------
-// Health check — Fastify inject test
-// ---------------------------------------------------------------------------
-
-// Mock env vars before importing buildServer
 process.env["DATABASE_URL"] = "postgresql://mock:mock@localhost/mock";
 process.env["JWT_SECRET"] = "test-jwt-secret-that-is-at-least-32-characters-long";
 delete process.env["SENTRY_DSN"];
@@ -62,12 +57,6 @@ describe("GET /health/db", () => {
     expect(body.code).toBe("DB_UNREACHABLE");
   });
 });
-
-// ---------------------------------------------------------------------------
-// K8s-convention aliases — /health/live mirrors /health (process alive);
-// /health/ready mirrors /health/db (dependency-check). Reviewers grep
-// for both and expect the container to speak both dialects.
-// ---------------------------------------------------------------------------
 
 describe("GET /health/live (K8s liveness alias)", () => {
   it("returns 200 with the same shape as /health", async () => {
