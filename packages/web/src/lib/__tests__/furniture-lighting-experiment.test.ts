@@ -9,9 +9,7 @@ import {
 } from "../furniture-lighting-experiment.js";
 import { getCatalogueItemBySlug } from "../catalogue.js";
 import { createPlacedItem } from "../placement.js";
-import {
-  createGeneratedFurnitureObject, disposeGeneratedFurnitureObject,
-} from "../../components/meshes/generated/generatedFurnitureRegistry.js";
+import { createCraftedFurniture } from "../../components/meshes/crafted/crafted-registry.js";
 
 const active = { development: true, roomSlug: "grand-hall", layerMode: "splat", splatActive: true, timelinePreviewActive: false };
 describe("furniture lighting experiment", () => {
@@ -86,7 +84,7 @@ describe("furniture lighting experiment", () => {
     expect(() => createFurnitureLightProbe(invalid)).toThrow("nine finite");
   });
 
-  it("fits actual generated furniture geometry after rotation, scale and elevation", () => {
+  it("fits actual furniture geometry after rotation, scale and elevation", () => {
     for (const slug of ["round-table-6ft", "banquet-chair", "trestle-6ft"] as const) {
       const item = getCatalogueItemBySlug(slug);
       if (item === undefined) throw new Error("missing catalogue fixture");
@@ -96,7 +94,8 @@ describe("furniture lighting experiment", () => {
       camera.position.fromArray(frame.position);
       camera.lookAt(new Vector3().fromArray(frame.target));
       camera.updateMatrixWorld(true);
-      const root = createGeneratedFurnitureObject(slug);
+      const model = createCraftedFurniture(item);
+      const root = model.object;
       try {
         root.position.set(placed.x, placed.y, placed.z);
         root.rotation.y = placed.rotationY;
@@ -116,7 +115,7 @@ describe("furniture lighting experiment", () => {
             expect(Math.max(Math.abs(point.x), Math.abs(point.y), Math.abs(point.z))).toBeLessThanOrEqual(1);
           }
         });
-      } finally { disposeGeneratedFurnitureObject(root); }
+      } finally { model.dispose(); }
     }
   });
 
@@ -159,7 +158,8 @@ describe("furniture lighting experiment", () => {
       expect(light.shadow.map).toBe(map);
       expect(light.shadow.camera.projectionMatrix.equals(firstProjection)).toBe(false);
       for (const placed of [original, moved]) {
-        const root = createGeneratedFurnitureObject("round-table-6ft");
+        const model = createCraftedFurniture(item);
+        const root = model.object;
         try {
           root.position.set(placed.x, placed.y, placed.z);
           root.rotation.y = placed.rotationY;
@@ -175,7 +175,7 @@ describe("furniture lighting experiment", () => {
               expect(Math.max(Math.abs(point.x), Math.abs(point.y), Math.abs(point.z))).toBeLessThanOrEqual(1);
             }
           });
-        } finally { disposeGeneratedFurnitureObject(root); }
+        } finally { model.dispose(); }
       }
     } finally { light.dispose(); }
   });

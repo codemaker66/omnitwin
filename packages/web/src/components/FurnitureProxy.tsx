@@ -12,10 +12,8 @@ import { MicrophoneMesh } from "./meshes/MicrophoneMesh.js";
 import { MicStandMesh } from "./meshes/MicStandMesh.js";
 import { LecternMesh } from "./meshes/LecternMesh.js";
 import { PoseurTableMesh } from "./meshes/PoseurTableMesh.js";
-import { GeneratedFurnitureProxy } from "./meshes/generated/GeneratedFurnitureProxy.js";
 import { CraftedFurniture } from "./meshes/crafted/CraftedFurniture.js";
 import { isCraftedFurnitureSlug } from "../lib/crafted-furniture.js";
-import { isGeneratedFurnitureSlug } from "./meshes/generated/generatedFurnitureRegistry.js";
 import { normalizeFurnitureScale } from "../lib/furniture-scale.js";
 import { isTableDressingApplicatorSlug } from "../lib/table-dressing.js";
 
@@ -38,24 +36,10 @@ interface FurnitureProxyProps {
   readonly name?: string;
   /** Uniform editor-authored presentation scale. */
   readonly scale?: number;
-  /** Presentation-only explode amount for a generated chair/table proxy. */
-  readonly generatedExplodeProgress?: number;
-  /** Presentation-only generated part highlight. */
-  readonly generatedSelectedPartId?: string | null;
-  /** Called when a named generated part is clicked during inspection. */
-  readonly onGeneratedPartSelect?: (partId: string) => void;
 }
-
-export const GENERATED_FURNITURE_EXPLODE_WORLD_DISTANCE = 0.35;
 
 export function normalizedFurniturePresentationScale(scale: number | undefined): number {
   return normalizeFurnitureScale(scale);
-}
-
-/** Compensate for the outer item scale so explode distance stays world-stable. */
-export function generatedFurnitureLocalExplodeDistance(scale: number | undefined): number {
-  return GENERATED_FURNITURE_EXPLODE_WORLD_DISTANCE
-    / normalizedFurniturePresentationScale(scale);
 }
 
 /**
@@ -76,9 +60,6 @@ export function FurnitureProxy({
   colorOverride,
   name,
   scale,
-  generatedExplodeProgress = 0,
-  generatedSelectedPartId = null,
-  onGeneratedPartSelect,
 }: FurnitureProxyProps): React.ReactElement {
   const resolvedScale = normalizedFurniturePresentationScale(scale);
   if (resolveFurnitureMeshKind(item) === "crafted") {
@@ -94,15 +75,7 @@ export function FurnitureProxy({
     );
   }
   const meshUrl = standaloneFurnitureMeshUrl(item);
-  const procedural = renderMesh(
-    item,
-    opacity,
-    colorOverride,
-    generatedExplodeProgress,
-    generatedSelectedPartId,
-    onGeneratedPartSelect,
-    generatedFurnitureLocalExplodeDistance(resolvedScale),
-  );
+  const procedural = renderMesh(item, opacity, colorOverride);
 
   return (
     <group
@@ -140,7 +113,6 @@ export function FurnitureProxy({
 export type FurnitureMeshKind =
   | "applicator"
   | "crafted"
-  | "generated"
   | "poseur-table"
   | "round-table"
   | "trestle-table"
@@ -164,9 +136,8 @@ export function resolveFurnitureMeshKind(
   item: Pick<CatalogueItem, "slug" | "category" | "tableShape">,
 ): FurnitureMeshKind {
   if (isTableDressingApplicatorSlug(item.slug)) return "applicator";
-  // Crafted models replace the supplied GLBs and any older generated proxy.
+  // Crafted models replace the supplied GLBs.
   if (isCraftedFurnitureSlug(item.slug)) return "crafted";
-  if (isGeneratedFurnitureSlug(item.slug)) return "generated";
 
   switch (item.category) {
     case "table":
@@ -216,29 +187,8 @@ function renderMesh(
   item: CatalogueItem,
   opacity: number,
   colorOverride: string | undefined,
-  generatedExplodeProgress: number,
-  generatedSelectedPartId: string | null,
-  onGeneratedPartSelect: ((partId: string) => void) | undefined,
-  generatedExplodeDistance: number,
 ): React.ReactElement | null {
-  const kind = resolveFurnitureMeshKind(item);
-  if (kind === "generated" && isGeneratedFurnitureSlug(item.slug)) {
-    return (
-      <GeneratedFurnitureProxy
-        slug={item.slug}
-        opacity={opacity}
-        colorOverride={colorOverride}
-        explodeProgress={generatedExplodeProgress}
-        explodeDistance={generatedExplodeDistance}
-        selectedPartId={generatedSelectedPartId}
-        onPartSelect={onGeneratedPartSelect === undefined
-          ? undefined
-          : (part) => { onGeneratedPartSelect(part.id); }}
-      />
-    );
-  }
-
-  switch (kind) {
+  switch (resolveFurnitureMeshKind(item)) {
     case "applicator":
       // Contextual catalogue tools have no standalone physical geometry. An
       // empty FurnitureProxy group deliberately keeps the component contract
@@ -246,9 +196,6 @@ function renderMesh(
       return null;
     case "crafted":
       return <CraftedFurniture item={item} opacity={opacity} colorOverride={colorOverride} />;
-    case "generated":
-      // Handled above — the generated branch needs the inspection props.
-      return <PlatformMesh item={item} opacity={opacity} colorOverride={colorOverride} />;
     case "poseur-table":
       return <PoseurTableMesh item={item} opacity={opacity} colorOverride={colorOverride} />;
     case "round-table":

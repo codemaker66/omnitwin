@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  GENERATED_FURNITURE_EXPLODE_WORLD_DISTANCE,
   type FurnitureMeshKind,
-  generatedFurnitureLocalExplodeDistance,
   normalizedFurniturePresentationScale,
   resolveFurnitureMeshKind,
   standaloneFurnitureMeshUrl,
@@ -120,19 +118,11 @@ describe("furniture mesh dispatch", () => {
   });
 });
 
-describe("generated furniture item scale", () => {
+describe("furniture item scale", () => {
   it("preserves valid persisted scale and safely defaults invalid values", () => {
     expect(normalizedFurniturePresentationScale(1.25)).toBe(1.25);
     expect(normalizedFurniturePresentationScale(undefined)).toBe(1);
     expect(normalizedFurniturePresentationScale(0)).toBe(1);
     expect(normalizedFurniturePresentationScale(Number.NaN)).toBe(1);
-  });
-
-  it("keeps the final explode displacement constant after outer item scaling", () => {
-    const itemScale = 1.4;
-    const localDistance = generatedFurnitureLocalExplodeDistance(itemScale);
-    expect(localDistance * itemScale).toBeCloseTo(
-      GENERATED_FURNITURE_EXPLODE_WORLD_DISTANCE,
-    );
   });
 });

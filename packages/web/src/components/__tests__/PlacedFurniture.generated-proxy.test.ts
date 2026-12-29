@@ -6,7 +6,7 @@ import {
   plannerFurnitureRenderPartition,
   shouldRenderIndividualFurnitureModel,
 } from "../PlacedFurniture.js";
-import { GENERATED_FURNITURE_SLUGS } from "../meshes/generated/generatedFurnitureRegistry.js";
+import { CRAFTED_FURNITURE_SLUGS } from "../../lib/crafted-furniture.js";
 
 function catalogueId(slug: string): string {
   const item = CATALOGUE_ITEMS.find((candidate) => candidate.slug === slug);
@@ -14,18 +14,18 @@ function catalogueId(slug: string): string {
   return item.id;
 }
 
-function generatedPlacedItems(): ReturnType<typeof createPlacedItem>[] {
-  return GENERATED_FURNITURE_SLUGS.map((slug, index) => (
+function craftedPlacedItems(): ReturnType<typeof createPlacedItem>[] {
+  return CRAFTED_FURNITURE_SLUGS.map((slug, index) => (
     createPlacedItem(catalogueId(slug), index * 2, 0)
   ));
 }
 
 describe("plannerFurnitureRenderPartition", () => {
   it("keeps all procedural furniture eligible for instancing", () => {
-    const generated = generatedPlacedItems();
-    const partition = plannerFurnitureRenderPartition(generated);
+    const crafted = craftedPlacedItems();
+    const partition = plannerFurnitureRenderPartition(crafted);
 
-    expect([...partition.instancedIds]).toEqual(generated.map((item) => item.id));
+    expect([...partition.instancedIds]).toEqual(crafted.map((item) => item.id));
   });
 
   it("batches every repeated chair", () => {
@@ -60,7 +60,7 @@ describe("shouldRenderIndividualFurnitureModel", () => {
   });
 });
 
-describe("generated instancing parity", () => {
+describe("instancing parity", () => {
   it("keeps normalized item scale and harvested shadows on both instance paths", async () => {
     const source = await readFile(
       "src/components/editor/InstancedFurnitureLayer.tsx",

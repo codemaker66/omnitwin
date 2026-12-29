@@ -72,7 +72,7 @@ One fixed **2048×2048 PCF** map is fitted to the current furniture bounds, with
 rotation, scale, elevation and a 0.25 m dressing allowance. The map resolution is
 the same on every device; its metres per texel follow the fitted extent. No
 contact-shadow plane, opaque receiver or room-shadow source is added. Existing
-generated furniture casts/receives shadows; meshes without those flags retain
+furniture casts/receives shadows; meshes without those flags retain
 their existing behavior, so this does not yet promise contact shadows for every
 piece of tableware or linen. Demand-loop shadow updates are left intact. C costs
 an additional furniture depth pass; B/C are not a 60 fps qualification.
