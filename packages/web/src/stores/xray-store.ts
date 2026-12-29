@@ -5,10 +5,6 @@ import {
   isXrayTransitionComplete,
 } from "../lib/xray.js";
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
 export interface XrayState {
   /** Whether x-ray mode is active. */
   readonly enabled: boolean;
@@ -19,10 +15,6 @@ export interface XrayState {
   /** Advance the opacity lerp. Returns true if still transitioning. */
   readonly update: (delta: number) => boolean;
 }
-
-// ---------------------------------------------------------------------------
-// Store
-// ---------------------------------------------------------------------------
 
 export const useXrayStore = create<XrayState>()((set, get) => ({
   enabled: false,

@@ -34,7 +34,6 @@ import {
   type CraftedPart,
 } from "./crafted-model.js";
 import {
-  CRAFTED_FURNITURE_SLUGS,
   isCraftedFurnitureSlug,
   type CraftedFurnitureSlug,
 } from "../../../lib/crafted-furniture.js";
@@ -103,8 +102,6 @@ const FACTORIES: Readonly<Record<CraftedFurnitureSlug, CraftedFactory>> = {
   "highchair-wooden": (size) => highchairParts(size, "beech"),
   "room-divider": (size) => roomDividerParts(size),
 };
-
-export { CRAFTED_FURNITURE_SLUGS, isCraftedFurnitureSlug };
 
 // Building a piece takes 2–80 ms, and the planner mounts the same piece many
 // times (instancing templates, the placement ghost, every chair of a brush

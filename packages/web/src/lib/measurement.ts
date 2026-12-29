@@ -26,28 +26,10 @@ export function computeRealDistance(a: Point3, b: Point3): number {
   return Math.sqrt(dx * dx + dy * dy + dz * dz);
 }
 
-/**
- * Computes the raw render-space distance between two 3D points.
- * Used for positioning the label midpoint (no scale conversion needed).
- */
-export function computeRenderDistance(a: Point3, b: Point3): number {
-  const dx = b[0] - a[0];
-  const dy = b[1] - a[1];
-  const dz = b[2] - a[2];
-  return Math.sqrt(dx * dx + dy * dy + dz * dz);
-}
-
-/**
- * Formats a distance in metres for display.
- * Shows 2 decimal places (centimetre precision).
- */
 export function formatDistance(metres: number): string {
   return `${metres.toFixed(2)}m`;
 }
 
-/**
- * Computes the midpoint between two 3D points (for label positioning).
- */
 export function computeMidpoint(a: Point3, b: Point3): Point3 {
   return [
     (a[0] + b[0]) / 2,

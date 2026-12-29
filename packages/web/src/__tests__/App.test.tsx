@@ -113,19 +113,7 @@ describe("App", () => {
 
     render(<App />);
 
-    expect(screen.queryByTestId("generated-furniture-proxy-badge")).toBeNull();
     expect(screen.queryByText(/AI-generated furniture/u)).toBeNull();
-  });
-
-  it("does not describe an imported furniture model as a generated component proxy", () => {
-    usePlacementStore.setState({
-      placedItems: [createPlacedItem(catalogueId("trestle-6ft"), 0, 0)],
-    });
-
-    render(<App />);
-
-    expect(screen.getByTestId("r3f-canvas")).toBeDefined();
-    expect(screen.queryByTestId("generated-furniture-proxy-badge")).toBeNull();
   });
 
   it("does not install a performance override that reduces planner resolution", () => {

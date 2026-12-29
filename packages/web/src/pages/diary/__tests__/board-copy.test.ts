@@ -3,7 +3,7 @@ import { BOOKING_KINDS, BOOKING_LOST_REASONS, VALID_BOOKING_TRANSITIONS } from "
 import { BOARD_COPY } from "../board-copy.js";
 
 // ---------------------------------------------------------------------------
-// Claim guard (house pattern from rite-copy/spotlight-copy): the Board's copy
+// Claim guard: the Board's copy
 // is planning-support language, never compliance vocabulary, and speaks
 // Blake's hold words (26 September 2026), never the internal ones.
 // ---------------------------------------------------------------------------

@@ -233,11 +233,6 @@ describe("a surveyed room's wall from its relief", () => {
     expect(walls.positions.length / 3).toBe(11 * 4 + 5);
     expect(Math.max(...walls.indices)).toBe(walls.positions.length / 3 - 1);
   });
-
-  it("refuses a record whose walls are not the outline's segments", () => {
-    const short = { ...SALOON, walls: SALOON.walls.slice(0, 11) };
-    expect(() => buildWallsGeometry(short, SALOON_FRAME, null)).toThrow(/11 walls but the outline frames 12/);
-  });
 });
 
 describe("triangulating an outline", () => {

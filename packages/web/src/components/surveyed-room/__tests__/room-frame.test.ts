@@ -2,14 +2,13 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { HALL_HALF_LENGTH, HALL_HALF_WIDTH, HALL_WALLS } from "../../grand-hall/hall-spec.js";
-import { isPointInPolygon, roomGeometries } from "../../../data/room-geometries.js";
+import { isPointInPolygon } from "../../../data/room-geometries.js";
 import {
   buildRoomFrame,
   outlineArea,
   outlineBounds,
   outlineCrossing,
   outlineFault,
-  outlineForPlanner,
   outlineSignedArea,
   pointOnWall,
   type PlanPoint,
@@ -32,15 +31,6 @@ const GRAND_HALL: readonly PlanPoint[] = [
   [-HALL_HALF_LENGTH, HALL_HALF_WIDTH],
   [HALL_HALF_LENGTH, HALL_HALF_WIDTH],
 ];
-
-/** Whether two closed polygons visit the same vertices in the same cyclic order. */
-function sameCycle(a: readonly PlanPoint[], b: readonly PlanPoint[]): boolean {
-  if (a.length !== b.length) return false;
-  return a.some((_, shift) => a.every((point, i) => {
-    const other = b[(i + shift) % b.length];
-    return other !== undefined && other[0] === point[0] && other[1] === point[1];
-  }));
-}
 
 describe("surveyed room frame", () => {
   it("measures the Saloon's twelve walls to the tools' atlas strip widths", () => {
@@ -109,16 +99,6 @@ describe("surveyed room frame", () => {
       expect(wall.length, hall.id).toBe(hall.length);
     }
     expect(frame.area).toBeCloseTo(21.135 * 10.59, 9);
-  });
-
-  it("winds an outline for the planner as data/room-geometries.ts winds the Grand Hall", () => {
-    const planner = outlineForPlanner(GRAND_HALL);
-    const hall = roomGeometries["Grand Hall"];
-    if (hall === undefined) throw new Error("no Grand Hall geometry");
-    expect(outlineSignedArea(planner)).toBeLessThan(0);
-    expect(sameCycle(planner, hall.wallPolygon)).toBe(true);
-    // The tools' outline is left as it was.
-    expect(GRAND_HALL[0]).toEqual([HALL_HALF_LENGTH, -HALL_HALF_WIDTH]);
   });
 
   it("refuses outlines that cannot frame a room", () => {

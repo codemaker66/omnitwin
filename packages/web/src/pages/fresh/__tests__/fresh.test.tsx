@@ -9,11 +9,6 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("../../../api/configurations.js", () => ({ submitGuestEnquiry: mocks.submitGuestEnquiry }));
 
-// If the captured-room viewer is accidentally restored, expose that mount
-// without creating a WebGL context in the test environment.
-vi.mock("../FreshWalk.js", () => ({
-  default: () => <div data-testid="fresh-walk-stub" />,
-}));
 import { findUnsupportedProposalClaim } from "@omnitwin/types";
 import { FreshPage } from "../FreshPage.js";
 import { craftFromQuery } from "../FreshEnquiry.js";
@@ -565,7 +560,6 @@ describe("the 3D room — held back, so not mentioned", () => {
     const region = screen.getByRole("region", { name: "Look around" });
     expect(within(region).getByText(/captured panoramas/u)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Step in" })).toBeNull();
-    expect(screen.queryByTestId("fresh-walk-stub")).toBeNull();
     expect(region.querySelector("canvas")).toBeNull();
     expect(within(region).queryByRole("progressbar")).toBeNull();
     expect(region.querySelector("[data-activity-indicator]")).toBeNull();

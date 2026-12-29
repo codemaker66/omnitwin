@@ -1,10 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { FastifyInstance } from "fastify";
 
-// ---------------------------------------------------------------------------
-// Placed object route tests
-// ---------------------------------------------------------------------------
-
 process.env["DATABASE_URL"] = "postgresql://mock:mock@localhost/mock";
 process.env["JWT_SECRET"] = "test-jwt-secret-that-is-at-least-32-characters-long";
 
@@ -24,10 +20,6 @@ const ASSET_ID = "00000000-0000-4000-8000-000000000020";
 const OBJ_ID = "00000000-0000-4000-8000-000000000030";
 const adminToken = (): string => signToken({ id: "u1", email: "admin@test.com", role: "admin", venueId: "v1" });
 
-// ---------------------------------------------------------------------------
-// GET /configurations/:configId/objects
-// ---------------------------------------------------------------------------
-
 describe("GET /configurations/:configId/objects", () => {
   it("returns 401 without auth", async () => {
     const res = await server.inject({
@@ -46,10 +38,6 @@ describe("GET /configurations/:configId/objects", () => {
     expect(res.statusCode).toBe(400);
   });
 });
-
-// ---------------------------------------------------------------------------
-// POST /configurations/:configId/objects
-// ---------------------------------------------------------------------------
 
 describe("POST /configurations/:configId/objects", () => {
   const validBody = {
@@ -116,10 +104,6 @@ describe("POST /configurations/:configId/objects", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// PATCH /configurations/:configId/objects/:id
-// ---------------------------------------------------------------------------
-
 describe("PATCH /configurations/:configId/objects/:id", () => {
   it("returns 401 without auth", async () => {
     const res = await server.inject({
@@ -151,10 +135,6 @@ describe("PATCH /configurations/:configId/objects/:id", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// DELETE /configurations/:configId/objects/:id
-// ---------------------------------------------------------------------------
-
 describe("DELETE /configurations/:configId/objects/:id", () => {
   it("returns 401 without auth", async () => {
     const res = await server.inject({
@@ -164,10 +144,6 @@ describe("DELETE /configurations/:configId/objects/:id", () => {
     expect(res.statusCode).toBe(401);
   });
 });
-
-// ---------------------------------------------------------------------------
-// POST /configurations/:configId/objects/batch
-// ---------------------------------------------------------------------------
 
 describe("POST /configurations/:configId/objects/batch", () => {
   it("returns 401 without auth", async () => {

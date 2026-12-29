@@ -443,18 +443,13 @@ export const SurveyRecordSchema = SurveyRecordShape.superRefine((record, ctx) =>
 });
 
 export type SurveyRecord = z.infer<typeof SurveyRecordSchema>;
-export type SurveyRoom = SurveyRecord["room"];
 export type SurveyAtlas = SurveyRecord["atlas"];
 export type SurveyWall = SurveyRecord["walls"][number];
-export type SurveyWallKind = SurveyWall["kind"];
 export type SurveyCeiling = SurveyRecord["ceiling"];
-export type SurveyFloor = SurveyRecord["floor"];
 /** The planner rectangle a ceiling or floor photograph covers. */
 export type SurveyExtent = SurveyCeiling["extent"];
 /** A thing that stands in the room: a mesh cut from the scan, and the picture it wears. */
 export type SurveyThing = NonNullable<SurveyRecord["things"]>[number];
-/** A thing's mesh's own box, in the room's frame: its lowest and highest (x, y, z), metres. */
-export type SurveyThingBounds = SurveyThing["bounds"];
 
 /** A survey.json that cannot be used, with every fault found. */
 export class SurveyRecordError extends Error {

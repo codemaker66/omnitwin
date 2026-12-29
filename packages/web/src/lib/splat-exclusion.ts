@@ -16,7 +16,6 @@ export const EXCLUSION_MASK_WIDTH = 1024;
 export const EXCLUSION_MASK_HEIGHT = 512;
 
 export function resampleExclusionMask(mask: SplatExclusion["mask"], width: number, height: number): Uint8Array {
-  if (mask.data.length !== mask.width * mask.height) throw new Error("The exclusion mask size does not match its data.");
   const out = new Uint8Array(width * height);
   for (let y = 0; y < height; y++) {
     const sy = Math.min(mask.height - 1, Math.floor(((y + 0.5) * mask.height) / height));

@@ -225,10 +225,6 @@ export function buildPlinthRing(): BufferGeometry {
   return geometry;
 }
 
-// ---------------------------------------------------------------------------
-// The section's finish
-// ---------------------------------------------------------------------------
-
 export type SectionPresetName = "ashlar" | "atelier" | "nocturne";
 
 /**

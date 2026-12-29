@@ -13,8 +13,6 @@ import { describe, expect, it, vi } from "vitest";
 
 import { mergePartsByMaterial } from "../../../lib/furniture-instancing.js";
 import { createGltfFurnitureInstance } from "../../../lib/gltf-furniture-instance.js";
-import { createMicrophoneProxy } from "../../meshes/generated/createMicrophoneProxy.js";
-import { disposeGeneratedFurnitureObject } from "../../meshes/generated/generatedFurnitureRegistry.js";
 import {
   collectMeshInstancesForHarvest,
   disposeVariant,
@@ -83,37 +81,35 @@ function summarizePart(
 }
 
 describe("collectMeshInstancesForHarvest", () => {
-  it("expands every microphone rib, foot, and grille cell with canonical aggregate bounds", () => {
-    const microphone = createMicrophoneProxy();
+  it("expands every repeat of a nested part, each turned, moved and scaled as it is drawn", () => {
+    const geometry = new BoxGeometry(0.02, 0.01, 0.04);
+    const material = new MeshStandardMaterial();
+    const feet = new InstancedMesh(geometry, material, 3);
+    feet.name = "feet";
+    feet.setMatrixAt(0, new Matrix4().makeTranslation(-0.1, 0.005, 0));
+    feet.setMatrixAt(1, new Matrix4().makeRotationY(Math.PI / 2).setPosition(0, 0.005, 0));
+    feet.setMatrixAt(2, new Matrix4().makeScale(1, 2, 1).setPosition(0.1, 0.01, 0.05));
+    const base = new Group();
+    base.position.set(0, 0.2, 0);
+    base.add(feet, new Mesh(geometry, material));
     const templateRoot = new Group();
     templateRoot.position.set(4, -3, 9);
     templateRoot.rotation.set(0.2, -0.4, 0.1);
     templateRoot.scale.set(1.4, 0.8, 1.2);
-    templateRoot.add(microphone);
+    templateRoot.add(base);
 
     try {
       const instances = collectMeshInstancesForHarvest(templateRoot);
-      expect(instances).toHaveLength(93);
-      expectPartSummary(summarizePart(instances, "rubber-foot-system__mesh"), {
-        count: 4,
-        min: [-0.04349999874830246, 0, -0.04149999842047691],
-        max: [0.04349999874830246, 0.004000000189989805, 0.04149999842047691],
-        positionCount: 3600,
-      });
-      expectPartSummary(summarizePart(instances, "gooseneck-rib-system__mesh"), {
-        count: 40,
-        min: [-0.003650000086054206, 0.05227842554450035, -0.010797539725899696],
-        max: [0.003650000086054206, 0.23459695279598236, 0.024776652455329895],
-        positionCount: 4760,
-      });
-      expectPartSummary(summarizePart(instances, "grille-perforation-system__mesh"), {
-        count: 37,
-        min: [-0.008020000532269478, 0.23287999629974365, -0.04922499880194664],
-        max: [0.008020000532269478, 0.2471199929714203, -0.048774998635053635],
-        positionCount: 1924,
+      expect(instances).toHaveLength(4);
+      expectPartSummary(summarizePart(instances, "feet"), {
+        count: 3,
+        min: [-0.11, 0.2, -0.02],
+        max: [0.11, 0.22, 0.07],
+        positionCount: 72,
       });
     } finally {
-      disposeGeneratedFurnitureObject(microphone);
+      geometry.dispose();
+      material.dispose();
     }
   });
 

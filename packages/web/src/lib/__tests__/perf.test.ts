@@ -10,74 +10,29 @@ import {
 import type { DeviceTier } from "../device-tier.js";
 import { INITIAL_PERF_METRICS, usePerfStore } from "../../stores/perf-store.js";
 
-// ---------------------------------------------------------------------------
-// getPerfBudget
-// ---------------------------------------------------------------------------
-
 describe("getPerfBudget", () => {
   const tiers: readonly DeviceTier[] = ["poster", "low", "medium", "high"];
 
   for (const tier of tiers) {
     it(`returns valid budget for ${tier} tier`, () => {
       const budget = getPerfBudget(tier);
-      expect(budget.targetFrameTimeMs).toBeGreaterThan(0);
       expect(budget.warningThresholdMs).toBeGreaterThan(0);
       expect(budget.criticalThresholdMs).toBeGreaterThan(0);
-      expect(budget.maxDrawCalls).toBeGreaterThanOrEqual(0);
-      expect(budget.maxTriangles).toBeGreaterThanOrEqual(0);
     });
   }
 
-  it("thresholds are ordered: target < warning < critical", () => {
+  it("thresholds are ordered: warning < critical", () => {
     for (const tier of tiers) {
       const budget = getPerfBudget(tier);
-      expect(budget.targetFrameTimeMs).toBeLessThan(budget.warningThresholdMs);
       expect(budget.warningThresholdMs).toBeLessThan(budget.criticalThresholdMs);
     }
   });
-
-  it("maxDrawCalls increases with tier", () => {
-    const poster = getPerfBudget("poster").maxDrawCalls;
-    const low = getPerfBudget("low").maxDrawCalls;
-    const medium = getPerfBudget("medium").maxDrawCalls;
-    const high = getPerfBudget("high").maxDrawCalls;
-    expect(poster).toBeLessThan(low);
-    expect(low).toBeLessThan(medium);
-    expect(medium).toBeLessThan(high);
-  });
-
-  it("maxTriangles matches quality settings progression", () => {
-    const poster = getPerfBudget("poster").maxTriangles;
-    const low = getPerfBudget("low").maxTriangles;
-    const medium = getPerfBudget("medium").maxTriangles;
-    const high = getPerfBudget("high").maxTriangles;
-    expect(poster).toBeLessThan(low);
-    expect(low).toBeLessThan(medium);
-    expect(medium).toBeLessThan(high);
-  });
-
-  it("poster and low target 30fps (33.33ms)", () => {
-    expect(getPerfBudget("poster").targetFrameTimeMs).toBeCloseTo(33.33, 0);
-    expect(getPerfBudget("low").targetFrameTimeMs).toBeCloseTo(33.33, 0);
-  });
-
-  it("medium and high target 60fps (16.67ms)", () => {
-    expect(getPerfBudget("medium").targetFrameTimeMs).toBeCloseTo(16.67, 0);
-    expect(getPerfBudget("high").targetFrameTimeMs).toBeCloseTo(16.67, 0);
-  });
 });
-
-// ---------------------------------------------------------------------------
-// ratePerformance
-// ---------------------------------------------------------------------------
 
 describe("ratePerformance", () => {
   const budget: PerfBudget = {
-    targetFrameTimeMs: 16.67,
     warningThresholdMs: 33.33,
     criticalThresholdMs: 66.67,
-    maxDrawCalls: 100,
-    maxTriangles: 80_000,
   };
 
   it("returns 'good' when frame time is within warning threshold", () => {
@@ -105,10 +60,6 @@ describe("ratePerformance", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// formatFrameTime
-// ---------------------------------------------------------------------------
-
 describe("formatFrameTime", () => {
   it("formats with one decimal place and ms suffix", () => {
     expect(formatFrameTime(16.67)).toBe("16.7ms");
@@ -122,10 +73,6 @@ describe("formatFrameTime", () => {
     expect(formatFrameTime(100.5)).toBe("100.5ms");
   });
 });
-
-// ---------------------------------------------------------------------------
-// formatTriangles
-// ---------------------------------------------------------------------------
 
 describe("formatTriangles", () => {
   it("shows plain number below 1000", () => {
@@ -162,10 +109,6 @@ describe("TOGGLE_KEY", () => {
     expect(TOGGLE_KEY.length).toBeGreaterThan(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// usePerfStore (Zustand store)
-// ---------------------------------------------------------------------------
 
 describe("usePerfStore", () => {
   beforeEach(() => {

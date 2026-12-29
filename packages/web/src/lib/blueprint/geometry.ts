@@ -20,10 +20,6 @@ export function metresToPixels(metres: number, pxPerM: number = DEFAULT_PIXELS_P
   return metres * pxPerM;
 }
 
-export function pixelsToMetres(pixels: number, pxPerM: number = DEFAULT_PIXELS_PER_METRE): number {
-  return pixels / pxPerM;
-}
-
 /**
  * Position of a door marker along its wall, expressed in world metres.
  * Callers project the returned point through `metresToPixels` for SVG.
@@ -108,23 +104,6 @@ export function floorUsedPercent(scene: BlueprintScene): number {
   return Math.max(0, Math.min(100, Math.round(pct)));
 }
 
-/** Distance from a point to the nearest surface of an item, in metres. 0 if inside. */
-export function distanceToItemM(p: Point, item: BlueprintItem): number {
-  if (item.shape === "round") {
-    const dx = p.x - item.center.x;
-    const dy = p.y - item.center.y;
-    const centreDist = Math.sqrt(dx * dx + dy * dy);
-    return Math.max(0, centreDist - item.diameterM / 2);
-  }
-  const left = item.topLeft.x;
-  const right = item.topLeft.x + item.widthM;
-  const top = item.topLeft.y;
-  const bottom = item.topLeft.y + item.lengthM;
-  const dx = Math.max(left - p.x, 0, p.x - right);
-  const dy = Math.max(top - p.y, 0, p.y - bottom);
-  return Math.sqrt(dx * dx + dy * dy);
-}
-
 /** Build the status chip metrics in one pass. */
 export function computeStatusMetrics(scene: BlueprintScene): StatusMetrics {
   return {
@@ -140,22 +119,6 @@ export function countByKind(items: readonly BlueprintItem[], kind: BlueprintItem
   let n = 0;
   for (const item of items) if (item.kind === kind) n += 1;
   return n;
-}
-
-/**
- * Fit-scale: what `pixelsPerMetre` makes the room exactly fill a given
- * viewport (minus padding) without overflow.
- */
-export function computeFitScale(
-  room: { readonly widthM: number; readonly lengthM: number },
-  viewport: { readonly widthPx: number; readonly heightPx: number },
-  paddingPx: number = 48,
-): number {
-  const availableW = Math.max(100, viewport.widthPx - paddingPx * 2);
-  const availableH = Math.max(100, viewport.heightPx - paddingPx * 2);
-  const scaleByWidth = availableW / room.widthM;
-  const scaleByHeight = availableH / room.lengthM;
-  return Math.max(1, Math.min(scaleByWidth, scaleByHeight));
 }
 
 /**

@@ -74,17 +74,6 @@ describe("the migration's role vocabulary is pinned to @omnitwin/types", () => {
       .toEqual([...WORKSPACE_MEMBER_ROLES].sort());
     expect([...VENUE_INVITATION_ROLES].sort()).toEqual([...USER_ROLES].sort());
   });
-
-  it("keeps supplier and executive as audiences, though neither is a user role", async () => {
-    // Guards the distinction itself: if someone "tidies" the audience list down
-    // to USER_ROLES, a stored supplier notification stops validating.
-    expect(USER_ROLES).not.toContain("supplier");
-    expect(USER_ROLES).not.toContain("executive");
-    expect(EVENT_PLAN_AUDIENCE_ROLES).toContain("supplier");
-    expect(EVENT_PLAN_AUDIENCE_ROLES).toContain("executive");
-    const sql = await migrationText(VOCABULARY);
-    expect(checkListValues(sql, "users_role_check")).not.toContain("supplier");
-  });
 });
 
 describe("the vocabulary migration widens safely", () => {

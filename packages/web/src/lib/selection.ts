@@ -8,12 +8,7 @@ export const ROTATION_SNAP_RAD = Math.PI / 12;
 /** Minimum drag distance (pixels) before a click becomes a drag. Prevents accidental drags. */
 export const DRAG_THRESHOLD_PX = 5;
 
-/** Selection highlight colour. */
 export const SELECTION_COLOR = "#4499ff";
-
-// ---------------------------------------------------------------------------
-// Rotation snapping
-// ---------------------------------------------------------------------------
 
 /**
  * Snaps a rotation angle to the nearest increment of ROTATION_SNAP_RAD (15°).
@@ -23,19 +18,6 @@ export function snapRotation(radians: number, freeRotate: boolean = false): numb
   if (freeRotate) return radians;
   return Math.round(radians / ROTATION_SNAP_RAD) * ROTATION_SNAP_RAD;
 }
-
-/**
- * Normalises an angle to the range [0, 2π).
- */
-export function normaliseAngle(radians: number): number {
-  const twoPi = Math.PI * 2;
-  const result = radians % twoPi;
-  return result < 0 ? result + twoPi : result;
-}
-
-// ---------------------------------------------------------------------------
-// Marquee rectangle
-// ---------------------------------------------------------------------------
 
 /** A 2D screen-space rectangle. */
 export interface ScreenRect {
@@ -65,9 +47,6 @@ export function computeMarqueeRect(
   };
 }
 
-/**
- * Returns true if a screen-space point is inside a ScreenRect.
- */
 export function isPointInRect(
   px: number,
   py: number,

@@ -7,7 +7,6 @@ import {
   normaliseReplayPoint,
   projectReplayPointToFloor,
   sampleTrajectoryAtProgress,
-  sceneFootprint,
   trajectoryFloorPolyline,
   type ReplayRoomBounds,
   type WorldPoint,
@@ -18,12 +17,6 @@ import {
 // coordinates are exact and the affine mapping is easy to reason about.
 const DIMS: SpaceDimensions = { width: 40, length: 60, height: 7 };
 const BOUNDS: ReplayRoomBounds = { minX: 0, minY: 0, maxX: 10, maxY: 20 };
-
-describe("sceneFootprint", () => {
-  it("returns half-extents centred on the origin", () => {
-    expect(sceneFootprint(DIMS)).toEqual({ halfWidth: 20, halfLength: 30 });
-  });
-});
 
 describe("normaliseReplayPoint", () => {
   it("maps the room centre to (0.5, 0.5)", () => {

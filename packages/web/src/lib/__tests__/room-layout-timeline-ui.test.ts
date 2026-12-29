@@ -20,7 +20,6 @@ import {
   timelineScopeAnchorDateAt,
   timelineDisplayRange,
   timelineFramesAllowSpatialMorph,
-  wallClockPlaybackCursor,
 } from "../room-layout-timeline-ui.js";
 
 describe("room layout timeline UI model", () => {
@@ -376,17 +375,6 @@ describe("room layout timeline UI model", () => {
     expect(blocks[1]?.laneCount).toBe(2);
   });
 
-  it("weights full-range playback by real keyframe times rather than ordinal gaps", () => {
-    const frames = [
-      { startsAt: "2026-07-18T16:00:00.000Z" },
-      { startsAt: "2026-07-18T17:00:00.000Z" },
-      { startsAt: "2026-07-18T20:00:00.000Z" },
-    ];
-    const halfway = wallClockPlaybackCursor(frames, [0, 1, 2], 10_000, 20_000);
-    expect(halfway?.atMs).toBe(Date.parse("2026-07-18T18:00:00.000Z"));
-    expect(halfway?.cursor).toBeCloseTo(4 / 3, 5);
-  });
-
   it("frames a day around its event envelope while preserving a full-day query", () => {
     // The dock passes the range the API read: the venue's day, 04:00 to 04:00.
     const queryRange = operationalDayRange(Date.parse("2026-07-18T12:00:00.000Z"));
@@ -436,20 +424,6 @@ describe("room layout timeline UI model", () => {
     expect(display.toMs).toBe(day.toMs);
     expect(display.toMs - display.fromMs).toBe(8 * 60 * 60 * 1_000);
     expect(display.fromMs).toBe(Date.parse("2026-07-18T19:00:00.000Z"));
-  });
-
-  it("can run the 20-second playback across the padded display window", () => {
-    const frames = [
-      { startsAt: "2026-07-18T16:00:00.000Z" },
-      { startsAt: "2026-07-18T20:00:00.000Z" },
-    ];
-    const display = {
-      fromMs: Date.parse("2026-07-18T15:00:00.000Z"),
-      toMs: Date.parse("2026-07-18T22:00:00.000Z"),
-    };
-    const halfway = wallClockPlaybackCursor(frames, [0, 1], 10_000, 20_000, display);
-    expect(halfway?.atMs).toBe(Date.parse("2026-07-18T18:30:00.000Z"));
-    expect(halfway?.cursor).toBeCloseTo(0.625, 5);
   });
 
   it("owns 00:00–03:59 phases by the preceding 04:00 event day", () => {

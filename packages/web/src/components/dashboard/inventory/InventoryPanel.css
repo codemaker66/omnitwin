@@ -1,29 +1,15 @@
 .inventory-panel,
 .inventory-editor {
-  --inventory-bg: #1d201e;
-  --inventory-surface: #252923;
-  --inventory-text: #f0eee5;
-  --inventory-muted: #b8bcb2;
-  --inventory-rule: #464b42;
-  --inventory-accent: #b4c5a1;
-  --inventory-error: #f1b39e;
   color: var(--inventory-text);
-  background: var(--inventory-bg);
-  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
   font-size: 15px;
   line-height: 1.55;
-  color-scheme: dark;
 }
-.inventory-panel { min-height: 70vh; padding: clamp(22px, 3vw, 46px); border: 1px solid var(--inventory-rule); border-radius: 5px; }
 .inventory-panel *, .inventory-editor * { box-sizing: border-box; }
 .inventory-header { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 35px; }
-.inventory-header h1 { font: 400 clamp(38px, 4vw, 56px)/1.1 var(--house-serif); letter-spacing: -.03em; margin: 0 0 13px; }
 .inventory-header p, .inventory-editor-header p { color: var(--inventory-muted); margin: 0; }
 .inventory-button, .inventory-icon-button { display: inline-flex; justify-content: center; align-items: center; gap: 9px; min-height: 46px; padding: 10px 17px; border: 1px solid var(--inventory-rule); border-radius: 4px; color: var(--inventory-text); background: transparent; font: inherit; font-size: 14px; cursor: pointer; transition: background 160ms ease, border-color 160ms ease; }
 .inventory-button--primary { background: var(--inventory-accent); border-color: var(--inventory-accent); color: #192117; font-weight: 550; }
 .inventory-button--quiet { border-color: transparent; padding-inline: 10px; }
-.inventory-button:hover:not(:disabled):not([aria-disabled="true"]), .inventory-icon-button:hover:not(:disabled):not([aria-disabled="true"]) { background: #363e31; border-color: var(--inventory-accent); }
-.inventory-button--primary:hover:not(:disabled):not([aria-disabled="true"]) { background: #c4d3b3; color: #192117; }
 /* Said to take no press (aria-disabled) while it works, never switched off: it looks as a switched-off one does. */
 .inventory-button:disabled, .inventory-icon-button:disabled,
 .inventory-button[aria-disabled="true"], .inventory-icon-button[aria-disabled="true"] { opacity: .55; cursor: default; }
@@ -34,21 +20,6 @@
 .inventory-search input { flex: 1; min-width: 0; min-height: 47px; color: var(--inventory-text); background: transparent; border: none; font: inherit; }
 .inventory-search input::placeholder { color: var(--inventory-muted); opacity: 1; }
 .inventory-result-count { margin: 0 0 0 auto; color: var(--inventory-muted); font-size: 13px; white-space: nowrap; }
-.inventory-ledger-wrap { border: 1px solid var(--inventory-rule); border-radius: 4px; overflow-x: auto; }
-.inventory-ledger { border-collapse: collapse; width: 100%; text-align: left; font-size: 14px; }
-.inventory-ledger th, .inventory-ledger td { padding: 19px 18px; border-bottom: 1px solid var(--inventory-rule); font-weight: 400; }
-.inventory-ledger thead th { color: var(--inventory-muted); padding-block: 13px; font-size: 12px; white-space: nowrap; }
-.inventory-ledger tbody tr:last-child > * { border-bottom: 0; }
-.inventory-ledger tbody tr { transition: background 160ms ease; }
-.inventory-ledger tbody tr:hover, .inventory-ledger tbody tr:focus-within { background: var(--inventory-surface); }
-.inventory-ledger td { font-variant-numeric: tabular-nums; }
-.inventory-item-name { display: block; color: var(--inventory-text); font-size: 15px; }
-.inventory-item-category { display: block; margin-top: 3px; font-size: 12px; color: var(--inventory-muted); text-transform: capitalize; }
-.inventory-storage { max-width: 230px; overflow-wrap: anywhere; }
-.inventory-row-action { text-align: right; }
-.inventory-availability-note { display: flex; align-items: flex-start; gap: 12px; margin-top: 35px; color: var(--inventory-muted); font-size: 14px; max-width: 780px; }
-.inventory-availability-note svg { flex-shrink: 0; margin-top: 3px; }
-.inventory-availability-note p { margin: 0; }
 .inventory-state { min-height: 270px; display: flex; align-items: flex-start; justify-content: center; flex-direction: column; }
 .inventory-state h2 { margin: 0; font: 400 28px/1.25 var(--house-serif); }
 .inventory-state p { color: var(--inventory-muted); max-width: 56ch; }
@@ -100,7 +71,6 @@
 .inventory-action-dialog { width: min(650px, 100%); }
 .inventory-action-dialog .inventory-editor-header h2 { font-size: 29px; }
 .inventory-action-dialog .inventory-actions { flex-wrap: wrap; }
-.inventory-demand { margin-top: 42px; padding-top: 34px; border-top: 1px solid var(--inventory-rule); }
 .inventory-section-heading { margin-block: 30px 18px; }
 .inventory-section-heading h2 { margin: 0; font-size: 28px; font-weight: 450; }
 .inventory-section-heading h3 { margin: 0; font-size: 19px; font-weight: 550; }
@@ -137,8 +107,6 @@
 .inventory-reservation-receipt + .inventory-reservation-receipt { border-top: 1px solid var(--inventory-rule); padding-top: 15px; margin-top: 15px; }
 @keyframes inventory-enter { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: translateX(0); } }
 @media (max-width: 1100px) {
-  .inventory-ledger th, .inventory-ledger td { padding-inline: 12px; }
-  .inventory-header { align-items: flex-start; }
   .inventory-header .inventory-button { flex-shrink: 0; }
 }
 @media (max-width: 760px) {
@@ -148,24 +116,9 @@
   .inventory-demand-item > header { flex-wrap: wrap; }
   .inventory-demand-numbers span { font-size: 14px; }
   .inventory-action-dialog .inventory-actions > button { flex: 1 1 180px; }
-  .inventory-panel { padding: 24px 17px; min-height: 70vh; }
   .inventory-header { flex-direction: column; gap: 21px; margin-bottom: 25px; }
-  .inventory-header h1 { font-size: 42px; }
-  .inventory-header p { font-size: 14px; }
   .inventory-tools { flex-wrap: wrap; gap: 10px; }
-  .inventory-search { width: 100%; }
   .inventory-result-count { margin-left: 0; font-size: 14px; }
-  .inventory-ledger-wrap { overflow: visible; border: 0; }
-  .inventory-ledger, .inventory-ledger tbody { display: block; }
-  .inventory-ledger thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
-  .inventory-ledger tbody tr { display: grid; grid-template-columns: 1fr 1fr; padding: 19px 0; border-top: 1px solid var(--inventory-rule); }
-  .inventory-ledger th, .inventory-ledger td { display: block; border: 0; padding: 7px 5px; font-size: 16px; }
-  .inventory-ledger th { grid-column: 1 / -1; }
-  .inventory-item-name { font-size: 18px; }
-  .inventory-item-category { font-size: 14px; }
-  .inventory-ledger td[data-label]::before { content: attr(data-label); display: block; color: var(--inventory-muted); font-size: 14px; margin-bottom: 3px; }
-  .inventory-row-action { grid-column: 1 / -1; }
-  .inventory-row-action .inventory-button { width: 100%; border-color: var(--inventory-rule); font-size: 14px; }
   .inventory-editor { padding: 22px 22px max(25px, env(safe-area-inset-bottom)); }
   .inventory-field-help, .inventory-serviceable span, .inventory-receipt, .inventory-receipt time, .inventory-success p { font-size: 14px; }
   .inventory-receipt code { font-size: 12px; }
@@ -173,6 +126,5 @@
   .inventory-editor-actions .inventory-button { min-height: 48px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .inventory-panel *, .inventory-editor * { transition: none; animation: none; }
   .inventory-editor { animation: none; }
 }

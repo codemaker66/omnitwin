@@ -1,4 +1,4 @@
-import type { AssetEvidenceStatus, TruthVerificationState } from "@omnitwin/types";
+import type { TruthVerificationState } from "@omnitwin/types";
 
 // CARD A4 (G2b) — the chip grammar's pure core (01 §9 · 02 §3).
 // One vocabulary for every evidence chip in the product: four canonical
@@ -23,23 +23,6 @@ export const PROVENANCE_BADGE_LABELS: Readonly<Record<ProvenanceBadge, string>> 
   ai: "AI",
   simulated: "Simulated",
 };
-
-/**
- * Maps the API's asset evidence status onto the canonical chip states.
- * - `human_reviewed` is the only status that reads Current.
- * - `rejected` maps to Review required (reviewed-and-refused evidence still
- *   needs review work; it must never read Current, and Missing would
- *   overstate absence — the evidence exists, it just failed).
- * - Staleness overrides any present status; absence (null) is Missing.
- */
-export function evidenceChipStateFromAssetStatus(
-  status: AssetEvidenceStatus | null,
-  options?: { readonly stale?: boolean },
-): EvidenceChipState {
-  if (status === null) return "missing";
-  if (options?.stale === true) return "stale";
-  return status === "human_reviewed" ? "current" : "review-required";
-}
 
 /**
  * Maps the cockpit truth rail's deliberately-cautious two-tone row model
