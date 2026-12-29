@@ -675,7 +675,7 @@ out the reflection map, the chandeliers' lights (for a soft fill) and the walls'
   outer face whole at its own thickness except through its openings (5 cm grid), the tops flush at
   6.70 m, the cut full thickness in Plan and open over every door, the lintels' and corner blocks'
   rules, the jambs of every hole within 5 mm of the shipped relief's footprint (medians), no relief
-  in another wall's body, the corners' shared relief, the 6k-triangle budget, and no two surfaces
+  in another wall's body, the corners' shared relief, the 6k-triangle budget (`hall-beyond.test.ts`), and no two surfaces
   (floor, ring, thresholds, bodies, outer reveals, relief, the doors' leaves shut and swung open)
   sharing a plane over more than 1 cm² at the whole, Plan and opening view's cuts;
   `hall-doors.test.ts` holds each leaf's hinge at its jamb and its face where the relief has the

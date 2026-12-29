@@ -41,7 +41,7 @@ import { attribute, bool, exp, float, floor, fract, fwidth, hash, max, min, mix,
 import { MeshBuilder, type V3 } from "./mesh-builder.js";
 import { HALL_ELEVATION, HALL_HALF_LENGTH, HALL_HALF_WIDTH, HALL_OPENINGS, HALL_WALLS, isWindow } from "./hall-spec.js";
 import { BODY_FINISH, BODY_ROLE, DOOR_SLOTS, LINTEL_RELEASE, WALL_BODY_TOP, bodyCasterGeometry, bodyOutline, buildWallBody, type BodyFinish } from "./hall-wall-body.js";
-import { bakedIrradiance, scanIrradiance, type HallSectionUniforms, type SliverColour } from "./hall-materials.js";
+import { REVEAL_SKY_VIEW, bakedIrradiance, scanIrradiance, type HallSectionUniforms, type SliverColour } from "./hall-materials.js";
 import type { HallMoodUniforms } from "./hall-mood.js";
 import { hallSkyUniforms } from "./hall-sky-runtime.js";
 import { GILT_BAND, GILT_COLOUR, GILT_MIN_PIXELS, lineCoverage } from "./hall-cut-lines.js";
@@ -446,8 +446,6 @@ const CAP_AMBIENT = 0.55;
 const OUTER_SKY = 0.5;
 /** Upright faces of the cut (the walls' ends, steps in their outer faces) take this share of the cut's light. */
 const UPRIGHT_SHARE = 0.7;
-/** A window reveal's share of the sky, as hall-materials.ts gives the reveals. */
-const REVEAL_SKY_VIEW = 0.5;
 
 /** The chandeliers' share of the cut's light `fromPlane` metres behind the wall's plane. */
 function capGlowNode(fromPlane: Node<"float">): Node<"float"> {
@@ -469,8 +467,7 @@ const linear = (hex: string) => {
 function cutTopLight(mood: HallMoodUniforms, sunlit: boolean, fromPlane: Node<"float">): Node<"vec3"> {
   const sky = mood.skyHorizon.rgb.mul(mood.skyIntensity);
   const glow = mood.chandelier.rgb.mul(mood.chandelierIntensity);
-  const share = exp(max(fromPlane, float(0)).div(-CAP_FALLOFF)).mul(CAP_GLOW_EDGE).add(CAP_GLOW_FAR);
-  const light = mood.ambient.rgb.mul(mood.ambientIntensity).mul(CAP_AMBIENT).add(glow.mul(share)).add(sky.mul(CAP_SKY));
+  const light = mood.ambient.rgb.mul(mood.ambientIntensity).mul(CAP_AMBIENT).add(glow.mul(capGlowNode(fromPlane))).add(sky.mul(CAP_SKY));
   if (!sunlit) return light;
   return light.add(hallSkyUniforms.lightRadiance.mul(max(hallSkyUniforms.lightDirection.y, float(0))));
 }

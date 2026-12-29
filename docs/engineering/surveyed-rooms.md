@@ -562,8 +562,7 @@ without it. Its state is `idle`, `loading` (files read
 of files expected, the total unknown until the record says), `ready` or `failed`. There is no
 fallback: a room either loads whole or fails with the file and one of these reasons, so a caller
 can say that the surveyed room could not be loaded. The hook keeps nothing for an entry that has
-left: its room is let go, and the same entry coming back loads afresh. Its second argument,
-`attempt`, loads the same entry again when raised, which is how a failure is tried again.
+left: its room is let go, and the same entry coming back loads afresh.
 
 | Reason | Meaning |
 | --- | --- |
