@@ -80,19 +80,6 @@ export type {
   UniversalSourceFactsV5ReceiptFileIdentity,
   UniversalSourceFactsV5StreamCollector,
 } from "./source-facts-v5.js";
-export * from "./source-readiness.js";
-export * from "./operator-evidence-checklist.js";
-export {
-  FOUNDRY_SOURCE_READINESS_MAP_V2,
-  FOUNDRY_SOURCE_READINESS_MAP_V2_DIGEST_DOMAIN,
-  FoundrySourceReadinessMapV2Schema,
-  compileFoundrySourceReadinessMapV2,
-  serializeFoundrySourceReadinessMapV2,
-} from "./source-readiness-v2.js";
-export type {
-  CompileFoundrySourceReadinessMapV2Input,
-  FoundrySourceReadinessMapV2,
-} from "./source-readiness-v2.js";
 export {
   FOUNDRY_SOURCE_READINESS_MAP_V3,
   FOUNDRY_SOURCE_READINESS_MAP_V3_DIGEST_DOMAIN,
@@ -126,21 +113,6 @@ export type {
   CompileFoundrySourceReadinessMapV5Input,
   FoundrySourceReadinessMapV5,
 } from "./source-readiness-v5.js";
-export {
-  FOUNDRY_OPERATOR_EVIDENCE_GAP_CODES as FOUNDRY_OPERATOR_EVIDENCE_GAP_CODES_V2,
-  FOUNDRY_OPERATOR_EVIDENCE_UNKNOWN_CODES as FOUNDRY_OPERATOR_EVIDENCE_UNKNOWN_CODES_V2,
-  FOUNDRY_OPERATOR_EVIDENCE_CHECKLIST_V2,
-  FOUNDRY_OPERATOR_EVIDENCE_CHECKLIST_V2_DIGEST_DOMAIN,
-  FoundryOperatorEvidenceChecklistV2Schema,
-  compileFoundryOperatorEvidenceChecklistV2,
-  serializeFoundryOperatorEvidenceChecklistV2,
-  verifyFoundryOperatorEvidenceChecklistV2,
-} from "./operator-evidence-checklist-v2.js";
-export type {
-  CompileFoundryOperatorEvidenceChecklistV2Input,
-  FoundryOperatorEvidenceChecklistV2,
-  VerifyFoundryOperatorEvidenceChecklistV2Input,
-} from "./operator-evidence-checklist-v2.js";
 export {
   FOUNDRY_OPERATOR_EVIDENCE_GAP_CODES as FOUNDRY_OPERATOR_EVIDENCE_GAP_CODES_V3,
   FOUNDRY_OPERATOR_EVIDENCE_UNKNOWN_CODES as FOUNDRY_OPERATOR_EVIDENCE_UNKNOWN_CODES_V3,

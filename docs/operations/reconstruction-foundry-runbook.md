@@ -36,6 +36,14 @@ Download buttons save the canonical JSON for the current fingerprints. If the
 source changes, refresh and create a new chain instead of combining old and new
 artifacts.
 
+The app writes version 5 of the readiness map and of the checklist. The package
+also reads saved ones of versions 3 and 4. It no longer reads versions 1 and 2:
+their code was taken out (T-1136), and
+`git show 68a0307b6897ef250fe29f77978b5adb0bf9cf80:packages/reconstruction-foundry/src/source-readiness.ts`
+shows it, with `source-readiness-v2.ts`, `operator-evidence-checklist.ts` and
+`operator-evidence-checklist-v2.ts` beside it. Source Facts keep all five
+versions.
+
 ### 3. Interpret quarantine correctly
 
 `quarantined` means the file is inspected but not admitted to a downstream
