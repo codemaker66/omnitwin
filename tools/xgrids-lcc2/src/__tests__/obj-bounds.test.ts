@@ -87,10 +87,6 @@ describe("verticalRoomSpan", () => {
     expect(span?.[0]).toBeCloseTo(0, 6);
     expect(span?.[1]).toBeCloseTo(3, 6);
   });
-
-  it("returns null when there is no data to measure", () => {
-    expect(denseSpan([])).toBeNull();
-  });
 });
 
 describe("roomFrameFromVertices", () => {

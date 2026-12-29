@@ -53,7 +53,6 @@ const byCode = new Map(infos.map((info) => [info.code, info]));
 if (page && infos.length) init();
 
 function init() {
-  // ------------------------------------------------------------------------------------------------ helpers ----------
   const html = document.documentElement;
   const gutterHolds = typeof CSS !== "undefined" && CSS.supports && CSS.supports("scrollbar-gutter: stable");
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -85,7 +84,6 @@ function init() {
   // iOS applies :active only where a touch listener exists: this gives the cards their press on a phone.
   document.addEventListener("touchstart", () => {}, { passive: true });
 
-  // ------------------------------------------------------------------------------------------------ chooser ----------
   // A card with a view outside the Hall opens a choice panel over the sheet: Enlarge, or Outside the Hall, each shown as
   // its own A1 preview. A floating panel on a desktop or a tablet; a sheet that rises from the foot on a phone, and is
   // drawn down to close. The chosen preview is where the viewer's flight begins, so the picture leaves the panel for
@@ -383,7 +381,6 @@ function init() {
   panel.addEventListener("pointerup", dragEnds);
   panel.addEventListener("pointercancel", dragEnds);
 
-  // ------------------------------------------------------------------------------------------------ viewer -----------
   const viewer = document.createElement("div");
   viewer.className = "pv";
   viewer.hidden = true;
@@ -469,7 +466,6 @@ function init() {
   const current = () => slots[1];
   const shows = (slot) => (state.mode === "outside" && slot.info && slot.info.outside ? "outside" : "poster");
 
-  // --------------------------------------------------------------------------------------- images and loading --------
   function setSrc(img, url) {
     if (!url) img.removeAttribute("src");
     else if (img.getAttribute("src") !== url) img.src = url;
@@ -622,7 +618,6 @@ function init() {
     document.head.append(link);
   }
 
-  // ------------------------------------------------------------------------------------------------ geometry ---------
   function measure() {
     const r = stage.getBoundingClientRect();
     const pad = parseFloat(getComputedStyle(viewer).getPropertyValue("--pv-pad")) || 20;
@@ -651,7 +646,6 @@ function init() {
     return Math.abs(x - (g.cx + zoom.x)) <= (g.fw * zoom.s) / 2 && Math.abs(y - (g.cy + zoom.y)) <= (g.fh * zoom.s) / 2;
   }
 
-  // ------------------------------------------------------------------------------------------------ chrome -----------
   function updateChrome() {
     const slot = current();
     const info = slot.info;
@@ -697,7 +691,6 @@ function init() {
     viewer.style.setProperty("--pv-backdrop", String(backdropAlpha));
   }
 
-  // ------------------------------------------------------------------------------------------------ history scroll ---
   // Closing goes back in the history (the entry the viewer pushed). With the browser's own scroll restoration ("auto")
   // that traversal would put the sheet back where it was when the viewer opened, after the viewer had already scrolled
   // it to the poster shown last and started the flight there. So it is "manual" while the viewer is open, set before the
@@ -717,7 +710,6 @@ function init() {
     }, 0);
   }
 
-  // ------------------------------------------------------------------------------------------------ page lock --------
   function lockPage() {
     if (!gutterHolds) {
       const bar = innerWidth - html.clientWidth;
@@ -738,7 +730,6 @@ function init() {
     state.anims = [];
   }
 
-  // ------------------------------------------------------------------------------------------------ open -------------
   // `from`: where the flight begins when it is not the card's own poster (a preview in the chooser), and `radius` the
   // corners it has there.
   function openViewer(info, mode = "poster", { push = true, animate = true, from: origin = null, radius = 0 } = {}) {
@@ -837,7 +828,6 @@ function init() {
     announce();
   }
 
-  // ------------------------------------------------------------------------------------------------ close ------------
   function closeViewer({ fromHistory = false } = {}) {
     if (!state.open || state.closing) return;
     state.closing = true;
@@ -937,7 +927,6 @@ function init() {
     if (fallback) fallback.focus();
   }
 
-  // ------------------------------------------------------------------------------------------------ navigation -------
   function go(delta, fromX = 0) {
     if (!state.open || state.closing) return;
     const n = state.list.length;
@@ -1024,7 +1013,6 @@ function init() {
     say(mode === "outside" ? "Outside the Hall" : "Poster");
   }
 
-  // ------------------------------------------------------------------------------------------------ zoom -------------
   function applyZoom(animate = false) {
     const el = current().zoom;
     el.classList.toggle("is-easing", animate && !reduceMotion.matches);
@@ -1080,7 +1068,6 @@ function init() {
     else zoomTo(detailScale(), clientX, clientY, true);
   }
 
-  // ------------------------------------------------------------------------------------------------ gestures ---------
   const pointers = new Map();
   let gesture = null;
   let lastTap = null;
@@ -1327,7 +1314,6 @@ function init() {
   viewer.addEventListener("touchmove", (event) => event.preventDefault(), { passive: false });
   viewer.addEventListener("gesturestart", (event) => event.preventDefault());
 
-  // ------------------------------------------------------------------------------------------------ buttons, keys -----
   prevBtn.addEventListener("click", () => go(-1));
   nextBtn.addEventListener("click", () => go(1));
   closeBtn.addEventListener("click", () => closeViewer());
@@ -1430,7 +1416,6 @@ function init() {
     else openViewer(target.info, target.mode, { push: false });
   });
 
-  // ------------------------------------------------------------------------------------------------ the cards --------
   for (const info of infos) {
     if (!info.button) continue;
     if (info.outside) {

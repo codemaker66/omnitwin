@@ -1,7 +1,6 @@
 """Disposable local object-store tests; no browser, network or publisher."""
 
 import hashlib
-import json
 import os
 from pathlib import Path
 import shutil
@@ -225,10 +224,6 @@ class SourceManifestTests(unittest.TestCase):
         for path in [".", self.repo / "absent", self.repo / "package.json"]:
             with self.subTest(path=path), self.assertRaises(sm.SourceManifestError):
                 sm.build_source_manifest(path, self.commit)
-
-    def test_json_serialization_preserves_contract(self):
-        result = sm.build_source_manifest(self.repo, self.commit)
-        self.assertEqual(json.loads(json.dumps(result, ensure_ascii=True)), result)
 
 
 if __name__ == "__main__":

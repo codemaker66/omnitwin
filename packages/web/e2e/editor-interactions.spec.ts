@@ -20,13 +20,6 @@ async function openSectionHeight(page: Page): Promise<void> {
 // ---------------------------------------------------------------------------
 // E2E: Editor interactions — keyboard shortcuts, catalogue UX, section slider
 //
-// Selector strategy:
-//   - Keyboard shortcuts: page.keyboard.press(...)
-//   - Category headers: getByTestId("category-header-<cat>")
-//   - Section slider: getByRole("slider", { name: "Section plane height" })
-//   - Auth modal: getByRole("dialog", { name: "Sign In to Save" })
-//   - Placement hint: getByTestId("placement-hint")
-//
 // These tests do not require authentication (anonymous editor path).
 // ---------------------------------------------------------------------------
 
@@ -54,10 +47,6 @@ test.describe("Editor Interactions", () => {
     // Ensure canvas has focus so keyboard events reach window listeners
     await page.locator("canvas").click();
   });
-
-  // ---------------------------------------------------------------------------
-  // Keyboard shortcuts
-  // ---------------------------------------------------------------------------
 
   test("F key opens the furniture panel", async ({ page }) => {
     await page.keyboard.press("f");
@@ -91,10 +80,6 @@ test.describe("Editor Interactions", () => {
     await page.keyboard.press("g");
     await expect(page.locator("canvas")).toBeVisible();
   });
-
-  // ---------------------------------------------------------------------------
-  // Furniture catalogue UX
-  // ---------------------------------------------------------------------------
 
   test("furniture panel has a search text input", async ({ page }) => {
     await openFurniture(page);
@@ -153,10 +138,6 @@ test.describe("Editor Interactions", () => {
     await expect(panel.getByText("6ft Round Table")).toBeVisible({ timeout: 3_000 });
   });
 
-  // ---------------------------------------------------------------------------
-  // Section slider
-  // ---------------------------------------------------------------------------
-
   test("section slider is visible with correct accessible name", async ({ page }) => {
     await openSectionHeight(page);
     await expect(
@@ -172,10 +153,6 @@ test.describe("Editor Interactions", () => {
     await expect(slider).toHaveValue("50");
     await expect(page.locator("canvas")).toBeVisible();
   });
-
-  // ---------------------------------------------------------------------------
-  // Auth modal
-  // ---------------------------------------------------------------------------
 
   test("Sign In button opens the auth modal", async ({ page }) => {
     await openExtraTools(page);
@@ -207,10 +184,6 @@ test.describe("Editor Interactions", () => {
     await page.mouse.click(10, 10);
     await expect(dialog).not.toBeVisible({ timeout: 3_000 });
   });
-
-  // ---------------------------------------------------------------------------
-  // Placement hint
-  // ---------------------------------------------------------------------------
 
   test("placement hint bar is not in the DOM on initial load", async ({ page }) => {
     // PlacementHint renders only when an item is actively being placed.

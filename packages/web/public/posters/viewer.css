@@ -1,7 +1,6 @@
 /* The chooser and the full-size viewer shared by the three poster review sheets (4 December 2026); see viewer.js.
    Square corners, ivory on ink, gold for what matters: the sheets' own look. */
 
-/* ---------------------------------------------------------------- the chooser (a choice panel over the sheet) ---------- */
 /* Two A1 previews, Enlarge and Outside the Hall, on a floating panel; on a phone, a sheet that rises from the foot.
    Its motion is in viewer.js (transform and opacity only). */
 
@@ -474,8 +473,6 @@
   }
 }
 
-/* ---------------------------------------------------------------- the viewer ---------- */
-
 .pv {
   --pv-line: #4b4436;
   --pv-btn: #1f2533;
@@ -718,8 +715,6 @@
   outline-color: #14171e;
 }
 
-/* ---------------------------------------------------------------- the stage ---------- */
-
 .pv-stage {
   grid-area: stage;
   position: relative;
@@ -873,7 +868,6 @@
   }
 }
 
-/* ---------------------------------------------------------------- phones and upright tablets ---------- */
 /* Title and close at the top; the view switch, the arrows and the download at the bottom, where a thumb is. */
 
 @media (max-width: 699px) and (min-height: 501px), (max-width: 899px) and (orientation: portrait), (pointer: coarse) and (max-width: 1100px) and (orientation: portrait) {

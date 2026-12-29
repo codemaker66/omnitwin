@@ -44,7 +44,7 @@ import ghr1  # noqa: E402
 import roomlib  # noqa: E402
 import scene  # noqa: E402
 import synth  # noqa: E402
-from roombuild import atlas  # noqa: E402
+from roombuild import atlas, legacy, publish  # noqa: E402
 from roombuild.context import Room  # noqa: E402
 
 SCRATCH = os.environ.get("SURVEYED_ROOMS_TEST_SCRATCH", os.path.join(tempfile.gettempdir(), "surveyed-rooms-tests"))
@@ -247,7 +247,6 @@ class SmallRoom(unittest.TestCase):
             if name.endswith(".npz") and name != "floor-flat.npz" and not name.startswith("labels-"):
                 z = np.load(os.path.join(WORK, "proj", name))
                 if "rgb8" in z.files:                      # a wall's half-texel orthophoto, sRGB
-                    from roombuild import legacy
                     rgb = legacy.project().srgb_to_linear(z["rgb8"].reshape(-1, 3).astype(np.float64))
                 else:
                     rgb = z["rgb"].reshape(-1, 3)
@@ -399,7 +398,6 @@ class SmallRoom(unittest.TestCase):
                 self.assertTrue((band[:, mid:gap1] == band[:, gap1:gap1 + 1]).all())
 
     def test_unpatched_strip_is_the_resampled_wall(self):
-        from roombuild import legacy
         wall = self.room.by_name["front"]
         tiles = sorted(self.room.tiles(wall), key=lambda v: v["tile"])
         d = [np.load(os.path.join(WORK, "proj", f"{v['name']}.fine.npz")) for v in tiles]
@@ -424,7 +422,6 @@ class SmallRoom(unittest.TestCase):
     def test_survey_record(self):
         with open(os.path.join(WORK, "build", "survey.json"), encoding="utf-8") as f:
             record = json.load(f)
-        from roombuild import publish
         self.assertEqual(record["schemaVersion"], 2)
         self.assertEqual(len(record["walls"]), 12)
         self.assertEqual(record["methodRevision"], 2)
