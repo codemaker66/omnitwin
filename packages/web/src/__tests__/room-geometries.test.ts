@@ -24,10 +24,6 @@ import { UNASKED_PLANNER_CHAIR_SLUG } from "../lib/furniture-defaults.js";
 import { computeRotatedFootprint, isWithinRoomBounds, snapToWallEdge } from "../lib/placement.js";
 import { plannerInteractionFloorShape } from "../lib/planner-interaction-floor.js";
 
-// ---------------------------------------------------------------------------
-// Room geometry data tests
-// ---------------------------------------------------------------------------
-
 const ROOM_NAMES = ["Grand Hall", "Saloon", "Reception Room", "Robert Adam Room"] as const;
 
 describe("a room named like something else", () => {
@@ -182,10 +178,6 @@ describe("isPointInPolygon", () => {
     expect(isPointInPolygon(4.5, 4, reception)).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// resolveRoomGeometry — per-space fallback resolution
-// ---------------------------------------------------------------------------
 
 describe("resolveRoomGeometry", () => {
   it("keeps a named Trades Hall room's presentation on the walls of its own row", () => {

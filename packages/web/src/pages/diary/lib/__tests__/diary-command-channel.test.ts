@@ -9,20 +9,6 @@ import {
   setDiaryCommandChannel,
 } from "../diary-command-channel.js";
 
-// ---------------------------------------------------------------------------
-// Diary command channel registry (T-537; Canon §9) — tests written FIRST.
-//
-// The api layer routes mutations through here: command-first when the live
-// socket has registered a sender, REST otherwise. A rejected ack becomes a
-// REAL ApiError (status/code/details verbatim) so every existing error
-// branch — drawer copy, board 409 handling — keeps working unchanged.
-// ONE commandId is minted per logical operation and travels with BOTH
-// transports (T-538): the REST fallback carries it as an Idempotency-Key,
-// so a channel attempt and its retry dedupe on the server's ledger — the
-// T-537 invariant ("an unconfirmed create must never duplicate") is now
-// enforced by identity instead of refusal.
-// ---------------------------------------------------------------------------
-
 afterEach(() => {
   setDiaryCommandChannel(null);
   forgetAnswersAhead();

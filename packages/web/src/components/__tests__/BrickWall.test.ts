@@ -16,10 +16,6 @@ import {
   shouldUpdateBrickWallMatrices,
 } from "../../lib/brick-wall.js";
 
-// ---------------------------------------------------------------------------
-// createSeededRandom
-// ---------------------------------------------------------------------------
-
 describe("createSeededRandom", () => {
   it("produces values in [0, 1)", () => {
     const rand = createSeededRandom(42);
@@ -48,10 +44,6 @@ describe("createSeededRandom", () => {
     expect(identical).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// computeBrickLayout
-// ---------------------------------------------------------------------------
 
 describe("computeBrickLayout", () => {
   it("produces bricks for a standard wall", () => {
@@ -163,10 +155,6 @@ describe("computeBrickLayout", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// easeHeavyLanding
-// ---------------------------------------------------------------------------
-
 describe("easeHeavyLanding", () => {
   it("returns 0 at t=0", () => {
     expect(easeHeavyLanding(0)).toBe(0);
@@ -215,10 +203,6 @@ describe("easeHeavyLanding", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// computeBrickProgress
-// ---------------------------------------------------------------------------
-
 describe("computeBrickProgress", () => {
   it("all bricks are at 0 when globalProgress is 0", () => {
     expect(computeBrickProgress(0, 0)).toBe(0);
@@ -263,10 +247,6 @@ describe("computeBrickProgress", () => {
     expect(midStagger).toBeGreaterThanOrEqual(highStagger);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Constants sanity checks
-// ---------------------------------------------------------------------------
 
 describe("BrickWall constants", () => {
   it("block dimensions are reasonable for stone blocks", () => {

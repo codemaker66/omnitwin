@@ -235,8 +235,7 @@ describe("wall-clock labels and columns", () => {
 });
 
 describe("datetime-local wall inputs (the drawer)", () => {
-  it("round-trips BST and GMT wall times through instants", async () => {
-    const { wallInputToMs, msToWallInput } = await import("../board-time.js");
+  it("round-trips BST and GMT wall times through instants", () => {
     const summer = wallInputToMs("2026-09-19T18:00");
     expect(summer).toBe(Date.parse("2026-09-19T17:00:00.000Z")); // BST = UTC+1
     expect(msToWallInput(summer ?? 0)).toBe("2026-09-19T18:00");
@@ -246,8 +245,7 @@ describe("datetime-local wall inputs (the drawer)", () => {
     expect(msToWallInput(winter ?? 0)).toBe("2026-01-15T18:00");
   });
 
-  it("rejects malformed input and maps gap times to a real instant", async () => {
-    const { wallInputToMs, msToWallInput } = await import("../board-time.js");
+  it("rejects malformed input and maps gap times to a real instant", () => {
     expect(wallInputToMs("not-a-time")).toBeNull();
     // 01:30 on 29 Mar 2026 never exists on London walls — the helper still
     // yields a real instant, and rendering it back shows the user the truth.
