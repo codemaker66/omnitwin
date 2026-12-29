@@ -1,7 +1,6 @@
 import { HOLDABLE_ENQUIRY_STATES, isBookingEnquiry } from "@omnitwin/types";
 import type { Enquiry } from "../../../api/enquiries.js";
 import { BOARD_COPY } from "../board-copy.js";
-import type { ConvertSource } from "./drawer-form.js";
 
 // ---------------------------------------------------------------------------
 // Holding a date from the Enquiries desk (roadmap N6). The desk links to the
@@ -24,18 +23,6 @@ export function diaryHoldHref(enquiry: Pick<Enquiry, "id" | "preferredDate">): s
 /** True when the desk may offer a hold for this enquiry. */
 export function canHoldDateFor(enquiry: Pick<Enquiry, "state" | "eventType">): boolean {
   return HOLDABLE_ENQUIRY_STATES.includes(enquiry.state) && isBookingEnquiry(enquiry.eventType);
-}
-
-/** The hold drawer's view of an enquiry. */
-export function convertSourceOf(enquiry: Enquiry): ConvertSource {
-  return {
-    id: enquiry.id,
-    spaceId: enquiry.spaceId,
-    roomChosen: enquiry.roomChosen,
-    name: enquiry.name,
-    eventType: enquiry.eventType,
-    preferredDate: enquiry.preferredDate,
-  };
 }
 
 /** Why this venue's Diary holds no date for the enquiry, in words; null when

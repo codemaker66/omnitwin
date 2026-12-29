@@ -365,14 +365,10 @@ function useSaveState(): SaveState {
   return { configId, saving, dirty, saveError, refusedForHeldNote, conflicted, online };
 }
 
-function useChromeSaveTrouble(): string | null {
-  return chromeSaveTrouble(useSaveState());
-}
-
 function LeftSpineWords(): ReactElement {
   const folded = useChromePresenceStore((state) => state.folded.left);
   const count = usePlacementStore((state) => (folded ? referenceSceneEntries(state.placedItems).length : 0));
-  const trouble = useChromeSaveTrouble();
+  const trouble = chromeSaveTrouble(useSaveState());
   const id = spineId("left");
   return (
     <>
