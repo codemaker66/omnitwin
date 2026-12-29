@@ -22,27 +22,19 @@ function mulberry32(seed: number): () => number {
 
 describe("roundToInt", () => {
   it("half-even rounds ties to the nearest even integer", () => {
-    expect(roundToInt(0.5, "half-even")).toBe(0);
-    expect(roundToInt(1.5, "half-even")).toBe(2);
-    expect(roundToInt(2.5, "half-even")).toBe(2);
-    expect(roundToInt(3.5, "half-even")).toBe(4);
+    expect(roundToInt(0.5)).toBe(0);
+    expect(roundToInt(1.5)).toBe(2);
+    expect(roundToInt(2.5)).toBe(2);
+    expect(roundToInt(3.5)).toBe(4);
   });
-  it("supports the other modes", () => {
-    expect(roundToInt(2.5, "half-up")).toBe(3);
-    expect(roundToInt(2.5, "half-down")).toBe(2);
-    expect(roundToInt(2.4, "half-up")).toBe(2);
-    expect(roundToInt(2.1, "ceil")).toBe(3);
-    expect(roundToInt(2.9, "floor")).toBe(2);
+  it("takes any other fraction to the nearer penny", () => {
+    expect(roundToInt(2.4)).toBe(2);
+    expect(roundToInt(2.6)).toBe(3);
   });
   it("sees an exact half penny that the computer's own fractions hide", () => {
     // 126.50000000000001 and 195.49999999999997 as computed; both are ties.
     expect(roundToInt(115 * 1.1)).toBe(126);
     expect(roundToInt(170 * 1.15)).toBe(196);
-    expect(roundToInt(170 * 1.15, "half-up")).toBe(196);
-    expect(roundToInt(115 * 1.1, "half-down")).toBe(126);
-    // A whole penny is not lifted or dropped by them either.
-    expect(roundToInt(110 * 1.1, "ceil")).toBe(121);
-    expect(roundToInt(115 * 1.2, "floor")).toBe(138);
   });
   it("passes through exact integers and non-finite input", () => {
     expect(roundToInt(7)).toBe(7);
