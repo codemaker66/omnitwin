@@ -31,6 +31,7 @@ import type { Ghost } from "../lib/board-drag.js";
 import { dayOpeningMs } from "../lib/day-opening.js";
 import { GAP_NOTE_MIN_PX, placeGapChips } from "../lib/gap-chips.js";
 import type { BoardDrag, DragBlockDescriptor } from "../hooks/useBoardDrag.js";
+import { SiteImage } from "../../../components/shared/SiteImage.js";
 
 // ---------------------------------------------------------------------------
 // BoardGrid (T-493; Canon §8/§18 concept A) — rooms as lanes on a horizontal
@@ -378,7 +379,7 @@ const BoardLane = memo(function BoardLane({
       <div className="diary-rail">
         {/* The room's own scan poster (lightweight tier) — a broken
             or missing file collapses to the typographic rail. */}
-        {photo === null ? null : <img
+        {photo === null ? null : <SiteImage
           className="diary-rail-photo"
           src={photo.src}
           srcSet={photo.srcSet}

@@ -4,6 +4,7 @@ import { useChromePresenceStore } from "../../stores/chrome-presence-store.js";
 import { CLEAR_HINT_MS } from "../editor/cockpit/ChromeFold.js";
 import { crestFocusIsQuiet } from "../editor/cockpit/CrestLabel.js";
 import { useTooltip, useTooltipStore } from "./Tooltip.js";
+import { SiteImage } from "../shared/SiteImage.js";
 import "./chrome.css";
 import "./slate.css";
 import "./fold.css";
@@ -94,7 +95,7 @@ export function SlateCrest({ logoUrl, onLogoError }: SlateCrestProps): ReactElem
         onClick={() => { useChromePresenceStore.getState().toggleCleared(); }}
       >
         {logoUrl !== null
-          ? <img src={logoUrl} alt="" onError={onLogoError} />
+          ? <SiteImage src={logoUrl} alt="" onError={onLogoError} />
           : <Building2 className="pc-icon" aria-hidden="true" />}
       </button>
       <CrestNote />

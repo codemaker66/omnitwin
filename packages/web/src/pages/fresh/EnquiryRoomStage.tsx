@@ -1,6 +1,7 @@
 import { useEffect, useReducer, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { ENQUIRY_ROOM_NAMES } from "./enquiry-fit.js";
 import type { EnquiryPhoto } from "./enquiry-photos.js";
+import { SiteImage } from "../../components/shared/SiteImage.js";
 
 // -----------------------------------------------------------------------------
 // EnquiryRoomStage — the room that answers.
@@ -108,9 +109,8 @@ export function EnquiryRoomStage({ photo, children }: EnquiryRoomStageProps): Re
               style={{ "--fr-photo-wide": each.wide, "--fr-photo-narrow": each.narrow } as CSSProperties}
             >
               {/* The room's name is beside it, so the picture is not described
-                  twice. Its address comes last: a browser that is given it
-                  before it knows the picture may wait fetches it at once. */}
-              <img
+                  twice. */}
+              <SiteImage
                 alt=""
                 loading="lazy"
                 decoding="async"

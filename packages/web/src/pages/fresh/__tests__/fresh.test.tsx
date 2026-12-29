@@ -224,6 +224,33 @@ describe("responsive delivery — nobody downloads the originals", () => {
     expect(source?.getAttribute("media")).toBe("(max-width: 760px)");
     expect(source?.getAttribute("srcset")).toContain("trades-hall-exterior-portrait-");
   });
+
+  // Whoever measures the page as it comes to stand has the browser lay it out at once and ask for its three typefaces, 224 KB. They then go
+  // ahead of its pictures: in Chrome on a phone these came 0.3 s later for it.
+  it("is not measured before its first frame, and has the dome's edge drawn in that", () => {
+    const measured: string[] = [];
+    const inTheFirstFrame = new Map<Element, () => void>();
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private readonly seen: () => void) {}
+      observe(element: Element): void { inTheFirstFrame.set(element, this.seen); }
+      unobserve(): void { /* nothing here is let go one by one */ }
+      disconnect(): void { inTheFirstFrame.clear(); }
+    });
+    const sides = ([["clientWidth", 1352], ["clientHeight", 594]] as const).map(([side, long]) =>
+      vi.spyOn(HTMLElement.prototype, side, "get").mockImplementation(function measure(this: HTMLElement) { measured.push(this.className); return long; }));
+    try {
+      render(<FreshPage />);
+      expect(measured).toEqual([]);
+      const frame = document.querySelector(".fr-hero-frame");
+      if (frame === null) throw new Error("the page has no photograph's frame");
+      inTheFirstFrame.get(frame)?.();
+      expect(document.querySelector<HTMLImageElement>("img.fr-hero-photo")?.style.clipPath).toMatch(/^path\("M 0 /u);
+      expect(document.querySelector("[data-fanlight]")?.getAttribute("d")).toMatch(/^M 0 /u);
+    } finally {
+      for (const side of sides) side.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe("the enquiry composer", () => {

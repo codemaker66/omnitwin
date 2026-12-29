@@ -57,6 +57,7 @@ import {
   envelopeLine,
   roomCapacityLine,
 } from "./home-copy.js";
+import { SiteImage } from "../components/shared/SiteImage.js";
 import "./fresh/fresh.css";
 import "./RoomsHomePage.css";
 
@@ -128,7 +129,7 @@ function RoomCard({ slug, bundle, posterDeferred }: CardProps): ReactElement {
             </span>
           )
           : posterDeferred ? null : (
-            <img
+            <SiteImage
               className="rooms__poster"
               src={still.src}
               srcSet={still.srcSet}
@@ -309,7 +310,7 @@ export function RoomsHomePage(): ReactElement {
       <main id="main-content" className="rooms__main" tabIndex={-1}>
         <div className="rooms__stage">
           <section className="rooms__hero" aria-labelledby="rooms-hero-name">
-            <img
+            <SiteImage
               ref={heroImage}
               className="rooms__heroPoster"
               onLoad={settleHero}
@@ -320,9 +321,8 @@ export function RoomsHomePage(): ReactElement {
               alt={HOME_HERO_ALT}
               width={1280}
               height={720}
-              // The page's largest paint. Lowercase via spread: react-dom 18.3
-              // drops the camelCase prop (see FreshPage's hero).
-              {...({ fetchpriority: "high" } as { readonly fetchpriority: string })}
+              // The page's largest paint.
+              fetchPriority="high"
               decoding="async"
             />
             <div className="rooms__heroInk" aria-hidden="true" />

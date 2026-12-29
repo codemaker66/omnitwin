@@ -1,9 +1,11 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactElement,
+  type RefObject,
 } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -82,6 +84,7 @@ import { RoomDossier } from "./RoomDossier.js";
 // The composer moved to its own module in T-616 so this page and the canonical
 // home at `/` render one form rather than two copies that drift apart.
 import { FreshEnquiry, type AskedRoom } from "./FreshEnquiry.js";
+import { SiteImage, type PictureSource } from "../../components/shared/SiteImage.js";
 import "./fresh.css";
 
 // -----------------------------------------------------------------------------
@@ -175,15 +178,15 @@ const APERTURE_CORNER = 0.07; // top-right corner sweep on the reveal line
 const APERTURE_MIN_ASPECT = 1.85; // photo is 16:9 (1536×864); wider only
 
 interface DomeApertureRefs {
-  readonly frameRef: (node: HTMLDivElement | null) => void;
-  readonly imgRef: (node: HTMLImageElement | null) => void;
-  readonly svgRef: (node: SVGSVGElement | null) => void;
+  readonly frameRef: RefObject<HTMLDivElement>;
+  readonly imgRef: RefObject<HTMLImageElement>;
+  readonly svgRef: RefObject<SVGSVGElement>;
 }
 
 function useDomeAperture(): DomeApertureRefs {
-  const frame = useRef<HTMLDivElement | null>(null);
-  const img = useRef<HTMLImageElement | null>(null);
-  const svg = useRef<SVGSVGElement | null>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const img = useRef<HTMLImageElement>(null);
+  const svg = useRef<SVGSVGElement>(null);
 
   const apply = useCallback(() => {
     const frameEl = frame.current;
@@ -223,50 +226,25 @@ function useDomeAperture(): DomeApertureRefs {
       ?.setAttribute("d", `M ${String(cx)} ${String(reveal - r - 6)} v 5`);
   }, []);
 
-  useEffect(() => {
+  // The observer measures in the frame in which the page first shows, after
+  // the browser has laid it out and before it paints, so the photograph is
+  // never seen without its edge. Measuring here instead would have the page
+  // laid out at once, and its typefaces asked for ahead of its pictures.
+  useLayoutEffect(() => {
     // The browser can swap <picture> sources without any layout change
     // (crossing the art-direction breakpoint), so the img's load event —
     // not just the ResizeObserver — must re-run the aperture check.
     const imgEl = img.current;
     imgEl?.addEventListener("load", apply);
-    if (typeof ResizeObserver === "undefined") {
-      apply();
-      return () => {
-        imgEl?.removeEventListener("load", apply);
-      };
-    }
     const observer = new ResizeObserver(apply);
     if (frame.current) observer.observe(frame.current);
-    apply();
     return () => {
       observer.disconnect();
       imgEl?.removeEventListener("load", apply);
     };
   }, [apply]);
 
-  return {
-    frameRef: useCallback(
-      (node: HTMLDivElement | null) => {
-        frame.current = node;
-        apply();
-      },
-      [apply],
-    ),
-    imgRef: useCallback(
-      (node: HTMLImageElement | null) => {
-        img.current = node;
-        apply();
-      },
-      [apply],
-    ),
-    svgRef: useCallback(
-      (node: SVGSVGElement | null) => {
-        svg.current = node;
-        apply();
-      },
-      [apply],
-    ),
-  };
+  return { frameRef: frame, imgRef: img, svgRef: svg };
 }
 
 const roomCaps = (slug: keyof typeof TRADES_HALL_ROOM_CAPACITIES): string =>
@@ -275,6 +253,10 @@ const roomCaps = (slug: keyof typeof TRADES_HALL_ROOM_CAPACITIES): string =>
   ).join(" · ");
 
 const HERO_PORTRAIT_SIZES = "calc(100vw - 32px)";
+/** Narrow screens: the purpose-cut portrait, dome centred. */
+const HERO_PORTRAIT: readonly PictureSource[] = [
+  { media: FRESH_HERO_PORTRAIT_MEDIA, srcSet: FRESH_HERO_PORTRAIT_SRCSET, sizes: HERO_PORTRAIT_SIZES, width: 768, height: 864 },
+];
 
 /** The photograph this page opens on, for a link that leads here (lib/picture-ahead.ts). */
 export function aboutPicture(): OpeningPicture {
@@ -339,7 +321,7 @@ export function FreshPage(): ReactElement {
 
       <header className="fr-header">
         <p className="fr-brand">
-          <img className="fr-brand-mark" src={FRESH_ARMS_MARK} alt="" width={64} height={80} />
+          <SiteImage className="fr-brand-mark" src={FRESH_ARMS_MARK} alt="" width={64} height={80} />
           <span>
             <small>{FRESH_BRAND_SMALL}</small>
             <b>{FRESH_BRAND_NAME}</b>
@@ -388,37 +370,19 @@ export function FreshPage(): ReactElement {
         {/* ——— hero: the photograph, and the breathing word ——— */}
         <section className="fr-hero" aria-labelledby="fr-headline">
           <div className="fr-hero-frame" ref={aperture.frameRef}>
-            <picture>
-              {/* Narrow screens: the purpose-cut portrait, dome centred. */}
-              <source
-                media={FRESH_HERO_PORTRAIT_MEDIA}
-                srcSet={FRESH_HERO_PORTRAIT_SRCSET}
-                sizes={HERO_PORTRAIT_SIZES}
-                width={768}
-                height={864}
-              />
-              <img
-                className="fr-hero-photo"
-                src={FRESH_HERO_IMAGE}
-                srcSet={ladderSrcSet(FRESH_HERO_IMAGE, FRESH_HERO_LADDER)}
-                sizes={FRESH_HERO_SIZES}
-                alt={FRESH_HERO_ALT}
-                width={1536}
-                height={864}
-                /* Lowercase, via spread, deliberately. @types/react 18.3.18
-                   types `fetchPriority`, but react-dom 18.3.1 has never heard
-                   of it (zero occurrences in the installed runtime) — so TS
-                   accepted a prop React then warned about and DROPPED. The hero
-                   has had no LCP priority hint since bd86364a as a result, and
-                   the warning is a console error the acquisition audit counts.
-                   Emitting the real HTML attribute passes it through untouched.
-                   Revisit when this package moves to React 19, which supports
-                   the camelCase form natively. */
-                {...({ fetchpriority: "high" } as { readonly fetchpriority: string })}
-                decoding="async"
-                ref={aperture.imgRef}
-              />
-            </picture>
+            <SiteImage
+              className="fr-hero-photo"
+              sources={HERO_PORTRAIT}
+              src={FRESH_HERO_IMAGE}
+              srcSet={ladderSrcSet(FRESH_HERO_IMAGE, FRESH_HERO_LADDER)}
+              sizes={FRESH_HERO_SIZES}
+              alt={FRESH_HERO_ALT}
+              width={1536}
+              height={864}
+              fetchPriority="high"
+              decoding="async"
+              ref={aperture.imgRef}
+            />
             {/* The photo's drawn top edge: flat, then a fanlight over the
                 real dome, then the corner sweep — with a keystone tick. */}
             <svg className="fr-hero-fanlight" aria-hidden ref={aperture.svgRef}>
@@ -461,7 +425,7 @@ export function FreshPage(): ReactElement {
                 className={`fr-room${index % 2 === 1 ? " is-flipped" : ""}`}
                 ref={reveal}
               >
-                <img
+                <SiteImage
                   className={room.portrait === true ? "is-portrait" : undefined}
                   src={room.image}
                   srcSet={ladderSrcSet(room.image, room.ladder)}
@@ -513,7 +477,7 @@ export function FreshPage(): ReactElement {
           {/* The doorway to the whole building — grounded on the
               walkthrough's own dollhouse view of the hall. */}
           <aside className="fr-tour-door" ref={reveal}>
-            <img
+            <SiteImage
               className="fr-tour-ground"
               src={FRESH_TOUR_GROUND}
               srcSet={FRESH_TOUR_GROUND_SRCSET}
@@ -569,7 +533,7 @@ export function FreshPage(): ReactElement {
 
         {/* ——— heritage: one photograph, one paragraph ——— */}
         <section className="fr-heritage" aria-labelledby="fr-heritage-title">
-          <img
+          <SiteImage
             className="fr-heritage-art"
             src={FRESH_HERITAGE_ART}
             srcSet={ladderSrcSet(FRESH_HERITAGE_ART, FRESH_HERITAGE_LADDER)}
@@ -621,7 +585,7 @@ export function FreshPage(): ReactElement {
             </p>
           </div>
           <div className="fr-colophon">
-            <img src={FRESH_ARMS} alt={FRESH_ARMS_ALT} loading="lazy" decoding="async" width={240} height={300} />
+            <SiteImage src={FRESH_ARMS} alt={FRESH_ARMS_ALT} loading="lazy" decoding="async" width={240} height={300} />
             <p className="fr-motto">
               <em>{FRESH_MOTTO}</em>
               <span>{FRESH_MOTTO_ATTR}</span>

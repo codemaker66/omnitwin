@@ -1,6 +1,11 @@
 import eslint from "@eslint/js";
 import tseslint from "typescript-eslint";
 
+const NO_DOUBLE_CAST = {
+  selector: "TSAsExpression[expression.type='TSAsExpression'][expression.typeAnnotation.type='TSUnknownKeyword']",
+  message: "Do not use `as unknown as`; replace it with a typed helper, schema, or module augmentation.",
+};
+
 export default tseslint.config(
   eslint.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
@@ -18,13 +23,7 @@ export default tseslint.config(
       ],
       "@typescript-eslint/strict-boolean-expressions": "error",
       "@typescript-eslint/prefer-readonly": "error",
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector: "TSAsExpression[expression.type='TSAsExpression'][expression.typeAnnotation.type='TSUnknownKeyword']",
-          message: "Do not use `as unknown as`; replace it with a typed helper, schema, or module augmentation.",
-        },
-      ],
+      "no-restricted-syntax": ["error", NO_DOUBLE_CAST],
       "no-console": "error",
       eqeqeq: ["error", "always"],
     },
@@ -48,6 +47,18 @@ export default tseslint.config(
           importNames: ["Loader", "Loader2", "LoaderCircle", "LoaderPinwheel"],
           message: "Use shared/Activity.js for loading and working states; see .claude/conventions/loading-and-working-motion.md.",
         }],
+      }],
+    },
+  },
+  {
+    files: ["packages/web/src/**/*.tsx"],
+    // The one <img> left out stands in a file whose every change runs the graphics card's check (.github/gpu/README.md).
+    // It changes with the next one there.
+    ignores: ["packages/web/src/twin/**", "**/__tests__/**"],
+    rules: {
+      "no-restricted-syntax": ["error", NO_DOUBLE_CAST, {
+        selector: "JSXOpeningElement[name.name=/^(img|picture)$/]",
+        message: "Use shared/SiteImage.js for every picture (its `sources` for a <picture>): Safari and Firefox fetch one that React makes more than once.",
       }],
     },
   },

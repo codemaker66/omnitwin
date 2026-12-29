@@ -750,9 +750,9 @@ describe("LoadoutDetail photo improvements (#37, #38) — source-grep", () => {
     expect(envSource).not.toContain("VITE_R2_PUBLIC_URL");
   });
 
-  it("renders <img> previews from the API's signed readUrl", async () => {
+  it("renders picture previews from the API's signed readUrl", async () => {
     const { codeOnly } = await readSource("src/components/dashboard/LoadoutDetail.tsx");
-    expect(codeOnly).toContain("<img");
+    expect(codeOnly).toContain("<SiteImage");
     expect(codeOnly).toMatch(/src=\{p\.readUrl\}/);
   });
 

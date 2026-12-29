@@ -13,6 +13,7 @@ import { KeepInView } from "./KeepInView.js";
 import { deviceZone, venueDay, zoneNote } from "./sheet-facts.js";
 import type { HallkeeperVerifiedContext, HallkeeperContextResult } from "./useHallkeeperContext.js";
 import { useSheetReviewStatus } from "./useSheetReviewStatus.js";
+import { SiteImage } from "../shared/SiteImage.js";
 import "../../styles/hallkeeper-register.css";
 import "./hallkeeper-workspace.css";
 
@@ -121,8 +122,8 @@ export function HallkeeperWorkspace({ data, eventContext: result, checks, onTogg
     <div className="hkf-shell">
       <aside className="hkf-room-rail" aria-label="Rooms linked to this event">
         <span className="hkf-overline">Your room</span>
-        <div className="hkf-room-current">{roomsPictured && slug !== undefined && <img {...roomPosterSources(slug)} sizes="160px" alt="" />}<strong>{data.space.name}</strong><span>Selected layout</span></div>
-        {otherRooms.map((layout) => <Link className="hkf-room-link" key={layout.configurationId} to={roomLink(layout.configurationId)}>{roomsPictured && <img {...roomPosterSources(layout.spaceSlug)} sizes="48px" alt="" />}<span>{layout.spaceName}<small>{layout.name}</small></span></Link>)}
+        <div className="hkf-room-current">{roomsPictured && slug !== undefined && <SiteImage {...roomPosterSources(slug)} sizes="160px" alt="" />}<strong>{data.space.name}</strong><span>Selected layout</span></div>
+        {otherRooms.map((layout) => <Link className="hkf-room-link" key={layout.configurationId} to={roomLink(layout.configurationId)}>{roomsPictured && <SiteImage {...roomPosterSources(layout.spaceSlug)} sizes="48px" alt="" />}<span>{layout.spaceName}<small>{layout.name}</small></span></Link>)}
         <Link className="hkf-library-link" to="/hallkeeper/rooms"><MapPin size={16} /> Room references <ArrowRight size={14} /></Link>
         <div className="hkf-rail-bottom"><span className="hkf-overline">Layout record</span><p>{data.space.widthM} × {data.space.lengthM} m</p><p>{data.totals.totalItems} pieces to set</p><span className="hkf-muted">{data.config.layoutStyle.replace(/[-_]/g, " ")}</span></div>
       </aside>

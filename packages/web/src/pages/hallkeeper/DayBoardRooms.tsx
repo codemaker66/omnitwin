@@ -10,6 +10,7 @@ import type { RoomUse } from "./lib/loose-phases.js";
 import { dayBoardRoomPhoto, dayBoardRoomView } from "./lib/day-board-photo.js";
 import { crewWords, type TurnRoundCrew } from "./lib/turn-round-crew.js";
 import { useBreathPhase } from "./lib/use-board-clock.js";
+import { SiteImage } from "../../components/shared/SiteImage.js";
 
 // ---------------------------------------------------------------------------
 // The rooms of the Day Board (the sentence first, T-753): one card per room,
@@ -410,7 +411,7 @@ export function RoomCard({ day, nowMs, timeZone, venueSlug, today, selectedId, o
         {photo === null
           ? <span className="dayboard-room-photo is-blank" aria-hidden="true">{day.room.name.slice(0, 1)}</span>
           : (
-            <img
+            <SiteImage
               className="dayboard-room-photo"
               src={photo.src}
               srcSet={photo.srcSet}
