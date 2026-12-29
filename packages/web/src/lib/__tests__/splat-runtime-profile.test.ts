@@ -16,13 +16,9 @@ function expectWellFormed(profile: SplatRuntimeProfile): void {
   expect(profile.maxStdDev).toBeGreaterThan(0);
   expect(profile.lodSplatCount).toBeGreaterThan(0);
   expect(Number.isInteger(profile.lodSplatCount)).toBe(true);
-  expect(Number.isInteger(profile.motionLodSplatCount)).toBe(true);
-  expect(profile.motionLodSplatCount).toBeGreaterThan(0);
-  expect(profile.motionLodSplatCount).toBeLessThanOrEqual(profile.lodSplatCount);
   expect(Number.isInteger(profile.maxSh)).toBe(true);
   expect(profile.maxSh).toBeGreaterThanOrEqual(0);
   expect(profile.maxSh).toBeLessThanOrEqual(3);
-  expect(typeof profile.preferTrees).toBe("boolean");
   expect(profile.motionDpr).toBeGreaterThan(0);
   expect(profile.settledDpr).toBeGreaterThanOrEqual(profile.motionDpr);
 }
@@ -45,9 +41,8 @@ describe("parseSplatOverrides", () => {
     });
   });
 
-  it("reads the motion budget and the spherical-harmonic cap", () => {
-    expect(parseSplatOverrides("?splat=motion:750000,sh:1")).toEqual({
-      motionLodSplatCount: 750_000,
+  it("reads the spherical-harmonic cap", () => {
+    expect(parseSplatOverrides("?splat=sh:1")).toEqual({
       maxSh: 1,
     });
   });
@@ -57,12 +52,6 @@ describe("parseSplatOverrides", () => {
     expect(parseSplatOverrides("?splat=sh:1.6")).toEqual({ maxSh: 2 });
     expect(parseSplatOverrides("?splat=sh:0")).toEqual({ maxSh: 0 });
     expect(parseSplatOverrides("?splat=sh:-1")).toEqual({});
-  });
-
-  it("reads the prebuilt-tree preference", () => {
-    expect(parseSplatOverrides("?splat=trees:off")).toEqual({ preferTrees: false });
-    expect(parseSplatOverrides("?splat=trees:on")).toEqual({ preferTrees: true });
-    expect(parseSplatOverrides("?splat=trees:maybe")).toEqual({});
   });
 
   it("understands lod:on (tier budget) and lod:off", () => {
@@ -132,13 +121,6 @@ describe("resolveSplatRuntimeProfile", () => {
     expect(profile.tier).toBe("low");
     expect(profile.lodSplatCount).toBe(SPLAT_RUNTIME_PROFILES.low.lodSplatCount);
     expect(profile.minSortIntervalMs).toBe(20);
-  });
-
-  it("never lets the motion budget exceed the resting budget", () => {
-    const profile = resolveSplatRuntimeProfile("high", "?splat=lod:1000000,motion:2000000", true);
-    expect(profile.lodSplatCount).toBe(1_000_000);
-    expect(profile.motionLodSplatCount).toBe(1_000_000);
-    expectWellFormed(profile);
   });
 
   it("keeps the settled ratio at or above the motion ratio whatever the overrides say", () => {

@@ -19,7 +19,6 @@ import argparse
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))   # skyline.py sits beside this file
 import numpy as np, math, json, datetime as dt  # noqa: E401,E402
 from skyline import AZ, FLOOR_DSM, HALL_SPEC, Z_OUT, load_dsm, planner_to_local, read_openings, skyline  # noqa: E402
 

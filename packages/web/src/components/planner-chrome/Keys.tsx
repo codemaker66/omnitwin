@@ -266,7 +266,6 @@ export interface KeyRowProps {
   /** The key (by `rowKey`) the underline sits under, or none. */
   readonly activeKey: string | null;
   readonly children: ReactNode;
-  readonly className?: string;
 }
 
 /**
@@ -274,7 +273,7 @@ export interface KeyRowProps {
  * `detent` (spec 6.3, 8). It appears in place the first time, follows on the
  * spring after, and is set directly under reduced motion and on a resize.
  */
-export function KeyRow({ role, label, activeKey, children, className }: KeyRowProps): ReactElement {
+export function KeyRow({ role, label, activeKey, children }: KeyRowProps): ReactElement {
   const rowRef = useRef<HTMLDivElement>(null);
   const lineRef = useRef<HTMLSpanElement>(null);
   const [geometry, setGeometry] = useState<UnderlineGeometry | null>(null);
@@ -319,7 +318,7 @@ export function KeyRow({ role, label, activeKey, children, className }: KeyRowPr
   }, { instant, epsilon: 0.05 });
 
   return (
-    <div ref={rowRef} className={["pc-keyrow", className ?? ""].filter(Boolean).join(" ")} role={role} aria-label={label}>
+    <div ref={rowRef} className="pc-keyrow" role={role} aria-label={label}>
       {children}
       <span ref={lineRef} className={`pc-underline${geometry !== null ? " is-shown" : ""}`} aria-hidden="true" />
     </div>

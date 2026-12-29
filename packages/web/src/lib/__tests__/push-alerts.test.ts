@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  forgetPushAlertsOnSignOut, forgetPushAlertsThen, readPushAlertsState, registerPushWorker, subscribeThisDevice, unsubscribeThisDevice,
-  type PushBrowser, type PushRegistrationLike, type PushSubscriptionLike,
+  forgetPushAlertsOnSignOut, forgetPushAlertsThen, readPushAlertsState, subscribeThisDevice, unsubscribeThisDevice,
 } from "../push-alerts.js";
+import { registerPushWorker, type PushBrowser, type PushRegistrationLike, type PushSubscriptionLike } from "../push-worker.js";
 
 const mocks = vi.hoisted(() => ({
   getVapidPublicKey: vi.fn(),

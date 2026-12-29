@@ -5,7 +5,6 @@ import { useCockpitStore } from "../../../stores/cockpit-store.js";
 import { useBookmarkStore } from "../../../stores/bookmark-store.js";
 import { usePlannerCaptureRoom } from "../../../hooks/use-room-runtime-splat.js";
 import { roomSplatBundle } from "../../../data/room-splat-bundles.js";
-import { TRADES_HALL_RUNTIME_ROOMS } from "../../../lib/runtime-package-resolution.js";
 import { FloatingWidgetFrame, type FloatingWidgetPlacement } from "../../shared/FloatingWidgetFrame.js";
 import "./CanvasLayerControls.css";
 import { recordPlannerArrivalChoice } from "../../../lib/planner-room-arrival.js";
@@ -61,19 +60,12 @@ const LAYER_CONTROLS_AVOID_SELECTORS = [
 ] as const;
 
 /**
- * Model / Capture / Combined view toggle, docked over the stage. Drives the
- * cockpit store's layer mode, which the scene reads to choose between the
- * procedural mesh and the measured Gaussian-splat capture.
- */
-/**
  * Whether the loaded space's capture (usePlannerCaptureRoom) can be walked:
  * it must exist and carry walk data (where the scanner stood). Static
  * manifest data — no fetch.
  */
 function walkAvailableForSlug(captureRoom: string | null): boolean {
   if (captureRoom === null) return false;
-  const known = TRADES_HALL_RUNTIME_ROOMS.some((room) => room.slug === captureRoom);
-  if (!known) return false;
   const bundle = roomSplatBundle(captureRoom);
   return bundle !== null && bundle.spawn !== null && bundle.bounds !== null;
 }

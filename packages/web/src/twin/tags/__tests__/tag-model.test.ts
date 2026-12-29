@@ -21,7 +21,6 @@ import {
   tagCardPosition,
   tagGrazingOpacity,
   tagScaleForDepth,
-  tagsVisibleFromNode,
   type TagCamera,
   type TagStage,
   type TagVec3,
@@ -185,14 +184,6 @@ describe("projection", () => {
 });
 
 describe("visibility is authored, never inferred", () => {
-  it("shows a note only at the viewpoints it lists", () => {
-    const here = makeTag({ id: "here", visibleFrom: ["scan_028"] });
-    const elsewhere = makeTag({ id: "elsewhere", visibleFrom: ["scan_046"] });
-    expect(tagsVisibleFromNode([here, elsewhere], "scan_028").map((t) => t.id)).toEqual([
-      "here",
-    ]);
-  });
-
   it("does not place a note at a viewpoint it was not authored for, however near", () => {
     // The anti-proximity guarantee. This note is two metres away — the exact
     // case where a radius rule would show it through a wall.

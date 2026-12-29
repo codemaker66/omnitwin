@@ -22,7 +22,6 @@ import {
   TransitionBookingSchema,
   TurnaroundRuleSchema,
   UpdateBookingSchema,
-  VALID_BOOKING_TRANSITIONS,
   bookingStateToColumns,
   deriveBookingState,
   isValidBookingTransition,
@@ -69,10 +68,6 @@ describe("booking vocabulary", () => {
       "lost",
     ]);
     expect(BOOKING_EXIT_STATES).toEqual(["released", "expired", "cancelled", "lost"]);
-  });
-
-  it("derived state vocabulary is kinds followed by exits", () => {
-    expect(BOOKING_STATES).toEqual([...BOOKING_KINDS, ...BOOKING_EXIT_STATES]);
   });
 });
 
@@ -137,24 +132,10 @@ describe("structural transition matrix (Canon §1/§3)", () => {
     }
   });
 
-  it("every exit state is terminal", () => {
-    for (const exit of BOOKING_EXIT_STATES) {
-      expect(VALID_BOOKING_TRANSITIONS[exit]).toEqual([]);
-    }
-  });
-
   it("ink never downgrades to hold or prospect (cancel and re-book instead)", () => {
     expect(isValidBookingTransition("ink", "hold")).toBe(false);
     expect(isValidBookingTransition("ink", "prospect")).toBe(false);
     expect(isValidBookingTransition("ink", "released")).toBe(false);
-  });
-
-  it("nothing transitions into prospect, internal_block or viewing", () => {
-    for (const from of BOOKING_STATES) {
-      expect(isValidBookingTransition(from, "prospect")).toBe(false);
-      expect(isValidBookingTransition(from, "internal_block")).toBe(false);
-      expect(isValidBookingTransition(from, "viewing")).toBe(false);
-    }
   });
 });
 

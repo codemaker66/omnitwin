@@ -28,8 +28,8 @@
 // SAFE LANGUAGE. The output drives SIMULATED planning support, never a measured
 // or certified evacuation route. Door positions and guest count are planning
 // assumptions until replaced with surveyed venue data; every assumption is
-// recorded in `assumptions` and surfaced by the lens. See
-// GUEST_FLOW_LAYOUT_INPUT_DISCLAIMER and the artifact's own disclosure label.
+// recorded in `assumptions` and surfaced by the lens, beside
+// the artifact's own disclosure label.
 // ---------------------------------------------------------------------------
 
 import {
@@ -100,12 +100,6 @@ const SEATING_WEIGHT = 3;
 const BAR_WEIGHT = 2;
 const STAGE_WEIGHT = 2;
 const FALLBACK_WEIGHT = 1;
-
-/** Standard disclaimer for any surface that shows layout-derived guest flow. */
-export const GUEST_FLOW_LAYOUT_INPUT_DISCLAIMER =
-  "Guest-flow input derived from the live planned layout. Routes, densities and queues are "
-  + "simulated planning support — not a measured or certified evacuation route. Door positions and "
-  + "guest count are planning assumptions until replaced with surveyed venue data; human review required.";
 
 /** A surveyed (or hand-placed) door, authored in origin-centred scene metres. */
 export interface GuestFlowDoorOverride {

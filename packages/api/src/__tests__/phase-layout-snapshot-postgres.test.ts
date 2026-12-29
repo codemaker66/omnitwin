@@ -921,8 +921,8 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
     const timelineQuery = new URLSearchParams({
       venueId: SNAPSHOT.venueId,
       spaceId: SNAPSHOT.spaceId,
-      from: "2026-06-07T18:00:00.000Z",
-      to: "2026-06-07T23:00:00.000Z",
+      scope: "day",
+      anchorDate: "2026-06-07",
     });
     const timelineResponse = await app.inject({
       method: "GET",
@@ -933,10 +933,10 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
     const timeline = TimelineEnvelopeSchema.parse(timelineResponse.json()).data;
     expect(timeline.timeZone).toBe("Europe/London");
     expect(timeline.range).toEqual({
-      scope: "custom",
-      anchorDate: null,
-      from: "2026-06-07T18:00:00.000Z",
-      to: "2026-06-07T23:00:00.000Z",
+      scope: "day",
+      anchorDate: "2026-06-07",
+      from: "2026-06-07T03:00:00.000Z",
+      to: "2026-06-08T03:00:00.000Z",
     });
     expect(timeline.frames).toHaveLength(1);
     const frame = timeline.frames[0];
@@ -1011,8 +1011,8 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
       url: `/calendar/layout-timeline?${new URLSearchParams({
         venueId: SNAPSHOT.venueId,
         spaceId: SNAPSHOT.spaceId,
-        from: "2026-06-07T18:00:00.000Z",
-        to: "2026-06-07T23:00:00.000Z",
+        scope: "day",
+        anchorDate: "2026-06-07",
       }).toString()}`,
       headers: authHeaders(),
     });

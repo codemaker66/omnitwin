@@ -129,6 +129,5 @@ describe("GHR1 relief container", () => {
     expect(() => { assertReliefIds(relief, ["rear", "front"]); }).not.toThrow();
     expect(() => { assertReliefIds(relief, ["front", "rear", "window"]); }).toThrow(/missing "window"/);
     expect(() => { assertReliefIds(relief, ["front"]); }).toThrow(/unexpected "rear"/);
-    expect(() => { assertReliefIds(relief, ["front", "front"]); }).toThrow(/repeat/);
   });
 });

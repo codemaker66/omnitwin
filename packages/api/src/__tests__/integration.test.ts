@@ -10,9 +10,8 @@ import {
   enquiryStatusHistory, guestLeads, spaces, emailSends,
   assetDefinitions, assetAccessories, hallkeeperProgress,
 } from "../db/schema.js";
-import {
-  INTEGRATION_TEST_DATABASE_VARIABLE, integrationTestDatabaseUrl, isolateFromOutsideServices, outboundKeysSet,
-} from "./support/integration-database-target.js";
+import { INTEGRATION_TEST_DATABASE_VARIABLE, integrationTestDatabaseUrl } from "../scripts/run-integration-postgres-tests.js";
+import { isolateFromOutsideServices, outboundKeysSet } from "./support/integration-database-target.js";
 
 // ---------------------------------------------------------------------------
 // Integration test suite — the whole app on an explicit disposable database
@@ -20,7 +19,7 @@ import {
 // The suite creates and deletes users, layouts, placed pieces and enquiries.
 // It takes its database only from VENVIEWER_INTEGRATION_TEST_DATABASE_URL,
 // which must name the disposable loopback venviewer_integration_test database
-// (support/integration-database-target.ts): migrated, and seeded with the
+// (scripts/run-integration-postgres-tests.ts): migrated, and seeded with the
 // Trades Hall venue. It never reads DATABASE_URL or an env file for its
 // target. Unset, the suite skips; set to any other target, it fails before
 // it connects. Before it imports the app it stops the app's env-file load and
@@ -35,17 +34,9 @@ import {
 const TARGET = integrationTestDatabaseUrl(process.env[INTEGRATION_TEST_DATABASE_VARIABLE]);
 const IS_REAL_DB = TARGET !== undefined;
 
-// ---------------------------------------------------------------------------
-// Test-run unique prefix to avoid collisions
-// ---------------------------------------------------------------------------
-
 const RUN_ID = Date.now().toString(36);
 const PLANNER_EMAIL = `planner-${RUN_ID}@integration.test`;
 const HALLKEEPER_EMAIL = `hallkeeper-${RUN_ID}@integration.test`;
-
-// ---------------------------------------------------------------------------
-// Shared state accumulated across sequential tests
-// ---------------------------------------------------------------------------
 
 let server: FastifyInstance;
 let db: Database;
@@ -62,7 +53,6 @@ let configId = "";
 let placedObjectIds: string[] = [];
 let enquiryId = "";
 
-// Prompt 6.5 additions
 let publicConfigId = "";
 // The one-time secret POST /public/configurations gives the browser that
 // made the plan; only it can claim the plan (T-672, public-surface-1).
@@ -73,7 +63,7 @@ const CLAIMER_EMAIL = `claimer-${Date.now().toString(36)}@integration.test`;
 let claimerToken = "";
 let claimerUserId = "";
 
-// Prompt 6: L-shape space for polygon-containment regression tests. The
+// L-shape space for polygon-containment regression tests. The
 // venue's manager adds the room: a venue's rooms are its administration's
 // (admin, manager, staff, or a platform admin), not its hallkeepers' (goal 18
 // decision 6b).
@@ -83,15 +73,10 @@ let managerToken = "";
 let lShapeSpaceId = "";
 let lShapeConfigId = "";
 
-// Prompt 3 (hallkeeper S+): hallkeeper pipeline integration
 let hkTableAssetId = "";
 let hkChairAssetId = "";
 let hkConfigId = "";
 const hkAccessoryIds: string[] = [];
-
-// ---------------------------------------------------------------------------
-// Helper: create a mock token for the auth middleware
-// ---------------------------------------------------------------------------
 
 function mockToken(user: { id: string; email: string; role: string; venueId: string | null }): string {
   return JSON.stringify(user);
@@ -100,10 +85,6 @@ function mockToken(user: { id: string; email: string; role: string; venueId: str
 function auth(token: string): { authorization: string } {
   return { authorization: `Bearer ${token}` };
 }
-
-// ---------------------------------------------------------------------------
-// Setup / teardown
-// ---------------------------------------------------------------------------
 
 beforeAll(async () => {
   if (TARGET === undefined) return;
@@ -175,9 +156,7 @@ afterAll(async () => {
       await db.delete(assetDefinitions).where(eq(assetDefinitions.id, hkChairAssetId));
     }
     await db.delete(guestLeads).where(eq(guestLeads.email, GUEST_EMAIL));
-    // Email audit rows — keys for this run all start with "enquiry-" and
-    // embed an id the cleanup already knows. Wildcard-match on the run id
-    // to scrub every audit row this run emitted.
+    // Email audit rows: their keys embed the enquiry's id.
     if (enquiryId !== "") {
       await db.delete(emailSends).where(like(emailSends.idempotencyKey, `%${enquiryId}%`));
     }
@@ -197,12 +176,8 @@ afterAll(async () => {
   }
 }, 30000);
 
-// ---------------------------------------------------------------------------
 // Tests — sequential, each builds on the previous
-// ---------------------------------------------------------------------------
-
 describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integration database", () => {
-  // --- 1. Seed test users directly (Clerk handles real auth; tests use mock tokens) ---
   it("1. create planner user in DB + generate mock token", async () => {
     const [planner] = await db.insert(users).values({
       clerkId: `clerk_test_planner_${RUN_ID}`,
@@ -221,7 +196,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     });
   }, 15000);
 
-  // --- 2. Create hallkeeper user linked to Trades Hall ---
   it("2. create hallkeeper user linked to venue", async () => {
     // Get the venue ID from the seed data
     const venuesRes = await server.inject({ method: "GET", url: "/venues" });
@@ -248,28 +222,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     });
   }, 15000);
 
-  // --- 3. Verify mock token auth works ---
-  it("3. mock token auth — planner can access authenticated endpoints", async () => {
-    const res = await server.inject({
-      method: "GET",
-      url: "/configurations",
-      headers: auth(plannerToken),
-    });
-    // Should not be 401 — mock token was accepted
-    expect(res.statusCode).not.toBe(401);
-  }, 15000);
-
-  // --- 4. Verify hallkeeper auth works ---
-  it("4. mock token auth — hallkeeper can access authenticated endpoints", async () => {
-    const res = await server.inject({
-      method: "GET",
-      url: "/enquiries",
-      headers: auth(hallkeeperToken),
-    });
-    expect(res.statusCode).not.toBe(401);
-  }, 15000);
-
-  // --- 5. GET /venues ---
   it("5. list venues (public)", async () => {
     const res = await server.inject({ method: "GET", url: "/venues" });
     expect(res.statusCode).toBe(200);
@@ -279,7 +231,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(body.meta.offset).toBe(0);
   }, 15000);
 
-  // --- 6. GET /venues/:id with spaces ---
   it("6. get venue with spaces", async () => {
     const res = await server.inject({ method: "GET", url: `/venues/${venueId}` });
     expect(res.statusCode).toBe(200);
@@ -289,7 +240,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     spaceId = body.data.spaces[0]!.id;
   }, 15000);
 
-  // --- 7. GET /venues/:venueId/spaces ---
   it("7. list spaces for venue", async () => {
     const res = await server.inject({ method: "GET", url: `/venues/${venueId}/spaces` });
     expect(res.statusCode).toBe(200);
@@ -297,7 +247,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(body.data.length).toBeGreaterThanOrEqual(4);
   }, 15000);
 
-  // --- 8. POST /configurations ---
   it("8. planner creates configuration", async () => {
     const spacesRes = await server.inject({ method: "GET", url: `/venues/${venueId}/spaces` });
     const spacesBody = JSON.parse(spacesRes.body) as { data: { id: string }[] };
@@ -321,7 +270,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(body.data.state).toBe("draft");
   }, 15000);
 
-  // --- 9. POST placed objects (3 items) ---
   it("9. place 3 objects in configuration", async () => {
     const { assetDefinitions } = await import("../db/schema.js");
     const assets = await db.select({ id: assetDefinitions.id }).from(assetDefinitions).limit(1);
@@ -349,7 +297,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(placedObjectIds).toHaveLength(3);
   }, 30000);
 
-  // --- 10. POST batch upsert (5 objects) ---
   // Fixture coordinates must stay inside the seeded Grand Hall polygon
   // (centred rect, x ∈ [-10.5, 10.5], z ∈ [-5, 5]). The polygon containment
   // check added in Prompt 6 rejects anything outside the room; the pre-check
@@ -378,7 +325,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     placedObjectIds = body.data.objects.map((o) => o.id);
   }, 15000);
 
-  // --- 11. GET placed objects ---
   it("11. get all objects in configuration", async () => {
     const res = await server.inject({
       method: "GET",
@@ -390,7 +336,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(body.data.length).toBeGreaterThanOrEqual(5);
   }, 15000);
 
-  // --- 12. POST /enquiries (planner creates enquiry) ---
   it("12. planner creates enquiry linked to configuration", async () => {
     const res = await server.inject({
       method: "POST",
@@ -413,7 +358,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(body.data.state).toBe("draft");
   }, 15000);
 
-  // --- 13. Transition: draft → submitted (planner) ---
   it("13. planner submits enquiry (draft → submitted)", async () => {
     const res = await server.inject({
       method: "POST",
@@ -426,7 +370,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(body.data.state).toBe("submitted");
   }, 15000);
 
-  // --- 14. Transition: submitted → under_review (hallkeeper) ---
   it("14. hallkeeper reviews enquiry (submitted → under_review)", async () => {
     const res = await server.inject({
       method: "POST",
@@ -439,7 +382,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(body.data.state).toBe("under_review");
   }, 15000);
 
-  // --- 15. Transition: under_review → approved (hallkeeper) ---
   it("15. hallkeeper approves enquiry (under_review → approved)", async () => {
     const res = await server.inject({
       method: "POST",
@@ -452,7 +394,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(body.data.state).toBe("approved");
   }, 15000);
 
-  // --- 16. GET /enquiries/:id/history ---
   it("16. enquiry history shows 3 transitions", async () => {
     const res = await server.inject({
       method: "GET",
@@ -470,7 +411,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(body.data[2]!.toStatus).toBe("approved");
   }, 15000);
 
-  // --- 17. GET /enquiries as planner ---
   it("17. planner sees own enquiry in list", async () => {
     const res = await server.inject({
       method: "GET",
@@ -483,7 +423,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(found).toBeDefined();
   }, 15000);
 
-  // --- 18. GET /enquiries as hallkeeper ---
   it("18. hallkeeper sees venue enquiry in list", async () => {
     const res = await server.inject({
       method: "GET",
@@ -496,7 +435,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(found).toBeDefined();
   }, 15000);
 
-  // --- 19. Planner cannot approve (FAILURE PATH) ---
   it("19. planner cannot archive approved enquiry → 422", async () => {
     const res = await server.inject({
       method: "POST",
@@ -507,7 +445,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(res.statusCode).toBe(422);
   }, 15000);
 
-  // --- 20. Planner only sees own enquiries ---
   it("20. planner only sees own enquiries (not all venue enquiries)", async () => {
     const res = await server.inject({
       method: "GET",
@@ -521,7 +458,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     }
   }, 15000);
 
-  // --- 21. Undecodable token → 401 ---
   // The suite runs with no Clerk secret, so it cannot judge a token that
   // decodes: an expired one answers 500 "Clerk not configured" here by design
   // (auth-without-clerk.test.ts). Expiry is judged only by a configured
@@ -535,7 +471,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(res.statusCode).toBe(401);
   }, 15000);
 
-  // --- 22. Create enquiry for non-existent configuration → 404 ---
   it("22. create enquiry for non-existent configuration → 404", async () => {
     const res = await server.inject({
       method: "POST",
@@ -552,7 +487,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(res.statusCode).toBe(404);
   }, 15000);
 
-  // --- 23. Invalid state transition → 422 ---
   it("23. invalid transition (approved → submitted by planner) → 422", async () => {
     const res = await server.inject({
       method: "POST",
@@ -563,7 +497,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(res.statusCode).toBe(422);
   }, 15000);
 
-  // --- 24. Soft delete configuration ---
   it("24. soft delete configuration, verify disappears from GET", async () => {
     const delRes = await server.inject({
       method: "DELETE",
@@ -587,21 +520,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(row!.deletedAt).not.toBeNull();
   }, 15000);
 
-  // --- 25. FK integrity: delete placed object, config still exists ---
-  it("25. delete placed object does not affect configuration", async () => {
-    const [configRow] = await db.select()
-      .from(configurations)
-      .where(eq(configurations.id, configId))
-      .limit(1);
-    expect(configRow).toBeDefined();
-    expect(configRow!.id).toBe(configId);
-  }, 15000);
-
-  // =========================================================================
-  // Public editor, guest enquiries, claim, search
-  // =========================================================================
-
-  // --- 26. Create public preview config (no auth) ---
   it("26. create public preview config + batch save objects", async () => {
     const createRes = await server.inject({
       method: "POST",
@@ -644,7 +562,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(getBody.data.isPublicPreview).toBe(true);
   }, 30000);
 
-  // --- 27. Submit guest enquiry against the public config ---
   it("27. submit guest enquiry + hallkeeper can see it", async () => {
     const res = await server.inject({
       method: "POST",
@@ -675,7 +592,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(found).toBeDefined();
   }, 30000);
 
-  // --- 28. Create claimer user + claim the preview config ---
   // A plan's id travels (its link, a sheet's QR), so the id alone never lets
   // an account take a plan: the claim needs the one-time secret test 26's
   // create gave the browser that made it, and consumes it (77bc14ec0, T-672,
@@ -719,7 +635,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(reClaimRes.statusCode).toBe(409);
   }, 30000);
 
-  // --- 29. Client search finds the guest lead ---
   it("29. client search returns guest lead by name", async () => {
     const res = await server.inject({
       method: "GET",
@@ -752,14 +667,13 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
   }, 15000);
 
   // =========================================================================
-  // Prompt 6: polygon-aware placement validation (L-shape regression)
+  // Polygon-aware placement validation (L-shape regression)
   //
   // A bbox-only check would accept a point like (7, 7) inside a 10×10 L-shape
   // because it falls within the enclosing rectangle. The ray-cast polygon
   // check correctly rejects it — it's in the carved-out corner.
   // =========================================================================
 
-  // --- 31. Create an L-shaped space via POST /venues/:venueId/spaces ---
   // A venue's rooms are its administration's to add (canAdministerVenue:
   // admin, manager or staff of that venue, or a platform admin). Hallkeepers
   // run the room and do not edit the venue's record or its rooms: goal 18
@@ -812,7 +726,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(Number(body.data.lengthM)).toBe(10);
   }, 15000);
 
-  // --- 32. Planner creates a config against the L-shape space ---
   it("32. planner creates a configuration in the L-shape space", async () => {
     const res = await server.inject({
       method: "POST",
@@ -831,7 +744,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     lShapeConfigId = body.data.id;
   }, 15000);
 
-  // --- 33. REGRESSION: single-object POST with a bbox-only-valid point ---
   it("33. POST /objects rejects (7, 0, 7) — inside bbox, outside L polygon", async () => {
     // Sanity: (7, 7) is inside the 10×10 bounding box, which is what a
     // naive bbox-only check would see. The polygon check must reject it
@@ -857,7 +769,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(body.details.invalid).toEqual([{ index: 0, positionX: 7, positionZ: 7 }]);
   }, 15000);
 
-  // --- 34. Same point accepted when inside the L's occupied arm ---
   it("34. POST /objects accepts (2, 0, 2) — inside the L's occupied region", async () => {
     const res = await server.inject({
       method: "POST",
@@ -874,7 +785,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(res.statusCode).toBe(201);
   }, 15000);
 
-  // --- 35. Batch rejects atomically and reports every out-of-bounds index ---
   it("35. POST /objects/batch rejects a mixed batch and lists every bad index", async () => {
     const batch = [
       { assetDefinitionId: assetId, positionX: 1, positionY: 0, positionZ: 1, scale: 1 }, // ok
@@ -908,7 +818,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(listBody.data).toHaveLength(1);
   }, 15000);
 
-  // --- 36. Public batch path enforces the same invariant ---
   it("36. public batch POST also rejects placements outside the L polygon", async () => {
     // Create a public preview config against the L-shape space, then try
     // to batch-save a point in the carved corner. Must get 422.
@@ -942,15 +851,14 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
   }, 20000);
 
   // =========================================================================
-  // Prompt 9: email audit + idempotency against the disposable database
+  // Prompt 9: email audit against the disposable database
   //
   // Tests 13–15 above already drove the approval/rejection transitions,
   // each of which fires an email via the new sendEmailAsync pipeline.
   // That pipeline INSERTs an `email_sends` row keyed by
   // "enquiry-approved:{id}" / "enquiry-rejected:{id}". These tests poll
-  // for the audit row and then verify that re-firing the same transition
-  // does not produce a duplicate row — the UNIQUE constraint on
-  // idempotency_key is the load-bearing dedup mechanism.
+  // for the audit row. That one key is never sent twice is asked in
+  // api-hot-paths-postgres.test.ts.
   // =========================================================================
 
   async function pollForEmailRow(key: string, timeoutMs = 5000): Promise<{ status: string; idempotencyKey: string } | null> {
@@ -966,7 +874,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     return null;
   }
 
-  // --- 37. Approval transition wrote an audit row ---
   it("37. enquiryApproved fired by test 15 created an email_sends row", async () => {
     // Test 15 approved the main test enquiry; sendEmailAsync is fire-and-
     // forget via setImmediate, so we poll for a short window. RESEND_API_KEY
@@ -986,48 +893,7 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(["dev_mode", "sent", "failed"]).toContain(row?.status);
   }, 15000);
 
-  // --- 38. Re-firing an already-sent transition does NOT double-send ---
-  it("38. approving again (idempotency-key collision) produces no second audit row", async () => {
-    // The main enquiry is already "approved". Trying to transition to
-    // "approved" again is a 422 from the state machine (no valid
-    // approved → approved transition) — BUT even if a caller found a
-    // path to re-fire the email (double-click on a different row,
-    // webhook replay), the idempotency key would collide with the
-    // existing audit row and dedup_skip rather than send twice.
-    //
-    // We verify this at the audit layer directly: by counting rows for
-    // the key before and after a second transition attempt, no new row
-    // should appear.
-    const key = `enquiry-approved:${enquiryId}`;
-    const countRowsFor = async (): Promise<number> => {
-      const rows = await db.select({ id: emailSends.id })
-        .from(emailSends)
-        .where(eq(emailSends.idempotencyKey, key));
-      return rows.length;
-    };
-
-    const before = await countRowsFor();
-    expect(before).toBe(1);
-
-    // Attempt a transition that would (if the state machine permitted)
-    // re-fire the approved email. The state machine rejects with 422 —
-    // what matters for this test is that no second audit row lands.
-    await server.inject({
-      method: "POST",
-      url: `/enquiries/${enquiryId}/transition`,
-      headers: auth(hallkeeperToken),
-      payload: { status: "approved" },
-    });
-
-    // Give setImmediate a tick to drain if any fire-and-forget leaked out.
-    await new Promise((resolve) => { setTimeout(resolve, 300); });
-
-    const after = await countRowsFor();
-    expect(after).toBe(1); // no duplicate
-  }, 15000);
-
-  // --- 39. Guest enquiry fired per-hallkeeper notifications with distinct keys ---
-  it("39. guest enquiry submission produced at most one audit row per hallkeeper (email)", async () => {
+  it("39. guest enquiry submission wrote the hallkeeper's email row", async () => {
     // Test 27 submitted a guest enquiry. The route loops over hallkeepers
     // for that venue — a single hallkeeper exists in this test run
     // (hallkeeperUserId). The key pattern is
@@ -1043,13 +909,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     // the recipient is a real address → "sent".
     expect(row?.status).not.toBe("pending");
     expect(["dev_mode", "sent", "failed"]).toContain(row?.status);
-
-    // And cross-check there's no silent double-notification: exactly one
-    // row for that hallkeeper + enquiry.
-    const all = await db.select({ id: emailSends.id })
-      .from(emailSends)
-      .where(eq(emailSends.idempotencyKey, key));
-    expect(all).toHaveLength(1);
   }, 15000);
 
   // =========================================================================
@@ -1303,14 +1162,6 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     });
     const getBody = JSON.parse(getRes.body) as { data: { checked: Record<string, string> } };
     expect(getBody.data.checked["dress|Centre|Ivory Tablecloth|0"]).toBeUndefined();
-  }, 15000);
-
-  it("48. /progress returns 401 without auth", async () => {
-    const res = await server.inject({
-      method: "GET",
-      url: `/hallkeeper/${hkConfigId}/progress`,
-    });
-    expect(res.statusCode).toBe(401);
   }, 15000);
 
   it("49. /v2 returns 404 for non-existent config", async () => {

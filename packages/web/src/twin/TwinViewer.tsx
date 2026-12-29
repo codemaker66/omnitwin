@@ -138,30 +138,15 @@ import { useTwinGraphicsRecovery } from "./TwinContextLossWatch.js";
 // by storey and named RELATIONALLY ("On this level", "One level down"), which is
 // true at all 149 viewpoints without claiming a storey nobody scanned.
 //
-// TwinMinimap.tsx itself still sits in the tree, unmounted — its own test file
-// belongs to another lane, so deleting it is not this lane's change to make. It
-// renders nowhere, so no guest is told anything about a floor minus one.
-//
 // YawProbe survives the minimap it was written for: it still mirrors the full
 // camera pose into `liveLookRef` every frame, which is what mints the "stand
 // where I'm standing" share link. What it no longer does is lift yaw into React
 // state — nothing consumed that once the view cone left.
 //
-// shell/ViewpointPlan.tsx IS DELIBERATELY NOT MOUNTED, and this is the record of
-// that decision rather than an oversight to be found later. It is a good
-// component — a plan view drawn off the real E57 poses, storey-filtered, with a
-// view cone. But this HUD already has a PLAN: a top-level segment in the mode
-// switcher that renders the actual building mesh from overhead at full stage
-// size, with orbit, zoom and now the measure tool on it. ViewpointPlan would put
-// a second overhead map on the same screen, at 260px, showing scan positions —
-// which is the dot cloud the customer rejected in the first place, redrawn more
-// carefully. Two controls doing one job is its own defect, and the smaller,
-// less truthful of the two is not the one to keep. The room-level question it
-// might have answered ("what else is there, and can I go") is now the Rooms
-// panel's, answered in words and published figures rather than in dots.
-//
-// If it earns a mount later it belongs INSIDE plan mode as an overlay on the
-// real overhead view, not as a third HUD panel competing with it.
+// THERE IS NO SECOND MAP either. One was built from the scan poses and never
+// mounted, because the mode switcher's Plan already shows the real building from
+// overhead at full stage size. If it is wanted again, it belongs inside plan mode
+// as an overlay, not as another HUD panel (T-1142 has the way back to it).
 //
 // Phase 2 (Task 5) adds the mode machine: a segmented control (top-right,
 // only when the bundle carries a mesh) switches walk ⇄ dollhouse ⇄ plan.
@@ -169,7 +154,6 @@ import { useTwinGraphicsRecovery } from "./TwinContextLossWatch.js";
 // DollhouseStage under OrbitControls (target = node-extent centroid). Plan
 // mode currently shares the dollhouse stage with an overhead vantage — the
 // true orthographic floorplan with per-floor slicing is the plan's Task 7.
-// The minimap shows in walk mode only.
 //
 // Plan: docs/superpowers/plans/2026-07-02-twin-phase1-walk.md (Tasks 9–10)
 // and …/2026-07-02-twin-phase2-dollhouse.md (Tasks 4–5).
@@ -2119,7 +2103,6 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
                 }
               : undefined
           }
-          onWalkTo={usherTo}
         />
       )}
 

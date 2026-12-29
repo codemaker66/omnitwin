@@ -4,10 +4,6 @@ import {
   vectorLength,
   updateDisplacement,
   updateRotation,
-  computeDrapeHeight,
-  computeWaveDisplacement,
-  CLOTH_HOVER_HEIGHT,
-  CLOTH_EDGE_SAG,
   VELOCITY_SMOOTHING,
 } from "../useClothPhysics.js";
 
@@ -162,112 +158,6 @@ describe("updateRotation", () => {
       rot = updateRotation(rot, Math.random() * 10, 0.016);
       expect(rot).toBeGreaterThan(prev);
     }
-  });
-});
-
-// ---------------------------------------------------------------------------
-// computeDrapeHeight
-// ---------------------------------------------------------------------------
-
-describe("computeDrapeHeight", () => {
-  it("returns hoverHeight at center (r=0)", () => {
-    expect(computeDrapeHeight(0, CLOTH_HOVER_HEIGHT, CLOTH_EDGE_SAG)).toBe(
-      CLOTH_HOVER_HEIGHT,
-    );
-  });
-
-  it("returns hoverHeight - sag at edge (r=1)", () => {
-    expect(computeDrapeHeight(1, CLOTH_HOVER_HEIGHT, CLOTH_EDGE_SAG)).toBeCloseTo(
-      CLOTH_HOVER_HEIGHT - CLOTH_EDGE_SAG,
-      10,
-    );
-  });
-
-  it("follows quadratic profile (midpoint at 75% height)", () => {
-    const mid = computeDrapeHeight(0.5, CLOTH_HOVER_HEIGHT, CLOTH_EDGE_SAG);
-    // At r=0.5: h - sag * 0.25 = 3.0 - 0.8 * 0.25 = 2.8
-    expect(mid).toBeCloseTo(CLOTH_HOVER_HEIGHT - CLOTH_EDGE_SAG * 0.25, 10);
-  });
-
-  it("clamps r below 0 to center height", () => {
-    expect(computeDrapeHeight(-0.5, 3.0, 0.8)).toBe(3.0);
-  });
-
-  it("clamps r above 1 to edge height", () => {
-    expect(computeDrapeHeight(1.5, 3.0, 0.8)).toBeCloseTo(3.0 - 0.8, 10);
-  });
-
-  it("returns hoverHeight when sag is 0", () => {
-    expect(computeDrapeHeight(0.5, 5.0, 0)).toBe(5.0);
-    expect(computeDrapeHeight(1.0, 5.0, 0)).toBe(5.0);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// computeWaveDisplacement
-// ---------------------------------------------------------------------------
-
-describe("computeWaveDisplacement", () => {
-  it("returns 0 when displacement is 0 (idle)", () => {
-    expect(computeWaveDisplacement(0.5, 1.0, 5.0, 0, 3.0)).toBe(0);
-  });
-
-  it("returns 0 when displacement is near zero", () => {
-    expect(computeWaveDisplacement(0.5, 1.0, 5.0, 0.0005, 3.0)).toBe(0);
-  });
-
-  it("center vertex has less displacement than edge", () => {
-    // Edge should generally have larger amplitude
-    // (due to edgeFactor = r^2, but waves are sinusoidal so we check magnitudes)
-    // Run at multiple times to average out phase
-    let centerSum = 0;
-    let edgeSum = 0;
-    for (let t = 0; t < 100; t++) {
-      centerSum += Math.abs(computeWaveDisplacement(0.1, 0, t * 0.1, 0.8, 5.0));
-      edgeSum += Math.abs(computeWaveDisplacement(0.9, 0, t * 0.1, 0.8, 5.0));
-    }
-    expect(edgeSum).toBeGreaterThan(centerSum);
-  });
-
-  it("higher displacement intensity produces larger waves", () => {
-    let lowSum = 0;
-    let highSum = 0;
-    for (let t = 0; t < 100; t++) {
-      lowSum += Math.abs(computeWaveDisplacement(0.7, 1.0, t * 0.05, 0.2, 3.0));
-      highSum += Math.abs(computeWaveDisplacement(0.7, 1.0, t * 0.05, 0.9, 3.0));
-    }
-    expect(highSum).toBeGreaterThan(lowSum);
-  });
-
-  it("higher speed increases turbulence amplitude", () => {
-    let slowSum = 0;
-    let fastSum = 0;
-    for (let t = 0; t < 100; t++) {
-      slowSum += Math.abs(computeWaveDisplacement(0.8, 2.0, t * 0.05, 0.8, 0.5));
-      fastSum += Math.abs(computeWaveDisplacement(0.8, 2.0, t * 0.05, 0.8, 10.0));
-    }
-    expect(fastSum).toBeGreaterThan(slowSum);
-  });
-
-  it("wave amplitude stays within reasonable bounds", () => {
-    // With max displacement and high speed, waves should not exceed ~0.3
-    for (let t = 0; t < 200; t++) {
-      const d = computeWaveDisplacement(1.0, t * 0.1, t * 0.05, 1.0, 10.0);
-      expect(Math.abs(d)).toBeLessThan(0.5);
-    }
-  });
-
-  it("varies with angle (angular folds)", () => {
-    const a1 = computeWaveDisplacement(0.8, 0, 1.0, 0.8, 3.0);
-    const a2 = computeWaveDisplacement(0.8, Math.PI / 2, 1.0, 0.8, 3.0);
-    // Different angles should generally produce different values
-    expect(a1).not.toBeCloseTo(a2, 5);
-  });
-
-  it("varies with time (animation)", () => {
-    const t1 = computeWaveDisplacement(0.8, 1.0, 0, 0.8, 3.0);
-    const t2 = computeWaveDisplacement(0.8, 1.0, 0.5, 0.8, 3.0);
-    expect(t1).not.toBeCloseTo(t2, 5);
   });
 });
 

@@ -1,11 +1,11 @@
 # Reconstruction Foundry operator runbook
 
-This runbook begins with the current local multimodal super-app workflow. That
+This runbook begins with the local multimodal super-app workflow. That
 workflow is independent of the later optional release procedure: local intake,
 facts, readiness and evidence review do not require an account, remote service,
 cloud resource, production database, publication step or release approval.
 
-## Local multimodal super-app workflow (current priority)
+## Local multimodal super-app workflow (paused since July 2026, T-508)
 
 ### 1. Start the local guided app
 
@@ -35,6 +35,14 @@ port. The source remains read-only.
 Download buttons save the canonical JSON for the current fingerprints. If the
 source changes, refresh and create a new chain instead of combining old and new
 artifacts.
+
+The app writes version 5 of the readiness map and of the checklist. The package
+also reads saved ones of versions 3 and 4. It no longer reads versions 1 and 2:
+their code was taken out (T-1136), and
+`git show 68a0307b6897ef250fe29f77978b5adb0bf9cf80:packages/reconstruction-foundry/src/source-readiness.ts`
+shows it, with `source-readiness-v2.ts`, `operator-evidence-checklist.ts` and
+`operator-evidence-checklist-v2.ts` beside it. Source Facts keep all five
+versions.
 
 ### 3. Interpret quarantine correctly
 
@@ -137,7 +145,7 @@ codes cannot cross formats. The exact V5 evidence is in:
 
 `docs/reports/calibration-trajectory-source-facts-v5-evidence-2026-07-17.json`
 
-This local workflow is sufficient for the next super-app source profile. It
+This local workflow
 does not require cybersecurity, credentials, cloud setup, deployment or the
 optional reviewed-release workflow later in this document.
 
@@ -176,10 +184,12 @@ super-app intake path.
 ## What is already complete locally
 
 - Operator API: `/admin/reconstruction-foundry/…` (platform-admin only).
-- Operator page: not connected yet. The dashboard has no Foundry view and
-  `/dev/capture-intake` has no link to one; the parts written for it, in
-  `packages/web/src/components/dashboard/foundry/`, are on no page. Every step
-  below that opens **Dashboard → Runtime Foundry** waits for that page.
+- Operator page: none. It was finished on the branch `feature/diary-p0-slice-3`
+  (`git show 9c98b293e984ddf2876c65360d873e7ed03ab539:packages/web/src/components/dashboard/RuntimeFoundryView.tsx`)
+  and never came here; the parts of it that did stood on no page and were taken
+  out (T-1136). Every step below that clicks in **Dashboard → Runtime Foundry**
+  was written for that page; until there is one, the operator API is the only
+  way.
 - Legacy room registry, for compatibility diagnostics: `/dev/assets/rooms`.
 - Local CLI: `pnpm reconstruction:foundry --help`.
 - Verified Trades Hall evidence:

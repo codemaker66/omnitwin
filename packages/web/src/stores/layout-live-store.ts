@@ -60,8 +60,3 @@ export const useLayoutLiveStore = create<LayoutLiveState & LayoutLiveActions>((s
   },
   resetLive: () => { set(INITIAL); },
 }));
-
-/** Everyone in the room except this connection. */
-export function selectOthers(state: LayoutLiveState): readonly LiveParticipant[] {
-  return state.participants.filter((participant) => participant.connectionId !== state.connectionId);
-}

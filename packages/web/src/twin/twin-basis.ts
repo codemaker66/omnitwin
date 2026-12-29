@@ -99,7 +99,7 @@ export function threeDirToE57(d: readonly [number, number, number]): Vec3 {
 /**
  * Equirect horizontal calibration — the ONLY calibration surface for
  * equirect bundles (FACE_TO_CUBE plays no part in them). The extractor
- * (tools/twin-forge/e57-scripts/extract_equirect.py) writes WORLD-frame
+ * (tools/twin-forge/e57-scripts/extract_equirect_v2.py) writes WORLD-frame
  * panos with column u = az/2π where az = atan2(y_e, x_e) (E57 world, +X
  * toward +Y); PanoStage samples u = sign·az/2π + offset with
  * RepeatWrapping absorbing the winding, v = ½ + asin(z_e)/π (flipY texture
@@ -147,20 +147,6 @@ export function e57QuatToThree(
   const r3 = matMul(matMul(M, quatToMat(q)), MT);
   const [w, x, y, z] = matToQuat(r3);
   return [x, y, z, w];
-}
-
-/** World-frame (three) unit vector the scanner's +X (forward) points along. */
-export function scannerForward(
-  q: readonly [number, number, number, number],
-): Vec3 {
-  const r = quatToMat(q);
-  // Scanner forward in E57 world = R · [1,0,0]ᵀ = first column of R.
-  const fE57: Vec3 = [r[0], r[3], r[6]];
-  // Re-express the DIRECTION in the three basis via M (scanner→three):
-  // x₃=-y, y₃=z, z₃=-x — so identity forward (+X) lands on three -Z.
-  // (e57PointToThree is the POINT map [x,z,-y]; using it here would send
-  // identity forward to three +X, breaking the pinned -Z convention.)
-  return [-fE57[1], fE57[2], -fE57[0]];
 }
 
 /**

@@ -14,7 +14,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 // the entire localStorage block in try/catch so persistence is best-effort.
 //
 // These tests have two halves:
-//   - Behavioural (3 tests): mock createPublicConfig and exercise the cap
+//   - Behavioural (2 tests): mock createPublicConfig and exercise the cap
 //     against happy-dom's localStorage shim. Pre-seed with N entries, call
 //     the action, assert the resulting array shape.
 //   - Source-grep (2 tests): pin the structural properties so the cap value
@@ -77,25 +77,6 @@ beforeEach(() => {
 // ---------------------------------------------------------------------------
 
 describe("createPublicConfig localStorage cap (#18) — behavioural", () => {
-  it("evicts oldest entry when adding a config at the cap boundary", async () => {
-    seedEntries(MAX);
-    configMock.createPublicConfig.mockResolvedValue({
-      id: "new-cfg", spaceId: "s-1", venueId: "v-1", userId: null, name: "New Layout", isPublicPreview: true, revision: 1,
-    });
-
-    await useEditorStore.getState().createPublicConfig("s-1");
-
-    const stored = readStored();
-    // Cap MUST be respected — no growth past MAX even after adding one more.
-    expect(stored).toHaveLength(MAX);
-    // The newly created config is at the END (FIFO append).
-    expect(stored[stored.length - 1]?.configId).toBe("new-cfg");
-    // The oldest entry (seed-0000) was evicted.
-    expect(stored.find((e) => e.configId === "seed-0000")).toBeUndefined();
-    // The second-oldest (seed-0001) is now the FIRST entry.
-    expect(stored[0]?.configId).toBe("seed-0001");
-  });
-
   it("preserves FIFO eviction order across multiple inserts past the cap", async () => {
     seedEntries(MAX);
 

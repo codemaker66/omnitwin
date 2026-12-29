@@ -58,8 +58,6 @@
   color: var(--stone-dim);
 }
 
-.walk__dot { margin: 0 0.5em; color: var(--brass); }
-
 .walk__navigation {
   display: flex;
   flex-wrap: wrap;

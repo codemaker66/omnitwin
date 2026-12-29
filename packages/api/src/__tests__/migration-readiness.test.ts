@@ -9,10 +9,7 @@ import {
   type JournalEntry,
 } from "../db/migration-readiness.js";
 
-// T-653 — Railway rebuilds the API on the master push while the Deploy
-// workflow applies migrations only after CI, so on 9 October the new API ran
-// eleven minutes ahead of 0087. /health/ready now compares the journal the
-// image ships with drizzle.__drizzle_migrations; these are the pure parts.
+// T-653: the pure parts of the readiness check; the story is in db/migration-readiness.ts.
 
 const journal: readonly JournalEntry[] = [
   { tag: "0085_proposal_templates", when: 1791212400000 },

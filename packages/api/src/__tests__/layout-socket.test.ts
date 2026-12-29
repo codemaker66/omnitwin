@@ -1,41 +1,14 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import type { FastifyInstance } from "fastify";
+import { describe, it, expect } from "vitest";
 import { readFile } from "node:fs/promises";
 
 // ---------------------------------------------------------------------------
-// The layout socket: its route, and who a connection signs in as. What it
-// carries once signed in is tested through real sockets in ws/layout-live.test.ts
-// and, on a migrated database, in socket-identity-postgres.test.ts.
+// The layout socket: how its token is given, and who a connection signs in
+// as. What it carries once signed in is tested through real sockets in
+// ws/layout-live.test.ts and, on a migrated database, in
+// socket-identity-postgres.test.ts.
 // ---------------------------------------------------------------------------
 
-process.env["DATABASE_URL"] = "postgresql://mock:mock@localhost/mock";
-process.env["JWT_SECRET"] = "test-jwt-secret-that-is-at-least-32-characters-long";
-
-const { buildServer } = await import("../index.js");
-
-let server: FastifyInstance;
-
-beforeAll(async () => { server = await buildServer(); });
-afterAll(async () => { await server.close(); });
-
-const CONFIG_ID = "00000000-0000-4000-8000-000000000001";
-
 describe("layout socket registration", () => {
-  it("server starts with websocket plugin", () => {
-    // If the websocket plugin failed to register, server build would have thrown
-    expect(server).toBeDefined();
-  });
-
-  it("WS route responds to HTTP GET with 400 (not a WS upgrade)", async () => {
-    const res = await server.inject({
-      method: "GET",
-      url: `/ws/configurations/${CONFIG_ID}`,
-    });
-    // Fastify returns 400 for non-websocket GET to a WS route
-    // (no Upgrade header present in inject)
-    expect([400, 404]).toContain(res.statusCode);
-  });
-
   it("does not accept auth tokens through URL query strings", async () => {
     const source = await readFile(new URL("../ws/layout-socket.ts", import.meta.url), "utf8");
 

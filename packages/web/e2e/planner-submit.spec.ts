@@ -103,11 +103,6 @@ async function seedAuthenticatedPlanner(page: Page): Promise<void> {
   });
 }
 
-/**
- * Bare minimum API stubs for the editor + review panel. The editor's
- * auto-save WebSocket is left unmocked — the submit flow doesn't
- * depend on it resolving, just on the REST endpoints.
- */
 /** What the venue wrote when it sent the layout back. */
 const VENUE_NOTE = "Please move the top table back from the fire exit.";
 

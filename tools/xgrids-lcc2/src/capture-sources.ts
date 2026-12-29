@@ -143,7 +143,3 @@ export const TRADES_HALL_CAPTURE_SOURCES: readonly CaptureSource[] = [
     roomCropM: null,
   },
 ] as const;
-
-export function captureSourceForRoom(roomSlug: string): CaptureSource | null {
-  return TRADES_HALL_CAPTURE_SOURCES.find((source) => source.roomSlug === roomSlug) ?? null;
-}

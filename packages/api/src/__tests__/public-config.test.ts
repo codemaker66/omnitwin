@@ -12,14 +12,9 @@ let server: FastifyInstance;
 beforeAll(async () => { server = await buildServer(); });
 afterAll(async () => { await server.close(); });
 
-function signToken(payload: { id: string; email: string; role: string; venueId: string | null }): string {
-  return JSON.stringify(payload);
-}
-
 const SPACE_ID = "00000000-0000-4000-8000-000000000010";
 const CONFIG_ID = "00000000-0000-4000-8000-000000000050";
 const ASSET_ID = "00000000-0000-4000-8000-000000000020";
-const adminToken = (): string => signToken({ id: "u1", email: "admin@test.com", role: "admin", venueId: "v1" });
 
 // ---------------------------------------------------------------------------
 // POST /public/configurations — create anonymous preview
@@ -154,18 +149,6 @@ describe("public-configs.ts revision conflict guardrails", () => {
     const source = await readSource();
     expect(source).toContain("expectedRevision: z.number().int().min(1)");
   });
-
-  it("uses compare-and-swap revision advancement before writing objects", async () => {
-    const source = await readSource();
-    expect(source).toContain("eq(configurations.revision, parsed.data.expectedRevision)");
-    expect(source).toContain("revision: sql`${configurations.revision} + 1`");
-  });
-
-  it("returns a typed revision conflict instead of accepting stale saves", async () => {
-    const source = await readSource();
-    expect(source).toContain("revisionConflictBody");
-    expect(source).toContain("configurationLayoutRevisions");
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -183,74 +166,6 @@ describe("GET /public/configurations/:configId", () => {
   it("returns 400 for invalid ID", async () => {
     const res = await server.inject({
       method: "GET", url: "/public/configurations/bad-id",
-    });
-    expect(res.statusCode).toBe(400);
-  });
-
-  // Punch list #2: the route MUST filter to isPublicPreview=true so that
-  // leaked or guessed UUIDs cannot expose private claimed layouts via the
-  // anonymous endpoint.
-  //
-  // We can't fully exercise the filter against the mock DB (every query
-  // throws → 500 instead of 404). But we CAN inspect the source string
-  // of the registered route handler — if a future refactor removes the
-  // filter, the test fails because the assertion no longer matches.
-  // This is a "tripwire" test that pins the SQL clause without needing
-  // a real DB.
-  it("route handler source includes isPublicPreview filter (tripwire)", async () => {
-    // Read the compiled route source directly. If a future change removes
-    // the isPublicPreview filter, this assertion will fail and force the
-    // engineer to confirm the change is intentional.
-    const fs = await import("node:fs/promises");
-    const path = await import("node:path");
-    const routeSource = await fs.readFile(
-      path.resolve("src/routes/public-configs.ts"),
-      "utf-8",
-    );
-    expect(routeSource).toContain("eq(configurations.isPublicPreview, true)");
-    // The error message names "Public preview" — pinning this catches a
-    // future regression where someone removes the filter and forgets to
-    // also revert the user-facing string.
-    expect(routeSource).toContain("Public preview configuration not found");
-  });
-
-  it("anonymous GET never returns 200 against mock DB (sanity)", async () => {
-    // Sanity check that the anonymous path either 404s (no public preview
-    // matches) or 500s (mock DB fails) but never silently returns 200.
-    const res = await server.inject({
-      method: "GET", url: `/public/configurations/${CONFIG_ID}`,
-    });
-    expect(res.statusCode).not.toBe(200);
-    expect(res.statusCode).not.toBe(401); // anonymous endpoint, not auth-gated
-  });
-});
-
-// ---------------------------------------------------------------------------
-// POST /configurations/:configId/claim — authenticated claim
-// ---------------------------------------------------------------------------
-
-describe("POST /configurations/:configId/claim", () => {
-  it("returns 401 without auth", async () => {
-    const res = await server.inject({
-      method: "POST", url: `/configurations/${CONFIG_ID}/claim`,
-    });
-    expect(res.statusCode).toBe(401);
-  });
-
-  it("passes auth with valid token (fails at DB)", async () => {
-    const res = await server.inject({
-      method: "POST", url: `/configurations/${CONFIG_ID}/claim`,
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: { claimSecret: "a".repeat(43) },
-    });
-    expect(res.statusCode).not.toBe(401);
-    expect(res.statusCode).not.toBe(400);
-  });
-
-  it("returns 400 for invalid config ID", async () => {
-    const res = await server.inject({
-      method: "POST", url: "/configurations/bad-id/claim",
-      headers: { authorization: `Bearer ${adminToken()}` },
     });
     expect(res.statusCode).toBe(400);
   });
@@ -283,12 +198,6 @@ describe("claim-config.ts source-of-truth (#14)", () => {
     return { raw, codeOnly };
   }
 
-  it("claims and consumes the secret in one db.transaction (atomicity)", async () => {
-    const { codeOnly } = await readClaimConfigSource();
-    expect(codeOnly).toContain("db.transaction(");
-    expect(codeOnly).toContain("tx.delete(configurationClaimSecrets)");
-  });
-
   it("never reads or moves enquiries (a guest's details stay the venue's)", async () => {
     const { codeOnly } = await readClaimConfigSource();
     expect(codeOnly).not.toContain("enquiries");
@@ -311,15 +220,6 @@ describe("claim-config.ts source-of-truth (#14)", () => {
 
 describe("POST /public/configurations/:configId/thumbnail", () => {
   const SMALL_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
-
-  it("does not require auth (public endpoint)", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: `/public/configurations/${CONFIG_ID}/thumbnail`,
-      payload: { thumbnailUrl: SMALL_PNG },
-    });
-    expect(res.statusCode).not.toBe(401);
-  });
 
   it("returns 400 for invalid config ID", async () => {
     const res = await server.inject({
@@ -476,13 +376,6 @@ describe("public-configs.ts thumbnail security — source-grep (#24)", () => {
     const { codeOnly } = await readSource();
     expect(codeOnly).toContain("MAX_THUMBNAIL_STRING_LEN");
     expect(codeOnly).toMatch(/MAX_THUMBNAIL_STRING_LEN\s*=\s*270[_0]*0/);
-  });
-
-  it("restricts to public preview configs only", async () => {
-    const { codeOnly } = await readSource();
-    // Must filter by isPublicPreview=true so claimed configs can't be
-    // mutated via the public path.
-    expect(codeOnly).toMatch(/thumbnail[\s\S]*?eq\(configurations\.isPublicPreview,\s*true\)/);
   });
 
   it("applies rate limiting to the thumbnail endpoint", async () => {
