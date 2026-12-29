@@ -1,0 +1,18 @@
+{
+ "the-latest-is-forgotten": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "const latest = Math.max(record.about.revision, mine?.about.revision ?? 0, mine?.base?.revision ?? 0);",
+  "to": "const latest = record.about.revision;",
+  "by": [
+   "records/from-nobody"
+  ]
+ },
+ "only-what-was-heard-of-counts": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "mine?.about.revision ?? 0, mine?.base?.revision ?? 0);",
+  "to": "mine?.about.revision ?? 0);",
+  "by": [
+   "records/from-nobody"
+  ]
+ }
+}

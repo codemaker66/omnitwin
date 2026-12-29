@@ -4,6 +4,7 @@ import { StoredPlanDocumentV1Schema } from "@omnitwin/types/plan-document";
 import { travelFromStored } from "@omnitwin/types/plan-held";
 import type { PlanSendAnswer } from "@omnitwin/types/plan-send";
 import { PlanSnapshotV1Schema } from "@omnitwin/types/plan-snapshot";
+import { sql } from "drizzle-orm";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as schema from "../db/schema.js";
@@ -449,6 +450,7 @@ describe.skipIf(target === undefined)("a send and another writer of the same pla
    */
   async function atEveryStatement(what: (at: StatementRef, seen: (text: string) => void) => AtStatement, check: (text: string, stands: "as it was" | "sent") => void): Promise<void> {
     const whole = await pressedOnce();
+    await mine.quiet();
     mine.follow(null);
     sentAnswer(await sendPlan(sending, whole.plan.id, whole.send, whole.headers));
     const last = mine.statements.findIndex(commits) + 2;
@@ -459,6 +461,7 @@ describe.skipIf(target === undefined)("a send and another writer of the same pla
       const { plan, headers, send } = await pressedOnce();
       const before = await everythingHeldOf(bench.pool, plan.id);
       let met = "";
+      await mine.quiet();
       mine.follow(what(placeInTheSend(at), (text) => { met = text.toLowerCase(); }));
       const answer = await sendPlan(sending, plan.id, send, headers);
       mine.follow(null);
@@ -510,6 +513,17 @@ describe.skipIf(target === undefined)("a send and another writer of the same pla
     expect(cut).toBe(1);
     expect(said.join("\n")).not.toContain("CANARY");
   }));
+
+  it("the statements of a send are counted once nothing of the one before it runs", async () => {
+    const before = (async () => {
+      await mine.db.execute(sql`SELECT pg_sleep(0.1)`);
+      await mine.db.execute(sql`SELECT 1`);
+    })();
+    await mine.quiet();
+    mine.follow(null);
+    await before;
+    expect(mine.statements).toEqual([]);
+  });
 
   it("an answer lost at any statement leaves the plan as it was until the commit, which sent it, and the same press again says so", async () => whileSending(bench, async () => {
     const sent: string[] = [];
