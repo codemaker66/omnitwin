@@ -42,10 +42,6 @@ function resetStore(): void {
 
 beforeEach(resetStore);
 
-// ---------------------------------------------------------------------------
-// Place items
-// ---------------------------------------------------------------------------
-
 describe("placeItem", () => {
   it("adds an item to placedItems", () => {
     usePlacementStore.getState().placeItem(tableId, 0, 0);
@@ -106,10 +102,6 @@ describe("placeItem", () => {
     expect(usePlacementStore.getState().placedItems).toHaveLength(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Chair brush
-// ---------------------------------------------------------------------------
 
 describe("placeChairBrush", () => {
   it("places a clean row of chairs from a floor drag", () => {
@@ -230,10 +222,6 @@ describe("rotateItem", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Label items
-// ---------------------------------------------------------------------------
-
 describe("setItemLabel", () => {
   it("sets and trims a hallkeeper-visible item label", () => {
     usePlacementStore.getState().placeItem(chairId, 0, 0);
@@ -275,10 +263,6 @@ describe("setItemLabel", () => {
     expect(usePlacementStore.getState().placedItems).toBe(itemsBefore);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Table dressing
-// ---------------------------------------------------------------------------
 
 describe("table dressing", () => {
   it("applies a white cloth to multiple selected tables", () => {
@@ -365,10 +349,6 @@ describe("table dressing", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Ghost
-// ---------------------------------------------------------------------------
-
 describe("ghost", () => {
   it("starts with no ghost", () => {
     expect(usePlacementStore.getState().ghostPosition).toBeNull();
@@ -425,10 +405,6 @@ describe("ghost", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Snap toggle
-// ---------------------------------------------------------------------------
-
 describe("toggleSnap", () => {
   it("toggles snap enabled", () => {
     expect(usePlacementStore.getState().snapEnabled).toBe(true);
@@ -438,10 +414,6 @@ describe("toggleSnap", () => {
     expect(usePlacementStore.getState().snapEnabled).toBe(true);
   });
 });
-
-// ---------------------------------------------------------------------------
-// clearAll
-// ---------------------------------------------------------------------------
 
 describe("clearAll", () => {
   it("removes all items and ghost", () => {
@@ -453,10 +425,6 @@ describe("clearAll", () => {
     expect(usePlacementStore.getState().ghostPosition).toBeNull();
   });
 });
-
-// ---------------------------------------------------------------------------
-// Remove multiple items
-// ---------------------------------------------------------------------------
 
 describe("removeItems", () => {
   it("removes multiple items at once", () => {
@@ -482,10 +450,6 @@ describe("removeItems", () => {
     expect(usePlacementStore.getState().placedItems).toHaveLength(1);
   });
 });
-
-// ---------------------------------------------------------------------------
-// placeTableGroup on platforms
-// ---------------------------------------------------------------------------
 
 describe("placeTableGroup on platforms", () => {
   /** Place a platform directly into state at the given position. */
@@ -565,10 +529,6 @@ describe("candidate-aware surface placement", () => {
     expect(usePlacementStore.getState().placedItems.at(-1)?.y).toBeCloseTo(0.76);
   });
 });
-
-// ---------------------------------------------------------------------------
-// moveItemsByDelta
-// ---------------------------------------------------------------------------
 
 describe("moveItemsByDelta", () => {
   it("moves items by a uniform delta without snapping", () => {
@@ -659,10 +619,6 @@ describe("moveItemsByDelta", () => {
     expect(usePlacementStore.getState().placedItems.find((item) => item.id === micStand.id)?.y).toBeCloseTo(0.4);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Table/chair group integrity
-// ---------------------------------------------------------------------------
 
 describe("table group integrity", () => {
   it("moves every labelled chair with a dragged table", () => {
@@ -802,10 +758,6 @@ describe("table group integrity", () => {
     expect(regroupedStandalone?.groupId).toBe(newGroupId);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Auto-arrange a banquet
-// ---------------------------------------------------------------------------
 
 describe("autoArrangeBanquet", () => {
   beforeEach(() => {

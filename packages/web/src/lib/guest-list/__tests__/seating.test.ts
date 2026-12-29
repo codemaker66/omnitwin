@@ -41,7 +41,6 @@ function guestIds(count: number): string[] {
   return Array.from({ length: count }, (_, i) => uuid(1000 + i));
 }
 
-/** Ids for tables: a distinct block per call site is not needed, tables come from `ids` below. */
 function tableIds(count: number): string[] {
   return Array.from({ length: count }, (_, i) => uuid(5000 + i));
 }

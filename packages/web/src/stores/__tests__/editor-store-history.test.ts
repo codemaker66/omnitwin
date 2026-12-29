@@ -150,10 +150,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// ---------------------------------------------------------------------------
-// Recording and labels
-// ---------------------------------------------------------------------------
-
 describe("history recording", () => {
   it("records a Place entry labelled with the catalogue name", () => {
     store().addObject(TABLE_ID, 1, 0, 2);
@@ -225,10 +221,6 @@ describe("history recording", () => {
     expect(canRedo(store().history)).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Undo / redo
-// ---------------------------------------------------------------------------
 
 describe("undo and redo", () => {
   it("undoes a placement and redoes it with the same local id", () => {
@@ -354,10 +346,6 @@ describe("undo and redo pressed while a carry is open", () => {
     expect(store().isHistoryGestureCurrent(token)).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Coalescing and interaction epochs
-// ---------------------------------------------------------------------------
 
 describe("coalescing", () => {
   it.each([1, 2, 9])("keeps the next gesture independent for %i selected objects", (count) => {
@@ -598,10 +586,6 @@ describe("coalescing", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Server save — whole-history id remapping
-// ---------------------------------------------------------------------------
-
 describe("save remap", () => {
   it("remaps local ids across the timeline so undo targets server rows", async () => {
     store().addObject(TABLE_ID, 1, 0, 1);
@@ -730,10 +714,6 @@ describe("dead-id healing", () => {
     expect(canUndo(store().history)).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Lifecycle — loading a document starts a fresh timeline
-// ---------------------------------------------------------------------------
 
 describe("lifecycle clears", () => {
   it("loadConfiguration starts a fresh history", async () => {
