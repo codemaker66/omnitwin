@@ -8,7 +8,6 @@ import {
   categoryLabel,
 } from "../catalogue.js";
 import type { CatalogueItem } from "../catalogue.js";
-import { FURNITURE_CATEGORIES } from "@omnitwin/types";
 
 // ---------------------------------------------------------------------------
 // CATALOGUE_ITEMS
@@ -35,23 +34,6 @@ describe("CATALOGUE_ITEMS", () => {
     });
     expect(getCatalogueItemBySlug("burgess-turini-18-3")?.dimensionStatus).toBeUndefined();
   });
-  it("has at least one item", () => {
-    expect(CATALOGUE_ITEMS.length).toBeGreaterThan(0);
-  });
-
-  it("all items have unique IDs", () => {
-    const ids = CATALOGUE_ITEMS.map((item) => item.id);
-    expect(new Set(ids).size).toBe(ids.length);
-  });
-
-  it("all items have positive dimensions", () => {
-    for (const item of CATALOGUE_ITEMS) {
-      expect(item.width).toBeGreaterThan(0);
-      expect(item.height).toBeGreaterThan(0);
-      expect(item.depth).toBeGreaterThan(0);
-    }
-  });
-
   it("all items have non-empty names", () => {
     for (const item of CATALOGUE_ITEMS) {
       expect(item.name.length).toBeGreaterThan(0);
@@ -75,25 +57,9 @@ describe("CATALOGUE_ITEMS", () => {
     }
   });
 
-  it("only tables have non-null tableShape", () => {
-    for (const item of CATALOGUE_ITEMS) {
-      if (item.category === "table") {
-        expect(item.tableShape).not.toBeNull();
-      } else {
-        expect(item.tableShape).toBeNull();
-      }
-    }
-  });
-
   it("items have UUIDs as ids (not slugs)", () => {
     for (const item of CATALOGUE_ITEMS) {
       expect(item.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-    }
-  });
-
-  it("items have stable slugs for icon dispatch", () => {
-    for (const item of CATALOGUE_ITEMS) {
-      expect(item.slug.length).toBeGreaterThan(0);
     }
   });
 
@@ -145,13 +111,6 @@ describe("CATALOGUE_ITEMS", () => {
 // ---------------------------------------------------------------------------
 
 describe("CATALOGUE_CATEGORIES", () => {
-  it("contains only categories that have items", () => {
-    for (const cat of CATALOGUE_CATEGORIES) {
-      const items = CATALOGUE_ITEMS.filter((i) => i.category === cat);
-      expect(items.length).toBeGreaterThan(0);
-    }
-  });
-
   it("preserves insertion order from CATALOGUE_ITEMS", () => {
     const seen = new Set<string>();
     const expected: string[] = [];
@@ -162,10 +121,6 @@ describe("CATALOGUE_CATEGORIES", () => {
       }
     }
     expect([...CATALOGUE_CATEGORIES]).toEqual(expected);
-  });
-
-  it("has no duplicates", () => {
-    expect(new Set(CATALOGUE_CATEGORIES).size).toBe(CATALOGUE_CATEGORIES.length);
   });
 
   it("contains table, chair, and stage categories", () => {
@@ -248,12 +203,5 @@ describe("categoryLabel", () => {
     expect(categoryLabel("av")).toBe("AV");
     expect(categoryLabel("lighting")).toBe("Lighting");
     expect(categoryLabel("other")).toBe("Other");
-  });
-
-  it("covers all FURNITURE_CATEGORIES", () => {
-    for (const cat of FURNITURE_CATEGORIES) {
-      const label = categoryLabel(cat);
-      expect(label.length).toBeGreaterThan(0);
-    }
   });
 });

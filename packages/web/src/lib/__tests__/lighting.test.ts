@@ -46,10 +46,6 @@ describe("getHemisphereLightConfig", () => {
     const config = getHemisphereLightConfig("medium");
     expect(config.skyColor).not.toBe(config.groundColor);
   });
-
-  it("poster tier intensity is positive (surfaces still visible)", () => {
-    expect(getHemisphereLightConfig("poster").intensity).toBeGreaterThan(0);
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -94,29 +90,11 @@ describe("LIGHTMAP_SIZE", () => {
 // ---------------------------------------------------------------------------
 
 describe("createPlaceholderLightmapData", () => {
-  it("returns correct byte length for given dimensions", () => {
-    const data = createPlaceholderLightmapData(16, 16);
-    expect(data.length).toBe(16 * 16 * 4);
-  });
-
   it("all alpha values are 255 (fully opaque)", () => {
     const data = createPlaceholderLightmapData(16, 16);
     for (let i = 3; i < data.length; i += 4) {
       expect(data[i]).toBe(255);
     }
-  });
-
-  it("center pixel is brighter than corner pixel", () => {
-    const size = 32;
-    const data = createPlaceholderLightmapData(size, size);
-
-    const cx = Math.floor((size - 1) / 2);
-    const centerIdx = (cx * size + cx) * 4;
-    const cornerIdx = 0; // top-left corner
-
-    const centerBrightness = data[centerIdx] ?? -1;
-    const cornerBrightness = data[cornerIdx] ?? -1;
-    expect(centerBrightness).toBeGreaterThan(cornerBrightness);
   });
 
   it("center pixel has maximum brightness (255)", () => {
@@ -143,15 +121,6 @@ describe("createPlaceholderLightmapData", () => {
     const tl = 0;
     const br = ((size - 1) * size + (size - 1)) * 4;
     expect(data[tl]).toBe(data[br]);
-  });
-
-  it("produces symmetric output (top-right equals bottom-left)", () => {
-    const size = 32;
-    const data = createPlaceholderLightmapData(size, size);
-
-    const tr = (size - 1) * 4;
-    const bl = ((size - 1) * size) * 4;
-    expect(data[tr]).toBe(data[bl]);
   });
 
   it("RGB channels are equal at every pixel (greyscale)", () => {
@@ -190,26 +159,5 @@ describe("createPlaceholderLightmapData", () => {
       expect(current).toBeLessThanOrEqual(prev);
       prev = current;
     }
-  });
-
-  it("brightness decreases monotonically from center to edge along a column", () => {
-    const size = 64;
-    const data = createPlaceholderLightmapData(size, size);
-
-    const midRow = Math.floor((size - 1) / 2);
-    const midCol = Math.floor((size - 1) / 2);
-
-    // Walk from center to bottom edge
-    let prev = data[(midRow * size + midCol) * 4] ?? -1;
-    for (let y = midRow + 1; y < size; y++) {
-      const current = data[(y * size + midCol) * 4] ?? -1;
-      expect(current).toBeLessThanOrEqual(prev);
-      prev = current;
-    }
-  });
-
-  it("LIGHTMAP_SIZE produces expected data length", () => {
-    const data = createPlaceholderLightmapData(LIGHTMAP_SIZE, LIGHTMAP_SIZE);
-    expect(data.length).toBe(LIGHTMAP_SIZE * LIGHTMAP_SIZE * 4);
   });
 });

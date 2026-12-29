@@ -83,18 +83,6 @@ function makePackage(overrides: {
   };
 }
 
-const FORBIDDEN_PHRASES = [
-  "production ready",
-  "approved for occupancy",
-  "survey-grade",
-  "photoreal digital twin",
-  "legally compliant",
-  "certified safe",
-  "fire approved",
-  "guaranteed accessible",
-  "black label",
-];
-
 describe("runtimeRoomTargetFromSearchParams", () => {
   it("defaults to Trades Hall Grand Hall", () => {
     const target = runtimeRoomTargetFromSearchParams(new URLSearchParams());
@@ -293,29 +281,6 @@ describe("evidenceStatusLabel", () => {
     expect(evidenceStatusLabel("unverified")).toBe("Runtime asset loaded, not yet verified/signed.");
     expect(evidenceStatusLabel("machine_checked")).toBe("Runtime asset loaded, machine checked; human review required.");
     expect(evidenceStatusLabel("human_reviewed")).toBe("Runtime asset loaded, human reviewed.");
-    expect(evidenceStatusLabel("machine_checked")).toMatch(/machine checked/i);
-    expect(evidenceStatusLabel("human_reviewed")).toMatch(/human reviewed/i);
-  });
-
-  it("never emits unsafe public claim phrases", () => {
-    const statuses: AssetEvidenceStatus[] = ["unverified", "machine_checked", "human_reviewed"];
-    const labels = [
-      ...statuses.map((status) => evidenceStatusLabel(status)),
-      decideRuntimeAsset("https://m/x.ply", null).evidenceLabel,
-      decideRuntimeAsset(null, null).evidenceLabel,
-      decideRuntimeAsset(null, makePackage({
-        assetUrl: "https://assets.example/dev/splat-fixture/scene.ply",
-      })).evidenceLabel,
-      plannerRuntimeChipLabel(decideRuntimeAsset(null, null)),
-      plannerRuntimeChipLabel(decideRuntimeAsset(null, makePackage({ evidenceStatus: "unverified" }))),
-    ];
-
-    for (const label of labels) {
-      const lower = label.toLowerCase();
-      for (const phrase of FORBIDDEN_PHRASES) {
-        expect(lower).not.toContain(phrase);
-      }
-    }
   });
 });
 

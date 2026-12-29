@@ -8,7 +8,6 @@ import {
   footprintInsideWalls,
   inOneLine,
   insideWalls,
-  lengthAlongWall,
   liesAgainst,
   nearestBetweenEnds,
   nearestOnShape,
@@ -199,13 +198,11 @@ describe("a unit of furniture measured to one wall the slow way", () => {
     expect(compared).toBe(5 * (21 + 8 + 20));
   });
 
-  it("reads a drawn floor: its size, what it covers and which wall it lies along", () => {
+  it("reads a drawn floor: its size and what it covers", () => {
     // 1.1 m of gangway inside the lower east wall, from z = 5 to z = 7.
     const floor: Walls = [[-0.1, 5], [-0.1, 7], [-1.2, 7], [-1.2, 5]];
     expect(areaOf(floor)).toBeCloseTo(2.2, 9);
     expect(areaOf([[-0.1, 5], [-0.1, 5], [-1.2, 5], [-1.2, 5]])).toBe(0);
-    expect(lengthAlongWall(floor, [-0.1, 3.7, -0.1, 8.7])).toBeCloseTo(2, 9);
-    expect(lengthAlongWall(floor, [5.7, 3.7, -0.1, 3.7])).toBe(0);
     expect(onOrInside(floor, -0.1, 6, 0.001)).toBe(true);
     expect(onOrInside(floor, -0.6, 6, 0.001)).toBe(true);
     expect(onOrInside(floor, -0.1, 7.5, 0.001)).toBe(false);

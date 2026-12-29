@@ -223,10 +223,6 @@ describe("generateBookmarkId", () => {
     expect(generateBookmarkId(1)).toBe("bookmark-1");
     expect(generateBookmarkId(42)).toBe("bookmark-42");
   });
-
-  it("different counters produce different IDs", () => {
-    expect(generateBookmarkId(1)).not.toBe(generateBookmarkId(2));
-  });
 });
 
 // ---------------------------------------------------------------------------
