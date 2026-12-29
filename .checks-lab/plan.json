@@ -1,0 +1,82 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-core",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.core.json"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/studio-bridge",
+     "run": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/"
+    },
+    {
+     "name": "build",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.build.json && node -e \"import('./dist/index.js').then((made) => { if (typeof made.createBridge !== 'function') process.exit(1); })\""
+    },
+    {
+     "name": "the-one-file",
+     "dir": "packages/studio-bridge",
+     "run": "VITE_API_URL=https://api.example.test VITE_CLERK_PUBLISHABLE_KEY=\"pk_test_$(printf 'made-up.example.test$' | base64)\" node scripts/build.mjs"
+    },
+    {
+     "name": "the-kit-is-packed",
+     "dir": "packages/studio-bridge",
+     "run": "node scripts/pack-kit.mjs \"$LAB_OUT/kit\" && ls -l \"$LAB_OUT/kit\" \"$LAB_OUT/kit/fixtures\""
+    },
+    {
+     "name": "every-case",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/vitest/vitest.mjs run --reporter=default"
+    },
+    {
+     "name": "under-load",
+     "tests": "load.txt",
+     "pkg": "studio-bridge",
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "planted-in-the-bridge",
+     "run": "node .checks-lab/planted.mjs 0 1 1"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "sessions-of-every-day",
+     "run": "node .checks-lab/many.mjs 2 of-every-day src/__tests__/protocol/sessions.test.ts 16800001 16 1000 4"
+    },
+    {
+     "name": "sessions-that-send",
+     "run": "node .checks-lab/many.mjs 2 that-send src/__tests__/protocol/sessions.send.test.ts 16820001 10 1000 4"
+    },
+    {
+     "name": "sessions-with-an-event",
+     "run": "node .checks-lab/many.mjs 2 with-an-event src/__tests__/protocol/sessions.event.test.ts 16840001 10 1000 4"
+    },
+    {
+     "name": "sessions-on-devices-that-fail",
+     "run": "node .checks-lab/many.mjs 2 on-devices-that-fail src/__tests__/records/bad-device.test.ts 16860001 8 1000 4"
+    },
+    {
+     "name": "sessions-with-an-event-on-devices-that-fail",
+     "run": "node .checks-lab/many.mjs 2 with-an-event-failing src/__tests__/records/bad-device.event.test.ts 16880001 6 1000 4"
+    },
+    {
+     "name": "sessions-with-an-event-over-the-real-records",
+     "run": "node .checks-lab/many.mjs 2 with-an-event-real src/__tests__/records/machine.sessions.test.ts 16890001 4 1000 4 \"says what the event is\""
+    }
+   ]
+  }
+ }
+}
