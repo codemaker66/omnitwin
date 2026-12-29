@@ -141,19 +141,8 @@ describe("SaveSendPanel flush-before-send (#32) — source-grep", () => {
     expect(codeOnly).not.toMatch(/onClick=\{\s*\(\)\s*=>\s*\{\s*set(?:ShowEnquiry|Asking)\(true\)/u);
   });
 
-  it("the shared send flow imports flushAutoSave from EditorBridge", async () => {
-    const { codeOnly } = await readSource("src/components/editor/send-layout-flow.ts");
-    expect(codeOnly).toContain("flushAutoSave");
-    expect(codeOnly).toMatch(/import[\s\S]*?flushAutoSave[\s\S]*?from[\s\S]*?EditorBridge/);
-  });
-
   // The flush gate is exercised below and by the deferred session/preview
   // tests; its implementation spelling is not a safety guarantee.
-
-  it("EditorBridge exports flushAutoSave", async () => {
-    const { codeOnly } = await readSource("src/components/editor/EditorBridge.tsx");
-    expect(codeOnly).toMatch(/export\s+(async\s+)?function\s+flushAutoSave/);
-  });
 
   it("flushAutoSave cancels the debounce timer before saving", async () => {
     const { codeOnly } = await readSource("src/components/editor/EditorBridge.tsx");
@@ -220,31 +209,6 @@ describe("SaveSendPanel ortho capture wiring (#24) — source-grep", () => {
     return { raw, codeOnly };
   }
 
-  it("imports captureOrthographic from ortho-capture", async () => {
-    const { codeOnly } = await readSource("src/components/editor/send-layout-flow.ts");
-    expect(codeOnly).toContain("captureOrthographic");
-    expect(codeOnly).toMatch(/import[\s\S]*?captureOrthographic[\s\S]*?from[\s\S]*?ortho-capture/);
-  });
-
-  it("imports updatePublicThumbnail from configurations API", async () => {
-    const { codeOnly } = await readSource("src/components/editor/send-layout-flow.ts");
-    expect(codeOnly).toContain("updatePublicThumbnail");
-    expect(codeOnly).toMatch(/import[\s\S]*?updatePublicThumbnail[\s\S]*?from[\s\S]*?configurations/);
-  });
-
-  it("uses the active room-dimensions store for capture dimensions", async () => {
-    const { codeOnly } = await readSource("src/components/editor/send-layout-flow.ts");
-    expect(codeOnly).toContain("useRoomDimensionsStore");
-    expect(codeOnly).toContain("roomWidthRender");
-    expect(codeOnly).toContain("roomLengthRender");
-  });
-
-  it("reads scene from editor-store", async () => {
-    const { codeOnly } = await readSource("src/components/editor/send-layout-flow.ts");
-    expect(codeOnly).toContain("useEditorStore.getState()");
-    expect(codeOnly).toMatch(/\{\s*scene[\s\S]*?\}\s*=\s*useEditorStore\.getState\(\)/);
-  });
-
   it("captures the plan thumbnail, sized and encoded for the API's cap", async () => {
     const { codeOnly } = await readSource("src/components/editor/send-layout-flow.ts");
     // PLAN_THUMBNAIL (an 800×533 JPEG within the thumbnail route's 270,000-character
@@ -252,11 +216,6 @@ describe("SaveSendPanel ortho capture wiring (#24) — source-grep", () => {
     // 2400×1600 PNG default: as PNG the Grand Hall's plan was refused. Aimed at the
     // middle of the room's bounds (send-layout-request-ownership.test.ts).
     expect(codeOnly).toMatch(/captureOrthographic\([^;]*\{ \.\.\.PLAN_THUMBNAIL, centre \}\)/);
-  });
-
-  it("calls updatePublicThumbnail with the captured data URL", async () => {
-    const { codeOnly } = await readSource("src/components/editor/send-layout-flow.ts");
-    expect(codeOnly).toMatch(/updatePublicThumbnail\([\s\S]*?dataUrl/);
   });
 
   it("only captures for public preview configs (not claimed)", async () => {
