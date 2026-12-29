@@ -4,17 +4,6 @@ import {
   paginate,
 } from "../../utils/pagination.js";
 
-// ---------------------------------------------------------------------------
-// Pagination — query coercion + response envelope
-//
-// Every list route consumes `PaginationQuerySchema.parse(request.query)`
-// and wraps results with `paginate()`. Tests pin:
-//   - defaults (limit=20, offset=0)
-//   - upper bound on limit (anti-DoS cap at 100)
-//   - numeric coercion (Fastify delivers query params as strings)
-//   - envelope shape
-// ---------------------------------------------------------------------------
-
 describe("PaginationQuerySchema", () => {
   it("applies default limit=20 + offset=0 when both fields are missing", () => {
     const parsed = PaginationQuerySchema.parse({});

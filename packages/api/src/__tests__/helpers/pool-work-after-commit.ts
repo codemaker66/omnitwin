@@ -19,8 +19,6 @@ export interface PoolWorkAfterACommit {
   /** What the request then waits for on the pool. */
   readonly then: string;
   readonly line: number;
-  /** The writes that may have committed before it. */
-  readonly after: readonly string[];
 }
 
 type FunctionNode = ts.FunctionDeclaration | ts.FunctionExpression | ts.ArrowFunction | ts.MethodDeclaration;
@@ -45,7 +43,6 @@ const READS = new Set(["select", "selectDistinct", "selectDistinctOn", "query", 
 
 /** A write's place and what is known of its result: the names it was bound to, and the answers that mean nothing was written. */
 interface Written {
-  readonly text: string;
   readonly at: ts.Node;
   readonly names: readonly string[];
   readonly answers: Answers;
@@ -97,7 +94,7 @@ class PoolReading {
   private readonly imports = new Map<string, Map<string, string>>();
   private readonly effects = new Map<string, Effect>();
   private readonly answers = new Map<string, Answers>();
-  private readonly hits = new Map<string, Omit<PoolWorkAfterACommit, "after"> & { readonly after: Set<string> }>();
+  private readonly hits = new Map<string, PoolWorkAfterACommit>();
   private readonly walked = new Set<string>();
 
   constructor(source: ReadonlyMap<string, string>) {
@@ -117,7 +114,7 @@ class PoolReading {
       };
       visit(source);
     }
-    return [...this.hits.values()].map((place) => ({ ...place, after: [...place.after] }))
+    return [...this.hits.values()]
       .sort((a, b) => (a.file === b.file ? a.line - b.line : a.file < b.file ? -1 : 1));
   }
 
@@ -342,12 +339,10 @@ class PoolReading {
     return this.chain(call, pools) !== undefined && !isOutermost(call);
   }
 
-  found(known: Known, write: string, then: string, at: ts.Node): void {
+  found(known: Known, then: string, at: ts.Node): void {
     const line = at.getSourceFile().getLineAndCharacterOfPosition(at.getStart()).line + 1;
     const key = `${known.file}@${String(at.getStart())}`;
-    const place = this.hits.get(key) ?? { file: known.file, where: known.name, then, line, after: new Set<string>() };
-    place.after.add(write);
-    this.hits.set(key, place);
+    if (!this.hits.has(key)) this.hits.set(key, { file: known.file, where: known.name, then, line });
   }
 }
 
@@ -529,7 +524,7 @@ class Follower {
     const from = chained && callee.name.text === "catch" ? state : after;
     const meeting = this.reading.inChain(node, this.pools) ? undefined : this.reading.meets(this.known, node, this.pools, this.returned !== undefined);
     // What the call itself waits for comes before what it runs of ours.
-    if (meeting !== undefined && meeting.effect !== "none" && this.returned === undefined) for (const write of after) this.reading.found(this.known, write.text, meeting.text, node);
+    if (meeting !== undefined && meeting.effect !== "none" && this.returned === undefined && after.length > 0) this.reading.found(this.known, meeting.text, node);
     for (const argument of node.arguments) {
       const value = bare(argument);
       // A callback is taken as run where it is handed over, and as run more than once unless it handles one promise.
@@ -539,7 +534,7 @@ class Follower {
         after = either(after, ran) ?? after;
       } else after = this.expression(value, after);
     }
-    return meeting?.effect === "writes" ? [...after, { text: meeting.text, at: node, names, answers: meeting.answers }] : after;
+    return meeting?.effect === "writes" ? [...after, { at: node, names, answers: meeting.answers }] : after;
   }
 
   private inCallback(body: ts.Block, state: readonly Written[]): State {
