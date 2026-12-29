@@ -1,0 +1,12 @@
+{
+ "seen-the-older-number-counts-as-the-newer-read": {
+  "file": "packages/web/src/components/shared/guest-numbers/use-number-presses.ts",
+  "from": "if (what === \"told\" && sameNumbers(made.numbers, stood)) setHad",
+  "to": "if (what === \"told\") setHad"
+ },
+ "seen-a-waiting-button-is-wider": {
+  "file": "packages/web/src/components/shared/guest-numbers/event-guest-numbers.css",
+  "from": "min-width: 184px; padding-inline: 14px;",
+  "to": "min-width: 184px;"
+ }
+}
