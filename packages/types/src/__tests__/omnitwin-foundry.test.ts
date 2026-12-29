@@ -6,9 +6,11 @@ import {
   FOUNDRY_JOB_SPEC_V0,
   FOUNDRY_EVIDENCE_KINDS,
   FOUNDRY_INPUT_TYPES,
+  FoundryCanonicalActorSchema,
   FoundryIngestManifestV0Schema,
   FoundryJobSpecV0Schema,
   FoundryRightsSchema,
+  FoundryUtcInstantSchema,
   computeFoundryIngestManifestSha256,
   detectFoundryInputFile,
   validateFoundryJobRights,
@@ -636,6 +638,15 @@ describe("OmniTwin Foundry control-plane contracts", () => {
       executionIntent: "execute" as const,
     };
     expect(FoundryJobSpecV0Schema.safeParse(localTrainingExecution).success).toBe(false);
+  });
+
+  it("refuses a name with outer spaces or hidden marks, and a time that is not exact UTC", () => {
+    expect(FoundryCanonicalActorSchema.safeParse("operator@example.test").success).toBe(true);
+    for (const actor of [" operator@example.test", "operator\u202E@example.test"]) {
+      expect(FoundryCanonicalActorSchema.safeParse(actor).success).toBe(false);
+    }
+    expect(FoundryUtcInstantSchema.safeParse(NOW).success).toBe(true);
+    expect(FoundryUtcInstantSchema.safeParse("2026-07-12T10:00:00+00:00").success).toBe(false);
   });
 
   it("rejects cyclic stage plans", () => {
