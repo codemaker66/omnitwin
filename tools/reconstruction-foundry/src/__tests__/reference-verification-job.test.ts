@@ -340,7 +340,7 @@ describe("durable reference integrity verification", () => {
     const resumedCoordinator = new ReferenceIntegrityVerificationCoordinatorV0(optionsFor(fixture, {
       resumePolicy: "strong_local_filesystem_attested",
     }));
-    const recovered = await resumedCoordinator.recover(paused.control.jobId);
+    const recovered = await resumedCoordinator.inspect(paused.control.jobId);
     expect(recovered.phase).toBe("paused");
     const resumed = await resumedCoordinator.resume(paused.control.jobId);
     const completed = await resumed.completion;
@@ -518,7 +518,7 @@ describe("durable reference integrity verification", () => {
     );
 
     const recoveredCoordinator = new ReferenceIntegrityVerificationCoordinatorV0(optionsFor(fixture));
-    const recovered = await recoveredCoordinator.recover(paused.control.jobId);
+    const recovered = await recoveredCoordinator.inspect(paused.control.jobId);
     expect(recovered.phase).toBe("paused");
     const resumed = await recoveredCoordinator.resume(paused.control.jobId);
     expect((await resumed.completion).phase).toBe("succeeded");
@@ -581,7 +581,7 @@ describe("durable reference integrity verification", () => {
     );
     await writeFile(checkpointPath, Buffer.concat([await readFile(checkpointPath), Buffer.from(" ")]));
     const checkpointReader = new ReferenceIntegrityVerificationCoordinatorV0(optionsFor(checkpointFixture));
-    await expect(checkpointReader.recover(paused.control.jobId)).rejects.toMatchObject({
+    await expect(checkpointReader.inspect(paused.control.jobId)).rejects.toMatchObject({
       code: "REFERENCE_EVIDENCE_NOT_CANONICAL",
     });
 
@@ -610,7 +610,7 @@ describe("durable reference integrity verification", () => {
 
     await expect(coordinator.confirmRecords(complete.jobId)).resolves.toEqual(succeeded);
     // What shows, resumes or proves a check against the source still asks for it.
-    for (const needsSource of ["inspect", "recover", "resume", "verifyOutput"] as const) {
+    for (const needsSource of ["inspect", "resume", "verifyOutput"] as const) {
       await expect(coordinator[needsSource](complete.jobId)).rejects.toMatchObject({ code: "ENOENT" });
     }
 
@@ -711,7 +711,7 @@ describe("durable reference integrity verification", () => {
     const wrongKeyCoordinator = new ReferenceIntegrityVerificationCoordinatorV0(optionsFor(fixture, {
       recordAuthenticationKey: Buffer.alloc(32, 0x6b),
     }));
-    await expect(wrongKeyCoordinator.recover(paused.control.jobId)).rejects.toMatchObject({
+    await expect(wrongKeyCoordinator.inspect(paused.control.jobId)).rejects.toMatchObject({
       code: "REFERENCE_RECORD_AUTHENTICATION_FAILED",
     });
   });

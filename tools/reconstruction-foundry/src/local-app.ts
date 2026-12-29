@@ -332,7 +332,6 @@ export interface LocalFoundryPublicState {
 export interface LocalFoundryAppOptions {
   readonly source: string;
   readonly port?: number;
-  readonly host?: string;
   readonly sessionTtlMs?: number;
   /** Trusted process configuration only; never accepted from the browser. */
   readonly privateStateRoot?: string;
@@ -1298,10 +1297,6 @@ export function compileLocalFoundryQualityDecisionBoardV0(
 export async function startLocalFoundryApp(
   options: LocalFoundryAppOptions,
 ): Promise<LocalFoundryAppHandle> {
-  const host = options.host ?? LOCAL_FOUNDRY_HOST;
-  if (host !== LOCAL_FOUNDRY_HOST) {
-    throw new Error("The Foundry local app can bind only to 127.0.0.1 (this computer).");
-  }
   const source = options.source.trim();
   if (source.length === 0) throw new Error("Choose one source file or folder before starting the local app.");
   const requestedPort = options.port ?? 0;

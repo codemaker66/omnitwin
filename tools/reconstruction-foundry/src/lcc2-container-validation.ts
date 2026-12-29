@@ -22,7 +22,6 @@ const SPZ_HEADER_BYTES = 16;
 const SPZ_ALLOWED_FLAGS = 0x81;
 
 export type Lcc2ContainerValidationErrorCode =
-  | "cancelled"
   | "count_mismatch"
   | "invalid"
   | "source_changed"
@@ -44,7 +43,6 @@ export interface ValidateLcc2ContainerOptions {
   readonly expectedIdentity: ExpectedRegularFileIdentity;
   readonly expectedGaussianCount: number;
   readonly splatType: ".sog" | ".spz";
-  readonly signal?: AbortSignal;
 }
 
 interface ZipMember {
@@ -64,12 +62,6 @@ function fail(
   cause?: unknown,
 ): never {
   throw new Lcc2ContainerValidationError(code, message, cause);
-}
-
-function assertNotCancelled(signal: AbortSignal | undefined): void {
-  if (signal?.aborted === true) {
-    fail("cancelled", "LCC2 container validation was cancelled.");
-  }
 }
 
 function identityFromStats(metadata: Stats): ExpectedRegularFileIdentity {
@@ -117,12 +109,10 @@ async function readExact(
 async function* readHandleChunks(
   handle: FileHandle,
   fileSize: number,
-  signal: AbortSignal | undefined,
 ): AsyncGenerator<Buffer> {
   const buffer = Buffer.allocUnsafe(Math.min(1024 * 1024, Math.max(1, fileSize)));
   let position = 0;
   while (position < fileSize) {
-    assertNotCancelled(signal);
     const wanted = Math.min(buffer.length, fileSize - position);
     const { bytesRead } = await handle.read(buffer, 0, wanted, position);
     if (bytesRead === 0) return fail("source_changed", "SPZ source ended before its checked size.");
@@ -449,7 +439,6 @@ async function validateSog(
   handle: FileHandle,
   fileSize: number,
   expectedCount: number,
-  signal: AbortSignal | undefined,
 ): Promise<void> {
   const members = await parseZipMembers(handle, fileSize);
   const byName = new Map(members.map((member) => [member.name, member] as const));
@@ -478,7 +467,6 @@ async function validateSog(
   }
   const dimensionsByName = new Map<string, WebpDimensions>();
   for (const name of imagePlan.referencedFiles) {
-    assertNotCancelled(signal);
     const member = byName.get(name);
     if (member === undefined) return fail("invalid", `SOG meta.json references missing member ${name}.`);
     if (
@@ -490,7 +478,6 @@ async function validateSog(
       return fail("unsupported", `SOG WebP member ${name} must use the observed stored-WebP layout.`);
     }
     const bytes = await readExact(handle, member.uncompressedSize, member.dataOffset, `SOG WebP member ${name}`);
-    assertNotCancelled(signal);
     if (crc32(bytes) !== member.crc32) {
       return fail("invalid", `SOG member ${name} fails its ZIP CRC check.`);
     }
@@ -499,7 +486,6 @@ async function validateSog(
     } catch (error: unknown) {
       return fail("invalid", `SOG member ${name} is not a completely decodable WebP image.`, error);
     }
-    assertNotCancelled(signal);
   }
 
   const firstPerGaussian = imagePlan.perGaussianFiles[0];
@@ -557,7 +543,6 @@ async function validateSpz(
   handle: FileHandle,
   fileSize: number,
   expectedCount: number,
-  signal: AbortSignal | undefined,
 ): Promise<void> {
   if (fileSize < 18) return fail("invalid", "SPZ file is too short to contain a gzip stream and SPZ header.");
   const gzipMagic = await readExact(handle, 2, 0, "SPZ gzip header");
@@ -567,14 +552,13 @@ async function validateSpz(
   // Stream explicit-position reads through the identity-checked FileHandle.
   // This neither reopens the path nor gives a ReadStream ownership of the
   // descriptor, avoiding both replacement races and accidental handle close.
-  const compressed = Readable.from(readHandleChunks(handle, fileSize, signal), {
+  const compressed = Readable.from(readHandleChunks(handle, fileSize), {
     objectMode: false,
   });
   const gunzip = createGunzip();
   // Readable.pipe does not forward source errors to its destination. Forward
-  // them explicitly so an AbortError is observed by the async iterator and
-  // converted to the worker's structured cancellation result instead of
-  // becoming an unhandled process error.
+  // them explicitly so that a read that fails, or a file that ends early,
+  // reaches the async iterator below and not the process as an unhandled error.
   compressed.on("error", (error: Error) => {
     gunzip.destroy(error);
   });
@@ -585,7 +569,6 @@ async function validateSpz(
   let expectedBytes: number | undefined;
   try {
     for await (const value of gunzip) {
-      assertNotCancelled(signal);
       const chunk = Buffer.isBuffer(value) ? value : Buffer.from(value as Uint8Array);
       if (headerBytes < header.length) {
         const copied = Math.min(header.length - headerBytes, chunk.length);
@@ -624,7 +607,6 @@ async function validateSpz(
     }
   } catch (error: unknown) {
     if (error instanceof Lcc2ContainerValidationError) throw error;
-    if (signal?.aborted === true) return fail("cancelled", "SPZ validation was cancelled.", error);
     return fail("invalid", "SPZ gzip stream is malformed or fails its integrity check.", error);
   } finally {
     compressed.unpipe(gunzip);
@@ -637,7 +619,6 @@ async function validateSpz(
 }
 
 export async function validateLcc2Container(options: ValidateLcc2ContainerOptions): Promise<void> {
-  assertNotCancelled(options.signal);
   let handle: FileHandle;
   try {
     handle = await open(options.absolutePath, "r");
@@ -654,16 +635,10 @@ export async function validateLcc2Container(options: ValidateLcc2ContainerOption
       return fail("source_changed", `Declared LCC2 member changed before validation: ${options.relativePath}.`);
     }
     if (options.splatType === ".sog") {
-      await validateSog(handle, before.size, options.expectedGaussianCount, options.signal);
+      await validateSog(handle, before.size, options.expectedGaussianCount);
     } else {
-      await validateSpz(
-        handle,
-        before.size,
-        options.expectedGaussianCount,
-        options.signal,
-      );
+      await validateSpz(handle, before.size, options.expectedGaussianCount);
     }
-    assertNotCancelled(options.signal);
     const after = await handle.stat();
     const pathAfter = await lstat(options.absolutePath);
     if (

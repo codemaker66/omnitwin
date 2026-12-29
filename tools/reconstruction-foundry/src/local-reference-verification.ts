@@ -585,6 +585,3 @@ export class LocalReferenceVerificationControllerV0 {
     }
   }
 }
-
-export const LOCAL_REFERENCE_VERIFICATION_PRIVATE_RECORD_NOTICE_V0 =
-  "No full capture file is staged or uploaded. A small private resume record is saved in Foundry's private state area on this computer and may contain tiny pieces of source data.";

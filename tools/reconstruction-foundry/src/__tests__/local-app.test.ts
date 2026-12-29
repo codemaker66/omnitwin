@@ -394,17 +394,6 @@ describe("Foundry local companion app", () => {
     });
   });
 
-  it("refuses every non-loopback bind address", async () => {
-    await expect(startLocalFoundryApp({
-      source: "capture",
-      host: "0.0.0.0",
-    })).rejects.toThrow("only to 127.0.0.1");
-    await expect(startLocalFoundryApp({
-      source: "capture",
-      host: "localhost",
-    })).rejects.toThrow("only to 127.0.0.1");
-  });
-
   it("uses a different high-entropy token for each local session", async () => {
     const first = await startLocalFoundryApp({ source: "capture-a" });
     const second = await startLocalFoundryApp({ source: "capture-b" });
