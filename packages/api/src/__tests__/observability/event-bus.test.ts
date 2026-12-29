@@ -23,12 +23,7 @@ function silentLogger(): FastifyBaseLogger {
   return Fastify({ logger: false }).log;
 }
 
-const snapshotPayload = {
-  configId: "cfg-1",
-  snapshotId: "snap-1",
-  version: 1,
-  sourceHash: "0".repeat(64),
-};
+const accessPayload = { userId: "user-1", clerkId: null, at: "2026-01-01T00:00:00.000Z" };
 
 beforeEach(() => {
   __resetRegistryForTests();
@@ -37,28 +32,28 @@ beforeEach(() => {
 describe("event-bus", () => {
   it("emit with no subscribers is a no-op (no throw)", () => {
     expect(() => {
-      emit(silentLogger(), "snapshot.created", snapshotPayload);
+      emit(silentLogger(), "access.changed", accessPayload);
     }).not.toThrow();
   });
 
   it("fires a registered subscriber", async () => {
     const handler = vi.fn();
-    subscribe("snapshot.created", { name: "test-subscriber", handle: handler });
+    subscribe("access.changed", { name: "test-subscriber", handle: handler });
 
-    emit(silentLogger(), "snapshot.created", snapshotPayload);
+    emit(silentLogger(), "access.changed", accessPayload);
 
     await new Promise((r) => setTimeout(r, 0));
     expect(handler).toHaveBeenCalledTimes(1);
-    expect(handler).toHaveBeenCalledWith(snapshotPayload);
+    expect(handler).toHaveBeenCalledWith(accessPayload);
   });
 
   it("fires multiple subscribers in registration order", async () => {
     const order: string[] = [];
-    subscribe("snapshot.created", { name: "first", handle: () => { order.push("first"); } });
-    subscribe("snapshot.created", { name: "second", handle: () => { order.push("second"); } });
-    subscribe("snapshot.created", { name: "third", handle: () => { order.push("third"); } });
+    subscribe("access.changed", { name: "first", handle: () => { order.push("first"); } });
+    subscribe("access.changed", { name: "second", handle: () => { order.push("second"); } });
+    subscribe("access.changed", { name: "third", handle: () => { order.push("third"); } });
 
-    emit(silentLogger(), "snapshot.created", snapshotPayload);
+    emit(silentLogger(), "access.changed", accessPayload);
     await new Promise((r) => setTimeout(r, 0));
 
     expect(order).toEqual(["first", "second", "third"]);
@@ -66,13 +61,13 @@ describe("event-bus", () => {
 
   it("a throwing subscriber does not prevent later subscribers", async () => {
     const laterHandler = vi.fn();
-    subscribe("snapshot.created", {
+    subscribe("access.changed", {
       name: "crasher",
       handle: () => { throw new Error("boom"); },
     });
-    subscribe("snapshot.created", { name: "runs-after-crash", handle: laterHandler });
+    subscribe("access.changed", { name: "runs-after-crash", handle: laterHandler });
 
-    emit(silentLogger(), "snapshot.created", snapshotPayload);
+    emit(silentLogger(), "access.changed", accessPayload);
     await new Promise((r) => setTimeout(r, 0));
 
     expect(laterHandler).toHaveBeenCalledTimes(1);
@@ -82,12 +77,12 @@ describe("event-bus", () => {
     const errorSpy = vi.fn();
     const logger = { ...silentLogger(), error: errorSpy } as FastifyBaseLogger;
 
-    subscribe("snapshot.created", {
+    subscribe("access.changed", {
       name: "crasher",
       handle: () => { throw new Error("boom"); },
     });
 
-    emit(logger, "snapshot.created", snapshotPayload);
+    emit(logger, "access.changed", accessPayload);
     await new Promise((r) => setTimeout(r, 0));
 
     expect(errorSpy).toHaveBeenCalled();
@@ -95,22 +90,22 @@ describe("event-bus", () => {
     expect(firstCallArgs).toBeDefined();
     if (firstCallArgs !== undefined) {
       const ctx = firstCallArgs[0] as Record<string, unknown>;
-      expect(ctx["event"]).toBe("snapshot.created");
+      expect(ctx["event"]).toBe("access.changed");
       expect(ctx["subscriber"]).toBe("crasher");
     }
   });
 
   it("unsubscribe prevents later events reaching the handler", async () => {
     const handler = vi.fn();
-    const off = subscribe("snapshot.created", { name: "x", handle: handler });
+    const off = subscribe("access.changed", { name: "x", handle: handler });
 
-    emit(silentLogger(), "snapshot.created", snapshotPayload);
+    emit(silentLogger(), "access.changed", accessPayload);
     await new Promise((r) => setTimeout(r, 0));
     expect(handler).toHaveBeenCalledTimes(1);
 
     off();
 
-    emit(silentLogger(), "snapshot.created", snapshotPayload);
+    emit(silentLogger(), "access.changed", accessPayload);
     await new Promise((r) => setTimeout(r, 0));
     expect(handler).toHaveBeenCalledTimes(1);
   });

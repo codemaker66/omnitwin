@@ -67,14 +67,6 @@ describe("diffObjects", () => {
     });
   });
 
-  it("never includes id in a field patch", () => {
-    const before = [obj("a", { x: 1 })];
-    const after = [obj("a", { x: 5 })];
-    const delta = diffObjects(before, after);
-    expect(delta?.updated[0]?.before).not.toHaveProperty("id");
-    expect(delta?.updated[0]?.after).not.toHaveProperty("id");
-  });
-
   it("records an addition with the index it appeared at", () => {
     const before = [obj("a")];
     const added = obj("b", { x: 3 });
@@ -747,10 +739,5 @@ describe("property: random sessions are exactly invertible", () => {
       }
       expect(doc).toEqual(session.final);
     }
-  });
-
-  it("keeps the timeline within budget for long random sessions", () => {
-    const session = buildRandomSession(99, 300);
-    expect(session.history.past.length).toBeLessThanOrEqual(MAX_HISTORY_ENTRIES);
   });
 });

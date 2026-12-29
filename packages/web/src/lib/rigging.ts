@@ -48,7 +48,6 @@ export interface BridleInput {
  * entered (redteam fix-first 2).
  */
 export interface RiggingAssessment {
-  readonly suspendedLoadKg: number;
   /** Tension carried by each leg / the single point, kg. */
   readonly legTensionKg: number;
   /** The WLL entered, or null when none is recorded. */
@@ -107,7 +106,7 @@ export function assessRigging(input: BridleInput): RiggingAssessment {
     }
   }
 
-  return { suspendedLoadKg, legTensionKg: tension, pointWllKg, utilizationPercent, headroomKg, overWll, warnings };
+  return { legTensionKg: tension, pointWllKg, utilizationPercent, headroomKg, overWll, warnings };
 }
 
 export const RIGGING_PLANNING_DISCLAIMER =

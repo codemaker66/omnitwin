@@ -1,9 +1,5 @@
 import { z } from "zod";
 
-// ---------------------------------------------------------------------------
-// Pagination — parse query params, format response envelope
-// ---------------------------------------------------------------------------
-
 const MAX_LIMIT = 100;
 const DEFAULT_LIMIT = 20;
 
@@ -23,7 +19,6 @@ export interface PaginatedResponse<T> {
   };
 }
 
-/** Wraps a data array + total count into the paginated envelope. */
 export function paginate<T>(
   data: readonly T[],
   total: number,

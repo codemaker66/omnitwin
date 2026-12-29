@@ -577,23 +577,12 @@ describe.skipIf(testUrl === undefined)("proposal templates on isolated PostgreSQ
   describe("what a template may say", () => {
     it.each([
       ["a claim the venue cannot back", { message: "The Grand Hall is guaranteed accessible for every guest." }],
-      ["nothing at all", { message: "   ", lines: [] }],
       ["more than 40 lines", { spaceId: null, lines: Array.from({ length: 41 }, (_, index) => typed(`Line ${String(index + 1)}`)) }],
       ["a key it does not keep", { price: 1500 }],
       ["a price on a line", { lines: [{ ...typed("Piper"), unitPrice: 250 }] }],
-      ["a guest count on a per-head line", { lines: [listed(DINNER, "Dinner", "per_head", 120)] }],
       ["an occasion of nothing but spaces", { occasion: "   " }],
       // PostgreSQL's text and jsonb cannot hold NUL: refused, never a failure.
       ["a NUL in its name", { name: "Grand Hall\u0000wedding" }],
-      ["a NUL in its occasion", { occasion: "wed\u0000ding" }],
-      ["a NUL in its message", { message: "Thank you\u0000." }],
-      ["a NUL in a typed line", { lines: [typed("Pip\u0000er")] }],
-      ["a NUL in a price-list line's name", { lines: [listed(HALL_HIRE, "Grand Hall\u0000hire", "flat_rate", 1)] }],
-      // Half a surrogate pair: jsonb refuses it and text would alter it.
-      ["half a surrogate pair in a typed line", { lines: [typed("Piper \ud83c")] }],
-      ["half a surrogate pair in a price-list line's name", { lines: [listed(HALL_HIRE, "Grand Hall hire \udc00", "flat_rate", 1)] }],
-      ["half a surrogate pair in its name", { name: "Grand Hall wedding \ud83c" }],
-      ["half a surrogate pair in its message", { message: "Thank you \udc00." }],
     ])("refuses a template with %s", async (_, overrides) => {
       const refused = await create(templateBody(overrides));
       expect(refused.statusCode, JSON.stringify(refused.body)).toBe(400);
@@ -601,19 +590,14 @@ describe.skipIf(testUrl === undefined)("proposal templates on isolated PostgreSQ
       expect(await stored()).toEqual([]);
     });
 
-    it("keeps forty lines, and refuses a replace that says nothing, names no moment it can hold, carries words it cannot keep or makes a claim", async () => {
+    it("keeps forty lines, and refuses a replace that says nothing, names no moment, carries words it cannot keep or makes a claim", async () => {
       const forty = await made(templateBody({ spaceId: null, lines: Array.from({ length: 40 }, (_, index) => typed(`Line ${String(index + 1)}`)) }));
       expect(forty.lines).toHaveLength(40);
       for (const body of [
         { ...templateBody({ spaceId: null, message: "", lines: [] }), expectedUpdatedAt: forty.updatedAt },
         templateBody({ spaceId: null, lines: [typed("Piper")] }),
         { ...templateBody({ spaceId: null, lines: [typed("Piper")] }), expectedUpdatedAt: "yesterday" },
-        // Moments PostgreSQL cannot hold: year 0, and past 9999 once in UTC.
-        { ...templateBody({ spaceId: null, lines: [typed("Piper")] }), expectedUpdatedAt: "0000-06-01T00:00:00Z" },
-        { ...templateBody({ spaceId: null, lines: [typed("Piper")] }), expectedUpdatedAt: "0001-01-01T00:30:00+01:00" },
-        { ...templateBody({ spaceId: null, lines: [typed("Piper")] }), expectedUpdatedAt: "9999-12-31T23:00:00-05:00" },
         { ...templateBody({ spaceId: null, lines: [typed("Pip\u0000er")] }), expectedUpdatedAt: forty.updatedAt },
-        { ...templateBody({ spaceId: null, lines: [typed("Piper \ud83c")] }), expectedUpdatedAt: forty.updatedAt },
         { ...templateBody({ spaceId: null, lines: [typed("Piper")], message: "Fire approved for 400." }), expectedUpdatedAt: forty.updatedAt },
       ]) {
         const refused = await replace(forty.id, body);

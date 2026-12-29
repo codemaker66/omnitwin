@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import { TRADES_HALL_ROOM_CAPACITIES } from "@omnitwin/types";
 import { allFreshCopy } from "../fresh/fresh-copy.js";
 import {
-  HOME_FOOT_TWIN,
-  HOME_HERO_TOUR,
   allHomeCopy,
   roomCapacityLine,
 } from "../home-copy.js";
@@ -36,11 +34,6 @@ describe("roomCapacityLine", () => {
 });
 
 describe("the front door's wording", () => {
-  it("names the panorama tour plainly", () => {
-    expect(HOME_HERO_TOUR).toBe("Take the panorama tour");
-    expect(HOME_FOOT_TWIN).toBe("Panorama tour");
-  });
-
   it.each([
     ["the front door", allHomeCopy],
     ["/fresh", allFreshCopy],

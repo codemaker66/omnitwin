@@ -1,4 +1,4 @@
-import { applyFilter, biquadCoefficients, fft } from "../planner-sound-render.js";
+import { biquadCoefficients, fft } from "../planner-sound-render.js";
 
 // ---------------------------------------------------------------------------
 // Measuring a render (T-700).
@@ -9,23 +9,11 @@ import { applyFilter, biquadCoefficients, fft } from "../planner-sound-render.js
 // the later tasks' tests read. All are plain arithmetic over samples.
 // ---------------------------------------------------------------------------
 
-/** The Q of the octave band-pass: two cascaded stages of 1.414 span about an octave. */
-const OCTAVE_Q = 1.414;
-
 /** Smallest power of two that holds `length` samples. */
 function powerOfTwoAtLeast(length: number): number {
   let n = 1;
   while (n < length) n <<= 1;
   return n;
-}
-
-/** The part of `samples` within an octave of `centreHz`: two cascaded RBJ band-passes, on a copy. */
-export function octaveBandpass(samples: Float32Array, centreHz: number, sampleRate: number): Float32Array {
-  const out = Float32Array.from(samples);
-  const stage = { type: "bandpass", hz: centreHz, q: OCTAVE_Q } as const;
-  applyFilter(out, stage, sampleRate);
-  applyFilter(out, stage, sampleRate);
-  return out;
 }
 
 /** The order of each edge of the steep octave band-pass. */
@@ -60,8 +48,8 @@ function runBiquadInPlace(
 }
 
 /**
- * The part of `samples` within the octave about `centreHz`, cut far more
- * steeply than `octaveBandpass`: a 24th-order Butterworth high-pass at the
+ * The part of `samples` within the octave about `centreHz`, cut
+ * steeply: a 24th-order Butterworth high-pass at the
  * octave's lower edge (centre ÷ √2) and a 24th-order low-pass at its upper
  * edge (centre × √2), each a cascade of biquads, run in double precision on a
  * copy. Each edge is 3 dB down; half an octave beyond it the cut is about
@@ -114,15 +102,14 @@ export function schroederT20(samples: Float32Array, sampleRate: number): number 
   return slope < 0 ? -60 / slope : 0;
 }
 
-/** The power of each bin up to Nyquist, from one transform of `samples` (Hann-windowed when `window` is set). */
-function powerSpectrum(samples: Float32Array, window: boolean): { readonly power: Float64Array; readonly n: number } {
+/** The power of each bin up to Nyquist, from one transform of `samples`. */
+function powerSpectrum(samples: Float32Array): { readonly power: Float64Array; readonly n: number } {
   const n = powerOfTwoAtLeast(Math.max(samples.length, 2));
   const re = new Float64Array(n);
   const im = new Float64Array(n);
   const length = samples.length;
   for (let i = 0; i < length; i += 1) {
-    const w = window && length > 1 ? 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (length - 1)) : 1;
-    re[i] = (samples[i] ?? 0) * w;
+    re[i] = samples[i] ?? 0;
   }
   fft(re, im);
   const power = new Float64Array(n / 2 + 1);
@@ -137,7 +124,7 @@ function powerSpectrum(samples: Float32Array, window: boolean): { readonly power
  */
 export function bandEnergy(samples: Float32Array, sampleRate: number, loHz: number, hiHz: number): number {
   if (samples.length === 0) return 0;
-  const { power, n } = powerSpectrum(samples, false);
+  const { power, n } = powerSpectrum(samples);
   const loBin = Math.max(0, Math.ceil((loHz / sampleRate) * n));
   const hiBin = Math.min(n / 2 + 1, Math.ceil((hiHz / sampleRate) * n));
   let sum = 0;
@@ -149,29 +136,16 @@ export function bandEnergy(samples: Float32Array, sampleRate: number, loHz: numb
   return sum / n;
 }
 
-/** The power-weighted mean frequency in Hz (0 for silence), read through a Hann window so a tone's leakage stays symmetric. */
-export function spectralCentroidHz(samples: Float32Array, sampleRate: number): number {
-  if (samples.length < 2) return 0;
-  const { power, n } = powerSpectrum(samples, true);
-  let weighted = 0, total = 0;
-  for (let k = 1; k <= n / 2; k += 1) {
-    const p = power[k] ?? 0;
-    weighted += p * ((k * sampleRate) / n);
-    total += p;
-  }
-  return total > 0 ? weighted / total : 0;
-}
-
 /**
  * The power-weighted mean frequency of the whole render, in Hz (0 for
  * silence), read unwindowed: the spectral centroid of a sound that starts at
  * its loudest and dies away by its own end, so it needs no window.
- * spectralCentroidHz's Hann window over the whole buffer weights its middle,
- * where only the slowest tail is left, and all but hides the landing itself.
+ * A Hann window over the whole buffer would weight its middle,
+ * where only the slowest tail is left, and all but hide the landing itself.
  */
 export function brightnessHz(samples: Float32Array, sampleRate: number): number {
   if (samples.length < 2) return 0;
-  const { power, n } = powerSpectrum(samples, false);
+  const { power, n } = powerSpectrum(samples);
   let weighted = 0, total = 0;
   for (let k = 1; k <= n / 2; k += 1) {
     const p = power[k] ?? 0;
@@ -276,32 +250,8 @@ export function kWeighted(channel: ArrayLike<number>, sampleRate: number): Float
   return runBiquad(runBiquad(channel, kShelf(sampleRate)), kHighPass(sampleRate));
 }
 
-const kWeight = kWeighted;
-
-/** Samples whose K-weighted power (both channels summed) is below -70 dB do not count. */
-const LOUDNESS_GATE = 1e-7;
-/** What a render with nothing above the gate reads as. */
+/** What a silent render reads as. */
 const SILENT_DB = -120;
-
-/**
- * How loud a sound seems, in dB: both channels through the two BS.1770
- * K-weighting stages, then the mean of the summed squared samples, taken only
- * over the samples above -70 dB, so a long quiet tail does not dilute a short
- * sound. A 1 kHz sine at -20 dBFS in both channels reads about -20 dB.
- */
-export function kWeightedLoudness(left: Float32Array, right: Float32Array, sampleRate: number): number {
-  const l = kWeight(left, sampleRate);
-  const r = kWeight(right, sampleRate);
-  const length = Math.min(l.length, r.length);
-  let sum = 0, counted = 0;
-  for (let i = 0; i < length; i += 1) {
-    const power = (l[i] ?? 0) ** 2 + (r[i] ?? 0) ** 2;
-    if (power < LOUDNESS_GATE) continue;
-    sum += power;
-    counted += 1;
-  }
-  return counted > 0 ? 10 * Math.log10(sum / counted) : SILENT_DB;
-}
 
 /** BS.1770's momentary block, and the hop it is read at. */
 const MOMENTARY_S = 0.4;
@@ -311,7 +261,7 @@ const MOMENTARY_HOP_S = 0.01;
  * The loudest moment of channels already K-weighted, in dB: the mean of their
  * summed squares over a 400 ms window, read every 10 ms, ungated, at its
  * maximum over the render (BS.1770's momentary loudness, without its
- * -0.691 dB offset, as kWeightedLoudness reads). A render shorter than the
+ * -0.691 dB offset). A render shorter than the
  * window is read with silence after it, so a short sound reads quieter than
  * the same sound held: duration counts, and a long ring reads its length.
  */
@@ -335,8 +285,8 @@ export function momentaryMaxOfWeighted(channels: readonly ArrayLike<number>[], s
 
 /**
  * How loud a set-down is, in dB (ruling R45): both channels through the two
- * BS.1770 K-weighting stages, then momentaryMaxOfWeighted. Unlike
- * kWeightedLoudness it is not gated, so it is exactly linear: scaling the
+ * BS.1770 K-weighting stages, then momentaryMaxOfWeighted. It is
+ * not gated, so it is exactly linear: scaling the
  * input by k moves it by 20 log10 k.
  */
 export function momentaryMaxLoudness(left: ArrayLike<number>, right: ArrayLike<number>, sampleRate: number): number {

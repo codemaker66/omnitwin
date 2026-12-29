@@ -1,0 +1,353 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/api/src/__tests__/events.test.ts",
+    "packages/api/src/__tests__/ai-assistant-anthropic.test.ts",
+    "packages/api/src/__tests__/observability/event-bus.test.ts",
+    "packages/types/src/__tests__/placement-containment.test.ts",
+    "packages/api/src/__tests__/role-vocabulary-migration.test.ts",
+    "packages/types/src/__tests__/client-file.test.ts",
+    "packages/types/src/__tests__/event-sheet-rendering.test.ts",
+    "packages/types/src/__tests__/proposal-template.test.ts",
+    "packages/types/src/__tests__/twin.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/state-machines/config-review.test.ts",
+    "packages/types/src/__tests__/canonical-layout-snapshot.test.ts",
+    "packages/api/src/__tests__/integration.test.ts",
+    "packages/types/src/__tests__/artifact-type.test.ts",
+    "packages/types/src/__tests__/data-sufficiency.test.ts",
+    "packages/types/src/__tests__/inventory-reservations.test.ts",
+    "packages/types/src/__tests__/runtime-qa-record.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40
+   }
+  },
+  {
+   "files": [
+    "packages/types/src/__tests__/layout-validator-stacks.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "mod": [
+     0,
+     4
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "mod": [
+     0,
+     4
+    ]
+   }
+  }
+ ],
+ "2": [
+  {
+   "files": [
+    "packages/api/src/__tests__/room-layout-timeline-routes.test.ts",
+    "packages/api/src/__tests__/services/review-sessions.test.ts",
+    "packages/api/src/__tests__/proposal-layout-snapshot.test.ts",
+    "packages/api/src/__tests__/event-architect-routes.test.ts",
+    "packages/api/src/__tests__/sheet-paper-check.test.ts",
+    "packages/types/src/__tests__/configuration-review.test.ts",
+    "packages/types/src/__tests__/evidence-runtime.test.ts",
+    "packages/types/src/__tests__/review-gate.test.ts",
+    "packages/types/src/__tests__/user.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40
+   }
+  },
+  {
+   "files": [
+    "packages/types/src/__tests__/space.test.ts",
+    "packages/api/src/__tests__/ws/layout-live.test.ts",
+    "packages/api/src/__tests__/ops-handoff-routes.test.ts",
+    "packages/types/src/__tests__/enquiry.test.ts",
+    "packages/api/src/__tests__/middleware/error-normalizer.test.ts",
+    "packages/types/src/__tests__/asset-version.test.ts",
+    "packages/types/src/__tests__/enquiry-module-imports.test.ts",
+    "packages/types/src/__tests__/layout-proof-object.test.ts",
+    "packages/types/src/__tests__/scene.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40
+   }
+  },
+  {
+   "files": [
+    "packages/types/src/__tests__/layout-validator-stacks.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "mod": [
+     1,
+     4
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "mod": [
+     1,
+     4
+    ],
+    "most": 0
+   }
+  }
+ ],
+ "3": [
+  {
+   "files": [
+    "packages/types/src/__tests__/plan-rows-derivation.golden.test.ts",
+    "packages/api/src/__tests__/placed-objects.test.ts",
+    "packages/api/src/__tests__/public-discovery.test.ts",
+    "packages/api/src/__tests__/event-mission-control.test.ts",
+    "packages/types/src/__tests__/action-log-batch.test.ts",
+    "packages/types/src/__tests__/configuration-sheet-snapshot.test.ts",
+    "packages/types/src/__tests__/hallkeeper-accessories.test.ts",
+    "packages/types/src/__tests__/room-layout-timeline.test.ts",
+    "packages/web/src/api/__tests__/room-layout-timeline-api.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/inventory-reservation-projection.test.ts",
+    "packages/types/src/__tests__/ai-usage.test.ts",
+    "packages/api/src/__tests__/pricing-rules.test.ts",
+    "packages/api/src/__tests__/eval-support.test.ts",
+    "packages/api/src/__tests__/state-machines/config-review-exhaustive.test.ts",
+    "packages/api/src/__tests__/migration-readiness.test.ts",
+    "packages/types/src/__tests__/booking.test.ts",
+    "packages/types/src/__tests__/event-name.test.ts",
+    "packages/types/src/__tests__/omnitwin-foundry.test.ts",
+    "packages/types/src/__tests__/trades-hall-room-floors.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40
+   }
+  },
+  {
+   "files": [
+    "packages/types/src/__tests__/layout-validator-stacks.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "mod": [
+     2,
+     4
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "mod": [
+     2,
+     4
+    ],
+    "most": 0
+   }
+  }
+ ],
+ "4": [
+  {
+   "files": [
+    "packages/api/src/__tests__/utils/pagination.test.ts",
+    "packages/types/src/__tests__/furniture.test.ts",
+    "packages/types/src/__tests__/event-plan-lifecycle.test.ts",
+    "packages/api/src/__tests__/state-machine.test.ts",
+    "packages/api/src/__tests__/integration-database-target.test.ts",
+    "packages/types/src/__tests__/ai-draft-commitments.test.ts",
+    "packages/types/src/__tests__/configuration.test.ts",
+    "packages/types/src/__tests__/hallkeeper-instructions.test.ts",
+    "packages/types/src/__tests__/runtime-composition-decision.test.ts",
+    "packages/web/src/hooks/__tests__/use-room-layout-timeline.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/money.test.ts",
+    "packages/types/src/__tests__/asset-catalogue.test.ts",
+    "packages/api/src/__tests__/venue-inventory-first-count.test.ts",
+    "packages/api/src/__tests__/jobs-health.test.ts",
+    "packages/api/src/scripts/__tests__/publish-splat-tiles.test.ts",
+    "packages/api/src/__tests__/public-config.test.ts",
+    "packages/types/src/__tests__/client-event-schedule.test.ts",
+    "packages/types/src/__tests__/event-requirements.test.ts",
+    "packages/types/src/__tests__/plan-rows.test.ts",
+    "packages/types/src/__tests__/trades-hall-venue-truth.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40
+   }
+  },
+  {
+   "files": [
+    "packages/types/src/__tests__/layout-validator-stacks.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "mod": [
+     3,
+     4
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "mod": [
+     3,
+     4
+    ],
+    "most": 0
+   }
+  }
+ ]
+}

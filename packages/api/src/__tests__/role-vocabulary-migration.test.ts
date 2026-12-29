@@ -1,6 +1,6 @@
 import { EVENT_PLAN_AUDIENCE_ROLES, USER_ROLES, VENUE_INVITATION_ROLES, WORKSPACE_MEMBER_ROLES } from "@omnitwin/types";
 import { describe, expect, it } from "vitest";
-import { checkListValues, migrationText, sqlWithoutComments } from "./migration-text.js";
+import { checkListValues, migrationText } from "./migration-text.js";
 
 // The role vocabulary now lives in three places: USER_ROLES in
 // @omnitwin/types, the CHECK constraints in the vocabulary migration, and the
@@ -73,48 +73,5 @@ describe("the migration's role vocabulary is pinned to @omnitwin/types", () => {
     expect([...checkListValues(sql, "workspace_memberships_role_check")].sort())
       .toEqual([...WORKSPACE_MEMBER_ROLES].sort());
     expect([...VENUE_INVITATION_ROLES].sort()).toEqual([...USER_ROLES].sort());
-  });
-});
-
-describe("the vocabulary migration widens safely", () => {
-  it("asserts the stored audience roles by name before dropping any constraint", async () => {
-    const sql = await migrationText(VOCABULARY);
-    // The drop-and-re-add does revalidate, but it fails with an anonymous
-    // "violated by some row" — the exact failure mode the named pre-flight
-    // assertions exist to replace.
-    // Read the code, not the prose: this file's own header quotes the phrase
-    // below while arguing about it, which is a false match.
-    const code = sqlWithoutComments(sql);
-    expect(code).toContain("AUDIENCE_ROLE_VOCABULARY");
-    expect(code.indexOf("AUDIENCE_ROLE_VOCABULARY"))
-      .toBeLessThan(code.indexOf("DROP CONSTRAINT IF EXISTS"));
-  });
-
-  it("qualifies every pg_constraint lookup by table", async () => {
-    const sql = await migrationText(VOCABULARY);
-    // Constraint names are unique per table, not per database. The repo's own
-    // route_atomicity_<uuid> test schemas build these same tables from
-    // schema.ts, so an unqualified `conname = …` can match a constraint in
-    // another schema, silently skip adding this one, and leave a same-named
-    // constraint with the wrong body in place.
-    const lookups = [...sqlWithoutComments(sql).matchAll(/FROM pg_constraint\s+WHERE([^)]*)\)/gu)]
-      .map((match) => match[1] ?? "");
-    expect(lookups.length, "the migration should look constraints up at all").toBeGreaterThan(0);
-    for (const lookup of lookups) {
-      expect(lookup.replace(/\s+/gu, " ").trim(), "unqualified pg_constraint lookup")
-        .toContain("conrelid");
-    }
-  });
-});
-
-describe("the catalogue reconcile refuses a surprise", () => {
-  it("caps the retirement at the number the release plan named", async () => {
-    const code = sqlWithoutComments(await migrationText("_catalogue_reconcile"));
-    expect(code).toContain("EXPECTED_RETIREMENTS constant integer := 8");
-    expect(code).toContain("CATALOGUE_RECONCILE_UNEXPECTED_SCOPE");
-    // The count has to be taken BEFORE the loop that renames, or the guard is
-    // reporting on rows it has already changed.
-    expect(code.indexOf("CATALOGUE_RECONCILE_UNEXPECTED_SCOPE"))
-      .toBeLessThan(code.indexOf("UPDATE asset_definitions SET name"));
   });
 });

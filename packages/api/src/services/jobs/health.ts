@@ -1,7 +1,6 @@
-import type { PublicWorkerHealth } from "@omnitwin/types";
+import type { JobWorkerStatus, PublicWorkerHealth } from "@omnitwin/types";
 import type { FastifyInstance } from "fastify";
 import { installedJobWorker } from "./wake.js";
-import type { JobWorkerStatus } from "./worker.js";
 
 // ---------------------------------------------------------------------------
 // The job list (T-702): GET /health/worker, the check from outside.
