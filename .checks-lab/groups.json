@@ -1,0 +1,161 @@
+{
+ "3": [
+  {
+   "files": [
+    "packages/web/src/__tests__/EditorPage.chrome-hud.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 90,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 24,
+    "lMinutes": 7,
+    "hPasses": 40,
+    "mod": [
+     0,
+     2
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/__tests__/EditorPage.chrome-hud.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 90,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 24,
+    "lMinutes": 7,
+    "hPasses": 40,
+    "mod": [
+     1,
+     2
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/__tests__/EditorPage.chrome-v2.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 90,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 24,
+    "lMinutes": 7,
+    "hPasses": 40
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/__tests__/editor-bridge.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 90,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 24,
+    "lMinutes": 7,
+    "hPasses": 40,
+    "mod": [
+     0,
+     3
+    ]
+   }
+  }
+ ],
+ "4": [
+  {
+   "files": [
+    "packages/web/src/__tests__/editor-bridge.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 90,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 24,
+    "lMinutes": 7,
+    "hPasses": 40,
+    "mod": [
+     1,
+     3
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/__tests__/editor-bridge.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 90,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 24,
+    "lMinutes": 7,
+    "hPasses": 40,
+    "mod": [
+     2,
+     3
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/__tests__/room-mesh.test.ts",
+    "packages/web/src/lib/__tests__/event-chair.test.ts",
+    "packages/web/src/__tests__/native-splat-stack.test.ts",
+    "packages/web/src/lib/__tests__/frozen-layout-room.test.ts",
+    "packages/web/src/lib/__tests__/editor-save-status.test.ts",
+    "packages/web/src/lib/__tests__/perf.test.ts",
+    "packages/web/src/lib/__tests__/beo-provenance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 90,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 8,
+    "lMinutes": 20,
+    "hPasses": 40
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/events/ClientEventSchedule.test.tsx",
+    "packages/web/src/__tests__/localstorage-cap.test.ts",
+    "packages/web/src/pages/diary/lib/__tests__/undo-stack.test.ts",
+    "packages/web/src/lib/__tests__/selection.test.ts",
+    "packages/web/src/lib/__tests__/lighting.test.ts",
+    "packages/web/src/__tests__/TwinPage.test.tsx",
+    "packages/web/src/pages/fresh/__tests__/fresh.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 90,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 8,
+    "lMinutes": 20,
+    "hPasses": 40
+   }
+  }
+ ]
+}

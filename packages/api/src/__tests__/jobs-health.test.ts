@@ -1,8 +1,7 @@
-import { PublicWorkerHealthSchema } from "@omnitwin/types";
+import { PublicWorkerHealthSchema, type JobWorkerStatus } from "@omnitwin/types";
 import Fastify from "fastify";
 import { describe, expect, it } from "vitest";
 import { registerJobWorkerHealth, workerHealth } from "../services/jobs/health.js";
-import type { JobWorkerStatus } from "../services/jobs/worker.js";
 
 // T-702: GET /health/worker, the check from outside. It answers from the
 // worker's memory only, so its rule is a pure function of a status and a

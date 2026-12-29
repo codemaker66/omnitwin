@@ -70,6 +70,7 @@ describe("placementInFloor: the centre is on the floor, to one millimetre", () =
     expect(placementInFloor(at(10.0005, 5), SQUARE)).toBe(true);
     expect(placementInFloor(at(10.001, 5), SQUARE)).toBe(true);
     expect(placementInFloor(at(-0.001, 5), SQUARE)).toBe(true);
+    expect(placementInFloor(at(5, -0.001), SQUARE)).toBe(true);
     expect(placementInFloor(at(10.0015, 5), SQUARE)).toBe(false);
     expect(placementInFloor(at(10.002, 5), SQUARE)).toBe(false);
     expect(placementInFloor(at(5, -0.002), SQUARE)).toBe(false);

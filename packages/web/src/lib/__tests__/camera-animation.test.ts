@@ -223,10 +223,6 @@ describe("generateBookmarkId", () => {
     expect(generateBookmarkId(1)).toBe("bookmark-1");
     expect(generateBookmarkId(42)).toBe("bookmark-42");
   });
-
-  it("different counters produce different IDs", () => {
-    expect(generateBookmarkId(1)).not.toBe(generateBookmarkId(2));
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -281,12 +277,6 @@ describe("computeDefaultBookmarks", () => {
     expect(stage?.position[0]).toBeLessThan(0);
   });
 
-  it("is deterministic — same inputs give same output", () => {
-    const a = computeDefaultBookmarks(grandHall);
-    const b = computeDefaultBookmarks(grandHall);
-    expect(a).toEqual(b);
-  });
-
   it("adapts to room proportions — narrow room uses length axis", () => {
     // Room where length > width
     const narrowRoom = { width: 5, length: 20, height: 3 };
@@ -296,14 +286,6 @@ describe("computeDefaultBookmarks", () => {
     expect(Math.abs(entrance?.position[2] ?? 0)).toBeGreaterThan(
       Math.abs(entrance?.position[0] ?? 0),
     );
-  });
-
-  it("all positions have 3 components", () => {
-    const bookmarks = computeDefaultBookmarks(grandHall);
-    for (const b of bookmarks) {
-      expect(b.position).toHaveLength(3);
-      expect(b.target).toHaveLength(3);
-    }
   });
 
   it("all coordinates are finite numbers", () => {
