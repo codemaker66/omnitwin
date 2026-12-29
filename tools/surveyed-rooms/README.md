@@ -13,7 +13,6 @@ build (`build-room.py`) reads every room fact from the config; the Grand Hall's 
 | `grand-hall.room.json` | the Grand Hall, as published and as in `hall-spec.ts` |
 | `saloon.room.json` | the Saloon, measured from the twin (T-662) |
 | `roomlib.py` | frames, wall geometry and view generation (standard library only) |
-| `room-views.py` | writes a room's `views-walls.json` and `views-ceiling.json` for `render.mjs` |
 | `check_room.py` | validates a config against the schema, then checks its geometry |
 | `prove-grand-hall.py` | the proof that the Grand Hall's config carries today's values |
 | `build-room.py`, `build-room.sh` | the survey build for any room, from its config |
@@ -26,8 +25,8 @@ build (`build-room.py`) reads every room fact from the config; the Grand Hall's 
 | `tests/` | T0 static, T1 units, T3 an analytic room, T4 the gates that neither the Grand Hall nor T3 opens, and single steps on small walls |
 | `.gitattributes` | keeps the configs, the schema and the shell scripts LF on every checkout |
 
-`roomlib.py`, `room-views.py`, `check_room.py` and `prove-grand-hall.py` run under
-`python -X utf8 -I` with the standard library only. The build and its proofs need numpy and
+`roomlib.py`, `check_room.py` and `prove-grand-hall.py` run under `python -X utf8 -I` with the
+standard library only. The build and its proofs need numpy and
 Pillow (with WebP), and Node 22 with the workspace installed for the depth, surface and relief
 steps.
 
