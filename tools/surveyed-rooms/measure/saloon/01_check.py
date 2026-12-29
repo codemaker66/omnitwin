@@ -1,4 +1,4 @@
-import sys, hashlib; sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+import hashlib
 import numpy as np
 from common import *
 J, raw = glb_json()

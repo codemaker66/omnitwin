@@ -30,7 +30,6 @@ import project as P  # noqa: E402
 
 Image.MAX_IMAGE_PIXELS = None
 
-SRC_PPM = 200.0          # orthophoto texels per metre
 SRC_TOP = 7.0            # v (metres above the floor) at the top edge of the orthophotos
 FLOOR = 0.045            # E57 Z of the hall's floor
 BLOCK = 8                # texels per 40 mm block

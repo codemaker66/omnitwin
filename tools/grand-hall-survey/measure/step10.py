@@ -1,6 +1,4 @@
-import os, sys, numpy as np
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import numpy as np
 from step8 import components
 def protrusions(name, hmin, hmax, tmin=0.02, tmax=0.6, min_px=3000):
     off = np.load(f'analysis/off-{name}.npy'); along = np.load(f'analysis/along-{name}.npy'); z = np.load(f'analysis/z-{name}.npy')
