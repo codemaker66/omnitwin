@@ -13,10 +13,6 @@ import { PowerLensPanel } from "./PowerLensPanel.js";
 import { RiggingLensPanel } from "./RiggingLensPanel.js";
 import { AVLensPanel } from "./AVLensPanel.js";
 import { SelectedFurnitureInspector } from "./SelectedFurnitureInspector.js";
-import {
-  FurnitureInspectionDock,
-  useSelectedGeneratedFurniture,
-} from "./FurnitureInspectionDock.js";
 
 // ---------------------------------------------------------------------------
 // CockpitRightDock — the contextual right column (Epic 0).
@@ -51,15 +47,10 @@ export function CockpitRightDock(): ReactElement {
   // (decision 5) never mounts its panel, even for the one commit before the
   // cockpit hands the store the viewer's lenses.
   const activeMode = useShownLens();
-  const generatedFurnitureSelection = useSelectedGeneratedFurniture();
   if (activeMode === "design") {
     return <div className="reference-inspector-dock">
       <SelectedFurnitureInspector />
       <div id="reference-object-notes" />
-      {generatedFurnitureSelection !== null && <details className="reference-model-provenance">
-        <summary>Furniture model provenance</summary>
-        <FurnitureInspectionDock selection={generatedFurnitureSelection} />
-      </details>}
     </div>;
   }
   const Panel = panelForMode(activeMode);

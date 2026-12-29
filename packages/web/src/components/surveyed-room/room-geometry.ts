@@ -118,8 +118,8 @@ const DOWN: Vec3 = [0, -1, 0];
  */
 export const RELIEF_BOUNDS_TOLERANCE = 0.005;
 
-/** The lowest and highest value of one of a relief's axes (0 u, 1 v, 2 depth). */
-function reliefSpan(positions: Float32Array, axis: 0 | 1 | 2): readonly [number, number] {
+/** The lowest and highest value of one axis of a mesh's positions: a relief's u, v and depth, a thing's x, y and z. */
+export function reliefSpan(positions: Float32Array, axis: 0 | 1 | 2): readonly [number, number] {
   let low = Infinity;
   let high = -Infinity;
   for (let i = axis; i < positions.length; i += 3) {
@@ -262,9 +262,6 @@ export function buildWallGeometry(
 export function buildWallsGeometry(
   record: Pick<SurveyRecord, "walls" | "atlas">, frame: RoomFrame, relief: ReadonlyMap<string, ReliefMesh> | null,
 ): WallsGeometry {
-  if (record.walls.length !== frame.walls.length) {
-    throw new RoomGeometryError(`the record has ${String(record.walls.length)} walls but the outline frames ${String(frame.walls.length)}`);
-  }
   const built = record.walls.map((wall, index): { readonly wall: WallGeometry; readonly normal: Vec3 } => {
     const wallFrame = frame.walls[index];
     if (wallFrame === undefined) throw new RoomGeometryError(`wall "${wall.id}" has no outline segment`);

@@ -14,7 +14,7 @@
 import type { MeshBuilder, V3 } from "./mesh-builder.js";
 import { vec } from "./mesh-builder.js";
 import type { HallBuilders } from "./hall-builders.js";
-import { drain, type Steps } from "./hall-slices.js";
+import type { Steps } from "./hall-slices.js";
 import { HALL_DOME, HALL_HALF_LENGTH, HALL_HALF_WIDTH, HALL_HEIGHT, domeHeightAt } from "./hall-spec.js";
 
 const DOWN: V3 = [0, -1, 0];
@@ -211,8 +211,4 @@ export function* buildHallCeilingSteps(hb: HallBuilders): Steps<void> {
     hb.wall = previousWall;
     hb.role = previousRole;
   }
-}
-
-export function buildHallCeiling(hb: HallBuilders): void {
-  drain(buildHallCeilingSteps(hb));
 }

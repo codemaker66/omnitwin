@@ -1,16 +1,4 @@
-import { FORBIDDEN_ASSET_FIXTURE_MARKERS } from "@omnitwin/types";
-
-export const RUNTIME_SPLAT_EXTENSIONS = [
-  ".ply",
-  ".spz",
-  ".splat",
-  ".ksplat",
-  ".sog",
-  ".rad",
-  ".radc",
-] as const;
-
-export type RuntimeSplatExtension = (typeof RUNTIME_SPLAT_EXTENSIONS)[number];
+import { isForbiddenAssetFixtureKey, splatExtensionForKey, type RuntimeSplatExtension } from "@omnitwin/types";
 
 export interface RuntimeSplatUrlResult {
   readonly ok: boolean;
@@ -21,13 +9,6 @@ export interface RuntimeSplatUrlResult {
 
 export interface RuntimeSplatUrlSearchOptions {
   readonly allowManualUrl?: boolean;
-}
-
-const FORBIDDEN_FIXTURE_MARKERS = FORBIDDEN_ASSET_FIXTURE_MARKERS;
-
-function extensionForPath(pathname: string): RuntimeSplatExtension | null {
-  const lowerPath = pathname.toLowerCase();
-  return RUNTIME_SPLAT_EXTENSIONS.find((extension) => lowerPath.endsWith(extension)) ?? null;
 }
 
 function result(
@@ -45,8 +26,7 @@ export function parseRuntimeSplatUrl(rawUrl: string | null | undefined): Runtime
     return result(false, null, null, null);
   }
 
-  const lower = trimmed.toLowerCase();
-  if (FORBIDDEN_FIXTURE_MARKERS.some((marker) => lower.includes(marker))) {
+  if (isForbiddenAssetFixtureKey(trimmed)) {
     return result(false, null, null, "Fixture-only Spark sources are not runtime assets.");
   }
 
@@ -63,7 +43,7 @@ export function parseRuntimeSplatUrl(rawUrl: string | null | undefined): Runtime
     return result(false, null, null, "Only http(s) URLs or root-relative asset paths are supported.");
   }
 
-  const extension = extensionForPath(parsed.pathname);
+  const extension = splatExtensionForKey(parsed.pathname);
   if (extension === null) {
     return result(false, null, null, "Asset URL must end in .ply, .spz, .splat, .ksplat, .sog, .rad, or .radc.");
   }

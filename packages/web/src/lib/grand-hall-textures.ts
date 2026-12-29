@@ -5,8 +5,8 @@
  * — no images shipped, no network IO. The trade-off versus an authored PBR
  * set: smaller bundle, instant load, deterministic look. The cost: textures
  * are still procedural rather than photoreal. This file leans into the real
- * Grand Hall material cues — polished honey plank floor, warm plaster, dark timber
- * wainscot, avodire ceiling, gold frieze, and the dome's trade motifs — while
+ * Grand Hall material cues — polished honey plank floor, warm plaster,
+ * avodire ceiling, gold frieze, and the dome's trade motifs — while
  * the splat runtime remains future work.
  *
  * All canvases use additive noise for material variation, deterministic
@@ -21,10 +21,6 @@ import {
   SRGBColorSpace,
   type Texture,
 } from "three";
-
-// ---------------------------------------------------------------------------
-// Internal helpers
-// ---------------------------------------------------------------------------
 
 function makeCanvas(size: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
   const canvas = document.createElement("canvas");
@@ -74,10 +70,6 @@ function finalize(canvas: HTMLCanvasElement, repeatX: number, repeatY: number): 
   tex.needsUpdate = true;
   return tex;
 }
-
-// ---------------------------------------------------------------------------
-// Floor - polished honey timber planks
-// ---------------------------------------------------------------------------
 
 /**
  * Polished honey timber plank floor. The long board direction follows the
@@ -184,10 +176,6 @@ export function createParquetFloorTexture(): Texture {
   return finalize(canvas, 3.8, 3.4);
 }
 
-// ---------------------------------------------------------------------------
-// Walls — plaster with subtle horizontal banding
-// ---------------------------------------------------------------------------
-
 /**
  * Warm cream plaster wall. Slight horizontal banding suggests panel courses
  * without committing to a hard grid. Noise gives painted-plaster grit.
@@ -217,10 +205,6 @@ export function createPlasterWallTexture(): Texture {
 
   return finalize(canvas, 4, 2);
 }
-
-// ---------------------------------------------------------------------------
-// Ceiling — avodire timber coffer grid
-// ---------------------------------------------------------------------------
 
 /**
  * West African avodire timber ceiling with a coffered panel grid. The real
@@ -298,10 +282,6 @@ export function createCeilingPlasterTexture(): Texture {
 
   return finalize(canvas, 1, 1);
 }
-
-// ---------------------------------------------------------------------------
-// Dome interior — avodire timber with gold trade motifs
-// ---------------------------------------------------------------------------
 
 /**
  * Dome interior texture. Wraps the hemisphere so the U axis goes around
@@ -402,41 +382,4 @@ export function createDomeInteriorTexture(): Texture {
   tex.colorSpace = SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
-}
-
-// ---------------------------------------------------------------------------
-// Wainscot oak — vertical panel pattern
-// ---------------------------------------------------------------------------
-
-/**
- * Dark oak wainscot texture. Vertical panel divisions at ~70cm centres,
- * subtle grain, deeper recessed verticals between panels.
- */
-export function createWainscotOakTexture(): Texture {
-  const SIZE = 256;
-  const { canvas, ctx } = makeCanvas(SIZE);
-
-  // base oak
-  ctx.fillStyle = "#7a5832";
-  ctx.fillRect(0, 0, SIZE, SIZE);
-
-  // grain — vertical
-  for (let x = 0; x < SIZE; x += 1) {
-    const a = 0.06 + hash(x, 0) * 0.06;
-    ctx.fillStyle = `rgba(40,25,10,${a.toFixed(4)})`;
-    ctx.fillRect(x, 0, 1, SIZE);
-  }
-
-  // panel divisions — deeper grooves every ~64px
-  for (let x = 0; x <= SIZE; x += 64) {
-    // shadow side
-    ctx.fillStyle = "rgba(20,12,4,0.55)";
-    ctx.fillRect(x - 2, 0, 2, SIZE);
-    // highlight side
-    ctx.fillStyle = "rgba(180,140,80,0.18)";
-    ctx.fillRect(x, 0, 2, SIZE);
-  }
-
-  applyNoise(ctx, 0, 0, SIZE, SIZE, 0.06);
-  return finalize(canvas, 6, 1);
 }

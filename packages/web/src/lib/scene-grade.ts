@@ -110,7 +110,7 @@ export function withPipelineOutput(vignette: number, draw: () => void): void {
 }
 
 /** `gain` scaled so that a grey keeps its luminance. */
-export function normalisedGain(gain: ChannelGain, target: Color): Color {
+function normalisedGain(gain: ChannelGain, target: Color): Color {
   const luminance = 0.2126 * gain[0] + 0.7152 * gain[1] + 0.0722 * gain[2];
   if (!(luminance > 0)) return target.setRGB(1, 1, 1);
   return target.setRGB(gain[0] / luminance, gain[1] / luminance, gain[2] / luminance);

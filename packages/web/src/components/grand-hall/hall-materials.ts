@@ -30,9 +30,9 @@
 // (createDoorLeafMaterials, hall-doors.ts).
 // ---------------------------------------------------------------------------
 
-import { Color, DoubleSide, FrontSide, type Material, type Side, type Texture } from "three";
+import { Color, DoubleSide, type Material, type Texture } from "three";
 import { MeshBasicNodeMaterial, MeshStandardNodeMaterial, type Node } from "three/webgpu";
-import { attribute, bool, cameraPosition, color, dot, float, luminance, max, min, mix, normalWorld, positionWorld, smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from "three/tsl";
+import { attribute, bool, cameraPosition, color, dot, float, luminance, max, min, mix, normalWorld, positionWorld, smoothstep, texture, uniform, uv, vec3, vec4 } from "three/tsl";
 import type { HallMaterialKey } from "./hall-builders.js";
 import { HALL_GLAZING_PAINT, HALL_OPENINGS, HALL_WALLS, isWindow } from "./hall-spec.js";
 import { CARD, cardColour, cardLit } from "./hall-beyond.js";
@@ -56,10 +56,7 @@ interface SurfaceStyle {
   readonly map?: Texture;
   readonly photo?: HallPhotoKind;
   readonly tint: string;
-  /** Texture repeats per uv unit. */
-  readonly repeat?: readonly [number, number];
   readonly roughness?: number;
-  readonly side?: Side;
   /** Share of the bake a metal keeps as diffuse fill. */
   readonly fill?: number;
 }
@@ -82,10 +79,6 @@ export class HallSectionUniforms {
   set(index: number, height: number): void {
     const cut = this.cuts[index];
     if (cut !== undefined) cut.value = height;
-  }
-
-  get(index: number): number {
-    return this.cuts[index]?.value ?? 100;
   }
 }
 
@@ -215,7 +208,7 @@ export const SLIVER_DEPTH = 0.04;
 /**
  * How far the camera stands on the room's side of wall `wall`'s plane
  * (HALL_WALLS order), eased from 0 a quarter of a metre outside it to 1 three
- * quarters of a metre in (SIDE_EASE; sideWeight is the rule on the CPU), so
+ * quarters of a metre in (SIDE_EASE), so
  * an orbit crossing the plane, where the wall is seen on edge, never pops.
  */
 function cameraOnRoomSide(wall: Node<"float">): Node<"float"> {
@@ -230,12 +223,6 @@ function cameraOnRoomSide(wall: Node<"float">): Node<"float"> {
 
 /** The camera's distance from a wall's plane (into the room positive) over which cameraOnRoomSide eases, metres. */
 export const SIDE_EASE = [-0.25, 0.75] as const;
-
-/** cameraOnRoomSide's weight for a camera `distance` metres on the room's side of a wall's plane (negative outside). */
-export function sideWeight(distance: number): number {
-  const t = Math.min(1, Math.max(0, (distance - SIDE_EASE[0]) / (SIDE_EASE[1] - SIDE_EASE[0])));
-  return t * t * (3 - 2 * t);
-}
 
 /** The baked irradiance at this vertex under the current mood. */
 export function bakedIrradiance(mood: HallMoodUniforms) {
@@ -338,10 +325,6 @@ export class HallGlazingUniforms {
   set(open: boolean): void {
     this.open.value = open ? 1 : 0;
   }
-
-  get isOpen(): boolean {
-    return this.open.value > 0.5;
-  }
 }
 
 /**
@@ -400,7 +383,7 @@ function relitPhoto(photos: HallPhotos, kind: HallPhotoKind, mood: HallMoodUnifo
 const REVEAL_PAINT = new Color("#e6e0d4");
 const REVEAL_STONE = new Color("#b4a58c");
 /** How much of the sky an outer reveal sees, in the daylight channel's units. */
-const REVEAL_SKY_VIEW = 0.5;
+export const REVEAL_SKY_VIEW = 0.5;
 
 /**
  * The windows' paint (hall-glazing.ts). Inside the glass, the bars are their
@@ -433,8 +416,7 @@ function paintSurface(mood: HallMoodUniforms, sun: HallSun | null): Material {
 function albedoNode(style: SurfaceStyle) {
   const tint = color(new Color(style.tint)).rgb;
   if (style.map === undefined) return tint;
-  const repeat = style.repeat ?? [1, 1];
-  return texture(style.map, uv().mul(vec2(repeat[0], repeat[1]))).rgb.mul(tint);
+  return texture(style.map, uv()).rgb.mul(tint);
 }
 
 /**
@@ -467,7 +449,6 @@ interface SurfaceOptions {
 export type SliverColour = (height: Node<"float">) => Node<"vec3">;
 
 function createSurface(style: SurfaceStyle, mood: HallMoodUniforms, photos: HallPhotos, sun: HallSun | null, options: SurfaceOptions): Material {
-  const side = style.side ?? FrontSide;
   if (style.shading === "photo" || style.shading === "photoGloss") {
     const kind = style.photo ?? "walls";
     const wall = kind === "walls" ? wallTexel(photos, true, options.detail) : null;
@@ -479,8 +460,8 @@ function createSurface(style: SurfaceStyle, mood: HallMoodUniforms, photos: Hall
     const sliver = line === null ? null : outsideSliver(options.section);
     const lit = line === null || sliver === null ? photographed : mix(photographed, line(sectionCut(options.section).cut), sliver);
     const material = style.shading === "photo"
-      ? new MeshBasicNodeMaterial({ side, fog: false })
-      : new MeshStandardNodeMaterial({ side, roughness: style.roughness ?? 0.45, metalness: 0, fog: false });
+      ? new MeshBasicNodeMaterial({ fog: false })
+      : new MeshStandardNodeMaterial({ roughness: style.roughness ?? 0.45, metalness: 0, fog: false });
     if (material instanceof MeshStandardNodeMaterial) {
       material.colorNode = vec3(0);
       material.emissiveNode = lit;
@@ -497,13 +478,13 @@ function createSurface(style: SurfaceStyle, mood: HallMoodUniforms, photos: Hall
   const albedo = albedoNode(style);
   const irradiance = sun === null ? bakedIrradiance(mood) : bakedIrradiance(mood).add(sunIrradiance(sun));
   if (style.shading === "gloss") {
-    const material = new MeshStandardNodeMaterial({ side, roughness: style.roughness ?? 0.4, metalness: 0, fog: false });
+    const material = new MeshStandardNodeMaterial({ roughness: style.roughness ?? 0.4, metalness: 0, fog: false });
     material.colorNode = vec3(0);
     material.emissiveNode = albedo.mul(irradiance);
     return material;
   }
   // Metal: gilt and brass.
-  const material = new MeshStandardNodeMaterial({ side, roughness: style.roughness ?? 0.32, metalness: 1, fog: false });
+  const material = new MeshStandardNodeMaterial({ roughness: style.roughness ?? 0.32, metalness: 1, fog: false });
   material.colorNode = albedo;
   material.emissiveNode = albedo.mul(irradiance).mul(style.fill ?? 0.35);
   material.aoNode = attribute("aLight", "vec4").x;
@@ -518,7 +499,7 @@ function styles(textures: HallTextures): Record<HallMaterialKey, SurfaceStyle> {
     wallPhotoGloss: { shading: "photoGloss", photo: "walls", tint: "#ffffff", roughness: 0.42 },
     ceilingPhoto: { shading: "photo", photo: "ceiling", tint: "#ffffff" },
     domePhoto: { shading: "photo", photo: "dome", tint: "#ffffff" },
-    mahoganyDark: { shading: "gloss", map: textures.mahoganyDark, tint: "#ffffff", repeat: [1, 1], roughness: 0.38 },
+    mahoganyDark: { shading: "gloss", map: textures.mahoganyDark, tint: "#ffffff", roughness: 0.38 },
     gilt: { shading: "metal", tint: "#d6a650", roughness: 0.3, fill: 0.4 },
     brass: { shading: "metal", tint: "#c9a35a", roughness: 0.28, fill: 0.4 },
     paint: { shading: "paint", tint: "#ffffff" },
