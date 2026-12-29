@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   FOUNDRY_INGEST_MANIFEST_V0,
   FOUNDRY_INTAKE_ADMISSION_CAPABILITIES,
@@ -10,7 +10,6 @@ import {
   FoundryIntakeAdmissionResultV0Schema,
   computeFoundryIngestManifestSha256,
   computeFoundryIntakeAdmissionResultSha256,
-  decideFoundryJobDispatch,
   type FoundryIngestManifestV0,
   type FoundryIntakeAdmissionResultV0,
   type FoundryWorkerOperationClass,
@@ -342,21 +341,9 @@ describe("Foundry plan preview bridge", () => {
     if (first.exactArtifacts.state !== "compiled") {
       throw new Error("expected compiled exact artifacts");
     }
-    const consume = vi.fn(() => true);
     for (const candidate of first.exactArtifacts.planOnlyDossier.candidates) {
       expect(candidate.jobSpec).not.toBeNull();
-      expect(
-        decideFoundryJobDispatch(candidate.jobSpec, {
-          now: new Date(NOW),
-          trustedConfirmation: null,
-          consumeExecutionConfirmation: consume,
-          trustedApproval: null,
-          trustedRightsApproval: null,
-          trustedRightsPolicy: null,
-        }),
-      ).toEqual({ allowed: false, reason: "plan_only" });
     }
-    expect(consume).not.toHaveBeenCalled();
   });
 
   it("uses locale-independent code-unit ordering for punctuation-bearing route IDs", () => {

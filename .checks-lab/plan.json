@@ -1,0 +1,43 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "the-files-are-gone",
+     "dir": ".",
+     "run": "for f in docs/specs/omnitwin-foundry-authenticated-result-evidence-v1.md packages/types/src/__tests__/omnitwin-foundry-derivative-execution-v1.test.ts packages/types/src/__tests__/omnitwin-foundry-derivative-rights-custody.test.ts packages/types/src/__tests__/omnitwin-foundry-derivative-rights.test.ts packages/types/src/__tests__/omnitwin-foundry-stop-intent.test.ts packages/types/src/omnitwin-foundry-derivative-execution-v1.ts packages/types/src/omnitwin-foundry-derivative-rights-custody.ts packages/types/src/omnitwin-foundry-derivative-rights.ts packages/types/src/omnitwin-foundry-stop-intent.ts; do test ! -e $f || { echo still there: $f; exit 1; }; done; echo all gone"
+    },
+    {
+     "name": "builds",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build && pnpm --filter @omnitwin/reconstruction-foundry build && pnpm --filter @omnitwin/reconstruction-foundry-cli build && pnpm --filter @omnitwin/api build"
+    },
+    {
+     "name": "suites-of-types-package-and-tool",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types test && pnpm --filter @omnitwin/reconstruction-foundry test && pnpm --filter @omnitwin/reconstruction-foundry-cli test"
+    },
+    {
+     "name": "small-app-starts-and-works",
+     "dir": ".",
+     "run": "node .checks-lab/small-app.mjs /tmp/small-app-source"
+    },
+    {
+     "name": "other-commands",
+     "dir": ".",
+     "run": "node .checks-lab/other-commands.mjs"
+    },
+    {
+     "name": "ci-scripts-own-tests",
+     "dir": ".",
+     "run": "node --test .github/scripts/record-only-scope.test.mjs"
+    },
+    {
+     "name": "every-type",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    }
+   ]
+  }
+ }
+}

@@ -2,7 +2,7 @@
 
 **Programme owner:** unassigned; `docs/state/tasks.md` records functional task roles but no named programme owner
 
-**Programme root:** T-506 (foundation complete); active continuation T-508
+**Programme root:** T-506 (foundation complete). **Its continuation T-508 has been paused since July 2026, and from December 2026 on its machinery is taken out (T-1136).** This is the plan as it was. The handing out of work, the comparison of providers, the run ledger, the source worker, the container and the readers of signed evidence are no longer in the code; to see one: `git show 68a0307b6897ef250fe29f77978b5adb0bf9cf80:<path>`. What is in use is in `docs/architecture/reconstruction-foundry.md`.
 
 **Rule:** plans do not mark T-500–T-505 or reconstruction phases complete.
 
@@ -33,7 +33,7 @@
 | Task | Action | Owner | Output | Go/no-go |
 |---|---|---|---|---|
 | T-508 | Design and independently audit the authenticated runner/verifier receipt plus closed privileged API boundary, then repair the disabled 0058 draft | platform + independent reviewer | exact contracts, source-scoped containment, custody-specific horizon and final SQL P0–P3 verdict | no spec-complete 0058 claim or any 0059/enabled-authority work until the frozen SQL and adversarial suite are independently clean |
-| T-509 | Preserve the independently audited authority-none provider recommender | platform + independent reviewer | frozen module/spec/test hashes and clean recommendation-only P0–P3 verdict | no dispatch, reservation, credential, provider, storage or spend action |
+| T-509 | Done in July 2026 and taken out in December 2026 (T-1136) | platform + independent reviewer | frozen module/spec/test hashes and clean recommendation-only P0–P3 verdict | no dispatch, reservation, credential, provider, storage or spend action |
 | T-500 | Human-review the exception overlays and predeclare a retained-mask v2/fresh-control protocol | reconstruction lead + reviewer | bounded review note and future protocol | do not retune the opened holdout or treat same-E57 evidence as independent control |
 | T-510 | Predeclare the first semantics/recapture experiment | CV + product research | frozen intervention, correction-time and recapture-gain protocol | no result claim before reviewed geometry, rights and fresh inputs exist |
 
