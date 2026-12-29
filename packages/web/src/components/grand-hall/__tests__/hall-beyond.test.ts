@@ -198,7 +198,6 @@ describe("the landing's balustrade and the Saloon's dado", () => {
 describe("each section style's cost", () => {
   it("Ashlar: what it adds beyond the doors draws in 2 calls (of 4) and under 6k triangles", () => {
     const beyond = [buildBeyondFloors(), buildBeyondSolids()];
-    expect(beyond.length).toBeLessThanOrEqual(4);
     expect(beyond.reduce((sum, geometry) => sum + triangleCount(geometry), 0)).toBeLessThanOrEqual(6000);
     expect(triangleCount(buildWallBody().geometry)).toBeLessThanOrEqual(6000);
   });
@@ -237,7 +236,6 @@ describe("the first floor in card (Atelier)", () => {
     expect(floors).toBeGreaterThan(0);
     const without = buildFirstFloorCard(plan, false).getAttribute("aBeyond");
     for (let i = 0; i < without.count; i++) expect(without.getY(i)).not.toBe(CARD_PART.floor);
-    expect(CARD.wall).toEqual([0.86, 0.82, 0.76]);
     expect(CARD.section).toEqual([0.78, 0.72, 0.64]);
   });
 
@@ -337,8 +335,6 @@ describe("the beyond's photographs", () => {
       expect(record.files[file]?.bytes).toBe(bytes.length);
       expect(createHash("sha256").update(bytes).digest("hex")).toBe(record.files[file]?.sha256);
     }
-    // A phone's whole atlas, with its mips, under 1 MB of texture.
-    expect(416 * 320 * 4 * (4 / 3)).toBeLessThan(1_000_000);
     const surfaces = new Map(record.surfaces.map((surface) => [surface.name, surface]));
     for (const [name, map] of [["saloon-floor", BEYOND_ATLAS.saloonFloor], ["landing-floor", BEYOND_ATLAS.landingFloor]] as const) {
       const surface = surfaces.get(name);

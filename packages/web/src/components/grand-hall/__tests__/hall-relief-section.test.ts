@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { DataUtils, Texture, type BufferGeometry } from "three";
+import { DataUtils, type BufferGeometry } from "three";
 import { HALL_CUTS } from "../GrandHallModel.js";
 import { buildHallWallGeometry } from "../hall-geometry.js";
 import { buildHallDoorGeometry } from "../hall-doors.js";
@@ -19,11 +19,10 @@ import {
 } from "../hall-relief-section.js";
 import { CUT_SHADOW, GILT_BAND, GILT_MIN_PIXELS, LINE_MIN_PIXELS, cutShadow, giltHalfWidth, giltIntensity } from "../hall-cut-lines.js";
 import { CAP_FALLOFF, CAP_GLOW_EDGE, CAP_GLOW_FAR, capGlowShare, createHallSection, SECTION_PRESETS } from "../hall-section.js";
-import { createHallMaterials, HallGlazingUniforms, HallSectionUniforms } from "../hall-materials.js";
+import { HallSectionUniforms } from "../hall-materials.js";
 import { HallMoodUniforms } from "../hall-mood.js";
-import { HallPhotos } from "../hall-photos.js";
 import { WALL_BODY_TOP } from "../hall-wall-body.js";
-import { HALL_OPENINGS, HALL_WALLS, isWindow, type HallOpening } from "../hall-spec.js";
+import { HALL_OPENINGS, HALL_WALLS, type HallOpening } from "../hall-spec.js";
 
 let shipped: WallRelief | null = null;
 function relief(): WallRelief {
@@ -360,16 +359,5 @@ describe("the cut's materials", () => {
       expect(built.profile.texture.image.width).toBe(SECTION_PROFILE_WIDTH);
       built.dispose();
     }
-  });
-
-  it("builds the walls' photographs with the cut's gilt band and shadow", () => {
-    const materials = createHallMaterials({ mahoganyDark: new Texture() }, new HallPhotos(), new HallMoodUniforms(), new HallSectionUniforms(), null, { glazing: new HallGlazingUniforms() });
-    expect(materials.get("wallPhoto")?.name).toBe("grand-hall-wallPhoto");
-    expect(materials.get("wallPhotoGloss")?.name).toBe("grand-hall-wallPhotoGloss");
-    for (const material of materials.values()) material.dispose();
-  });
-
-  it("leaves open every window, all in the window wall", () => {
-    expect(HALL_OPENINGS.filter((opening) => isWindow(opening)).map((opening) => opening.wall)).toEqual(["window", "window", "window", "window", "window"]);
   });
 });

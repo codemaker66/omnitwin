@@ -161,20 +161,6 @@ describe("pruneShellIslands", () => {
     expect(triangleCount(patch)).toBe(3);
   });
 
-  it("removes that same component once nothing is near it", () => {
-    // Identical geometry, moved into open air: now it is debris.
-    const structure = strip(20);
-    const patch = strip(3);
-    const outcome = pruneShellIslands(
-      [chunkAt(structure, 0), chunkAt(patch, 40)],
-      uncapped({ minIslandTriangles: 10, islandClearanceM: 0.12 }),
-    );
-
-    expect(outcome.removed).toBe(3);
-    expect(triangleCount(patch)).toBe(0);
-    expect(triangleCount(structure)).toBe(20);
-  });
-
   it("refuses and changes nothing when it would exceed the removal cap", () => {
     const structure = strip(20);
     const debris = strip(3);

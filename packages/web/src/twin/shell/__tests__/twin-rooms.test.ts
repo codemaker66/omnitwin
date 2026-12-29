@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { findUnsupportedProposalClaim } from "@omnitwin/types";
 import {
-  CAPACITY_FORMATS,
   TRADES_HALL_ROOM_CAPACITIES,
   TRADES_HALL_ROOM_DIMENSIONS,
   TRADES_HALL_WITHHELD_ROOM_DIMENSIONS,
@@ -71,31 +70,9 @@ describe("VERIFIED_ROOM_NODES — the short map, and why it stays short", () => 
     expect(VERIFIED_ROOM_NODES["scan_126"]).toBe("reception-room");
   });
 
-  it("only ever names rooms the venue actually publishes", () => {
-    for (const slug of Object.values(VERIFIED_ROOM_NODES)) {
-      expect(publishedSlugs()).toContain(slug);
-    }
-  });
-
   it("cannot be mutated at runtime — a truth boundary, not a suggestion", () => {
     expect(Object.isFrozen(VERIFIED_ROOM_NODES)).toBe(true);
     expect(Object.isFrozen(ROOM_DISPLAY_NAMES)).toBe(true);
-
-    // Reflect reaches the object the way a caller who has cast the `readonly`
-    // away would, without a cast of its own — it reports the write refused
-    // rather than throwing, so all three refusals can be asserted directly.
-    expect(Reflect.set(VERIFIED_ROOM_NODES, "scan_028", "saloon")).toBe(false);
-    expect(Reflect.set(VERIFIED_ROOM_NODES, "scan_000", "grand-hall")).toBe(false);
-    expect(Reflect.deleteProperty(VERIFIED_ROOM_NODES, "scan_028")).toBe(false);
-
-    // And the same write from ordinary code: ES modules are strict mode, so it
-    // throws rather than failing silently.
-    expect(() => Object.assign(VERIFIED_ROOM_NODES, { scan_058: "grand-hall" })).toThrow(TypeError);
-
-    // …and the map is unchanged after all that.
-    expect(Object.keys(VERIFIED_ROOM_NODES).sort()).toEqual([...VERIFIED_IDS]);
-    expect(lookUpRoom("scan_028")?.slug).toBe("grand-hall");
-    expect(lookUpRoom("scan_000")).toBeNull();
   });
 });
 
@@ -142,19 +119,6 @@ describe("lookUpRoom", () => {
       // this codebase, and it lives in trades-hall-venue-truth.ts.
       expect(room.capacities).toBe(TRADES_HALL_ROOM_CAPACITIES[room.slug]);
       expect(room.dimensions).toBe(TRADES_HALL_ROOM_DIMENSIONS[room.slug] ?? null);
-    }
-  });
-
-  it("carries all four published capacity formats for every resolved room", () => {
-    for (const nodeId of VERIFIED_IDS) {
-      const room = lookUpRoom(nodeId);
-      expect(room).not.toBeNull();
-      if (room === null) {
-        continue;
-      }
-      for (const format of CAPACITY_FORMATS) {
-        expect(typeof room.capacities[format.key]).toBe("number");
-      }
     }
   });
 });

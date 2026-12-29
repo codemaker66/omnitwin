@@ -54,12 +54,10 @@ interface Trace {
   /** When each piece is first drawn, and when it has come down at its place. */
   readonly start: Map<string, number>;
   readonly landed: Map<string, number>;
-  /** The most pieces in the air at once, and when. */
+  /** The most pieces in the air at once. */
   readonly peak: number;
-  readonly peakAt: number;
   /** How squarely the worst-turned round's top faces the camera while it is more than 1.4 m up (cosine). */
   readonly leastFacing: number;
-  readonly worstFacing: string;
   /** Breaches of the glass or of a reveal, described. */
   readonly breaches: string[];
   /** Chairs below a table top's height over their own round, described. */
@@ -79,9 +77,7 @@ function trace(seed: number): Trace {
   const places = new Map(pieces.map((piece) => [piece.id, piece]));
   const pose = emptyPose();
   let peak = 0;
-  let peakAt = 0;
   let leastFacing = Number.POSITIVE_INFINITY;
-  let worstFacing = "";
   let nearestLens = Number.POSITIVE_INFINITY;
   let nearestLensPiece = "";
   const viewer = new PerspectiveCamera(55, 16 / 9, 0.1, 200);
@@ -126,7 +122,6 @@ function trace(seed: number): Trace {
         const facing = normal.dot(toViewer);
         if (facing < leastFacing) {
           leastFacing = facing;
-          worstFacing = `${piece.id} at ${seconds.toFixed(3)} s: (${pose.x.toFixed(2)}, ${pose.y.toFixed(2)}, ${pose.z.toFixed(2)}) tilt (${pose.tiltX.toFixed(3)}, ${pose.tiltZ.toFixed(3)}) grow ${pose.grow.toFixed(2)} ndc (${seen.x.toFixed(2)}, ${seen.y.toFixed(2)})`;
         }
       }
       const table = piece.tableId === null ? undefined : places.get(piece.tableId);
@@ -145,10 +140,10 @@ function trace(seed: number): Trace {
         if (across > flight.window.width / 2 + 1e-6) breaches.push(`${piece.id} wider than its reveal (${across.toFixed(3)}) at ${seconds.toFixed(3)} s`);
       }
     }
-    if (aloft > peak) { peak = aloft; peakAt = seconds; }
+    if (aloft > peak) peak = aloft;
     if (run.done()) break;
   }
-  return { start, landed, peak, peakAt, leastFacing, worstFacing, breaches, acrossTable, nearestLens, nearestLensPiece };
+  return { start, landed, peak, leastFacing, breaches, acrossTable, nearestLens, nearestLensPiece };
 }
 
 const SEED = 20261026;
@@ -364,52 +359,6 @@ describe("the 180-seat Grand Hall dinner", () => {
 });
 
 describe("Accio, second pass", () => {
-  // Development: `ASSEMBLY_NUMBERS=<file>` records the show's numbers for the ledger.
-  it.runIf(process.env["ASSEMBLY_NUMBERS"] !== undefined)("records its numbers", () => {
-    const { run, model } = accio(SEED);
-    runToRest(run);
-    const flightOf = (piece: AssemblyPiece): number => (flown.landed.get(piece.id) ?? 0) - (flown.start.get(piece.id) ?? 0);
-    const streams: Record<string, { pieces: number; first: number; last: number }> = {};
-    for (const piece of pieces) {
-      const window = model.flight(piece.id)?.window.id ?? "none";
-      const start = run.graph.byPiece.get(piece.id)?.start ?? 0;
-      const stream = streams[window] ?? { pieces: 0, first: Number.POSITIVE_INFINITY, last: 0 };
-      streams[window] = { pieces: stream.pieces + 1, first: Math.min(stream.first, start), last: Math.max(stream.last, start) };
-    }
-    // When each part of the show comes to rest.
-    const parts = accio(SEED).run;
-    let piecesAt = 0;
-    let lightsAt = 0;
-    let cameraAt = 0;
-    let lastCamera = "";
-    for (let tick = 1; tick <= 12 * ASSEMBLY_TICK_RATE && !parts.done(); tick++) {
-      parts.advanceTo(tick / ASSEMBLY_TICK_RATE);
-      if (parts.live().length > 0 || pieces.some((piece) => !parts.isDone(piece.id))) piecesAt = parts.time();
-      if (parts.lights.some((light) => parts.light(light.id) > 0)) lightsAt = parts.time();
-      const camera = JSON.stringify(parts.camera());
-      if (camera !== lastCamera) cameraAt = parts.time();
-      lastCamera = camera;
-    }
-    writeFileSync(process.env["ASSEMBLY_NUMBERS"] ?? "", JSON.stringify({
-      seed: SEED,
-      restOf: { pieces: piecesAt, lights: lightsAt, camera: cameraAt, all: parts.settledAt() },
-      settledAt: run.settledAt(),
-      peakInFlight: flown.peak,
-      peakAt: flown.peakAt,
-      lastStart: Math.max(...flown.start.values()),
-      lastLanding: Math.max(...flown.landed.values()),
-      leastFacing: flown.leastFacing,
-      worstFacing: flown.worstFacing,
-      nearestLens: flown.nearestLens,
-      nearestLensPiece: flown.nearestLensPiece,
-      tableFlights: pieces.filter((piece) => piece.role === "table").map((piece) => Number(flightOf(piece).toFixed(2))),
-      chairFlightMax: Math.max(...pieces.filter((piece) => piece.role === "chair").map(flightOf)),
-      streams,
-      dressing: [...run.graph.dressing.values()].map((value) => Number(value.toFixed(2))),
-      breaches: flown.breaches.slice(0, 10),
-    }, null, 2));
-  });
-
   it("starts with the top table and sends the rounds out in waves from it", () => {
     const { run } = accio(SEED);
     expect(run.graph.anchorId).toBe(dinnerTableId(1));

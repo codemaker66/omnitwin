@@ -408,7 +408,6 @@ describe("crafted furniture", () => {
     try {
       const a = meshesOf(first.object);
       const b = meshesOf(second.object);
-      expect(a.map((mesh) => mesh.geometry)).toEqual(b.map((mesh) => mesh.geometry));
       a.forEach((mesh, index) => {
         expect(mesh.geometry).toBe(b[index]?.geometry);
         expect(mesh.material).not.toBe(b[index]?.material);

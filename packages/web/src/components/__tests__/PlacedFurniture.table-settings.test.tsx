@@ -3,7 +3,7 @@ import { Raycaster, Vector3, type Intersection, type Material, type Mesh, type O
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PlacedFurniture } from "../PlacedFurniture.js";
 import { findFurnitureItemId } from "../SelectionSystem.js";
-import { mountTestRoot, type TestRoot } from "../meshes/__tests__/r3f-test-root.js";
+import { mountFrameRoot, type FrameRoot } from "./r3f-frame-root.js";
 import { getCatalogueItemBySlug } from "../../lib/catalogue.js";
 import { createPlacedItem, type PlacedItem } from "../../lib/placement.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
@@ -92,10 +92,10 @@ function tableAt(index: number): PlacedItem {
   return table;
 }
 
-let root: TestRoot | null = null;
+let root: FrameRoot | null = null;
 
-function mountLayout(): TestRoot {
-  root = mountTestRoot(<PlacedFurniture />);
+function mountLayout(): FrameRoot {
+  root = mountFrameRoot(<PlacedFurniture />);
   return root;
 }
 

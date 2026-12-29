@@ -69,8 +69,7 @@ const PANE_SEGMENTS = 24;
 const DEG = Math.PI / 180;
 
 /** A point on the window wall's plane, wall-local (u, v). */
-export type WallPoint2 = readonly [number, number];
-type Point = WallPoint2;
+type Point = readonly [number, number];
 
 const add = (a: Point, b: Point): Point => [a[0] + b[0], a[1] + b[1]];
 const scale = (a: Point, s: number): Point => [a[0] * s, a[1] * s];

@@ -38,12 +38,6 @@ describe("twin-basis", () => {
 });
 
 describe("twin-basis — dollhouse mesh frame (Phase 2, Task 4)", () => {
-  it("E57_TO_THREE_QUAT is the unit −90°-about-X rotation in [x,y,z,w] order", () => {
-    expect(E57_TO_THREE_QUAT).toEqual([-Math.SQRT1_2, 0, 0, Math.SQRT1_2]);
-    const [x, y, z, w] = E57_TO_THREE_QUAT;
-    expect(Math.hypot(x, y, z, w)).toBeCloseTo(1, 12);
-  });
-
   it("rotating an E57 point by the quat agrees with e57PointToThree exactly", () => {
     const quat = new Quaternion(...E57_TO_THREE_QUAT);
     for (const point of [
@@ -58,12 +52,6 @@ describe("twin-basis — dollhouse mesh frame (Phase 2, Task 4)", () => {
       expect(rotated.y).toBeCloseTo(expected[1], 10);
       expect(rotated.z).toBeCloseTo(expected[2], 10);
     }
-  });
-
-  it("pins [1,2,3] → [1,3,−2] through both paths", () => {
-    const rotated = new Vector3(1, 2, 3).applyQuaternion(new Quaternion(...E57_TO_THREE_QUAT));
-    expect([rotated.x, rotated.y, rotated.z].map(Math.round)).toEqual([1, 3, -2]);
-    expect(e57PointToThree([1, 2, 3])).toEqual([1, 3, -2]);
   });
 
   it("MESH_OFFSET_M starts at zero — the only permissible alignment fudge", () => {

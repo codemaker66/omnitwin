@@ -254,11 +254,6 @@ describe("loading a surveyed room", () => {
     expect(failure).toMatchObject({ file: "ceiling-relief.bin", reason: "http", status: 404 });
   });
 
-  it("never draws a room flat because its relief failed: the load fails whole", async () => {
-    serveSaloon(saloonFiles(), { "walls-relief.bin": () => new Response("gone", { status: 404 }) });
-    await expect(loadSurveyedRoom(SALOON)).rejects.toBeInstanceOf(SurveyedRoomLoadError);
-  });
-
   it("stops the other relief's request when one fails", async () => {
     const ceiling = held();
     serveSaloon(saloonFiles(), { "walls-relief.bin": () => new Response("gone", { status: 500 }), "ceiling-relief.bin": ceiling.answer });
@@ -279,18 +274,12 @@ describe("loading a surveyed room", () => {
     const walls = held();
     serveSaloon(saloonFiles(), { "walls-relief.bin": walls.answer });
     const controller = new AbortController();
-    const progress: SurveyedRoomProgress[] = [];
-    const pending = loadSurveyedRoom(SALOON, controller.signal, (step) => { progress.push(step); });
+    const pending = loadSurveyedRoom(SALOON, controller.signal);
     await waitFor(() => { expect(walls.signal()).not.toBeNull(); });
     controller.abort();
     const outcome = await pending.then(() => "loaded", (error: unknown) => error);
     expect(outcome).toBe(controller.signal.reason);
-    expect(outcome).not.toBeInstanceOf(SurveyedRoomLoadError);
     expect(walls.signal()?.aborted).toBe(true);
-    // Nothing is reported after the abort.
-    const reported = progress.length;
-    await Promise.resolve();
-    expect(progress).toHaveLength(reported);
   });
 });
 

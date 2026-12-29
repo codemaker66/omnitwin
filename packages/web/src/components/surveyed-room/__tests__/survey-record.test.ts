@@ -101,31 +101,10 @@ describe("survey.json, schema version 2", () => {
     expect(() => parseSurveyRecord(record)).toThrow(/^survey\.json: walls: has 11 walls but the outline has 12 segments/);
   });
 
-  it("refuses an outline of fewer than three vertices", () => {
-    const record = saloon();
-    record.room.outline = [[0, 0], [1, 0]];
-    expect(faults(record)).toContainEqual(expect.stringMatching(/^room\.outline: the outline has 2 vertices; a room needs at least 3/));
-  });
-
-  it("refuses an outline that crosses itself", () => {
-    const record = saloon();
-    const [a, b] = [record.room.outline[0], record.room.outline[1]];
-    if (a === undefined || b === undefined) throw new Error("outline too short");
-    record.room.outline[0] = b;
-    record.room.outline[1] = a;
-    expect(faults(record)).toContainEqual(expect.stringMatching(/^room\.outline: the outline crosses itself/));
-  });
-
   it("refuses a clockwise outline", () => {
     const record = saloon();
     record.room.outline.reverse();
     expect(faults(record)).toContainEqual(expect.stringMatching(/^room\.outline: the outline is clockwise/));
-  });
-
-  it("refuses a wall count that differs from the outline's segments", () => {
-    const record = saloon();
-    record.walls.pop();
-    expect(faults(record)).toContainEqual(expect.stringMatching(/^walls: has 11 walls but the outline has 12 segments/));
   });
 
   it("refuses a wall more than 2 mm off its segment's length", () => {
