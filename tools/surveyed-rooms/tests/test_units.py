@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -29,7 +30,7 @@ sys.path.insert(0, HERE)
 import ghr1  # noqa: E402
 import roomlib  # noqa: E402
 import synth  # noqa: E402
-from roombuild import atlas, corners, floor, legacy, overhead, relief, things, windows  # noqa: E402
+from roombuild import atlas, corners, floor, legacy, overhead, relief, surfaces, things, windows  # noqa: E402
 from roombuild.context import Room  # noqa: E402
 
 SCRATCH = os.environ.get("SURVEYED_ROOMS_TEST_SCRATCH", os.path.join(tempfile.gettempdir(), "surveyed-rooms-tests"))
@@ -49,8 +50,34 @@ def same(a, b):
     return a.shape == b.shape and a.dtype == b.dtype and np.ascontiguousarray(a).tobytes() == np.ascontiguousarray(b).tobytes()
 
 
+def in_dir(path, fn, *args):
+    here = os.getcwd()
+    os.chdir(path)
+    try:
+        return fn(*args)
+    finally:
+        os.chdir(here)
+
+
 def node_ready():
     return os.path.isdir(os.path.join(NODE_ROOT, "packages", "reconstruction-foundry", "node_modules", "meshoptimizer"))
+
+
+def noise():
+    """A linear picture with no two texels alike, some of them brighter than white."""
+    return np.random.default_rng(3).random((60, 80, 3), np.float32) * 1.3
+
+
+def shrunk(linear, size):
+    """That picture at the size it is packed in: cut to bytes, not rounded, then Pillow's Lanczos."""
+    return Image.fromarray(np.clip(legacy.project().linear_to_srgb(linear), 0, 255).astype(np.uint8)).resize(size, Image.LANCZOS)
+
+
+def packed(image, **alpha):
+    """The file that pack-atlas.py, pack-overhead.py and pack-floor.py made of it: WebP at 86."""
+    out = io.BytesIO()
+    image.save(out, "WEBP", quality=86, method=6, **alpha)
+    return out.getvalue()
 
 
 class Atlas(unittest.TestCase):
@@ -95,6 +122,128 @@ class Atlas(unittest.TestCase):
         img = rng.random((300, 500, 3)).astype(np.float32)
         valid = rng.random((300, 500)) > 0.3
         self.assertTrue(same(po["fill"](img, valid), overhead.fill(img, valid)))
+
+    def test_the_fills_grow_colour_in_from_what_was_seen(self):
+        """pack-atlas.py's two fills, which the atlas step runs (on the 5 mm orthophoto and on the 2.5 mm one), and the
+        overhead photographs' own, all by hand: each pass gives a texel without colour the mean of its coloured neighbours,
+        up, down, left and right, and what no pass reaches takes the mean of all the colour there is by then."""
+        own = legacy.pack_atlas_functions()
+        row = lambda *v: np.repeat(np.array(v, np.float32)[None, :, None], 3, 2)  # noqa: E731
+        for name, fill, wraps in (("fill", own["fill"], True), ("fill_sparse", own["fill_sparse"], False), ("overhead", overhead.fill, True)):
+            with self.subTest(name):
+                img, seen = row(10, 0, 0, 0, 50, 90), np.array([[True, False, False, False, True, True]])
+                self.assertEqual(fill(img, seen, 2)[0, :, 1].tolist(), [10, 10, 30, 50, 50, 90])
+                self.assertEqual(fill(img, seen, 1)[0, :, 1].tolist(), [10, 10, 42, 50, 50, 90])        # (10 + 10 + 50 + 50 + 90) / 5
+                self.assertEqual(fill(img.transpose(1, 0, 2), seen.T, 2)[:, 0, 1].tolist(), [10, 10, 30, 50, 50, 90])
+                self.assertEqual(img[0, :, 1].tolist(), [10, 0, 0, 0, 50, 90], "the image handed in was written on")
+                # two of the three take the far edge for a neighbour of the near one
+                self.assertEqual(fill(row(0, 20, 60), np.array([[False, True, True]]), 1)[0, 0, 0], 40 if wraps else 20)
+        # the overhead photographs' own number of passes reaches 200 texels
+        img, seen = np.zeros((1, 1200, 3), np.float32), np.zeros((1, 1200), bool)
+        img[:, :100], img[:, 600:700], seen[:, :100], seen[:, 600:700] = 10, 50, True, True
+        self.assertEqual(overhead.fill(img, seen)[0, [299, 300, 899, 900], 0].tolist(), [10, 30, 50, 30])
+
+    def test_a_patch_takes_its_own_walls_colour_from_where_it_says(self):
+        """By hand, on a wall 3 m long and 1 m high at 100 texels a metre whose texels hold their column's number, with a
+        feather of 10 texels: u 1.0 to 1.4 by v 0.2 to 0.8 is columns 100 to 139 of rows 20 to 79. A shift of 0.5 m brings
+        the column 50 further on, a mirror about u 2.0 brings column 399 - c."""
+        def lay(*where):
+            wall = np.broadcast_to(np.arange(300, dtype=np.float32)[None, :, None], (100, 300, 3)).copy()
+            return atlas.patch(wall, *where, 3.0, 10, 100.0, 1.0)[..., 2]
+        out = lay(1.0, 1.4, 0.2, 0.8, "shift", 0.5)
+        self.assertEqual(out[50, [99, 100, 105, 110, 120, 129, 134, 139, 140]].tolist(), [99, 100, 130, 160, 170, 179, 159, 139, 140])
+        self.assertEqual(out[[19, 20, 25, 30, 69, 74, 79, 80], 120].tolist(), [120, 120, 145, 170, 170, 145, 120, 120])
+        out = lay(1.0, 1.4, 0.2, 0.8, "mirror", 2.0)
+        self.assertEqual(out[50, [99, 100, 105, 110, 120, 129, 134, 139, 140]].tolist(), [99, 100, 199.5, 289, 279, 270, 199.5, 139, 140])
+        # no feather along the floor nor at a wall's own ends
+        self.assertEqual(lay(0.0, 0.4, 0.0, 0.8, "shift", 0.5)[[99, 99, 50], [0, 20, 39]].tolist(), [50, 70, 39])
+        self.assertEqual(lay(2.6, 3.0, 0.0, 0.8, "shift", -0.5)[[99, 99, 50], [299, 280, 260]].tolist(), [249, 230, 260])
+
+    def test_the_ceiling_and_a_dome_are_packed_as_they_were_photographed(self):
+        proj = os.path.join(T1, "overhead-noise", "proj")
+        shutil.rmtree(proj, ignore_errors=True)
+        os.makedirs(proj)
+        rgb = noise()
+        for name in ("ceiling", "cupola"):
+            np.savez_compressed(os.path.join(proj, f"{name}.npz"), rgb=rgb, weight=np.ones((60, 80), np.float32), valid=np.ones((60, 80), bool))
+        room = types.SimpleNamespace(cfg=dict(ceiling=dict(domes=[dict(id="cupola")])), survey=dict(outputs=dict(
+            ceiling=[dict(file="ceiling-40.webp", size=[40, 30])], domes=dict(cupola=[dict(file="cupola-40.webp", size=[40, 30])]))))
+        in_dir(os.path.dirname(proj), overhead.run, room)
+        for name in ("ceiling-40.webp", "cupola-40.webp"):
+            with open(os.path.join(proj, name), "rb") as f:
+                self.assertTrue(f.read() == packed(shrunk(rgb, (40, 30))), name)
+
+    def test_the_ceiling_and_a_dome_are_packed_with_their_holes_filled(self):
+        """overhead.run on a ceiling and a dome of one colour each, white where no station saw them: every picture has the
+        name and the size the config gives it, and no white. (Linear 0.2 is 123 in sRGB, 0.5 is 187.)"""
+        proj = os.path.join(T1, "overhead", "proj")
+        shutil.rmtree(proj, ignore_errors=True)
+        os.makedirs(proj)
+        for name, value in (("ceiling", 0.2), ("cupola", 0.5)):
+            rgb, weight, valid = np.full((40, 80, 3), value, np.float32), np.ones((40, 80), np.float32), np.ones((40, 80), bool)
+            rgb[10:20, 10:20], weight[10:20, 10:20] = 1, 0
+            if name == "ceiling":                          # and where the ceiling's view saw no ceiling
+                rgb[10:20, 50:60], valid[10:20, 50:60] = 1, False
+            np.savez_compressed(os.path.join(proj, f"{name}.npz"), rgb=rgb, weight=weight, valid=valid)
+        room = types.SimpleNamespace(cfg=dict(ceiling=dict(domes=[dict(id="cupola")])), survey=dict(outputs=dict(
+            ceiling=[dict(file="ceiling-80.webp", size=[80, 40]), dict(file="ceiling-40.webp", size=[40, 20])],
+            domes=dict(cupola=[dict(file="cupola-60.webp", size=[60, 30])]))))
+        in_dir(os.path.dirname(proj), overhead.run, room)
+        for name, size, level in (("ceiling-80.webp", (80, 40), 123), ("ceiling-40.webp", (40, 20), 123), ("cupola-60.webp", (60, 30), 187)):
+            with Image.open(os.path.join(proj, name)) as im:
+                self.assertEqual(im.size, size)
+                self.assertLessEqual(int(np.abs(np.asarray(im.convert("RGB"), int) - level).max()), 3, name)
+
+    def test_the_grand_halls_strips_lie_where_they_were_published(self):
+        """As pack-atlas.py laid them, taken down before it went: the strips are the atlas's range at half its width over the end
+        wall's length, rounded up to whole texels, one under the other with no gutter, the end and fireplace walls side by side."""
+        lay = atlas.layout(GH)
+        self.assertEqual((lay["width"], lay["height"], lay["row"], lay["gutter"], lay["packing"]), (4096, 4096, 1304, 0, "placement"))
+        self.assertEqual([(s["wall"]["id"], s["x"], s["y"], s["w"]) for s in lay["strips"]],
+                         [("window", 0, 0, 4088), ("door", 0, 1304, 4088), ("end", 0, 2608, 2048), ("fireplace", 2048, 2608, 2048)])
+
+    def test_the_walls_are_packed_where_the_config_puts_them(self):
+        """atlas.run on two walls, as pack-atlas.py packed them: each upright and in its place, black beside them, the last row
+        repeated below, the glass of one in the alpha."""
+        work = os.path.join(T1, "walls-noise")
+        os.makedirs(os.path.join(work, "proj"), exist_ok=True)
+        pictures = dict(long=noise(), short=noise()[:, 30:70])                 # 0.8 and 0.4 m long, 0.6 high
+        glass = pictures["long"][..., 0] > 0.9
+        for name, rgb in pictures.items():
+            np.savez_compressed(os.path.join(work, "proj", f"{name}.npz"), rgb=rgb, weight=np.ones(rgb.shape[:2]), valid=np.ones(rgb.shape[:2], bool))
+        np.save(os.path.join(work, "proj", "long-glass.npy"), glass)
+        room = types.SimpleNamespace(
+            wmap={n: dict(id=n, name=n, length=p.shape[1] / 100) for n, p in pictures.items()}, patches=lambda applies: [],
+            tiles=lambda wall: [dict(name=wall["name"], tile=0)], relief_id=lambda wall: wall["id"], survey=dict(
+                wallViews=dict(ppm=100, heightRange=[0, 0.6]), outputs=dict(walls=[dict(file=f"walls-{w}.webp", size=[w, h]) for w, h in ((40, 56), (20, 28))]),
+                atlas=dict(size=40, height=56, ppm=dict(pixels=45, span=1), vRange=[0.05, 0.55], placement=[
+                    dict(wall="long", column=0, row=1), dict(wall="short", column=10, row=0)])))
+        with mock.patch.object(atlas.windows, "glass_walls", return_value={"long"}):
+            in_dir(work, atlas.run, room)
+        want = np.full((56, 40, 4), (0, 0, 0, 255), np.uint8)                  # half a metre is 22.5 texels: rows of 23
+        want[23:46, :36, :3], want[:23, 10:28, :3] = shrunk(pictures["long"][5:55], (36, 23)), shrunk(pictures["short"][5:55], (18, 23))
+        want[46:, :, :3] = want[45, :, :3]
+        soft = Image.fromarray((glass[5:55] * 255).astype(np.uint8)).resize((36, 23), Image.BILINEAR)
+        want[23:46, :36, 3] = 255 - np.asarray(soft, np.float32) / 255 * 127
+        for size in ((40, 56), (20, 28)):
+            with open(os.path.join(work, "proj", f"walls-{size[0]}.webp"), "rb") as f:
+                self.assertTrue(f.read() == packed(Image.fromarray(want).resize(size, Image.LANCZOS), alpha_quality=90), size)
+
+    def test_a_canvas_loses_its_veil_where_it_hangs(self):
+        """canvas-veil.py's field over rows 10 to 19 and columns 30 to 49 of the elevation is rows 20 to 39 and columns 60 to 99 of
+        the 2.5 mm orthophoto, to the texel: here white, its lower right quarter dark."""
+        work, wall, colour = os.path.join(T1, "canvas"), dict(name="wall", length=0.8), np.ones((10, 20, 3))
+        colour[5:, 10:] = 0
+        os.makedirs(os.path.join(work, "proj"), exist_ok=True)
+        np.savez_compressed(os.path.join(work, "proj", "wall.fine.npz"), rgb8=np.zeros((60, 160, 3), np.uint8), valid=np.ones((60, 160), bool))
+        np.savez_compressed(os.path.join(work, "proj", "canvas-wall.npz"), names=np.array(["portrait"]), **{
+            "portrait.box": (10, 20, 30, 50), "portrait.extent": (9.5, 19.5, 29.5, 49.5), "portrait.a": np.zeros((10, 20)), "portrait.b": colour})
+        with mock.patch.object(legacy, "canvasveil", return_value=legacy.canvasveil(GH)):
+            img, scale = in_dir(work, atlas._prepare, types.SimpleNamespace(tiles=lambda w: [dict(name="wall", tile=0)]), wall, [], 10, 100.0, 0.3,
+                                legacy.pack_atlas_functions(), None)
+        want = np.zeros((60, 160, 3), bool)
+        want[20:40, 60:100], want[30:40, 80:100] = True, False
+        self.assertTrue(scale == 2 and np.array_equal(img > 200, want))
 
     def test_shelf_packing_of_the_saloon(self):
         lay = atlas.layout(SALOON)
@@ -159,6 +308,65 @@ class Relief(unittest.TestCase):
         self.assertEqual([self.wd["px"](u0, v0), self.wd["px"](u1, v1)], [relief.px(u0, v0, 200.0, 7.0), relief.px(u1, v1, 200.0, 7.0)])
 
 
+class WallRelief(unittest.TestCase):
+    """The pieces the relief step works a wall's depth map with (roombuild/relief.py, and wall-depth.py's fill and denoise,
+    which it runs), by hand, at 100 texels a metre."""
+
+    def test_the_fill_grows_depth_in_and_leaves_nought_past_its_reach(self):
+        fill, nan = legacy.wall_depth().fill, np.nan
+        self.assertEqual(fill(np.array([[0.25, nan, nan, nan, 0.5]])).tolist(), [[0.25, 0.25, 0.375, 0.5, 0.5]])
+        self.assertEqual(fill(np.array([[0.25], [nan], [nan], [nan], [0.5]]))[:, 0].tolist(), [0.25, 0.25, 0.375, 0.5, 0.5])
+        far = np.full((1, 300), nan)
+        far[0, 100] = 0.5
+        self.assertEqual(np.nonzero(fill(far)[0])[0][[0, -1]].tolist(), [40, 160])                      # 60 texels each way
+
+    def test_the_denoise_takes_specks_off_and_leaves_the_rest_as_measured(self):
+        """A flat wall at 0.1 with a speck of nine texels, a kept one, and one texel 5 mm out. The median is read off 256
+        levels over the range, so what replaces a speck is the wall's depth to half a level."""
+        D = np.full((40, 40), 0.1)
+        D[10:13, 10:13] = D[25:28, 25:28] = 0.5
+        D[5, 30] = 0.105
+        keep = np.zeros(D.shape, bool)
+        keep[25:28, 25:28] = True
+        out = legacy.wall_depth().denoise(D, keep)
+        speck = np.zeros(D.shape, bool)
+        speck[10:13, 10:13] = True
+        self.assertLess(float(np.abs(out[speck] - 0.1).max()), 0.005)
+        self.assertTrue(np.array_equal(out[~speck], D[~speck]))
+        self.assertTrue(np.array_equal(out, relief.denoise_range(D, keep, -1.2, 1.2)))
+        ceiling = relief.denoise_range(D + 2.9, keep, 2.9, 3.4)                                         # over the ceiling's own range: finer levels
+        self.assertLess(float(np.abs(ceiling[speck] - 3.0).max()), 0.001)
+        self.assertTrue(np.array_equal(ceiling[~speck], (D + 2.9)[~speck]))
+
+    def test_a_neighbours_bench_in_a_corner_gives_the_wall_its_own_face_back(self):
+        D = np.full((100, 400), 0.05, np.float32)            # a wall 4 m long, 5 cm proud
+        D[20:40, 2:60] = 0.85                                # a neighbour's bench seen end-on in the left corner
+        D[20:40, 120:130] = 0.85                             # as proud, but 1.2 m from the corner: the wall's own
+        D[60:70, 2:60] = 0.79                                # not proud enough
+        D[50:58] = -0.1                                      # rows behind the wall's plane, as in a window
+        D[50:58, 311:398] = 0.9                              # and a bench before them at the right end, 0.89 m into the wall
+        out = relief.clear_corner_intrusions(D.copy(), 4.0, 100.0)
+        want = D.copy()
+        want[20:40, 2:60] = 0.05
+        want[50:58, 311:398] = 0                             # never behind the wall's plane
+        self.assertTrue(np.array_equal(out, want))
+        self.assertTrue(np.array_equal(relief.clear_corner_intrusions(D.copy(), 4.0, 100.0, skip=(True, False))[20:40], D[20:40]))      # B9: that end untouched
+        self.assertTrue((relief.clear_corner_intrusions(D.copy(), 4.0, 100.0, short=True)[20:40, 2:60] == 0).all())                     # B8: reference 0
+
+    def test_a_relief_patch_takes_its_own_walls_depth_from_where_it_says(self):
+        """On a wall 3 m long and 1 m high whose texels hold their column's number: columns 100 to 139 of rows 20 to 79,
+        with hard edges."""
+        self.assertEqual(relief.px(1.0, 0.2, 100.0, 1.0), (100, 80))
+        for mode, arg, first, step in (("shift", 0.5, 150, 1), ("mirror", 2.0, 299, -1)):
+            D = np.broadcast_to(np.arange(300, dtype=np.float32), (100, 300)).copy()
+            want = D.copy()
+            want[20:80, 100:140] = first + step * np.arange(40)
+            relief.patch(D, 1.0, 1.4, 0.2, 0.8, mode, arg, 100.0, 1.0)
+            self.assertTrue(np.array_equal(D, want), mode)
+        # the Grand Hall's main door, open in the scan: a plain recess 0.3 m deep, 0.715 m either side of the door's middle
+        self.assertEqual([(w["id"], *(round(v, 6) for v in r)) for w, *r in GH.recesses("relief")], [("door", 9.8475, 11.2775, 0.0, 2.35, 0.3)])
+
+
 class Floor(unittest.TestCase):
     def test_blurs_match_flatten_floor(self):
         ff = old("flatten-floor.py", ["gauss1d", "blur", "masked_blur"])
@@ -200,6 +408,84 @@ class Floor(unittest.TestCase):
         for name in ("floor-2560.webp", "floor-1280.webp"):
             with open(os.path.join(work, "old", "proj", name), "rb") as f1, open(os.path.join(work, "new", "proj", name), "rb") as f2:
                 self.assertEqual(f1.read(), f2.read(), name)
+
+    def test_a_blur_is_a_gaussian_cut_at_three_sigma(self):
+        k = floor.gauss1d(3.0)
+        self.assertEqual(len(k), 19)
+        self.assertAlmostEqual(k.sum(), 1.0)
+        self.assertAlmostEqual(k[12] / k[9], np.exp(-0.5))
+        spot = np.zeros((41, 61))
+        spot[20, 30] = 1
+        self.assertTrue(np.allclose(floor.blur(spot, 3.0)[11:30, 21:40], np.outer(k, k)))
+        # from 8 texels on it works on every second texel or fewer and draws the rest between them: a slope stays as it was
+        slope = 2.0 * np.arange(200) + 3.0 * np.arange(150)[:, None]
+        self.assertTrue(np.allclose(floor.blur(slope, 9.5)[40:-40, 40:-40], slope[40:-40, 40:-40]))
+        self.assertTrue(np.allclose(floor.blur(np.dstack([slope, -slope]), 9.5)[40:-40, 40:-40, 1], -slope[40:-40, 40:-40]))
+        # and what the mask leaves out counts for nothing beside it
+        mask = np.ones((41, 61))
+        mask[:, :20] = 0
+        masked = floor.masked_blur(np.repeat(np.where(mask > 0, 5.0, 999.0)[..., None], 3, 2), mask, 3.0)
+        self.assertTrue(np.allclose(masked[:, 12:], 5.0))
+
+    def test_the_grand_halls_floor_loses_its_blotches_and_its_glare(self):
+        """floor.flatten on a floor made up from formulas, at 12 texels a metre: boards 3% lighter and darker by turns with
+        a grain along them, a blotch a metre across that is 20% lighter, a pool of daylight 50% lighter, a dark wall base,
+        texels no station saw, and one station's tripod patch. What it must give was taken down from flatten-floor.py, which
+        the Grand Hall was built with, before that script went. (Red alone: green and blue follow it.)"""
+        proj = os.path.join(T1, "flatten", "proj")
+        shutil.rmtree(proj, ignore_errors=True)
+        os.makedirs(proj)
+        h, w = 127, 254
+        X, Z = np.meshgrid(-10.5675 + (np.arange(w) + 0.5) / 12, 5.295 - (np.arange(h) + 0.5) / 12)
+        light = 0.30 * (1 + 0.5 * np.exp(-((X - 8) ** 2 + (Z + 3) ** 2) / (2 * 2.5 ** 2)))
+        light *= 1 + 0.2 * np.exp(-((X - 3) ** 2 + (Z - 1) ** 2) / (2 * 0.4 ** 2))
+        light *= np.where(np.arange(h) % 2 == 0, 1.03, 0.97)[:, None] * (1 + 0.05 * np.sin(2 * np.pi * X / 0.4))
+        light[:2] = 0.05
+        weight = np.ones((h, w), np.float32)
+        weight[60:62, 40:43] = 0
+        np.savez_compressed(os.path.join(proj, "floor.npz"), rgb=(light[..., None] * np.array([1.0, 0.8, 0.5])).astype(np.float32), weight=weight)
+        with open(os.path.join(proj, "floor-patches.json"), "w", encoding="utf-8") as f:
+            json.dump([dict(id="scan_001", x=-4.0, z=2.0, height=1.5, radius_deg=20.0)], f)
+        in_dir(os.path.dirname(proj), floor.flatten, GH, "proj/floor.npz", "proj/floor-flat.npz", 12.0)
+        out = np.load(os.path.join(proj, "floor-flat.npz"))
+        self.assertTrue(same(out["weight"], weight))
+        for where, r, c, was, now in (
+                ("plain boards", 75, 30, 0.285256, 0.283516), ("the blotch", 51, 162, 0.362512, 0.328493),
+                ("the pool of daylight", 99, 222, 0.427877, 0.335623), ("the pool's edge", 87, 180, 0.356306, 0.346126),
+                ("the wall base", 0, 100, 0.05, 0.05), ("no station saw it", 60, 41, 0.324290, 0.324290),
+                ("the tripod patch", 39, 78, 0.285257, 0.289677), ("the patch's rim", 39, 86, 0.282295, 0.287361),
+                ("a refill of the config's", 116, 125, 0.294360, 0.345299), ("its rim", 116, 116, 0.296858, 0.318896),
+                ("another", 112, 235, 0.420505, 0.369819)):
+            self.assertAlmostEqual(float(light[r, c]), was, places=5, msg=where)
+            self.assertTrue(np.allclose(out["rgb"][r, c], np.array([1.0, 0.8, 0.5]) * now, atol=2e-6), (where, out["rgb"][r, c].tolist()))
+
+    def test_the_floor_is_packed_as_it_was_photographed(self):
+        proj = os.path.join(T1, "pack-floor-noise", "proj")
+        shutil.rmtree(proj, ignore_errors=True)
+        os.makedirs(proj)
+        rgb = noise()
+        np.savez_compressed(os.path.join(proj, "floor-flat.npz"), rgb=rgb)
+        room = types.SimpleNamespace(survey=dict(outputs=dict(floor=[dict(file="floor-40.webp", size=[40, 30])])))
+        in_dir(os.path.dirname(proj), floor.pack, room, "proj/floor-flat.npz", "proj")
+        with open(os.path.join(proj, "floor-40.webp"), "rb") as f:
+            self.assertTrue(f.read() == packed(shrunk(rgb, (40, 30))))
+
+    def test_the_floor_is_packed_at_the_configs_sizes(self):
+        """floor.pack on a floor of one colour with a dark half: linear 0.2 is 123 in sRGB, 0.05 is 63."""
+        proj = os.path.join(T1, "pack-floor", "proj")
+        shutil.rmtree(proj, ignore_errors=True)
+        os.makedirs(proj)
+        rgb = np.full((60, 120, 3), 0.2, np.float32)
+        rgb[:, 60:] = 0.05
+        np.savez_compressed(os.path.join(proj, "floor-flat.npz"), rgb=rgb)
+        room = types.SimpleNamespace(survey=dict(outputs=dict(floor=[dict(file="floor-90.webp", size=[90, 45]), dict(file="floor-60.webp", size=[60, 30])])))
+        in_dir(os.path.dirname(proj), floor.pack, room, "proj/floor-flat.npz", "proj")
+        for name, size in (("floor-90.webp", (90, 45)), ("floor-60.webp", (60, 30))):
+            with Image.open(os.path.join(proj, name)) as im:
+                self.assertEqual(im.size, size)
+                img = np.asarray(im.convert("RGB"), int)
+            for half, level in ((img[:, :size[0] // 2 - 8], 123), (img[:, size[0] // 2 + 8:], 63)):
+                self.assertLessEqual(int(np.abs(half - level).max()), 3, name)
 
     # floor.patch_floor (gate B29) on a made-up floor of 3 x 2 m from x -1.5 and z 1.0: column j is x -1.5 + (j + 0.5) / ppm,
     # row i is z 1.0 - (i + 0.5) / ppm.
@@ -421,7 +707,7 @@ class Floor(unittest.TestCase):
     def test_the_floor_photographs_size_is_the_one_the_floor_is_laid_at(self):
         """roomlib.floor_photo_size, which check_room holds a floor patch's texels to, is the size the floor is
         projected at (surfaces.floor_grid), published at (publish.floor_extent) and, for the Saloon, packed at."""
-        from roombuild import publish, surfaces  # noqa: PLC0415
+        from roombuild import publish  # noqa: PLC0415
         self.assertEqual(roomlib.floor_photo_size(SALOON.cfg), surfaces.floor_grid(SALOON)[1:3])
         self.assertEqual(list(roomlib.floor_photo_size(SALOON.cfg)), SALOON.survey["outputs"]["floor"][0]["size"])
         for name in ("grand-hall", "saloon", "reception-room", "robert-adam-room"):
@@ -436,6 +722,123 @@ class Floor(unittest.TestCase):
         edits = [e for e in SALOON.cfg["edits"] if e["type"] == "floor-patch"]
         self.assertEqual(len(edits), 3)                    # the three of the lobby door's leaf (the loudspeaker's three went on 3 December 2026)
         self.assertEqual(SALOON.floor_patches(), [(*e["x"], *e["z"], e["from"]["dx"], e["from"]["dz"]) for e in edits])
+
+
+class Surfaces(unittest.TestCase):
+    """The dome's and the floor's texels (roombuild/surfaces.py), by hand from the Grand Hall's measurements, and what the
+    two steps write, with a stand-in for the projection that colours each texel with its own place in the scan."""
+    DOME = GH.cfg["ceiling"]["domes"][0]
+
+    @contextlib.contextmanager
+    def projecting(self, room, **project):
+        def photograph(pts, nrm, stations, **asked):
+            self.asked, self.normals = asked, nrm
+            self.assertEqual([s["id"] for s in stations], ["scan_007", "scan_008"])
+            return pts, np.arange(len(pts)) % 2
+        pj = types.SimpleNamespace(project=photograph, save_rgb=lambda *a: None, **project)
+        with mock.patch.object(surfaces.legacy, "use_occluders", return_value=pj), \
+             mock.patch.object(room, "stations", return_value=[dict(id="scan_007", t=np.array([10.795, -3.963, 1.545])), dict(id="scan_008", t=np.zeros(3))]):
+            yield
+
+    def test_the_ceiling_is_photographed_where_its_view_saw_it(self):
+        """project_ceiling at 10 texels a metre: the renderer writes its rows from the bottom, the photograph's run from the
+        top; a texel the view saw nothing in is not projected."""
+        work = os.path.join(T1, "ceiling-photo")
+        shutil.rmtree(work, ignore_errors=True)
+        for d in ("proj", "out-walls", "views"):
+            os.makedirs(os.path.join(work, d))
+        cfg = json.loads(GH.raw)
+        cfg["survey"]["ceilingView"]["ppm"] = 10
+        with open(os.path.join(work, "room.json"), "w", encoding="utf-8") as f:
+            json.dump(cfg, f)
+        with open(os.path.join(work, "views", "views-ceiling.json"), "wb") as f:
+            f.write(roomlib.ceiling_view_bytes(cfg))
+        room = Room(os.path.join(work, "room.json"), work)
+        P = np.random.default_rng(5).random((106, 211, 4), np.float32)
+        P[..., 3] = P[..., 3] > 0.2
+        P.tofile(os.path.join(work, "out-walls", "ceiling-pos.position.f32"))
+        with self.projecting(room):
+            in_dir(work, surfaces.project_ceiling, room)
+        self.assertEqual(self.asked, dict(lod=8192, cos_min=0.15, p_cos=4.0, q_dist=3.0, max_dist=16.0))
+        self.assertTrue((self.normals == [0, 0, -1]).all())                  # a ceiling looks down
+        out, seen = np.load(os.path.join(work, "proj", "ceiling.npz")), P[::-1, :, 3] > 0
+        self.assertTrue(same(out["valid"], seen))
+        self.assertTrue(same(out["rgb"], np.where(seen[..., None], P[::-1, :, :3], 0)))
+        self.assertTrue(same(out["weight"][seen], (np.arange(seen.sum()) % 2).astype(np.float32)))
+        self.assertTrue((out["weight"][~seen] == 0).all())
+
+    def test_the_domes_texels_lie_on_the_measured_profile(self):
+        """The hall's dome: a sphere of radius 3.67 centred 5.371 above the floor, out to 2.95 from the axis, an elliptic
+        band from there to the foot at 3.32 on the ceiling, and a plate at 8.75 in the crown."""
+        pts, nrm, W, H, total = surfaces.dome_geometry(GH, self.DOME)
+        self.assertEqual((W, H), (4096, 768))
+        self.assertAlmostEqual(total, 4.532715, places=6)                    # taken down from project-dome.py before it went
+        P, N = pts.reshape(H, W, 3), nrm.reshape(H, W, 3)
+        (cx, cy), floor_z = (8.793, -4.974), 0.045                           # the axis and the floor as measured in the scan
+        radius, height = np.hypot(P[..., 0] - cx, P[..., 1] - cy)[:, 0], P[:, 0, 2] - floor_z
+        self.assertTrue((np.diff(radius) < 0).all())                         # row 0 at the foot, the last at the axis
+        self.assertLess(abs(radius[0] - 3.32), 0.005)
+        self.assertLess(radius[-1], 0.005)
+        sphere = (radius < 2.9) & (radius > 1.25)
+        self.assertGreater(int(sphere.sum()), 300)
+        self.assertLess(float(np.abs(height[sphere] - (5.371 + np.sqrt(3.67 ** 2 - radius[sphere] ** 2))).max()), 0.001)
+        self.assertLess(float(np.abs(np.hypot(N[..., 0], N[..., 1])[:, 0][sphere] - radius[sphere] / 3.67).max()), 0.02)
+        self.assertTrue(np.allclose(height[-100:], 8.75))
+        self.assertTrue(np.allclose(N[-100:], [0, 0, -1]))
+        self.assertTrue(np.allclose(np.linalg.norm(nrm, axis=1), 1, atol=1e-6) and (nrm[:, 2] <= 0).all())
+        # the first column looks along planner +x, which is E57 -X, a quarter of the way on along planner +z, which is E57 +Y; the normals look back at the axis
+        for column, along in ((0, (-1, 0)), (1024, (0, 1)), (2048, (1, 0)), (3072, (0, -1))):
+            self.assertTrue(np.allclose((P[100, column, :2] - (cx, cy)) / radius[100], along, atol=0.001), column)
+            self.assertTrue(np.allclose(N[100, column, :2] / np.linalg.norm(N[100, column, :2]), np.negative(along), atol=0.001), column)
+        self.assertAlmostEqual(np.degrees(np.arctan2(P[100, 0, 1] - cy, cx - P[100, 0, 0])), 180 / W, places=6)       # half a column in
+
+    def test_the_dome_is_photographed_where_the_scan_has_it(self):
+        """project_dome moves each texel along its normal by what surface-offset.mjs found (the coats of arms stand proud of
+        the profile), and leaves the one it found nothing for where the profile has it."""
+        work = os.path.join(T1, "dome")
+        shutil.rmtree(work, ignore_errors=True)
+        os.makedirs(os.path.join(work, "proj"))
+        cfg = json.loads(GH.raw)
+        cfg["survey"]["domePhoto"]["size"] = [64, 48]
+        with open(os.path.join(work, "room.json"), "w", encoding="utf-8") as f:
+            json.dump(cfg, f)
+        room = Room(os.path.join(work, "room.json"), work)
+        pts, nrm = surfaces.dome_geometry(room, room.cfg["ceiling"]["domes"][0])[:2]
+        def offsets(argv, check):
+            self.assertEqual([os.path.basename(a) for a in argv], ["node", "surface-offset.mjs", "dome-texels.f32", "dome-offset.f32", "0.45", "0.3"])
+            self.assertTrue(np.allclose(np.fromfile(argv[2], np.float32).reshape(-1, 6), np.hstack([pts, nrm]), atol=1e-6))
+            found = np.full(len(pts), 0.1, np.float32)
+            found[5] = np.nan
+            found.tofile(argv[3])
+        with self.projecting(room), mock.patch.object(surfaces.subprocess, "run", offsets):
+            in_dir(work, surfaces.project_dome, room, "dome")
+        self.assertEqual(self.asked, dict(lod=8192, cos_min=0.1, p_cos=4.0, q_dist=3.0, max_dist=16.0))
+        self.assertTrue(same(self.normals, nrm))
+        out = np.load(os.path.join(work, "proj", "dome.npz"))
+        want = pts + 0.1 * nrm
+        want[5] = pts[5]
+        self.assertTrue(np.allclose(out["rgb"], want.reshape(48, 64, 3), atol=1e-5))
+        self.assertEqual(out["weight"][3, :4].tolist(), [0, 1, 0, 1])
+        self.assertTrue(np.allclose(np.load(os.path.join(work, "proj", "dome-offset.npy"))[0, 4:7], [0.1, 0, 0.1]))
+
+    def test_the_floor_is_photographed_from_its_far_left_corner(self):
+        """project_floor on the hall's floor, 21.135 x 10.59 m at 120 texels a metre: its first texel is planner x -10.5675 and
+        z 5.295, half a texel in, which is E57 X 8.795 - x and Y z - 4.963. And floor-patches.json: a station with a strong
+        tripod patch, where it stands in the planner; one without is not in it."""
+        work = os.path.join(T1, "floor-photo")
+        shutil.rmtree(work, ignore_errors=True)
+        os.makedirs(os.path.join(work, "proj"))
+        with self.projecting(GH, nadir_patch_radius=lambda sid, lod: 12.0 if sid == "scan_007" else 0):
+            in_dir(work, surfaces.project_floor, GH)
+        self.assertEqual(self.asked, dict(lod=8192, cos_min=0.12, p_cos=2.0, q_dist=2.0, max_dist=16.0, nadir=True, glare=1))
+        self.assertTrue((self.normals == [0, 0, 1]).all())
+        rgb = np.load(os.path.join(work, "proj", "floor.npz"))["rgb"]
+        self.assertEqual(rgb.shape, (1271, 2536, 3))
+        half = 0.5 / 120
+        self.assertTrue(np.allclose(rgb[0, 0], [8.795 + 10.5675 - half, 5.295 - half - 4.963, 0.045], atol=1e-5))
+        self.assertTrue(np.allclose(rgb[0, 0] - rgb[10, 24], [0.2, 10 / 120, 0], atol=1e-5))               # columns towards planner +x, rows towards -z
+        with open(os.path.join(work, "proj", "floor-patches.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f), [dict(id="scan_007", x=-2.0, z=1.0, height=1.5, radius_deg=12.0)])
 
 
 class Projection(unittest.TestCase):
@@ -3504,6 +3907,35 @@ class ReliefMesh(unittest.TestCase):
             # Counter-clockwise seen from the room: the signed (u, v) area is the whole wall's.
             u0, u1, v0, v1 = e["ranges"][:4]
             self.assertAlmostEqual(ghr1.triangle_normals(e)[:, 2].sum() / 2 / ((u1 - u0) * (v1 - v0)), 1.0, places=3)
+
+    def test_the_grand_halls_walls_come_out_in_their_order_each_where_it_was_measured(self):
+        """The walls' job of the Grand Hall on made-up depth maps: the walls in survey.relief.order; each from corner to
+        corner over the heights and depths the config gives; every vertex inside its edges at the depth the map has there;
+        and the triangles counter-clockwise seen from the room, so that their signed (u, v) area is the whole wall's."""
+        job = dict(relief.walls_job(GH), out="proj/walls.bin")
+        with open(os.path.join(self.work, "walls.json"), "w") as f:
+            json.dump(job, f)
+        self.node(os.path.join(ROOMS, "relief-mesh-room.mjs"), "walls.json")
+        with open(os.path.join(self.work, "proj", "walls.bin"), "rb") as f:
+            entries = ghr1.parse(f.read(), known_ids={"window", "end", "door", "fireplace"})
+        self.assertEqual([(e["id"], [round(r, 4) for r in e["ranges"]]) for e in entries], [
+            ("window", [0, 4.2, 0, 6.7, -1, 0.9]), ("end", [0, 3, 0, 6.7, -1, 0.9]), ("door", [0, 4.2, 0, 6.7, -1, 0.9]), ("fireplace", [0, 3, 0, 6.7, -1, 0.9])])
+        for e, name in zip(entries, ("window", "end", "door", "fire")):
+            u1 = e["ranges"][1]
+            self.assertAlmostEqual(ghr1.triangle_normals(e)[:, 2].sum() / 2 / (u1 * 6.7), 1.0, places=3)
+            u, v, d = e["positions"][(e["positions"][:, 0] > 0.02) & (e["positions"][:, 0] < u1 - 0.02) & (e["positions"][:, 1] > 0.02) & (e["positions"][:, 1] < 6.68)].T
+            measured = np.fromfile(os.path.join(self.work, "relief", f"{name}.f32"), np.float32).reshape(700, -1)
+            self.assertGreater(len(u), 1000)
+            self.assertLess(float(np.abs(d - measured[np.round((7.0 - v) * 100 - 0.5).astype(int), np.round(u * 100 - 0.5).astype(int)]).max()), 0.0001, e["id"])
+            # and to half a step of the file's own scale, the pinned vertices too: the outermost columns on the corners, the first
+            # and last row that the heights ask for (30 and 699) on their ends
+            u, v, last = *e["positions"].T[:2], measured.shape[1] - 1
+            column = np.clip(np.round(u * 100 - 0.5), 0, last).astype(int)
+            row = np.clip(np.round((7.0 - v) * 100 - 0.5), 30, 699).astype(int)
+            at = np.stack([np.where(column == 0, 0, np.where(column == last, u1, (column + 0.5) / 100)),
+                           np.where(row == 30, 6.7, np.where(row == 699, 0, 7.0 - (row + 0.5) / 100)), measured[row, column]], 1)
+            self.assertLess(float(np.abs((at - [0, 0, -1]) / [u1, 6.7, 1.9] * 65535 - e["quantised"]).max()), 0.51, e["id"])
+            self.assertEqual(e["index_bytes"], 2, e["id"])
 
     def test_offset_entry_and_long_ids(self):
         job = dict(out="proj/offset.bin", error=0.005, entries=[dict(id="ceiling", file="relief/end", u0=-3.0, vRange=[0, 7.0], dRange=[-1, 0.9])])

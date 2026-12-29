@@ -46,6 +46,7 @@ ROOMS = os.path.dirname(HERE)
 sys.path.insert(0, ROOMS)
 import check_room  # noqa: E402
 import roomlib  # noqa: E402
+from roombuild import legacy  # noqa: E402
 from roombuild.context import Room  # noqa: E402
 
 SCRATCH = os.environ.get("SURVEYED_ROOMS_TEST_SCRATCH", os.path.join(tempfile.gettempdir(), "surveyed-rooms-tests"))
@@ -112,6 +113,47 @@ class StaticProof(unittest.TestCase):
         r = py("prove-grand-hall.py", "--scratch", os.path.join(T0, "prove"))
         self.assertEqual(r.returncode, 0, r.stdout[-3000:])
         self.assertIn("PROVED", r.stdout)
+
+    def test_the_grand_halls_views_are_the_ones_it_was_photographed_from(self):
+        """The wall tiles and the ceiling's view, byte for byte: the digests are those of the two files the hall was first
+        built from (views-walls.json and views-ceiling.json), taken down before the files went."""
+        room = Room(GH, T0).cfg
+        self.assertEqual(hashlib.sha256(roomlib.wall_views_bytes(room)).hexdigest(), "11526451315ed5e58abf50214cf27c9ced41920d175748e163032ad779a40a61")
+        self.assertEqual(hashlib.sha256(roomlib.ceiling_view_bytes(room)).hexdigest(), "bc4968021199e06d2298baf05d4995db68cdaa72461685a1f0e8219bb53814c9")
+
+    def test_the_survey_scripts_are_written_with_the_grand_halls_own_values(self):
+        """The build points these scripts at a room's values before it runs them (roombuild/legacy.py). What stands in them
+        is what it gives them for the Grand Hall, so that one run by hand, as their README has it, works on the same hall."""
+        spec = importlib.util.spec_from_file_location("prove_grand_hall", os.path.join(ROOMS, "prove-grand-hall.py"))
+        proof = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(proof)
+        room = Room(GH, T0)
+        for script, values in (("bestview.py", legacy.best_view_values(room)["bestview"]), ("canvasveil.py", legacy.canvasveil_values(room)),
+                               ("project-walls.py", dict(NORMALS={w["name"]: tuple(room.normal3(w)[0]) for w in room.order})),
+                               ("project-detail.py", legacy.project_detail_values(room)), ("pack-detail.py", legacy.pack_detail_values(room))):
+            written = proof.py_constants(legacy.survey_path(script))
+            self.assertEqual({name: written.get(name) for name in values}, values, script)
+
+    def test_the_grand_hall_keeps_the_numbers_its_first_scripts_had(self):
+        """Settings that neither the web app nor another case here has a number of its own for, as they stood in the scripts
+        the hall was first built with (flatten-floor.py, wall-depth.py, relief-mesh.mjs, window-relief.py, pack-*.py)."""
+        room = roomlib.load(GH)
+        survey = room["survey"]
+        self.assertEqual([(e["centre"], e["radius"]) for e in room["edits"] if e["type"] == "floor-refill"],
+                         [([-0.13, -4.41], 0.85), ([9.02, -4.10], 0.85), ([-0.13, 4.93], 0.7), ([8.85, 4.93], 0.7)])
+        self.assertEqual(survey["floorPhoto"]["refill"], dict(shift=1.8, innerFraction=0.75, easeDeg=4))
+        self.assertEqual([survey["relief"][k] for k in ("simplifyError", "holdFloor", "holdCeiling")], [0.005, 0.04, 6.66])
+        arch, square = dict(sashHalfWidth=0.55), dict(sashInset=0.1)
+        self.assertEqual({o["id"]: (o["glazing"], {k: v for k, v in o["reveal"].items() if k not in ("depth", "sunLimitDeg")})
+                          for o in room["openings"] if o["kind"] == "window"},
+                         {"arch-fireplace": ("clear", arch), "arch-centre": ("clear", arch), "arch-end": ("clear", dict(arch, glassDepthFrom="arch-fireplace")),
+                          "window-fireplace": ("clear", square), "window-end": ("clear", square)})
+        out = survey["outputs"]
+        self.assertEqual([(f["file"], *f["size"]) for f in out["walls"] + out["ceiling"] + out["domes"]["dome"] + out["floor"]],
+                         [("walls-4096.webp", 4096, 4096), ("walls-2048.webp", 2048, 2048), ("ceiling-3072.webp", 3072, 1536),
+                          ("ceiling-1536.webp", 1536, 768), ("dome-4096.webp", 4096, 768), ("dome-2048.webp", 2048, 384),
+                          ("floor-2560.webp", 2560, 1280), ("floor-1280.webp", 1280, 640)])
+        self.assertEqual(out["detail"], "detail")
 
     def test_prover_self_test(self):
         r = py("prove-build-identity.py", "--self-test", T0)
