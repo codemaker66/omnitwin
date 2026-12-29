@@ -1,0 +1,93 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "shown-reply",
+     "dir": ".",
+     "run": "cp packages/web/e2e/support/letters-house.ts /tmp/letters-house.ts; node .checks-lab/swap.mjs packages/web/e2e/support/letters-house.ts || exit 9; cp .checks-lab/show-reply.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LANGUAGE=en_GB LANG=en_GB.UTF-8 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/show-reply.spec.ts --reporter=list --retries=0 -g \"the letter, and a press|when it does not go, or nobody can tell\"); c=$?; rm -f packages/web/e2e/show-reply.spec.ts; cp /tmp/letters-house.ts packages/web/e2e/support/letters-house.ts; exit $c"
+    },
+    {
+     "name": "shown-payment",
+     "dir": ".",
+     "run": "cp .checks-lab/show-payment.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LANGUAGE=en_GB LANG=en_GB.UTF-8 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/show-payment.spec.ts --reporter=list --retries=0 -g \"a from the list of those with none on record\"); c=$?; rm -f packages/web/e2e/show-payment.spec.ts; exit $c"
+    },
+    {
+     "name": "shown-agree",
+     "dir": ".",
+     "run": "cp .checks-lab/show-agree.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LANGUAGE=en_GB LANG=en_GB.UTF-8 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/show-agree.spec.ts --reporter=list --retries=0 -g \"a from the list of those not signed|o the venue wrote it down while\"); c=$?; rm -f packages/web/e2e/show-agree.spec.ts; exit $c"
+    },
+    {
+     "name": "shown-confirm",
+     "dir": ".",
+     "run": "cp .checks-lab/show-confirm.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LANGUAGE=en_GB LANG=en_GB.UTF-8 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/show-confirm.spec.ts --reporter=list --retries=0 -g \"the first screen: one-ready|the drawer: whose booking it is\"); c=$?; rm -f packages/web/e2e/show-confirm.spec.ts; exit $c"
+    },
+    {
+     "name": "shown-request",
+     "dir": ".",
+     "run": "cp .checks-lab/show-request.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LANGUAGE=en_GB LANG=en_GB.UTF-8 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/show-request.spec.ts --reporter=list --retries=0 -g \"(390|1440) (first-client-wrote|card-typed|client)$\"); c=$?; rm -f packages/web/e2e/show-request.spec.ts; exit $c"
+    },
+    {
+     "name": "shown-prices",
+     "dir": ".",
+     "run": "cp .checks-lab/show-prices.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LANGUAGE=en_GB LANG=en_GB.UTF-8 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/show-prices.spec.ts --reporter=list --retries=0 -g \"the desk writes the next quote|the client reads which number\"); c=$?; rm -f packages/web/e2e/show-prices.spec.ts; exit $c"
+    },
+    {
+     "name": "shown-note",
+     "dir": ".",
+     "run": "cp .checks-lab/show-note.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LANGUAGE=en_GB LANG=en_GB.UTF-8 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/show-note.spec.ts --reporter=list --retries=0 -g \"the box at\"); c=$?; rm -f packages/web/e2e/show-note.spec.ts; exit $c"
+    },
+    {
+     "name": "shown-sheet",
+     "dir": ".",
+     "run": "cp .checks-lab/show-sheet.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LANGUAGE=en_GB LANG=en_GB.UTF-8 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/show-sheet.spec.ts --reporter=list --retries=0 -g \"a changed number, a check cleared since\"); c=$?; rm -f packages/web/e2e/show-sheet.spec.ts; exit $c"
+    },
+    {
+     "name": "shown-hold",
+     "dir": ".",
+     "run": "cp .checks-lab/show-hold.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LANGUAGE=en_GB LANG=en_GB.UTF-8 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/show-hold.spec.ts --reporter=list --retries=0 -g \"none set, empty, with mistakes, and filled|the form from an enquiry: filled\"); c=$?; rm -f packages/web/e2e/show-hold.spec.ts; exit $c"
+    },
+    {
+     "name": "shown-setfor",
+     "dir": ".",
+     "run": "cp .checks-lab/show-setfor.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LANGUAGE=en_GB LANG=en_GB.UTF-8 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/show-setfor.spec.ts --reporter=list --retries=0 -g \"1 set for|5 approved with another\"); c=$?; rm -f packages/web/e2e/show-setfor.spec.ts; exit $c"
+    },
+    {
+     "name": "shown-letin",
+     "dir": ".",
+     "run": "cp .checks-lab/look-office-letters.ts packages/web/e2e/; cp .checks-lab/show-letin.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LANGUAGE=en_GB LANG=en_GB.UTF-8 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/show-letin.spec.ts --reporter=list --retries=0 -g \"04-the-form-with-the-letter|13-signed-in-for-it|the letter, full\"); c=$?; rm -f packages/web/e2e/show-letin.spec.ts; exit $c"
+    },
+    {
+     "name": "shown-clientpage",
+     "dir": ".",
+     "run": "cp .checks-lab/show-clientpage.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LANGUAGE=en_GB LANG=en_GB.UTF-8 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/show-clientpage.spec.ts --reporter=list --retries=0 -g \"event-b-with-a-plan-of-theirs|event-j-not-going-ahead\"); c=$?; rm -f packages/web/e2e/show-clientpage.spec.ts; exit $c"
+    },
+    {
+     "name": "shown-line",
+     "dir": ".",
+     "run": "cp .checks-lab/show-line.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LANGUAGE=en_GB LANG=en_GB.UTF-8 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/show-line.spec.ts --reporter=list --retries=0 -g \"at rest, open, changed, and changed back|as the hallkeeper reads it|1440 wide with three sheets\"); c=$?; rm -f packages/web/e2e/show-line.spec.ts; exit $c"
+    },
+    {
+     "name": "shown-seen",
+     "dir": ".",
+     "run": "cp .checks-lab/show-seen.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LANGUAGE=en_GB LANG=en_GB.UTF-8 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/show-seen.spec.ts --reporter=list --retries=0 -g \"event c some know|settings, empty, typed\"); c=$?; rm -f packages/web/e2e/show-seen.spec.ts; exit $c"
+    },
+    {
+     "name": "shown-night",
+     "dir": ".",
+     "run": "cp .checks-lab/show-night.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; LANGUAGE=en_GB LANG=en_GB.UTF-8 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/show-night.spec.ts --reporter=list --retries=0 -g \"a: the line|b: at ten to midnight|h: \"); c=$?; rm -f packages/web/e2e/show-night.spec.ts; exit $c"
+    }
+   ]
+  }
+ }
+}

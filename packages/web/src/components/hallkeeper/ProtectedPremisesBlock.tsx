@@ -1,6 +1,7 @@
 import { useId, type ReactElement } from "react";
 import {
   buildProtectedPremisesSummary,
+  type GuestsOnSheet,
   type ProtectedPremises,
   type ProtectedPremisesLine,
 } from "@omnitwin/types";
@@ -24,14 +25,14 @@ import "./protected-premises.css";
 export interface ProtectedPremisesBlockProps {
   /** The operator's record; null or undefined when nothing was entered. */
   readonly record: ProtectedPremises | null | undefined;
-  /** configurations.guest_count, shown beside the Act's thresholds as information. */
-  readonly guestCount: number;
+  /** The event's numbers and the layout's own: the largest known is shown beside the Act's thresholds as information. */
+  readonly guests: Pick<GuestsOnSheet, "numbers" | "layout">;
   readonly timeZone: string;
 }
 
-export function ProtectedPremisesBlock({ record, guestCount, timeZone }: ProtectedPremisesBlockProps): ReactElement {
+export function ProtectedPremisesBlock({ record, guests, timeZone }: ProtectedPremisesBlockProps): ReactElement {
   const headingId = useId();
-  const summary = buildProtectedPremisesSummary(record, { guestCount, timeZone });
+  const summary = buildProtectedPremisesSummary(record, { guests, timeZone });
   return <section className="hkpp" aria-labelledby={headingId} data-testid="protected-premises">
     <header className="hkpp-head">
       <h3 id={headingId}>{summary.heading}</h3>

@@ -3,6 +3,7 @@ import {
   SETUP_PHASES,
   WITH_CHAIRS,
   ZONES,
+  approvedNumbers,
   defaultPhaseForCategory,
   type Changeover,
   type ChangeoverFootprint,
@@ -161,6 +162,7 @@ function tallyItems(sheet: HallkeeperSheetV2, reading: Reading): Map<string, Ite
   };
 
   const plan = sheet.floorPlan ?? null;
+  const onPlan = approvedNumbers(sheet.lineChanges);
   // The phase each placed piece is set in, from the row that places it. A
   // chair folded into its table's row is set with the furniture.
   const phaseOf = new Map<string, SetupPhase>();
@@ -185,15 +187,30 @@ function tallyItems(sheet: HallkeeperSheetV2, reading: Reading): Map<string, Ite
           continue;
         }
         add({ name: table, category: row.category }, phase.phase, null, row.qty, false);
-        add({ name: CHAIRS, category: CHAIR_CATEGORY }, defaultPhaseForCategory(CHAIR_CATEGORY), null, row.qty * Number(each), false);
+        add({ name: CHAIRS, category: CHAIR_CATEGORY }, defaultPhaseForCategory(CHAIR_CATEGORY), null, onPlan(row) * Number(each), false);
       }
     }
   }
   const frame = reading.frame;
+  const zoneOf = (piece: PlanObject): Zone | null => (frame === null ? null : classifyZoneV2(piece.x, piece.z, frame));
   for (const piece of plan?.objects ?? []) {
     const kind = kindOf(reading, piece);
-    add(kind, phaseOf.get(piece.objectId) ?? defaultPhaseForCategory(kind.category),
-      frame === null ? null : classifyZoneV2(piece.x, piece.z, frame), 1, false);
+    add(kind, phaseOf.get(piece.objectId) ?? defaultPhaseForCategory(kind.category), zoneOf(piece), 1, false);
+  }
+  // A line the venue changed after the plan was approved holds another number
+  // of its pieces than the plan has (@omnitwin/types sheet-line-changes.ts):
+  // more of them stand with the first, and fewer are taken from the last. The
+  // chairs at a table stay as they were approved.
+  const placed = new Map((plan?.objects ?? []).map((piece) => [piece.objectId, piece]));
+  for (const { phase, row } of plan === null ? [] : sheet.phases.flatMap((phase) => phase.zones.flatMap((zone) => zone.rows.map((row) => ({ phase: phase.phase, row }))))) {
+    const more = row.qty - onPlan(row);
+    if (row.isAccessory || more === 0) continue;
+    const own = row.positions.flatMap((position) => placed.get(position.objectId) ?? []);
+    const first = own[0];
+    if (first === undefined) continue;
+    const kind = kindOf(reading, first);
+    if (more > 0) add(kind, phase, zoneOf(first), more, false);
+    else for (const piece of own.slice(more)) add(kind, phase, zoneOf(piece), -1, false);
   }
   return items;
 }
@@ -403,12 +420,24 @@ export interface LayoutRef {
   readonly configId: string;
 }
 
-/** What moves when the room goes from the earlier booking's layout to the next one's. */
+/** How many lines of a sheet are at another number than its plan has. */
+function linesChanged(sheet: HallkeeperSheetV2): number {
+  const onPlan = approvedNumbers(sheet.lineChanges);
+  return sheet.phases.flatMap((phase) => phase.zones.flatMap((zone) => zone.rows)).filter((row) => row.qty !== onPlan(row)).length;
+}
+
+/**
+ * What moves when the room goes from the earlier booking's layout to the next
+ * one's. The sheets are given with the lines the venue changed laid over them
+ * (lib/sheet-line-changes.ts) where the caller knows for which events, and the
+ * answer says how many those are only when `sayChangedLines` asks for it.
+ */
 export function changeoverBetween(
   from: LayoutRef,
   to: LayoutRef,
   before: HallkeeperSheetV2,
   after: HallkeeperSheetV2,
+  { sayChangedLines = false }: { readonly sayChangedLines?: boolean } = {},
 ): Changeover {
   const reading = readingOf(before, after);
   const { plan, tooManyPieces } = changeoverPlan(before, after, reading);
@@ -419,5 +448,6 @@ export function changeoverBetween(
     zonesCompared: reading.frame !== null,
     plan,
     tooManyPieces,
+    ...(sayChangedLines ? { changedLines: { from: linesChanged(before), to: linesChanged(after) } } : {}),
   });
 }

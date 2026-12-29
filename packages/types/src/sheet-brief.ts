@@ -1,6 +1,7 @@
 import type { AccessibilityRequirements, DietarySummary } from "./event-requirements.js";
 import { PHASE_METADATA, type SetupPhase } from "./hallkeeper-accessories.js";
 import type { HallkeeperSheetV2, ManifestRowV2 } from "./hallkeeper-v2.js";
+import { approvedNumbers } from "./sheet-line-changes.js";
 import { turnedCorners } from "./turned-footprint.js";
 import type { Zone } from "./zone.js";
 
@@ -58,6 +59,9 @@ export const PLANNER_TIME_NO_BOOKING = "The planner's time · no booking holds t
 export const EVENT_NOT_GOING_AHEAD = "The requested event is no longer going ahead.";
 /** The same, where the sheet's times would stand when nothing else holds the room. */
 export const NO_LONGER_GOING_AHEAD = "No longer going ahead";
+
+/** For a reader the hours are not given to (HallkeeperSheetV2.hoursWithVenue): never that there are none. */
+export const HOURS_WITH_THE_VENUE = "Ask the venue for the hours";
 
 /** What the sheet's three instants say together; sheetIntervals reads them, from a sheet or from the Day Board's summary. */
 export interface SheetIntervals {
@@ -404,6 +408,10 @@ const SEATED_CHAIRS = "Chairs for the tables";
  * whose quantities the generator has already multiplied per parent. A sheet
  * frozen without a plan falls back to the manifest's own totals, where the
  * chairs at a table live in the table's name ("… with 10 chairs").
+ *
+ * Counted as the plan was approved: a line the venue has changed since
+ * (sheet-line-changes.ts) changes nothing here, and whoever prints this list
+ * says so.
  */
 export function sheetStoreList(sheet: HallkeeperSheetV2): StoreGroup[] {
   const groups = new Map<string, Map<string, number>>();
@@ -414,10 +422,11 @@ export function sheetStoreList(sheet: HallkeeperSheetV2): StoreGroup[] {
     groups.set(title, items);
   };
   const plan = sheet.floorPlan ?? null;
+  const approved = approvedNumbers(sheet.lineChanges);
   if (plan !== null) {
     for (const object of plan.objects) add(object.category, object.name, 1);
     for (const phase of sheet.phases) for (const zone of phase.zones) for (const row of zone.rows) {
-      if (row.isAccessory) add(row.category, row.name, row.qty);
+      if (row.isAccessory) add(row.category, row.name, approved(row));
     }
   } else {
     for (const entry of sheet.totals.entries) {
@@ -475,11 +484,32 @@ export interface SetupItem {
   readonly seats: readonly SeatsAt[] | null;
   /** Where the pieces go, busiest zone first. */
   readonly where: readonly { readonly zone: Zone; readonly qty: number }[];
-  /** What the planner's notes on these pieces say, each once. */
+  /** What the notes of these pieces say, each once. */
   readonly notes: readonly string[];
+  /**
+   * Those of them that the plan has on these pieces, and that wear its number
+   * here. One given to the line since wears none, although a piece somewhere
+   * else has the same words: its number would lead there.
+   */
+  readonly notesOnPlan: readonly string[];
+  /**
+   * Where one line prints several of the sheet's and the venue has changed the
+   * note of one: which of them each note is for, by its words. Empty otherwise.
+   */
+  readonly notePlaces: ReadonlyMap<string, string>;
   readonly accessory: boolean;
   /** The planner's names for these pieces ("Table 1"); formatTableLabels prints them. */
   readonly labels: readonly string[];
+  /**
+   * Where the venue has changed the number of any of these pieces since the
+   * plan was approved: how many the plan shows. `qty` and `where` hold what
+   * stands now; the chairs above stay the plan's. Null where none was changed.
+   */
+  readonly onPlan: number | null;
+  /** Whether the chairs here are those of another number of tables than stands now: the plan's, as it was approved. */
+  readonly chairsAsApproved: boolean;
+  /** The lines of the sheet this one is made of, by their keys. */
+  readonly rowKeys: readonly string[];
 }
 
 /** "Table 4" exactly: "Table 04" and "TABLE 4" are other tables' names. */
@@ -552,12 +582,16 @@ function splitNotes(text: string, whole: readonly WholeNote[]): string[] {
 interface ItemDraft {
   name: string;
   qty: number;
+  /** The same, as the plan was approved: what its chairs and its tables' names are counted by. */
+  onPlan: number;
+  rowKeys: string[];
   chairTotal: number;
   chairEach: Set<number>;
   /** A merged row carried no chairs, so "N chairs each" would overstate. */
   someBare: boolean;
   where: Map<Zone, number>;
-  notes: string[];
+  /** The sheet's lines it is made of, and what each prints of its notes. */
+  rows: { readonly row: ManifestRowV2; readonly zone: Zone; readonly notes: readonly string[] }[];
   accessory: boolean;
   labels: string[];
   /** The plan pieces its rows list, by id. */
@@ -672,7 +706,7 @@ function endToEnd(a: PlanPiece, b: PlanPiece): boolean {
  */
 function namesCover(draft: ItemDraft, names: readonly string[], plan: ReadonlyMap<string, PlanPiece> | null): boolean {
   const pieces = plan === null ? [] : draft.pieces.flatMap((id) => { const piece = plan.get(id); return piece === undefined ? [] : [piece]; });
-  if (pieces.length !== draft.qty) return names.length === draft.qty;
+  if (pieces.length !== draft.onPlan) return names.length === draft.onPlan;
   const nameOf = (piece: PlanPiece): string => piece.label?.trim() ?? "";
   const covered = new Set<PlanPiece>();
   for (const name of new Set(pieces.map(nameOf).filter((label) => label.length > 0))) {
@@ -693,7 +727,7 @@ function namesCover(draft: ItemDraft, names: readonly string[], plan: ReadonlyMa
     if (typedOn.some((piece) => !run.has(piece))) return false;
     for (const piece of run) covered.add(piece);
   }
-  return covered.size === draft.qty;
+  return covered.size === draft.onPlan;
 }
 
 /**
@@ -707,8 +741,8 @@ function namesCover(draft: ItemDraft, names: readonly string[], plan: ReadonlyMa
 function seatsAt(draft: ItemDraft, plan: ReadonlyMap<string, PlanPiece> | null): SeatsAt {
   const names = [...new Set(draft.labels.map((label) => label.trim()).filter((label) => label.length > 0))];
   const named = names.length > 0 && namesCover(draft, names, plan);
-  const tables = named ? formatTableLabels(names) : draft.qty > 1 ? `${String(draft.qty)}\u00A0× ${draft.name}` : draft.name;
-  const several = named ? names.length > 1 && names.length === draft.qty : draft.qty > 1;
+  const tables = named ? formatTableLabels(names) : draft.onPlan > 1 ? `${String(draft.onPlan)}\u00A0× ${draft.name}` : draft.name;
+  const several = named ? names.length > 1 && names.length === draft.onPlan : draft.onPlan > 1;
   return { qty: draft.chairTotal, each: several ? chairsEach(draft) : null, tables };
 }
 
@@ -721,6 +755,24 @@ export interface SetupStepsOptions {
    * an accessory's line that carries them, or among the plan's notes.
    */
   readonly chairsLine?: boolean;
+}
+
+/** How a line's notes are read: one entry a note. */
+function notesByRow(planNotes: ReadonlyMap<string, string>): (row: Pick<ManifestRowV2, "notes" | "positions">) => readonly string[] {
+  const anyWhole = wholeNotes([...planNotes.values()]);
+  // A row's notes are its own pieces' notes, so only those can stand whole in
+  // it; two notes that happen to read as a third piece's note stay two. A row
+  // with no pieces of its own (an accessory's, which carries its parent's
+  // note) may hold any of the plan's.
+  return ({ notes, positions }) => splitNotes(notes, positions.length === 0
+    ? anyWhole
+    : wholeNotes(positions.flatMap((position) => { const note = planNotes.get(position.objectId); return note === undefined ? [] : [note]; })))
+    .filter((note) => note.length > 0);
+}
+
+/** The planner's notes, by the piece on the plan that has each. */
+function planNotesOf(sheet: HallkeeperSheetV2): ReadonlyMap<string, string> {
+  return new Map((sheet.floorPlan?.objects ?? []).flatMap((object) => (object.note === undefined ? [] : [[object.objectId, object.note] as const])));
 }
 
 /**
@@ -736,6 +788,10 @@ export interface SetupStepsOptions {
  * (services/manifest-generator-v2.ts in the API), so it leaves out what a
  * line of the same part of the room says for it: an allergy on a table does
  * not repeat on its linen.
+ *
+ * A line the venue has changed since the plan was approved prints the number
+ * that holds; the chairs at the tables stay the plan's, counted from the
+ * approved number (sheet-line-changes.ts).
  */
 export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }: SetupStepsOptions = {}): SetupStep[] {
   // Late means after the room's ready-by time (sheetTimes), or after guests
@@ -744,39 +800,53 @@ export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }:
   const times = sheetTimes(sheet);
   const timeZone = sheet.venue.timezone;
   const eventDay = times.guestsIn === null ? null : venueDay(times.guestsIn, timeZone);
-  const planNotes = new Map<string, string>();
-  for (const object of sheet.floorPlan?.objects ?? []) if (object.note !== undefined) planNotes.set(object.objectId, object.note);
+  const planNotes = planNotesOf(sheet);
+  const notesOf = notesByRow(planNotes);
   const plan = sheet.floorPlan === null || sheet.floorPlan === undefined ? null : new Map(sheet.floorPlan.objects.map((object) => [object.objectId, object]));
-  const anyWhole = wholeNotes([...planNotes.values()]);
-  // A row's notes are its own pieces' notes, so only those can stand whole in
-  // it; two notes that happen to read as a third piece's note stay two. A row
-  // with no pieces of its own (an accessory's, which carries its parent's
-  // note) may hold any of the plan's.
-  const wholeOf = (positions: readonly { readonly objectId: string }[]): readonly WholeNote[] => positions.length === 0
-    ? anyWhole
-    : wholeNotes(positions.flatMap((position) => { const note = planNotes.get(position.objectId); return note === undefined ? [] : [note]; }));
-  const notesOf = (row: ManifestRowV2): readonly string[] => [...new Set(splitNotes(row.notes, wholeOf(row.positions)).filter((note) => note.length > 0))];
+  const approved = approvedNumbers(sheet.lineChanges);
   let seatedTotal = 0;
   let chairsLinePrints = false;
   /** What the lines of a part of the room say themselves, and not for another piece. */
   const saidIn = new Map<Zone, Set<string>>();
   for (const phase of sheet.phases) for (const zone of phase.zones) for (const row of zone.rows) {
     const table = tableWithChairs(row);
-    seatedTotal += row.qty * (table?.each ?? 0);
+    seatedTotal += approved(row) * (table?.each ?? 0);
     chairsLinePrints ||= chairsLine && table !== null;
     if (!row.isAccessory) saidIn.set(zone.zone, new Set([...saidIn.get(zone.zone) ?? [], ...notesOf(row)]));
   }
+  const renumbered = new Set(sheet.phases.flatMap((phase) => phase.zones.flatMap((zone) => zone.rows)).filter((row) => approved(row) !== row.qty).map((row) => row.key));
+  const anyChanged = (draft: ItemDraft): boolean => draft.rowKeys.some((key) => renumbered.has(key));
   const chairsName = seatedChairsName(sheet, seatedTotal);
   const chairsSay = chairsLinePrints ? seatedChairNotes(sheet) : new Set<string>();
   let chairsSaid = false;
+  /** The lines whose note is another than the approved one. What they said then, and whose note they repeat, is not told to every reader. */
+  const renoted = new Map((sheet.lineChanges?.lines ?? []).filter((line) => line.noteChanged).map((line) => [line.rowKey, line]));
   /** What an accessory's line has said already for the piece that it goes on with others. */
   const repeatedIn = new Map<Zone, Set<string>>();
   const printedOf = (row: ManifestRowV2, zone: Zone): readonly string[] => {
-    if (!row.isAccessory) return notesOf(row);
+    const given = renoted.get(row.key);
+    // An accessory's too, once the venue has given it a note of its own: nobody can say that a table's same words are about the same thing.
+    if (!row.isAccessory || (given !== undefined && given.noteBy === undefined)) return notesOf(row);
     const before = repeatedIn.get(zone) ?? new Set<string>();
     const says = notesOf(row).filter((note) => saidIn.get(zone)?.has(note) !== true && !chairsSay.has(note) && !before.has(note));
     repeatedIn.set(zone, new Set([...before, ...says]));
     return says;
+  };
+  const since = planNotesSince(sheet);
+  /** Whether the plan has this note on the line's own pieces, and still means it. */
+  const givenByPlan = (row: ManifestRowV2, note: string): boolean => since.get(note) !== "changed" && (!renoted.has(row.key)
+    || row.positions.some((position) => planNotes.get(position.objectId) === note)
+    || notesOf({ notes: renoted.get(row.key)?.approvedNote ?? "", positions: row.positions }).includes(note));
+  /** A draft's notes, each once: which of them the plan gave, and, once the venue has changed one, whose each is. */
+  const notesAt = ({ rows }: ItemDraft): Pick<SetupItem, "notes" | "notesOnPlan" | "notePlaces"> => {
+    const notes = [...new Set(rows.flatMap((line) => line.notes))];
+    const placeOf = ({ row, zone }: ItemDraft["rows"][number]): string => (rows.filter((other) => other.zone === zone).length === 1 ? zone : `${zone}, ${row.name}`);
+    const named = rows.length > 1 && rows.some(({ row }) => renoted.has(row.key));
+    return {
+      notes,
+      notesOnPlan: notes.filter((note) => rows.some((line) => line.notes.includes(note) && givenByPlan(line.row, note))),
+      notePlaces: new Map(named ? notes.map((note) => [note, rows.filter((line) => line.notes.includes(note)).map(placeOf).join(" · ")]) : []),
+    };
   };
   return sheet.phases.filter((phase) => phase.zones.some((zone) => zone.rows.length > 0)).map((phase) => {
     const drafts = new Map<string, ItemDraft>();
@@ -784,18 +854,20 @@ export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }:
       const table = tableWithChairs(row);
       const name = table?.name ?? row.name;
       const key = `${name}|${String(row.afterDepth)}|${String(row.isAccessory)}`;
-      const draft = drafts.get(key) ?? { name, qty: 0, chairTotal: 0, chairEach: new Set<number>(), someBare: false, where: new Map<Zone, number>(), notes: [], accessory: row.isAccessory, labels: [], pieces: [] };
+      const draft = drafts.get(key) ?? { name, qty: 0, onPlan: 0, rowKeys: [], chairTotal: 0, chairEach: new Set<number>(), someBare: false, where: new Map<Zone, number>(), rows: [], accessory: row.isAccessory, labels: [], pieces: [] };
       draft.qty += row.qty;
+      draft.onPlan += approved(row);
+      draft.rowKeys.push(row.key);
       draft.labels.push(...(row.labels ?? []));
       draft.pieces.push(...row.positions.map((position) => position.objectId));
       if (table === null) {
         draft.someBare = true;
       } else {
-        draft.chairTotal += row.qty * table.each;
+        draft.chairTotal += approved(row) * table.each;
         draft.chairEach.add(table.each);
       }
       draft.where.set(zone.zone, (draft.where.get(zone.zone) ?? 0) + row.qty);
-      draft.notes.push(...printedOf(row, zone.zone).filter((note) => !draft.notes.includes(note)));
+      draft.rows.push({ row, zone: zone.zone, notes: printedOf(row, zone.zone) });
       drafts.set(key, draft);
     }
     // The tables that seat chairs lead the step, as a crew sets a room: then the chairs at them, then the rest in order.
@@ -806,10 +878,14 @@ export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }:
       qty: draft.qty,
       chairs: draft.chairEach.size === 0 ? null : { total: draft.chairTotal, each: chairsEach(draft) },
       seats: null,
-      where: [...draft.where].map(([zone, qty]) => ({ zone, qty })).sort((a, b) => b.qty - a.qty),
-      notes: draft.notes,
+      // A part of the room that needs none any more is named only where no other is.
+      where: [...draft.where].map(([zone, qty]) => ({ zone, qty })).sort((a, b) => b.qty - a.qty).filter((place, index) => index === 0 || place.qty > 0),
+      ...notesAt(draft),
       accessory: draft.accessory,
       labels: draft.labels,
+      onPlan: anyChanged(draft) ? draft.onPlan : null,
+      chairsAsApproved: draft.chairEach.size > 0 && anyChanged(draft),
+      rowKeys: draft.rowKeys,
     }));
     if (chairsLine && seatingTables.length > 0) {
       // The chairs are not told apart by their step: the first line of them has what they say.
@@ -822,8 +898,13 @@ export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }:
         seats: seatingTables.map((draft) => seatsAt(draft, plan)),
         where: [],
         notes,
+        notesOnPlan: notes,
+        notePlaces: new Map(),
         accessory: false,
         labels: [],
+        onPlan: null,
+        chairsAsApproved: seatingTables.some(anyChanged),
+        rowKeys: [],
       });
     }
     const deadline = phaseDeadline(sheet.instructions, phase.phase);
@@ -856,6 +937,28 @@ export function sheetNoteMarkers(sheet: HallkeeperSheetV2): Map<string, number> 
     if (object.note !== undefined && !markers.has(object.note)) markers.set(object.note, markers.size + 1);
   }
   return markers;
+}
+
+/**
+ * The notes on the plan that a line of the sheet does not say any more of a
+ * piece that has them. The plan keeps their numbers, as it was approved, and
+ * several pieces with the same words wear one: "changed" where that is so of
+ * all of them, and "some" where one still has the note, a guest's chair at the
+ * table as well. Whoever lists the plan's notes says which.
+ */
+export function planNotesSince(sheet: HallkeeperSheetV2): ReadonlyMap<string, "changed" | "some"> {
+  const changed = new Set((sheet.lineChanges?.lines ?? []).filter((line) => line.noteChanged).map((line) => line.rowKey));
+  if (changed.size === 0) return new Map();
+  const planNotes = planNotesOf(sheet);
+  const notesOf = notesByRow(planNotes);
+  // An accessory's line may list the pieces it goes on: they are not its own.
+  const saysNow = new Map(sheet.phases.flatMap((phase) => phase.zones.flatMap((zone) => zone.rows))
+    .filter((row) => !row.isAccessory && changed.has(row.key))
+    .flatMap((row) => row.positions.map((position) => [position.objectId, notesOf(row)] as const)));
+  const gone = new Set<string>();
+  const stands = new Set<string>();
+  for (const [piece, note] of planNotes) (saysNow.get(piece)?.includes(note) === false ? gone : stands).add(note);
+  return new Map([...gone].map((note) => [note, stands.has(note) ? "some" : "changed"]));
 }
 
 // ----------------------------------------------------------- keep in view --

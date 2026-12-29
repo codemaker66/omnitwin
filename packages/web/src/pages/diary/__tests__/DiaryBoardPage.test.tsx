@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MemoryRouter, useLocation } from "react-router-dom";
 import type { ReactElement } from "react";
 import { ApiError } from "../../../api/client.js";
-import { bookingFieldsChangedSinceSeen, type Booking, type CalendarBookingEntry, type CalendarEntry, type CalendarResponse, type TurnaroundRuleSetting, type TurnaroundRulesResponse } from "@omnitwin/types";
+import { addRotaDays, bookingFieldsChangedSinceSeen, rotaLocalDate, type Booking, type CalendarBookingEntry, type CalendarEntry, type CalendarResponse, type TurnaroundRuleSetting, type TurnaroundRulesResponse } from "@omnitwin/types";
 import type { EditBookingPatch } from "../../../api/diary.js";
 import { DiaryBoardPage } from "../DiaryBoardPage.js";
 import { shownFields } from "../lib/drawer-form.js";
@@ -25,6 +25,7 @@ const {
   convertEnquiryMock,
   listEnquiriesMock,
   getEnquiryMock,
+  getBookingMock,
   listTurnaroundRulesMock,
   createTurnaroundRuleMock,
   getOperatingSettingsMock,
@@ -40,6 +41,8 @@ const {
   convertEnquiryMock: vi.fn(),
   listEnquiriesMock: vi.fn(),
   getEnquiryMock: vi.fn(),
+  // Not answered unless a case says what stands.
+  getBookingMock: vi.fn((): Promise<Booking> => Promise.reject(new TypeError("Failed to fetch"))),
   // Never answered unless a case says what the venue's times are.
   listTurnaroundRulesMock: vi.fn(() => new Promise<TurnaroundRulesResponse>(() => undefined)),
   createTurnaroundRuleMock: vi.fn(),
@@ -56,6 +59,7 @@ vi.mock("../../../api/operating-settings.js", () => ({
 vi.mock("../../../api/diary.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../../api/diary.js")>(),
   getCalendar: getCalendarMock,
+  getBooking: getBookingMock,
   createBooking: createBookingMock,
   // A board from before that moved through moveBooking meets the same stand-in.
   moveBooking: updateBookingAsSeenMock,
@@ -67,6 +71,17 @@ vi.mock("../../../api/diary.js", async (importOriginal) => ({
   transitionBooking: (...args: unknown[]): unknown => transitionBookingMock(...args.slice(0, 6)),
   convertEnquiry: (...args: unknown[]): unknown => convertEnquiryMock(...args.slice(0, 1)),
 }));
+
+// What a confirmed booking was confirmed on is read by its own suite
+// (components/__tests__/BookingDrawer.confirm-rule.test.tsx).
+vi.mock("../../../api/confirm-rule.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../api/confirm-rule.js")>(),
+  getBookingReadiness: () => new Promise(() => undefined),
+}));
+
+// The venue has no rule for a new hold unless a case gives it one.
+const { getHoldRuleMock } = vi.hoisted(() => ({ getHoldRuleMock: vi.fn() }));
+vi.mock("../../../api/hold-rule.js", () => ({ getHoldRule: getHoldRuleMock }));
 
 vi.mock("../../../api/enquiries.js", () => ({
   listEnquiries: listEnquiriesMock,
@@ -89,6 +104,8 @@ vi.mock("@clerk/react", () => ({
   useClerk: () => ({ signOut: vi.fn() }),
 }));
 
+// The calls and notes on what is open are proven by themselves (dashboard/notes).
+vi.mock("../../../components/dashboard/notes/NotesOn.js", () => ({ NotesOn: () => null }));
 vi.mock("../../../api/spaces.js", () => ({
   getVenue: vi.fn().mockResolvedValue({ id: "venue-1", name: "Trades Hall" }),
 }));
@@ -294,6 +311,7 @@ async function colleagueChangeArrives(): Promise<void> {
 
 beforeEach(() => {
   getCalendarMock.mockResolvedValue(fixture());
+  getHoldRuleMock.mockResolvedValue({ rule: null, revision: 0, changedBy: null, changedAt: null, timeZone: "Europe/London" });
   listEnquiriesMock.mockResolvedValue([
     {
       id: "00000000-0000-4000-8000-0000000000e1",
@@ -1053,6 +1071,35 @@ describe("DiaryBoardPage", () => {
     expect(drawer).toBeDefined();
     expect(screen.getByDisplayValue("Fiona MacLeod — Wedding")).toBeDefined();
     expect(screen.getByText(/The enquiry stays at the stage it is at/)).toBeDefined();
+  });
+
+  it("opens the next enquiry's form without the last one's notice over its button (T-NNN)", async () => {
+    convertEnquiryMock.mockResolvedValue({ title: "Fiona MacLeod — Wedding" });
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Hold a date…" }));
+    const drawer = await screen.findByRole("dialog", { name: "Hold a date for this enquiry" });
+    fireEvent.change(within(drawer).getByLabelText("Decision date"), { target: { value: "2026-09-11T12:00" } });
+    fireEvent.change(within(drawer).getByLabelText("Next action"), { target: { value: "Send the brochure" } });
+    fireEvent.change(within(drawer).getByLabelText("Next action due"), { target: { value: "2026-09-09T12:00" } });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Hold the date" }));
+    await waitFor(() => { expect(document.querySelector(".diary-toast")?.textContent).toContain("Fiona MacLeod — Wedding"); });
+    fireEvent.click(await screen.findByRole("button", { name: "Hold a date…" }));
+    expect(await screen.findByRole("dialog", { name: "Hold a date for this enquiry" })).toBeDefined();
+    expect(document.querySelector(".diary-toast")).toBeNull();
+  });
+
+  it("leaves an Undo where it is when a new form opens (T-NNN)", async () => {
+    updateBookingAsSeenMock.mockReset().mockResolvedValue({});
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
+    const block = await screen.findByRole("button", { name: /MacLeod wedding — Provisional/ });
+    fireEvent.keyDown(block, { key: " " });
+    fireEvent.keyDown(block, { key: "ArrowRight" });
+    fireEvent.keyDown(block, { key: " " });
+    expect(await screen.findByRole("button", { name: "Undo" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "New booking" }));
+    expect(screen.getByRole("dialog", { name: "New booking" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeDefined();
   });
 
   it("shows the live presence chip from the channel (T-497)", async () => {
@@ -2380,6 +2427,46 @@ describe("DiaryBoardPage — a date held from the Enquiries desk (roadmap N6)", 
     expect(screen.queryByRole("dialog", { name: "Using the Diary" })).toBeNull();
   });
 
+  it("fills the hold in from the venue's own rule, asked for with the enquiry and not before", async () => {
+    const rule = { decideDays: 14, decideTime: "12:00", nextStep: "Ring to ask how they are getting on", nextStepDaysBefore: 2, fridayBefore: false };
+    getHoldRuleMock.mockResolvedValue({ rule, revision: 1, changedBy: "Moira Brown", changedAt: "2026-09-01T09:00:00.000Z", timeZone: "Europe/London" });
+    const plain = renderPage();
+    await screen.findByRole("button", { name: "New booking" });
+    expect(getHoldRuleMock).not.toHaveBeenCalled();
+    plain.unmount();
+
+    // Two years on, so that the event stands in the way of no date of the rule's.
+    const year = String(new Date().getUTCFullYear() + 2);
+    getEnquiryMock.mockResolvedValue(linkedEnquiry({ preferredDate: `${year}-09-19` }));
+    renderLinked();
+    expect(getHoldRuleMock).toHaveBeenCalledTimes(1);
+    expect(getHoldRuleMock.mock.calls[0]?.[0]).toBe(VENUE);
+    const drawer = await screen.findByRole("dialog", { name: "Hold a date for this enquiry" });
+    await waitFor(() => { expect(field(drawer, "Next action").value).toBe(rule.nextStep); });
+    const inDays = (days: number): string => addRotaDays(rotaLocalDate(Date.now(), "Europe/London"), days);
+    expect(field(drawer, "Decision date").value).toBe(`${inDays(14)}T12:00`);
+    expect(field(drawer, "Next action due").value).toBe(`${inDays(12)}T12:00`);
+    // Read once for the enquiry and its drawer together.
+    expect(getHoldRuleMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([["admin", true], ["staff", false]] as const)("tells the venue's %s that a rule can be kept, if they may set one", async (role, told) => {
+    setUser(role);
+    getEnquiryMock.mockResolvedValue(linkedEnquiry());
+    renderLinked();
+    const drawer = await screen.findByRole("dialog", { name: "Hold a date for this enquiry" });
+    await act(async () => { await Promise.resolve(); });
+    expect(within(drawer).getByText("A provisional hold needs a decision date, a next action and the day it is due.")).toBeDefined();
+    expect(within(drawer).queryByRole("link", { name: /^set it in Venue settings/u }) !== null).toBe(told);
+  });
+
+  it("asks for no rule while a booking that is there already is open", async () => {
+    renderPage();
+    fireEvent.click((await screen.findAllByRole("button", { name: new RegExp(titleOf(HOLD_ID), "u") }))[0] as HTMLElement);
+    await screen.findByRole("dialog", { name: "Booking details" });
+    expect(getHoldRuleMock).not.toHaveBeenCalled();
+  });
+
   it("says why it holds no date for a declined enquiry, and lets that be dismissed", async () => {
     getEnquiryMock.mockResolvedValue(linkedEnquiry({ state: "rejected" }));
     renderLinked();
@@ -3466,5 +3553,118 @@ describe("DiaryBoardPage — focus after a save", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByText("Saved MacLeod ceilidh.");
     await waitFor(() => { expect(document.activeElement?.id).toBe(`diary-block-${HOLD_ID}`); });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Confirming by the venue's rule (T-1116): a notice and the first screen lead to
+// one booking or to the list of those that are ready, and the board says which
+// they are in words. A venue with no rule sees none of it.
+// ---------------------------------------------------------------------------
+describe("DiaryBoardPage — bookings that are ready to confirm", () => {
+  function LocationProbe(): ReactElement {
+    return <output data-testid="diary-location">{useLocation().search}</output>;
+  }
+
+  function renderAt(address: string): void {
+    render(
+      <MemoryRouter initialEntries={[address]}>
+        <DiaryBoardPage />
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+  }
+
+  function macleod(): CalendarBookingEntry {
+    const found = fixture().entries.find((entry) => entry.id === HOLD_ID);
+    if (found?.entryType !== "booking") throw new Error("fixture changed");
+    return found;
+  }
+
+  function withReady(bookings: CalendarBookingEntry[], total = bookings.length): CalendarResponse {
+    return { ...fixture(), readyToConfirm: { bookings, total } };
+  }
+
+  it("opens the booking a notice names on its day, with nothing answering for the day, and forgets the link", async () => {
+    renderAt(`/diary?goto=2026-09-18&booking=${HOLD_ID}`);
+    const drawer = await screen.findByRole("dialog", { name: "Booking details" });
+    expect(within(drawer).getByRole("heading", { level: 3, name: "MacLeod wedding" })).toBeDefined();
+    expect(screen.queryByRole("textbox", { name: "Go to date" })).toBeNull();
+    expect(screen.getByTestId("diary-location").textContent).toBe("?view=week&date=2026-09-18");
+    expect(getBookingMock).not.toHaveBeenCalled();
+  });
+
+  it("follows a booking that has moved to another week since the notice was written", async () => {
+    getBookingMock.mockResolvedValueOnce(macleodSavedAs("MacLeod wedding"));
+    // The week the notice names holds nothing of it any more.
+    getCalendarMock.mockImplementation((_venue: string, from: string) => Promise.resolve(from === THIS_WEEK ? fixture()
+      : { ...fixture(), entries: [], range: { from, to: from } }));
+    renderAt(`/diary?goto=2026-10-14&booking=${HOLD_ID}`);
+    const drawer = await screen.findByRole("dialog", { name: "Booking details" });
+    expect(within(drawer).getByRole("heading", { level: 3, name: "MacLeod wedding" })).toBeDefined();
+    expect(getBookingMock.mock.calls).toHaveLength(1);
+    expect(screen.getByTestId("diary-location").textContent).toBe("?view=week&date=2026-09-18");
+  });
+
+  it("says so when the booking is not this venue's, is not found, or cannot be read, and opens none", async () => {
+    const elsewhere = "00000000-0000-4000-8000-0000000000c9";
+    const cases: readonly [() => void, string, boolean][] = [
+      [() => { getBookingMock.mockResolvedValueOnce({ ...macleodSavedAs("Another client's dinner"), id: elsewhere, venueId: OTHER_VENUE }); }, "That booking is at another venue.", false],
+      [() => { getBookingMock.mockRejectedValueOnce(new ApiError(404, "Booking not found", "BOOKING_NOT_FOUND")); }, "That booking could not be found.", false],
+      [() => undefined, "The booking could not be read, so it was not opened.", true],
+    ];
+    for (const [arrange, said, again] of cases) {
+      arrange();
+      renderAt(`/diary?goto=2026-09-18&booking=${elsewhere}`);
+      const notice = await screen.findByText(said);
+      expect(within(notice).queryByRole("button", { name: "Try again" }) !== null).toBe(again);
+      expect(screen.queryByRole("dialog", { name: "Booking details" })).toBeNull();
+      expect(screen.queryByText("Another client's dinner")).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("lists them beside the board, the first screen's link lands on the list, and each opens its booking", async () => {
+    getCalendarMock.mockResolvedValue(withReady([macleod()], 3));
+    renderAt("/diary?ready=1");
+    const panel = await screen.findByRole("region", { name: "Ready to confirm" });
+    await waitFor(() => { expect(document.activeElement).toBe(panel); });
+    // The router lets go of the address in a transition of its own, after the list has the focus.
+    await waitFor(() => { expect(screen.getByTestId("diary-location").textContent).toBe(""); });
+    expect(panel.textContent).toMatch(/Grand Hall · Fri 18 Sept?/u);
+    expect(panel.textContent).toContain("Showing the 1 soonest of 3.");
+    fireEvent.click(within(panel).getByRole("button", { name: /MacLeod wedding/u }));
+    expect(await screen.findByRole("dialog", { name: "Booking details" })).toBeDefined();
+  });
+
+  it("says on the board that a hold is ready, in words, and nothing of it once it is confirmed or with no rule", async () => {
+    getCalendarMock.mockResolvedValue(withReady([macleod()]));
+    const first = renderPage();
+    const card = await screen.findByRole("button", { name: /^MacLeod wedding — .*, Ready to confirm/u });
+    expect(within(card).getByText("Ready to confirm")).toBeDefined();
+    expect(screen.getByRole("button", { name: /^Chamber dinner — / }).textContent).not.toContain("Ready to confirm");
+    first.unmount();
+
+    // The list is from a moment before the booking was confirmed.
+    getCalendarMock.mockResolvedValue({ ...withReady([macleod()]),
+      entries: fixture().entries.map((entry) => (entry.id === HOLD_ID && entry.entryType === "booking" ? { ...entry, kind: "ink" as const, state: "ink" as const, rank: null } : entry)) });
+    const second = renderPage();
+    expect((await screen.findByRole("button", { name: /^MacLeod wedding — Confirmed/u })).textContent).not.toContain("Ready to confirm");
+    second.unmount();
+
+    getCalendarMock.mockResolvedValue(fixture());
+    renderPage();
+    expect((await screen.findByRole("button", { name: /^MacLeod wedding — / })).textContent).not.toContain("Ready to confirm");
+    expect(screen.queryByRole("region", { name: "Ready to confirm" })).toBeNull();
+  });
+
+  it("shows no empty list where a venue has a rule and nothing is ready, unless it was asked for", async () => {
+    getCalendarMock.mockResolvedValue(withReady([]));
+    const first = renderPage();
+    await screen.findByRole("button", { name: /^MacLeod wedding — / });
+    expect(screen.queryByRole("region", { name: "Ready to confirm" })).toBeNull();
+    first.unmount();
+    renderAt("/diary?ready=1");
+    expect(within(await screen.findByRole("region", { name: "Ready to confirm" })).getByText("No booking is ready to confirm now.")).toBeDefined();
   });
 });

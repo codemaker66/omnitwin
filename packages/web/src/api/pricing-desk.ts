@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PricingAdviceSchema, type PricingAdvice } from "@omnitwin/types";
+import { PriceVatSchema, PricingAdviceSchema, type PricingAdvice } from "@omnitwin/types";
 import { api } from "./client.js";
 import { PricingRuleResponseSchema } from "./pricing.js";
 
@@ -31,6 +31,8 @@ const PricingDeskSchema = z.object({
   retired: z.array(DeskRuleSchema),
   /** The venue's own people who set prices, by name. */
   setters: z.array(z.string()),
+  /** How the list stands with VAT; null while the venue has not said. Not there from an API that cannot keep a rate's own VAT. */
+  vat: PriceVatSchema.nullable().optional().catch(undefined),
   canSetPrices: z.boolean(),
 });
 export type PricingDesk = z.infer<typeof PricingDeskSchema>;
