@@ -1,13 +1,16 @@
 import { useMemo } from "react";
-import type { Phase } from "@omnitwin/types";
+import type { GangwayReviewItem, Phase } from "@omnitwin/types";
 const GOLD = "#986246";
+import { GangwayMarksOnPlan } from "../shared/PlanThumbnail.js";
+import { gangwayMarks } from "../../lib/gangway-marks.js";
 import type { PlanPoint, ProjectedFrozenPlan } from "../../lib/hallkeeper-frozen-plan.js";
 import { collectFloorPlanMarkers, markerColourFor } from "../../lib/hallkeeper-geometry.js";
 
 const pointsAttribute = (points: readonly PlanPoint[]): string => points.map((point) => `${String(point.x)},${String(point.y)}`).join(" ");
 
-export function SavedFloorPlan({ plan, phases, highlightedRowKey, onMarkerClick }: {
+export function SavedFloorPlan({ plan, gangways, phases, highlightedRowKey, onMarkerClick }: {
   readonly plan: ProjectedFrozenPlan;
+  readonly gangways: readonly GangwayReviewItem[];
   readonly phases: readonly Phase[];
   readonly highlightedRowKey: string | null;
   readonly onMarkerClick: (rowKey: string) => void;
@@ -23,9 +26,11 @@ export function SavedFloorPlan({ plan, phases, highlightedRowKey, onMarkerClick 
     }
     return byId;
   }, [phases]);
+  const marks = useMemo(() => gangwayMarks(gangways, plan), [gangways, plan]);
   // Choose a labelled scale length that fits even a very small saved room.
   const scaleMetres = Math.min(1, 10 ** Math.floor(Math.log10(200 / plan.pointsPerMetre)));
-  return <div style={{ background: "#f8f5ee", border: "1px solid #e4dcd0", borderRadius: 10, overflow: "hidden" }}>
+  // On paper it goes to the next page whole, and not its frame alone on the first.
+  return <div style={{ background: "#f8f5ee", border: "1px solid #e4dcd0", borderRadius: 10, overflow: "hidden", breakInside: "avoid" }}>
     <p style={{ margin: "16px 20px 0", color: "#686e5f", fontSize: 13 }}>
       Saved layout · {plan.objects.length} footprints
     </p>
@@ -57,6 +62,8 @@ export function SavedFloorPlan({ plan, phases, highlightedRowKey, onMarkerClick 
             : <polygon {...shape} points={pointsAttribute(corners)} />}
         </g>;
       })}
+      {/* The sheet's list says what each of them is; the pieces under them stay the buttons. */}
+      <g aria-hidden="true"><GangwayMarksOnPlan marks={marks} square /></g>
       {plan.objects.length === 0 && <text x={500} y={300} textAnchor="middle" fill="#686e5f" fontSize={22}>No furniture in this saved layout</text>}
       <g aria-label={`${String(scaleMetres)} metre scale`} fill="#686e5f" stroke="#686e5f">
         <path d={`M32 616v8h${String(plan.pointsPerMetre * scaleMetres)}v-8`} fill="none" strokeWidth={1.5} />

@@ -1,15 +1,24 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement, type RefObject } from "react";
-import type { ConfigurationReviewStatus, ConfigurationSheetSnapshot } from "@omnitwin/types";
+import {
+  gangwayNotesLeftOutWords, gangwayNotesToSend, gangwayOlderMarksWords, gangwaysHoldWords, gangwaysOf,
+  type ConfigurationReviewStatus, type ConfigurationSheetSnapshot, type GangwayNotesToSend, type GangwayPlace, type ReviewGangways as Gangways,
+} from "@omnitwin/types";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, X } from "lucide-react";
 import type { ActiveReviewer, PendingReviewEntry, ReviewHistoryEntry } from "../../../api/configuration-reviews.js";
 import { useReviewViewers } from "../../../hooks/use-review-viewers.js";
-import { prepareFrozenPlan, type ProjectedFrozenPlan } from "../../../lib/hallkeeper-frozen-plan.js";
+import { gangwayMarks } from "../../../lib/gangway-marks.js";
+import { prepareFrozenPlan } from "../../../lib/hallkeeper-frozen-plan.js";
+import { focusInSight } from "../../../lib/stay-in-sight.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
+import { PlanThumbnail } from "../../shared/PlanThumbnail.js";
 import { eventDateParts, eventLead, eventWeekday, relativeAge, venueMoment } from "../enquiries/enquiry-desk-format.js";
 import {
   claimLine, eventCalendarDate, reviewStage, STATUS_IN_WORDS, timelineSentence, waitingSince,
 } from "./review-desk-format.js";
+import { ReviewGangways, goToWaitingGangway } from "./ReviewGangways.js";
 import { ReviewStageChip } from "./ReviewStages.js";
+import { NOTHING_GONE, goneChangedWords, goneWords, inDoubtWords, noLongerStanding, stands, withoutLines, type GangwayInDoubt } from "./review-message.js";
+import { useReviewGangways, type ReviewGangwaysDesk } from "./use-review-gangways.js";
 
 // ---------------------------------------------------------------------------
 // The decision panel: one layout, the facts a reviewer decides on in large
@@ -56,6 +65,8 @@ export interface PanelDecision {
   readonly failure: string | null;
   /** Said when a decision met a review that had moved on. */
   readonly movedNotice: string | null;
+  /** The gangways as the server gave them when it refused to approve while they stand. */
+  readonly undecided: Gangways | null;
 }
 
 export interface PanelNavigation {
@@ -100,6 +111,35 @@ export function ReviewPanel(props: ReviewPanelProps): ReactElement {
   const { viewers } = useReviewViewers(entry.id);
   const history = context.value?.history ?? null;
   const claim = claimLine(entry, history, nowMs, props.readerName);
+  const gangwaysRef = useRef<HTMLElement>(null), nextRef = useRef<HTMLHeadingElement>(null);
+  const gangways = useReviewGangways({
+    configId: entry.id, name: entry.name, reviewStatus: entry.reviewStatus,
+    onMovedOn: () => { props.onRetryContext(); props.onRetrySnapshot(); },
+  });
+  const { value: read, again, take } = gangways;
+
+  // Refused for its gangways, the panel shows them as the server has them and takes the keyboard there.
+  const { undecided } = props.decision;
+  useEffect(() => {
+    if (undecided !== null) take(undecided);
+  }, [undecided, take]);
+  useEffect(() => {
+    if (undecided !== null && read === undecided) goToWaitingGangway(gangwaysRef.current, { value: undecided });
+  }, [undecided, read]);
+
+  // The plan and the gangways are read apart: when they are of two versions, the older one is read again, once for the two.
+  const plan = props.snapshot.status === "ready" ? props.snapshot.snapshot : props.snapshot.status === "unshown" ? props.snapshot : null;
+  const planId = plan?.id ?? null, planVersion = plan?.version ?? 0;
+  const { onRetrySnapshot } = props;
+  const askedFor = useRef("");
+  useEffect(() => {
+    if (read === null || planId === null || read.snapshotId === planId) return;
+    const two = `${planId} ${read.snapshotId}`;
+    if (askedFor.current === two) return;
+    askedFor.current = two;
+    if (read.version > planVersion) onRetrySnapshot();
+    else again();
+  }, [read, planId, planVersion, onRetrySnapshot, again]);
 
   const step = (event: KeyboardEvent<HTMLElement>): void => {
     if (event.altKey || event.ctrlKey || event.metaKey || isEditable(event.target)) return;
@@ -125,12 +165,18 @@ export function ReviewPanel(props: ReviewPanelProps): ReactElement {
         <ReviewFacts entry={entry} nowMs={nowMs} />
 
         <section className="enq-section">
-          <h3>Next step</h3>
+          <h3 ref={nextRef} tabIndex={-1}>Next step</h3>
           <ReviewPath status={entry.reviewStatus} />
-          <NextStep {...props} />
+          <NextStep {...props} gangways={gangways} onGangways={() => { goToWaitingGangway(gangwaysRef.current, gangways); }} />
         </section>
 
-        <SubmittedPlan entry={entry} snapshot={props.snapshot} onRetry={props.onRetrySnapshot} />
+        <SubmittedPlan entry={entry} snapshot={props.snapshot} gangways={read !== null && read.snapshotId === planId ? read : null} onRetry={props.onRetrySnapshot} />
+
+        <ReviewGangways configId={entry.id} desk={gangways} nowMs={nowMs} sectionRef={gangwaysRef} onBack={() => {
+          const approve = nextRef.current?.parentElement?.querySelector<HTMLElement>("button[data-primary='true']:not(:disabled)");
+          const target = approve ?? nextRef.current;
+          if (target !== null) focusInSight(target);
+        }} />
 
         <section className="enq-section">
           <h3>Timeline</h3>
@@ -263,8 +309,15 @@ function noteConsequence(hasPlanner: boolean): string {
     : "This layout has no planner account, so nobody is emailed. Your note is kept in this review's timeline.";
 }
 
-function NextStep(props: ReviewPanelProps): ReactElement {
-  const { entry, context, decision } = props;
+interface NextStepProps extends ReviewPanelProps {
+  readonly gangways: ReviewGangwaysDesk;
+  /** Takes the keyboard to the first gangway that the approval waits for. */
+  readonly onGangways: () => void;
+}
+
+function NextStep(props: NextStepProps): ReactElement {
+  const holdId = useId();
+  const { entry, context, decision, gangways } = props;
   const gates = context.value;
   // The gates read for the status the review is in now; after a move they are
   // read again, and until then the panel says so in the actions' place.
@@ -322,13 +375,27 @@ function NextStep(props: ReviewPanelProps): ReactElement {
       )
   );
 
+  // Every answer to the planner waits for a decision on a gangway that is on its way: after the approval a refusal is of no
+  // use to anybody, and the message that sends a layout back would lack it.
+  const saving = gangways.work.length > 0 ? "A decision on a gangway is still being saved." : null;
+  // The approval waits for every tight gangway too. Until they are read nothing is said of them: the server holds to the same rule.
+  // What is counted there does not have the decision that is on its way, so that is said in its place.
+  const gangwayHold = saving ?? (gangways.hold === null ? null : gangwaysHoldWords(gangways.hold));
+
   if (decision.confirming !== null) {
+    // What was refused or is to be changed goes to the planner with either answer that sends the layout back.
+    const sendsBack = decision.confirming === "changes_requested" || decision.confirming === "rejected";
     const versioned = decision.confirming !== "withdrawn";
+    const gangwaysStand = decision.confirming === "approved" && gangwayHold !== null;
+    const places = sendsBack ? gangways.value?.places ?? [] : [];
     return (
       <div className="rev-next">
         <ConfirmDecision entry={entry} decision={decision.confirming} demoEligible={gates.demoEligible}
-          saving={decision.saving !== null} held={versioned && planUnknown} onConfirm={props.onConfirm} onCancel={props.onCancel} />
+          saving={decision.saving !== null} held={(versioned && planUnknown) || gangwaysStand || (sendsBack && saving !== null)}
+          notes={gangwayNotesToSend(places, MESSAGE_MAX)} places={places} doubts={gangways.doubts} onConfirm={props.onConfirm} onCancel={props.onCancel} />
         {versioned && planHold}
+        {gangwaysStand && <p className="enq-confirm__error" role="alert">{`It cannot be approved yet. ${gangwayHold}`}</p>}
+        {sendsBack && saving !== null && <p className="enq-next__hint" role="status">{saving}</p>}
         {notices}
       </div>
     );
@@ -376,19 +443,22 @@ function NextStep(props: ReviewPanelProps): ReactElement {
             <div className="enq-actions">
               {can("approved") && (
                 <button type="button" className="enq-cta" data-primary="true" data-decision="approved"
-                  onClick={() => { props.onRequest("approved"); }} disabled={decisionHeld}>
+                  aria-disabled={(gangways.hold === null && saving !== null) || undefined} aria-describedby={gangwayHold === null ? undefined : holdId}
+                  onClick={() => { if (gangwayHold === null) props.onRequest("approved"); else if (gangways.hold !== null) props.onGangways(); }} disabled={decisionHeld}>
                   Approve…
                 </button>
               )}
               {can("changes_requested") && (
                 <button type="button" className="enq-quiet" data-decision="changes_requested"
-                  onClick={() => { props.onRequest("changes_requested"); }} disabled={decisionHeld}>
+                  aria-disabled={saving !== null || undefined} aria-describedby={saving === null ? undefined : holdId}
+                  onClick={() => { if (saving === null) props.onRequest("changes_requested"); }} disabled={decisionHeld}>
                   Ask for changes…
                 </button>
               )}
               {can("rejected") && (
                 <button type="button" className="enq-quiet" data-decision="rejected"
-                  onClick={() => { props.onRequest("rejected"); }} disabled={decisionHeld}>
+                  aria-disabled={saving !== null || undefined} aria-describedby={saving === null ? undefined : holdId}
+                  onClick={() => { if (saving === null) props.onRequest("rejected"); }} disabled={decisionHeld}>
                   Reject…
                 </button>
               )}
@@ -396,10 +466,10 @@ function NextStep(props: ReviewPanelProps): ReactElement {
             </div>
           )}
           {planHold !== false && (can("approved") || can("changes_requested") || can("rejected")) ? planHold : (
-            <p className="enq-next__hint">
-              {can("approved")
+            <p className="enq-next__hint" id={holdId}>
+              {can("approved") && gangwayHold !== null ? `It can be approved once every tight gangway is accepted. ${gangwayHold}` : saving ?? (can("approved")
                 ? `${hasPlanner ? "Each decision emails the planner" : "Approving emails your hallkeepers"}. You will see who hears before anything is sent.`
-                : noDecisionWords(entry.reviewStatus)}
+                : noDecisionWords(entry.reviewStatus))}
             </p>
           )}
           {notices}
@@ -476,7 +546,10 @@ const DECISION_TONE: Readonly<Record<ReviewDecision, "approved" | "declined" | "
   withdrawn: "declined",
 };
 
-function ConfirmDecision({ entry, decision, demoEligible, saving, held, onConfirm, onCancel }: {
+/** The longest message that the review takes with a decision. */
+const MESSAGE_MAX = 2000;
+
+function ConfirmDecision({ entry, decision, demoEligible, saving, held, notes, places, doubts, onConfirm, onCancel }: {
   readonly entry: PendingReviewEntry;
   readonly decision: ReviewDecision;
   readonly demoEligible: boolean;
@@ -484,12 +557,47 @@ function ConfirmDecision({ entry, decision, demoEligible, saving, held, onConfir
   /** The decision waits: the version it would name is being read, or could
    *  not be. The note stays as typed. */
   readonly held: boolean;
+  /** The gangways' own notes as they stand, which the message begins with; the person can change all of it. */
+  readonly notes: GangwayNotesToSend;
+  /** The places that a message which sends the layout back is about; none with any other decision. */
+  readonly places: readonly GangwayPlace[];
+  /** What nobody can tell yet of a press on them: said beside the message, and it holds nothing back. */
+  readonly doubts: readonly GangwayInDoubt[];
   readonly onConfirm: (input: { readonly note: string; readonly notifyTeam: boolean }) => void;
   readonly onCancel: () => void;
 }): ReactElement {
   const questionId = useId();
   const rehearsalHintId = useId();
-  const [note, setNote] = useState("");
+  // The notes that the message has. It follows a decision that is made while the form is open for as long as nobody has
+  // changed a word of it; after that the person is told what it lacks, and what of it no longer stands, each with a press.
+  const [has, setHas] = useState(notes);
+  const [note, setNote] = useState(notes.words);
+  const follows = !saving && note === has.words;
+  useEffect(() => { if (follows && notes.words !== has.words) { setHas(notes); setNote(notes.words); } }, [follows, notes, has.words]);
+  const lacks = follows ? [] : notes.lines.filter(({ line }) => !has.lines.some((had) => had.line === line));
+  const withThem = [note.trimEnd(), ...lacks.map(({ line }) => line)].filter((part) => part !== "").join("\n");
+  const gone = follows ? NOTHING_GONE : noLongerStanding(note, has.lines, notes.standing);
+  const goneSaid = goneWords(gone), changedSaid = goneChangedWords(gone);
+  const takeOut = (): void => {
+    if (saving) return;
+    const lines = has.lines.filter((one) => !gone.asWritten.includes(one));
+    // With nothing of the person's own left in it, it follows the gangways again.
+    setHas({ ...has, lines, words: lines.map(({ line }) => line).join("\n") });
+    setNote(withoutLines(note, gone.asWritten.map(({ line }) => line)));
+    noteRef.current?.focus();
+  };
+  const add = (): void => {
+    if (saving) return;
+    // What no longer stands and is still in it stays known, so that it is still said.
+    setHas({ ...notes, lines: [...has.lines.filter(({ line }) => !notes.lines.some((one) => one.line === line)), ...notes.lines] });
+    setNote(withThem);
+    noteRef.current?.focus();
+  };
+  const inDoubt = inDoubtWords(doubts, places, has.lines.filter(({ line }) => stands(line, note)));
+  const inDoubtId = useId();
+  const without = gangwayNotesLeftOutWords(notes.leftOut);
+  const withoutId = useId();
+  const describedBy = [...(inDoubt.length === 0 ? [] : [inDoubtId]), ...(without === null ? [] : [withoutId])].join(" ");
   const [notifyTeam, setNotifyTeam] = useState(true);
   const noteRef = useRef<HTMLTextAreaElement>(null);
   const questionRef = useRef<HTMLParagraphElement>(null);
@@ -530,7 +638,8 @@ function ConfirmDecision({ entry, decision, demoEligible, saving, held, onConfir
       {needsNote && (
         <label>
           <span>{words.noteLabel}</span>
-          <textarea ref={noteRef} value={note} maxLength={2000} rows={3} disabled={saving} required aria-required="true"
+          <textarea ref={noteRef} value={note} maxLength={MESSAGE_MAX} rows={3} disabled={saving} required aria-required="true"
+            aria-describedby={describedBy === "" ? undefined : describedBy}
             onChange={(event) => { setNote(event.target.value); }}
             onKeyDown={(event) => {
               if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
@@ -539,6 +648,26 @@ function ConfirmDecision({ entry, decision, demoEligible, saving, held, onConfir
               }
             }} />
         </label>
+      )}
+      {without !== null && <p className="enq-next__hint" id={withoutId}>{without}</p>}
+      {needsNote && (
+        // On the page before there is a word in it, so that what comes while the message is written is heard, each by itself.
+        <div className="rev-message" role="status" aria-atomic="false">
+          {inDoubt.length > 0 && <div id={inDoubtId}>{inDoubt.map((words) => <p className="enq-next__hint" key={words}>{words}</p>)}</div>}
+          {goneSaid !== null && (
+            <div className="rev-plan__retry">
+              <p className="enq-next__hint">{goneSaid}</p>
+              <button type="button" className="enq-quiet" aria-disabled={saving} onClick={takeOut}>{gone.asWritten.length === 1 ? "Take it out" : "Take them out"}</button>
+            </div>
+          )}
+          {changedSaid !== null && <p className="enq-next__hint">{changedSaid}</p>}
+          {lacks.length > 0 && (
+            <div className="rev-plan__retry">
+              <p className="enq-next__hint">{`Decided since you began this message, and not in it: ${lacks.map(({ where }) => where).join("; ")}.`}</p>
+              {withThem.length <= MESSAGE_MAX && <button type="button" className="enq-quiet" aria-disabled={saving} onClick={add}>Add to the message</button>}
+            </div>
+          )}
+        </div>
       )}
       <div className="enq-actions">
         <button type="button" className="enq-cta" onClick={confirm} disabled={!ready} aria-busy={saving}>
@@ -555,9 +684,11 @@ function ConfirmDecision({ entry, decision, demoEligible, saving, held, onConfir
 // The plan as it was submitted
 // ---------------------------------------------------------------------------
 
-function SubmittedPlan({ entry, snapshot, onRetry }: {
+function SubmittedPlan({ entry, snapshot, gangways, onRetry }: {
   readonly entry: PendingReviewEntry;
   readonly snapshot: SnapshotState;
+  /** The tight gangways of this very version, to be marked on it. */
+  readonly gangways: Gangways | null;
   readonly onRetry: () => void;
 }): ReactElement {
   return (
@@ -571,7 +702,7 @@ function SubmittedPlan({ entry, snapshot, onRetry }: {
           <button type="button" className="enq-quiet" onClick={onRetry}>Try again</button>
         </div>
       )}
-      {snapshot.status === "ready" && <PlanFacts entry={entry} snapshot={snapshot.snapshot} />}
+      {snapshot.status === "ready" && <PlanFacts entry={entry} snapshot={snapshot.snapshot} gangways={gangways} />}
       {snapshot.status === "unshown" && (
         <p className="enq-next__hint" data-testid="review-plan-unshown">
           {`Version ${snapshot.version.toLocaleString("en-GB")} cannot be shown here: open the layout to look it over as it stands now.`}
@@ -593,15 +724,18 @@ function SubmittedPlan({ entry, snapshot, onRetry }: {
 
 const PLAN_ITEMS_SHOWN = 5;
 
-function PlanFacts({ entry, snapshot }: { readonly entry: PendingReviewEntry; readonly snapshot: ConfigurationSheetSnapshot }): ReactElement {
+function PlanFacts({ entry, snapshot, gangways }: { readonly entry: PendingReviewEntry; readonly snapshot: ConfigurationSheetSnapshot; readonly gangways: Gangways | null }): ReactElement {
   const frozen = prepareFrozenPlan(snapshot.payload.floorPlan);
   const items = [...snapshot.payload.totals.entries].sort((a, b) => b.qty - a.qty);
   const shown = items.slice(0, PLAN_ITEMS_SHOWN);
   const more = items.length - shown.length;
   const frozenAt = venueMoment(snapshot.createdAt);
   return (
-    <div className="rev-plan">
-      {frozen.kind === "saved" && <PlanThumbnail plan={frozen.plan} name={entry.name} room={snapshot.payload.space.name} />}
+    <div className="rev-plan" data-marked={(gangways?.places.length ?? 0) > 0}>
+      {frozen.kind === "saved" && (
+        <PlanThumbnail plan={frozen.plan} name={entry.name} room={snapshot.payload.space.name}
+          marks={gangwayMarks(gangways?.places ?? [], frozen.plan)} tight={gangwaysOf(gangways?.places ?? []).length} />
+      )}
       <div className="rev-plan__facts">
         <p className="rev-plan__version">
           Version {snapshot.version.toLocaleString("en-GB")}{frozenAt === null ? "" : `, frozen ${frozenAt}`}
@@ -621,35 +755,6 @@ function PlanFacts({ entry, snapshot }: { readonly entry: PendingReviewEntry; re
         {more > 0 && <p className="enq-next__hint">and {more.toLocaleString("en-GB")} more {more === 1 ? "kind" : "kinds"} of item</p>}
       </div>
     </div>
-  );
-}
-
-const FOOTPRINT_TONE: Readonly<Record<string, string>> = {
-  table: "#264337",
-  chair: "#8a8d7c",
-  stage: "#9a4a25",
-};
-
-/** The frozen plan drawn small: the room's outline and every footprint. */
-function PlanThumbnail({ plan, name, room }: { readonly plan: ProjectedFrozenPlan; readonly name: string; readonly room: string }): ReactElement {
-  const points = (list: readonly { readonly x: number; readonly y: number }[]): string =>
-    list.map((point) => `${String(point.x)},${String(point.y)}`).join(" ");
-  return (
-    <svg className="rev-plan__thumb" viewBox="0 0 1000 600" preserveAspectRatio="xMidYMid meet" role="img"
-      aria-label={`Plan of ${name} as submitted: ${String(plan.objects.length)} ${plan.objects.length === 1 ? "piece" : "pieces"} in the ${room}`}>
-      <polygon points={points(plan.outline)} fill="#fffdf7" stroke="#6f6a5e" strokeWidth={2} vectorEffect="non-scaling-stroke" />
-      {plan.objects.map(({ object, center, corners, width, depth }) => {
-        const tone = FOOTPRINT_TONE[object.category] ?? "#6f6a5e";
-        return object.collisionType === "cylinder" ? (
-          <ellipse key={object.objectId} cx={center.x} cy={center.y} rx={width / 2} ry={depth / 2} fill={tone} fillOpacity={0.28}
-            stroke={tone} strokeWidth={1} vectorEffect="non-scaling-stroke"
-            transform={`rotate(${String(-object.rotationY * 180 / Math.PI)} ${String(center.x)} ${String(center.y)})`} />
-        ) : (
-          <polygon key={object.objectId} points={points(corners)} fill={tone} fillOpacity={0.28} stroke={tone} strokeWidth={1}
-            vectorEffect="non-scaling-stroke" />
-        );
-      })}
-    </svg>
   );
 }
 
@@ -673,14 +778,19 @@ function ReviewTimeline({ history, status }: {
     <>
       {history !== null && history.length > 0 && (
         <ol className="enq-timeline">
-          {history.map((entry) => (
-            <li key={entry.id}>
-              <span className="enq-dot" data-tone={TIMELINE_TONE[entry.toStatus] ?? "other"} aria-hidden="true" />
-              <strong>{timelineSentence(entry)}</strong>
-              <time dateTime={entry.createdAt}>{venueMoment(entry.createdAt) ?? entry.createdAt}</time>
-              {entry.note !== null && entry.note.trim() !== "" && <q>{entry.note.trim()}</q>}
-            </li>
-          ))}
+          {history.map((entry, index) => {
+            // The plan on this page is the newest version's, and the marks in an older answer are not of that one.
+            const marks = gangwayOlderMarksWords(history, index);
+            return (
+              <li key={entry.id}>
+                <span className="enq-dot" data-tone={TIMELINE_TONE[entry.toStatus] ?? "other"} aria-hidden="true" />
+                <strong>{timelineSentence(entry)}</strong>
+                <time dateTime={entry.createdAt}>{venueMoment(entry.createdAt) ?? entry.createdAt}</time>
+                {entry.note !== null && entry.note.trim() !== "" && <q>{entry.note.trim()}</q>}
+                {marks !== null && <span>{marks}</span>}
+              </li>
+            );
+          })}
         </ol>
       )}
       {history !== null && history.length === 0 && <p className="enq-next__hint">Nothing is recorded yet.</p>}

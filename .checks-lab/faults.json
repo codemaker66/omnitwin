@@ -1,0 +1,1047 @@
+{
+ "the-label-says-it-where-others-are-decided": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "aria-label={own ? undefined : `${says.replace(\"…\", \"\")}: ${target.name}`}",
+  "to": "aria-label={own ? undefined : `${words.press.replace(\"…\", \"\")}: ${target.name}`}"
+ },
+ "the-press-writes-the-whole-room": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "const about = uniform || (apart && shown.stands(group.key)) ? group.places : waiting;",
+  "to": "const about = shown.desk.value?.places ?? group.places;"
+ },
+ "a-decided-place-is-written-over": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "const about = uniform || (apart && shown.stands(group.key)) ? group.places : waiting;",
+  "to": "const about = group.places;"
+ },
+ "what-was-seen-is-not-sent": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "places: target.places.map((place) => ({ id: place.id, seen: place.decision?.id ?? null })),",
+  "to": "places: target.places.map((place) => ({ id: place.id, seen: null })),"
+ },
+ "a-second-key-for-the-same-press": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "const key = keys.get(asked) ?? newOperationId();",
+  "to": "const key = newOperationId();"
+ },
+ "one-key-for-every-press": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "const asked = JSON.stringify(press);",
+  "to": "const asked = target.key;"
+ },
+ "two-presses-at-once": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "if (value === null || overlaps(line.waiting, ids)) return;",
+  "to": "if (value === null) return;"
+ },
+ "a-lost-answer-is-a-refusal": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "if (!saveMayHaveLanded(failure)) {",
+  "to": "if (saveMayHaveLanded(failure) || true) {"
+ },
+ "a-lost-answer-is-not-looked-for": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "const now = reading.answered ? reading.value : null;",
+  "to": "const now = reading.answered ? null : null;"
+ },
+ "a-newer-decision-is-not-seen": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "else stop(UNTOLD, now);",
+  "to": "else stop(NOT_ON_RECORD, now);"
+ },
+ "the-next-reading-settles-nothing": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "const arrived = said.flatMap(({ doubt }) => (doubt !== null && foundOf(doubt.press, value) === \"there\" ? doneRef.current(doubt, value) : []));",
+  "to": "const arrived: readonly GangwaySaid[] = [];"
+ },
+ "a-refused-press-settles-the-one-before": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "const doubt = before !== null && settlesNothing(failure) ? before : null;",
+  "to": "const doubt = null as Said[\"doubt\"];"
+ },
+ "said-to-nobody-who-has-gone-on": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "      if (panelOpen === null) tell(says);\n      else panelOpen.stopped(",
+  "to": "      if (panelOpen !== null) panelOpen.stopped("
+ },
+ "a-layout-that-moved-is-not-read-again": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "            open()?.movedOn();\n",
+  "to": ""
+ },
+ "what-stands-is-not-shown": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "          if (now !== null) open()?.take(now);\n",
+  "to": ""
+ },
+ "the-note-stays-after-the-save": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "      keepWords(person, \"gangway\", gangwayNoteRecord(configId, made.key), null);\n",
+  "to": ""
+ },
+ "the-keyboard-is-taken-from-elsewhere": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "    if (at !== null && at !== document.body) return;\n",
+  "to": ""
+ },
+ "the-keyboard-is-left-nowhere": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "?.focus({ preventScroll: true });\n  }, [settled, sectionRef]);",
+  "to": "?.scrollIntoView();\n  }, [settled, sectionRef]);"
+ },
+ "a-double-tap-presses-twice": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "    if (justCame() || held) return;\n    if (gangwayNoteNeeded(decision))",
+  "to": "    if (held) return;\n    if (gangwayNoteNeeded(decision))"
+ },
+ "refused-without-a-note": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "if (gangwayNoteNeeded(decision)) keep({ decision, note: \"\" });\n    else desk.decide(",
+  "to": "desk.decide("
+ },
+ "an-empty-note-is-sent": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "onClick={() => { if (!empty && !held) onSave(); }}>",
+  "to": "onClick={() => { if (!held) onSave(); }}>"
+ },
+ "escape-throws-the-note-away": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "event.stopPropagation(); if (empty) back(); }",
+  "to": "event.stopPropagation(); back(); }"
+ },
+ "escape-closes-the-review": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "event.preventDefault(); event.stopPropagation(); if (empty) back(); }",
+  "to": "if (empty) back(); }"
+ },
+ "a-note-goes-without-a-word": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "  if (lost.length === 0) return null;",
+  "to": "  if (lost.length >= 0) return null;"
+ },
+ "the-reader-can-press": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "  if (!mayDecide) return kept === null",
+  "to": "  if (work !== null && !mayDecide) return kept === null"
+ },
+ "nobody-measured-is-none": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "{value.measured ? NO_TIGHT_GANGWAY : GANGWAYS_NOT_MEASURED}",
+  "to": "{NO_TIGHT_GANGWAY}"
+ },
+ "an-older-decision-looks-new": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "const carried = gangwayCarriedWords(decision, version);",
+  "to": "const carried = gangwayCarriedWords(decision, decision.version) ?? (version < 0 ? \"\" : null);"
+ },
+ "the-approval-does-not-wait": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+  "from": "onClick={() => { if (gangwayHold === null) props.onRequest(\"approved\"); else if (gangways.hold !== null) props.onGangways(); }}",
+  "to": "onClick={() => { props.onRequest(\"approved\"); }}"
+ },
+ "the-button-does-not-say-why": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+  "from": "aria-describedby={gangwayHold === null ? undefined : holdId}",
+  "to": "aria-describedby={gangwayHold === null ? holdId : undefined}"
+ },
+ "confirmed-over-a-refusal": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+  "from": "held={(versioned && planUnknown) || gangwaysStand || (sendsBack && saving !== null)}",
+  "to": "held={(versioned && planUnknown) || (sendsBack && saving !== null)}"
+ },
+ "the-notes-are-not-in-the-message": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+  "from": "const [note, setNote] = useState(notes.words);",
+  "to": "const [note, setNote] = useState(\"\");"
+ },
+ "the-server-s-list-is-not-shown": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+  "from": "    if (undecided !== null) take(undecided);\n",
+  "to": ""
+ },
+ "moved-on-is-said-where-it-goes": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "            tell(movedOnWords(failure, open() !== null), line.waiting.map((waits) => waits.name).join(\", \"));\n",
+  "to": "            stop(movedOnWords(failure, open() !== null), value);\n"
+ },
+ "a-second-wall-is-dropped": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "overlaps(line.waiting, ids)) return;",
+  "to": "line.waiting.length > 0) return;"
+ },
+ "those-that-waited-are-sent-to-the-old-version": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "            gangwayLines.keepTheFirst(person, configId);\n",
+  "to": ""
+ },
+ "those-that-waited-are-not-named": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "tell(movedOnWords(failure, open() !== null), line.waiting.map((waits) => waits.name).join(\", \"));",
+  "to": "tell(movedOnWords(failure, open() !== null));"
+ },
+ "another-version-is-not-shown": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "      setSentSince(words);\n",
+  "to": ""
+ },
+ "another-version-is-not-heard": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "      setSentSince(words);\n      setHeard(words);",
+  "to": "      setSentSince(words);"
+ },
+ "a-press-for-the-old-version-counts-on-the-new": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "${choice ? \"choose\" : \"change\"} ${String(version)} ${ids}",
+  "to": "${choice ? \"choose\" : \"change\"} ${ids}"
+ },
+ "approved-over-a-press-on-its-way": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+  "from": "gangways.work.length > 0 ? \"A decision on a gangway is still being saved.\" : null",
+  "to": "null"
+ },
+ "only-the-first-is-shown-on-its-way": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "desk.work.find((one) => one.target === target.key)?.decision ?? null",
+  "to": "(desk.work[0]?.target === target.key ? desk.work[0].decision : null)"
+ },
+ "the-sheet-does-not-say-between-what": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "${between === \"\" ? \"\" : `, ${between}`}`,\n        standing,",
+  "to": "`,\n        standing,"
+ },
+ "a-note-shares-its-line": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "const key = note === null ? standing : `${standing}\\n${item.id}`;",
+  "to": "const key = `${standing}\\n${note ?? \"\"}`;"
+ },
+ "a-number-that-nothing-shows-on-the-sheet": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "title: gangwayTitle(group.called),",
+  "to": "title: gangwayTitle(group.name),"
+ },
+ "a-fourth-table-is-not-named": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "const names = [...new Set(said)];",
+  "to": "const names = [...new Set(said)].slice(0, 3);"
+ },
+ "the-widest-table-is-named-first": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "const written = [...places].sort((a, b) => centimetres(a.widthM) - centimetres(b.widthM))",
+  "to": "const written = [...places].sort((a, b) => centimetres(b.widthM) - centimetres(a.widthM))"
+ },
+ "a-name-under-a-width-they-did-not-see": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "const width = saw === null ? \"\" : ` at ${gangwayWidthWords(saw.widthM)}`;",
+  "to": "const width = \"\";"
+ },
+ "the-version-of-that-width-is-not-said": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "const version = saw === null || saw.version === null ? \"\" : `, on version ${String(saw.version)}`;",
+  "to": "const version = \"\";"
+ },
+ "the-message-names-no-table": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "${between === \"\" ? group.called : between.includes(group.called) ? between : `${group.called}, ${between}`}`;",
+  "to": "${group.called}`;"
+ },
+ "half-a-note-is-sent": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "    if (longer.length > most) { leftOut.push(one.where); continue; }\n    words = longer;",
+  "to": "    words = longer.slice(0, most);"
+ },
+ "what-is-left-out-is-not-said": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "if (leftOut.length === 0) return null;",
+  "to": "if (leftOut.length < 100) return null;"
+ },
+ "nobody-measured-is-claimed": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "\"No measurement of its gangways came with this layout.\"",
+  "to": "\"The gangways of this layout were not measured.\""
+ },
+ "a-message-goes-with-a-colleague-s-decision": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "return sentSince ? [] : [one];",
+  "to": "return [];"
+ },
+ "decided-apart-there-is-nowhere-to-read-it": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "const about = uniform || (apart && shown.stands(group.key)) ? group.places : waiting;",
+  "to": "const about = uniform ? group.places : waiting;"
+ },
+ "an-open-form-goes-with-its-list": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "const open = opened ?? (!uniform || inPlaces);",
+  "to": "const open = opened ?? !uniform;"
+ },
+ "the-note-goes-and-its-message-stays": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "const letGo = (): void => { keep(null); desk.putAway(target.key); };",
+  "to": "const letGo = (): void => { keep(null); };"
+ },
+ "let-go-is-not-said-in-words": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "{overtaken && !empty ? \"Let the note go\" : \"Cancel\"}",
+  "to": "{\"Cancel\"}"
+ },
+ "a-press-that-arrived-is-never-found": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "if (found === \"not there\") stop(NOT_ON_RECORD, now, one);",
+  "to": "if (found === \"not there\") stop(NOT_ON_RECORD, now);"
+ },
+ "nothing-was-saved-is-claimed": {
+  "file": "packages/web/src/components/dashboard/reviews/gangway-press.ts",
+  "from": "\"No answer came, and nothing is saved so far. Press again: it is saved once.\"",
+  "to": "\"No answer came, and nothing was saved. Press again: it is saved once.\""
+ },
+ "rejecting-opens-empty": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+  "from": "const sendsBack = decision.confirming === \"changes_requested\" || decision.confirming === \"rejected\";",
+  "to": "const sendsBack = decision.confirming === \"changes_requested\";"
+ },
+ "the-form-does-not-say-what-is-left-out": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+  "from": "{without !== null && <p",
+  "to": "{without === \"\" && <p"
+ },
+ "the-whole-wall-is-heard": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "const what = rest.length > 0 && group?.key === target.key ? ",
+  "to": "const what = rest.length > 99 && group?.key === target.key ? "
+ },
+ "how-the-rest-stands-is-not-heard": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "...restThere(rest), elsewhere]",
+  "to": "elsewhere]"
+ },
+ "another-wall-by-another-number": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "const hold = gangwaysHold(now.places), other",
+  "to": "const hold = gangwaysHold(now.places.filter((place) => !about.has(place.id))), other"
+ },
+ "the-form-is-about-the-whole-wall": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "save = aboutTheOthers(words.save, rest);",
+  "to": "save = aboutTheOthers(words.save, 0);"
+ },
+ "the-approval-asks-nothing": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "        await holdUndecidedGangways(tx, config.id, stillLatest, current.reviewStatus, request.user.id);\n",
+  "to": ""
+ },
+ "the-approval-asks-before-it-holds-the-layout": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "        const current = await loadConfig(tx, config.id, true);\n        if (current === null || current.reviewStatus !== config.reviewStatus) throw new SnapshotConflictError(config.id);\n        const scope = body.data.notifyTeam ? null : await internalDemoReviewScope(tx, current, request.user, true);\n        if (!body.data.notifyTeam && scope === null) throw new InternalDemoReviewForbiddenError();\n        const stillLatest = await getLatestSnapshot(tx, config.id);\n        if (stillLatest?.id !== latest.id) throw new SnapshotConflictError(config.id);\n        // The layout is held, so nobody can refuse a gangway between this look and the approval.\n        await holdUndecidedGangways(tx, config.id, stillLatest, current.reviewStatus, request.user.id);\n",
+  "to": "        await holdUndecidedGangways(tx, config.id, latest, config.reviewStatus, request.user.id);\n        const current = await loadConfig(tx, config.id, true);\n        if (current === null || current.reviewStatus !== config.reviewStatus) throw new SnapshotConflictError(config.id);\n        const scope = body.data.notifyTeam ? null : await internalDemoReviewScope(tx, current, request.user, true);\n        if (!body.data.notifyTeam && scope === null) throw new InternalDemoReviewForbiddenError();\n        const stillLatest = await getLatestSnapshot(tx, config.id);\n        if (stillLatest?.id !== latest.id) throw new SnapshotConflictError(config.id);\n        // The layout is held, so nobody can refuse a gangway between this look and the approval.\n"
+ },
+ "a-written-state-is-shown-on-the-version": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "gangwayReview: gangwaysAsMeasured(review) }",
+  "to": "gangwayReview: review }"
+ },
+ "the-floor-decides": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "    if (!reviewsHere(request.user, config.venueId)) {",
+  "to": "    if (!canManageVenue(request.user, config.venueId)) {"
+ },
+ "the-floor-reads-what-is-not-approved": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "      : isOwner || reviews || isPlatformAdmin(request.user)\n",
+  "to": "      : isOwner || canManageVenue(request.user, config.venueId)\n"
+ },
+ "another-venue-reads": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "    const isOwner = config.userId === request.user.id;\n    const reviews = reviewsHere(request.user, config.venueId);\n    // A layout",
+  "to": "    const isOwner = config.userId === request.user.id;\n    const reviews = true;\n    // A layout"
+ },
+ "a-layout-taken-back-is-still-read": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "const snapshot = config.reviewStatus === \"draft\" && !isOwner && !isPlatformAdmin(request.user)",
+  "to": "const snapshot = config.reviewStatus === \"archived\" && !isOwner && !isPlatformAdmin(request.user)"
+ },
+ "no-key-is-asked-for": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "pressKey: key.data.toLowerCase(),",
+  "to": "pressKey: crypto.randomUUID(),"
+ },
+ "the-pdf-forgets-the-note": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "note === null ? standing : `${standing} ${note}`",
+  "to": "standing"
+ },
+ "the-marks-follow-the-order-of-the-list": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "for (const place of [...places].sort(byMark)) {",
+  "to": "for (const place of places) {"
+ },
+ "places-as-wide-as-each-other-go-by-their-ids": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "[centimetres(place.widthM), key, z, x] : [centimetres(place.widthM), key, x, z]",
+  "to": "[centimetres(place.widthM), key, 0, 0] : [centimetres(place.widthM), key, 0, 0]"
+ },
+ "a-run-of-marks-takes-in-what-is-not-of-it": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "if (before === index - 1) runs.at(-1)?.push(mark);",
+  "to": "if (runs.length > 0) runs.at(-1)?.push(mark);"
+ },
+ "a-line-of-the-message-has-no-mark": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "      const where = gangwayWhereWords(group, of);",
+  "to": "      const where = gangwayWhereWords(group, of).split(\", \").slice(1).join(\", \");"
+ },
+ "a-line-of-the-sheet-has-the-first-mark-alone": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "marks: gangwayMarksWords(group, places),",
+  "to": "marks: gangwayPlaceMark(group, places[0] ?? group.places[0]),"
+ },
+ "two-sides-in-the-same-words-are-said": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "new Set(sides).size > 1;",
+  "to": "new Set(sides).size > 0;"
+ },
+ "a-plan-is-spoken-of-where-none-is": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "${plan === null ? \"\" : `${plan} shows each by its mark. `}Under",
+  "to": "${plan ?? \"The plan\"} shows each by its mark. Under"
+ },
+ "the-words-leave-out-how-they-stood": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "(${gangwayWidthsWords(places)}): ${gangwayCountsWords(places)}.`;\n}\n\n/** What stands between a layout",
+  "to": "(${gangwayWidthsWords(places)}).`;\n}\n\n/** What stands between a layout"
+ },
+ "the-form-goes-with-an-earlier-press": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "    if (!others.includes(made.key)) {",
+  "to": "    if (made.key !== \"\") {"
+ },
+ "nobody-is-told-that-it-arrived": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "return ids.some((id) => about.has(id)) ? [{",
+  "to": "return ids.length < 0 ? [{"
+ },
+ "asking-for-changes-does-not-wait": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+  "from": "if (saving === null) props.onRequest(\"changes_requested\");",
+  "to": "props.onRequest(\"changes_requested\");"
+ },
+ "rejecting-does-not-wait": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+  "from": "if (saving === null) props.onRequest(\"rejected\");",
+  "to": "props.onRequest(\"rejected\");"
+ },
+ "the-open-message-goes-without-it": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+  "from": "|| gangwaysStand || (sendsBack && saving !== null)}",
+  "to": "|| gangwaysStand}"
+ },
+ "why-it-waits-is-not-said": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+  "from": "const gangwayHold = saving ?? (gangways.hold === null ? null : gangwaysHoldWords(gangways.hold));",
+  "to": "const gangwayHold = gangways.hold === null ? saving : gangwaysHoldWords(gangways.hold);"
+ },
+ "the-open-message-stays-as-it-was": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+  "from": "const follows = !saving && note === has.words;",
+  "to": "const follows = false;"
+ },
+ "somebody-s-own-words-are-written-over": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+  "from": "const follows = !saving && note === has.words;",
+  "to": "const follows = !saving;"
+ },
+ "a-review-opened-again-knows-of-none": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "return () => { if (line.open === panelRef) line.open = null; };",
+  "to": "return () => { if (line.open === panelRef) line.open = null; line.waiting = []; };"
+ },
+ "the-panel-that-was-closed-has-the-answer": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "const open = (): GangwayPanel | null => line.open?.current ?? null;",
+  "to": "const open = (): GangwayPanel | null => panelRef.current;"
+ },
+ "the-desk-does-not-name-it": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "{value?.earlier !== undefined && <p",
+  "to": "{value?.earlier !== undefined && value.measured && <p"
+ },
+ "another-version-is-drawn": {
+  "file": "packages/web/src/components/editor/SentPlan.tsx",
+  "from": "read.kind === \"ready\" && read.snapshot?.id === gangways.snapshotId ? read.snapshot : null",
+  "to": "read.kind === \"ready\" ? read.snapshot : null"
+ },
+ "e-the-keyboard-is-left-nowhere": {
+  "file": "packages/web/src/components/editor/SentPlan.tsx",
+  "from": "if (pressed && document.activeElement === document.body) figure.current?.focus();",
+  "to": ""
+ },
+ "the-paper-s-plan-has-no-marks": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "drawSheetPlan(doc, plan, box, markers, ringed, true, gangways);",
+  "to": "drawSheetPlan(doc, plan, box, markers, ringed, true);"
+ },
+ "the-paper-s-line-has-no-mark": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "`${marks} · ${title}: ${width}`",
+  "to": "`${title}: ${width}`"
+ },
+ "the-key-does-not-say-what-they-are": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "    gangways ? \"Square plates: tight gangways, listed before the sign-off.\" : null,\n",
+  "to": ""
+ },
+ "a-place-is-parted-from-its-answer": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "    flow.ensure(heightOf(line));",
+  "to": "    flow.ensure(lineHeight(doc, TYPE.strong));"
+ },
+ "the-line-under-them-is-parted": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "  flow.ensure(blockHeight(doc, TYPE.bodyQuiet, under(), W));\n",
+  "to": ""
+ },
+ "from-another-page-it-is-only-the-plan": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "(flow.planPage === null || flow.planPage === flow.pages ? \"The plan\" : `The plan on page ${String(flow.planPage)}`)",
+  "to": "\"The plan\""
+ },
+ "the-plan-beside-it-is-on-page-1": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "(flow.planPage === null || flow.planPage === flow.pages ? \"The plan\" : `The plan on page ${String(flow.planPage)}`)",
+  "to": "\"The plan on page 1\""
+ },
+ "taken-back-later-it-has-no-answer": {
+  "file": "packages/api/src/services/gangway-decisions.ts",
+  "from": "  return from.success && ANSWERED.has(from.data);",
+  "to": "  return false;"
+ },
+ "taken-back-before-it-is-an-answer": {
+  "file": "packages/api/src/services/gangway-decisions.ts",
+  "from": "  return from.success && ANSWERED.has(from.data);",
+  "to": "  return from.success;"
+ },
+ "the-first-time-it-was-taken-back-counts": {
+  "file": "packages/api/src/services/gangway-decisions.ts",
+  "from": ".orderBy(desc(configurationReviewHistory.createdAt)).limit(1);",
+  "to": ".orderBy(asc(configurationReviewHistory.createdAt)).limit(1);"
+ },
+ "the-revision-is-not-looked-at": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "if (seenRevision !== undefined && seenRevision !== current.revision) throw",
+  "to": "if (seenRevision === -1) throw"
+ },
+ "the-revision-is-looked-at-too-early": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "seenRevision !== current.revision) throw new SeenRevisionError(seenRevision, current.revision);",
+  "to": "seenRevision !== config.revision) throw new SeenRevisionError(seenRevision, config.revision);"
+ },
+ "an-older-page-cannot-send": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "if (seenRevision !== undefined && seenRevision !== current.revision) throw new SeenRevisionError(seenRevision,",
+  "to": "if (seenRevision !== current.revision) throw new SeenRevisionError(seenRevision ?? 0,"
+ },
+ "an-owner-from-outside-is-told-of-it": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "read.measured || !ours ? null :",
+  "to": "read.measured ? null :"
+ },
+ "a-measured-one-names-the-version-before": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "read.measured || !ours ? null :",
+  "to": "!ours ? null :"
+ },
+ "the-first-version-is-named": {
+  "file": "packages/api/src/services/gangway-decisions.ts",
+  "from": ".orderBy(desc(configurationSheetSnapshots.version)).limit(1);\n  if (before",
+  "to": ".orderBy(asc(configurationSheetSnapshots.version)).limit(1);\n  if (before"
+ },
+ "one-without-a-list-ends-the-search": {
+  "file": "packages/api/src/services/gangway-decisions.ts",
+  "from": ", sql`jsonb_typeof(${list} -> 'items') = 'array'`",
+  "to": ""
+ },
+ "another-layout-s-list-is-named": {
+  "file": "packages/api/src/services/gangway-decisions.ts",
+  "from": "and(eq(configurationSheetSnapshots.configurationId, configId), lt(",
+  "to": "and(lt("
+ },
+ "nothing-is-said-of-what-was-decided": {
+  "file": "packages/api/src/services/gangway-decisions.ts",
+  "from": "{ kind: \"venue\", userId }, true) };",
+  "to": "{ kind: \"venue\", userId }, false) };"
+ },
+ "one-with-nothing-tight-is-named": {
+  "file": "packages/api/src/services/gangway-decisions.ts",
+  "from": "if (!review.success || review.data.items.length === 0) return null;",
+  "to": "if (!review.success) return null;"
+ },
+ "a-number-with-a-comma-is-a-mark": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "/^\\d+[a-z]*(?:(?:, | to )\\d+[a-z]*)*, \\S.*? \\((?:the narrowest )?\\d+\\.\\d\\d m(?: each)?\\)/mu",
+  "to": "/^\\d+[a-z]*(?:(?:, | to )\\d+[a-z]*)*, \\S/mu"
+ },
+ "a-number-alone-is-a-mark": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "/^\\d+[a-z]*(?:(?:, | to )\\d+[a-z]*)*, \\S.*? \\(",
+  "to": "/^\\d+[a-z]*(?:(?:, | to )\\d+[a-z]*)*,? \\S.*? \\("
+ },
+ "marks-are-looked-for-in-the-first-line-alone": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "m(?: each)?\\)/mu;",
+  "to": "m(?: each)?\\)/u;"
+ },
+ "several-places-are-no-mark": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "\\((?:the narrowest )?\\d+\\.\\d\\d m(?: each)?\\)/mu",
+  "to": "\\(\\d+\\.\\d\\d m\\)/mu"
+ },
+ "no-older-answer-names-its-version": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "${typeof answer.version === \"number\" ? `version ${String(answer.version)}` : \"the version sent before\"}",
+  "to": "the version sent before"
+ },
+ "the-newest-answer-says-it-too": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "  if (!history.slice(index + 1).some(({ toStatus }) => toStatus === \"submitted\")) return null;\n",
+  "to": ""
+ },
+ "the-planners-own-words-say-it": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": " || !ANSWERS.has(answer.toStatus)",
+  "to": ""
+ },
+ "what-found-no-room-stands-no-longer": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "standing: lines.map(({ line }) => line)",
+  "to": "standing: taken.map(({ line }) => line)"
+ },
+ "a-place-of-the-message-has-no-mark": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "return `${gangwayMarksWords(group, of)}, ${between === \"\"",
+  "to": "return `${between === \"\""
+ },
+ "an-older-answer-says-nothing-of-its-marks": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+  "from": "                {marks !== null && <span>{marks}</span>}\n",
+  "to": ""
+ },
+ "a-line-of-an-answer-runs-into-the-next": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiriesDesk.css",
+  "from": "white-space: pre-line; overflow-wrap: anywhere; }\n\n/* Nothing open",
+  "to": "overflow-wrap: anywhere; }\n\n/* Nothing open"
+ },
+ "what-is-in-doubt-is-not-named-beside-the-message": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+  "from": "{inDoubt.length > 0 && <div id={inDoubtId}>",
+  "to": "{inDoubt.length > 99 && <div id={inDoubtId}>"
+ },
+ "what-is-in-doubt-is-not-heard-with-the-message": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+  "from": "[...(inDoubt.length === 0 ? [] : [inDoubtId]), ...",
+  "to": "[..."
+ },
+ "a-doubt-holds-the-message-back": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+  "from": "  const ready = !saving && !held &&",
+  "to": "  const ready = !saving && !held && inDoubt.length === 0 &&"
+ },
+ "nothing-saved-so-far-reads-as-nobody-can-tell": {
+  "file": "packages/web/src/components/dashboard/reviews/review-message.ts",
+  "from": "const head = doubt.notSoFar ?",
+  "to": "const head = doubt.notSoFar && one !== one ?"
+ },
+ "what-stood-there-before-is-not-said-of-the-message": {
+  "file": "packages/web/src/components/dashboard/reviews/review-message.ts",
+  "from": "const before = has.some(",
+  "to": "const before = has.length > 99 && has.some("
+ },
+ "a-line-that-no-longer-stands-is-not-named": {
+  "file": "packages/web/src/components/dashboard/reviews/review-message.ts",
+  "from": "  if (gone.length === 0) return NOTHING_GONE;",
+  "to": "  if (gone.length < 99) return NOTHING_GONE;"
+ },
+ "a-line-that-found-no-room-is-said-to-stand-no-longer": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+  "from": "noLongerStanding(note, has.lines, notes.standing)",
+  "to": "noLongerStanding(note, has.lines, notes.lines.map(({ line }) => line))"
+ },
+ "a-line-taken-out-leaves-an-empty-one": {
+  "file": "packages/web/src/components/dashboard/reviews/review-message.ts",
+  "from": "${left.slice(end + 1)}`",
+  "to": "${left.slice(end)}`"
+ },
+ "the-last-line-taken-out-leaves-its-break": {
+  "file": "packages/web/src/components/dashboard/reviews/review-message.ts",
+  "from": "left.slice(0, Math.max(0, at - 1))",
+  "to": "left.slice(0, at)"
+ },
+ "a-line-that-somebody-changed-is-not-named": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+  "from": "          {changedSaid !== null && <p className=\"enq-next__hint\">{changedSaid}</p>}\n",
+  "to": ""
+ },
+ "a-line-that-stands-and-was-changed-is-said-to-stand-no-longer": {
+  "file": "packages/web/src/components/dashboard/reviews/review-message.ts",
+  "from": "had.filter((one) => one.where === where && standing.includes(one.line) && !stands(one.line, message)).length",
+  "to": "0"
+ },
+ "what-is-added-hides-what-no-longer-stands": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+  "from": "setHas({ ...notes, lines: [...has.lines.filter(({ line }) => !notes.lines.some((one) => one.line === line)), ...notes.lines] });",
+  "to": "setHas(notes);"
+ },
+ "with-a-line-taken-out-it-never-follows-again": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+  "from": "setHas({ ...has, lines, words: lines.map(({ line }) => line).join(\"\\n\") });",
+  "to": "setHas({ ...has, lines });"
+ },
+ "it-is-always-being-read-again": {
+  "file": "packages/web/src/components/dashboard/reviews/use-review-gangways.ts",
+  "from": "movedOnWords(failure, open() !== null)",
+  "to": "movedOnWords(failure, true)"
+ },
+ "where-the-review-stands-now-is-not-read": {
+  "file": "packages/web/src/components/dashboard/reviews/gangway-press.ts",
+  "from": "now?.success === true ?",
+  "to": "now?.success === true && now === null ?"
+ },
+ "a-place-that-is-not-in-the-list-is-a-gangway-no-longer-tight": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "on a place that is not in this version's list, and it",
+  "to": "on a gangway that is no longer tight in this version, and it"
+ },
+ "each-mark-is-a-whole-gangway": {
+  "file": "packages/web/src/components/editor/SentPlan.tsx",
+  "from": "Each mark is a place on a tight gangway.",
+  "to": "Each mark is a tight gangway."
+ },
+ "it-is-held-by-nearest-again": {
+  "file": "packages/web/src/lib/answer-in-sight.ts",
+  "from": "    if (there) bringBack(now.top - was.top, now.scrollers);\n    if (!there || !lookAt(said).seen) said",
+  "to": "    said"
+ },
+ "a-scroll-that-nobody-told-of-is-undone": {
+  "file": "packages/web/src/lib/answer-in-sight.ts",
+  "from": "    if (there && now.scrolled.some((far, index) => far !== was.scrolled[index])) {",
+  "to": "    if (there && now.scrolled.length === 0) {"
+ },
+ "the-page-scrolls-before-the-panel": {
+  "file": "packages/web/src/lib/answer-in-sight.ts",
+  "from": "const scrollers = [...panels, document.scrollingElement ?? document.documentElement];",
+  "to": "const scrollers = [document.scrollingElement ?? document.documentElement, ...panels];"
+ },
+ "what-the-panel-had-no-room-for-is-dropped": {
+  "file": "packages/web/src/lib/answer-in-sight.ts",
+  "from": "    left -= one.scrollTop - before;\n",
+  "to": "    left = one.scrollTop === before ? left : 0;\n"
+ },
+ "its-edge-is-enough-for-the-glide": {
+  "file": "packages/web/src/lib/answer-in-sight.ts",
+  "from": "there: was.there || now.whole || (now.seen && performance.now() - was.since > GLIDE_MS)",
+  "to": "there: was.there || now.seen"
+ },
+ "a-glide-is-never-over": {
+  "file": "packages/web/src/lib/answer-in-sight.ts",
+  "from": " || (now.seen && performance.now() - was.since > GLIDE_MS)",
+  "to": ""
+ },
+ "it-is-left-off-the-screen-where-nothing-can-scroll": {
+  "file": "packages/web/src/lib/answer-in-sight.ts",
+  "from": "    if (!there || !lookAt(said).seen) said",
+  "to": "    if (!there) said"
+ },
+ "a-bar-over-it-counts-as-in-sight": {
+  "file": "packages/web/src/lib/answer-in-sight.ts",
+  "from": "above = pixels(scrollMarginTop), below = pixels(scrollMarginBottom);",
+  "to": "above = 0 * pixels(scrollMarginTop), below = 0 * pixels(scrollMarginBottom);"
+ },
+ "another-place-of-the-answer-is-not-brought": {
+  "file": "packages/web/src/lib/answer-in-sight.ts",
+  "from": "there = was.there && was.answer === said;",
+  "to": "there = was.there;"
+ },
+ "an-answer-said-later-is-not-brought": {
+  "file": "packages/web/src/lib/answer-in-sight.ts",
+  "from": "    if (wasGoing.current && !going) {",
+  "to": "    if (wasGoing.current && !going && answer.current !== null) {"
+ },
+ "the-lines-of-a-note-run-together": {
+  "file": "packages/api/src/services/email-templates.tsx",
+  "from": "{typedLines(body)}</Text>",
+  "to": "{body}</Text>"
+ },
+ "the-lines-of-an-enquiry-run-together": {
+  "file": "packages/api/src/services/email-templates.tsx",
+  "from": "{typedLines(props.message)}</Text>",
+  "to": "{props.message}</Text>"
+ },
+ "typed-words-are-read-as-html": {
+  "file": "packages/api/src/services/email-templates.tsx",
+  "from": "      {at === 0 ? null : <br />}\n      {line}\n",
+  "to": "      {at === 0 ? null : <br />}\n      <span dangerouslySetInnerHTML={{ __html: line }} />\n"
+ },
+ "the-plan-is-always-on-the-first-page": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "        flow.planPage = flow.pages;\n",
+  "to": "        flow.planPage = 1;\n"
+ },
+ "the-same-page-is-named": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "flow.planPage === flow.pages ? \"The plan\"",
+  "to": "flow.planPage > flow.pages ? \"The plan\""
+ },
+ "no-page-is-named": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": ": `The plan on page ${String(flow.planPage)}`);",
+  "to": ": \"The plan\");"
+ },
+ "the-planner-reads-the-approved-version-alone": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "const snapshot = isOwner || reviewsHere(request.user, config.venueId) || isPlatformAdmin(request.user)\n      ? await",
+  "to": "const snapshot = reviewsHere(request.user, config.venueId) || isPlatformAdmin(request.user)\n      ? await"
+ },
+ "the-planner-reads-the-hours-in-it": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "if (payload.timing === null || canManageVenue(user, venueId)) return { ...version, payload };",
+  "to": "if (payload.timing === null || canManageVenue(user, venueId) || user.role !== \"\") return { ...version, payload };"
+ },
+ "a-hallkeeper-reads-what-waits": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "const snapshot = isOwner || reviewsHere(request.user, config.venueId) || isPlatformAdmin(request.user)\n      ? await",
+  "to": "const snapshot = isOwner || canManageVenue(request.user, config.venueId) || isPlatformAdmin(request.user)\n      ? await"
+ },
+ "no-move-tells-its-version": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "          version: versionAt(r.createdAt),\n",
+  "to": ""
+ },
+ "a-version-is-guessed-over-a-gap": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": " || (next !== undefined && next.version !== newest.version + 1)",
+  "to": ""
+ },
+ "a-send-is-about-the-version-before-it": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "createdAt.getTime() <= at.getTime()",
+  "to": "createdAt.getTime() < at.getTime()"
+ },
+ "one-place-is-enough": {
+  "file": "packages/web/src/components/dashboard/reviews/gangway-press.ts",
+  "from": "standing.every(({ place }) => place?.decision?.press === press.key)",
+  "to": "standing.some(({ place }) => place?.decision?.press === press.key)"
+ },
+ "never-untold": {
+  "file": "packages/web/src/components/dashboard/reviews/gangway-press.ts",
+  "from": "(place.decision?.id ?? null) === seen) ? \"not there\" : \"untold\"",
+  "to": "(place.decision?.id ?? null) === seen) ? \"not there\" : \"not there\""
+ },
+ "a-gone-place-is-not-there": {
+  "file": "packages/web/src/components/dashboard/reviews/gangway-press.ts",
+  "from": "({ place, seen }) => place !== undefined && (place.decision?.id ?? null) === seen",
+  "to": "({ place, seen }) => (place?.decision?.id ?? null) === seen"
+ },
+ "the-others-are-not-named": {
+  "file": "packages/web/src/components/dashboard/reviews/gangway-press.ts",
+  "from": "if (rest === 0) return words;",
+  "to": "if (rest <= 1) return words;"
+ },
+ "a-gone-layout-is-a-refusal": {
+  "file": "packages/web/src/components/dashboard/reviews/gangway-press.ts",
+  "from": " || failure.status === 404);",
+  "to": ");"
+ },
+ "a-colleague-is-not-named": {
+  "file": "packages/web/src/components/dashboard/reviews/gangway-press.ts",
+  "from": "if (failure.code === GANGWAY_REFUSALS.decidedSince || failure.code",
+  "to": "if (failure.code"
+ },
+ "half-a-list-is-taken": {
+  "file": "packages/web/src/components/dashboard/reviews/gangway-press.ts",
+  "from": "return read.success ? read.data : null;",
+  "to": "return read.success ? read.data : failure.details as ReviewGangways;"
+ },
+ "an-answer-is-not-held": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "  const answer = useAnswerInSight<HTMLDivElement>(pressed !== null && desk.work.some((one) => one.target === pressed));",
+  "to": "  const answer = useAnswerInSight<HTMLDivElement>(false);"
+ },
+ "a-refusal-is-not-the-answer-held": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "  const said = <div ref={problem !== undefined && pressed === target.key ? answer : undefined} role=\"alert\">",
+  "to": "  const said = <div role=\"alert\">"
+ },
+ "whoever-has-gone-on-is-taken-back": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "    for (const kind of BY_HAND) window.addEventListener(kind, () => { setPressed(null); }, { capture: true, passive: true, signal: goneOn.signal });\n",
+  "to": "    void BY_HAND;\n"
+ },
+ "a-place-put-away-has-no-answer": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "  const here = shown.pressed === group.key || (!open && group.places.some((place) => place.id === shown.pressed));",
+  "to": "  const here = shown.pressed === group.key;"
+ },
+ "a-place-put-away-loses-the-keyboard": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "    (row(settled.target) ?? row(gangwayKeyOf(settled.target)))?.focus({ preventScroll: true });",
+  "to": "    row(settled.target)?.focus({ preventScroll: true });"
+ },
+ "a-decision-is-not-the-answer-held": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "  const standing = here && !shown.desk.problems.has(group.key) ? shown.answer : undefined;",
+  "to": "  const standing = undefined;"
+ },
+ "a-press-moves-what-stands-beside-it": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewGangways.tsx",
+  "from": "data-otherwise={waits ? says : saving}",
+  "to": "data-otherwise={waits ? saving : says}"
+ },
+ "no-limit-on-the-wait": {
+  "file": "packages/api/drizzle/0135_gangway_decisions.sql",
+  "from": "SET LOCAL lock_timeout = '5s';",
+  "to": "SET LOCAL lock_timeout = '0';"
+ },
+ "a-press-can-be-written-twice": {
+  "file": "packages/api/drizzle/0135_gangway_decisions.sql",
+  "from": "UNIQUE (\"venue_id\", \"press_key\", \"place_id\")",
+  "to": "UNIQUE (\"venue_id\", \"press_key\", \"place_id\", \"id\")"
+ },
+ "a-number-can-be-used-twice": {
+  "file": "packages/api/drizzle/0135_gangway_decisions.sql",
+  "from": "UNIQUE (\"configuration_id\", \"number\")",
+  "to": "UNIQUE (\"configuration_id\", \"number\", \"id\")"
+ },
+ "another-word-for-a-decision": {
+  "file": "packages/api/drizzle/0135_gangway_decisions.sql",
+  "from": "('approved', 'denied', 'adjustment-requested')",
+  "to": "('approved', 'denied', 'adjustment-requested', 'open')"
+ },
+ "a-longer-note": {
+  "file": "packages/api/drizzle/0135_gangway_decisions.sql",
+  "from": "char_length(\"note\") <= 500",
+  "to": "char_length(\"note\") <= 5000"
+ },
+ "a-shorter-place": {
+  "file": "packages/api/drizzle/0135_gangway_decisions.sql",
+  "from": "\"place_id\" varchar(400)",
+  "to": "\"place_id\" varchar(200)"
+ },
+ "nobody-need-have-decided": {
+  "file": "packages/api/drizzle/0135_gangway_decisions.sql",
+  "from": "\"decided_by\" uuid NOT NULL",
+  "to": "\"decided_by\" uuid"
+ },
+ "the-table-can-be-emptied": {
+  "file": "packages/api/drizzle/0135_gangway_decisions.sql",
+  "from": "CREATE TRIGGER \"gangway_decisions_no_truncate\"",
+  "to": "CREATE TRIGGER \"gangway_decisions_truncate\""
+ },
+ "a-refusal-needs-no-word": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "return decision !== \"approved\";",
+  "to": "return decision === \"adjustment-requested\";"
+ },
+ "a-place-twice": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "if (new Set(press.places.map((place) => place.id)).size !== press.places.length) {",
+  "to": "if (press.places.length === 0) {"
+ },
+ "a-press-on-nothing": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "  }).strict()).min(1).max(GANGWAY_PLACES_MAX),",
+  "to": "  }).strict()).max(GANGWAY_PLACES_MAX),"
+ },
+ "any-number-of-places": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "  }).strict()).min(1).max(GANGWAY_PLACES_MAX),",
+  "to": "  }).strict()).min(1),"
+ },
+ "who-decided-can-be-sent": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "}).strict().superRefine((press, ctx) => {",
+  "to": "}).superRefine((press, ctx) => {"
+ },
+ "two-walls-are-one": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "(xMin|xMax|zMin|zMax|spine):/u.exec(id)?.[1] ?? id;",
+  "to": "(xMin|xMax|zMin|zMax|spine):/u.exec(id)?.[1]?.slice(0, 1) ?? id;"
+ },
+ "the-widest-first": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "[centimetres(place.widthM), key, z, x] : [centimetres(place.widthM), key, x, z]",
+  "to": "[-centimetres(place.widthM), key, z, x] : [-centimetres(place.widthM), key, x, z]"
+ },
+ "two-of-one-name": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "filter((other) => other.called === group.called).length > 1 ?",
+  "to": "filter((other) => other.called === group.called).length > 2 ?"
+ },
+ "every-place-has-one-mark": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "if (group.places.length === 1 || index === -1) return String(group.number);",
+  "to": "if (group.places.length >= 1) return String(group.number);"
+ },
+ "a-lone-place-has-a-letter": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "if (group.places.length === 1 || index === -1) return",
+  "to": "if (index === -1) return"
+ },
+ "the-marks-begin-again-after-z": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "index < 26 ? \"\" : letter(Math.floor(index / 26) - 1)",
+  "to": "\"\""
+ },
+ "a-width-is-rounded-up": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "return `${(centimetres(widthM) / 100).toFixed(2)} m`;",
+  "to": "return `${widthM.toFixed(2)} m`;"
+ },
+ "paper-says-you": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "decision.mine && now !== null ? \"you\"",
+  "to": "decision.mine ? \"you\""
+ },
+ "an-older-version-is-not-said": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "return decision.version === version ? null :",
+  "to": "return decision.version >= version - 1 ? null :"
+ },
+ "a-refusal-holds-nothing-up": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "refused: having(\"denied\").map((group) => group.name),",
+  "to": "refused: [],"
+ },
+ "a-change-asked-for-holds-nothing-up": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "toChange: having(\"adjustment-requested\").map((group) => group.name),",
+  "to": "toChange: [],"
+ },
+ "what-waits-holds-nothing-up": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "waiting: having(null).length,",
+  "to": "waiting: 0,"
+ },
+ "an-accepted-note-is-sent-back": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "if (decision === null || decision.decision === \"approved\" || decision.note === null) continue;",
+  "to": "if (decision === null || decision.note === null) continue;"
+ },
+ "one-note-many-times": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "notes.set(decision.note, [...(notes.get(decision.note) ?? []), place]);",
+  "to": "notes.set(`${decision.note}${\" \".repeat(notes.size)}`, [place]);"
+ },
+ "a-note-with-the-gangway-s-width": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "(${gangwayWidthsWords(of)}): ${note}`",
+  "to": "(${gangwayWidthsWords(group.places)}): ${note}`"
+ },
+ "approved-without-a-word-of-it": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "return approved ? GANGWAY_NOT_DECIDED : GANGWAY_BEFORE_APPROVAL;",
+  "to": "return GANGWAY_BEFORE_APPROVAL;"
+ },
+ "one-line-for-two-answers": {
+  "file": "packages/types/src/gangway-decisions.ts",
+  "from": "const part = parts.get(key);",
+  "to": "const part = [...parts.values()][0];"
+ }
+}

@@ -78,6 +78,7 @@ const KEYS: Readonly<Record<string, Meaning>> = {
   "revenue_scenarios.configuration_id": KEEPS,
   "configuration_sheet_snapshots.configuration_id": KEEPS,
   "configuration_review_history.configuration_id": KEEPS,
+  "gangway_decisions.configuration_id": KEEPS,
   "hallkeeper_progress.config_id": KEEPS,
   "canonical_layout_snapshots.configuration_id": KEEPS,
   "evidence_items.config_id": KEEPS,
@@ -107,6 +108,9 @@ const KEYS: Readonly<Record<string, Meaning>> = {
   // The record of a send to the venue (T-1052). The version it names is what
   // the venue was given, and that keeps the plan by its own key above.
   "plan_sends.configuration_id": GOES,
+  // When a row of its sheet was last taken off. A tick keeps the plan; once
+  // the last one is off, the plan is nobody's work again, as it was before.
+  "hallkeeper_unticks.config_id": GOES,
   // Only a working link keeps a plan (its own case below); the row written
   // here expired in 2000.
   "configuration_view_tokens.configuration_id": GOES,
@@ -139,7 +143,7 @@ function testValue(type: string): string {
   switch (type) {
     case "uuid": return "gen_random_uuid()";
     case "timestamp with time zone": return "'2000-01-01T00:00:00Z'::timestamptz";
-    case "integer": case "bigint": case "numeric": return "1";
+    case "integer": case "bigint": case "numeric": case "double precision": return "1";
     case "character varying": case "text": return "'x'";
     case "jsonb": return "'{}'::jsonb";
     case "boolean": return "false";
