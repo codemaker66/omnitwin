@@ -21,8 +21,7 @@ import { getCatalogueItemBySlug } from "../../../lib/catalogue.js";
 // The rail (T-671 slice 12′; card-dock spec §3, §4, §7.1, §12; Q-13): eight
 // named mini-cards and More at rest, armed by a click or by keys 1–8, the
 // card again (or its digit) cancelling; never opening anything on hover; the
-// hint on a card's first three arms; hidden in Walk; and its place published
-// for putting a piece back.
+// hint on a card's first three arms; and hidden in Walk.
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {

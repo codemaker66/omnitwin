@@ -8,15 +8,9 @@
    that appears nowhere else in the product — a second visual language inside
    one person's working day.
 
-   Two arrangements, one register:
+   One arrangement, PAPER: ivory ground, forest ink, copper accent, sage
+   signal. (The Day Board takes its grounds from the house's own tokens.)
 
-     PAPER   (sheet, room library) — ivory ground, forest ink, copper accent.
-             What a hallkeeper prints and carries.
-     TABLET  (Day Board, event-day board, handoff, mission record) — forest
-             ink ground, ivory text, copper accent, sage signal. What a wall
-             tablet shows in a room with the lights down.
-
-   Both use the same four colours; only which one is the ground changes.
    The full one-system re-skin is Release 2 (plan 18, Lane 6 Tier B); this
    file is the token pass that makes it a rename rather than a redesign.
 
@@ -57,7 +51,7 @@
   --hk-copper-ink: #8a5840;
   --hk-sage-deep: #6b8963;
 
-  /* Signal. One red, readable on either ground. There is no register amber:
+  /* Signal. One red. There is no register amber:
      amber is a status tone the House admits only as its named tokens
      (house-tokens.css), and nothing on these surfaces needed one. */
   --hk-alert: #c2503e;

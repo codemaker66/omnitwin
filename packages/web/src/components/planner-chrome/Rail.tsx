@@ -35,9 +35,8 @@ import "./cards.css";
 // the card again, its digit or Esc cancels. Dragging a card off the rail
 // (4 px with a mouse; 8 px and steeper than 45° with a finger) puts it in
 // hand for one release: over the floor the ghost sets it down, over the rail
-// it is put back silently. The rail publishes where it stands (C0), steps
-// aside in Walk and while the layout is view only, and never opens anything
-// on hover.
+// it is put back silently. The rail steps aside in Walk and while the layout
+// is view only, and never opens anything on hover.
 // ---------------------------------------------------------------------------
 
 /** How long a refusal stays in the hint's place. */
