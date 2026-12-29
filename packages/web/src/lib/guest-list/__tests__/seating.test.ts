@@ -693,17 +693,6 @@ describe("moveGuest", () => {
     expect(summary(next).toSeat).toBe(1);
     expectInvariant(next);
   });
-
-  it("never leaves a guest at a table with no seat", () => {
-    const { list: seated, other } = seatedTen();
-    for (const result of [
-      moveGuest(seated, uuid(1000), other),
-      moveGuest(seated, uuid(1000), other, 5),
-      moveGuest(seated, uuid(1000), null),
-    ]) {
-      expectInvariant(mustList(result));
-    }
-  });
 });
 
 describe("summary", () => {

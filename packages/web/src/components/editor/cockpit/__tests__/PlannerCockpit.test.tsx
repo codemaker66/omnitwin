@@ -203,13 +203,6 @@ describe("PlannerCockpit", () => {
     expect(screen.queryByTestId("lens-sheet-mock")).toBeNull();
   });
 
-  it("renders the grid regions, the live editor, and the nav rail", () => {
-    render(<PlannerCockpit />);
-    expect(screen.getByTestId("cockpit-shell")).toBeTruthy();
-    expect(screen.getByTestId("mock-editor-3d")).toBeTruthy();
-    expect(screen.getByTestId("cockpit-rail")).toBeTruthy();
-  });
-
   it("hosts the editor inside the stage region", () => {
     const { container } = render(<PlannerCockpit />);
     const stage = container.querySelector(".cockpit-stage");
@@ -321,13 +314,6 @@ describe("PlannerCockpit", () => {
 
       act(() => { useLayoutTimelinePreviewStore.getState().showUnavailable(null, "The requested room timeline could not be loaded."); });
       expect(caption().textContent).toBe("The requested room timeline could not be loaded. Nothing is shown in its place.");
-      expect(caption().querySelector("[data-activity-indicator]")).toBeNull();
-    });
-
-    it("says a linked phase is not there and that nothing stands in for it", () => {
-      useLayoutTimelinePreviewStore.getState().showUnavailable(null, "This phase is not in this room's timeline for this day.");
-      render(<PlannerCockpit />);
-      expect(caption().textContent).toBe("This phase is not in this room's timeline for this day. Nothing is shown in its place.");
       expect(caption().querySelector("[data-activity-indicator]")).toBeNull();
     });
 

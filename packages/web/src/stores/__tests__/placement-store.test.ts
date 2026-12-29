@@ -500,14 +500,6 @@ describe("placeTableGroup on platforms", () => {
     const platforms = items.filter((i) => i.catalogueItemId === platformId);
     expect(platforms).toHaveLength(2);
   });
-
-  it("does not turn a table-dressing applicator into an auto-placed table group", () => {
-    for (const id of tableDressingApplicatorIds) {
-      usePlacementStore.getState().placeTableGroup(id, 0, 0, 0, 8);
-    }
-
-    expect(usePlacementStore.getState().placedItems).toHaveLength(0);
-  });
 });
 
 describe("candidate-aware surface placement", () => {

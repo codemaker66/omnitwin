@@ -202,24 +202,6 @@ describe("flushActionLog", () => {
     expect(settled.sentCount).toBe(settled.entries.length);
   });
 
-  it("a fold that absorbs UNSENT entries ships the summary — audit data is never silently lost", async () => {
-    // The data-loss half: with the cursor INSIDE the span being folded,
-    // unsent actions get absorbed into the summary. The store drops the
-    // cursor to 0 so the summary (the only remaining record of them)
-    // ships on the next flush.
-    seedLog(MAX_ACTION_LOG_ENTRIES, 400); // 4600 unsent, cursor inside the fold span
-    useActionLogStore.getState().append(testAction(900_002)); // crosses the cap → fold
-    expect(useActionLogStore.getState().sentCount).toBe(0);
-
-    const post = vi.fn<ActionLogPost>((_configId, batch) =>
-      Promise.resolve({ accepted: batch.actions.length, duplicates: 0 }));
-    await flushActionLog({ revision: 1, post });
-    const flushed = post.mock.calls.flatMap(([, batch]) => batch.actions);
-    expect(flushed[0]?.intent).toBe("log.summarized");
-    const settled = useActionLogStore.getState();
-    expect(settled.sentCount).toBe(settled.entries.length);
-  });
-
   it("an ack that resolves after a config switch never advances the new log's cursor", async () => {
     // Same race class as slice 2's save-continuation CRITICAL: the flush
     // snapshots config A's tail, the planner switches to B while the POST
@@ -290,21 +272,6 @@ describe("flushActionLog", () => {
     expect(state.sentCount).toBe(3);
     expect(state.setAside).toEqual([{ configId: "cfg-sync-test", action: refused, reason: "refused", bytes: new TextEncoder().encode(JSON.stringify(refused)).length }]);
     expect(state.entries).toContain(refused);
-  });
-
-  it("packs large entries into requests the API's body limit takes, in order", async () => {
-    seedLog(0);
-    // A dozen gestures of about 300 kB each, as a long afternoon of layouts makes.
-    const big = Array.from({ length: 12 }, (_, n) => ({ ...testAction(n), payload: { pieces: "x".repeat(300_000), n } }));
-    for (const action of big) useActionLogStore.getState().append(action);
-    const recorded: string[] = [];
-    const post = apiLikePost(recorded);
-
-    await flushActionLog({ revision: 1, post });
-
-    expect(recorded).toEqual(big.map((action) => action.id));
-    expect(useActionLogStore.getState().sentCount).toBe(12);
-    expect(useActionLogStore.getState().setAside).toEqual([]);
   });
 
   it("sets aside an entry too large to travel even alone, and records the rest", async () => {

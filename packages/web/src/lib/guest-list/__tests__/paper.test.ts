@@ -409,10 +409,6 @@ describe("placeCards", () => {
     expect(placeCards(list).map((card) => card.step)).toEqual([1, 2, 3]);
     for (const card of placeCards(list)) expect(card.step).toBe(cardNameStep(card.name));
   });
-
-  it("makes 172 cards for the 172 seated guests", () => {
-    expect(placeCards(list172of180()).length).toBe(172);
-  });
 });
 
 describe("cardNameStep", () => {

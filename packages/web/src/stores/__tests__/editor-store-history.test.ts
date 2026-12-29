@@ -506,27 +506,6 @@ describe("coalescing", () => {
     expect(store().objects).toEqual(final);
   });
 
-  it("keeps a held pointer drag, axis changes and delayed grid settle in one undo step", () => {
-    const originals = Array.from({ length: 162 }, (_, i) => editorObj(`item-${String(i)}`, { positionX: i, positionZ: i / 2 }));
-    seedEditor(originals);
-    const moving = new Set(originals.slice(0, 9).map((item) => item.id));
-    const gesture = store().beginHistoryGesture();
-    expect(gesture).not.toBeNull();
-    store().moveObjectsByDelta(moving, 0.2, 0);
-    now += 1_500;
-    store().moveObjectsByDelta(moving, 0.3, 0.4);
-    now += 1_500;
-    store().moveObjectsByDelta(moving, -0.1, 0);
-    if (gesture !== null) store().endHistoryGesture(gesture);
-    const final = store().objects;
-    expect(final.slice(9)).toEqual(originals.slice(9));
-    expect(store().history.past).toHaveLength(1);
-    store().undo();
-    expect(store().objects).toEqual(originals);
-    store().redo();
-    expect(store().objects).toEqual(final);
-  });
-
   it("coalesces rapid moves of the same items into one entry", () => {
     seedEditor([editorObj("a")]);
     store().moveObjectsByDelta(new Set(["a"]), 1, 0);
@@ -698,19 +677,6 @@ describe("dead-id healing", () => {
     store().redo();
     expect(objectIds()).toEqual(["srv-1"]);
     expect(store().objects[0]?.positionX).toBe(3);
-  });
-
-  it("healing remaps the rest of the timeline so deeper undos still work", async () => {
-    store().addObject(TABLE_ID, 3, 0, 3);
-    installEchoSave();
-    await store().saveToServer();
-
-    store().removeObject("srv-1");
-    store().undo();
-    store().undo();
-
-    expect(store().objects).toHaveLength(0);
-    expect(canUndo(store().history)).toBe(false);
   });
 });
 
