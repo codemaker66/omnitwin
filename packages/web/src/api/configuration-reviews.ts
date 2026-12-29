@@ -107,6 +107,8 @@ const ReviewHistoryEntrySchema = z.object({
   // matching schema in @omnitwin/types/configuration-review for why.
   changedByName: z.string().nullable(),
   note: z.string().nullable(),
+  // The version that it was about. Null where that is not told, absent from an API of before.
+  version: z.number().int().positive().nullish(),
   createdAt: z.iso.datetime(),
 });
 
@@ -157,22 +159,23 @@ const HeartbeatResponseSchema = z.object({
  * back without a state transition. A layout the venue sent back, or its
  * planner withdrew, always goes back to the venue: `created` says whether
  * that made a new version.
+ *
+ * `seenRevision` is the revision that the sender has on screen. The API
+ * refuses with 409 REVISION_CONFLICT when another one is saved by then, and
+ * nothing is sent. An API from before it knew the key sends as it did.
  */
 export async function submitForReview(
   configId: string,
-  note?: string,
-  notifyTeam?: boolean,
+  send: { readonly notifyTeam?: boolean; readonly seenRevision?: number } = {},
 ): Promise<{
   notificationPolicy?: ReviewNotificationPolicy;
   created: boolean;
   snapshot: SnapshotEnvelope;
   reviewStatus: ConfigurationReviewStatus;
 }> {
-  const body = { ...(note !== undefined && note.trim().length > 0 ? { note: note.trim() } : {}),
-    ...(notifyTeam !== undefined ? { notifyTeam } : {}) };
   const res = await api.post(
     `/configurations/${configId}/review/submit`,
-    body,
+    send,
     undefined,
     SubmitResponseSchema,
   );

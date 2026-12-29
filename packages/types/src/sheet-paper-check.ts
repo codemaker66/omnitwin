@@ -35,6 +35,9 @@ const FingerprintSchema = z.string().regex(/^[0-9a-f]{16}$/u, "Fingerprint must 
 /** A version as it arrives in a query string: digits only, no exponent, no sign. */
 const VersionParamSchema = z.string().regex(/^[1-9]\d{0,4}$/u).transform(Number);
 
+/** Stands for a mark that is on a link and cannot be read. */
+export const PAPER_MARK_UNREADABLE = "-";
+
 /** The venue-local wall-clock minute a copy was printed, e.g. "2026-10-17T06:02". */
 export const PaperWallClockSchema = z.string().regex(
   /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d$/u,
@@ -48,6 +51,8 @@ export const SheetPaperIssueSchema = z.object({
   fingerprint: FingerprintSchema,
   /** The mark of the hours this copy prints (the API's `printedHoursMark`); left out when the sheet has none. */
   hours: FingerprintSchema.optional(),
+  /** The mark of the event this copy is for and of the changed lines on it (the API's `printedLinesMark`); left out when the sheet stands for no event. */
+  lines: FingerprintSchema.optional(),
 });
 export type SheetPaperIssue = z.infer<typeof SheetPaperIssueSchema>;
 
@@ -57,12 +62,17 @@ export type SheetPaperIssue = z.infer<typeof SheetPaperIssueSchema>;
  * twice, counts as no `t`: the rest of the link still names the copy, and the
  * answer then says nothing about its hours. It never makes a good link fail,
  * nor turns it into the working copy's shape.
+ *
+ * `l` is the mark of the lines that were changed on the copy since its version
+ * was approved. No `l` is a copy without any change on it; one that cannot be
+ * read is not, and is kept apart as such.
  */
 const IssuedQuerySchema = z.object({
   s: z.uuid(),
   v: VersionParamSchema,
   h: FingerprintSchema,
   t: FingerprintSchema.optional().catch(undefined),
+  l: z.union([FingerprintSchema, z.literal(PAPER_MARK_UNREADABLE)]).optional().catch(PAPER_MARK_UNREADABLE),
 });
 const WorkingQuerySchema = z.object({ c: z.uuid() });
 
@@ -97,12 +107,31 @@ export function isIssuedPaperQuery(query: SheetPaperCheckQuery): query is Issued
  * It is a key of "current" and not a state of its own: a page that was open
  * before the release refuses a state it does not know, and leaves out a key.
  *
+ * `lines` says whether a line of the version in force was changed after the
+ * copy was printed (sheet-line-changes.ts):
+ *   as_printed       with "current": the copy's lines are the sheet's
+ *   changed          with "superseded": they are not
+ *   may_have_changed with "superseded": a line has been changed since the
+ *                    version was approved, and the copy cannot say whether it
+ *                    was printed before that, or for the event it was changed for
+ *   left out         nobody compared them
+ * A copy with an old line is answered as superseded by its own version,
+ * because a page from before this leaves the key out: it then sends its reader
+ * for a new copy, and never says that this one is current.
+ *
  * "unknown" is one answer for every failure, so the endpoint cannot be used
  * to learn which part of a guessed link was wrong.
  */
 export const SheetPaperCheckResultSchema = z.discriminatedUnion("state", [
-  z.object({ state: z.literal("current"), version: SnapshotVersionSchema, hours: z.enum(["as_printed", "changed"]).optional() }),
-  z.object({ state: z.literal("superseded"), currentVersion: SnapshotVersionSchema }),
+  z.object({
+    state: z.literal("current"), version: SnapshotVersionSchema,
+    hours: z.enum(["as_printed", "changed"]).optional(),
+    lines: z.literal("as_printed").optional(),
+  }),
+  z.object({
+    state: z.literal("superseded"), currentVersion: SnapshotVersionSchema,
+    lines: z.enum(["changed", "may_have_changed"]).optional(),
+  }),
   z.object({ state: z.literal("not_approved") }),
   z.object({ state: z.literal("retired") }),
   z.object({ state: z.literal("unknown") }),
@@ -139,7 +168,7 @@ export type SheetPaperTarget =
 export function buildSheetPaperCheckUrl(baseUrl: string, target: SheetPaperTarget): string {
   const base = baseUrl.replace(/\/+$/u, "");
   const params = target.kind === "issued"
-    ? `s=${target.issue.snapshotId}&v=${String(target.issue.version)}&h=${target.issue.fingerprint}${target.issue.hours === undefined ? "" : `&t=${target.issue.hours}`}`
+    ? `s=${target.issue.snapshotId}&v=${String(target.issue.version)}&h=${target.issue.fingerprint}${target.issue.hours === undefined ? "" : `&t=${target.issue.hours}`}${target.issue.lines === undefined ? "" : `&l=${target.issue.lines}`}`
     : `c=${target.configId}`;
   return `${base}${SHEET_PAPER_CHECK_PATH}?${params}`;
 }
@@ -190,12 +219,16 @@ export function formatPaperWallClock(wall: string): string | null {
 /**
  * The version line every printed copy carries, in words:
  *   "v7, issued 16 Oct 14:02, printed 17 Oct 06:02"
+ *   "v7 with 2 changes, issued 16 Oct 14:02, printed 17 Oct 06:02"
+ *                                   (lines the venue changed since, sheet-line-changes.ts)
  *   "Draft, printed 17 Oct 06:02"   (printed before approval)
  * Dates are included because a sheet is usually issued days before the
  * morning it is printed; "issued 14:02" alone would not say which day.
  */
 export function describeSheetCopy(input: {
   readonly version: number | null;
+  /** How many changes of its lines are on the copy; left out for none. */
+  readonly changes?: number;
   readonly issuedAt: string | null;
   readonly printedAt: string | null;
   readonly timeZone: string;
@@ -206,7 +239,8 @@ export function describeSheetCopy(input: {
   if (input.version === null) {
     parts.push("Draft");
   } else {
-    parts.push(`v${String(input.version)}`);
+    const changes = input.changes ?? 0;
+    parts.push(`v${String(input.version)}${changes === 0 ? "" : ` with ${String(changes)} ${changes === 1 ? "change" : "changes"}`}`);
     const issuedWall = input.issuedAt === null ? null : venueWallClock(input.issuedAt, input.timeZone);
     const issued = issuedWall === null ? null : formatPaperWallClock(issuedWall);
     if (issued !== null) parts.push(`issued ${issued}`);
@@ -237,8 +271,11 @@ export function parseSheetPaperLink(params: URLSearchParams): {
     if (value !== null) raw[key] = value;
   }
   // The mark of the printed hours; there twice, it is as damaged as the server finds it.
-  const [mark, ...more] = params.getAll("t");
-  if (mark !== undefined && more.length === 0) raw["t"] = mark;
+  const [hours, ...moreHours] = params.getAll("t");
+  if (hours !== undefined && moreHours.length === 0) raw["t"] = hours;
+  // The mark of the changed lines is never dropped: a copy without one says that it has none on it.
+  const [lines, ...moreLines] = params.getAll("l");
+  if (lines !== undefined) raw["l"] = moreLines.length === 0 ? lines : PAPER_MARK_UNREADABLE;
   const parsed = SheetPaperCheckQuerySchema.safeParse(raw);
   if (!parsed.success) return null;
   const printedRaw = params.get("p");

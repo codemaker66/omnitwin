@@ -54,7 +54,7 @@ describe("the 24-month pass's switch, read from PEOPLE_RETENTION_STARTS_ON", () 
     for (const value of [undefined, "", "2027-06-02", "soon", "2027-6-1", "2027-02-30"]) {
       const stub = refusingDatabase();
       const result = await withStartsOn(value, () => eraseLapsedPeople(stub.db, { now }));
-      expect(result, String(value)).toMatchObject({ off: true, people: 0, enquiries: 0, deferred: { people: 0, enquiries: 0 } });
+      expect(result, String(value)).toMatchObject({ off: true, people: 0, enquiries: 0, eventPages: 0, deferred: { people: 0, enquiries: 0, eventPages: 0 } });
       expect(stub.reached(), String(value)).toBe(0);
     }
   });
