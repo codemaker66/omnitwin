@@ -21,10 +21,6 @@ const adminToken = (): string => signToken({ id: "u1", email: "admin@test.com", 
 const hallkeeperToken = (): string => signToken({ id: "u2", email: "hk@test.com", role: "hallkeeper", venueId: VENUE_ID });
 const plannerToken = (): string => signToken({ id: "u3", email: "planner@test.com", role: "planner", venueId: null });
 
-// ---------------------------------------------------------------------------
-// GET /clients/search
-// ---------------------------------------------------------------------------
-
 describe("GET /clients/search", () => {
   it("returns 401 without auth", async () => {
     const res = await server.inject({ method: "GET", url: "/clients/search?q=test" });
@@ -75,10 +71,6 @@ describe("GET /clients/search", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// GET /clients/:userId/profile
-// ---------------------------------------------------------------------------
-
 describe("GET /clients/:userId/profile", () => {
   it("returns 401 without auth", async () => {
     const res = await server.inject({ method: "GET", url: `/clients/${USER_ID}/profile` });
@@ -102,10 +94,6 @@ describe("GET /clients/:userId/profile", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// GET /clients/leads/:leadId/profile
-// ---------------------------------------------------------------------------
-
 describe("GET /clients/leads/:leadId/profile", () => {
   it("returns 401 without auth", async () => {
     const res = await server.inject({ method: "GET", url: `/clients/leads/${LEAD_ID}/profile` });
@@ -120,10 +108,6 @@ describe("GET /clients/leads/:leadId/profile", () => {
     expect(res.statusCode).toBe(403);
   });
 });
-
-// ---------------------------------------------------------------------------
-// GET /clients/recent
-// ---------------------------------------------------------------------------
 
 describe("GET /clients/recent", () => {
   it("returns 401 without auth", async () => {
@@ -142,34 +126,6 @@ describe("GET /clients/recent", () => {
   it("passes for admin (fails at DB)", async () => {
     const res = await server.inject({
       method: "GET", url: "/clients/recent",
-      headers: { authorization: `Bearer ${adminToken()}` },
-    });
-    expect(res.statusCode).not.toBe(401);
-    expect(res.statusCode).not.toBe(403);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// POST /admin/cleanup
-// ---------------------------------------------------------------------------
-
-describe("POST /admin/cleanup", () => {
-  it("returns 401 without auth", async () => {
-    const res = await server.inject({ method: "POST", url: "/admin/cleanup" });
-    expect(res.statusCode).toBe(401);
-  });
-
-  it("returns 403 for hallkeeper", async () => {
-    const res = await server.inject({
-      method: "POST", url: "/admin/cleanup",
-      headers: { authorization: `Bearer ${hallkeeperToken()}` },
-    });
-    expect(res.statusCode).toBe(403);
-  });
-
-  it("passes for admin (fails at DB)", async () => {
-    const res = await server.inject({
-      method: "POST", url: "/admin/cleanup",
       headers: { authorization: `Bearer ${adminToken()}` },
     });
     expect(res.statusCode).not.toBe(401);

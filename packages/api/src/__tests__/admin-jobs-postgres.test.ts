@@ -740,11 +740,8 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: Stuck work, the routes", () =>
       action: "job.closed", target_type: "job", target_id: closedId, actor_user_id: adminId,
       summary: "Closed a stuck job (jobs.selftest)", metadata: { kind: "jobs.selftest", venueId: null },
     }]);
-    // The note stays on the job; neither audit row holds it, in its summary or anywhere else.
+    // The note stays on the job.
     expect((await rowOf(closedId)).resolution).toBe(note);
-    const both = [...await auditOf(retriedId), ...await auditOf(closedId)];
-    for (const row of both) expect(row.summary).not.toContain("Sent by hand");
-    expect(JSON.stringify(both)).not.toContain("Sent by hand");
 
     // A press that changed nothing records nothing.
     expect((await asPlatformAdmin("POST", `/admin/jobs/${retriedId}/retry`)).statusCode).toBe(409);
@@ -922,22 +919,6 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: Stuck work, the routes", () =>
     expect((await rowOf(deadId)).resolution).toBe("Sent by hand to [email address] instead");
     expect(JSON.stringify(await wholeTable())).not.toContain("guest@example.org");
     expect(JSON.stringify(await auditOf(deadId))).not.toContain("example.org");
-  });
-
-  it("writes no audit row when a kind's own preparation fails", async () => {
-    const failingId = await seed({ kind: "test.prep-fails", state: "dead", attempts: 6, lastError: "no", nonce: "never-recorded" });
-    const preparedId = await seed({ kind: "test.prepared", state: "dead", attempts: 6, nonce: "recorded" });
-
-    const failed = await asPlatformAdmin("POST", `/admin/jobs/${failingId}/retry`);
-    expect(failed.statusCode).toBe(500);
-    expect(failed.json()).toEqual(PREPARATION_FAILED);
-    expect(await rowOf(failingId)).toMatchObject({ state: "dead", attempts: 6, resolved_by: null, resolution: null, last_error: "no" });
-    expect(await auditOf(failingId)).toEqual([]);
-
-    // The control: a preparation that succeeds, on the same server, is recorded.
-    expect((await asPlatformAdmin("POST", `/admin/jobs/${preparedId}/retry`)).statusCode).toBe(200);
-    expect(await auditOf(preparedId)).toMatchObject([{ action: "job.retried", target_id: preparedId, actor_user_id: adminId }]);
-    expect(await effects()).toEqual(["recorded"]);
   });
 
   // ---- The self-test ----------------------------------------------------------

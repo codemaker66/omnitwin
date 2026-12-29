@@ -1,0 +1,4 @@
+src/__tests__/admin-jobs-postgres.test.ts
+src/__tests__/jobs-enqueue-postgres.test.ts
+src/__tests__/proposal-archive-due-postgres.test.ts
+src/__tests__/proposal-templates-postgres.test.ts
