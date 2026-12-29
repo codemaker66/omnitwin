@@ -2,13 +2,20 @@ import { useCallback, useMemo, useSyncExternalStore } from "react";
 import type { PromotionDraft } from "@omnitwin/types";
 import { holdPage } from "../../lib/page-leave.js";
 import { useAuthStore } from "../../stores/auth-store.js";
+import { isCallWritten, type CallWords } from "./enquiries/call-draft.js";
 import type { DecisionNote } from "./enquiries/decision-note.js";
+import { isReplyUnsent, type ReplyWords } from "./enquiries/reply-words.js";
 import type { CaptionWords } from "./loadout-captions.js";
+import { isNoteWritten, type NoteGoingBack, type NoteWords } from "./notes/note-draft.js";
 import type { RequestWords, ReservationWords } from "./inventory/stock-unsaved.js";
-import type { CaptureWords, CompetitorWords, RateWords } from "./pricing/pricing-unsaved.js";
+import { isNightReviewUnsaved, type NightReviewWords } from "./nights/night-review-draft.js";
+import type { CaptureWords, CompetitorWords, LostPress, RateWords } from "./pricing/pricing-unsaved.js";
 import type { BillingFields, ReviewFields, SetupWords } from "./setup-unsaved.js";
 import { isShiftUnsaved, type LeaveWords, type ShiftWords, type StaffWords } from "./rota/rota-unsaved.js";
 import { isVenueUnsaved, type VenueWords } from "./venue-settings-form.js";
+import { isTermsUnsaved, type TermsWords } from "./contract-terms/contract-terms-form.js";
+import type { HoldRuleWords } from "./hold-rule/hold-rule-format.js";
+import { isBillingUnsaved, type BillingWords } from "./billing-details/billing-details-form.js";
 
 // ---------------------------------------------------------------------------
 // Words a person has typed in a desk's form stay theirs until they are saved
@@ -44,8 +51,19 @@ export interface DeskWords {
   readonly leave: LeaveWords;
   /** The note for a decision on an enquiry, by noteRecord(). */
   readonly decision: DecisionNote;
+  /** A phone call being written down, by the key it is sent with. */
+  readonly call: CallWords;
+  /** A reply to an enquiry that has not gone yet, by the enquiry's id. */
+  readonly reply: ReplyWords;
+  /** A call or a note being written down from any page, by the venue it is for. */
+  readonly note: NoteWords;
+  /** A note being taken back, by its id: until an answer says what became of it, its words may be on no record. */
+  readonly back: NoteGoingBack;
   /** A rate being added or changed, by rateRecord(). */
   readonly rate: RateWords;
+  /** The person's changes to rates whose answers never came, by the venue's id, until its price list settles them. They
+   *  are no words: the page is left, and Sign Out pressed, without a question about them. */
+  readonly presses: readonly LostPress[];
   /** A venue being added to the competitor set or changed, by competitorRecord(). */
   readonly competitor: CompetitorWords;
   /** A figure being recorded for a competitor, by captureRecord(). */
@@ -62,6 +80,14 @@ export interface DeskWords {
   readonly caption: CaptionWords;
   /** The venue's own details as their form stands, by the venue's id. */
   readonly venue: VenueWords;
+  /** The venue's own terms for agreements as their form stands, by the venue's id. */
+  readonly terms: TermsWords;
+  /** Who the venue is on paper, and its VAT, as their form stands, by the venue's id. */
+  readonly onPaper: BillingWords;
+  /** The venue's rule for a new hold as it is being written, by the venue's id. */
+  readonly holds: HoldRuleWords;
+  /** What to charge for the things on a night, by nightReviewRecord(). */
+  readonly night: NightReviewWords;
 }
 export type DeskForm = keyof DeskWords;
 
@@ -95,7 +121,12 @@ const FORMS: { readonly [Form in DeskForm]: FormKept<DeskWords[Form]> } = {
   staff: kept(({ changes }) => changes.length > 0, counted("a staff record", "staff records")),
   leave: kept(() => true, counted("leave for someone on the rota", "people's leave")),
   decision: kept((note) => !note.setAside, counted("a note on an enquiry", "notes on enquiries")),
+  call: kept(isCallWritten, counted("a phone call", "phone calls")),
+  reply: kept(isReplyUnsent, counted("a reply to an enquiry", "replies to enquiries")),
+  note: kept(isNoteWritten, counted("a note you were writing down", "notes you were writing down")),
+  back: kept(() => true, counted("a note you were taking back", "notes you were taking back")),
   rate: kept(() => true, counted("a rate on the price list", "rates on the price list")),
+  presses: kept(() => false, counted("a save without an answer", "saves without an answer")),
   competitor: kept(() => true, counted("a venue in the competitor set", "venues in the competitor set")),
   figure: kept(() => true, counted("a competitor's figure", "competitors' figures")),
   reservation: kept(({ reason }) => reason.trim() !== "", counted("a reason for a stock decision", "reasons for stock decisions")),
@@ -104,8 +135,12 @@ const FORMS: { readonly [Form in DeskForm]: FormKept<DeskWords[Form]> } = {
   billing: kept(({ changes }) => changes.length > 0, counted("a client's billing record", "clients' billing records")),
   caption: kept(() => true, counted("a photo's caption", "photos' captions")),
   venue: kept(isVenueUnsaved, counted("the venue's details", "venues' details")),
+  terms: kept(isTermsUnsaved, counted("the venue's terms for agreements", "venues' terms for agreements")),
+  onPaper: kept(isBillingUnsaved, counted("the venue's billing details", "venues' billing details")),
+  holds: kept(() => true, counted("the venue's rule for holds", "venues' rules for holds")),
+  night: kept(isNightReviewUnsaved, counted("what to charge for a night", "nights with what to charge for them")),
 };
-const EVERY_FORM: readonly DeskForm[] = ["email", "shift", "staff", "leave", "decision", "rate", "competitor", "figure", "reservation", "request", "review", "billing", "caption", "venue"];
+const EVERY_FORM: readonly DeskForm[] = ["email", "shift", "staff", "leave", "decision", "call", "reply", "note", "back", "rate", "presses", "competitor", "figure", "reservation", "request", "review", "billing", "caption", "venue", "terms", "onPaper", "holds", "night"];
 
 const listeners = new Set<() => void>();
 
@@ -199,6 +234,13 @@ export function useDeskWords<Form extends DeskForm>(form: Form, record: string):
   const words = useSyncExternalStore(subscribe, () => recallWords(person, form, record));
   const keep = useCallback((next: DeskWords[Form] | null): void => { keepWords(person, form, record, next); }, [person, form, record]);
   return [words, keep];
+}
+
+/** Whether the person signed in has words here that are not kept yet: for a
+ *  page that only says so, and is not drawn again with every letter. */
+export function useHasUnsavedWords(form: DeskForm, record: string): boolean {
+  const person = useAuthStore((store) => store.user?.id ?? "");
+  return useSyncExternalStore(subscribe, () => hasUnsavedWords(person, form, record));
 }
 
 export interface KeptRecord<Form extends DeskForm> {

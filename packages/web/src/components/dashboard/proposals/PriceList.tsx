@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
-import { listPricingRules, type PricingRule } from "../../../api/pricing.js";
+import { listPricingRules, type PriceListRates } from "../../../api/pricing.js";
 import type { Space } from "../../../api/spaces.js";
 import { ActivityStatus } from "../../shared/Activity.js";
+import { vatDay } from "../billing-details/billing-details-form.js";
+import { composerVatWords, listVatOf, vatMark, wholeBookingWords } from "../pricing/rate-vat.js";
 import { addedWords, priceListView, type PriceListEvent, type PriceListGroup, type PriceListOffer } from "./price-list-format.js";
+import { occasionKeyOf } from "./template-format.js";
 
 // ---------------------------------------------------------------------------
 // Add from price list (roadmap X1), beside Add a line. Each opening reads the
@@ -10,15 +13,43 @@ import { addedWords, priceListView, type PriceListEvent, type PriceListGroup, ty
 // price picked is added as a line and said, and the list stays open for
 // another. A price an hour, or a head with no guest count, hands focus to the
 // new line's quantity. Done, or Escape from the list or its button, closes
-// the list alone and gives focus back to the button that opened it.
+// the list alone and gives focus back to the button that opened it. What was
+// read is the composer's, which says by it how many its lines are for.
 // ---------------------------------------------------------------------------
 
-type ListRead =
-  | { readonly status: "idle" | "loading" | "error"; readonly venueId: string }
-  | { readonly status: "ready"; readonly venueId: string; readonly rules: readonly PricingRule[] };
+type ListRead = { readonly venueId: string } & (
+  /** With the entries as they were last read, while they are read again. */
+  | { readonly status: "idle" | "loading" | "error"; readonly rules: PriceListRates | null }
+  | { readonly status: "ready"; readonly rules: PriceListRates });
+
+export interface PriceListRead {
+  readonly read: ListRead;
+  readonly load: () => void;
+}
+
+/** The venue's price list, read when it is asked for. */
+export function usePriceList(venueId: string): PriceListRead {
+  const [read, setRead] = useState<ListRead>({ status: "idle", venueId, rules: null });
+  // Each read is numbered, so an answer overtaken by another, or arriving
+  // after the composer has gone, is dropped.
+  const readNumber = useRef(0);
+  useEffect(() => () => { readNumber.current += 1; }, []);
+  // A list read for another venue is not this one's.
+  const current: ListRead = read.venueId === venueId ? read : { status: "idle", venueId, rules: null };
+  const { rules: known } = current;
+  const load = useCallback(() => {
+    readNumber.current += 1;
+    const mine = readNumber.current;
+    setRead({ status: "loading", venueId, rules: known });
+    listPricingRules(venueId)
+      .then((rules) => { if (readNumber.current === mine) setRead({ status: "ready", venueId, rules }); })
+      .catch(() => { if (readNumber.current === mine) setRead({ status: "error", venueId, rules: known }); });
+  }, [venueId, known]);
+  return { read: current, load };
+}
 
 interface PriceListProps {
-  readonly venueId: string;
+  readonly list: PriceListRead;
   readonly event: PriceListEvent;
   readonly rooms: readonly Space[];
   readonly disabled: boolean;
@@ -26,30 +57,13 @@ interface PriceListProps {
   readonly onAdd: (offer: PriceListOffer) => number;
 }
 
-export function PriceList({ venueId, event, rooms, disabled, onAdd }: PriceListProps): ReactElement {
+export function PriceList({ list: { read: current, load }, event, rooms, disabled, onAdd }: PriceListProps): ReactElement {
   const [open, setOpen] = useState(false);
-  const [read, setRead] = useState<ListRead>({ status: "idle", venueId });
   const [otherRooms, setOtherRooms] = useState(false);
   const [said, setSaid] = useState("");
   const panelId = useId();
   const titleId = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
-  // Each read is numbered, so an answer overtaken by another, or arriving
-  // after the composer has gone, is dropped.
-  const readNumber = useRef(0);
-  useEffect(() => () => { readNumber.current += 1; }, []);
-
-  const load = useCallback(() => {
-    readNumber.current += 1;
-    const mine = readNumber.current;
-    setRead({ status: "loading", venueId });
-    listPricingRules(venueId)
-      .then((rules) => { if (readNumber.current === mine) setRead({ status: "ready", venueId, rules }); })
-      .catch(() => { if (readNumber.current === mine) setRead({ status: "error", venueId }); });
-  }, [venueId]);
-
-  // A list read for another venue is not this one's.
-  const current: ListRead = read.venueId === venueId ? read : { status: "idle", venueId };
   const toggle = (): void => {
     if (open) {
       setOpen(false);
@@ -107,7 +121,7 @@ export function PriceList({ venueId, event, rooms, disabled, onAdd }: PriceListP
 }
 
 function Offers({ rules, rooms, event, disabled, otherRooms, onOtherRooms, onPick }: {
-  readonly rules: readonly PricingRule[];
+  readonly rules: PriceListRates;
   readonly rooms: readonly Space[];
   readonly event: PriceListEvent;
   readonly disabled: boolean;
@@ -122,11 +136,17 @@ function Offers({ rules, rooms, event, disabled, otherRooms, onOtherRooms, onPic
   // with it unknown, every room's are shown.
   const roomKnown = event.spaceId !== null;
   const shownRooms = !roomKnown || otherRooms;
+  // Where the venue has everything at one rate for the event's occasion, no price has a VAT of its own to say.
+  const [day] = useState(() => vatDay(Date.now()));
+  const vat = listVatOf(rules.vat, day);
+  const wholeBooking = vat === null ? null : wholeBookingWords(occasionKeyOf(event.occasion), vat, event.eventDate ?? day);
+  const sayVatOn = wholeBooking === null ? day : null;
   return (
     <>
       {nothing && view.leftOut.length === 0 && <p className="enq-next__hint" data-testid="price-list-empty">The venue's price list is empty.</p>}
       {!nothing && <p className="enq-next__hint">Pick a price to add it as a line.</p>}
-      {view.first.map((group) => <OfferGroup key={group.key} group={group} disabled={disabled} onPick={onPick} />)}
+      {!nothing && vat !== null && composerVatWords(vat, wholeBooking).map((words) => <p key={words} className="enq-next__hint">{words}</p>)}
+      {view.first.map((group) => <OfferGroup key={group.key} group={group} sayVatOn={sayVatOn} disabled={disabled} onPick={onPick} />)}
       {roomKnown && view.rooms.length > 0 && (
         <div className="enq-actions">
           <button type="button" className="enq-quiet" data-testid="price-list-other-rooms" aria-expanded={otherRooms}
@@ -137,7 +157,7 @@ function Offers({ rules, rooms, event, disabled, otherRooms, onOtherRooms, onPic
       )}
       {shownRooms && view.rooms.length > 0 && (
         <div id={othersId} className="pr-prices__rooms">
-          {view.rooms.map((group) => <OfferGroup key={group.key} group={group} disabled={disabled} onPick={onPick} />)}
+          {view.rooms.map((group) => <OfferGroup key={group.key} group={group} sayVatOn={sayVatOn} disabled={disabled} onPick={onPick} />)}
         </div>
       )}
       {view.leftOut.length > 0 && (
@@ -149,8 +169,10 @@ function Offers({ rules, rooms, event, disabled, otherRooms, onOtherRooms, onPic
   );
 }
 
-function OfferGroup({ group, disabled, onPick }: {
+function OfferGroup({ group, sayVatOn, disabled, onPick }: {
   readonly group: PriceListGroup;
+  /** The day by which a price's own VAT is said; null where one sentence stands for all. */
+  readonly sayVatOn: string | null;
   readonly disabled: boolean;
   readonly onPick: (offer: PriceListOffer) => void;
 }): ReactElement {
@@ -166,6 +188,7 @@ function OfferGroup({ group, disabled, onPick }: {
               <span className="pr-price__name">{offer.name}</span>
               <span className="pr-price__figure">{offer.price}</span>
               {offer.adjustment !== null && <span className="pr-price__note">{offer.adjustment}</span>}
+              {offer.otherVat !== undefined && sayVatOn !== null && <span className="pr-price__note">{vatMark(offer.otherVat, sayVatOn)}</span>}
             </button>
           </li>
         ))}

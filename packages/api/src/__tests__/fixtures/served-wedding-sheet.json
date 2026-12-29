@@ -3377,6 +3377,18 @@
     "approvedAt": "2026-10-22T15:12:00.000Z",
     "approverName": "Fiona Grant"
    },
+   "eventNumbers": {
+    "setFor": 130,
+    "expected": 126
+   },
+   "lineChanges": {
+    "version": 3,
+    "eventId": null,
+    "mayChange": false,
+    "lines": [],
+    "made": [],
+    "earlier": null
+   },
    "paperCheck": {
     "url": "https://venviewer.com/sheet-check?s=3c0a1e52-6b7d-4f80-9a1b-2c3d4e5f6a73&v=3&h=3e1f0a2b4c5d6e7f&t=9d6b2a16570e37aa",
     "qr": {
@@ -3490,6 +3502,14 @@
      "111111101110111101010000110000100110011001010"
     ]
    }
+  },
+  "lineChanges": {
+   "version": 4,
+   "eventId": null,
+   "mayChange": false,
+   "lines": [],
+   "made": [],
+   "earlier": null
   },
   "generatedAt": "2026-10-24T08:20:00.000Z"
  }

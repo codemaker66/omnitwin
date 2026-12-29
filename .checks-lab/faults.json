@@ -1,0 +1,417 @@
+{
+ "said-to-be-shown-always": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "...(proposal.schedule === undefined ? {} : { scheduleShown: true }),",
+  "to": "scheduleShown: true,"
+ },
+ "never-said-to-be-shown": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "...(proposal.schedule === undefined ? {} : { scheduleShown: true }),",
+  "to": ""
+ },
+ "the-refusal-taken-for-a-lost-answer": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "  if (error.code === \"SCHEDULE_NOT_SHOWN\") return \"schedule\";\n",
+  "to": ""
+ },
+ "shown-above-said-though-it-is-not": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "paymentsUnseenWords(proposal.schedule !== undefined)",
+  "to": "paymentsUnseenWords(true)"
+ },
+ "the-newer-version-not-told": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "(why === \"unheard\" || why === \"schedule\")",
+  "to": "(why === \"unheard\")"
+ },
+ "no-word-of-it-where-the-client-says-yes": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "        {paymentsBesideTotal(proposal, today)}\n",
+  "to": ""
+ },
+ "no-word-of-it-where-the-team-sees-the-decision": {
+  "file": "packages/web/src/pages/ProposalPreviewPage.tsx",
+  "from": "        {paymentsBesideTotal(proposal, today)}\n",
+  "to": ""
+ },
+ "no-list-under-the-total": {
+  "file": "packages/web/src/components/proposal/ProposalDocument.tsx",
+  "from": "{proposal.schedule !== undefined && (",
+  "to": "{proposal.schedule !== undefined && proposal.version < 0 && ("
+ },
+ "the-key-not-read-by-the-page": {
+  "file": "packages/web/src/api/proposals.ts",
+  "from": "  schedule: ScheduleSchema.optional(),\n",
+  "to": "  schedule: ScheduleSchema.optional().catch(undefined).transform(() => undefined),\n"
+ },
+ "today-by-the-world-s-clock": {
+  "file": "packages/web/src/hooks/use-venue-today.ts",
+  "from": "msToWallInput(correctedNowMs()).slice(0, 10)",
+  "to": "new Date(correctedNowMs()).toISOString().slice(0, 10)"
+ },
+ "a-day-passed-on-the-day-itself": {
+  "file": "packages/web/src/components/proposal/schedule-words.ts",
+  "from": "dueOn !== null && dueOn < day;",
+  "to": "dueOn !== null && dueOn <= day;"
+ },
+ "the-day-the-client-gave-for-one-the-venue-wrote-down": {
+  "file": "packages/web/src/components/proposal/proposal-document-format.ts",
+  "from": "recorded?.at ?? accepted?.at ?? \"\"",
+  "to": "accepted?.at ?? \"\""
+ },
+ "a-passed-day-put-among-the-others": {
+  "file": "packages/web/src/components/proposal/schedule-words.ts",
+  "from": "      finish();\n      sentences.push(`${amount}",
+  "to": "      sentences.push(`${amount}"
+ },
+ "no-payments-in-the-client-s-agreement": {
+  "file": "packages/web/src/components/proposal/ClientContract.tsx",
+  "from": "        <AgreedPayments document={document} eventDay={eventDay} acceptance={acceptance} listClass=\"pd-contract__lines\" />\n",
+  "to": ""
+ },
+ "no-payments-in-the-agreement-on-the-desk": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "        <AgreedPayments document={document} eventDay={eventDay} acceptance={acceptance} listClass=\"pr-contract__lines\" />\n",
+  "to": ""
+ },
+ "an-agreement-speaks-to-somebody-else-as-you": {
+  "file": "packages/web/src/components/proposal/SchedulePayments.tsx",
+  "from": "paymentLines(schedule, eventDay, quote.currency, OF_CLIENT)",
+  "to": "paymentLines(schedule, eventDay, quote.currency, { event: \"your event\", accept: \"you accept\" })"
+ },
+ "no-payments-on-the-desk": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "      {schedule !== undefined && (",
+  "to": "      {schedule !== undefined && nowMs < 0 && ("
+ },
+ "today-for-what-is-accepted-already": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "  if (proposal.status === \"accepted\") return acceptedAsOf(acceptanceOnRecord(proposal, history), version);\n",
+  "to": "  if (proposal.status === \"accepted\") return { accepted: false, day: venueCalendarDate(new Date(nowMs).toISOString()) ?? \"\" };\n"
+ },
+ "left-out-of-the-next-version-unsaid": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "  if (from.schedule !== undefined) dropped.push(\"when payments are due (now left out)\");\n",
+  "to": ""
+ },
+ "not-carried-over-unsaid": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "  if (from.schedule !== undefined) sentences.push(\"When its payments are due is not carried over.\");\n",
+  "to": ""
+ },
+ "the-payments-cut-in-two-by-the-end-of-a-page": {
+  "file": "packages/web/src/components/proposal/ProposalDocument.css",
+  "from": ".pd-total, .pd-payments, .pd-section { break-inside: avoid; }",
+  "to": ".pd-total, .pd-section { break-inside: avoid; }"
+ },
+ "the-payments-alone-on-the-next-page": {
+  "file": "packages/web/src/components/proposal/ProposalDocument.css",
+  "from": "  .pd-payments { break-before: avoid; }\n",
+  "to": ""
+ },
+ "a-share-rounded-as-a-fraction": {
+  "file": "packages/types/src/minor-units.ts",
+  "from": "Math.floor((totalMinor * basisPoints + 5_000) / 10_000)",
+  "to": "Math.round((totalMinor / 10_000) * basisPoints)"
+ },
+ "a-percentage-of-what-is-left": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "depositFromPercent(totalMinor, share.basisPoints)",
+  "to": "depositFromPercent(left, share.basisPoints)"
+ },
+ "a-part-that-comes-to-nothing-let-through": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "    if (amountMinor === 0) return refused(at, \"nothing\");\n",
+  "to": ""
+ },
+ "nothing-left-for-the-last-let-through": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "    if (share.of === \"rest\" && left === 0) return refused(at, \"nothing_left\");\n",
+  "to": ""
+ },
+ "days-counted-by-the-clock-of-this-computer": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "const date = new Date(`${day}T00:00:00.000Z`);\n  date.setUTCDate(date.getUTCDate() + days);",
+  "to": "const date = new Date(new Date(`${day}T00:00:00`).getTime() + days * 86_400_000);"
+ },
+ "the-place-of-a-refused-part-counted-from-one": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "({ ok: false, at, refusal })",
+  "to": "({ ok: false, at: at + 1, refusal })"
+ },
+ "a-day-that-had-passed-at-the-yes-kept-as-it-was": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "countsFrom: day !== null && day < acceptedOn ? acceptedOn : day",
+  "to": "countsFrom: day"
+ },
+ "a-first-payment-before-the-event-called-a-deposit": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "if (index === 0 && due.on === \"acceptance\") return \"Deposit\";",
+  "to": "if (index === 0) return \"Deposit\";"
+ },
+ "a-version-without-payments-given-an-empty-word-for-them": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "schedule: ScheduleSchema.optional(),",
+  "to": "schedule: ScheduleSchema.nullable().default(null),"
+ },
+ "an-agreement-without-payments-given-an-empty-word-for-them": {
+  "file": "packages/types/src/contracts.ts",
+  "from": "schedule: ScheduleSchema.optional(),",
+  "to": "schedule: ScheduleSchema.nullable().default(null),"
+ },
+ "payments-that-do-not-come-to-the-total-read-in-an-agreement": {
+  "file": "packages/types/src/contracts.ts",
+  "from": "}).strict().superRefine(scheduleIsWhole);",
+  "to": "}).strict();"
+ },
+ "payments-that-do-not-come-to-the-total-read-in-a-version": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "    scheduleIsWhole(payload, ctx);\n",
+  "to": ""
+ },
+ "payments-without-a-quote-let-through": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "  if (owner.quote === null) refuse([], \"Payments need a quote to be parts of\");\n  else if (",
+  "to": "  if (owner.quote !== null && "
+ },
+ "a-part-with-a-word-this-release-does-not-know-not-read-at-all": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "  dueOn: Day.nullable(),\n});",
+  "to": "  dueOn: Day.nullable(),\n}).strict();"
+ },
+ "the-rest-let-through-in-the-middle": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "if ((share.of === \"rest\") !== (index === parts.length - 1)) refuse(",
+  "to": "if (index === parts.length - 1 && share.of !== \"rest\") refuse("
+ },
+ "an-order-that-goes-back-in-time-let-through": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "(dueOn !== null && latestDay !== null && dueOn < latestDay) || ",
+  "to": ""
+ },
+ "a-payment-kept-without-a-day-left-without-one-though-the-event-has-it": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "part.dueOn ?? dayDue(part.due, eventDate)",
+  "to": "part.dueOn"
+ },
+ "a-day-that-was-kept-moved-with-the-event": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "part.dueOn ?? dayDue(part.due, eventDate)",
+  "to": "dayDue(part.due, eventDate) ?? part.dueOn"
+ },
+ "the-check-after-the-acceptance-is-written": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "      if (parsed.data.scheduleShown !== true && await agreesPayments(tx, held)) return \"unseen\" as const;\n      const name = parsed.data.authorName?.trim() ?? \"\";\n      const { agreement } = await acceptHeld(tx, held, {\n        acceptedName: name === \"\" ? null : name, by: null, note: parsed.data.body ?? \"Client approved via share link\", byHand: null, logger: request.log,\n      });\n",
+  "to": "      const name = parsed.data.authorName?.trim() ?? \"\";\n      const { agreement } = await acceptHeld(tx, held, {\n        acceptedName: name === \"\" ? null : name, by: null, note: parsed.data.body ?? \"Client approved via share link\", byHand: null, logger: request.log,\n      });\n      if (parsed.data.scheduleShown !== true && await agreesPayments(tx, held)) return \"unseen\" as const;\n"
+ },
+ "an-agreement-that-does-not-copy-the-payments": {
+  "file": "packages/api/src/services/contracts.ts",
+  "from": "    ...(source.payload.schedule === undefined ? {} : { schedule: source.payload.schedule }),\n",
+  "to": ""
+ },
+ "the-question-asked-of-every-version": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "  return stored?.agreed === true;",
+  "to": "  return stored !== undefined;"
+ },
+ "the-question-asked-before-what-is-accepted-already": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "      if (held.status === \"accepted\") return \"already\" as const;\n      if (held.status !== resolved.proposal.status) return \"changed\" as const;\n      if (parsed.data.scheduleShown !== true && await agreesPayments(tx, held)) return \"unseen\" as const;\n",
+  "to": "      if (parsed.data.scheduleShown !== true && await agreesPayments(tx, held)) return \"unseen\" as const;\n      if (held.status === \"accepted\") return \"already\" as const;\n      if (held.status !== resolved.proposal.status) return \"changed\" as const;\n"
+ },
+ "the-six-letter-link-not-asked": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "        if (parsed.data.scheduleShown !== true && await agreesPayments(tx, held)) return \"unseen\" as const;\n        // This path takes no name",
+  "to": "        // This path takes no name"
+ },
+ "payments-taken-in-a-save": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "    if (parsed.data.schedule !== undefined) return reply.status(422).send(SCHEDULE_NOT_TAKEN);\n",
+  "to": ""
+ },
+ "asked-of-the-version-saved-last": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "  const version = sentVersionOf(held);\n  if (version === null) return false;\n  const [stored]",
+  "to": "  const version = held.currentVersion;\n  if (version === null) return false;\n  const [stored]"
+ },
+ "the-client-not-given-the-payments": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "    ...(payload.data.schedule === undefined ? {} : { schedule: payload.data.schedule, eventDay: (await clientFacts(db, proposal)).eventDate }),\n",
+  "to": ""
+ },
+ "an-empty-word-for-none": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "...(payload.data.schedule === undefined ? {} : { schedule: payload.data.schedule, eventDay: (await clientFacts(db, proposal)).eventDate }),",
+  "to": "schedule: payload.data.schedule ?? (null as never), ...(payload.data.schedule === undefined ? {} : { eventDay: (await clientFacts(db, proposal)).eventDate }),"
+ },
+ "the-event-s-day-not-sent": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": ", eventDay: (await clientFacts(db, proposal)).eventDate }",
+  "to": " }"
+ },
+ "the-event-s-day-sent-beside-a-quote-with-no-payments": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "...(payload.data.schedule === undefined ? {} : { schedule: payload.data.schedule, eventDay: (await clientFacts(db, proposal)).eventDate }),",
+  "to": "eventDay: (await clientFacts(db, proposal)).eventDate, ...(payload.data.schedule === undefined ? {} : { schedule: payload.data.schedule }),"
+ },
+ "the-day-the-version-was-saved-with-sent-for-the-event-s-own": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "(await clientFacts(db, proposal)).eventDate",
+  "to": "payload.data.facts?.eventDate ?? null"
+ },
+ "the-list-under-the-total-not-told-the-event-s-day": {
+  "file": "packages/web/src/components/proposal/ProposalDocument.tsx",
+  "from": "eventDay={proposal.eventDay}",
+  "to": "eventDay={null}"
+ },
+ "the-sentence-behind-the-total-not-told-the-event-s-day": {
+  "file": "packages/web/src/components/proposal/schedule-words.ts",
+  "from": "scheduleSentence(schedule, eventDay, quote.currency, today)",
+  "to": "scheduleSentence(schedule, null, quote.currency, today)"
+ },
+ "the-client-s-agreement-not-told-the-event-s-day": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": " eventDay={state.proposal.eventDay}",
+  "to": ""
+ },
+ "the-event-s-day-not-read-from-the-answer": {
+  "file": "packages/web/src/api/proposals.ts",
+  "from": "  eventDay: z.string().nullable().optional(),\n",
+  "to": ""
+ },
+ "said-to-wait-for-a-day-that-the-page-was-not-told-of": {
+  "file": "packages/web/src/components/proposal/schedule-words.ts",
+  "from": "if (eventDay === null && parts.some(",
+  "to": "if (parts.some("
+ },
+ "the-day-the-agreement-was-prepared-taken-for-the-day-of-the-yes": {
+  "file": "packages/web/src/components/proposal/SchedulePayments.tsx",
+  "from": "acceptedAsOf(acceptance, document.proposal.version)",
+  "to": "{ accepted: true, byVenue: false, day: document.preparedAt.slice(0, 10) }"
+ },
+ "a-yes-to-one-version-taken-for-the-yes-to-another": {
+  "file": "packages/web/src/components/proposal/schedule-words.ts",
+  "from": " || acceptance.version !== version",
+  "to": ""
+ },
+ "the-client-s-agreement-not-told-the-day-of-the-yes": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "<ClientContract token={token} acceptance={standingAcceptance(state.proposal)}",
+  "to": "<ClientContract token={token} acceptance={null}"
+ },
+ "the-venue-s-record-said-as-the-client-s-own-press": {
+  "file": "packages/web/src/components/proposal/schedule-words.ts",
+  "from": "  return byVenue\n",
+  "to": "  return !byVenue\n"
+ },
+ "the-desk-takes-the-day-a-yes-was-given-for-the-day-it-was-written-down": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "on: venueCalendarDate(last.createdAt)",
+  "to": "on: last.acceptedOn ?? venueCalendarDate(last.createdAt)"
+ },
+ "the-desk-calls-the-venue-s-record-the-client-s-own": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "(last.acceptedHow ?? null) !== null",
+  "to": "false"
+ },
+ "the-client-can-accept-what-they-asked-changes-on": {
+  "file": "packages/web/src/components/proposal/schedule-words.ts",
+  "from": "(status === \"changes_requested\" && sentVersion !== null && sentVersion !== version)",
+  "to": "status === \"changes_requested\""
+ },
+ "the-page-s-day-never-turns-by-itself": {
+  "file": "packages/web/src/hooks/use-venue-today.ts",
+  "from": "      midnight = setTimeout(again, boardRange(now, \"day\").toMs - now + 50);\n",
+  "to": ""
+ },
+ "midnight-by-the-world-s-clock": {
+  "file": "packages/web/src/hooks/use-venue-today.ts",
+  "from": "boardRange(now, \"day\").toMs - now + 50",
+  "to": "86_400_000 - (now % 86_400_000) + 50"
+ },
+ "not-looked-at-when-the-page-is-shown-again": {
+  "file": "packages/web/src/hooks/use-venue-today.ts",
+  "from": "    document.addEventListener(\"visibilitychange\", again);\n",
+  "to": ""
+ },
+ "not-looked-at-when-the-page-comes-back-whole": {
+  "file": "packages/web/src/hooks/use-venue-today.ts",
+  "from": "    window.addEventListener(\"pageshow\", again);\n",
+  "to": ""
+ },
+ "the-corrected-clock-not-heard": {
+  "file": "packages/web/src/hooks/use-venue-today.ts",
+  "from": "subscribeClock(again)",
+  "to": "() => undefined"
+ },
+ "the-page-s-bell-rings-on-after-it-is-gone": {
+  "file": "packages/web/src/hooks/use-venue-today.ts",
+  "from": "    return () => {\n      clearTimeout(midnight);\n",
+  "to": "    return () => {\n"
+ },
+ "today-by-this-device-s-calendar-in-the-world-s-time": {
+  "file": "packages/web/src/hooks/use-venue-today.ts",
+  "from": "msToWallInput(correctedNowMs()).slice(0, 10)",
+  "to": "new Date(correctedNowMs()).toISOString().slice(0, 10)"
+ },
+ "a-yes-sent-to-words-that-had-changed": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "    if (!turned) void answer(\"accept\");\n",
+  "to": "    void answer(\"accept\");\n"
+ },
+ "held-back-without-a-word": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "        {held && <p role=\"alert\" className=\"pd-decision__error\" data-testid=\"yes-held\">{YES_NOT_SENT}</p>}\n",
+  "to": ""
+ },
+ "the-list-held-against-another-day-than-the-sentence": {
+  "file": "packages/web/src/components/proposal/ProposalDocument.tsx",
+  "from": "proposalAsOf(proposal, today)",
+  "to": "proposalAsOf(proposal, \"2027-04-06\")"
+ },
+ "the-words-changed-and-nobody-told": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "setNotice(PAYMENT_DAY_PASSED);",
+  "to": "setNotice(null);"
+ },
+ "said-twice-at-the-head-and-beside-the-button": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "if (!held && paymentsBesideTotal(",
+  "to": "if (paymentsBesideTotal("
+ },
+ "the-second-half-of-a-double-press-sent": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "    if (performance.now() - heldAt.current < SAME_PRESS_MS) return;\n",
+  "to": ""
+ },
+ "a-yes-held-back-by-a-day-that-changes-no-word": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "const turned = paymentsBesideTotal(proposal, look()) !== paymentsBesideTotal(proposal, today);",
+  "to": "const turned = look() !== today;"
+ },
+ "told-of-a-day-that-changes-no-word": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "if (!held && paymentsBesideTotal(proposal, today) !== paymentsBesideTotal(proposal, drawnFor))",
+  "to": "if (!held)"
+ },
+ "the-team-s-preview-left-on-the-day-it-was-opened": {
+  "file": "packages/web/src/pages/ProposalPreviewPage.tsx",
+  "from": "<PreviewDecision proposal={proposal} today={today} />",
+  "to": "<PreviewDecision proposal={proposal} today=\"2027-04-06\" />"
+ },
+ "the-desk-s-list-not-told-the-event-s-day": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "eventDay={proposal.eventDate}",
+  "to": "eventDay={null}"
+ },
+ "the-desk-s-agreement-not-told-the-event-s-day": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "<VersionText version={latest} byHand={byHand} eventDay={proposal.eventDate}",
+  "to": "<VersionText version={latest} byHand={byHand} eventDay={null}"
+ },
+ "the-desk-s-agreement-not-told-the-day-of-the-yes": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "acceptance={acceptanceOnRecord(proposal, props.history.value)} ",
+  "to": ""
+ }
+}

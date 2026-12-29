@@ -1,0 +1,260 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/ProposalPage.payments.test.tsx src/api/proposals.ts src/components/dashboard/__tests__/ProposalsDesk.test.tsx src/components/dashboard/proposals/ContractPanel.tsx src/components/dashboard/proposals/ProposalPanel.tsx src/components/dashboard/proposals/__tests__/ContractPanel.test.tsx src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts src/components/dashboard/proposals/proposals-desk-format.ts src/components/proposal/ClientContract.tsx src/components/proposal/ProposalDocument.tsx src/components/proposal/SchedulePayments.tsx src/components/proposal/__tests__/ClientContract.test.tsx src/components/proposal/__tests__/ClientDeposit.test.tsx src/components/proposal/__tests__/proposal-document-format.test.ts src/components/proposal/__tests__/schedule-words.test.ts src/components/proposal/proposal-document-format.ts src/components/proposal/quote-vat.ts src/components/proposal/schedule-words.ts src/hooks/__tests__/use-venue-today.test.tsx src/hooks/use-venue-today.ts src/pages/ProposalPage.tsx src/pages/ProposalPreviewPage.tsx src/test/agreed-payments.ts"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/helpers/agreed-payments.ts src/__tests__/people-erasure-documents.test.ts src/__tests__/proposal-schedule-postgres.test.ts src/routes/proposals.ts src/scripts/check-required-postgres-suites.ts src/services/contracts.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/schedule.test.ts src/contracts.ts src/deposits.ts src/index.ts src/minor-units.ts src/proposal.ts src/schedule.ts"
+        },
+        {
+          "name": "planted-faults-d",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs d"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "event-access-gate",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/event-access.sh --unmigrated pnpm --filter @omnitwin/api test:event-access-db"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-t",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs t"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-sched.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-sched.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-sched.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/proposal-share-link.spec.ts e2e/proposal-contract.spec.ts e2e/proposal-deposit.spec.ts e2e/proposals-desk.spec.ts e2e/operational-state-visual-performance.spec.ts e2e/accessibility-route-audit.spec.ts e2e/sspp-hardening.spec.ts --reporter=list --retries=0"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        }
+      ],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "web",
+        "names": [
+          "said-to-be-shown-always",
+          "never-said-to-be-shown",
+          "the-refusal-taken-for-a-lost-answer",
+          "shown-above-said-though-it-is-not",
+          "the-newer-version-not-told",
+          "no-word-of-it-where-the-client-says-yes",
+          "no-word-of-it-where-the-team-sees-the-decision",
+          "no-list-under-the-total",
+          "the-key-not-read-by-the-page",
+          "today-by-the-world-s-clock",
+          "a-day-passed-on-the-day-itself",
+          "the-day-the-client-gave-for-one-the-venue-wrote-down",
+          "a-passed-day-put-among-the-others",
+          "no-payments-in-the-client-s-agreement",
+          "no-payments-in-the-agreement-on-the-desk",
+          "an-agreement-speaks-to-somebody-else-as-you",
+          "no-payments-on-the-desk",
+          "today-for-what-is-accepted-already",
+          "left-out-of-the-next-version-unsaid",
+          "not-carried-over-unsaid",
+          "the-payments-cut-in-two-by-the-end-of-a-page",
+          "the-payments-alone-on-the-next-page"
+        ]
+      }
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "t": {
+      "steps": [],
+      "faults": {
+        "against": "against-t.txt",
+        "pkg": "types",
+        "names": [
+          "a-share-rounded-as-a-fraction",
+          "a-percentage-of-what-is-left",
+          "a-part-that-comes-to-nothing-let-through",
+          "nothing-left-for-the-last-let-through",
+          "days-counted-by-the-clock-of-this-computer",
+          "the-place-of-a-refused-part-counted-from-one",
+          "a-day-that-had-passed-at-the-yes-kept-as-it-was",
+          "a-first-payment-before-the-event-called-a-deposit",
+          "a-version-without-payments-given-an-empty-word-for-them",
+          "an-agreement-without-payments-given-an-empty-word-for-them",
+          "payments-that-do-not-come-to-the-total-read-in-an-agreement",
+          "payments-that-do-not-come-to-the-total-read-in-a-version",
+          "payments-without-a-quote-let-through",
+          "a-part-with-a-word-this-release-does-not-know-not-read-at-all",
+          "the-rest-let-through-in-the-middle",
+          "an-order-that-goes-back-in-time-let-through",
+          "a-payment-kept-without-a-day-left-without-one-though-the-event-has-it",
+          "a-day-that-was-kept-moved-with-the-event"
+        ]
+      }
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "the-check-after-the-acceptance-is-written",
+          "an-agreement-that-does-not-copy-the-payments",
+          "the-question-asked-of-every-version",
+          "the-question-asked-before-what-is-accepted-already",
+          "the-six-letter-link-not-asked",
+          "payments-taken-in-a-save",
+          "asked-of-the-version-saved-last",
+          "the-client-not-given-the-payments",
+          "an-empty-word-for-none",
+          "the-event-s-day-not-sent",
+          "the-event-s-day-sent-beside-a-quote-with-no-payments",
+          "the-day-the-version-was-saved-with-sent-for-the-event-s-own"
+        ]
+      }
+    },
+    "d": {
+      "steps": [],
+      "faults": {
+        "against": "against-d.txt",
+        "pkg": "web",
+        "names": [
+          "the-list-under-the-total-not-told-the-event-s-day",
+          "the-sentence-behind-the-total-not-told-the-event-s-day",
+          "the-client-s-agreement-not-told-the-event-s-day",
+          "the-event-s-day-not-read-from-the-answer",
+          "said-to-wait-for-a-day-that-the-page-was-not-told-of",
+          "the-day-the-agreement-was-prepared-taken-for-the-day-of-the-yes",
+          "a-yes-to-one-version-taken-for-the-yes-to-another",
+          "the-client-s-agreement-not-told-the-day-of-the-yes",
+          "the-venue-s-record-said-as-the-client-s-own-press",
+          "the-desk-takes-the-day-a-yes-was-given-for-the-day-it-was-written-down",
+          "the-desk-calls-the-venue-s-record-the-client-s-own",
+          "the-client-can-accept-what-they-asked-changes-on",
+          "the-page-s-day-never-turns-by-itself",
+          "midnight-by-the-world-s-clock",
+          "not-looked-at-when-the-page-is-shown-again",
+          "not-looked-at-when-the-page-comes-back-whole",
+          "the-corrected-clock-not-heard",
+          "the-page-s-bell-rings-on-after-it-is-gone",
+          "today-by-this-device-s-calendar-in-the-world-s-time",
+          "a-yes-sent-to-words-that-had-changed",
+          "held-back-without-a-word",
+          "the-list-held-against-another-day-than-the-sentence",
+          "the-words-changed-and-nobody-told",
+          "said-twice-at-the-head-and-beside-the-button",
+          "the-second-half-of-a-double-press-sent",
+          "a-yes-held-back-by-a-day-that-changes-no-word",
+          "told-of-a-day-that-changes-no-word",
+          "the-team-s-preview-left-on-the-day-it-was-opened",
+          "the-desk-s-list-not-told-the-event-s-day",
+          "the-desk-s-agreement-not-told-the-event-s-day",
+          "the-desk-s-agreement-not-told-the-day-of-the-yes"
+        ]
+      }
+    }
+  }
+}

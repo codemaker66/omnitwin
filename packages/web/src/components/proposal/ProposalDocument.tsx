@@ -2,8 +2,11 @@ import { useId, useState, type ReactElement, type ReactNode } from "react";
 import type { PublicProposal } from "../../api/proposals.js";
 import { ProposalLayoutVisual } from "./ProposalLayoutVisual.js";
 import {
-  documentFacts, documentMoney, layoutCaption, preparedLine, printedDecision, roomPhotograph, standingSentence,
+  documentFacts, documentMoney, layoutCaption, preparedLine, printedDecision, roomPhotograph, saysTwoNumbers, standingSentence,
 } from "./proposal-document-format.js";
+import { lineAmount, lineEach, lineVatMark, vatSentence } from "./quote-vat.js";
+import { SchedulePayments } from "./SchedulePayments.js";
+import { TO_CLIENT, proposalAsOf } from "./schedule-words.js";
 import "./ProposalDocument.css";
 
 // ---------------------------------------------------------------------------
@@ -20,6 +23,8 @@ import "./ProposalDocument.css";
 
 export interface ProposalDocumentProps {
   readonly proposal: PublicProposal;
+  /** The venue's day its words are drawn for, the same as the decision's. */
+  readonly today: string;
   /** Above the document: the venue team's preview says what it is. */
   readonly band?: ReactNode;
   readonly conversation?: ReactNode;
@@ -51,13 +56,14 @@ function RoomPhotograph({ proposal }: { readonly proposal: PublicProposal }): Re
   );
 }
 
-export function ProposalDocument({ proposal, band, conversation, decision, settle, showStanding = true }: ProposalDocumentProps): ReactElement {
+export function ProposalDocument({ proposal, today, band, conversation, decision, settle, showStanding = true }: ProposalDocumentProps): ReactElement {
   const titleId = useId();
   const quoteId = useId();
   const layoutId = useId();
   const facts = documentFacts(proposal.facts);
   const standing = showStanding ? standingSentence(proposal) : null;
-  const currency = proposal.quote?.currency ?? "GBP";
+  const { quote } = proposal;
+  const vat = quote === null ? null : vatSentence(quote);
   const included = proposal.packageSummary ?? [];
   const venueLine = [proposal.venueName, proposal.venueAddress]
     .filter((part): part is string => typeof part === "string" && part.trim() !== "").join(", ");
@@ -81,7 +87,7 @@ export function ProposalDocument({ proposal, band, conversation, decision, settl
         </header>
 
         {facts.length > 0 && (
-          <dl className="pd-facts" data-testid="proposal-facts">
+          <dl className="pd-facts" data-two-numbers={saysTwoNumbers(proposal.facts)} data-testid="proposal-facts">
             {facts.map((fact) => (
               <div key={fact.label} data-fact={fact.label.toLowerCase()}>
                 <dt>{fact.label}</dt>
@@ -109,7 +115,7 @@ export function ProposalDocument({ proposal, band, conversation, decision, settl
           </section>
         )}
 
-        {proposal.quote !== null && (
+        {quote !== null && (
           <section className="pd-section pd-quote" aria-labelledby={quoteId}>
             <h2 id={quoteId}>The quote</h2>
             <table>
@@ -122,20 +128,29 @@ export function ProposalDocument({ proposal, band, conversation, decision, settl
                 </tr>
               </thead>
               <tbody>
-                {proposal.quote.lineItems.map((item, index) => (
-                  <tr key={index}>
-                    <td>{item.description}</td>
-                    <td className="pd-num">{item.quantity.toLocaleString("en-GB")}</td>
-                    <td className="pd-num">{documentMoney(item.unitAmountMinor, currency)}</td>
-                    <td className="pd-num">{documentMoney(item.lineTotalMinor, currency)}</td>
-                  </tr>
-                ))}
+                {quote.lineItems.map((item, index) => {
+                  const mark = lineVatMark(quote, item);
+                  return (
+                    <tr key={index}>
+                      <td>{item.description}{mark !== null && <> <span className="pd-vat-mark">{mark}</span></>}</td>
+                      <td className="pd-num">{item.quantity.toLocaleString("en-GB")}</td>
+                      <td className="pd-num">{lineEach(quote, item)}</td>
+                      <td className="pd-num">{lineAmount(quote, item)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
-            <div className="pd-total ws-plane" data-testid="proposal-total">
+            <div className={vat === null ? "pd-total ws-plane" : "pd-total pd-total--vat ws-plane"} data-testid="proposal-total">
               <span>Total</span>
-              <strong>{documentMoney(proposal.quote.totalMinor, currency)}</strong>
+              <strong>{documentMoney(quote.totalMinor, quote.currency)}</strong>
+              {/* In the total's own block, so that no page break parts them. */}
+              {vat !== null && <p className="pd-total__vat" data-testid="proposal-vat">{vat}</p>}
             </div>
+            {proposal.schedule !== undefined && (
+              <SchedulePayments schedule={proposal.schedule} eventDay={proposal.eventDay} currency={quote.currency} asOf={proposalAsOf(proposal, today)}
+                voice={TO_CLIENT} heading="h3" className="pd-payments" />
+            )}
           </section>
         )}
 

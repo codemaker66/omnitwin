@@ -1,11 +1,12 @@
 import {
   dayNumber, PRICING_RULE_SEEN_FIELDS, pricingRuleFieldsToSay, rateReplacements, standingRates,
-  type PricingAdvice, type PricingAdviceItem, type PricingRuleSeen, type RateSpecificityFields,
+  type PricingAdvice, type PricingAdviceItem, type PricingRuleSeen, type PricingRuleSeenField, type RateSpecificityFields,
 } from "@omnitwin/types";
 import type { CreatePricingRuleInput, PricingRule, UpdatePricingRuleInput } from "../../../api/pricing.js";
 import type { DeskRule, PriceHistoryEntry } from "../../../api/pricing-desk.js";
 import { formatMinorAsCurrency, parsePoundsToMinor, poundsRefusal } from "../../../lib/money-input.js";
 import { clockFace, DATES_COPY, describeWindow, readWindowDraft } from "../pricing-rule-window.js";
+import { otherwiseWords, stayingWords, vatChangeWords, type ListVat, type VatChoice } from "./rate-vat.js";
 
 // ---------------------------------------------------------------------------
 // The Pricing desk's words and arithmetic, kept pure so they are tested
@@ -281,11 +282,12 @@ export interface RateDraft {
   readonly minGuests: string;
   readonly minHours: string;
   readonly isActive: boolean;
+  readonly vatTreatment: VatChoice;
 }
 
 export const EMPTY_DRAFT: RateDraft = {
   dayAdjustments: null, monthAdjustments: null,
-  name: "", type: "flat_rate", amount: "", spaceId: "", from: "", until: "", validFrom: "", validTo: "", minGuests: "", minHours: "", isActive: true,
+  name: "", type: "flat_rate", amount: "", spaceId: "", from: "", until: "", validFrom: "", validTo: "", minGuests: "", minHours: "", isActive: true, vatTreatment: "",
 };
 
 /** "2800.00" as the form shows it: "2800"; "45.50" stays. */
@@ -309,6 +311,7 @@ export function draftOf(rule: PricingRule): RateDraft {
     minGuests: rule.type !== "per_head" || rule.minGuests === null ? "" : String(rule.minGuests),
     minHours: rule.type !== "per_hour" || rule.minHours === null ? "" : String(rule.minHours),
     isActive: rule.isActive,
+    vatTreatment: rule.vatTreatment ?? "",
   };
 }
 
@@ -326,8 +329,8 @@ export function rateAmountRefusal(amount: string): string {
 }
 
 /** The draft read the way the API will read it, with the first problem in
- *  plain words where there is one. */
-export function readDraft(draft: RateDraft): DraftReading {
+ *  plain words where there is one. Its VAT is said only where the form asks. */
+export function readDraft(draft: RateDraft, asksVat = false): DraftReading {
   const name = draft.name.trim();
   if (name === "") return { ok: false, field: "name", problem: "Give the rate a name, as the price list shows it." };
   if (name.length > 200) return { ok: false, field: "name", problem: "Keep the name to 200 characters." };
@@ -367,6 +370,7 @@ export function readDraft(draft: RateDraft): DraftReading {
       // Carried, never edited here; a change (changeOf) does not send them.
       ...(draft.dayAdjustments === null ? {} : { dayOfWeekModifiers: draft.dayAdjustments }),
       ...(draft.monthAdjustments === null ? {} : { seasonalModifiers: draft.monthAdjustments }),
+      ...(asksVat ? { vatTreatment: draft.vatTreatment === "" ? null : draft.vatTreatment } : {}),
     },
   };
 }
@@ -391,6 +395,7 @@ export function changeOf(original: RateDraft, body: CreatePricingRuleInput, draf
     ...(draft.validTo !== original.validTo ? { validTo: body.validTo ?? null } : {}),
     ...(minimumChanged ? { minHours: body.minHours ?? null, minGuests: body.minGuests ?? null } : {}),
     ...(draft.isActive !== original.isActive ? { isActive: body.isActive ?? true } : {}),
+    ...(draft.vatTreatment !== original.vatTreatment && body.vatTreatment !== undefined ? { vatTreatment: body.vatTreatment } : {}),
   };
 }
 
@@ -401,10 +406,37 @@ export function seenOf(rule: PricingRule, change: UpdatePricingRuleInput): Prici
   const held: Required<PricingRuleSeen> = {
     name: rule.name, type: rule.type, amount: Number(rule.amount), spaceId: rule.spaceId, isActive: rule.isActive,
     appliesFrom: rule.appliesFrom ?? null, appliesUntil: rule.appliesUntil ?? null, validFrom: rule.validFrom, validTo: rule.validTo,
-    minHours: rule.minHours, minGuests: rule.minGuests,
+    minHours: rule.minHours, minGuests: rule.minGuests, vatTreatment: rule.vatTreatment ?? null,
   };
   const said = pricingRuleFieldsToSay(PRICING_RULE_SEEN_FIELDS.filter((field) => change[field] !== undefined));
   return Object.fromEntries(said.map((field) => [field, held[field]]));
+}
+
+/** A clock time as PostgreSQL gives it ("09:00:00") beside one as it was sent ("09:00"). */
+function asKept(value: string | number | boolean | null | undefined): string | number | boolean | null {
+  return typeof value === "string" && /^\d{2}:\d{2}:\d{2}$/u.test(value) ? value.slice(0, 5) : value ?? null;
+}
+
+/** Whether a rate says, in these of its fields, what one of these changes of
+ *  this person's own sent. A press whose answer was lost may have been stored:
+ *  what then stands in the way of the next one is theirs, not a colleague's. */
+export function putThereByOwn(rule: PricingRule, fields: readonly PricingRuleSeenField[], sent: readonly PricingRuleSeen[]): boolean {
+  const stands = { ...rule, amount: Number(rule.amount) };
+  return fields.length > 0 && fields.every((field) =>
+    sent.some((change) => change[field] !== undefined && asKept(change[field]) === asKept(stands[field])));
+}
+
+/** Whether the rate says all that this change sent. */
+export function isThere(rule: PricingRule, sent: UpdatePricingRuleInput): boolean {
+  return putThereByOwn(rule, PRICING_RULE_SEEN_FIELDS.filter((field) => sent[field] !== undefined), [sent]);
+}
+
+/** Whether a change without an answer, which the rate does not have, can still come to be: the API takes it for as long
+ *  as each field says what was seen of it, or what the change sets (pricingRuleFieldsChangedSinceSeen). */
+export function mayStillLand(rule: PricingRule, sent: UpdatePricingRuleInput): boolean {
+  const { seen = {} } = sent;
+  const seenFields = PRICING_RULE_SEEN_FIELDS.filter((field) => seen[field] !== undefined);
+  return !isThere(rule, sent) && seenFields.every((field) => putThereByOwn(rule, [field], [seen, sent]));
 }
 
 export function draftChanged(original: RateDraft, draft: RateDraft): boolean {
@@ -495,8 +527,8 @@ function ratesWords(rates: readonly DeskRule[]): string {
 const MOST_EXCEPTIONS = 6;
 
 /** What a rate for particular dates replaces and on which dates, whose
- *  adjustments go with it, and where another rate is charged instead. */
-function replacementWords(body: CreatePricingRuleInput, others: readonly DeskRule[]): readonly string[] {
+ *  adjustments and VAT go with it, and where another rate is charged instead. */
+function replacementWords(body: CreatePricingRuleInput, others: readonly DeskRule[], vat: ListVat | null): readonly string[] {
   const stretches = rateStretches(body, others);
 
   // One period for the same rates replaced, across the dates on which another
@@ -526,6 +558,8 @@ function replacementWords(body: CreatePricingRuleInput, others: readonly DeskRul
   const replaced = [...new Set(periods.flatMap(({ rates }) => rates))];
   const ours = adjustmentWords(body);
   for (const rate of replaced) {
+    const otherwise = vat === null ? null : otherwiseWords(rate.name, rate.vatTreatment, body.vatTreatment, vat);
+    if (otherwise !== null) lines.push(otherwise);
     const theirs = adjustmentWords(rate);
     if (theirs === null) continue;
     if (ours !== theirs) lines.push(`This rate does not carry “${rate.name}”'s adjustments (${theirs}).`);
@@ -547,6 +581,20 @@ function replacementWords(body: CreatePricingRuleInput, others: readonly DeskRul
   return [...new Set(lines)];
 }
 
+/** The rates in use that take this one's place on some date still to come, and will stand otherwise with VAT than it: a
+ *  save of this one's leaves them as they are. */
+function stayingRates(body: CreatePricingRuleInput, others: readonly DeskRule[], vat: ListVat): readonly DeskRule[] {
+  const own = specificityOf(body);
+  if (body.isActive === false) return [];
+  return others.filter((rate) => {
+    const theirs = specificityOf(rate);
+    const from = [vat.day, own.validFrom ?? "", theirs.validFrom ?? ""].reduce((late, date) => (date > late ? date : late));
+    return rate.isActive && otherwiseWords(rate.name, rate.vatTreatment, body.vatTreatment, vat) !== null
+      && (own.validTo === null || own.validTo >= from) && (theirs.validTo === null || theirs.validTo >= from)
+      && rateReplacements([own, theirs]).has(own);
+  });
+}
+
 /** What saving does, said before Save. Every sentence is true of the code
  *  that reads rates: a quote copies a rate's figure into its own lines when
  *  it is made (the proposals price list), and enquiry estimates read the
@@ -562,8 +610,10 @@ export function consequenceWords(input: {
   /** The guest bands of the rate being changed, which a rate by guest numbers
    *  charges by; undefined when they could not be read. */
   readonly tiers?: PricingRule["tiers"];
+  /** How the list stands with VAT, where the form asks for the rate's. */
+  readonly vat?: ListVat | null;
 }): readonly string[] {
-  const { mode, original, body, currency, others, tiers } = input;
+  const { mode, original, body, currency, others, tiers, vat = null } = input;
   const lines: string[] = [];
   const newMinor = Math.round(body.amount * 100);
   if (mode === "edit" && original !== null) {
@@ -585,7 +635,12 @@ export function consequenceWords(input: {
     // Bands that could not be read are neither claimed nor denied here.
     lines.push(NO_GUEST_BANDS);
   }
-  lines.push(...replacementWords(body, others));
+  if (vat !== null) lines.push(...vatChangeWords(original?.vatTreatment ?? "", body.vatTreatment ?? "", original === null, vat));
+  if (vat !== null && original !== null && original.vatTreatment !== (body.vatTreatment ?? "")) {
+    const staying = stayingRates(body, others, vat);
+    if (staying.length > 0) lines.push(stayingWords(staying, vat));
+  }
+  lines.push(...replacementWords(body, others, vat));
   return lines;
 }
 

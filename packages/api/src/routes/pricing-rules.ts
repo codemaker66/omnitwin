@@ -8,6 +8,7 @@ import {
   PricingAdviceKeySchema,
   PricingRuleSeenSchema,
   SavedPriceSchema,
+  otherVatOf,
   pricingRuleFieldsChangedSinceSeen,
   pricingRuleFieldsToSay,
   type PricingRuleSeen,
@@ -18,6 +19,7 @@ import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
 import { canAdministerVenue, canManageCommercial, canWritePricing } from "../utils/query.js";
 import { poundsToMinor } from "../services/money.js";
+import { readPriceVat } from "../services/billing-details.js";
 import { calculatePrice } from "../services/price-calculator.js";
 import type { PricingRuleInput } from "../services/price-calculator.js";
 import {
@@ -123,14 +125,15 @@ const CreateRuleBodyChecked = CreateRuleBody
   .refine(windowIsPaired, { message: WINDOW_PAIR_MESSAGE, path: ["appliesUntil"] })
   .refine(datesInOrder, { message: DATE_ORDER_MESSAGE, path: ["validTo"] });
 
-/** A suggestion's key names one of this venue's rates, or it is not kept. */
-async function adviceKeyIsThisVenues(db: Database, venueId: string, adviceKey: string | null | undefined): Promise<boolean> {
-  if (adviceKey === null || adviceKey === undefined) return true;
+/** The rate that a suggestion's key names, null for no key. One that is not
+ *  this venue's is undefined, and the key is not kept. */
+async function rateOfAdvice(db: Database, venueId: string, adviceKey: string | null | undefined): Promise<Pick<PricingRuleRow, "vatTreatment"> | null | undefined> {
+  if (adviceKey === null || adviceKey === undefined) return null;
   const ruleId = adviceKey.slice(0, 36);
-  const [rule] = await db.select({ id: pricingRules.id }).from(pricingRules)
+  const [rule] = await db.select({ vatTreatment: pricingRules.vatTreatment }).from(pricingRules)
     .where(and(eq(pricingRules.id, ruleId), eq(pricingRules.venueId, venueId)))
     .limit(1);
-  return rule !== undefined;
+  return rule;
 }
 const ADVICE_KEY_MESSAGE = "That suggestion is not one of this venue's";
 
@@ -151,7 +154,7 @@ function notBroughtBackWords(standing: PricingRuleRow): string {
 /** The fields a person sets on a new rule, as the insert writes them. */
 type NewRuleFields = Pick<typeof pricingRules.$inferInsert,
   "spaceId" | "name" | "type" | "currency" | "minHours" | "minGuests" | "tiers" | "dayOfWeekModifiers"
-  | "seasonalModifiers" | "validFrom" | "validTo" | "isActive" | "appliesFrom" | "appliesUntil"> & { readonly amount: number };
+  | "seasonalModifiers" | "validFrom" | "validTo" | "isActive" | "appliesFrom" | "appliesUntil" | "vatTreatment"> & { readonly amount: number };
 
 /** JSON with its keys in one order, so two objects that say the same compare equal. */
 function inOneOrder(value: unknown): string {
@@ -185,7 +188,9 @@ function isSameRate(standing: PricingRuleRow, asked: NewRuleFields): boolean {
     && (standing.validTo ?? null) === (asked.validTo ?? null)
     && standing.isActive === asked.isActive
     && clockFace(standing.appliesFrom) === clockFace(asked.appliesFrom)
-    && clockFace(standing.appliesUntil) === clockFace(asked.appliesUntil);
+    && clockFace(standing.appliesUntil) === clockFace(asked.appliesUntil)
+    // A page from before does not say.
+    && (asked.vatTreatment === undefined || standing.vatTreatment === asked.vatTreatment);
 }
 // A patch may send one side when the other is already stored; the handler
 // judges the pair as it will be stored.
@@ -270,8 +275,14 @@ export async function pricingRuleRoutes(
       ))
       .orderBy(pricingRules.createdAt);
 
+    // For whoever writes a quote, a rate that stands otherwise with VAT than the venue's usual says so. How the list
+    // stands goes beside the rates, where a page from before does not look: an occasion can put every rate at one VAT.
+    const vat = await readPriceVat(db, params.data.venueId);
     reply.header("Cache-Control", "private, no-store");
-    return { data: rows };
+    return { vat, data: rows.map((row) => {
+      const otherVat = otherVatOf(row.vatTreatment, vat);
+      return otherVat === null ? row : { ...row, otherVat };
+    }) };
   });
 
   // GET /venues/:venueId/pricing/:id — the venue's commercial team only
@@ -350,7 +361,8 @@ export async function pricingRuleRoutes(
         return reply.status(404).send({ error: "Space not found in this venue", code: "NOT_FOUND" });
       }
     }
-    if (!await adviceKeyIsThisVenues(db, params.data.venueId, parsed.data.adviceKey)) {
+    const followed = await rateOfAdvice(db, params.data.venueId, parsed.data.adviceKey);
+    if (followed === undefined) {
       return reply.status(400).send({ error: ADVICE_KEY_MESSAGE, code: "VALIDATION_ERROR" });
     }
 
@@ -370,6 +382,7 @@ export async function pricingRuleRoutes(
       isActive: parsed.data.isActive,
       appliesFrom: parsed.data.appliesFrom ?? null,
       appliesUntil: parsed.data.appliesUntil ?? null,
+      vatTreatment: parsed.data.vatTreatment,
     };
     const adviceKey = parsed.data.adviceKey ?? null;
 
@@ -385,7 +398,11 @@ export async function pricingRuleRoutes(
         }
       }
       const [created] = await tx.insert(pricingRules)
-        .values({ ...asked, venueId: params.data.venueId, amount: String(asked.amount) })
+        .values({
+          ...asked, venueId: params.data.venueId, amount: String(asked.amount),
+          // Not said by a page from before: a rate that follows another keeps the VAT of that one.
+          vatTreatment: asked.vatTreatment === undefined ? followed?.vatTreatment ?? null : asked.vatTreatment,
+        })
         .returning();
       if (created === undefined) throw new Error("Pricing rule insert returned no row");
       await recordPricingRuleChange(tx, {
@@ -423,7 +440,7 @@ export async function pricingRuleRoutes(
         return reply.status(404).send({ error: "Space not found in this venue", code: "NOT_FOUND" });
       }
     }
-    if (!await adviceKeyIsThisVenues(db, params.data.venueId, parsed.data.adviceKey)) {
+    if (await rateOfAdvice(db, params.data.venueId, parsed.data.adviceKey) === undefined) {
       return reply.status(400).send({ error: ADVICE_KEY_MESSAGE, code: "VALIDATION_ERROR" });
     }
 
@@ -442,6 +459,7 @@ export async function pricingRuleRoutes(
     if (parsed.data.validFrom !== undefined) updateData["validFrom"] = parsed.data.validFrom;
     if (parsed.data.validTo !== undefined) updateData["validTo"] = parsed.data.validTo;
     if (parsed.data.isActive !== undefined) updateData["isActive"] = parsed.data.isActive;
+    if (parsed.data.vatTreatment !== undefined) updateData["vatTreatment"] = parsed.data.vatTreatment;
 
     // The rule is read and locked inside the write's transaction, so the
     // record's "before" is the rule this change actually replaced.
@@ -665,8 +683,9 @@ export async function pricingRuleRoutes(
       endTime: parsed.data.endTime,
       guestCount: parsed.data.guestCount,
     });
+    const vat = await readPriceVat(db, params.data.venueId);
 
     reply.header("Cache-Control", "private, no-store");
-    return { data: result };
+    return { data: vat === null ? result : { ...result, vatBasis: vat.basis } };
   });
 }

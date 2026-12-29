@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
-import type { PricingAdvice, PricingAdviceItem } from "@omnitwin/types";
+import { Link } from "react-router-dom";
+import { otherVatOf, type PricingAdvice, type PricingAdviceItem } from "@omnitwin/types";
 import * as pricingApi from "../../../api/pricing.js";
 import type { CreatePricingRuleInput, PricingRule, UpdatePricingRuleInput } from "../../../api/pricing.js";
 import {
@@ -19,15 +20,16 @@ import { useAuthStore } from "../../../stores/auth-store.js";
 import { useToastStore } from "../../../stores/toast-store.js";
 import { ActivityStatus } from "../../shared/Activity.js";
 import { answerUnknown } from "../answer-unknown.js";
-import { amendWords, keepWords, recallWords, useUnsavedRecords } from "../desk-words.js";
+import { LANDED_SINCE, MAY_STILL_STAND, vatDay } from "../billing-details/billing-details-form.js";
+import { amendWords, keepWords, recallWords, useDeskWords, useUnsavedRecords } from "../desk-words.js";
 import { deskGreeting } from "../enquiries/enquiry-desk-format.js";
 import { tellDeskOnScreen, useLeftSave } from "../left-save.js";
 import { NotSavedYet, type NotSaved } from "../NotSavedYet.js";
 import { ruleSaveError } from "../pricing-rule-window.js";
-import { changeRecord } from "../record-changes.js";
+import { changeRecord, unsavedChanges } from "../record-changes.js";
 import { AdvicePanel, DeskOverview, PanelFrame, RatePanel } from "./PricingPanels.js";
 import { CaptureForm, CompetitorForm, CompetitorPanel, WatchOverview, type WatchBusy } from "./CompetitorPanels.js";
-import { notChangedWords, notSavedWords } from "../changed-elsewhere.js";
+import { notChangedWords, notSavedWords, withoutBesideWords } from "../changed-elsewhere.js";
 import { CompetitorLedger, type WatchRead } from "./CompetitorWatch.js";
 import { MarketContextCard } from "./MarketContext.js";
 import { runWords } from "./competitor-watch-format.js";
@@ -35,7 +37,7 @@ import { RateForm } from "./RateForm.js";
 import {
   captureRecord, captureWordsTitle, competitorRecord, competitorWordsTitle, rateNotSavedWords, rateRecord, rateWordsRefused, rateWordsTitle, withRateAsItStands,
   withSavedRate,
-  type PricingEnd, type RateOpened,
+  type LostPress, type PricingEnd, type RateOpened,
 } from "./pricing-unsaved.js";
 import {
   adviceKindWords,
@@ -49,9 +51,12 @@ import {
   EMPTY_DRAFT,
   groupAdvice,
   groupRates,
+  isThere,
   lastChangeLine,
+  mayStillLand,
   moneyWords,
   priceWords,
+  putThereByOwn,
   rangeWords,
   roomName,
   seenOf,
@@ -61,6 +66,7 @@ import {
   type DeskFilter,
   type RateDraft,
 } from "./pricing-desk-format.js";
+import { beforeVatToday, listVatOf, listVatWords, vatMark, wholeBookingsWords, type ListVat } from "./rate-vat.js";
 import "../enquiries/EnquiriesDesk.css";
 import "./PricingDesk.css";
 import "./CompetitorWatch.css";
@@ -111,7 +117,7 @@ type Open =
   | { readonly kind: "capture-form"; readonly competitorId: string; readonly replaces: CompetitorCapture | null };
 
 type Notice =
-  | { readonly kind: "saved"; readonly name: string }
+  | { readonly kind: "saved"; readonly name: string; readonly rest: string }
   | { readonly kind: "retired"; readonly rule: DeskRule }
   | { readonly kind: "restored"; readonly name: string }
   | { readonly kind: "dismissed"; readonly item: PricingAdviceItem }
@@ -147,10 +153,20 @@ function unsureWords(where: string): string {
   return `No answer came, so nobody can tell yet whether this was saved. ${where} is being read again: look there before you save it again.`;
 }
 
+/** Once the list has been read again after a save without an answer, and says what it said before. */
+const NOT_THERE = "No answer came to that save, and the price list, read again just now, does not have it. What you typed is still here: save again.";
+
+const UNSURE = unsureWords("The price list");
+
+/** What is on the desk is of whoever is signed in: another person starts afresh. */
 export function PricingDesk(): ReactElement {
+  const person = useAuthStore((state) => state.user?.id ?? "");
+  return <PersonsDesk key={person} person={person} />;
+}
+
+function PersonsDesk({ person }: { readonly person: string }): ReactElement {
   const venueId = useAuthStore((state) => state.user?.venueId ?? null);
   const userName = useAuthStore((state) => state.user?.name ?? null);
-  const person = useAuthStore((state) => state.user?.id ?? "");
   const addToast = useToastStore((state) => state.addToast);
   const wide = useMediaQuery(WIDE_DESK);
   const titleId = useId();
@@ -188,13 +204,21 @@ export function PricingDesk(): ReactElement {
   useEffect(() => { placeNow.current = place; }, [place]);
   useEffect(() => () => { placeNow.current = null; }, []);
 
+  // The changes that nobody knows the end of, kept beyond this desk: a list asked for since them says it (`settle`).
+  const [lost] = useDeskWords("presses", venueId ?? "");
+  const settle = useRef<(read: Desk, asked: readonly LostPress[]) => void>(() => undefined);
+
   // The list. A refresh keeps the list on screen while it is read again.
   useEffect(() => {
     if (venueId === null) return;
     const controller = new AbortController();
+    const asked = recallWords(person, "presses", venueId) ?? [];
     setRead((previous) => (previous.status === "ready" ? { ...previous, refreshing: true } : { status: "loading" }));
     getPricingDesk(venueId, controller.signal)
-      .then((desk) => { setRead({ status: "ready", desk, refreshing: false }); })
+      .then((desk) => {
+        setRead({ status: "ready", desk, refreshing: false });
+        settle.current(desk, asked);
+      })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         setRead((previous) => (previous.status === "ready" ? { ...previous, refreshing: false } : { status: "error" }));
@@ -203,7 +227,7 @@ export function PricingDesk(): ReactElement {
           : current));
       });
     return () => { controller.abort(); };
-  }, [venueId, deskReloads]);
+  }, [person, venueId, deskReloads]);
 
   const desk = read.status === "ready" ? read.desk : null;
   const canSetPrices = desk?.canSetPrices ?? false;
@@ -234,6 +258,20 @@ export function PricingDesk(): ReactElement {
     return () => { controller.abort(); };
   }, [venueId, canSetPrices, watchReloads]);
 
+  // A rate's form says the venue's usual VAT, which can change meanwhile, and a save without an answer can still come to
+  // be: looked at again, or back on a connection, the list is read again.
+  const looksAgain = (open?.kind === "form" || lost !== null) && busy === null;
+  useEffect(() => {
+    if (!looksAgain) return;
+    const onVisible = (): void => { if (document.visibilityState === "visible") setDeskReloads((count) => count + 1); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", onVisible);
+    };
+  }, [looksAgain]);
+
   // Focus follows the reader into what they opened, and back to its row.
   useEffect(() => {
     if (open !== null && focusPanelRef.current) {
@@ -256,6 +294,9 @@ export function PricingDesk(): ReactElement {
   const rooms = desk?.rooms ?? [];
   const timeZone = desk?.venue.timezone ?? "Europe/London";
   const currency = live[0]?.currency ?? "GBP";
+  const vat = listVatOf(desk?.vat, vatDay(nowMs));
+  const wholeBookings = vat === null ? null : wholeBookingsWords(vat);
+  const quotesToday = vat === null ? null : beforeVatToday(vat);
 
   const openThing = (next: Open, rowKey: string | null): void => {
     focusPanelRef.current = true;
@@ -294,7 +335,7 @@ export function PricingDesk(): ReactElement {
       setPanelError(text);
       return;
     }
-    const away = `${about}: ${text}${typed ? " What you typed is kept on the Pricing desk." : ""}`;
+    const away = `${about}: ${withoutBesideWords(text)}${typed ? " What you typed is kept on the Pricing desk." : ""}`;
     tell({ kind: "failed", text: away }, away);
   };
 
@@ -336,6 +377,47 @@ export function PricingDesk(): ReactElement {
 
   // --- Writes -------------------------------------------------------------
 
+  /** The person's changes to rates without an answer, as they are kept at this moment. */
+  const lostNow = (): readonly LostPress[] => (venueId === null ? null : recallWords(person, "presses", venueId)) ?? [];
+  const keepLost = (presses: readonly LostPress[]): void => {
+    if (venueId !== null) keepWords(person, "presses", venueId, presses.length === 0 ? null : presses);
+  };
+
+  /** What became of the changes whose answers never came, by a list asked for since. Each is said, however many there are;
+   *  one that the list does not have is said once, and is known until a list has it or it can no longer come to be. */
+  const settleLost = (next: Desk, asked: readonly LostPress[]): void => {
+    const said: { readonly text: string; readonly failed: boolean }[] = [];
+    for (const record of new Set(asked.map((press) => press.record))) {
+      const presses = lostNow().filter((press) => press.record === record);
+      const others = lostNow().filter((press) => press.record !== record);
+      const last = presses[presses.length - 1];
+      const rule = next.rules.find(({ id }) => id === last?.ruleId);
+      const typed = recallWords(person, "rate", record);
+      // Pressed again since, it is that press that counts.
+      if (last === undefined || rule === undefined || typed?.sending === true || !asked.some(({ sent }) => sent === last.sent)) continue;
+      if (typed === null || (typed.unfinished.length === 0 && unsavedChanges(draftOf(rule), typed.changes).length === 0)) {
+        keepWords(person, "rate", record, null);
+        const there = presses.some(({ sent }) => isThere(rule, sent));
+        keepLost(there ? others : [...others, ...presses.filter(({ sent }) => mayStillLand(rule, sent))]);
+        if (!there) continue;
+        said.push({ text: `Saved “${rule.name}”.`, failed: false });
+        goOn(last.from, { kind: "rate", id: rule.id });
+        continue;
+      }
+      // There are words that the list does not have: "Saved" is said of none of them.
+      const text = isThere(rule, last.sent) ? LANDED_SINCE : NOT_THERE;
+      if (last.told === "" || last.told === text || (text === NOT_THERE && last.told !== undefined)) continue;
+      keepLost([...others, ...presses.slice(0, -1), { ...last, told: text }]);
+      if (placeNow.current !== last.from) said.push({ text: `“${rule.name}”: ${text}`, failed: true });
+      else {
+        setPanelError(text);
+        setNotice((notice) => (notice?.kind === "failed" && notice.text.includes(NOT_THERE) ? null : notice));
+      }
+    }
+    if (said.length > 0) setNotice({ kind: said.some(({ failed }) => failed) ? "failed" : "said", text: said.map(({ text }) => text).join(" ") });
+  };
+  useEffect(() => { settle.current = settleLost; });
+
   /** Kept with the words, so that a desk left and come back to knows of a save
    *  still on its way. Words saved or let go meanwhile are not brought back. */
   const markSending = (form: "rate" | "competitor" | "figure", record: string, sending: boolean): void => {
@@ -356,20 +438,38 @@ export function PricingDesk(): ReactElement {
     const from = placeOf(form);
     const record = rateRecord(venueId, form);
     start("save", from);
+    // What is said in this form from now on is of this press.
+    keepLost(lostNow().map((press) => (press.record === record ? { ...press, told: "" } : press)));
     markSending("rate", record, true);
     const followed = form.adviceKey === null ? {} : { adviceKey: form.adviceKey };
     const changed = changeOf(standing ?? form.initial, body, draft);
     const shown = form.ruleId === null ? undefined : ruleById(form.ruleId);
-    const change: UpdatePricingRuleInput = { ...changed, ...(shown === undefined ? {} : { seen: seenOf(shown, changed) }), ...followed };
+    let sent: UpdatePricingRuleInput = { ...changed, ...(shown === undefined ? {} : { seen: seenOf(shown, changed) }), ...followed };
+    /** A change to a rate. What stands in its way may be this person's own
+     *  earlier press, whose answer never came: it then goes once more, over it. */
+    const update = async (ruleId: string): Promise<PricingRule> => {
+      try {
+        return await pricingApi.updatePricingRule(venueId, ruleId, sent);
+      } catch (error: unknown) {
+        const refused = pricingApi.rateChangedSinceSeen(error);
+        const own = lostNow().filter((press) => press.ruleId === ruleId).map((press) => press.sent);
+        if (refused === null || refused.rule === null || !putThereByOwn(refused.rule, refused.fields, own)) throw error;
+        sent = { ...sent, seen: seenOf(refused.rule, changed) };
+        return await pricingApi.updatePricingRule(venueId, ruleId, sent);
+      }
+    };
     const write = form.mode === "edit" && form.ruleId !== null
-      ? pricingApi.updatePricingRule(venueId, form.ruleId, change)
+      ? update(form.ruleId)
       : pricingApi.createPricingRule(venueId, { ...body, ...followed });
     let end: PricingEnd = { list: "rates", from, saved: null };
     write
       .then((saved) => {
         end = { list: "rates", from, saved };
+        keepLost(lostNow().filter((press) => press.ruleId !== saved.id || mayStillLand(saved, press.sent)));
         keepWords(person, "rate", record, null);
-        tell({ kind: "saved", name: saved.name }, `Saved “${saved.name}”.`);
+        // An API from before a rate had a VAT keeps the rate without it.
+        const rest = [undefined, saved.vatTreatment ?? null].includes(changed.vatTreatment) ? "" : " The VAT you chose was not saved with it.";
+        tell({ kind: "saved", name: saved.name, rest }, `Saved “${saved.name}”.${rest}`);
         showSaved(saved);
         goOn(from, { kind: "rate", id: saved.id });
         reloadAll();
@@ -388,16 +488,35 @@ export function PricingDesk(): ReactElement {
           return;
         }
         const unsure = error instanceof ApiError && answerUnknown(error);
-        notDone(from, about, unsure ? unsureWords("The price list") : ruleSaveError(error, "The rate could not be saved. Nothing was changed."), true);
-        // Read again too when the rate was changed elsewhere in a way the
-        // answer could not show, or has gone from the list.
-        if (unsure || refused !== null || (error instanceof ApiError && error.status === 404)) reloadAll();
+        if (form.ruleId !== null && answerUnknown(error)) keepLost([...lostNow(), { record, from, ruleId: form.ruleId, sent }]);
+        notDone(from, about, unsure ? UNSURE : ruleSaveError(error, "The rate could not be saved. Nothing was changed."), true);
+        // Read again too when the answer was cut short, when the rate was changed
+        // elsewhere in a way the answer could not show, or has gone from the list.
+        if (answerUnknown(error) || refused !== null || (error instanceof ApiError && error.status === 404)) reloadAll();
       })
       .finally(() => {
         markSending("rate", record, false);
         setBusy(null);
         ended(end);
       });
+  };
+
+  /** The presses sent from a form that no list has had and that can still come to be. */
+  const mayStill = (presses: readonly LostPress[], record: string): readonly LostPress[] => presses.filter((press) => {
+    const rule = live.find(({ id }) => id === press.ruleId);
+    return press.record === record && press.told !== LANDED_SINCE && rule !== undefined && mayStillLand(rule, press.sent);
+  });
+
+  /** A rate's form is closed with nothing kept of what was typed. A save of it that nobody answered cannot be called back. */
+  const letGo = (form: FormOpen): void => {
+    const record = venueId === null ? "" : rateRecord(venueId, form);
+    const presses = lostNow().filter((press) => press.record === record);
+    const still = mayStill(presses, record);
+    if (presses.some(({ told }) => told !== MAY_STILL_STAND)) {
+      keepLost([...lostNow().filter((press) => press.record !== record), ...still.map((press) => ({ ...press, told: MAY_STILL_STAND }))]);
+      setNotice(still.length === 0 ? null : { kind: "said", text: `“${form.original?.name ?? ""}”: ${MAY_STILL_STAND}` });
+    }
+    close();
   };
 
   const retire = (rule: DeskRule): void => {
@@ -719,6 +838,12 @@ export function PricingDesk(): ReactElement {
   const savingHere = busy === "save" && busyAt === place;
   const watchSavingHere = watchBusy !== null && watchBusyAt === place;
 
+  // With nothing typed over the rate, there are no words of which these could speak: only that the save may still come to be.
+  const formRecord = open?.kind === "form" && open.mode === "edit" ? rateRecord(venueId, open) : null;
+  const ofNoWords = formRecord !== null && !unsavedRates.some(({ record }) => record === formRecord)
+    && (panelError === UNSURE || panelError === NOT_THERE || panelError === LANDED_SINCE);
+  const formError = !ofNoWords ? panelError : mayStill(lost ?? [], formRecord).length > 0 ? MAY_STILL_STAND : null;
+
   // What is typed and not saved, but for the form that is open now and what is on its way.
   const notSaved: readonly NotSaved[] = !canSetPrices ? [] : [
     ...unsavedRates.filter(({ words }) => words.venueId === venueId && !words.sending && placeOf({ kind: "form", ...words.form }) !== place).map(({ record, words }): NotSaved => {
@@ -794,6 +919,11 @@ export function PricingDesk(): ReactElement {
                   : <> Prices are set by {settersWords(desk.setters)}.</>}
               </p>
             )}
+            {vat !== null && (
+              <p className="pdk-vat" data-testid="pricing-vat"><span>{listVatWords(vat)}</span>{canSetPrices && <> <Link to="/dashboard?view=settings">Change this in Venue settings</Link></>}</p>
+            )}
+            {wholeBookings !== null && <p>{wholeBookings}</p>}
+            {quotesToday !== null && <p>{quotesToday}</p>}
           </div>
 
           {desk !== null && (
@@ -841,6 +971,7 @@ export function PricingDesk(): ReactElement {
                   filter={filter}
                   rooms={rooms}
                   timeZone={timeZone}
+                  vat={vat}
                   titleId={titleId}
                   openId={open?.kind === "rate" ? open.id : open?.kind === "form" ? open.ruleId : null}
                   onOpen={(rule) => { openThing({ kind: "rate", id: rule.id }, `rate:${rule.id}`); }}
@@ -861,11 +992,12 @@ export function PricingDesk(): ReactElement {
             rooms={rooms}
             currency={currency}
             others={live.filter((rule) => rule.id !== open.ruleId)}
+            vat={vat}
             saving={savingHere}
             waiting={busy !== null && !savingHere}
-            error={panelError}
+            error={formError}
             headingRef={headingRef}
-            onCancel={close}
+            onCancel={() => { letGo(open); }}
             onSave={(draft, body, standing) => { save(open, draft, body, standing); }}
           />
         </PanelFrame>
@@ -879,6 +1011,7 @@ export function PricingDesk(): ReactElement {
           canSetPrices={canSetPrices}
           setters={desk?.setters ?? []}
           retired={openRule.deletedAt !== null}
+          vat={vat}
           busy={busyAt === place && (busy === "retire" || busy === "restore") ? busy : null}
           error={panelError}
           layout={layout}
@@ -1012,7 +1145,7 @@ function NoticeLine({ notice, busy, onUndoRetire, onUndoDismiss, onDone }: {
     <div className="pdk-notice-slot" role="status" aria-live="polite">
       {notice !== null && (
         <div className={`enq-notice${notice.kind === "failed" ? " enq-notice--alert" : ""}`}>
-          {notice.kind === "saved" && <p>Saved “{notice.name}”.</p>}
+          {notice.kind === "saved" && <div><p>Saved “{notice.name}”.</p>{notice.rest !== "" && <p>{notice.rest.trim()}</p>}</div>}
           {notice.kind === "said" && <p>{notice.text}</p>}
           {notice.kind === "restored" && <p>Brought back “{notice.name}”.</p>}
           {notice.kind === "retired" && (
@@ -1045,11 +1178,12 @@ const EMPTY_WORDS: Readonly<Record<Exclude<DeskFilter, "suggestions" | "competit
   retired: { heading: "Nothing retired", text: "A retired rate waits here, with its history, until it is brought back." },
 };
 
-function RateList({ rules, filter, rooms, timeZone, titleId, openId, onOpen }: {
+function RateList({ rules, filter, rooms, timeZone, vat, titleId, openId, onOpen }: {
   readonly rules: readonly DeskRule[];
   readonly filter: Exclude<DeskFilter, "suggestions" | "competitors">;
   readonly rooms: readonly { readonly id: string; readonly name: string }[];
   readonly timeZone: string;
+  readonly vat: ListVat | null;
   readonly titleId: string;
   readonly openId: string | null;
   readonly onOpen: (rule: DeskRule) => void;
@@ -1074,11 +1208,13 @@ function RateList({ rules, filter, rooms, timeZone, titleId, openId, onOpen }: {
             {group.rules.map((rule) => {
               const tile = timeTile(rule);
               const change = lastChangeLine(rule, timeZone);
+              const other = otherVatOf(rule.vatTreatment, vat);
+              const mark = other === null || vat === null ? null : vatMark(other, vat.day);
               return (
                 <li key={rule.id}>
                   <button type="button" className="enq-row pdk-row" data-row-key={`rate:${rule.id}`}
                     aria-current={openId === rule.id ? "true" : undefined}
-                    aria-label={`${rule.name}, ${priceWords(rule)}, ${timeWords(rule)}, ${datesWords(rule)}. ${change}.`}
+                    aria-label={`${rule.name}, ${priceWords(rule)}, ${timeWords(rule)}, ${datesWords(rule)}${mark === null ? "" : `, ${mark}`}. ${change}.`}
                     onClick={() => { onOpen(rule); }}>
                     <span className={`pdk-time${tile.until === null ? " pdk-time--any" : ""}`} aria-hidden="true">
                       <span className="pdk-time__from">{tile.from}</span>
@@ -1086,7 +1222,7 @@ function RateList({ rules, filter, rooms, timeZone, titleId, openId, onOpen }: {
                     </span>
                     <span className="enq-row__main" aria-hidden="true">
                       <span className="enq-row__title">{rule.name}</span>
-                      <span className="enq-row__meta">{roomName(rule.spaceId, rooms)} · {datesWords(rule)}</span>
+                      <span className="enq-row__meta">{roomName(rule.spaceId, rooms)} · {datesWords(rule)}{mark !== null && ` · ${mark}`}</span>
                       <span className="pdk-row__change">{change}</span>
                     </span>
                     <span className="enq-row__side" aria-hidden="true">
