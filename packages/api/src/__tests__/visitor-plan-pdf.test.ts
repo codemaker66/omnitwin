@@ -8,7 +8,7 @@ import {
   visitorPlanFilename,
   type VisitorPlan,
 } from "../services/visitor-plan-pdf.js";
-import { pdfPageContents } from "./helpers/pdf-text.js";
+import { pdfPageContents, pdfPages as pdfLines } from "./helpers/pdf-text.js";
 import { pdfPageTexts } from "./support/pdf-text.js";
 
 // ---------------------------------------------------------------------------
@@ -43,6 +43,7 @@ const PLAN: VisitorPlan = {
   timezone: "Europe/London",
   roomName: "Grand Hall",
   planName: null,
+  standing: { kind: "visitor", approvedAt: null },
   // 13:02 UTC on 17 October 2026 is 14:02 in Glasgow (BST).
   lastChangedAt: new Date("2026-10-17T13:02:00.000Z"),
   floorPlan: {
@@ -61,6 +62,20 @@ describe("visitor plan PDF", () => {
     expect(pages[0]).toContain("Grand Hall");
     expect(pages[0]).toContain("TRADES HALL GLASGOW");
     expect(pages[0]).toContain("85 Glassford Street, Glasgow G1 1UH");
+  });
+
+  it.each([
+    [{ kind: "organiser", approvedAt: null }, "Drawn by the organiser; not approved by the venue."],
+    [{ kind: "venue", approvedAt: null }, "Drawn by the venue."],
+    // Half past midnight in Glasgow on the 18th, and still the 17th in UTC.
+    [{ kind: "approved", approvedAt: "2026-10-17T23:30:00.000Z" }, "Approved by the venue on 18 October 2026."],
+    [{ kind: "approved", approvedAt: null }, "Approved by the venue."],
+    [{ kind: "put-away", approvedAt: null }, "The venue has put this plan away."],
+  ] as const)("says of a plan that is somebody's or the venue's how it stands: %j", async (standing, line) => {
+    const pages = pdfPages(await generateVisitorPlanPdf({ ...PLAN, standing }));
+    expect(pages).toHaveLength(1);
+    expect(pages[0]).toContain(line);
+    expect(pages[0]).not.toContain("Drawn by a visitor");
   });
 
   it("says who drew it and when it last changed, in the venue's clock", async () => {
@@ -106,6 +121,56 @@ describe("visitor plan PDF", () => {
   it("names the plan when the organiser named it", async () => {
     const text = pdfPages(await generateVisitorPlanPdf({ ...PLAN, planName: "Morrison wedding" })).join("\n");
     expect(text).toContain("Morrison wedding");
+  });
+
+  describe("a name that the built-in letters do not hold", () => {
+    /** What is set in the House faces, each with its face. The built-in ones are read by pdfPages above. */
+    const inHouse = async (more: Partial<VisitorPlan>): Promise<readonly (readonly [string, string])[]> =>
+      pdfLines(await generateVisitorPlanPdf({ ...PLAN, ...more })).flat().filter(({ font }) => font.includes("+")).map(({ text, font }) => [text, font.split("+")[1] ?? ""] as const);
+    const plain = async (more: Partial<VisitorPlan>): Promise<string> => pdfPages(await generateVisitorPlanPdf({ ...PLAN, ...more })).join("\n");
+
+    it.each([
+      ["Polish", "Łukasz & Małgorzata", "Łukasz & Małgorzata"],
+      ["Turkish, with its accents apart", "Ays\u0327e & Ug\u0306ur Yıldız", "Ayşe & Uğur Yıldız"],
+      ["Greek", "Ελένη & Νίκος", "Ελένη & Νίκος"],
+      ["Ukrainian", "Оленка та Андрій", "Оленка та Андрій"],
+      ["a picture beside such a name", "Łukasz & Zoë 💍", "Łukasz & Zoë"],
+    ])("prints the plan's name as it is written: %s", async (_of, planName, shown) => {
+      expect(await inHouse({ planName })).toEqual([[shown, expect.stringMatching(/Newsreader|Inter/u)]]);
+    });
+
+    it.each([
+      ["an accent of the west", "Zoë & Seán", "Zoë & Seán"],
+      ["accents that stand apart", "Zoe\u0308 & Sea\u0301n", "Zoë & Seán"],
+      ["a dash, quotes and the euro", "“Fifty” – the €50 dinner", null],
+      ["a picture", "Our wedding 💍❤️ 👩🏽‍🤝‍👨🏻", "Our wedding"],
+      ["a line that was broken", "Morrison\nwedding", "Morrison wedding"],
+    ])("leaves every other name in the letters it has had: %s", async (_of, planName, shown) => {
+      expect(await inHouse({ planName })).toEqual([]);
+      if (shown !== null) expect(await plain({ planName })).toBe(await plain({ planName: shown }));
+    });
+
+    it.each([["Arabic", "حفل زفاف ليلى"], ["Chinese", "王小明的婚禮"]])("says so where it cannot show the plan's name, and prints no boxes for it: %s", async (_of, planName) => {
+      expect(await inHouse({ planName })).toEqual([]);
+      expect(await plain({ planName })).toContain("This plan has a name in letters that this PDF cannot show.");
+    });
+
+    it("says nothing of a name that is only a picture", async () => {
+      expect(await plain({ planName: "🎉" })).toBe(await plain({ planName: null }));
+    });
+
+    it("does the same for the room, the venue, where it is and what stands there", async () => {
+      const chair = { ...object(2, "chair"), name: "Krzesło bankietowe" };
+      const shown = await inHouse({ venueName: "Dom Kupców Łódź", venueAddress: "Piotrkowska 1, Łódź", roomName: "Sala Główna", floorPlan: { ...PLAN.floorPlan, objects: [chair] } });
+      const texts = shown.map(([text]) => text);
+      expect(texts).toEqual(expect.arrayContaining(["DOM KUPCÓW ŁÓDŹ", "Sala Główna", "Krzesło bankietowe", "Dom Kupców Łódź, Piotrkowska 1, Łódź"]));
+      expect(texts.join(" ")).toContain("are confirmed by the Dom Kupców Łódź events team");
+    });
+
+    it("names what it cannot, by what it is", async () => {
+      const text = await plain({ venueName: "結婚式場", venueAddress: "東京都", roomName: "大広間", floorPlan: { ...PLAN.floorPlan, objects: [{ ...object(2, "chair"), name: "椅子" }] } });
+      for (const words of ["THE VENUE", "The room", "Furniture named in other letters", "are confirmed by the venue’s events team"]) expect(text).toContain(words.replace("’", "\u0092"));
+    });
   });
 
   it("continues a long list overleaf with page numbers in the footer", async () => {

@@ -1,0 +1,164 @@
+import { PLAN_BRIEF_ROOMS, type PlanActivity, type PlanBrief } from "@omnitwin/types/plan-brief";
+import { PLAN_AROUND_BOOKED, type PlanAround, type PlanAroundEvent, type PlanBooked } from "@omnitwin/types/plan-around";
+import type { Diary, DiaryEvent, DiaryLayout } from "../../ports/studio-surface.js";
+import { isWithheld } from "./phase.js";
+import type { BridgeState } from "./state.js";
+import { wholeDay } from "./words.js";
+
+// ---------------------------------------------------------------------------
+// What is said of the venue's diary beside a plan (contract 6.8). The diary is
+// the venue's and the plan is theirs, and here neither is put right by the
+// other: where the two do not agree, it says so.
+//
+// Times are the venue's own, whatever clock the device goes by.
+// ---------------------------------------------------------------------------
+
+/** Whose it is, the venue's people and the platform's: somebody who is given the plan by a link, or made it with no account, is told nothing of what the venue has written down. */
+export const isToldOfIt = (state: BridgeState): boolean =>
+  state.started && !state.ended && state.record !== null && ["owner", "venue", "platform"].includes(state.record.about.reader) && !isWithheld(state);
+
+const DAY_MINUTES = 1_440;
+/** Of times that do not agree, the first few: the rest are put right by the same look. */
+const CLASHES_TOLD = 3;
+
+interface Local { readonly day: string; readonly time: string }
+
+const CLOCKS = new Map<string, Intl.DateTimeFormat | null>();
+/** The clock of a venue. It is made once, which takes a phone longer than anything else here. Null where the device does not know it. */
+function clockOf(timeZone: string): Intl.DateTimeFormat | null {
+  const known = CLOCKS.get(timeZone);
+  if (known !== undefined) return known;
+  let made: Intl.DateTimeFormat | null = null;
+  try { made = new Intl.DateTimeFormat("en-GB", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }); } catch { /* Nothing is said of it. */ }
+  CLOCKS.set(timeZone, made);
+  return made;
+}
+
+/** A moment by the venue's clock. */
+function localTime(iso: string, venues: Intl.DateTimeFormat): Local {
+  const parts = venues.formatToParts(new Date(iso));
+  const part = (type: Intl.DateTimeFormatPartTypes): string => parts.find((one) => one.type === type)?.value ?? "";
+  return { day: `${part("year")}-${part("month")}-${part("day")}`, time: `${part("hour")}:${part("minute")}` };
+}
+
+const daysBetween = (from: string, to: string): number => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000);
+
+/** What a clock says, and "midnight" where something ends by one: "until 00:00" may be read as the night before. */
+const clock = (time: string): string => (time === "00:00" ? "midnight" : time);
+
+/** "Thursday 14 January 2027, 14:00 to 23:00", and over midnight "14:00 to 01:00 the next day". */
+function whenKept({ startsAt, endsAt }: PlanBooked, venues: Intl.DateTimeFormat): string {
+  const [from, to] = [localTime(startsAt, venues), localTime(endsAt, venues)], days = daysBetween(from.day, to.day);
+  const until = days === 0 || (days === 1 && to.time === "00:00") ? clock(to.time) : days === 1 ? `${to.time} the next day` : `${wholeDay(to.day)}, ${to.time}`;
+  return `${wholeDay(from.day)}, ${from.time} to ${until}`;
+}
+
+const minutes = (time: string): number => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+
+/** One end of a time that a room is kept: minutes after the plan's day began, what a clock says then, and whether it is booked or only held. */
+interface Edge { readonly at: number; readonly time: string; readonly isBooked: boolean }
+interface Kept { readonly from: Edge; readonly to: Edge }
+
+/** An evening that ends in the small hours is not the next day's. One that is kept for days has them all. */
+const MORNING = 6 * 60;
+const isOnTheDay = ({ from, to }: Kept): boolean => from.at < DAY_MINUTES && (from.at >= 0 ? true : to.at > MORNING);
+
+/** Times that touch or lie over each other, as one. They come in the order in which they begin. */
+function joined(times: readonly Kept[]): readonly Kept[] {
+  const whole: Kept[] = [];
+  for (const next of times) {
+    const last = whole.at(-1);
+    if (last === undefined || next.from.at > last.to.at) whole.push(next);
+    else if (next.to.at > last.to.at) whole[whole.length - 1] = { from: last.from, to: next.to };
+  }
+  return whole;
+}
+
+/** Where the plan's own day, times and rooms do not agree with what is kept for the event. */
+function clashes({ date, schedule, exclusive }: PlanBrief, { booked }: PlanAroundEvent, venues: Intl.DateTimeFormat): readonly string[] {
+  if (date === "" || booked.length === 0) return [];
+  const edge = (iso: string, isBooked: boolean): Edge => {
+    const { day, time } = localTime(iso, venues);
+    return { at: daysBetween(date, day) * DAY_MINUTES + minutes(time), time, isBooked };
+  };
+  const onTheDay = booked.map((one) => ({ slug: one.roomSlug, name: one.roomName, kept: { from: edge(one.startsAt, one.isConfirmed), to: edge(one.endsAt, one.isConfirmed) } })).filter(({ kept }) => isOnTheDay(kept));
+  // With as many times as one answer holds there may be more, and none is said to be missing.
+  const hasAll = booked.length < PLAN_AROUND_BOOKED;
+  if (onTheDay.length === 0) return !hasAll ? [] : [`This plan is for ${wholeDay(date)}. The venue’s diary has no room for the event on that day.`];
+  const missed = new Set<string>();
+  return schedule.flatMap((activity): readonly string[] => {
+    const slug = PLAN_BRIEF_ROOMS[activity.room], there = onTheDay.filter((one) => one.slug === slug), [first] = there;
+    if (first !== undefined) return clashOf(activity, first.name, there.map(({ kept }) => kept));
+    // The foyer and the stairs are nobody's to book, and whoever has the whole house has every room in it.
+    if (slug === null || exclusive || !hasAll || missed.has(slug)) return [];
+    missed.add(slug);
+    return [`${activity.use} in the ${roomOf(slug)}: the venue’s diary does not have that room for the event on that day.`];
+  });
+}
+
+/** "grand-hall" is the Grand Hall: the diary has no other name for a room that it does not keep. */
+const roomOf = (slug: string): string => slug.split("-").map((word) => word.slice(0, 1).toUpperCase() + word.slice(1)).join(" ");
+
+/** An activity in a room that is kept on that day, but not for all of it. */
+function clashOf({ use, time, setup, finish }: PlanActivity, roomName: string, there: readonly Kept[]): readonly string[] {
+  const first = setup === "" ? time : setup;
+  if (first === "") return [];
+  const begins = minutes(first), last = finish === "" ? time : finish, lasts = last === "" ? 0 : (minutes(last) - begins + DAY_MINUTES) % DAY_MINUTES;
+  // One of the small hours is told by its time alone, so it may be of the morning that the day begins with or of the night it ends with.
+  const nights = begins < MORNING ? [begins, begins + DAY_MINUTES] : [begins];
+  const outside = ({ from, to }: Kept, starts: number): number => Math.max(0, from.at - starts) + Math.max(0, starts + lasts - to.at);
+  const nearest = (times: readonly Kept[]): { readonly kept: Kept; readonly starts: number; readonly by: number } | null => {
+    const all = times.flatMap((kept) => nights.map((starts) => ({ kept, starts, by: outside(kept, starts) })));
+    return all.reduce<(typeof all)[number] | null>((best, one) => (best === null || one.by < best.by ? one : best), null);
+  };
+  const booked = nearest(joined(there.filter(({ from }) => from.isBooked))), any = nearest(joined(there));
+  if (any === null || booked?.by === 0 || (any.by === 0 && booked === null)) return [];
+  // All of it is kept, and some of that is only held.
+  const isHeld = any.by === 0, { kept, starts } = isHeld && booked !== null ? booked : any;
+  const isEarly = starts < kept.from.at, isLate = !isEarly && starts >= kept.to.at, at = isEarly ? kept.from : kept.to, word = isEarly ? "from" : "until";
+  const does = isEarly || isLate ? `begins at ${clock(first)}${setup === "" ? "" : ", with its setting up"}` : `goes on until ${clock(last)}`;
+  const more = isHeld ? `, and held ${word} ${clock((isEarly ? any.kept.from : any.kept.to).time)}` : "";
+  return [`${use} in the ${roomName} ${does}. The room is ${at.isBooked ? "booked" : "held"} ${word} ${clock(at.time)}${more}.`];
+}
+
+const LAYOUT_WORDS = {
+  draft: "Not sent yet", submitted: "With the venue", under_review: "With the venue", approved: "Approved", rejected: "Turned down",
+  changes_requested: "Changes asked for", withdrawn: "Taken back", archived: "Put away",
+} as const satisfies Readonly<Record<PlanAroundEvent["layouts"][number]["reviewStatus"], string>>;
+
+type AddressOf = (planId: string, opensHere: boolean) => string;
+
+function eventOf(event: PlanAroundEvent, venues: Intl.DateTimeFormat, brief: PlanBrief | null, addressOf: AddressOf): DiaryEvent {
+  return {
+    id: event.id, name: event.name, over: event.isCalledOff ? "The venue’s diary has this event as no longer going ahead." : null,
+    booked: event.booked.map((one) => ({ room: one.roomName, when: whenKept(one, venues), held: one.isConfirmed ? null : "Held, not confirmed yet", isThisRoom: one.isThisRoom })),
+    clashes: brief === null || event.isCalledOff ? [] : clashes(brief, event, venues),
+    layouts: event.layouts.map(({ id, name, roomName, reviewStatus, opensHere }): DiaryLayout => ({
+      id, name, detail: `${roomName} · ${LAYOUT_WORDS[reviewStatus]}${opensHere ? "" : " · Opens in the earlier planner"}`, address: addressOf(id, opensHere),
+    })),
+  };
+}
+
+/** What the plan has more of than the hall can use. `counts`: how many of each piece it has now. */
+function shortOf({ events, stock }: PlanAround, counts: Readonly<Record<string, number>>): readonly string[] {
+  const isKept = events.some(({ booked }) => booked.some((one) => one.isThisRoom));
+  return (stock ?? []).flatMap(({ assetDefinitionId, name, usable }) => {
+    const has = counts[assetDefinitionId] ?? 0;
+    return has > usable ? [`${name}: ${has.toLocaleString("en-GB")} in this plan. The hall has ${usable.toLocaleString("en-GB")} ${isKept ? "for all of the time the room is kept" : "of its own"}, before what other events need.`] : [];
+  });
+}
+
+export function diaryOf(known: PlanAround, brief: PlanBrief | null, counts: Readonly<Record<string, number>>, addressOf: AddressOf): Diary {
+  const all = known.events.flatMap((event): readonly DiaryEvent[] => {
+    const venues = clockOf(event.timeZone);
+    return venues === null ? [] : [eventOf(event, venues, brief, addressOf)];
+  });
+  let left = CLASHES_TOLD;
+  const events = all.map((event): DiaryEvent => {
+    const told = event.clashes.slice(0, left);
+    left -= told.length;
+    const named = (sentence: string): string => (all.length === 1 ? sentence : `${event.name}: ${sentence}`);
+    return { ...event, over: event.over === null ? null : named(event.over), clashes: told.map(named) };
+  });
+  return { events, short: shortOf(known, counts) };
+}
