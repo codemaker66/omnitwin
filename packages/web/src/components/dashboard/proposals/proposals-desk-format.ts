@@ -1,10 +1,15 @@
-import { archivedUnsignedNote, archivedUnsignedVersionIn, occasionLabel, type AcceptedDue, type DepositDue, type PricingType, type ProposalFacts, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
+import { archivedUnsignedNote, archivedUnsignedVersionIn, occasionLabel, type AcceptedDue, type DepositDue, type DeskAgreement, type DeskDeposit, type PricingType, type ProposalFacts, type ProposalNextVersion, type ProposalVersionPayload, type VatTreatment } from "@omnitwin/types";
 import type { DeskProposal, ProposalDeskGroup, ProposalHistoryEntry } from "../../../api/proposals.js";
+import { signedByHandWords } from "../../../lib/agreement-words.js";
 import { formatMinorAsCurrency } from "../../../lib/money-input.js";
-import { documentFacts } from "../../proposal/proposal-document-format.js";
+import { statedGuestCount } from "../../../lib/stated-guest-count.js";
+import { documentFacts, type StandingAcceptance } from "../../proposal/proposal-document-format.js";
+import { acceptedAsOf, awaitsYes, type PaymentsAsOf } from "../../proposal/schedule-words.js";
 import { proposalStatusWords } from "../clients/clients-desk-format.js";
-import { relativeAge, venueMoment, type SummaryPart } from "../enquiries/enquiry-desk-format.js";
-import { quoteTotal, readQuoteLines, type QuoteLineRead } from "./quote-lines.js";
+import { relativeAge, venueCalendarDate, venueMoment, type SummaryPart } from "../enquiries/enquiry-desk-format.js";
+import { acceptedByVenueWords } from "./acceptance-format.js";
+import { otherwiseStated, vatNotCarried, type QuoteReading } from "./composer-vat.js";
+import { hourlyWords, readQuoteLines, type QuoteLineRead } from "./quote-lines.js";
 
 // ---------------------------------------------------------------------------
 // The Proposals desk's words (roadmap X1): the groups a booker works in, what
@@ -13,7 +18,36 @@ import { quoteTotal, readQuoteLines, type QuoteLineRead } from "./quote-lines.js
 // as what happened rather than as status codes.
 // ---------------------------------------------------------------------------
 
-export type ProposalFilter = ProposalDeskGroup | "all";
+/** What the list shows: a group, every proposal, the accepted ones with no
+ *  whole deposit on record (one asked for and still to come, or none asked for
+ *  here and no payment written down), or the accepted ones whose agreement
+ *  nobody has signed. */
+export type ProposalFilter = ProposalDeskGroup | "all" | MissingFilter;
+/** The two that list what an accepted proposal still lacks, beside its group. */
+export type MissingFilter = "agreement_unsigned" | "deposit_to_come";
+
+export function isMissingFilter(filter: ProposalFilter): filter is MissingFilter {
+  return filter === "agreement_unsigned" || filter === "deposit_to_come";
+}
+
+/** What a filter asks the API for. */
+export function filterQuery(filter: ProposalFilter): { readonly group?: ProposalDeskGroup; readonly deposit?: "to_come"; readonly agreement?: "unsigned" } {
+  if (filter === "all") return {};
+  if (filter === "agreement_unsigned") return { agreement: "unsigned" };
+  return filter === "deposit_to_come" ? { deposit: "to_come" } : { group: filter };
+}
+
+/** What the list says when a filter finds none. */
+export function emptyFilterWords(filter: ProposalFilter): { readonly title: string; readonly hint: string } {
+  if (filter === "all") return { title: "No proposals yet", hint: "A proposal is drafted from a deal in the pipeline, or with New proposal." };
+  if (filter === "agreement_unsigned") {
+    return { title: "No agreement is waiting to be signed", hint: "Each agreement prepared for an accepted proposal is signed. Choose All to see every proposal." };
+  }
+  if (filter === "deposit_to_come") {
+    return { title: "No deposit is missing", hint: "Each accepted proposal has had its deposit, or a payment, on record. Choose All to see every proposal." };
+  }
+  return { title: `Nothing under ${groupWords(filter)}`, hint: "Choose All to see every proposal." };
+}
 
 /** Each group's statuses, as the API groups them (GET /proposals/desk). */
 export const GROUP_STATUSES: Readonly<Record<ProposalDeskGroup, readonly string[]>> = {
@@ -84,14 +118,88 @@ function money(minor: number, currency: string): string {
   return formatMinorAsCurrency(minor, currency).replace(/\.00$/u, "");
 }
 
+/** "160 guests", and "160 guests, 140 guaranteed" once the client guarantees a number. */
+function rowGuests(row: DeskProposal): string | null {
+  const guaranteed = row.guestsGuaranteed ?? null;
+  const expected = statedGuestCount(row.guestCount);
+  const guests = (count: number): string => `${count.toLocaleString("en-GB")} ${count === 1 ? "guest" : "guests"}`;
+  if (guaranteed === null) return expected === null ? null : guests(expected);
+  return expected === null || expected === guaranteed
+    ? `${guests(guaranteed)} guaranteed`
+    : `${guests(expected)}, ${guaranteed.toLocaleString("en-GB")} guaranteed`;
+}
+
+/** "£1,330", and "£1,330, VAT not stated" where the venue is registered for VAT and the version says nothing of it. */
+export function latestTotalWords(row: Pick<DeskProposal, "latestTotalMinor" | "latestCurrency"> & Partial<Pick<DeskProposal, "latestVatUnstated">>): string | null {
+  if (row.latestTotalMinor === null) return null;
+  return `${money(row.latestTotalMinor, row.latestCurrency ?? "GBP")}${(row.latestVatUnstated ?? null) === null ? "" : ", VAT not stated"}`;
+}
+
 /** "Ailsa Henderson · Wedding · 160 guests · £18,400" as its parts. */
 export function rowDetails(row: DeskProposal): string[] {
   return [
     row.clientName,
     occasionLabel(row.eventType),
-    row.guestCount === null ? null : `${row.guestCount.toLocaleString("en-GB")} ${row.guestCount === 1 ? "guest" : "guests"}`,
-    row.latestTotalMinor === null ? null : money(row.latestTotalMinor, row.latestCurrency ?? "GBP"),
+    rowGuests(row),
+    latestTotalWords(row),
+    rowAgreement(row.agreement ?? null),
+    rowDeposit(row.deposit ?? null),
   ].filter((part): part is string => part !== null);
+}
+
+/** Where an accepted proposal's agreement stands, in a few words, and why
+ *  there is none; null where the list does not say, or says it in a way this
+ *  page does not know. */
+export function rowAgreement(agreement: DeskAgreement | null): string | null {
+  if (agreement === null) return null;
+  switch (agreement.state) {
+    case "not_prepared":
+      switch (agreement.why) {
+        // Nothing was priced, so there is no agreement to miss.
+        case "no_price": return null;
+        case "no_terms": return "no agreement prepared, the venue keeps no terms";
+        case "older_version": return "agreement prepared for an earlier version only";
+        default: return "no agreement prepared yet";
+      }
+    case "to_sign": return agreement.onLink ? "agreement waiting for the client" : "agreement not signed, no email for a link";
+    case "signed": return "agreement signed on their link";
+    case "recorded": {
+      const how = signedByHandWords(agreement.how);
+      return how === null ? "agreement signed, recorded here" : `agreement signed ${how}, recorded here`;
+    }
+    default: return null;
+  }
+}
+
+/** Whether a signature can be written down on it now: an agreement is there, and nobody has signed. */
+export function awaitsSignature(row: Pick<DeskProposal, "agreement">): boolean {
+  return row.agreement?.state === "to_sign";
+}
+
+/** Where an accepted proposal's deposit stands, in a few words; null where the
+ *  list does not say, or says it in a way this page does not know. */
+export function rowDeposit(deposit: DeskDeposit | null): string | null {
+  if (deposit === null) return null;
+  const held = money(deposit.heldMinor, deposit.currency);
+  if (deposit.state === "not_asked") return deposit.heldMinor > 0 ? `${held} received` : "no deposit held";
+  if (deposit.amountMinor === null) return null;
+  const amount = money(deposit.amountMinor, deposit.currency);
+  switch (deposit.state) {
+    case "requested": return deposit.heldMinor > 0 ? `${held} of ${amount} deposit received` : `${amount} deposit due`;
+    case "processing": return `${amount} deposit on its way`;
+    case "mismatch": return "deposit paid does not match";
+    case "paid": return `${amount} deposit paid`;
+    case "partially_refunded": return "deposit paid, part given back";
+    case "refunded": return "deposit given back";
+    default: return null;
+  }
+}
+
+/** Whether a payment can be written down against it now: asked for or never
+ *  asked for, and none on its way that the page would have to wait for. */
+export function awaitsRecord(row: Pick<DeskProposal, "deposit">): boolean {
+  const deposit = row.deposit ?? null;
+  return deposit !== null && deposit.toCome && (deposit.state === "requested" || deposit.state === "not_asked");
 }
 
 /** Whether the client's link has been opened since the proposal was last
@@ -250,6 +358,8 @@ export interface ListedLine {
   readonly pricingRuleId: string;
   readonly ruleType: PricingType;
   readonly description: string;
+  /** The entry's own VAT, where it has one: the line's too, however its words and price are changed. */
+  readonly vatTreatment?: VatTreatment | null;
 }
 
 export interface QuoteLineDraft {
@@ -257,6 +367,10 @@ export interface QuoteLineDraft {
   readonly quantity: string;
   readonly pounds: string;
   readonly listed?: ListedLine;
+  /** How it stands with VAT, as somebody said of this line, or as the version it was carried over from has it. */
+  readonly vat?: VatTreatment;
+  /** Which line of that version it is, from 0, however its words and its price are changed since. */
+  readonly carried?: number;
 }
 
 export const EMPTY_LINE: QuoteLineDraft = { description: "", quantity: "1", pounds: "" };
@@ -275,6 +389,8 @@ export interface ComposerDraft {
   /** The message is an AI draft not yet read through: marked until the booker
    *  says they have read it, or empties it. Never part of a version. */
   readonly aiUnread?: boolean;
+  /** Everything on the quote at the standard rate of VAT, as somebody set or cleared it; not there while the venue's settings decide. */
+  readonly whole?: boolean;
 }
 
 export const EMPTY_DRAFT: ComposerDraft = { message: "", capacityNote: "", lines: [] };
@@ -410,6 +526,8 @@ export function elsewhereWords(title: string, where: "step" | "version" | "reply
 
 /** The client's answer as the desk can record it for them. */
 export type ClientAnswer = "accepted" | "declined" | "changes_requested";
+/** An answer that is not an acceptance: a yes is written down with who, how and when (acceptance-format.ts). */
+export type OtherAnswer = Exclude<ClientAnswer, "accepted">;
 
 export const CLIENT_ANSWERS: readonly { readonly to: ClientAnswer; readonly label: string }[] = [
   { to: "accepted", label: "They accept it" },
@@ -425,7 +543,7 @@ export function answerConsequence(answer: ClientAnswer, version: number, hasDeal
   const it = `Version ${String(version)}`;
   switch (answer) {
     case "accepted":
-      return `${it} is marked accepted, with no name against it, and their link shows it as accepted.${hasDeal ? " Its deal, if still open, is marked won." : ""} You can then prepare the contract and ask for the deposit here.`;
+      return `${it} is marked accepted, and their link says that the venue recorded it, with this name, way and day.${hasDeal ? " Its deal, if still open, is marked won." : ""} The contract is prepared from the venue's own terms, or here by you while it keeps none, and you can ask for the deposit. It cannot be taken back here.`;
     case "declined":
       return `${it} is marked declined, and their link says so.${hasDeal ? " Its deal, if still open, is marked lost." : ""} It cannot be sent again.`;
     case "changes_requested":
@@ -433,8 +551,19 @@ export function answerConsequence(answer: ClientAnswer, version: number, hasDeal
   }
 }
 
+/** Before a version is sent that says nothing of VAT although the venue is registered for it. It stops nobody. */
+function vatUnstatedWords({ currentVersion, latestTotalMinor, latestCurrency, latestVatUnstated }: Parameters<typeof sendConsequence>[0]): string {
+  const version = `Version ${String(currentVersion)}`;
+  if (latestVatUnstated === "added") {
+    return `${version} comes to ${formatMinorAsCurrency(latestTotalMinor ?? 0, latestCurrency ?? "GBP")} and does not say whether VAT is in that. The venue's prices are before VAT now. Save a new version before it goes, and write any price that already has VAT in it without. `;
+  }
+  return latestVatUnstated === "included" ? `${version} says nothing about VAT. Save a new version first if the client should see it. ` : "";
+}
+
 /** What making the link does, said before it is made. */
-export function sendConsequence(proposal: Pick<DeskProposal, "status" | "currentVersion"> & Partial<Pick<DeskProposal, "sentVersion">>): string {
+export function sendConsequence(
+  proposal: Pick<DeskProposal, "status" | "currentVersion"> & Partial<Pick<DeskProposal, "sentVersion" | "latestTotalMinor" | "latestCurrency" | "latestVatUnstated">>,
+): string {
   const made = "Nothing is emailed; you send the link.";
   const current = String(proposal.currentVersion);
   const sentVersion = proposal.sentVersion ?? null;
@@ -446,7 +575,7 @@ export function sendConsequence(proposal: Pick<DeskProposal, "status" | "current
       ? `Links the client already has will show version ${current} too. ${made}`
       : `Links the client already has keep working. ${made}`;
   }
-  const marks = "Making the link marks the proposal Sent.";
+  const marks = `${vatUnstatedWords(proposal)}Making the link marks the proposal Sent.`;
   if (proposal.status !== "changes_requested" || sentVersion === null) return `${marks} ${made}`;
   // Asked for changes: the same version again answers nothing, so it is said.
   return sentVersion === proposal.currentVersion
@@ -463,7 +592,7 @@ export function replyReadWords(proposal: Pick<DeskProposal, "status"> & Partial<
 
 /** Whether two drafts say the same, as a version would keep them. */
 export function sameWords(a: ComposerDraft, b: ComposerDraft): boolean {
-  const lines = (of: ComposerDraft): string => JSON.stringify(of.lines.map((line) => [line.description.trim(), line.quantity.trim(), line.pounds.trim()]));
+  const lines = (of: ComposerDraft): string => JSON.stringify([of.whole ?? null, ...of.lines.map((line) => [line.description.trim(), line.quantity.trim(), line.pounds.trim(), line.vat ?? null])]);
   return a.message.trim() === b.message.trim() && a.capacityNote.trim() === b.capacityNote.trim() && lines(a) === lines(b);
 }
 
@@ -474,35 +603,45 @@ export function draftDiffers(from: ProposalVersionPayload | null, draft: Compose
 }
 
 /** The latest version's words and quote, ready to be changed rather than
- *  typed again. */
+ *  typed again. Each line stands with VAT as it did; where one stands
+ *  otherwise than at the standard rate, the whole quote does not, so the tick
+ *  stays clear whatever the occasion. */
 export function draftFromVersion(payload: ProposalVersionPayload | null): ComposerDraft {
   if (payload === null) return EMPTY_DRAFT;
+  const otherwise = (payload.quote?.lineItems ?? []).some(({ vat }) => vat !== undefined && vat.treatment !== "standard" && vat.treatment !== "outside");
   return {
+    ...(otherwise ? { whole: false } : {}),
     message: payload.clientMessage ?? "",
     capacityNote: payload.capacityNote ?? "",
-    lines: (payload.quote?.lineItems ?? []).map((item) => ({
+    lines: (payload.quote?.lineItems ?? []).map((item, carried) => ({
       description: item.description,
       quantity: String(item.quantity),
       pounds: (item.unitAmountMinor / 100).toFixed(2).replace(/\.00$/u, ""),
+      ...(item.vat === undefined ? {} : { vat: item.vat.treatment }),
+      carried,
     })),
   };
 }
 
 type SaidLine = Pick<QuoteLineRead, "description" | "quantity" | "unitAmountMinor">;
 
-function sameLines(a: readonly SaidLine[], b: readonly SaidLine[]): boolean {
+/** Whether two quotes have the same lines, whatever they say of VAT: that an hourly price is before it, too. */
+export function sameLines(a: readonly SaidLine[], b: readonly SaidLine[]): boolean {
   return a.length === b.length && a.every((line, index) => {
     const other = b[index];
-    return other !== undefined && other.description === line.description && other.quantity === line.quantity && other.unitAmountMinor === line.unitAmountMinor;
+    return other !== undefined && hourlyWords(other.description, false) === hourlyWords(line.description, false)
+      && other.quantity === line.quantity && other.unitAmountMinor === line.unitAmountMinor;
   });
 }
 
-/** Whether a saved version says just what a save was to say: its words and
- *  its quote's lines. A save whose answer was lost is known by it. */
-export function versionSays(saved: ProposalVersionPayload, sent: Pick<ProposalVersionPayload, "title" | "clientMessage" | "capacityNote">,
-  lines: readonly SaidLine[]): boolean {
-  return saved.title === sent.title && saved.clientMessage === sent.clientMessage && saved.capacityNote === sent.capacityNote
-    && sameLines(saved.quote?.lineItems ?? [], lines);
+/** Whether a saved version says just what a save was to say: its words, its
+ *  quote's lines and their VAT. A save whose answer was lost is known by it. */
+export function versionSays(saved: ProposalVersionPayload, sent: Pick<ProposalVersionPayload, "title" | "clientMessage" | "capacityNote" | "quote">): boolean {
+  const said = ({ quote }: Pick<ProposalVersionPayload, "quote">): string => JSON.stringify([
+    quote?.vat?.basis, quote?.vat?.vatMinor, quote?.lineItems.map(({ description, quantity, unitAmountMinor, vat }) =>
+      [description, quantity, unitAmountMinor, vat?.treatment, vat?.rateBasisPoints, vat?.vatMinor]),
+  ]);
+  return saved.title === sent.title && saved.clientMessage === sent.clientMessage && saved.capacityNote === sent.capacityNote && said(saved) === said(sent);
 }
 
 /** The proposal's name when the version it starts from was saved under
@@ -514,20 +653,21 @@ export function nameChange(from: ProposalVersionPayload | null, title: string): 
 
 /** What the new version changes from the latest one: "the message", "the
  *  quote from £18,400 to £18,900". Empty when nothing is changed yet. A quote
- *  whose lines cannot all be read yet is "the quote" without a total. */
-export function draftChanges(from: ProposalVersionPayload | null, draft: ComposerDraft): readonly string[] {
+ *  whose lines cannot all be read yet is "the quote" without a total, and so is
+ *  one whose VAT nobody can work out yet (`quote` is null). */
+export function draftChanges(from: ProposalVersionPayload | null, draft: ComposerDraft, quote: QuoteReading | null): readonly string[] {
   if (from === null) return [];
   const changes: string[] = [];
   if ((from.clientMessage ?? "") !== draft.message.trim()) changes.push("the message");
   if ((from.capacityNote ?? "") !== draft.capacityNote.trim()) changes.push("the capacity note");
-  const after = readQuoteLines(draft.lines);
-  if (!after.ok) {
-    changes.push("the quote");
-  } else if (!sameLines(from.quote?.lineItems ?? [], after.lines)) {
-    const currency = from.quote?.currency ?? "GBP";
-    const beforeTotal = from.quote?.totalMinor ?? 0;
-    const afterTotal = quoteTotal(after.lines);
-    changes.push(beforeTotal === afterTotal ? "the quote" : `the quote from ${money(beforeTotal, currency)} to ${money(afterTotal, currency)}`);
+  const after = quote ?? readQuoteLines(draft.lines);
+  const [currency, before] = [from.quote?.currency ?? "GBP", from.quote?.totalMinor ?? 0];
+  const now = quote?.ok === true ? quote.totalMinor : before;
+  const totals = `from ${money(before, currency)} to ${money(now, currency)}`;
+  if (!after.ok) changes.push("the quote");
+  else if (!sameLines(from.quote?.lineItems ?? [], after.lines)) changes.push(before === now ? "the quote" : `the quote ${totals}`);
+  else if (quote?.ok === true && otherwiseStated(from, quote)) {
+    changes.push(before === now || quote.vat?.basis !== from.quote?.vat?.basis ? "the VAT" : `the VAT, which takes the quote ${totals}`);
   }
   return changes;
 }
@@ -571,9 +711,11 @@ const FACT_NOUNS: readonly (readonly [string, string])[] = [
 /** What a version saved now would take that the latest does not show its
  *  client, in the words and the order of the client's page: the event's
  *  facts, then the drawing. What the page does not show (no guests against
- *  none, an occasion of "other") is not said. */
+ *  none, an occasion of "other") is not said. A version from before facts were
+ *  kept shows its client today's, but never a number guaranteed. */
 export function takenChanges(next: ProposalNextVersion): readonly string[] {
-  const changes = [...eventChanges(next.facts.saved ?? next.facts.now, next.facts.now)];
+  const { saved, now } = next.facts;
+  const changes = [...eventChanges(saved ?? { ...now, guestsGuaranteed: undefined }, now)];
   if (next.layout === "changed") changes.push("the layout drawing");
   else if (next.layout === "added") changes.push("the layout drawing (now included)");
   else if (next.layout === "removed") changes.push("the layout drawing (now left out)");
@@ -602,6 +744,39 @@ function eventChanges(from: ProposalFacts, to: ProposalFacts): readonly string[]
   return changes;
 }
 
+/** Said beside the price of a version the client holds, when the number they
+ *  guarantee is not the one it was saved with. The version keeps its lines and
+ *  its sum: a new price is a new version, which somebody writes and sends.
+ *  `now` is undefined from an API that does not say. */
+export function guaranteedSinceWords(saved: ProposalFacts | null, now: number | null | undefined): string | null {
+  const was = saved?.guestsGuaranteed ?? null;
+  if (now === undefined || now === was) return null;
+  const said = (count: number): string => count.toLocaleString("en-GB");
+  const guests = (count: number): string => `${said(count)} ${count === 1 ? "guest is" : "guests are"} guaranteed now`;
+  if (now === null) return `No number is guaranteed now. This version was saved with ${said(was ?? 0)} guaranteed, and stays as it was sent.`;
+  return was === null
+    ? `${guests(now)}. This version was saved before that, and stays as it was sent.`
+    : `${guests(now)}. This version was saved with ${said(was)}, and stays as it was sent.`;
+}
+
+/** The acceptance an accepted proposal stands on, from its history: the
+ *  version sent, the day the move was written, and whether the venue wrote it
+ *  down, as its client's page has it. Null while the history cannot say. */
+export function acceptanceOnRecord({ sentVersion }: Pick<DeskProposal, "sentVersion">, history: readonly ProposalHistoryEntry[] | null): StandingAcceptance | null {
+  const last = (history ?? []).filter(({ toStatus }) => toStatus === "accepted").sort((a, b) => a.createdAt.localeCompare(b.createdAt)).pop();
+  if (sentVersion === null || last === undefined) return null;
+  return { version: sentVersion, byVenue: (last.acceptedHow ?? null) !== null, on: venueCalendarDate(last.createdAt) };
+}
+
+/** What the days of a version's payments are held against on the desk: the day
+ *  that version was accepted, or today while its client may still say yes. Null
+ *  where neither is known. */
+export function paymentsAsOf(proposal: Pick<DeskProposal, "status" | "sentVersion">, version: number, history: readonly ProposalHistoryEntry[] | null, nowMs: number): PaymentsAsOf {
+  if (proposal.status === "accepted") return acceptedAsOf(acceptanceOnRecord(proposal, history), version);
+  const today = venueCalendarDate(new Date(nowMs).toISOString());
+  return today !== null && awaitsYes({ ...proposal, version }) ? { accepted: false, day: today } : null;
+}
+
 /** Where a first version starts: from nothing, so what is said is how the
  *  event has moved since these words were begun (`begun`), which nothing
  *  saved could show. A quote for 100 guests is not saved for 120 unseen. */
@@ -615,8 +790,9 @@ export function firstVersionWords(begun: ProposalFacts | null, check: TakenCheck
 
 /** What the version started from shows its client that a new one leaves
  *  out, in the start line's words: the Share lens's descriptions and list,
- *  which the composer has no place for. */
-export function droppedChanges(from: ProposalVersionPayload | null): readonly string[] {
+ *  which the composer has no place for, and what of the quote is VAT where the
+ *  new one says nothing of it (`vatLeftOut`). */
+export function droppedChanges(from: ProposalVersionPayload | null, vatLeftOut: boolean): readonly string[] {
   if (from === null) return [];
   const room = (from.roomSummary ?? null) !== null;
   const layout = (from.layoutSummary ?? null) !== null;
@@ -625,6 +801,9 @@ export function droppedChanges(from: ProposalVersionPayload | null): readonly st
   else if (room) dropped.push("the room description (now left out)");
   else if (layout) dropped.push("the layout description (now left out)");
   if ((from.packageSummary ?? []).length > 0) dropped.push("the list of what is included (now left out)");
+  const vat = vatLeftOut ? vatNotCarried(from) : null;
+  if (vat !== null) dropped.push(vat.dropped);
+  if (from.schedule !== undefined) dropped.push("when payments are due (now left out)");
   return dropped;
 }
 
@@ -638,22 +817,23 @@ export function checkIsFor(check: TakenCheck, fromVersion: number | null): check
  *  drawing and the event's facts are taken when the version is saved; once
  *  back, of those too, and of what the new version leaves out. A check for
  *  another version is not yet this one's; one that could not be made says
- *  so, rather than leave the rest unknown without a word. */
-export function composerStartWords(fromVersion: number, typed: readonly string[], check: TakenCheck, dropped: readonly string[]): string {
-  const start = `Starts from version ${String(fromVersion)}.`;
+ *  so, rather than leave the rest unknown without a word. `news`: what the VAT
+ *  changes, though nobody typed it, in a sentence of its own. */
+export function composerStartWords(fromVersion: number, typed: readonly string[], check: TakenCheck, dropped: readonly string[], news: string | null): string {
+  const says = (...sentences: readonly (string | null)[]): string => [`Starts from version ${String(fromVersion)}.`, ...sentences].filter((one) => one !== null).join(" ");
   if (checkIsFor(check, fromVersion)) {
     const changes = [...typed, ...takenChanges(check.next), ...dropped];
-    return changes.length === 0 ? `${start} Nothing is changed from it yet.` : `${start} Changed: ${listWords(changes)}.`;
+    return says(changes.length > 0 ? `Changed: ${listWords(changes)}.` : news === null ? "Nothing is changed from it yet." : null, news);
   }
-  if (check.status !== "failed") return typed.length > 0 ? `${start} You have changed ${listWords(typed)}.` : start;
-  const said = typed.length > 0 ? `You have changed ${listWords(typed)}.` : "You have not changed anything here yet.";
-  return `${start} ${said} Whether the layout or the event's details have changed could not be checked.`;
+  const said = typed.length > 0 ? `You have changed ${listWords(typed)}.` : null;
+  if (check.status !== "failed") return says(said, news);
+  return says(said ?? "You have not changed anything here yet.", news, "Whether the layout or the event's details have changed could not be checked.");
 }
 
 /** What the version started from shows its client that a new one does not
  *  carry: the editor's Share lens writes descriptions of the room and layout
  *  that the composer has no place for. Nothing when there is none. */
-export function notCarriedWords(from: ProposalVersionPayload | null): string | null {
+export function notCarriedWords(from: ProposalVersionPayload | null, vatLeftOut: boolean): string | null {
   if (from === null) return null;
   const room = (from.roomSummary ?? null) !== null;
   const layout = (from.layoutSummary ?? null) !== null;
@@ -663,6 +843,9 @@ export function notCarriedWords(from: ProposalVersionPayload | null): string | n
   else if (room) sentences.push("Its description of the room is not carried over.");
   else if (layout) sentences.push("Its description of the layout is not carried over.");
   if (included) sentences.push("Its list of what is included is not carried over.");
+  const vat = vatLeftOut ? vatNotCarried(from) : null;
+  if (vat !== null) sentences.push(vat.sentence);
+  if (from.schedule !== undefined) sentences.push("When its payments are due is not carried over.");
   return sentences.length === 0 ? null : sentences.join(" ");
 }
 
@@ -754,7 +937,8 @@ function historySentence(entry: ProposalHistoryEntry): string {
   switch (entry.toStatus) {
     case "sent": return "Sent to the client.";
     case "changes_requested": return byClient ? "The client asked for changes." : "Marked as changes asked for.";
-    case "accepted": return byClient ? "The client accepted it." : "Marked accepted.";
+    // One the venue wrote down never reads as the client's own press, whoever is still named beside it.
+    case "accepted": return byClient && (entry.acceptedHow ?? null) === null ? "The client accepted it." : acceptedByVenueWords(entry.acceptedHow, entry.acceptedOn, entry.changedByName);
     case "declined": return byClient ? "The client declined it." : "Marked declined.";
     case "withdrawn": return "Withdrawn.";
     case "expired": return "It ran out.";
