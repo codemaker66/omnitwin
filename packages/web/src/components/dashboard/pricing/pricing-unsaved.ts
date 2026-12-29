@@ -1,10 +1,11 @@
-import type { CompetitorCapture, CompetitorWatch } from "@omnitwin/types";
+import { PRICING_RULE_SEEN_FIELDS, type CompetitorCapture, type CompetitorWatch } from "@omnitwin/types";
 import type { DeskRule, PricingDesk } from "../../../api/pricing-desk.js";
-import type { PricingRule, RateAsItStands, RateChangedSinceSeen } from "../../../api/pricing.js";
-import { LEFT_BLANK, notSavedNowWords, notSavedWords } from "../changed-elsewhere.js";
+import type { PricingRule, RateAsItStands, RateChangedSinceSeen, UpdatePricingRuleInput } from "../../../api/pricing.js";
+import { LEFT_BLANK, notSavedNowWords, notSavedWords, savedElsewhereWords } from "../changed-elsewhere.js";
 import { changedByBoth, changeRecord, unsavedChanges, withChanges, type Changes } from "../record-changes.js";
 import type { CaptureDraft, CompetitorDraft } from "./CompetitorPanels.js";
-import { amountMinor, dateWords, draftOf, moneyWords, priceWords, roomName, type RateDraft } from "./pricing-desk-format.js";
+import { amountMinor, dateWords, draftOf, moneyWords, priceWords, putThereByOwn, roomName, type RateDraft } from "./pricing-desk-format.js";
+import { choiceWords, type ListVat } from "./rate-vat.js";
 
 // ---------------------------------------------------------------------------
 // What a person has typed on the Pricing desk and not saved: a rate, a venue
@@ -39,6 +40,18 @@ export interface RateWords {
   readonly unfinished: readonly UnfinishedDate[];
   /** On its way to the server: it cannot be sent again until that has ended. */
   readonly sending: boolean;
+}
+
+/** A change to a rate that was sent and never answered. */
+export interface LostPress {
+  /** The form it was sent from: the record of its words, and its place on the desk. */
+  readonly record: string;
+  readonly from: string;
+  readonly ruleId: string;
+  /** With what was seen, by which the API still takes it or no longer does. */
+  readonly sent: UpdatePricingRuleInput;
+  /** The last that was said of it; "" once the form was sent again, and what is said there is of that press. */
+  readonly told?: string;
 }
 
 export interface CompetitorWords {
@@ -107,13 +120,14 @@ export function rateStanding(form: RateOpened, rule: DeskRule | null): { readonl
  *  typed. A rate that goes by guest numbers now charges by its bands, so an
  *  amount, a way of charging or a least number changed before it did is left
  *  out. So is a least number of guests unless the rate is charged by the head,
- *  and one of hours unless it is charged by the hour. */
-export function shownChanges(standing: RateDraft, typed: Changes<RateDraft>): Changes<RateDraft> {
+ *  one of hours unless it is charged by the hour, and a VAT where none is asked. */
+export function shownChanges(standing: RateDraft, typed: Changes<RateDraft>, asksVat = true): Changes<RateDraft> {
   const tiered = standing.type === "tiered";
   const type = tiered ? standing.type : withChanges(standing, typed).type;
   return typed.filter(({ field }) => {
     if (field === "minGuests") return type === "per_head";
     if (field === "minHours") return type === "per_hour";
+    if (field === "vatTreatment") return asksVat;
     return !tiered || (field !== "amount" && field !== "type");
   });
 }
@@ -128,7 +142,8 @@ function leastWords(field: "minGuests" | "minHours", least: string): string {
 }
 
 /** One field of a rate as the form's reader would say it. */
-export function rateFieldWords(field: keyof RateDraft, draft: RateDraft, rooms: readonly { readonly id: string; readonly name: string }[]): string {
+export function rateFieldWords(field: keyof RateDraft, draft: RateDraft, rooms: readonly { readonly id: string; readonly name: string }[], vat: ListVat | null = null): string {
+  if (field === "vatTreatment") return vat === null ? LEFT_BLANK : choiceWords(draft.vatTreatment, vat);
   if (field === "amount") {
     const minor = amountMinor(draft.amount);
     return minor !== null ? moneyWords(minor) : draft.amount.trim() === "" ? LEFT_BLANK : `£${draft.amount.trim()}`;
@@ -197,6 +212,13 @@ function standsNow(field: RateChangedSinceSeen["fields"][number], rule: RateAsIt
 /** Where the form holds a field of a rate. */
 function heldIn(field: RateChangedSinceSeen["fields"][number]): keyof RateDraft {
   return field === "appliesFrom" ? "from" : field === "appliesUntil" ? "until" : field;
+}
+
+/** Under a field that the person has typed in, what stands on the list there now: put there by a press of their own that
+ *  nobody answered, or by somebody else. */
+export function besideWords(field: keyof RateDraft, value: string, rule: PricingRule | null, own: readonly UpdatePricingRuleInput[]): string {
+  if (rule === null || !putThereByOwn(rule, PRICING_RULE_SEEN_FIELDS.filter((one) => heldIn(one) === field), own)) return savedElsewhereWords(value);
+  return field === "amount" ? `Your ${value} was saved.` : `Your earlier change was saved: ${value}`;
 }
 
 /** A change to a rate refused for a colleague's. The form goes on over the

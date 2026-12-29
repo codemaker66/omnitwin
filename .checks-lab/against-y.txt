@@ -1,0 +1,2 @@
+src/components/dashboard/payment-plan/__tests__/PaymentPlanSettings.test.tsx
+src/components/dashboard/payment-plan/__tests__/payment-plan-form.test.ts
