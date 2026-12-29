@@ -80,10 +80,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pc-slate__crest > :is(img, svg) {
-    transition: none;
-  }
-
   .pc-slate__crest:active > :is(img, svg) {
     scale: none;
   }
@@ -386,8 +382,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pc-slate-menu__room { transition: none; }
-  .pc-slate__chevron { transition: none; }
   .pc-plane__figure.is-rolling-up,
   .pc-plane__figure.is-rolling-down { animation: none; }
 }

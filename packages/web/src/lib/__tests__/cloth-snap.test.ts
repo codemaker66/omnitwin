@@ -11,10 +11,6 @@ import type { PlacedItem } from "../placement.js";
 
 beforeEach(() => { resetPlacedIdCounter(); });
 
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
 describe("cloth-snap constants", () => {
   it("CLOTH_SNAP_DISTANCE_M is positive", () => {
     expect(CLOTH_SNAP_DISTANCE_M).toBeGreaterThan(0);
@@ -29,10 +25,6 @@ describe("cloth-snap constants", () => {
     expect(CLOTH_SNAP_DISTANCE_RENDER).toBeGreaterThan(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// findNearestTable
-// ---------------------------------------------------------------------------
 
 describe("findNearestTable", () => {
   it("returns null when no items placed", () => {

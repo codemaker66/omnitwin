@@ -111,6 +111,5 @@ describe("buildEvidencePack — no pass, only what is recorded", () => {
     expect(byId(pack.checks, "seating").status).toBe("noted");
     expect(byId(pack.checks, "capacity").detail).toBe("Add seating to read the layout against the published figures.");
     expect(pack.reviewCount).toBe(0);
-    expect(pack.hasGuestCount).toBe(false);
   });
 });

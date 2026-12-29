@@ -66,10 +66,6 @@ export function GuestPaperPage({
 
 export default GuestPaperPage;
 
-// ---------------------------------------------------------------------------
-// Addresses and words
-// ---------------------------------------------------------------------------
-
 /** An unknown or missing `?sheet=` shows the table plan. */
 function sheetFrom(search: string): Sheet {
   const asked = new URLSearchParams(search).get(SHEET_PARAM);
@@ -127,10 +123,6 @@ function inPages<T>(items: readonly T[], size: number): readonly (readonly T[])[
   for (let at = 0; at < items.length; at += size) pages.push(items.slice(at, at + size));
   return pages;
 }
-
-// ---------------------------------------------------------------------------
-// Opening the list from this device
-// ---------------------------------------------------------------------------
 
 /**
  * Reads the device every time the page mounts: removes lists past their day,
@@ -282,10 +274,6 @@ function NotOpened({ planId }: { readonly planId: string }): ReactElement {
     </main>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Printing
-// ---------------------------------------------------------------------------
 
 /** Waits for the page's faces, so the paper is never set in a stand-in font. */
 async function fontsLoaded(): Promise<void> {
@@ -552,10 +540,6 @@ function usePrint(sheet: Sheet, beforePrint?: () => Promise<boolean>): PrintCont
     dismissOtherSheet: () => { setOtherSheet(false); },
   };
 }
-
-// ---------------------------------------------------------------------------
-// The page: the tools, then the sheet
-// ---------------------------------------------------------------------------
 
 function ReadyPaper({
   planId,

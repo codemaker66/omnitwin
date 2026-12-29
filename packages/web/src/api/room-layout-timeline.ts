@@ -11,33 +11,14 @@ import { API_URL } from "../config/env.js";
 import { api, ApiError, getAuthToken } from "./client.js";
 
 export {
-  ROOM_LAYOUT_TIMELINE_MAX_RANGE_MS,
-  RoomLayoutTimelineScopeSchema,
-  RoomLayoutTimelineLocalDateSchema,
-  RoomLayoutTimelineQuerySchema,
-  RoomLayoutTimelineInvalidReasonSchema,
-  RoomLayoutTimelineKeyframeSchema,
-  RoomLayoutTimelineGuestsFigureSchema,
-  RoomLayoutTimelineSeatedCapacityFigureSchema,
-  RoomLayoutTimelineStaffingFigureSchema,
-  RoomLayoutTimelineRevenueFigureSchema,
-  RoomLayoutTimelineFiguresSchema,
-  RoomLayoutTimelineFrameSchema,
-  RoomLayoutTimelineRangeSchema,
   RoomLayoutTimelineResponseSchema,
-  FreezePhaseLayoutSnapshotParamsSchema,
-  FreezePhaseLayoutSnapshotBodySchema,
-  FreezePhaseLayoutSnapshotResponseSchema,
 } from "@omnitwin/types";
 
 export type {
   RoomLayoutTimelineScope,
   RoomLayoutTimelineQuery,
-  RoomLayoutTimelineInvalidReason,
   RoomLayoutTimelineKeyframe,
-  RoomLayoutTimelineFigures,
   RoomLayoutTimelineFrame,
-  RoomLayoutTimelineRange,
   RoomLayoutTimelineResponse,
   FreezePhaseLayoutSnapshotParams,
   FreezePhaseLayoutSnapshotBody,

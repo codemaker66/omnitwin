@@ -4,7 +4,6 @@ import { MeshErrorBoundary } from "./MeshErrorBoundary.js";
 import { GltfFurniture } from "./meshes/GltfFurniture.js";
 import { RoundTableMesh } from "./meshes/RoundTableMesh.js";
 import { TrestleTableMesh } from "./meshes/TrestleTableMesh.js";
-import { ChairMesh } from "./meshes/ChairMesh.js";
 import { PlatformMesh } from "./meshes/PlatformMesh.js";
 import { ProjectorScreenMesh } from "./meshes/ProjectorScreenMesh.js";
 import { ProjectorMesh } from "./meshes/ProjectorMesh.js";
@@ -145,7 +144,6 @@ export type FurnitureMeshKind =
   | "poseur-table"
   | "round-table"
   | "trestle-table"
-  | "chair"
   | "platform"
   | "projector-screen"
   | "laptop"
@@ -174,8 +172,6 @@ export function resolveFurnitureMeshKind(
     case "table":
       if (item.slug.startsWith("poseur-table")) return "poseur-table";
       return item.tableShape === "round" ? "round-table" : "trestle-table";
-    case "chair":
-      return "chair";
     case "stage":
       return "platform";
     case "av":
@@ -269,8 +265,6 @@ function renderMesh(
       return <RoundTableMesh item={item} opacity={opacity} colorOverride={colorOverride} />;
     case "trestle-table":
       return <TrestleTableMesh item={item} opacity={opacity} colorOverride={colorOverride} />;
-    case "chair":
-      return <ChairMesh item={item} opacity={opacity} colorOverride={colorOverride} />;
     case "platform":
       return <PlatformMesh item={item} opacity={opacity} colorOverride={colorOverride} />;
     case "projector-screen":

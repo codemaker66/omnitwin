@@ -1,21 +1,15 @@
 import { create } from "zustand";
 
 export interface FurnitureInspectionState {
-  /** Placed furniture currently shown in the inspection presentation. */
   readonly inspectedPlacedItemId: string | null;
-  /** Generated mesh part highlighted in the inspection presentation. */
   readonly selectedGeneratedPartId: string | null;
   /** Normalized generated-part displacement, from collapsed (0) to fully exploded (1). */
   readonly explodeProgress: number;
-  /** Open a fresh inspection for one placed furniture item. */
   readonly openInspection: (placedItemId: string) => void;
-  /** Close the inspection and discard all presentation-only state. */
   readonly closeInspection: () => void;
-  /** Select a generated mesh part, or clear part selection with null. */
   readonly selectGeneratedPart: (generatedPartId: string | null) => void;
   /** Set normalized explode progress. Values outside [0, 1] are clamped. */
   readonly setExplodeProgress: (progress: number) => void;
-  /** Toggle between collapsed and fully exploded presentation states. */
   readonly toggleExploded: () => void;
 }
 

@@ -12,7 +12,6 @@ import {
   CaptureSessionSchema,
   CreateRuntimePackageRevisionInputSchema,
   LatestRuntimePackageQuerySchema,
-  PublicRoomRuntimeVisualSchema,
   RegisterCaptureControlSourceRecordInputSchema,
   RegisterCaptureSessionInputSchema,
   RegisterAssetVersionInputSchema,
@@ -44,7 +43,6 @@ import {
   type CaptureControlSourceRegistration,
   type CaptureSession,
   type CaptureControlFreshnessStatus,
-  type PublicRoomRuntimeVisual,
   type ReviewedRuntimeProfileId,
   type RuntimeQaRecordRegistration,
   type RegisterRuntimePackageInput,
@@ -92,7 +90,6 @@ import {
 // Public:
 //   GET /assets
 //   GET /assets/runtime-packages/approved-profile?venue=trades-hall&room=reception-room
-//   GET /assets/runtime-packages/public-room-visual?... (retired safe fallback only)
 //   GET /assets/runtime-profiles/:profileId/members/:memberIndex/content.sog
 //
 // Platform-admin/internal:
@@ -847,18 +844,6 @@ function serializeCaptureControlSourceRecord(
     registeredBy: row.registeredBy,
     createdAt: dateToIso(row.createdAt),
     updatedAt: dateToIso(row.updatedAt),
-  });
-}
-
-function unavailablePublicRoomRuntimeVisual(venueSlug: string, roomSlug: string): PublicRoomRuntimeVisual {
-  return PublicRoomRuntimeVisualSchema.parse({
-    venueSlug,
-    roomSlug,
-    runtimeVisualAvailable: false,
-    visualUrl: null,
-    visualLabel: "Visual preview",
-    safeCopy: "Runtime room visual is not currently available for this public preview. Final details are confirmed by the venue team.",
-    humanReviewRequired: true,
   });
 }
 
@@ -1879,24 +1864,6 @@ export async function assetRoutes(
       }, "approved runtime profile lookup unavailable; returning safe fallback state");
       return { data: null };
     }
-  });
-
-  server.get("/runtime-packages/public-room-visual", async (request, reply) => {
-    reply.header("cache-control", "public, max-age=60");
-    const parsedQuery = LatestRuntimePackageQuerySchema.safeParse(request.query);
-    if (!parsedQuery.success) {
-      return validationError(reply, parsedQuery.error.issues);
-    }
-
-    // Retired by design: raw external URLs cannot re-run release gates or
-    // verify physical bytes. Every room must eventually use a reviewed,
-    // anonymous profile-member route. Until then the public UI gets fallback.
-    return {
-      data: unavailablePublicRoomRuntimeVisual(
-        parsedQuery.data.venue,
-        parsedQuery.data.room,
-      ),
-    };
   });
 
   function parseRuntimeAssetRange(request: FastifyRequest, reply: FastifyReply): string | undefined | FastifyReply {

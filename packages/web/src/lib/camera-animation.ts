@@ -181,8 +181,6 @@ export function resolveCameraEyeHeight(
         Math.max(MIN_CUSTOM_EYE_HEIGHT_M, customEyeHeightM),
       );
   }
-  const exhaustive: never = mode;
-  return exhaustive;
 }
 
 function computeReferenceTarget(
@@ -324,14 +322,6 @@ export function computeDefaultBookmarks(
       target: stageTarget,
     },
   ] as const;
-}
-
-/**
- * Advances a camera transition by the given delta time.
- * Returns the new elapsed time, clamped to the transition duration.
- */
-export function advanceTransition(transition: CameraTransition, delta: number): number {
-  return Math.min(transition.duration, transition.elapsed + delta);
 }
 
 /**

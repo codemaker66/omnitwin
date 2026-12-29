@@ -18,7 +18,6 @@ function venueDayNumber(ms: number): number {
 export function decisionAge(decisionAt: string | null, nowMs: number): string | null {
   if (decisionAt === null) return null;
   const decisionMs = Date.parse(decisionAt);
-  if (!Number.isFinite(decisionMs)) return null;
   if (decisionMs < nowMs) return BOARD_COPY.card.decisionOverdue;
   const days = venueDayNumber(decisionMs) - venueDayNumber(nowMs);
   if (days > WEEK_DAYS) return null;

@@ -26,8 +26,6 @@ export interface RoomDimensions {
   readonly labels?: readonly RoomLabel[];
   /** Door markers — small circles on the wall. */
   readonly doors?: readonly DoorMarker[];
-  /** Optional notch cut out of the room (e.g. the bar alcove on the mock). */
-  readonly notch?: RoomNotch;
 }
 
 export interface RoomLabel {
@@ -43,19 +41,9 @@ export interface DoorMarker {
   readonly distanceM: number;
 }
 
-/** Cut-out from the room rectangle (e.g. an L-shape or recess). */
-export interface RoomNotch {
-  readonly x: number;
-  readonly y: number;
-  readonly widthM: number;
-  readonly lengthM: number;
-}
-
 // ---------------------------------------------------------------------------
 // Furniture items
 // ---------------------------------------------------------------------------
-
-export type ItemShape = "round" | "rect" | "dancefloor" | "bar";
 
 interface BaseItem {
   readonly id: string;

@@ -20,7 +20,6 @@ import { prepareFurnitureForOrthographicCapture } from "./layout-timeline-captur
 import { nativeRendererForScene } from "./native-renderer.js";
 import { withNativeSplatCapture } from "./native-splat-scene.js";
 
-/** Capture options. */
 export interface CaptureOptions {
   /** Width in pixels (default 2400 for 300dpi on A4 landscape diagram zone). */
   readonly width?: number;
@@ -111,7 +110,6 @@ export async function captureOrthographic(
   // Substitute the nearest immutable phase keyframe for this render, or the
   // editor's saved layout when no timeline keyframe is mounted.
   try {
-    // Orthographic camera looking straight down
     const halfW = roomWidthRender / 2 + padding;
     const halfL = roomLengthRender / 2 + padding;
 
@@ -136,7 +134,6 @@ export async function captureOrthographic(
       camHalfL, -camHalfL,   // top, bottom (Z axis: negative = front)
       0.1, 200,
     );
-    // High above the middle of the room's bounds, looking straight down.
     camera.position.set(centre.x, 50, centre.z);
     camera.lookAt(centre.x, 0, centre.z);
     camera.updateProjectionMatrix();
@@ -223,21 +220,4 @@ export function copyNativeCapturePixels(
     const sourceRow = flipY ? height - row - 1 : row;
     output.set(pixels.subarray(sourceRow * rowStride, sourceRow * rowStride + rowBytes), row * rowBytes);
   }
-}
-
-/**
- * Converts a data URL to a Blob for upload.
- */
-export function dataUrlToBlob(dataUrl: string): Blob {
-  const commaIdx = dataUrl.indexOf(",");
-  if (commaIdx < 0) return new Blob([], { type: "image/png" });
-  const header = dataUrl.slice(0, commaIdx);
-  const base64 = dataUrl.slice(commaIdx + 1);
-  const mime = header.match(/:(.*?);/)?.[1] ?? "image/png";
-  const raw = atob(base64);
-  const bytes = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) {
-    bytes[i] = raw.charCodeAt(i);
-  }
-  return new Blob([bytes], { type: mime });
 }

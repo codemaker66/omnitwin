@@ -11,8 +11,6 @@ interface ClerkRouteProviderProps {
   readonly children: ReactNode;
 }
 
-declare const __VENVIEWER_CLERK_PUBLISHABLE_KEY__: string | undefined;
-
 function injectedClerkPublishableKey(): string | undefined {
   if (typeof __VENVIEWER_CLERK_PUBLISHABLE_KEY__ === "string") {
     const trimmed = __VENVIEWER_CLERK_PUBLISHABLE_KEY__.trim();

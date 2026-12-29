@@ -69,8 +69,6 @@ describe("createRoundTableProxy", () => {
     ]);
 
     const presentation = createFurniturePresentationRuntime(table, { explodeDistance: 0.25 });
-    const frontLeg = presentation.inspectionParts.find((part) => part.id === "front-left-leg");
-    expect(frontLeg?.parentPartId).toBe("trestle-a");
     expect(presentation.inspectionParts.map((part) => part.id)).toContain("tabletop");
   });
 

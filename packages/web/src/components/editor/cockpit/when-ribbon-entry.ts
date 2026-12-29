@@ -527,9 +527,6 @@ function resolve(
     endMs = instantAt(context, endMinute);
   }
 
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || (liveMs !== null && !Number.isFinite(liveMs))) {
-    return unparsed(HINTS.unreadable);
-  }
   const lengthMs = endMs - startMs;
   if (lengthMs <= 0) return unparsed(HINTS.sameTime);
   if (lengthMs < MIN_INGOT_DURATION_MS) return unparsed(HINTS.tooShort);
