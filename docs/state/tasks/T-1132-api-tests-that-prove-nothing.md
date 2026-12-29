@@ -1,6 +1,6 @@
 # T-1132: tests of the API that prove nothing
 
-- Status: In review, one request after the other. Part A is live (#870, live since 29 December 2026, 09:14 UTC). This request is parts B, C and D, a commit each; each later one adds its own section.
+- Status: In review, one request after the other. Part A is live (#870, live since 29 December 2026, 09:14 UTC), and so are parts B, C and D (#874, live since 29 December 2026, 16:23 UTC). This request is part E.
 - Impact: 1. Effort: medium. Dependencies: none for part A. Part B stands on the first request of T-1136, which took out five test files that part B
   would have cut; part C stands on T-1137, which took four other cases out of `assets.test.ts`. No change to what the site shows or does, no migration, no setting.
 - Source: the reading of the whole code from 24 to 26 December 2026, after T-1131 and T-1135. The owner said yes on 28 December to taking out what it
@@ -197,9 +197,74 @@ and 44.
 - Two readers who had not worked on it compared the cases that go with the ones that stay, one part B, one parts C and D; what came back is named under
   "What stays" and "How it was shown".
 
+## Part E: the next 27 places, 530 lines, in 27 files
+
+Tests under `packages/api` and what serves them. One product file changes, `utils/pagination.ts`, and only in its comments: the program that comes out of it is
+the same. No file went whole. 623 lines went and 93 came in, nearly half of them where three tables became one and where a helper moved up. Of the 27 places 16 went whole,
+8 in part, and 3 stay.
+
+- Ten rows and four bodies of the proposal templates that a template or a replace refuses: nothing at all, a guest count on a price a head, a character that
+  PostgreSQL cannot keep, half of a character of two halves, a moment outside the years 1 to 9999. `proposal-template` in the types package asks them of the same shapes. In
+  `proposal-templates-postgres` stay the rows that show that the route refuses and stores nothing: a claim, 41 lines, two keys it does not know, a blank occasion, a NUL in the name.
+- Words looked for in the source of a route, asked by request instead. A save from an old revision, one overtaken while it waits, and the entry in the history with
+  its source: `older-routes-held-postgres`; two people at once: `placed-object-batch-postgres`. A claim and its secret in one transaction: `route-atomicity-postgres`, two people at once
+  (one 200, one 409) and a failure half-way (500, no owner, the secret kept), and `plan-new-races-postgres`, the claim stopped before each of its statements, the
+  last one too.
+- Words of applied migrations (0046, 0047, 0048, 0073 and 0074), and the place of 0046 in the journal. The deploy stops at a changed applied file by its hash, and
+  `migration-tail-readiness` asks the whole journal.
+- The rehearsal of 0073 and 0075, eight cases in `role-vocabulary-postgres`. It built its own tables, laid old rows on them and ran the text of the two migrations;
+  no code of the product took part. On the migrated database the file still asks that a manager, a sales person and a caterer are invited, admitted and stored, that
+  a manager's edit stands on the feed of changes, and that a role outside the list is refused for a user, for an invitation and, new here, for a membership in each of
+  its two roles: the rehearsal had asked that last one of its own tables only.
+- A manager's and an administrator's first count of an item, on a made-up database: `inventory-managers-postgres` and `venue-inventory-postgres`, on a real one.
+- The price list: a second request signed out (`pricing-rules-read-guard`, and an earlier case of the same file), and a manager at the gate of a new price (a case of the same file goes
+  through all four writes; `pricing-desk-postgres` gets 201).
+- In the same file or beside it: a second case for the same error of zod; the shapes of the link of the paper check; two of its six states, now rows of the table with
+  the other four; the crumbs and the traces of three jobs in the alerts; two statements that change the record of what people were told of a shift.
+- Things that stood twice: a helper that reads the code of an answer, a helper of the revenue tests, one of the event spine under two names, the list of a job's states (now the
+  shared type), and the guard of the integration suite, now imported from where it is written. Three tables of counts are one, with the same 13 titles.
+- A list that the search for work after a commit filled and nobody read. The old and the new search find the same 48 places in the source.
+- Comment banners, step names and comments that say the next line again.
+
+What stays although the reading had named it, because no other test holds it: which secret the sign-in hands to its verifier (`auth-session-token` holds the key too);
+that a supplier's arrival is refused when it is added 31 hours after the start; that the source of the guest-flow route claims nothing about safety; that a save with
+a revision of 0, or one that is no whole number, is refused by the shape of the request; that the candidates of a plan are judged before the transaction begins; that
+the code of a claim never names the enquiries, and that a claim is written to the log; that nobody puts leave on another venue's person; that the service itself,
+behind the route, refuses a first count by a member of staff.
+
+What no test asks from here on: seven of the ten named refusals of 0073 and 0075 over a database that holds a value outside the lists (the other three were asked by no
+test before either), that the two go through over every value the old lists allowed, that they leave everything as it was when they stop and change nothing when they
+run twice, and five indexes of 0073 by name. It matters only to somebody who brings a database from before 26 September up to date.
+
+### How it was shown for part E
+
+- For each case that is still asked elsewhere, the case that stays was read beside it, line by line: the same rule, the same kind of person, the same order of steps.
+- 14 times a line of the product was broken on purpose and the test file of a staying case was run. Each time at least one staying case turned red, and the line was put back.
+- The test files that change were run on their own before and after: 14 here; nine need a database and were read twice instead. Each case that was there before is there
+  afterwards, four of them with another title, or it is one of those taken out, or it became a row of the table beside it.
+
+### Test cases, part E
+
+Counted from the runner's own result, with every row of an `it.each` as a case: 470 before and 438 after, in the 23 test files that change.
+
+### Checked, part E
+
+On GitHub's machines, on one tree with every finished step of the clear-up, part E among them:
+
+- The whole suite of the API, in three parts: 7,532 cases, none failed; the 107 suites that need a real PostgreSQL ran every case. The suite `role-vocabulary-postgres.test.ts`, which this part changes, ran there on a real
+  PostgreSQL: three cases, all pass. So did the three gates with a database of their own: 3,030 cases in 129 files, 72 and 44.
+- `scripts/check.sh` (in the API 222 files with 4,171 cases), and the lint and the types of every package.
+- One of the 203 tests of the workflows' own scripts was red there: it reads every workflow file, and those machines bring one of their own, which is not in the
+  repository.
+- Everything runs again in the pull request's own CI.
+
+### Going back, part E
+
+One plain revert of the request; tried on the state of the branch, it gives back the text of before exactly. The rehearsal stands in a commit of its own on the branch.
+
 ## Going back
 
-The request lands as one commit, so one plain revert brings the three parts back. A single part comes back by applying its own commit of the branch backwards:
+Parts B, C and D landed as one commit, so one plain revert brings the three back. A single part comes back by applying its own commit of the branch backwards:
 part B `98df611b9cd`, part C `7d62c7e38c3`, part D `d06d47e4134`.
 
 To see a file again: `git show 0e673c0af27c005383ecb3abd6c4ff4eaa21e67b:<path>`.

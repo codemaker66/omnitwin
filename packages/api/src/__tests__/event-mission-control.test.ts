@@ -81,21 +81,8 @@ describe("event mission state machines", () => {
 });
 
 describe("event mission persistence contract", () => {
-  it("pins event scope, CAS, idempotency, append-only sequence, and active-state constraints in migration 0046", async () => {
-    const [migration, journal, service] = await Promise.all([
-      readFile(resolve("drizzle/0046_event_mission_control.sql"), "utf-8"),
-      readFile(resolve("drizzle/meta/_journal.json"), "utf-8"),
-      readFile(resolve("src/services/event-mission-control.ts"), "utf-8"),
-    ]);
-    expect(journal).toContain('"tag": "0046_event_mission_control"');
-    expect(migration).toContain('CONSTRAINT "event_missions_event_handoff_fk"');
-    expect(migration).toContain('CONSTRAINT "event_mission_phases_event_phase_fk"');
-    expect(migration).toContain('CONSTRAINT "event_mission_tasks_handoff_task_fk"');
-    expect(migration).toContain('"event_mission_events_idempotency_unique"');
-    expect(migration).toContain('"event_mission_events_mission_sequence_unique"');
-    expect(migration).toContain('"payload" ->> \'kind\' = "kind"');
-    expect(migration).toContain('"event_mission_phases_one_active"');
-    expect(migration).toContain('"event_missions_one_live_per_event"');
+  it("pins event scope, CAS and idempotency in the service", async () => {
+    const service = await readFile(resolve("src/services/event-mission-control.ts"), "utf-8");
     expect(service).toContain("eq(eventMissionPhases.revision, parsed.expectedRevision)");
     expect(service).toContain("eq(eventMissionTasks.revision, parsed.expectedRevision)");
     expect(service).toContain("eq(eventMissionIncidents.revision, parsed.expectedRevision)");

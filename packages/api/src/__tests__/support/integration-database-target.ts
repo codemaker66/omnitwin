@@ -1,25 +1,3 @@
-// ---------------------------------------------------------------------------
-// The one database the API's integration suite (integration.test.ts) may use.
-//
-// The suite creates and deletes users, layouts, placed pieces and enquiries,
-// and needs the seeded Trades Hall venue, so it has a database of its own on
-// the disposable test cluster: never the migrated platform database the
-// required gate runs over, and never DATABASE_URL or an env file. The rule
-// follows the platform gate's (run-platform-postgres-tests.ts): one exact
-// loopback target and no URL parameters, since a PostgreSQL client takes its
-// host and port from the query string over the address's own
-// (postgres-test-target-guards.test.ts).
-// ---------------------------------------------------------------------------
-
-// The target guard lives with the suite's CI gate, which checks it before it
-// migrates or seeds (scripts/run-integration-postgres-tests.ts, T-794); the
-// suite and its refusal tests read it from here.
-export {
-  INTEGRATION_TEST_DATABASE,
-  INTEGRATION_TEST_DATABASE_VARIABLE,
-  integrationTestDatabaseUrl,
-} from "../../scripts/run-integration-postgres-tests.js";
-
 /**
  * The keys that let the app reach a service or a person outside this machine,
  * and that it, or an SDK on its request path, reads from `process.env` itself
