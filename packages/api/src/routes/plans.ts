@@ -8,6 +8,7 @@ import { PlanIdRefSchema, goingByTheSwitches, planNotOpenedAnswer, type PlanCall
 import { loadPlan } from "../services/plan-load.js";
 import { BODY_TOO_LARGE, type PlanSaving } from "../services/plan-save-admit.js";
 import type { RequestLimiter } from "./layouts.js";
+import { registerPlanLinkRoutes } from "./plan-link-routes.js";
 import { closedSaving, registerPlanSaveRoutes } from "./plan-save-routes.js";
 
 // ---------------------------------------------------------------------------
@@ -102,6 +103,7 @@ export async function planRoutes(server: FastifyInstance, opts: PlanRoutesOption
 
   server.setErrorHandler(answerPlanError);
   registerPlanSaveRoutes(server, opts);
+  registerPlanLinkRoutes(server, db);
 
   server.get("/:ref", {
     // Ahead of the general limiter, which lets through any request that
