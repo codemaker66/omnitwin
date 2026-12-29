@@ -1,0 +1,5 @@
+src/components/dashboard/__tests__/ProposalsDesk.payments.test.tsx
+src/components/dashboard/payment-plan/__tests__/PaymentPlanSettings.test.tsx
+src/components/dashboard/payment-plan/__tests__/payment-plan-form.test.ts
+src/components/dashboard/payment-plan/__tests__/payments-css.test.tsx
+src/components/dashboard/proposals/__tests__/payments-draft.test.ts

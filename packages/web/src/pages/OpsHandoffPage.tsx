@@ -8,6 +8,7 @@ import { splitBeoProvenance } from "../lib/beo-provenance.js";
 import "../styles/hallkeeper-register.css";
 import "./OpsHandoffPage.css";
 import { DashboardLayout } from "../components/dashboard/DashboardLayout.js";
+import { ChangedSincePack } from "../components/hallkeeper/ChangedSincePack.js";
 import { ActivityIndicator } from "../components/shared/Activity.js";
 import { deviceZone, zoneNote } from "../components/hallkeeper/sheet-facts.js";
 import { canDraftWithAI } from "../lib/role-capabilities.js";
@@ -173,6 +174,8 @@ export function OpsHandoffPage(): ReactElement {
         <Metric label="Supplier notes" value={bundle.supplierInstructions.length} />
         <Metric label="Compiled" value={formatDateTime(bundle.pack.compiledAt, timeZone)} />
       </section>
+
+      {bundle.pack.eventId !== null && <ChangedSincePack configId={bundle.pack.configId} eventId={bundle.pack.eventId} className="ops-handoff-since" linkClassName="ops-handoff-secondary" />}
 
       <section className="ops-handoff-section">
         <div className="ops-handoff-section-head">

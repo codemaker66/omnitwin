@@ -1,0 +1,6 @@
+src/__tests__/payment-plan.test.ts
+src/__tests__/schedule.test.ts
+src/__tests__/proposal.test.ts
+src/__tests__/vat-on-a-quote.test.ts
+src/__tests__/billing-details.test.ts
+src/__tests__/contracts.test.ts
