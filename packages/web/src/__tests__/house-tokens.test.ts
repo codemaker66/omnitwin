@@ -605,8 +605,6 @@ const REGISTER_EXEMPT: readonly RegExp[] = [
  * makes this list wrong and fails too. Neither can pass quietly.
  */
 const GOLD_HANDOFF: Readonly<Record<string, string>> = {
-  "pages/landing/rite.css": "Lane 2 (retired page, redirected in R1)",
-  "pages/living-hall/living-hall.css": "Lane 2 (retired page, redirected in R1)",
   "twin/measure/measure.css": "Lane 3",
   "twin/shell/FloorConstellation.tsx": "Lane 3",
   "twin/shell/quick-actions.css": "Lane 3",
@@ -677,8 +675,7 @@ const NOT_A_PAGE: readonly RegExp[] = [
   /^components[\\/](?:editor|planner-chrome|planner-hud|truth|evidence)[\\/]/,
   /^components[\\/](?:CameraReferenceComposer|CirculationOverlay|MeasurementOverlay|PlacementHint|SectionSlider|TapeMeasure)\.tsx$/,
   /^components[\\/]shared[\\/](?:FloatingWidgetFrame|RouteArrival)\.css$/,
-  /^pages[\\/](?:BlueprintPage\.tsx|EvidenceChipFixturePage\.css|RoomWalkPage\.css|RoomShowcasePage\.css|TradesHallVisualPage\.css)$/,
-  /^pages[\\/](?:landing|living-hall)[\\/]/,
+  /^pages[\\/](?:BlueprintPage\.tsx|EvidenceChipFixturePage\.css|RoomWalkPage\.css|TradesHallVisualPage\.css)$/,
 ];
 /** What is smaller and may be: two of the client's dock in the planner's shell, and what is only ever on paper. */
 const PAGE_FLOOR_HANDOFF: readonly string[] = [
