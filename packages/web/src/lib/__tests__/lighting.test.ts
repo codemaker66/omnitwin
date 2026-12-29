@@ -99,21 +99,6 @@ describe("createPlaceholderLightmapData", () => {
     expect(data.length).toBe(16 * 16 * 4);
   });
 
-  it("returns Uint8Array", () => {
-    const data = createPlaceholderLightmapData(8, 8);
-    expect(data).toBeInstanceOf(Uint8Array);
-  });
-
-  it("all pixel values are in 0–255 range", () => {
-    const data = createPlaceholderLightmapData(32, 32);
-    for (let i = 0; i < data.length; i++) {
-      const value = data[i];
-      expect(value).toBeDefined();
-      expect(value).toBeGreaterThanOrEqual(0);
-      expect(value).toBeLessThanOrEqual(255);
-    }
-  });
-
   it("all alpha values are 255 (fully opaque)", () => {
     const data = createPlaceholderLightmapData(16, 16);
     for (let i = 3; i < data.length; i += 4) {

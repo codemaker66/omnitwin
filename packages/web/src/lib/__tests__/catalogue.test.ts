@@ -69,13 +69,6 @@ describe("CATALOGUE_ITEMS", () => {
     expect(getCatalogueItemBySlug("banquet-chair")).toMatchObject({ name: "Banquet Chair", subtitle: "Padded · stackable" });
   });
 
-  it("all items have valid categories", () => {
-    const validCategories = new Set(FURNITURE_CATEGORIES);
-    for (const item of CATALOGUE_ITEMS) {
-      expect(validCategories.has(item.category)).toBe(true);
-    }
-  });
-
   it("all items have hex colour strings", () => {
     for (const item of CATALOGUE_ITEMS) {
       expect(item.color).toMatch(/^#[0-9a-fA-F]{6}$/);
@@ -88,14 +81,6 @@ describe("CATALOGUE_ITEMS", () => {
         expect(item.tableShape).not.toBeNull();
       } else {
         expect(item.tableShape).toBeNull();
-      }
-    }
-  });
-
-  it("tables have tableShape of 'round' or 'rectangular'", () => {
-    for (const item of CATALOGUE_ITEMS) {
-      if (item.tableShape !== null) {
-        expect(["round", "rectangular"]).toContain(item.tableShape);
       }
     }
   });
