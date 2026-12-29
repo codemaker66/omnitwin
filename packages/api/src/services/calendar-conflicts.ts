@@ -136,13 +136,6 @@ function overlaps(aStart: number, aEnd: number, bStart: number, bEnd: number): b
   return aStart < bEnd && bStart < aEnd;
 }
 
-/** The Diary's liveness rule, shared with the public availability read
- *  (isLiveBooking in @omnitwin/types), so the two can never disagree about
- *  which holds and bookings still stand. */
-function isLive(row: ConflictBookingInput): boolean {
-  return isLiveBooking(row);
-}
-
 function chronological(
   a: { readonly startMs: number; readonly id: string },
   b: { readonly startMs: number; readonly id: string },
@@ -241,7 +234,7 @@ function sharedRoomConflicts(input: DetectCalendarConflictsInput): CalendarConfl
   };
   for (const booking of input.bookings) {
     const { kind } = booking;
-    if (!isLive(booking) || (kind !== "ink" && kind !== "hold" && kind !== "internal_block")) continue;
+    if (!isLiveBooking(booking) || (kind !== "ink" && kind !== "hold" && kind !== "internal_block")) continue;
     claim(booking.spaceId, {
       id: booking.id, eventId: booking.eventId, startMs: booking.startsAt.getTime(), endMs: booking.endsAt.getTime(), booking: { ...booking, kind }, phase: null,
     });
@@ -336,7 +329,7 @@ export function detectCalendarConflictsInDetail(input: DetectCalendarConflictsIn
   const uncoveredGaps: UncoveredTurnaroundGap[] = [];
   const shortTurnarounds: ShortTurnaround[] = [];
 
-  const liveBookings = input.bookings.filter(isLive);
+  const liveBookings = input.bookings.filter(isLiveBooking);
   const inks = liveBookings.filter((row) => row.kind === "ink");
   const holds = liveBookings.filter((row) => row.kind === "hold");
   const viewings = liveBookings.filter((row) => row.kind === "viewing");

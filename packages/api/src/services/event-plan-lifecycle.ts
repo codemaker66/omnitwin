@@ -5,7 +5,6 @@ import {
   NotificationSchema,
   RecordEventPlanChangeInputSchema,
   type ChangeFeedItem,
-  type EventPlanAudienceRole,
   type EventPlanNotificationSeverity,
   type EventPlanRiskLevel,
   type FloorChange,
@@ -25,19 +24,12 @@ type NotificationRow = typeof eventPlanNotifications.$inferSelect;
 type AcknowledgementRow = typeof eventPlanChangeAcknowledgements.$inferSelect;
 type ChangeConnection = Database | Parameters<Parameters<Database["transaction"]>[0]>[0];
 
-function toIso(value: Date): string {
-  return value.toISOString();
-}
 function notificationSeverityForRisk(riskLevel: EventPlanRiskLevel): EventPlanNotificationSeverity {
   switch (riskLevel) {
     case "blocker": return "urgent";
     case "attention": return "attention";
     case "info": return "info";
   }
-}
-
-function uniqueRoles(roles: readonly EventPlanAudienceRole[]): EventPlanAudienceRole[] {
-  return [...new Set(roles)];
 }
 
 export function serializeEventPlanChange(row: ChangeRow): ChangeFeedItem {
@@ -61,7 +53,7 @@ export function serializeEventPlanChange(row: ChangeRow): ChangeFeedItem {
     audienceRoles: row.audienceRoles,
     riskLevel: row.riskLevel,
     requiresHallkeeperAcknowledgement: row.requiresHallkeeperAcknowledgement,
-    createdAt: toIso(row.createdAt),
+    createdAt: row.createdAt.toISOString(),
   });
 }
 
@@ -70,7 +62,7 @@ export function serializeEventPlanChange(row: ChangeRow): ChangeFeedItem {
  *  whether it has no place of its own on the board's day (FloorChangeSchema). */
 export function serializeFloorChange(row: ChangeRow, eventWide: boolean): FloorChange {
   const movedTo = row.moveToSpaceId !== null && row.moveToStartsAt !== null && row.moveToEndsAt !== null
-    ? { spaceId: row.moveToSpaceId, startsAt: toIso(row.moveToStartsAt), endsAt: toIso(row.moveToEndsAt) }
+    ? { spaceId: row.moveToSpaceId, startsAt: row.moveToStartsAt.toISOString(), endsAt: row.moveToEndsAt.toISOString() }
     : null;
   return FloorChangeSchema.parse({ ...serializeEventPlanChange(row), movedTo, eventWide });
 }
@@ -87,8 +79,8 @@ export function serializeNotification(row: NotificationRow, readAt: Date | null)
     body: row.body,
     severity: row.severity,
     actionPath: row.actionPath,
-    createdAt: toIso(row.createdAt),
-    readAt: readAt === null ? null : toIso(readAt),
+    createdAt: row.createdAt.toISOString(),
+    readAt: readAt === null ? null : readAt.toISOString(),
   });
 }
 
@@ -100,7 +92,7 @@ export function serializeAcknowledgement(row: AcknowledgementRow): HallkeeperAck
     acknowledgedBy: row.acknowledgedBy,
     acknowledgedByRole: row.acknowledgedByRole,
     note: row.note,
-    createdAt: toIso(row.createdAt),
+    createdAt: row.createdAt.toISOString(),
   });
 }
 
@@ -109,7 +101,7 @@ export async function recordEventPlanChange(
   input: RecordEventPlanChangeInput,
 ): Promise<ChangeFeedItem> {
   const parsed = RecordEventPlanChangeInputSchema.parse(input);
-  const audienceRoles = uniqueRoles(parsed.audienceRoles);
+  const audienceRoles = [...new Set(parsed.audienceRoles)];
 
   return db.transaction(async (tx) => {
     const [change] = await tx.insert(eventPlanChanges).values({

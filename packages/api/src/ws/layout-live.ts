@@ -261,8 +261,8 @@ export class LayoutLiveHub {
     this.#sendTo(targets, { type: "live.presence", participants: this.participants(configId) });
   }
 
-  /** False when the frame could not be serialised (it is then sent to no one). */
-  #sendTo(connections: Iterable<LayoutLiveConnection>, frame: Record<string, unknown>): boolean {
+  /** A frame that could not be serialised is sent to no one. */
+  #sendTo(connections: Iterable<LayoutLiveConnection>, frame: Record<string, unknown>): void {
     // Only live ops may be skipped for a lagging member: they are absolute
     // state, superseded by the next frame or a refetch. Presence, commit
     // announcements and revocation always go.
@@ -273,7 +273,7 @@ export class LayoutLiveHub {
       text = JSON.stringify({ ...payload, serverNowMs: this.#clock() });
     } catch {
       // Schemas bound every relayed field; this is the last line, never the first.
-      return false;
+      return;
     }
     for (const connection of connections) {
       // A member who cannot keep up misses frames rather than growing memory:
@@ -285,6 +285,5 @@ export class LayoutLiveHub {
         // A broken socket never breaks the loop; close/sweep handles it.
       }
     }
-    return true;
   }
 }
