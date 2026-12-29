@@ -5,6 +5,7 @@ import {
   jsonDepth,
   planDocumentDigest,
   type PlanReader,
+  type StoredPlanDocumentV1,
 } from "@omnitwin/types";
 import {
   PLAN_SAVE_LIMITS,
@@ -44,6 +45,10 @@ import { PlanIdRefSchema, openPlanFor, planNotOpenedAnswer, type PlanCaller, typ
 // person's.
 // ---------------------------------------------------------------------------
 
+/** What an entry in the history that holds a document says of where it came from: a save, or an earlier version that was brought back. */
+export const DOCUMENT_VERSION = { saved: "plan_document", broughtBack: "plan_document_back" } as const;
+export const DOCUMENT_VERSIONS: readonly string[] = Object.values(DOCUMENT_VERSION);
+
 /** A refusal's body: the words of the house's envelope and nothing else. */
 type Refused<Status extends number> = { readonly kind: "refused"; readonly status: Status; readonly body: PlanRefusalBody };
 
@@ -59,6 +64,8 @@ export type AdmittedSave =
     readonly address: string;
     /** The size of the save's body as sent. */
     readonly bytes: number;
+    /** A save that brings an earlier version back (services/plan-earlier.ts): which one, and what it held. */
+    readonly back?: { readonly revision: number; readonly document: StoredPlanDocumentV1 };
   }
   // 500 is the sign-in's own, when no token can be verified here at all: the load answers the same.
   | Refused<400 | 401 | 403 | 404 | 413 | 422 | 500 | 503>;
@@ -145,6 +152,14 @@ function piecesSent(body: Readonly<Record<string, unknown>>): number | null {
     count += 1 + (Array.isArray(stacked) ? stacked.length : 0);
   }
   return count;
+}
+
+/**
+ * Whether the document holds words that not every reader of its plan is given: a note, or what the plan is for. The id
+ * of a save worked out from them would say whether somebody guessed them right.
+ */
+export function planCarriesWithheldWords(document: PlanSentDocumentV1): boolean {
+  return document.brief !== null || planCarriesNote(document);
 }
 
 /** Whether a piece or a stack member carries a note. An empty note is no note. */

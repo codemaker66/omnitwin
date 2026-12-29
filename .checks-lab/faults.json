@@ -1,0 +1,235 @@
+{
+ "offered-though-the-venue-works-with-it": {
+  "file": "packages/api/src/services/plan-claim.ts",
+  "from": "return !await isInVenueWork(tx, plan.id);",
+  "to": "return true;"
+ },
+ "offered-to-the-venue-without-the-secret": {
+  "file": "packages/api/src/services/plan-claim.ts",
+  "from": "if (reader !== \"maker\" && !await madeThisPlan(tx, plan.id, caller.claimSecret)) return false;",
+  "to": ""
+ },
+ "every-plan-of-nobodys-goes": {
+  "file": "packages/api/src/services/plan-keep.ts",
+  "from": "isNull(configurations.userId), nothingKeeps(db, now)))",
+  "to": "isNull(configurations.userId)))"
+ },
+ "no-day-in-the-load": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "? await hoursUntilRemoved(tx, plan.id) : null",
+  "to": "? null : null"
+ },
+ "no-day-in-the-state": {
+  "file": "packages/api/src/routes/plan-save-routes.ts",
+  "from": "? await hoursUntilRemoved(tx, plan.id) : null",
+  "to": "? null : null"
+ },
+ "page-offered-to-whoever-has-no-secret": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "if (record?.about.canClaim !== true || !online",
+  "to": "if (!online",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-offered-without-a-connection": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "canClaim !== true || !online ||",
+  "to": "canClaim !== true ||",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-offered-again-while-one-waits": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": " || personGone || takes !== null) return [];",
+  "to": " || personGone) return [];",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-signed-out-and-no-way-in": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "return notice?.kind === \"not-in-account\" ? [\"sign-in\"] : [];",
+  "to": "return [];",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-offered-out-of-reach": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "return stopped !== null && isOutOfReach(stopped.cause) ? [] : [\"to-account\"];",
+  "to": "return [\"to-account\"];",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-goes-before-the-save-has-landed": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "  if (isOffered && state.phase === \"saving\") return;\n",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-the-wish-outlives-its-moment": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "  turn.set({ takes: null });\n  if (!isOffered) return;",
+  "to": "  if (!isOffered) return;\n  turn.set({ takes: null });",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-claims-with-nobody-signed-in": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "if (person === NOBODY) turn.emit({ type: \"go\", to: { kind: \"sign-in\" }, takes });\n  else if (sends(turn))",
+  "to": "if (sends(turn))",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-the-sign-in-forgets-the-wish": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "turn.emit({ type: \"go\", to: { kind: \"sign-in\" }, takes });",
+  "to": "turn.emit({ type: \"go\", to: { kind: \"sign-in\" } });",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-the-ended-sign-in-forgets-the-wish": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "...(state.notice?.kind === \"not-in-account\" && state.record !== null ? { takes: state.record.about.id } : {})",
+  "to": "...{}",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-done-and-not-written-down": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "class: \"owned\", canClaim: false, removedAfterHours: null",
+  "to": "class: record.about.class",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-a-lost-answer-is-a-no": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "known: answer.kind === \"no-token\" || (saysNo(answer) && refusalOf(answer)?.code !== \"ALREADY_CLAIMED\")",
+  "to": "known: true",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-already-in-one-is-a-no": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": " && refusalOf(answer)?.code !== \"ALREADY_CLAIMED\")",
+  "to": ")",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-whose-it-is-never-read": {
+  "file": "packages/studio-bridge/src/core/protocol/judging.ts",
+  "from": "read.about.class === \"owned\" && read.about.canShare ?",
+  "to": "read.about.class === \"owned\" ?",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-the-doubt-is-never-settled": {
+  "file": "packages/studio-bridge/src/core/protocol/judging.ts",
+  "from": "  if (turn.state.notice?.kind === \"not-in-account\") turn.set(",
+  "to": "  if (false) turn.set(",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-denied-and-still-in-doubt": {
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": "if (turn.state.notice?.kind === \"not-in-account\" && meaning.kind === \"denied\"",
+  "to": "if (false && meaning.kind === \"denied\"",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-old-wish-still-good": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": " && this.ports.clock.wallNow() - said[\"at\"] < TIMING.signInMs",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-wish-good-with-nobody-in": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "return person !== NOBODY && said !== null",
+  "to": "return said !== null",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-wish-read-more-than-once": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "      device.remove(\"tab\", key);\n",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-no-day-said": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "  if (hours === null || saved === undefined) return [];",
+  "to": "  return [];",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-a-day-gone-by": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "until > wallNow ? NOBODYS_WORDS.keptUntil(moment(new Date(until).toISOString(), wallNow)) : NOBODYS_WORDS.over",
+  "to": "NOBODYS_WORDS.keptUntil(moment(new Date(until).toISOString(), wallNow))",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-the-open-end-of-another-tab": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": " || isOpenHere(turn.state)",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-nothing-offered-beside-an-old-save": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "if (isOwed(state)) return [];",
+  "to": "if (hasUnsent(state)) return [];",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-brought-back-before-it-is-known": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "canRestore(state) && !hasUnsent(state)",
+  "to": "canRestore(state)",
+  "by": [
+   "protocol/people"
+  ]
+ },
+ "page-wakes-with-no-connection": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (this.state !== null && page.online() !== this.state.online) this.happened({ type: \"page\", what: page.online() ? \"online\" : \"offline\" });",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-the-secret-goes-in-the-header": {
+  "file": "packages/studio-bridge/src/browser/network.ts",
+  "from": "claim: (planId, auth, timeoutMs) => ask({ method: \"POST\", path: `/configurations/${segment(planId)}/claim`, auth: { token: auth.token, claimSecret: null }, body: { claimSecret: auth.claimSecret }, timeoutMs }),",
+  "to": "claim: (planId, auth, timeoutMs) => ask({ method: \"POST\", path: `/configurations/${segment(planId)}/claim`, auth: { token: auth.token, claimSecret: null }, body: { claimSecret: auth.claimSecret }, timeoutMs }),",
+  "by": [
+   "browser/network"
+  ]
+ }
+}
