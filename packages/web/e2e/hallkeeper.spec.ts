@@ -307,6 +307,19 @@ test.describe("Hallkeeper Page", () => {
 // its row, and every label reads at 4.5:1.
 // ---------------------------------------------------------------------------
 
+/** The same sheet with its plan: a table, and one of its chairs with a note of its own. */
+const SEATED_SHEET = HallkeeperSheetV2Schema.parse({
+  ...MOCK_SHEET,
+  floorPlan: {
+    coordinateSpace: "real_m_v1", outline: [{ x: 0, z: 0 }, { x: 21, z: 0 }, { x: 21, z: 10 }, { x: 0, z: 10 }],
+    objects: [
+      { name: "6ft Round Table", category: "table", x: 6, z: 5, widthM: 1.83, depthM: 1.83, collisionType: "cylinder" as const },
+      { name: "Banquet Chair", category: "chair", x: 6, z: 3.8, widthM: 0.45, depthM: 0.5, collisionType: "box" as const, note: "Sesame allergy" },
+      { name: "Banquet Chair", category: "chair", x: 6, z: 6.2, widthM: 0.45, depthM: 0.5, collisionType: "box" as const },
+    ].map((piece, n) => ({ ...piece, objectId: `00000000-0000-4000-8000-00000000030${String(n)}`, assetDefinitionId: `00000000-0000-4000-8000-00000000040${piece.category === "table" ? "0" : "1"}`, rotationY: 0, scale: 1 })),
+  },
+});
+
 test.describe("Hallkeeper Page — on a phone", () => {
   test("reads at arm's length: 16 px rows and fields, 3:1 checkboxes, nothing under 12 px", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -327,7 +340,7 @@ test.describe("Hallkeeper Page — on a phone", () => {
   test("opens on the checklist, shows the plan on request, and lets a stage's content flow", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await seedAuthenticatedPlanner(page);
-    await mockSheetData(page);
+    await mockSheetData(page, SEATED_SHEET);
     await page.goto(`/hallkeeper/${CONFIG_ID}`);
     const plan = page.getByRole("region", { name: "Room plan" });
     const setup = page.getByRole("region", { name: "Setup workspace" });
@@ -337,6 +350,14 @@ test.describe("Hallkeeper Page — on a phone", () => {
     await page.getByRole("group", { name: "Show on this phone" }).getByRole("button", { name: "Plan" }).click();
     await expect(plan.getByText("Saved event layout")).toBeVisible();
     await expect(setup).toBeHidden();
+
+    // The list counts the guest's chair in its table's line: its note stands above the list, and leads to the chair.
+    await page.getByRole("group", { name: "Show on this phone" }).getByRole("button", { name: "Checklist" }).click();
+    await expect(setup.getByRole("region", { name: "On chairs at the tables" }).getByRole("listitem")).toHaveText(/Sesame allergy.*1 chair/u);
+    await setup.getByRole("button", { name: "Locate note 1 on floor plan" }).click();
+    await expect(setup).toBeHidden();
+    await expect(plan.locator('[data-highlighted="true"]')).toHaveCount(1);
+    await expect(plan.getByText("1 Sesame allergy", { exact: true })).toBeInViewport();
 
     // A stage brings its work back, and its content flows with the page:
     // no scroll box inside the scrolling page.

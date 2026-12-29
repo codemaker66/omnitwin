@@ -1,0 +1,97 @@
+{
+ "h1-the-block-is-gone": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "<ChairNotes notes={chairNotes} shownNote",
+  "to": "<ChairNotes notes={[]} shownNote"
+ },
+ "h2-the-search-hides-it": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "<ChairNotes notes={chairNotes} shownNote",
+  "to": "<ChairNotes notes={chairNotes.filter(({ note }) => note.includes(search))} shownNote"
+ },
+ "h3-only-on-the-first-page": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "<ChairNotes notes={chairNotes} shownNote",
+  "to": "<ChairNotes notes={currentPage === 0 ? chairNotes : []} shownNote"
+ },
+ "h4-a-line-does-not-take-over": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "{ setNoteSought(null); onHighlight(key); }",
+  "to": "{ onHighlight(key); }"
+ },
+ "h5-a-note-does-not-take-over": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "{ onHighlight(null); setNoteSought(note);",
+  "to": "{ setNoteSought(note);"
+ },
+ "h6-the-phone-does-not-turn-to-the-plan": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "setNoteSought(note); setReference(false); setPhoneView(\"plan\");",
+  "to": "setNoteSought(note); setReference(false);"
+ },
+ "h7-the-plan-has-no-numbers": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "onMarkerClick={locate} chairNotes={chairNotes}",
+  "to": "onMarkerClick={locate} chairNotes={[]}"
+ },
+ "h8-no-way-to-clear": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "(highlightedRowKey !== null || shownNote !== null) &&",
+  "to": "highlightedRowKey !== null &&"
+ },
+ "h9-the-words-are-not-under-the-plan": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "{!reference && shownNote !== null",
+  "to": "{!reference && shownNote !== null && highlightedRowKey !== null"
+ },
+ "h10-its-chairs-do-not-stand-out": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "const highlighted = current !== undefined || (looksForNote &&",
+  "to": "const highlighted = current !== undefined || (!looksForNote &&"
+ },
+ "h11-every-noted-chair-stands-out": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "marks.some(({ note, chair }) => note === shownNote && chair.object === object)",
+  "to": "marks.some(({ chair }) => chair.object === object)"
+ },
+ "h12-the-sought-number-lies-under-the-others": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "[...chairNotes.filter(({ note }) => note !== shownNote), ...chairNotes.filter(({ note }) => note === shownNote)]",
+  "to": "[...chairNotes.filter(({ note }) => note === shownNote), ...chairNotes.filter(({ note }) => note !== shownNote)]"
+ },
+ "h13-no-keyboard-on-the-numbers": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "event.stopPropagation(); onNoteClick(note); }\n          },",
+  "to": "event.stopPropagation(); }\n          },"
+ },
+ "h14-the-print-says-nothing": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "{chairNotes.length > 0 && <section className=\"hk-chair-notes\">",
+  "to": "{chairNotes.length > 9 && <section className=\"hk-chair-notes\">"
+ },
+ "h15-the-printed-plan-has-no-numbers": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "onMarkerClick={() => undefined} chairNotes={chairNotes} />",
+  "to": "onMarkerClick={() => undefined} />"
+ },
+ "h16-its-own-count-of-chairs": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "count === 1 ? \"1 chair\"",
+  "to": "count <= 2 ? \"1 chair\""
+ },
+ "i1-numbers-of-their-own": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "return chairs.length === 0 ? [] : [{ number, note, chairs }];",
+  "to": "return chairs.length === 0 ? [] : [{ number: number - 1, note, chairs }];"
+ },
+ "i2-every-piece-with-the-words": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "const chairs = seated.filter((chair) => chair.note === note)",
+  "to": "const chairs = (sheet.floorPlan?.objects ?? []).filter((chair) => chair.note === note)"
+ },
+ "i3-the-first-chair-only": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "map((chair) => chair.objectId);\n    return chairs.length",
+  "to": "map((chair) => chair.objectId).slice(0, 1);\n    return chairs.length"
+ }
+}

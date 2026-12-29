@@ -11,6 +11,7 @@ import {
   otherMeals,
   PLANNER_TIME_NO_BOOKING,
   readyByWords,
+  seatedChairNotes,
   setupFromWords,
   sheetClock,
   sheetNoteMarkers,
@@ -1064,11 +1065,18 @@ const PLAN_NOTES_HEADING = "Notes on the plan";
 /**
  * The plan's numbered notes that no setup line carries, so every number on
  * the plan can still be looked up. The manifest normally carries each one
- * under its item; this keeps a note whose piece it lost.
+ * under its item; this keeps a note whose piece it lost. A chair at a table
+ * is such a piece where the chairs have no line: only what dresses it says its
+ * note then, and a table's or another piece's line with the same words does
+ * not. They are about somebody else.
  */
-function planNoteUnits(doc: Doc, steps: readonly SetupStep[], markers: ReadonlyMap<string, number>, geometry: RowGeometry): Unit[] {
-  const printed = new Set(steps.flatMap((step) => step.items.flatMap((item) => item.notes)));
-  const loose = [...markers].filter(([note]) => !printed.has(note)).sort((a, b) => a[1] - b[1]);
+function planNoteUnits(doc: Doc, sheet: HallkeeperSheetV2, steps: readonly SetupStep[], markers: ReadonlyMap<string, number>, geometry: RowGeometry): Unit[] {
+  const items = steps.flatMap((step) => step.items);
+  const saidBy = (lines: readonly SetupItem[]): ReadonlySet<string> => new Set(lines.flatMap((item) => item.notes));
+  const printed = saidBy(items);
+  const saidOfChairs = saidBy(items.filter((item) => item.seats !== null || item.accessory));
+  const onChairs = seatedChairNotes(sheet);
+  const loose = [...markers].filter(([note]) => !(onChairs.has(note) ? saidOfChairs : printed).has(note)).sort((a, b) => a[1] - b[1]);
   if (loose.length === 0) return [];
   const heading: Unit = { height: 16, need: 16 + lineHeight(doc, TYPE.note) * 2, draw: (y) => { drawLine(doc, TYPE.overline, PLAN_NOTES_HEADING, geometry.nameX, y + 2); } };
   return [heading, ...loose.flatMap(([note, number]) => [...noteLineUnits(doc, note, number, geometry), { height: 4, draw: () => undefined }])];
@@ -1080,8 +1088,8 @@ function planNoteUnits(doc: Doc, steps: readonly SetupStep[], markers: ReadonlyM
  * tables' lines leave the chairs to it. A setup short enough to sit under the
  * brief on page 1 (`compact`, given the steps without the chairs line) keeps
  * each table's chairs on its own line instead, so a short sheet stays one
- * page; the seated chairs' notes then go to the next line that carries them,
- * or among the plan's notes after the steps.
+ * page; the seated chairs' notes then go to an accessory's line that carries
+ * them, or among the plan's notes after the steps.
  */
 function stepUnits(doc: Doc, sheet: HallkeeperSheetV2, setup: readonly SetupStep[], x: number, width: number, compact = false): Unit[] {
   const markers = sheetNoteMarkers(sheet);
@@ -1097,7 +1105,7 @@ function stepUnits(doc: Doc, sheet: HallkeeperSheetV2, setup: readonly SetupStep
       const keep = rows.slice(0, 3).reduce((sum, unit) => sum + unit.height, 0);
       return [stepHeadUnit(doc, step, index, sheet.venue.timezone, x, width, keep), ...rows, { height: 12, draw: () => undefined }];
     }),
-    ...planNoteUnits(doc, steps, markers, geometry),
+    ...planNoteUnits(doc, sheet, steps, markers, geometry),
   ];
 }
 
@@ -1234,7 +1242,7 @@ export function setupPage(flow: Flow, sheet: HallkeeperSheetV2, copyLine: string
     drawLine(doc, TYPE.bodyQuiet, "Nothing is placed in this layout yet.", X, flow.y + 14);
     flow.y += 40;
     // The plan's numbers still need their words when no line carries them.
-    const loose = planNoteUnits(doc, [], sheetNoteMarkers(sheet), { left: X, right: X + W, nameX: X, nameW: W, whereX: X + W, whereW: 0 });
+    const loose = planNoteUnits(doc, sheet, [], sheetNoteMarkers(sheet), { left: X, right: X + W, nameX: X, nameW: W, whereX: X + W, whereW: 0 });
     if (loose.length > 0) {
       flow.lanes([loose]);
       flow.y += 12;
