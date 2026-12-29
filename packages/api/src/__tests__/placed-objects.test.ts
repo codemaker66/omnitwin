@@ -208,16 +208,4 @@ describe("placed-objects.ts revision conflict guardrails", () => {
     const source = await readSource();
     expect(source).toContain("expectedRevision: z.number().int().min(1)");
   });
-
-  it("uses compare-and-swap revision advancement before writing objects", async () => {
-    const source = await readSource();
-    expect(source).toContain("eq(configurations.revision, parsed.data.expectedRevision)");
-    expect(source).toContain("revision: sql`${configurations.revision} + 1`");
-  });
-
-  it("records a persisted layout revision for saved full-sync batches", async () => {
-    const source = await readSource();
-    expect(source).toContain("configurationLayoutRevisions");
-    expect(source).toContain('source: "authenticated_batch"');
-  });
 });

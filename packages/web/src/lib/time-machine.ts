@@ -4,7 +4,7 @@ import type { ActionContext } from "./action-log.js";
 import { asJson } from "./action-log.js";
 import { LAYOUT_RESTORE_INTENT } from "./action-log-intents.js";
 import { ReplayDeltaSchema, applyDelta, replayActions, type ReplayObject } from "./action-log-replay.js";
-import { changeHistoryRows } from "./change-history-model.js";
+import { ACTOR_LABEL, changeHistoryRows } from "./change-history-model.js";
 
 // ---------------------------------------------------------------------------
 // time-machine — the payoff of the G4 Action log (03 §1).
@@ -27,12 +27,6 @@ import { changeHistoryRows } from "./change-history-model.js";
 //
 // Pure: no store reads, no I/O. Ids and timestamps arrive via ActionContext.
 // ---------------------------------------------------------------------------
-
-const ACTOR_LABEL: Record<string, string> = {
-  operator: "Operator",
-  ai: "AI",
-  system: "System",
-};
 
 export interface DocumentAtOrdinal {
   readonly objects: readonly ReplayObject[];

@@ -3,10 +3,6 @@ import { VenueIdSchema } from "./venue.js";
 import { SpaceIdSchema } from "./space.js";
 import { UserIdSchema } from "./user.js";
 
-// ---------------------------------------------------------------------------
-// Configuration ID — UUID v4
-// ---------------------------------------------------------------------------
-
 export const ConfigurationIdSchema = z.uuid();
 
 export type ConfigurationId = z.infer<typeof ConfigurationIdSchema>;
@@ -20,10 +16,6 @@ export const CONFIGURATION_STATUSES = ["draft", "published"] as const;
 export const ConfigurationStatusSchema = z.enum(CONFIGURATION_STATUSES);
 
 export type ConfigurationStatus = z.infer<typeof ConfigurationStatusSchema>;
-
-// ---------------------------------------------------------------------------
-// Layout Style — how furniture is arranged in the space
-// ---------------------------------------------------------------------------
 
 export const LAYOUT_STYLES = [
   "ceremony",
@@ -39,10 +31,6 @@ export const LAYOUT_STYLES = [
 export const LayoutStyleSchema = z.enum(LAYOUT_STYLES);
 
 export type LayoutStyle = z.infer<typeof LayoutStyleSchema>;
-
-// ---------------------------------------------------------------------------
-// Visibility — who can see this configuration
-// ---------------------------------------------------------------------------
 
 export const VISIBILITY_OPTIONS = ["private", "staff", "public"] as const;
 

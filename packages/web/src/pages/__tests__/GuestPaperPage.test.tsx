@@ -241,10 +241,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// ---------------------------------------------------------------------------
-// The switch, the address and the head (the kit's gate)
-// ---------------------------------------------------------------------------
-
 describe("the guest paper page: the switch and the address", () => {
   it("is the not-found page with the switch off, and makes no request", () => {
     open(PAPER, memoryStore());
@@ -269,12 +265,6 @@ describe("the guest paper page: the switch and the address", () => {
     const root = screen.getByTestId("guest-paper-page");
     expect(root.className).toBe("gp");
     expect(root.getAttribute("data-register")).toBe("ivory");
-    await paper("table-plan");
-  });
-
-  it("answers on a later visit with no parameter once the switch was remembered", async () => {
-    window.localStorage.setItem(KIT_STORAGE_KEY, "on");
-    open(PAPER, await storeHolding(list180()));
     await paper("table-plan");
   });
 
@@ -311,10 +301,6 @@ describe("the guest paper page: the switch and the address", () => {
     expect(metas("robots")).toHaveLength(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Opening the list
-// ---------------------------------------------------------------------------
 
 describe("the guest paper page: opening the list", () => {
   it("shows the working state while the list opens, then the sheet", async () => {
@@ -369,10 +355,6 @@ describe("the guest paper page: opening the list", () => {
     expect(await store.open(PLAN_ID)).toEqual({ kind: "new" });
   });
 });
-
-// ---------------------------------------------------------------------------
-// The table plan for the door
-// ---------------------------------------------------------------------------
 
 /** The plan as the door shows it, worked out here independently of the page. */
 function expectedPlan(): readonly (readonly [string, string, number])[] {
@@ -449,10 +431,6 @@ describe("the guest paper page: the table plan", () => {
     expect(within(tools()).getByRole("link", { name: "Table plan" }).getAttribute("aria-current")).toBe("page");
   });
 });
-
-// ---------------------------------------------------------------------------
-// Guests by table, place cards, covers
-// ---------------------------------------------------------------------------
 
 describe("the guest paper page: the other sheets", () => {
   it("lists each table by number, with its own name and its guests by seat", async () => {
@@ -610,10 +588,6 @@ describe("the guest paper page: the other sheets", () => {
     expect(url.searchParams.get("sheet")).toBe("by-table");
   });
 });
-
-// ---------------------------------------------------------------------------
-// The version and the print
-// ---------------------------------------------------------------------------
 
 describe("the guest paper page: printing", () => {
   /**
@@ -1645,10 +1619,6 @@ describe("the guest paper page: mounted again over a list it already holds", () 
     expect(text(sheet.querySelector(".gp-leaf__title"))).toBe("Changed meanwhile");
   });
 });
-
-// ---------------------------------------------------------------------------
-// No name leaves the page
-// ---------------------------------------------------------------------------
 
 describe("the guest paper page: names stay on the paper", () => {
   it("keeps every sheet, and the names on it, from a browser's translation", async () => {

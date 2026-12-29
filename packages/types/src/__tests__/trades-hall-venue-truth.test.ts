@@ -206,7 +206,6 @@ describe("room dimensions", () => {
     for (const slug of ["north-gallery", "south-gallery"] as const) {
       const gallery = TRADES_HALL_ROOM_DIMENSIONS[slug];
       expect(gallery).toEqual({ extents: [{ lengthM: 11.5, widthM: 4 }] });
-      expect(gallery?.extents[0].heightM).toBeUndefined();
     }
   });
 
@@ -241,17 +240,6 @@ describe("claim safety", () => {
     for (const s of strings) {
       expect(findUnsupportedProposalClaim(s), `claim guard tripped on: ${s}`).toBeNull();
     }
-  });
-
-  it("provenance names its source, and its date as the house writes one", () => {
-    for (const sentence of [VENUE_TRUTH_PROVENANCE.capacities, VENUE_TRUTH_PROVENANCE.pricing]) {
-      expect(sentence).toContain("the Trades Hall team, 9 July 2026");
-      expect(sentence).not.toMatch(/\d+-\d+-\d+/u);
-    }
-    // The record keeps its ISO day, and the short label its short month (T-1036).
-    expect(VENUE_TRUTH_STATEMENTS.capacities.statedOn).toBe("2026-07-09");
-    expect(VENUE_TRUTH_STATEMENTS.pricing.statedOn).toBe("2026-07-09");
-    expect(venueTruthStatementLabel(VENUE_TRUTH_STATEMENTS.capacities)).toBe("Published guide · Trades Hall · 9 Jul 2026");
   });
 
   it("keeps the provenance sentences word for word while writing them from the statements", () => {

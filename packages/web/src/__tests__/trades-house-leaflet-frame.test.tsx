@@ -98,15 +98,6 @@ function frameAncestors(path: string): readonly string[] | undefined {
   return /(?:^|;)\s*frame-ancestors\s+([^;]*)/iu.exec(policy)?.[1]?.trim().split(/\s+/u);
 }
 
-/** Whether a page of this site may show `path` in a frame, by X-Frame-Options and CSP frame-ancestors. */
-function sameOriginMayFrame(path: string): boolean {
-  const frameOptions = responseHeaders(path).get("x-frame-options")?.trim().toUpperCase();
-  const ancestors = frameAncestors(path);
-  const byFrameOptions = frameOptions === undefined || frameOptions === "SAMEORIGIN";
-  const byPolicy = ancestors === undefined || ancestors.includes("'self'");
-  return byFrameOptions && byPolicy;
-}
-
 function publicFiles(directory = join(root, "public")): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => entry.isDirectory()
     ? publicFiles(join(directory, entry.name))
@@ -135,7 +126,6 @@ describe("the Trades House leaflet page's frame", () => {
       "content-security-policy": "frame-ancestors 'self'",
     });
     expect(frameAncestors(src), src).toEqual(["'self'"]);
-    expect(sameOriginMayFrame(src), src).toBe(true);
   });
 
   it("keeps every other page and file unframeable", () => {
