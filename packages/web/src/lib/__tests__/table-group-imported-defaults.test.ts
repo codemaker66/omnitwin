@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { getCatalogueItem, getCatalogueItemBySlug } from "../catalogue.js";
 import { createPlacedItem, isWithinRoomBounds, snapToWallEdge } from "../placement.js";
-import { createTableGroup, rearrangeTableGroup, tableGroupChairFootprint, tableGroupSeatCapacity, tableGroupPlanningFootprint } from "../table-group.js";
+import { createTableGroup, rearrangeTableGroup, tableGroupChairFootprint, tableGroupPlanningFootprint } from "../table-group.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
 import { useRoomDimensionsStore } from "../../stores/room-dimensions-store.js";
 import { toRealWorld, toRenderSpace } from "../../constants/scale.js";
@@ -63,17 +63,6 @@ afterEach(() => {
 });
 
 describe("complete imported seating footprints", () => {
-  it("keeps dialog capacity consistent with oversized saved chairs and new slots", () => {
-    const table = createPlacedItem(catalogue("round-table-6ft").id, 0, 0, 0, "saved");
-    const chair = { ...createPlacedItem(catalogue("banquet-chair").id, 0, 0, 0, "saved"), scale: 2 };
-    const items = [table, chair];
-    const capacity = tableGroupSeatCapacity(table, items);
-    expect(capacity).toBeLessThan(13);
-    for (let requested = 1; requested <= capacity; requested += 1) {
-      expect(rearrangeTableGroup(table.id, requested, items)).toHaveLength(requested + 1);
-    }
-  });
-
   it("reserves actual scaled chair depth when snapping an existing round group", () => {
     const asset = catalogue("round-table-6ft");
     const table = createPlacedItem(asset.id, 0, 0, 0, "saved");

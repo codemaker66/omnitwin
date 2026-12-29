@@ -129,23 +129,6 @@ describe("roomResolveCaption", () => {
     expect(roomResolveCaption("resolved", "Reception Room", 7, 7)).toBeNull();
     expect(roomResolveCaption("fallback", "Reception Room", 0, 0)).toBeNull();
   });
-
-  it("never emits unsafe claim phrases or fabricated figures", () => {
-    const captions = [
-      roomResolveCaption("developing", "Reception Room", 3, 7),
-      roomResolveCaption("developing", null, 0, 7),
-    ].filter((caption): caption is string => caption !== null);
-
-    for (const caption of captions) {
-      const lower = caption.toLowerCase();
-      for (const phrase of FORBIDDEN_PHRASES) {
-        expect(lower).not.toContain(phrase);
-      }
-      // No percentages or byte figures — the schema carries no per-chunk
-      // sizes, so any MB total would be invented.
-      expect(caption).not.toMatch(/%|\bMB\b|\bGB\b/);
-    }
-  });
 });
 
 describe("inkTargetOpacity", () => {

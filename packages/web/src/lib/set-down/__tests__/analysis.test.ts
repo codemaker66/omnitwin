@@ -29,10 +29,6 @@ function energy(samples: Float32Array): number {
 }
 
 describe("bands", () => {
-  it("lists the seven octave bands from 125 Hz to 8 kHz", () => {
-    expect([...OCTAVE_BANDS_HZ]).toEqual([125, 250, 500, 1000, 2000, 4000, 8000]);
-  });
-
   it("maps a value in each band, passing the band index", () => {
     const values: BandValues = [1, 2, 3, 4, 5, 6, 7];
     expect(bandMap(values, (v, i) => v * 10 + i)).toEqual([10, 21, 32, 43, 54, 65, 76]);

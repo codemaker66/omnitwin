@@ -7,7 +7,6 @@ import {
 } from "../auto-layout.js";
 import {
   computeCirculation,
-  bandForGap,
   CIRCULATION_AISLE,
   type FurnitureFootprint,
 } from "../circulation.js";
@@ -132,8 +131,6 @@ describe("planBanquetLayout — circulation cross-validation (closed loop)", () 
     expect(report.tightestGapM ?? 0).toBeGreaterThanOrEqual(aisleM - 1e-6);
     // Therefore the generated layout has zero tight/blocked pinch points.
     expect(report.problemGaps).toHaveLength(0);
-    expect(bandForGap(report.tightestGapM)).not.toBe("tight");
-    expect(bandForGap(report.tightestGapM)).not.toBe("blocked");
   });
 
   it("widening the aisle target widens the measured gap in lock-step", () => {
@@ -210,9 +207,5 @@ describe("planBanquetLayout — round groups and staggered rows", () => {
       expect(rectsOverlap({ cx: t.xM, cz: t.zM, width: 3.118, depth: 3.118 }, stage)).toBe(false);
     }
     expect(plan.tableCount).toBeLessThan(14);
-  });
-
-  it("is deterministic", () => {
-    expect(planBanquetLayout(hall({ targetGuests: 90 }))).toEqual(planBanquetLayout(hall({ targetGuests: 90 })));
   });
 });

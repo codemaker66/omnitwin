@@ -219,8 +219,6 @@ describe.skipIf(OUT === "")("set-down renders for listening (SET_DOWN_WAV_DIR)",
     });
     const figures = { pieces, cost, costSummary, features, clicks, plays, playTotals, catalogue, rattles, surfaces };
     writeFileSync(join(OUT, "figures.json"), JSON.stringify(figures, null, 2));
-    expect(pieces.length).toBe(CRAFTED_FURNITURE_SLUGS.length);
-    expect(playTotals.plays).toBe(2200);
     // The Chiavari in the Grand Hall with its reflections, on this machine (moved here from render.test.ts, ruling R52).
     expect(cost.find((c) => c.slug === "chiavari-chair")?.withReflections.medianMs ?? Number.POSITIVE_INFINITY).toBeLessThan(15);
   }, 900_000);

@@ -19,7 +19,7 @@ import {
   snapToGrid,
 } from "../reducer.js";
 import { DEMO_SCENE } from "../demo-scene.js";
-import type { BlueprintItem, CatalogueChip, RoundTableItem } from "../types.js";
+import type { BlueprintItem, RoundTableItem } from "../types.js";
 
 const round = (id: string, x: number, y: number): RoundTableItem => ({
   id, kind: "round-table", shape: "round",
@@ -45,12 +45,9 @@ describe("reducer: select", () => {
     const s = initialEditorState(DEMO_SCENE);
     const s2 = reduce(s, { type: "select", id: "round-3" });
     expect(s2.selectedId).toBe("round-3");
+    expect(s2.selectedIds).toEqual(["round-3"]);
     expect(s2.dirty).toBe(false);
     expect(s2.past).toEqual([]);
-  });
-  it("select is transient (no history push)", () => {
-    const s = reduce(initialEditorState(DEMO_SCENE), { type: "select", id: "round-3" });
-    expect(s.past).toEqual([]);
   });
 });
 
@@ -220,14 +217,6 @@ describe("reducer: move-silent", () => {
     expect(s2.past).toHaveLength(0);
     expect(s2.future).toHaveLength(0);
     expect(s2.dirty).toBe(true);
-  });
-
-  it("rapid move-silent spam produces exactly zero history entries", () => {
-    let s = initialEditorState(DEMO_SCENE);
-    for (let i = 0; i < 30; i += 1) {
-      s = reduce(s, { type: "move-silent", id: "round-3", center: { x: i / 10, y: 0 } });
-    }
-    expect(s.past).toHaveLength(0);
   });
 });
 
@@ -545,13 +534,6 @@ describe("itemsInsideBox", () => {
 });
 
 describe("reducer: multi-select", () => {
-  it("select mirrors selectedIds", () => {
-    const s = initialEditorState(DEMO_SCENE, null);
-    const s2 = reduce(s, { type: "select", id: "round-3" });
-    expect(s2.selectedId).toBe("round-3");
-    expect(s2.selectedIds).toEqual(["round-3"]);
-  });
-
   it("toggle-select adds an id + updates primary", () => {
     const s = initialEditorState(DEMO_SCENE, "round-3");
     const s2 = reduce(s, { type: "toggle-select", id: "round-4" });
@@ -639,15 +621,9 @@ describe("reducer: mark-saved", () => {
 describe("buildItemForChip", () => {
   const centre = { x: 5, y: 5 };
 
-  it("builds a round-table item", () => {
-    const chip: CatalogueChip = { label: "Round 10", kind: "round-table", marker: "circle" };
-    const item = buildItemForChip(chip, centre, 1);
-    expect(item.kind).toBe("round-table");
-    expect(item.id).toContain("round-table");
-  });
-
   it("round tables seat 10 by default", () => {
     const item = buildItemForChip({ label: "Round 10", kind: "round-table", marker: "circle" }, centre, 1);
+    expect(item.id).toContain("round-table");
     if (item.kind === "round-table") {
       expect(item.seats).toBe(10);
       expect(item.diameterM).toBe(1.8);

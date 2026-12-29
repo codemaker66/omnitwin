@@ -78,10 +78,6 @@ describe("placement constants", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// snapToGrid
-// ---------------------------------------------------------------------------
-
 describe("snapToGrid", () => {
   it("snaps to nearest grid line", () => {
     expect(snapToGrid(0)).toBe(0);
@@ -105,10 +101,6 @@ describe("snapToGrid", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// snapPositionToGrid
-// ---------------------------------------------------------------------------
-
 describe("snapPositionToGrid", () => {
   it("returns [snapped x, 0, snapped z]", () => {
     const result = snapPositionToGrid(0.1, 0.1);
@@ -122,10 +114,6 @@ describe("snapPositionToGrid", () => {
     expect(result[1]).toBe(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// computeRotatedFootprint
-// ---------------------------------------------------------------------------
 
 describe("computeRotatedFootprint", () => {
   it("no rotation: halfW = renderWidth/2, halfD = renderDepth/2", () => {
@@ -161,10 +149,6 @@ describe("computeRotatedFootprint", () => {
     expect(computeRotatedFootprint(smallItem, 0, Number.NaN)).toEqual(base);
   });
 });
-
-// ---------------------------------------------------------------------------
-// isWithinRoomBounds
-// ---------------------------------------------------------------------------
 
 describe("isWithinRoomBounds", () => {
   it("center of room is valid", () => {
@@ -204,7 +188,6 @@ describe("isWithinRoomBounds", () => {
   });
 
   it("custom room dims — Grand Hall interior rejects in small room", () => {
-    // x=8 is valid in Grand Hall (halfW=21) but out of bounds in small room (halfW=5)
     const smallRoom: SpaceDimensions = { width: 10, length: 10, height: 5 };
     expect(isWithinRoomBounds(8, 0, smallItem, 0, smallRoom)).toBe(false);
   });
@@ -212,8 +195,7 @@ describe("isWithinRoomBounds", () => {
   it("rejects an item whose footprint crosses the room edge even when its center is inside", () => {
     const smallRoom: SpaceDimensions = { width: 10, length: 10, height: 5 };
     // 1m item -> 0.5m half-width. A centre at 4.75 is inside the wall at 5,
-    // but the footprint reaches 5.25 and crosses it. (This read 4.5 back when
-    // the render scale doubled every footprint.)
+    // but the footprint reaches 5.25 and crosses it.
     expect(isWithinRoomBounds(4.75, 0, smallItem, 0, smallRoom)).toBe(false);
   });
 
@@ -224,18 +206,11 @@ describe("isWithinRoomBounds", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// getPlacementViolations
-// ---------------------------------------------------------------------------
-
 describe("getPlacementViolations", () => {
   beforeEach(() => { resetPlacedIdCounter(); });
 
   it("returns an outside_room violation when the exact footprint crosses the wall", () => {
     const smallRoom: SpaceDimensions = { width: 10, length: 10, height: 5 };
-    // 4.75, not 4.5 — see the isWithinRoomBounds case above: a 1m item now has
-    // a 0.5m half-width, so the centre has to sit closer to the wall for the
-    // footprint to actually cross it.
     const violations = getPlacementViolations(4.75, 0, smallItem, 0, [], new Set(), 0, smallRoom);
     expect(violations).toContainEqual({
       kind: "outside_room",
@@ -302,22 +277,15 @@ describe("getPlacementViolations", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// snapToWallEdge — custom room dims
-// ---------------------------------------------------------------------------
-
 describe("snapToWallEdge with custom room dims", () => {
   const smallRoom: SpaceDimensions = { width: 10, length: 10, height: 5 };
 
   it("snaps item to right wall of small room (halfW=5)", () => {
-    // Item at x=4.6, item half-width ≈ 1 render unit → gap to wall = 5 - (4.6+1) = -0.6, within threshold
     const result = snapToWallEdge(4.6, 0, smallItem, 0, smallRoom);
     expect(result.x).toBeCloseTo(5 - toRenderSpace(smallItem.width) / 2);
   });
 
   it("does NOT snap to Grand Hall wall when room is smaller", () => {
-    // With small room, x=19 is outside the room (halfW=5), not near any wall inside it
-    // The snap threshold is 1.5; dist from right wall (5) = 5 - (19 + 1) = -15, no snap
     const result = snapToWallEdge(19, 0, smallItem, 0, smallRoom);
     expect(result.x).toBe(19); // no snap — way outside the room
   });
@@ -338,10 +306,6 @@ describe("snapToWallEdge with custom room dims", () => {
     );
   });
 });
-
-// ---------------------------------------------------------------------------
-// generatePlacedId / createPlacedItem
-// ---------------------------------------------------------------------------
 
 const LOCAL_ID_RE = /^local-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -444,10 +408,6 @@ describe("checkCollision", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// getGroupMemberIds
-// ---------------------------------------------------------------------------
-
 describe("getGroupMemberIds", () => {
   beforeEach(() => { resetPlacedIdCounter(); });
 
@@ -479,10 +439,6 @@ describe("getGroupMemberIds", () => {
     expect(ids.has("nonexistent")).toBe(true);
   });
 });
-
-// ---------------------------------------------------------------------------
-// dragMovingIds
-// ---------------------------------------------------------------------------
 
 describe("dragMovingIds", () => {
   beforeEach(() => { resetPlacedIdCounter(); });
@@ -589,10 +545,6 @@ describe("createPlacedItem y position", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Platform / stage item for stacking tests
-// ---------------------------------------------------------------------------
-
 const platformItem: CatalogueItem = {
   id: "platform",
   slug: "platform",
@@ -618,10 +570,6 @@ const micStandItem = catalogueFixture("mic-stand");
 const projectorItem = catalogueFixture("projector");
 const laptopItem = catalogueFixture("laptop");
 const microphoneItem = catalogueFixture("microphone");
-
-// ---------------------------------------------------------------------------
-// computeSurfaceHeight
-// ---------------------------------------------------------------------------
 
 describe("computeSurfaceHeight", () => {
   beforeEach(() => { resetPlacedIdCounter(); });
@@ -673,7 +621,6 @@ describe("computeSurfaceHeight", () => {
 
   it("respects platform footprint boundaries", () => {
     const p = createPlacedItem("platform", 0, 0);
-    // Platform is 2.44m wide → render width = 4.88. Half = 2.44
     // A point just inside the edge should hit
     expect(computeSurfaceHeight(
       toRenderSpace(2.44 / 2) - 0.01,
@@ -780,10 +727,6 @@ describe("checkCollision 3D", () => {
     expect(checkCollision(halfW - 0.02, 0, platformItem, 0, placed, new Set(), 0, 0)).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// snapToPlatformEdge
-// ---------------------------------------------------------------------------
 
 describe("snapToPlatformEdge", () => {
   beforeEach(() => { resetPlacedIdCounter(); });
