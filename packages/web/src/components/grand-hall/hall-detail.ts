@@ -224,34 +224,6 @@ export function detailTile(key: number): { readonly wall: number; readonly colum
   throw new Error(`No detail tile ${String(key)}`);
 }
 
-/**
- * Wall-local (u, v) of atlas texture coordinates on wall `index` (in
- * HALL_WALLS): wallAtlasUv's inverse, as the shader computes it.
- */
-export function wallLocalFromAtlas(index: number, s: number, t: number): [number, number] {
-  const wall = HALL_WALLS[index];
-  if (wall === undefined) throw new Error(`No hall wall ${String(index)}`);
-  const [x0, y0] = WALL_ATLAS_ORIGIN[wall.id];
-  return [(s * WALL_ATLAS_SIZE - x0) / WALL_ATLAS_PPM, WALL_ATLAS_V_MAX - ((1 - t) * WALL_ATLAS_SIZE - y0) / WALL_ATLAS_PPM];
-}
-
-/**
- * The tile over wall-local (u, v) on wall `index` and the texture
- * coordinates of the point inside it (gutter included; row 0 of a tile's
- * data at the top, as decoded), as the shader finds them.
- */
-export function detailTileAt(index: number, u: number, v: number): { readonly column: number; readonly row: number; readonly x: number; readonly y: number } {
-  const grid = wallGrid(index);
-  const t = WALL_ATLAS_V_MAX - v;
-  const column = Math.min(Math.max(Math.floor(u / DETAIL_PITCH), 0), grid.columns - 1);
-  const row = Math.min(Math.max(Math.floor(t / DETAIL_PITCH), 0), grid.rows - 1);
-  return {
-    column, row,
-    x: ((u - column * DETAIL_PITCH) / DETAIL_TEXEL + DETAIL_GUTTER) / DETAIL_TILE_TEXELS,
-    y: ((t - row * DETAIL_PITCH) / DETAIL_TEXEL + DETAIL_GUTTER) / DETAIL_TILE_TEXELS,
-  };
-}
-
 // ---------------------------------------------------------------------------
 // The published index
 // ---------------------------------------------------------------------------
@@ -649,24 +621,17 @@ export interface HallDetailStats {
   /** GPU bytes held now: the slots' array once a tile has arrived, the staging tile once used, the index. */
   readonly gpuBytes: number;
   readonly wanted: number;
-  /** Of the wanted tiles, those resident. */
-  readonly wantedResident: number;
   readonly inFlight: number;
   /** Decoded tiles waiting for a slot or a frame. */
   readonly waiting: number;
   readonly fading: number;
-  readonly indexLoaded: boolean;
   readonly requested: number;
   readonly fetched: number;
-  readonly bytesFetched: number;
   readonly failures: number;
   /** Fetches given up because their tile was no longer wanted (not failures). */
   readonly abandoned: number;
   readonly uploads: number;
   readonly evictions: number;
-  readonly lastUploadMs: number;
-  readonly maxUploadMs: number;
-  readonly maxUpdateMs: number;
 }
 
 const IDLE = 0;
@@ -741,7 +706,6 @@ export class HallDetailLayer {
   /** Every texture node sampling the slots, pointed at the array once it exists. */
   private readonly arrayNodes: TextureNode[] = [];
   private stagingUsed = false;
-  private heldFade: number | null = null;
   private readonly staging: DataTexture;
   private readonly indexData: Uint8Array<ArrayBuffer>;
   private readonly options: HallDetailOptions;
@@ -766,7 +730,7 @@ export class HallDetailLayer {
   private readonly lastDirection = new Vector3();
   private lastTime: number | null = null;
   private frame = 0;
-  private readonly counters = { requested: 0, fetched: 0, bytesFetched: 0, failures: 0, abandoned: 0, uploads: 0, evictions: 0, lastUploadMs: 0, maxUploadMs: 0, maxUpdateMs: 0 };
+  private readonly counters = { requested: 0, fetched: 0, failures: 0, abandoned: 0, uploads: 0, evictions: 0 };
   private disposed = false;
   /** The decoder stopped for good (DetailDecoder.broken): the walls stay as they are, nothing more is fetched. */
   private stopped = false;
@@ -826,8 +790,9 @@ export class HallDetailLayer {
     const y0 = pick(HALL_WALLS.map((spec) => WALL_ATLAS_ORIGIN[spec.id][1]));
     const columns = pick(DETAIL_WALLS.map((grid) => grid.columns));
     const rowBase = pick(DETAIL_WALLS.map((_, index) => index * DETAIL_ROWS));
-    // wallLocalFromAtlas and detailTileAt per fragment: u along the wall and
-    // t down from WALL_ATLAS_V_MAX, in metres.
+    // The wall-local place of the atlas's texel (wallAtlasUv's inverse) and the tile over it: u along the wall and
+    // t down from WALL_ATLAS_V_MAX, in metres. Row 0 of a tile's data is
+    // at its top, as decoded, and its coordinates include the gutter.
     const u = atlas.x.mul(WALL_ATLAS_SIZE).sub(x0).div(WALL_ATLAS_PPM);
     const t = float(1).sub(atlas.y).mul(WALL_ATLAS_SIZE).sub(y0).div(WALL_ATLAS_PPM);
     const column = u.div(DETAIL_PITCH).floor().clamp(float(0), columns.sub(1));
@@ -890,7 +855,6 @@ export class HallDetailLayer {
     this.lastTime = now;
 
     const selection = selectDetailTiles(index, frame, this.slots, this.selection);
-    const held = this.heldFade;
     const { wants, visible, density } = selection;
     for (const key of selection.wanted) {
       this.lastWanted[key] = this.frame;
@@ -945,7 +909,6 @@ export class HallDetailLayer {
         const levels = this.decoded.get(key);
         this.decoded.delete(key);
         if (levels === undefined) continue;
-        const began = this.now();
         try {
           this.upload(frame.renderer, free, levels);
         } catch {
@@ -957,9 +920,6 @@ export class HallDetailLayer {
           // The copies took the levels' bytes at once (writeTexture, texSubImage): the buffers go back to the worker.
           this.decoder?.recycle(levels);
         }
-        const took = this.now() - began;
-        this.counters.lastUploadMs = took;
-        this.counters.maxUploadMs = Math.max(this.counters.maxUploadMs, took);
         this.counters.uploads += 1;
         this.slotTile[free] = key;
         this.slot[key] = free;
@@ -992,12 +952,11 @@ export class HallDetailLayer {
     for (let s = 0; s < this.slots; s++) {
       const key = this.slotTile[s] ?? -1;
       if (key < 0) continue;
-      // A held fade (holdFade) stands in for the target of every tile fading in.
-      const goal = held !== null && this.target[key] === 1 ? held : this.target[key] ?? 0;
+      const goal = this.target[key] ?? 0;
       const current = this.fade[key] ?? 0;
       if (current === goal) continue;
       step ??= reducedMotion() ? 1 : Math.min(Math.max(frame.delta, 0) / DETAIL_FADE_SECONDS, DETAIL_FADE_STEP);
-      const stepped = held !== null ? goal : goal > current ? Math.min(goal, current + step) : Math.max(goal, current - step);
+      const stepped = goal > current ? Math.min(goal, current + step) : Math.max(goal, current - step);
       const next = Math.abs(goal - stepped) < 1e-6 ? goal : stepped;
       this.fade[key] = next;
       this.writeIndex(key);
@@ -1005,7 +964,6 @@ export class HallDetailLayer {
       if (next !== goal) fading += 1;
     }
     if (changed) this.index.needsUpdate = true;
-    this.counters.maxUpdateMs = Math.max(this.counters.maxUpdateMs, this.now() - now);
     const waitingUploads = frame.renderer !== null && this.decoded.size > 0;
     return { active: fading > 0 || waitingUploads || changed, wakeMs: heldBack ? DETAIL_WAKE_MS : retryIn };
   }
@@ -1068,7 +1026,6 @@ export class HallDetailLayer {
     load(detailTileUrl(key), controller.signal).then((bytes) => {
       if (this.disposed || controller.signal.aborted) throw new Error("Detail tile abandoned");
       this.counters.fetched += 1;
-      this.counters.bytesFetched += bytes.byteLength;
       return decoder.decode(bytes);
     }).then((levels) => {
       if (this.disposed || !current()) {
@@ -1176,14 +1133,6 @@ export class HallDetailLayer {
     this.onChange?.();
   }
 
-  /**
-   * Holds every resident tile that is wanted at `fade` from the next frame
-   * (null lets the fades run again): for measuring a cross-fade frame by frame.
-   */
-  holdFade(fade: number | null): void {
-    this.heldFade = fade === null ? null : Math.min(1, Math.max(0, fade));
-  }
-
   stats(): HallDetailStats {
     let resident = 0;
     let fading = 0;
@@ -1198,8 +1147,8 @@ export class HallDetailLayer {
       slots: this.slots, budgetBytes: this.slots * DETAIL_SLOT_BYTES + DETAIL_SLOT_BYTES + indexBytes,
       residentTiles: resident, residentBytes: resident * DETAIL_SLOT_BYTES,
       gpuBytes: (this.array === null ? 4 : this.slots * DETAIL_SLOT_BYTES) + (this.stagingUsed ? DETAIL_SLOT_BYTES : 0) + indexBytes,
-      wanted: this.selection.wanted.length, wantedResident: this.selection.wanted.filter((key) => (this.slot[key] ?? -1) >= 0).length,
-      inFlight: this.controllers.size, waiting: this.decoded.size, fading, indexLoaded: this.published !== null, ...this.counters,
+      wanted: this.selection.wanted.length,
+      inFlight: this.controllers.size, waiting: this.decoded.size, fading, ...this.counters,
     };
   }
 

@@ -85,12 +85,10 @@ function roomWorld(): GhostWorld {
   return createGhostWorld(usePlacementStore.getState().placedItems, useRoomDimensionsStore.getState().dimensions);
 }
 
-/** How a piece is set down: what the pointer is over, and the store's stock (B2) where it is known. */
+/** How a piece is set down: what the pointer is over. */
 export interface PlaceInHandOptions {
   /** The placed piece under the pointer or finger, if any. */
   readonly pieceUnderPointer?: string | null;
-  /** Usable stock (lib/card-stock), for staff: absent reads the store's as registered (currentStoreStock); null never refuses. */
-  readonly stock?: UsableStock | null;
 }
 
 /**
@@ -173,7 +171,7 @@ export function placePieceInHand(invalidate: () => void, options: PlaceInHandOpt
 
   const before = placeState.placedItems;
   if (card !== null) {
-    const stock = options.stock === undefined ? currentStoreStock() : options.stock;
+    const stock = currentStoreStock();
     const ids = placeCardAt(card, { x, z, y }, placeState.ghostRotation, { stock });
     standAsideFrom(before);
     // The card goes down once the store has none left for another (B2): "None left in store · Round of 10".

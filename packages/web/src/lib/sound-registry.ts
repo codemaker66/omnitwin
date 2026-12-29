@@ -137,17 +137,6 @@ function toolbarContext(): AudioContext | null {
   return toolbarCtx;
 }
 
-/** Toggle global mute for toolbar sounds. Returns new muted state. */
-export function toggleToolbarMute(): boolean {
-  toolbarMuted = !toolbarMuted;
-  return toolbarMuted;
-}
-
-/** Returns true if toolbar sounds are muted. */
-export function isToolbarMuted(): boolean {
-  return toolbarMuted;
-}
-
 /** Set toolbar sound mute state directly. */
 export function setToolbarMuted(value: boolean): void {
   toolbarMuted = value;

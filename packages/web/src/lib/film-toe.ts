@@ -130,64 +130,6 @@ export function filmCurve(colour: readonly [number, number, number], exposure: n
 }
 
 /**
- * The light a photograph adds to every channel as it arrives at the curve, so
- * that Neutral's own toe, taken from the sum, leaves what a toe of `toe` would
- * have left. `least` is the least channel arriving, before the addition.
- * Nothing at Neutral's toe; the whole 0.04 at no toe, for a least channel of
- * 0.04 or more.
- */
-export function photographLiftFor(least: number, toe: number): number {
-  const arriving = Math.max(least, 0);
-  // What the toe asked for leaves of the least channel.
-  const kept = arriving - filmToeOffset(arriving, toe);
-  // The least channel Neutral's toe turns into that.
-  const fed = kept < NEUTRAL_TOE ? Math.sqrt(kept / NEUTRAL_CURVATURE) : kept + NEUTRAL_TOE;
-  return fed - arriving;
-}
-
-/** What follows a material's colour on the way to the curve, on plain numbers. */
-export interface OutputStage {
-  /** The renderer's exposure. */
-  readonly exposure: number;
-  /** The grade's gain per channel; ones where no pipeline draws. */
-  readonly whiteBalance: readonly [number, number, number];
-  /** The grade's saturation; 1 where no pipeline draws. */
-  readonly saturation: number;
-  /** The vignette's shade at the fragment, 1 at the centre and where no pipeline draws. */
-  readonly shade: number;
-}
-
-/** A material's colour as it arrives at the curve after `stage` (scene-grade.ts: balance, saturation, shade, then exposure). */
-export function arrivingColour(colour: readonly [number, number, number], stage: OutputStage): [number, number, number] {
-  const r = colour[0] * stage.whiteBalance[0];
-  const g = colour[1] * stage.whiteBalance[1];
-  const b = colour[2] * stage.whiteBalance[2];
-  const grey = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  const reach = stage.exposure * stage.shade;
-  return [
-    (grey + (r - grey) * stage.saturation) * reach,
-    (grey + (g - grey) * stage.saturation) * reach,
-    (grey + (b - grey) * stage.saturation) * reach,
-  ];
-}
-
-/**
- * A photograph's colour with the lift for `toe` added, on plain numbers: the
- * shader's twin, for tests and tools. An equal amount in every channel after
- * the white balance passes through the saturation unchanged, so the lift is
- * divided by the exposure, the shade and each channel's gain.
- */
-export function liftedPhotograph(colour: readonly [number, number, number], stage: OutputStage, toe: number): [number, number, number] {
-  const arriving = arrivingColour(colour, stage);
-  const lift = photographLiftFor(Math.min(arriving[0], arriving[1], arriving[2]), toe) / (stage.exposure * stage.shade);
-  return [
-    colour[0] + lift / stage.whiteBalance[0],
-    colour[1] + lift / stage.whiteBalance[1],
-    colour[2] + lift / stage.whiteBalance[2],
-  ];
-}
-
-/**
  * A photograph's colour with the lift for `filmToe` added, as shader nodes.
  * `sceneOutput` says what follows the draw this fragment is in; outside the
  * view's own frame the lift is nothing. What reaches the curve is worked out

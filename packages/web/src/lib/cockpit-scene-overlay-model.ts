@@ -66,16 +66,8 @@ export function shouldLoadReplay(visibility: OverlayVisibility, activeMode: Cock
     || layers.routeConflicts;
 }
 
-/** Multi-point trajectories suitable for floor polylines, capped. */
+/** Multi-point trajectories suitable for floor polylines and moving motes, capped. */
 export function selectFlowTrajectories(
-  trajectories: readonly AgentTrajectory[],
-  max: number,
-): readonly AgentTrajectory[] {
-  return trajectories.filter((trajectory) => trajectory.points.length >= 2).slice(0, max);
-}
-
-/** Multi-point trajectories suitable for animated motes, capped independently. */
-export function selectMoteTrajectories(
   trajectories: readonly AgentTrajectory[],
   max: number,
 ): readonly AgentTrajectory[] {

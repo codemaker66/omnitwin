@@ -12,8 +12,8 @@
 // 512 preview → 4096 base swap (a single texture per node — faster than the
 // old six-face set); the 8192 zoom tier streams only after a zoom past the
 // 50° fov intent gate, which the chirality step below exercises with its own
-// longer wait. The scan_000 captures double as the EQUIRECT_U_FLIP /
-// EQUIRECT_U_OFFSET calibration reference: compare against the E57
+// longer wait. The scan_000 captures double as the
+// equirect calibration reference: compare against the E57
 // workspace's panoramas/scan_000.jpg — same scene composition (note the raw
 // equirect JPGs are the horizontal MIRROR of Matterport's flat raster by
 // convention; the viewer renders them true). scan_050 — the node whose
@@ -131,7 +131,7 @@ try {
   // falls at the default heading; reviewers verify ANY etched/painted text
   // reads LEFT-TO-RIGHT with upright letters (drag to the memorial window
   // when in doubt). Mirrored text here means the equirect shader's u-sign
-  // has regressed — see EQUIRECT_U_FLIP in twin-basis.ts (cube-era bundles:
+  // has regressed — see PanoStage.tsx (cube-era bundles:
   // the PanoStage cube shader's scanner-y negation).
   await page.goto(`${BASE}/venues/trades-hall/twin?node=scan_039`, {
     waitUntil: "domcontentloaded", timeout: 60000,
@@ -169,41 +169,18 @@ try {
   await page.screenshot({ path: join(OUT, "twin-14-scan050-back.png") });
   report.steps.push("scan_050 regression eye (two headings 180° apart)");
 
-  // Reset view, then hop: click the first minimap option that is not the
-  // current node (the minimap exposes role="option" dots; the current node is
-  // the one carrying aria-selected="true"). Keep the mid-hop capture timing.
-  await page.goto(`${BASE}/venues/trades-hall/twin?node=scan_000`, {
-    waitUntil: "domcontentloaded", timeout: 60000,
-  });
-  await page.getByTestId("twin-node-label").waitFor({ timeout: 30000 });
-  await page.waitForTimeout(3000);
-  const beforeUrl = page.url();
-  const hopDot = page.locator('[role="option"][aria-selected="false"]').first();
-  await hopDot.click({ timeout: 5000 });
-  await page.waitForTimeout(450);
-  await page.screenshot({ path: join(OUT, "twin-06-mid-hop.png") });
-  await page.waitForTimeout(2200);
-  if (page.url() === beforeUrl) {
-    report.errors.push("hop did not change the ?node param");
-  }
-  await page.screenshot({ path: join(OUT, "twin-07-after-hop.png") });
-  report.steps.push(`hop (url ${page.url().split("?")[1] ?? "?"})`);
-
-  // Minimap open state + mobile.
-  await page.screenshot({ path: join(OUT, "twin-08-minimap.png") });
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await mobile.goto(`${BASE}/venues/trades-hall/twin`, { waitUntil: "domcontentloaded", timeout: 60000 });
   await mobile.getByTestId("twin-node-label").waitFor({ timeout: 30000 });
   await mobile.waitForTimeout(3500);
   await mobile.screenshot({ path: join(OUT, "twin-09-mobile.png") });
-  report.steps.push("minimap + mobile");
+  report.steps.push("mobile");
 
   // Mobile HUD gate (polish pass): every HUD piece must be on stage and the
   // page must hold the no-horizontal-overflow invariant at 390×844 — node
-  // label, minimap and the two-line disclosure share the frame untangled.
+  // label and the two-line disclosure share the frame untangled.
   const hudChecks = [
     ["node label", await mobile.getByTestId("twin-node-label").isVisible()],
-    ["minimap", await mobile.locator(".twin-minimap").isVisible()],
     ["disclosure", await mobile.locator(".vv-twin-viewer-disclosure").isVisible()],
   ];
   for (const [piece, visible] of hudChecks) {
@@ -217,7 +194,7 @@ try {
   }
   await mobile.screenshot({ path: join(OUT, "twin-16-mobile-hud.png") });
   await mobile.close();
-  report.steps.push("mobile HUD (label + minimap + disclosure, no overflow)");
+  report.steps.push("mobile HUD (label + disclosure, no overflow)");
 
   // Dollhouse orbit — the Phase-2 Task-4 VISUAL ALIGNMENT GATE. Judge the
   // capture by eye: gold node dots must sit INSIDE the building volume,

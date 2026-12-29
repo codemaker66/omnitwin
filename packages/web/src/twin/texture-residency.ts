@@ -74,7 +74,7 @@ interface Streaming {
   readonly width: number;
   readonly height: number;
   readonly rowsPerStrip: number;
-  readonly gl: FenceContext | null;
+  readonly gl: FenceContext;
   nextRow: number;
   fence: WebGLSync | null;
 }
@@ -85,16 +85,6 @@ const RESIDENT: Residency = { kind: "resident" };
 const byTexture = new WeakMap<Texture, Map<ResidencyRenderer, Residency>>();
 const region = new Box2();
 const position = new Vector2();
-
-function isFenceContext(value: unknown): value is FenceContext {
-  return typeof value === "object" && value !== null
-    && "fenceSync" in value && typeof value.fenceSync === "function"
-    && "deleteSync" in value && typeof value.deleteSync === "function"
-    && "isSync" in value && typeof value.isSync === "function"
-    && "getSyncParameter" in value && typeof value.getSyncParameter === "function"
-    && "flush" in value && typeof value.flush === "function"
-    && "isContextLost" in value && typeof value.isContextLost === "function";
-}
 
 function residencyFor(texture: Texture): Map<ResidencyRenderer, Residency> {
   const known = byTexture.get(texture);
@@ -113,7 +103,7 @@ function residencyFor(texture: Texture): Map<ResidencyRenderer, Residency> {
 }
 
 function deleteFence(state: Streaming): void {
-  if (state.fence !== null && state.gl !== null && !state.gl.isContextLost()) {
+  if (state.fence !== null && !state.gl.isContextLost()) {
     state.gl.deleteSync(state.fence);
   }
   state.fence = null;
@@ -122,7 +112,7 @@ function deleteFence(state: Streaming): void {
 /** True once the previous step's copies have finished on the GPU. */
 function fenceCleared(state: Streaming): boolean {
   const { fence, gl } = state;
-  if (fence === null || gl === null) return true;
+  if (fence === null) return true;
   // A fence from a lost context never signals; treat it as spent.
   if (gl.isContextLost() || !gl.isSync(fence)) {
     state.fence = null;
@@ -139,7 +129,7 @@ function streamableSize(texture: Texture): { width: number; height: number } | n
   if (texture.flipY || texture.generateMipmaps || texture.mipmaps.length > 0) return null;
   if (texture.format !== RGBAFormat || texture.type !== UnsignedByteType) return null;
   const { width, height } = image;
-  if (width <= 0 || height <= 0 || width * height * BYTES_PER_TEXEL <= RESIDENCY_SLICE_BYTES) {
+  if (width * height * BYTES_PER_TEXEL <= RESIDENCY_SLICE_BYTES) {
     return null;
   }
   return { width, height };
@@ -161,14 +151,14 @@ function begin(renderer: ResidencyRenderer, texture: Texture): Residency {
   }
   const source = new Texture(texture.image);
   source.flipY = false;
-  const gl = renderer.getContext();
   return {
     kind: "streaming",
     source,
     width: size.width,
     height: size.height,
     rowsPerStrip: Math.max(1, Math.floor(RESIDENCY_STRIP_BYTES / (size.width * BYTES_PER_TEXEL))),
-    gl: isFenceContext(gl) ? gl : null,
+    // three draws with WebGL 2 alone, so the context always has fences.
+    gl: renderer.getContext() as FenceContext,
     nextRow: 0,
     fence: null,
   };
@@ -216,10 +206,8 @@ export function advanceTextureResidency(
     states.set(renderer, RESIDENT);
     return true;
   }
-  if (state.gl !== null) {
-    state.fence = state.gl.fenceSync(state.gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-    state.gl.flush();
-  }
+  state.fence = state.gl.fenceSync(state.gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  state.gl.flush();
   return false;
 }
 
@@ -238,11 +226,9 @@ export function whenTextureResident(
   onResident: () => void,
   onError: () => void,
 ): () => void {
-  let cancelled = false;
   let cancelPending: (() => void) | null = null;
   const step = (hasTime: () => boolean): void => {
     cancelPending = null;
-    if (cancelled) return;
     let resident: boolean;
     try {
       resident = advanceTextureResidency(renderer, texture, hasTime);
@@ -272,7 +258,6 @@ export function whenTextureResident(
   }
   schedule();
   return () => {
-    cancelled = true;
     cancelPending?.();
     cancelPending = null;
   };

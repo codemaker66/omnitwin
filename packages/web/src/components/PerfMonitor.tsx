@@ -17,10 +17,6 @@ declare global {
 export function PerfMonitor(): null {
   const { gl, scene, camera } = useThree();
 
-  // DEV-only debug bridge: publish the live renderer/scene/camera so perf
-  // experiments (frame-timing, draw-call inspection) can run from the browser
-  // console. This component only mounts under import.meta.env.DEV, so the
-  // bridge never exists in production builds.
   useEffect(() => {
     window.__venPerf = { gl, scene, camera };
     return () => { delete window.__venPerf; };

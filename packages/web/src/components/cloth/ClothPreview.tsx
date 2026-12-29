@@ -15,7 +15,6 @@ import {
   CLOTH_HOVER_HEIGHT,
   CLOTH_EDGE_SAG,
   computeSmoothedVelocity,
-  vectorLength,
   updateDisplacement,
   updateRotation,
 } from "./useClothPhysics.js";
@@ -23,10 +22,6 @@ import { createClothUniforms, createClothMaterial } from "./clothShader.js";
 import type { ClothShaderUniforms } from "./clothShader.js";
 import { ClothShadow } from "./ClothShadow.js";
 import { ClothParticles } from "./ClothParticles.js";
-
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
 
 /** Cloth radius in render units (~1.1m real = 2.2 render for 5ft round table). */
 const CLOTH_RADIUS = 2.2;
@@ -110,17 +105,11 @@ function createDiscGeometry(
   return geo;
 }
 
-// ---------------------------------------------------------------------------
-// Props
-// ---------------------------------------------------------------------------
-
 interface ClothPreviewProps {
   /** World position of the cursor on the floor plane [x, y, z]. */
   readonly position: readonly [number, number, number];
-  /** Whether the cloth is near a valid table (changes glow color). */
-  readonly nearTable: boolean;
   /** Fabric colour for the selected cloth style. */
-  readonly colorOverride?: string;
+  readonly colorOverride: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -137,20 +126,14 @@ interface PhysicsInternal {
   initialized: boolean;
 }
 
-// ---------------------------------------------------------------------------
-// Component
-// ---------------------------------------------------------------------------
-
 export function ClothPreview({
   position,
-  nearTable,
   colorOverride,
 }: ClothPreviewProps): React.ReactElement {
   const meshRef = useRef<Mesh>(null);
   const glowRef = useRef<Mesh>(null);
   const { invalidate } = useThree();
 
-  // Subdivided disc geometry in XZ plane (created once)
   const geometry = useMemo(
     () => createDiscGeometry(CLOTH_RADIUS, RADIAL_SEGMENTS, RING_COUNT),
     [],
@@ -161,7 +144,7 @@ export function ClothPreview({
     () => createClothUniforms(CLOTH_HOVER_HEIGHT, CLOTH_EDGE_SAG, CLOTH_RADIUS),
     [],
   );
-  uniforms.uColor.value = new Color(colorOverride ?? "#1a1a1a");
+  uniforms.uColor.value = new Color(colorOverride);
 
   const material = useMemo<MeshBasicNodeMaterial>(
     () => createClothMaterial(uniforms),
@@ -190,7 +173,6 @@ export function ClothPreview({
       return;
     }
 
-    // Compute velocity from position delta
     const invDt = dt > 0.0001 ? 1 / dt : 0;
     const rawVelocity: [number, number, number] = [
       (position[0] - p.prevPosition[0]) * invDt,
@@ -204,7 +186,7 @@ export function ClothPreview({
       VELOCITY_SMOOTHING,
     );
 
-    p.speed = vectorLength(p.smoothVelocity);
+    p.speed = Math.hypot(...p.smoothVelocity);
     p.displacement = updateDisplacement(p.displacement, p.speed, dt);
     p.rotationY = updateRotation(p.rotationY, p.speed, dt);
     p.time += dt;
@@ -216,14 +198,12 @@ export function ClothPreview({
     uniforms.uDisplacement.value = p.displacement;
     uniforms.uSpeed.value = p.speed;
 
-    // Move mesh to cursor XZ, rotation on Y
     const mesh = meshRef.current;
     if (mesh !== null) {
       mesh.position.set(position[0], 0, position[2]);
       mesh.rotation.y = p.rotationY;
     }
 
-    // Keep glow ring tracking cursor
     const glow = glowRef.current;
     if (glow !== null) {
       glow.position.set(position[0], CLOTH_HOVER_HEIGHT + 0.01, position[2]);
@@ -232,7 +212,7 @@ export function ClothPreview({
     invalidate();
   });
 
-  const glowColor = nearTable ? "#4FC3F7" : "#ee3333";
+  const glowColor = "#ee3333";
 
   return (
     <>

@@ -303,16 +303,6 @@
   contain: layout paint style;
 }
 
-.planner-command-deck__kicker {
-  margin: 0 0 4px;
-  color: #c98a5b;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  line-height: 1;
-  text-transform: uppercase;
-}
-
 .planner-command-deck__actions {
   position: relative;
   z-index: 1;
@@ -438,22 +428,10 @@
   .planner-status-header__cell--runtime {
     display: none;
   }
-
-  .planner-command-deck {
-    width: min(680px, calc(100vw - var(--toolbox-offset, 68px) - 168px));
-  }
-
-  .planner-command-deck__meta {
-    display: none;
-  }
 }
 
 @media (max-width: 920px) {
   .planner-status-header {
-    display: none;
-  }
-
-  .planner-command-deck {
     display: none;
   }
 }
