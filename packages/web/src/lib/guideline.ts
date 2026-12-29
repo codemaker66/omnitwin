@@ -1,4 +1,3 @@
-import type { SpaceDimensions } from "@omnitwin/types";
 import { toRealWorld, GRAND_HALL_RENDER_DIMENSIONS } from "../constants/scale.js";
 import type { Point3 } from "./measurement.js";
 import type { PlannerRoomDimensions, RoomFloor } from "./room-floor.js";
@@ -9,9 +8,6 @@ import type { PlannerRoomDimensions, RoomFloor } from "./room-floor.js";
 
 /** Guideline colour — subtle blue, architectural drafting feel. */
 export const GUIDELINE_COLOR = "#5080b0";
-
-/** Guideline colour when hovered or selected for deletion. */
-export const GUIDELINE_COLOR_HOVER = "#ee4444";
 
 /** Dash pattern: [dash length, gap length] in render-space metres. */
 export const GUIDELINE_DASH = 0.3;
@@ -173,34 +169,6 @@ export function computeGuideline(
   const end: Point3 = [wallHit.wallCoord, GUIDELINE_Y, halfLength];
   const realDistance = toRealWorld(length);
   return { id, axis: "z", fixedCoord: wallHit.wallCoord, realDistance, start, end };
-}
-
-/**
- * Computes the real-world offset from a wall edge to the guideline position.
- *
- * For left/right walls (axis="x"): distance from the nearest X wall edge.
- * For front/back walls (axis="z"): distance from the nearest Z wall edge.
- */
-export function computeWallOffset(
-  wallHit: WallHit,
-  roomDims: SpaceDimensions = GRAND_HALL_RENDER_DIMENSIONS,
-): number {
-  const { width, length } = roomDims;
-  const halfWidth = width / 2;
-  const halfLength = length / 2;
-
-  if (wallHit.axis === "x") {
-    // Distance from nearest X edge to the hit Z coordinate → actually, the
-    // guideline is at wallHit.wallCoord on Z axis. Offset from nearest Z wall.
-    const distFromBack = wallHit.wallCoord + halfLength;
-    const distFromFront = halfLength - wallHit.wallCoord;
-    return toRealWorld(Math.min(distFromBack, distFromFront));
-  }
-
-  // Guideline at wallHit.wallCoord on X axis. Offset from nearest X wall.
-  const distFromLeft = wallHit.wallCoord + halfWidth;
-  const distFromRight = halfWidth - wallHit.wallCoord;
-  return toRealWorld(Math.min(distFromLeft, distFromRight));
 }
 
 /**

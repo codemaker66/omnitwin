@@ -203,8 +203,6 @@ const FreshPage = lazyWithPreload(() =>
   import("./pages/fresh/FreshPage.js").then((m) => ({ default: m.FreshPage })),
 );
 const AboutPicture = pictureAhead(() => import("./pages/fresh/FreshPage.js").then((m) => m.aboutPicture()));
-// Living Hall preview/preflight routes return WITH their pages when that
-// feature commits (in flight; see docs/sessions/2026-07-17.md, T-526).
 const TwinPage = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/TwinPage.js").then((m) => ({ default: m.TwinPage }))),
 );
@@ -573,9 +571,10 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
   },
   {
     // T-616, Blake's decision of 26 September 2026: the older home page
-    // designs leave public addresses and their code stays. The Rite (/landing),
-    // Spotlight (/welcome) and the Living Hall (/living-hall) redirect to the
-    // one front door at `/`, so a stale bookmark still lands on a real page.
+    // designs leave public addresses. The owner decided on 28 December 2026
+    // that their code goes too (T-1137). The Rite (/landing), Spotlight
+    // (/welcome) and the Living Hall (/living-hall) redirect to the one front
+    // door at `/`, so a stale bookmark still lands on a real page.
     path: "/landing",
     element: <Navigate to="/" replace />,
   },
@@ -723,8 +722,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
         <InternalEventRoute><EventArchitectPage /></InternalEventRoute>),
       staffPage("/dev/capture-intake", CaptureIntakePage,
         <ProtectedRoute allowedRoles={["admin"]} requiredPlatformRole="admin"><CaptureIntakePage /></ProtectedRoute>),
-      // Legacy room-level registry remains available during Foundry migration;
-      // the Runtime Foundry dashboard links to it as a named compatibility tool.
+      // The older, room-level register of scans. Kept to look things up.
       staffPage("/dev/assets/rooms", TradesHallAssetStatusPage,
         <ProtectedRoute allowedRoles={["admin"]} requiredPlatformRole="admin"><TradesHallAssetStatusPage /></ProtectedRoute>),
     ],
@@ -873,7 +871,8 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     // The old public room showcase, retired with the older home pages (T-616):
     // it was linked from nowhere and only ever rendered the API's fallback
     // copy. The rooms live on `/` (the rail, the capacity table and the
-    // composer) and at /room/:roomSlug. RoomShowcasePage's code stays.
+    // composer) and at /room/:roomSlug. The owner decided on 28 December 2026
+    // that the page's code goes too (T-1137).
     path: "/venues/:venueSlug/rooms/:roomSlug",
     element: <Navigate to="/" replace />,
   },

@@ -89,7 +89,6 @@ export function selectDensityCells(
 ): readonly DensityHeatmapCell[] {
   return cells
     .filter((cell) => cell.level !== "low")
-    .slice()
     .sort((a, b) => b.density - a.density)
     .slice(0, max);
 }
@@ -107,7 +106,6 @@ export function selectRouteConflicts(
 ): readonly RouteConflict[] {
   return conflicts
     .filter((conflict) => conflict.severity !== "info")
-    .slice()
     .sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity])
     .slice(0, max);
 }

@@ -23,7 +23,6 @@ export {
   draftLeftAfterWithholding,
   findDraftCommitments,
   MIN_WORDS_LEFT_AFTER_WITHHOLDING,
-  sentencesOf,
   withholdDraftCommitments,
   type AIDraftCommitment,
 } from "./ai-draft-commitments.js";

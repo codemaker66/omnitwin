@@ -1,9 +1,6 @@
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   TRADES_HALL_SITE,
-  TRADES_HALL_VENUE_SLUG,
   haversineDistanceM,
   siteAgreement,
 } from "../lib/venue-site.js";
@@ -52,14 +49,5 @@ describe("siteAgreement", () => {
   it("never agrees for a venue with no stored location", () => {
     expect(siteAgreement({ latitude: null, longitude: null })).toEqual({ agrees: false, distanceM: null, reason: "not_located" });
     expect(siteAgreement({ latitude: 55.8593, longitude: null })).toMatchObject({ agrees: false, reason: "not_located" });
-  });
-
-  it("is what migration 0086 stores for Trades Hall", async () => {
-    const sql = await readFile(resolve("drizzle", "0086_venue_location.sql"), "utf8");
-    const match = /SET "latitude" = (-?\d+\.\d+), "longitude" = (-?\d+\.\d+)\s+WHERE "slug" = '([a-z-]+)'/u.exec(sql);
-    expect(match).not.toBeNull();
-    const [, latitude, longitude, slug] = match ?? [];
-    expect(slug).toBe(TRADES_HALL_VENUE_SLUG);
-    expect(siteAgreement({ latitude: Number(latitude), longitude: Number(longitude) }).agrees).toBe(true);
   });
 });

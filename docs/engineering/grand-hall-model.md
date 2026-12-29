@@ -555,7 +555,7 @@ the clock. Presentation only: nothing is saved, and nothing is kept between visi
   quads), hidden by day, lit as dusk falls; every colour and share is the night look's
   (`facades`: Evocative lights half the office floors and most homes, True to street few offices,
   the look before the lamps none). On the surveyed walls the city's random windows give way to
-  these (`surveyedWall`). Measured through the glass (`lib/glass-structure.ts`, `GLASS_MARKS`): the
+  these (`surveyedWall`). Measured through the glass: the
   edge energy over the panes (R, against a plain pane with the city hidden, and Eo, the outside's
   structure alone), at 20:41Z on 18 October, desktop: from Blake's room pose R 1.44 and Eo 0.48
   before, 1.65 and 0.75 after; from the opening view 1.31 and 0.35 before, 1.51 and 0.56 after (two
@@ -735,10 +735,8 @@ out the reflection map, the chandeliers' lights (for a soft fill) and the walls'
   against the survey (every opening placed, dropped with a reason or blind, pieces tiling their
   wholes, clipped pieces on a band edge), the seeds from SHA-256 of each id or floor, every quad on
   the published model's wall or pavement by ray casts, the licence, the geometry's corners and
-  attributes, dusk, and the look's uniforms); `lib/__tests__/glass-structure.test.ts` (the measure
-  against scipy's numbers on a synthetic pane, plain panes, bars, dither, light without structure,
-  and the packed glass of the room and opening frames before and after, which must miss and meet
-  `GLASS_MARKS`); `hall-context.test.ts` (the site cut against the model's provenance and its
+  attributes, dusk, and the look's uniforms);
+  `hall-context.test.ts` (the site cut against the model's provenance and its
   vertices, the shared card). `python tools/grand-hall-survey/context/bake_facade_lights.py
   packages/web/public/rooms/grand-hall/context-2020-lidar --check` rebakes byte for byte.
 - The street at night: `python tools/grand-hall-survey/context/bake_street_light.py <out> --work

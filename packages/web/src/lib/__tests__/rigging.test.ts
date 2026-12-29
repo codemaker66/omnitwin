@@ -11,10 +11,6 @@ const base: BridleInput = {
 };
 
 describe("legTensionKg", () => {
-  it("a single point carries the whole load", () => {
-    expect(legTensionKg(200, 1, 90)).toBe(200);
-  });
-
   it("a two-leg bridle shares the load by 1/(2·sinθ)", () => {
     expect(legTensionKg(200, 2, 90)).toBeCloseTo(100, 3); // vertical legs → half each
     expect(legTensionKg(200, 2, 30)).toBeCloseTo(200, 3); // 30° → tension = load

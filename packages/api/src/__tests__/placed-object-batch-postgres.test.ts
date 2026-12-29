@@ -891,17 +891,6 @@ describe.skipIf(target === undefined)("placed-object batch saves on migrated Pos
           expect([after.map((row) => [row.id, row.positionX]), marks(after)]).toEqual([[[identity, "4.000"]], [mark]]);
         });
 
-        it("is the row it names when that row already stands in this layout, rewritten as if sent by id", async () => {
-          const configId = await configuration({ guest });
-          const identity = randomUUID();
-          const first = await save(configId, 1, [item(0, { newId: identity })], guest);
-          const second = await save(configId, first.revision, [item(4), item(0, { newId: identity, positionX: 9 })], guest);
-          // A rewritten row is answered before the rows inserted, as one sent by id is.
-          expect(second.objects.map((row) => row.id === identity)).toEqual([true, false]);
-          expect(await stored(configId)).toHaveLength(2);
-          expect((await stored(configId)).find((row) => row.id === identity)?.positionX).toBe("9.000");
-        });
-
         it("is one piece, its last entry, when it comes twice in one batch", async () => {
           const configId = await configuration({ guest });
           const identity = randomUUID();

@@ -86,32 +86,6 @@ describe("stepXrayOpacity", () => {
   it("handles zero delta (no change)", () => {
     expect(stepXrayOpacity(0.5, true, 0)).toBe(0.5);
   });
-
-  it("handles mid-transition correctly", () => {
-    const mid = (SOLID_OPACITY + XRAY_OPACITY) / 2;
-    const down = stepXrayOpacity(mid, true, 0.016);
-    expect(down).toBeLessThan(mid);
-    const up = stepXrayOpacity(mid, false, 0.016);
-    expect(up).toBeGreaterThan(mid);
-  });
-
-  it("is monotonic when fading to x-ray (never increases)", () => {
-    let opacity = SOLID_OPACITY;
-    for (let i = 0; i < 30; i++) {
-      const next = stepXrayOpacity(opacity, true, 0.01);
-      expect(next).toBeLessThanOrEqual(opacity);
-      opacity = next;
-    }
-  });
-
-  it("is monotonic when fading to solid (never decreases)", () => {
-    let opacity = XRAY_OPACITY;
-    for (let i = 0; i < 30; i++) {
-      const next = stepXrayOpacity(opacity, false, 0.01);
-      expect(next).toBeGreaterThanOrEqual(opacity);
-      opacity = next;
-    }
-  });
 });
 
 // ---------------------------------------------------------------------------

@@ -44,10 +44,6 @@ GEOMETRIC_GLAZING = ("stained-backlit", "frosted-lower", "sheer")
 SUPPORTED_DOME_PROFILES = ("cap-on-elliptic-band",)
 
 
-class BuildRefused(Exception):
-    """The config asks for something this stage of the build cannot do."""
-
-
 def _to_e57_np(k):
     """Planner (x, z) -> E57 offsets (dX, dY) on arrays: roomlib's quarter-turn table."""
     return {

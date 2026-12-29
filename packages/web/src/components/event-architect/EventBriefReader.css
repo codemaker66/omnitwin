@@ -194,11 +194,6 @@
   transform: scale(0.97);
 }
 
-.ea-reader button:focus-visible {
-  outline: var(--vv-focus-ring);
-  outline-offset: var(--vv-focus-ring-offset);
-}
-
 .ea-reader__problem {
   align-items: center;
   background: rgba(230, 155, 143, 0.08);

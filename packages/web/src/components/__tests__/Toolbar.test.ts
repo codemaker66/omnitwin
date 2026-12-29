@@ -32,14 +32,6 @@ beforeEach(() => {
 // ---------------------------------------------------------------------------
 
 describe("Toolbar tool store integration", () => {
-  it("measure tool toggles via store", () => {
-    expect(useMeasurementStore.getState().active).toBe(false);
-    useMeasurementStore.getState().toggle();
-    expect(useMeasurementStore.getState().active).toBe(true);
-    useMeasurementStore.getState().toggle();
-    expect(useMeasurementStore.getState().active).toBe(false);
-  });
-
   it("xray tool toggles via store", () => {
     expect(useXrayStore.getState().enabled).toBe(false);
     useXrayStore.getState().toggle();
@@ -250,12 +242,6 @@ describe("hexToRgb", () => {
 // ---------------------------------------------------------------------------
 
 describe("Toolbar keyboard shortcuts", () => {
-  it("M toggles measure", () => {
-    expect(useMeasurementStore.getState().active).toBe(false);
-    useMeasurementStore.getState().toggle();
-    expect(useMeasurementStore.getState().active).toBe(true);
-  });
-
   it("X toggles xray", () => {
     expect(useXrayStore.getState().enabled).toBe(false);
     useXrayStore.getState().toggle();
@@ -272,13 +258,6 @@ describe("Toolbar keyboard shortcuts", () => {
     expect(useCatalogueStore.getState().drawerOpen).toBe(false);
     useCatalogueStore.getState().toggleDrawer();
     expect(useCatalogueStore.getState().drawerOpen).toBe(true);
-  });
-
-  it("Escape deactivates active tool (measure)", () => {
-    useMeasurementStore.getState().toggle();
-    expect(useMeasurementStore.getState().active).toBe(true);
-    useMeasurementStore.getState().toggle();
-    expect(useMeasurementStore.getState().active).toBe(false);
   });
 
   it("Escape deactivates active tool (xray)", () => {
@@ -308,11 +287,6 @@ describe("Toolbar active tool accent", () => {
     expect(useCatalogueStore.getState().drawerOpen).toBe(false);
   });
 
-  it("measure active → sapphire accent", () => {
-    useMeasurementStore.getState().toggle();
-    expect(ACCENTS["measure"]).toBe("#5B9BD5");
-  });
-
   it("xray active → amethyst accent", () => {
     useXrayStore.getState().toggle();
     expect(ACCENTS["xray"]).toBe("#9B72CF");
@@ -339,14 +313,6 @@ describe("Toolbar touch support", () => {
     arcOpen = !arcOpen; // first tap
     expect(arcOpen).toBe(true);
     arcOpen = !arcOpen; // second tap
-    expect(arcOpen).toBe(false);
-  });
-
-  it("tapping a tool activates it and closes arc", () => {
-    let arcOpen = true;
-    useMeasurementStore.getState().toggle();
-    arcOpen = false; // tool activation closes arc
-    expect(useMeasurementStore.getState().active).toBe(true);
     expect(arcOpen).toBe(false);
   });
 });

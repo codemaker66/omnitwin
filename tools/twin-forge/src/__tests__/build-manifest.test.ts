@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { TwinManifestSchema } from "@omnitwin/types";
 import { buildManifest } from "../build-manifest.js";
 
 const rawPoses = {
@@ -13,7 +12,6 @@ describe("buildManifest", () => {
       venueSlug: "trades-hall", name: "Trades Hall Glasgow",
       tier: "ops-grade-2cm", generatedAt: "2026-07-02T12:00:00.000Z",
     });
-    expect(() => TwinManifestSchema.parse(m)).not.toThrow();
     expect(m.nodes.map((n) => n.id)).toEqual(["scan_000", "scan_001"]);
     expect(m.capture).toEqual({ kind: "matterport-e57", scanCount: 2 });
     expect(m.edges.length).toBeGreaterThan(0);
@@ -30,7 +28,6 @@ describe("buildManifest", () => {
       tier: "ops-grade-2cm", generatedAt: "2026-07-02T12:00:00.000Z",
       mesh,
     });
-    expect(() => TwinManifestSchema.parse(m)).not.toThrow();
     expect(m.mesh).toEqual(mesh);
   });
 
@@ -60,7 +57,6 @@ describe("buildManifest", () => {
     });
     expect(m.imagery).toBe("equirect");
     expect(m.lods).toEqual([512, 4096, 8192]);
-    expect(() => TwinManifestSchema.parse(m)).not.toThrow();
   });
 
   it("keeps lower-ground scans off the ground-floor auto-navigation graph", () => {

@@ -180,8 +180,6 @@ async function main() {
     ? { family: "glibc", runtime: runtimeReport.header.glibcVersionRuntime, compiler: runtimeReport.header.glibcVersionCompiler ?? null }
     : libcLoaders.length > 0 ? { family: "musl", packageVersion: muslPackageVersion, loaders: libcLoaders.map(name => `/lib/${name}`) } : { family: "unknown" };
   const nativeObjects = runtimeReport.sharedObjects.filter(path => /sharp|vips|heif|webp|ld-musl|libc\.so/i.test(path));
-  const sharpCacheBefore = sharp.cache();
-  const sharpConcurrencyBefore = sharp.concurrency();
   // Bound validation resources without changing any image or decoder limit.
   sharp.cache(false);
   sharp.concurrency(1);
@@ -197,8 +195,6 @@ async function main() {
       sharp: { version: sharpPackage.manifest.version, manifestPath: sharpPackage.manifestPath, entry: sharpEntry },
     },
     nativeVersions: sharp.versions, nativeObjects,
-    validationResources: { cacheBefore: sharpCacheBefore, concurrencyBefore: sharpConcurrencyBefore,
-      cache: sharp.cache(), concurrency: sharp.concurrency() },
   };
   emit("runtime", report.runtime);
   assertVersionAtLeast(sharpPackage.manifest.version, report.limits.sharp, "Sharp package");

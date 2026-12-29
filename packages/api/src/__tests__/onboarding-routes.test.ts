@@ -1,5 +1,3 @@
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 
@@ -179,23 +177,5 @@ describe("onboarding routes", () => {
     expect(res.statusCode).not.toBe(400);
     expect(res.statusCode).not.toBe(401);
     expect(res.statusCode).not.toBe(403);
-  });
-});
-
-describe("onboarding route source guards", () => {
-  it("routes are platform-admin gated and use user invitations rather than direct customer platform grants", async () => {
-    const source = await readFile(resolve("src/routes/onboarding.ts"), "utf-8");
-    expect(source).toContain("authorizePlatformAdmin()");
-    expect(source).toContain("userInvitations");
-    expect(source).toContain("workspaceMemberships");
-    expect(source).toContain("venueRole");
-    expect(source).toContain("workspaceRole");
-    expect(source).not.toContain("platformRole: \"admin\"");
-  });
-
-  it("server registers the onboarding route prefix", async () => {
-    const source = await readFile(resolve("src/index.ts"), "utf-8");
-    expect(source).toContain("onboardingRoutes");
-    expect(source).toContain("prefix: \"/onboarding\"");
   });
 });

@@ -248,6 +248,19 @@ describe.skipIf(testUrl === undefined)("analytics authority on isolated PostgreS
     expect(dashboard.json<{ data: Record<string, unknown> }>().data).toMatchObject({ enquiryConversionPercent: 100 });
   });
 
+  const filed = async (title: string, moves: readonly (readonly [string, string])[]): Promise<void> => {
+    const status = moves[moves.length - 1]?.[1] ?? "draft";
+    const { rows } = await pool.query<{ id: string }>(
+      "INSERT INTO proposals (venue_id, title, status) VALUES ($1, $2, $3) RETURNING id", [VENUE, title, status],
+    );
+    for (const [index, [from, to]] of moves.entries()) {
+      await pool.query(
+        "INSERT INTO proposal_status_history (proposal_id, from_status, to_status, created_at) VALUES ($1, $2, $3, $4)",
+        [rows[0]?.id, from, to, new Date(Date.UTC(2026, 9, 1 + index))],
+      );
+    }
+  };
+
   // Archive is how the office files a won proposal, and an acceptance it
   // files is still an acceptance (audit api-proposals-money-3), as a
   // client's link reads it (routes/proposals.ts presentedStatus). The
@@ -258,18 +271,6 @@ describe.skipIf(testUrl === undefined)("analytics authority on isolated PostgreS
       "INSERT INTO enquiries (venue_id, name, email) VALUES ($1, 'Web enquiry', 'web@example.test'), ($1, 'Phone enquiry', 'phone@example.test')",
       [VENUE],
     );
-    const filed = async (title: string, moves: readonly (readonly [string, string])[]): Promise<void> => {
-      const status = moves[moves.length - 1]?.[1] ?? "draft";
-      const { rows } = await pool.query<{ id: string }>(
-        "INSERT INTO proposals (venue_id, title, status) VALUES ($1, $2, $3) RETURNING id", [VENUE, title, status],
-      );
-      for (const [index, [from, to]] of moves.entries()) {
-        await pool.query(
-          "INSERT INTO proposal_status_history (proposal_id, from_status, to_status, created_at) VALUES ($1, $2, $3, $4)",
-          [rows[0]?.id, from, to, new Date(Date.UTC(2026, 9, 1 + index))],
-        );
-      }
-    };
     await filed("Henderson wedding", [["draft", "sent"], ["sent", "accepted"], ["accepted", "archived"]]);
     await filed("Merchants' dinner", [["draft", "sent"], ["sent", "declined"], ["declined", "archived"]]);
 
@@ -298,24 +299,12 @@ describe.skipIf(testUrl === undefined)("analytics authority on isolated PostgreS
         ($1, 'Walk-in enquiry', 'walk-in@example.test'), ($1, 'Agency enquiry', 'agency@example.test')`,
       [VENUE],
     );
-    const moved = async (title: string, moves: readonly (readonly [string, string])[]): Promise<void> => {
-      const status = moves[moves.length - 1]?.[1] ?? "draft";
-      const { rows } = await pool.query<{ id: string }>(
-        "INSERT INTO proposals (venue_id, title, status) VALUES ($1, $2, $3) RETURNING id", [VENUE, title, status],
-      );
-      for (const [index, [from, to]] of moves.entries()) {
-        await pool.query(
-          "INSERT INTO proposal_status_history (proposal_id, from_status, to_status, created_at) VALUES ($1, $2, $3, $4)",
-          [rows[0]?.id, from, to, new Date(Date.UTC(2026, 9, 1 + index))],
-        );
-      }
-    };
-    await moved("Guild supper", [["draft", "sent"], ["sent", "accepted"]]);
-    await moved("Henderson wedding", [["draft", "sent"], ["sent", "accepted"], ["accepted", "declined"]]);
-    await moved("Merchants' dinner", [["draft", "sent"], ["sent", "accepted"], ["accepted", "withdrawn"]]);
-    await moved("Bakers' lunch", [["draft", "sent"], ["sent", "accepted"], ["accepted", "sent"]]);
-    await moved("Turners' ball", [["draft", "sent"], ["sent", "accepted"], ["accepted", "declined"], ["declined", "archived"]]);
-    await moved("Coopers' banquet", [["draft", "sent"], ["sent", "accepted"], ["accepted", "archived"]]);
+    await filed("Guild supper", [["draft", "sent"], ["sent", "accepted"]]);
+    await filed("Henderson wedding", [["draft", "sent"], ["sent", "accepted"], ["accepted", "declined"]]);
+    await filed("Merchants' dinner", [["draft", "sent"], ["sent", "accepted"], ["accepted", "withdrawn"]]);
+    await filed("Bakers' lunch", [["draft", "sent"], ["sent", "accepted"], ["accepted", "sent"]]);
+    await filed("Turners' ball", [["draft", "sent"], ["sent", "accepted"], ["accepted", "declined"], ["declined", "archived"]]);
+    await filed("Coopers' banquet", [["draft", "sent"], ["sent", "accepted"], ["accepted", "archived"]]);
 
     const pipeline = await server.inject({ method: "GET", url: PRICED_ROUTES[0], headers: headers("staff") });
     expect(pipeline.statusCode, pipeline.body).toBe(200);

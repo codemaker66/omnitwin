@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
@@ -35,7 +34,6 @@ const EQUIRECT_WEBP_QUALITY: Record<TwinEquirectLod, number> = {
  * before anything is written (a partial LOD ladder would break the manifest
  * contract). Sources already at the target size pass through without a
  * resample; anything else is LANCZOS-resized to the exact 2:1 tile size.
- * Idempotent: existing outputs skip.
  */
 export async function convertEquirectTiles(
   equirectDir: string,
@@ -62,10 +60,6 @@ export async function convertEquirectTiles(
     await mkdir(join(outDir, "tiles", nodeId), { recursive: true });
     for (const lod of TWIN_EQUIRECT_LODS) {
       const dest = join(outDir, twinEquirectPath(nodeId, lod));
-      if (existsSync(dest)) {
-        report.skipped += 1;
-        continue;
-      }
       const src = lod === 8192 ? ssSrc : baseSrc;
       const image = sharp(src);
       const { width, height } = await image.metadata();

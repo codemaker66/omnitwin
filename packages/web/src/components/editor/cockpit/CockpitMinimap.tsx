@@ -100,7 +100,6 @@ function TimelinePreviewMinimapDots({
     const draw = (items: readonly PlacedItem[]): void => {
       const canvas = canvasRef.current;
       if (canvas === null) return;
-      canvas.dataset.previewObjectCount = String(items.length);
       const context = canvas.getContext("2d");
       if (context === null) return;
       context.clearRect(0, 0, canvas.width, canvas.height);
@@ -137,8 +136,6 @@ function TimelinePreviewMinimapDots({
       width={Math.ceil(layout.width)}
       height={Math.ceil(layout.height)}
       aria-label="Phase preview furniture positions"
-      data-preview-furniture-offset={furnitureOffset.join(",")}
-      data-preview-room-dimensions={`${String(layout.width / layout.scale)},${String(layout.height / layout.scale)}`}
     />
   );
 }

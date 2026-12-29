@@ -65,7 +65,6 @@ body {
 }
 
 .dl-sheet {
-  display: inline-block;
   padding: 9px 16px;
   border: 1.5px solid var(--gold);
   background: var(--corp-bar);

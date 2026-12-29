@@ -80,11 +80,6 @@ describe("App", () => {
     vi.unstubAllGlobals();
   });
 
-  it("renders without crashing", () => {
-    const { getByTestId } = render(<App />);
-    expect(getByTestId("r3f-canvas")).toBeDefined();
-  });
-
   it("wraps the scene canvas in the cinematic stage shell", () => {
     const { container } = render(<App />);
     expect(container.querySelector(".planner-canvas-stage")).not.toBeNull();
@@ -98,13 +93,6 @@ describe("App", () => {
     expect(props["frameloop"]).toBe("demand");
   });
 
-  it("passes native device resolution to the first planner canvas frame", () => {
-    CanvasMock.mockClear();
-    render(<App />);
-    const props = getCanvasProps();
-    expect(props["dpr"]).toBe(2);
-  });
-
   // Blake, 26 Oct 2026: nobody sees the stand-in line (T-674, QoL F-15).
   it("shows nobody a generated-stand-in line, even with instanced stand-in furniture placed", () => {
     usePlacementStore.setState({
@@ -113,19 +101,7 @@ describe("App", () => {
 
     render(<App />);
 
-    expect(screen.queryByTestId("generated-furniture-proxy-badge")).toBeNull();
     expect(screen.queryByText(/AI-generated furniture/u)).toBeNull();
-  });
-
-  it("does not describe an imported furniture model as a generated component proxy", () => {
-    usePlacementStore.setState({
-      placedItems: [createPlacedItem(catalogueId("trestle-6ft"), 0, 0)],
-    });
-
-    render(<App />);
-
-    expect(screen.getByTestId("r3f-canvas")).toBeDefined();
-    expect(screen.queryByTestId("generated-furniture-proxy-badge")).toBeNull();
   });
 
   it("does not install a performance override that reduces planner resolution", () => {

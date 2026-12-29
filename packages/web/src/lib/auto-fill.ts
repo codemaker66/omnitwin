@@ -687,30 +687,6 @@ export function planTheatreFill(
   const { floor } = options;
   // The rear walkway is held behind the chair in the last row, so the rows are planned for the
   // first chair's depth and planned again, deeper, if stock gives the last row a deeper chair.
-  if (doorSpaces.length === 0 && floor === undefined) {
-    const { set, room } = planWithRearWalkway(chair, supply, (chairDepthM) => {
-      const plan = planTheatreLayout(roomWidthM, roomLengthM, { targetGuests: target ?? undefined, seatDepthM: chairDepthM });
-      return {
-        set: seatRowsFromSupply(rowsOf(plan.seats, plan.seatsPerRow), supply, null),
-        room: target === null ? plan : planTheatreLayout(roomWidthM, roomLengthM, { seatDepthM: chairDepthM }),
-      };
-    });
-    if (set.seats.length === 0) return null;
-    return {
-      style: "theatre",
-      chairItemId: set.seats[0]?.chairItemId ?? chair.id,
-      seats: set.seats,
-      chairs: set.seats.length,
-      rows: set.rows,
-      guests: target,
-      roomForSeats: room.seatCount,
-      meetsTarget: target === null || set.seats.length >= target,
-      doorsKeptClear: false,
-      roomForSeatsIgnoringDoors: room.seatCount,
-      chairKinds: chairKindsOf(set.seats),
-      chairsRanOut: set.ranOut,
-    };
-  }
   // On a room's own floor the rows stand on the floor's bounds, and a seat outside its walls is left out as one in a door's space is.
   const origin = layoutOrigin(floor);
   const { set, room, rows, standing } = planWithRearWalkway(chair, supply, (chairDepthM) => {

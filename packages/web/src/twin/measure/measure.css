@@ -315,12 +315,10 @@
   }
 
   .vv-twin-measure-panel {
-    top: auto;
     bottom: calc(96px + env(safe-area-inset-bottom));
     left: calc(12px + env(safe-area-inset-left));
     right: calc(12px + env(safe-area-inset-right));
     width: auto;
-    transform: none;
   }
 
   .vv-twin-measure-stats {
@@ -434,7 +432,6 @@
   .vv-twin-measure-trigger {
     animation: none;
     transition: none;
-    transform: none;
   }
 
   .vv-twin-measure-trigger:active {
