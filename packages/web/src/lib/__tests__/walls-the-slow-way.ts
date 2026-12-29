@@ -376,14 +376,9 @@ export function nearestBetweenEnds(piece: Shape, wall: Wall): { readonly gap: nu
   return { gap, x: ax + ux * at, z: az + uz * at };
 }
 
-/** How near a piece comes to a wall between its ends (nearestBetweenEnds). */
-export function gapBetweenEnds(piece: Shape, wall: Wall): number {
-  return nearestBetweenEnds(piece, wall).gap;
-}
-
 /** Whether a piece lies against a wall, touching it or through it, somewhere between the wall's ends. */
 export function liesAgainst(piece: Shape, wall: Wall): boolean {
-  return gapBetweenEnds(piece, wall) <= TOUCHING;
+  return nearestBetweenEnds(piece, wall).gap <= TOUCHING;
 }
 
 /** Whether a piece touches, or covers, a point on the floor. */
