@@ -50,6 +50,7 @@ models never change the catalogue themselves.
 
 `FurnitureProxy` resolves the dressings first (they draw nothing), then a
 crafted slug to the `crafted` mesh kind, so every catalogue piece draws crafted.
+Any other slug would draw nothing; `FurnitureProxy.test.ts` keeps it out.
 `standaloneFurnitureMeshUrl` returns null for crafted pieces, so the planner
 downloads no furniture GLB.
 

@@ -1,21 +1,11 @@
 import type { CatalogueItem } from "../lib/catalogue.js";
-import { RoundTableMesh } from "./meshes/RoundTableMesh.js";
-import { TrestleTableMesh } from "./meshes/TrestleTableMesh.js";
-import { PlatformMesh } from "./meshes/PlatformMesh.js";
-import { ProjectorScreenMesh } from "./meshes/ProjectorScreenMesh.js";
-import { ProjectorMesh } from "./meshes/ProjectorMesh.js";
-import { LaptopMesh } from "./meshes/LaptopMesh.js";
-import { MicrophoneMesh } from "./meshes/MicrophoneMesh.js";
-import { MicStandMesh } from "./meshes/MicStandMesh.js";
-import { LecternMesh } from "./meshes/LecternMesh.js";
-import { PoseurTableMesh } from "./meshes/PoseurTableMesh.js";
 import { CraftedFurniture } from "./meshes/crafted/CraftedFurniture.js";
 import { isCraftedFurnitureSlug } from "../lib/crafted-furniture.js";
 import { normalizeFurnitureScale } from "../lib/furniture-scale.js";
 import { isTableDressingApplicatorSlug } from "../lib/table-dressing.js";
 
 // ---------------------------------------------------------------------------
-// FurnitureProxy — routes to the correct mesh component per item type
+// FurnitureProxy — draws a catalogue piece as its crafted model
 // ---------------------------------------------------------------------------
 
 interface FurnitureProxyProps {
@@ -39,7 +29,7 @@ export function normalizedFurniturePresentationScale(scale: number | undefined):
   return normalizeFurnitureScale(scale);
 }
 
-/** Renders the correct mesh component for a catalogue item. */
+/** Draws a catalogue item: its crafted model, or an empty group for a table dressing. */
 export function FurnitureProxy({
   item,
   position,
@@ -56,70 +46,29 @@ export function FurnitureProxy({
       rotation={[0, rotationY, 0]}
       scale={normalizedFurniturePresentationScale(scale)}
     >
-      {renderMesh(item, opacity, colorOverride)}
+      {resolveFurnitureMeshKind(item) === "crafted"
+        ? <CraftedFurniture item={item} opacity={opacity} colorOverride={colorOverride} />
+        : null}
     </group>
   );
 }
 
-/** Which mesh component a catalogue item resolves to. */
-export type FurnitureMeshKind =
-  | "applicator"
-  | "crafted"
-  | "poseur-table"
-  | "round-table"
-  | "trestle-table"
-  | "platform"
-  | "projector-screen"
-  | "laptop"
-  | "microphone"
-  | "mic-stand"
-  | "projector"
-  | "lectern";
+/** How a catalogue item is drawn: a table dressing draws nothing of its own. */
+export type FurnitureMeshKind = "applicator" | "crafted";
 
 /**
- * Pure dispatch table: catalogue item → mesh component.
+ * Pure dispatch: catalogue item → how it is drawn; null, and so nothing, for a
+ * slug that is neither, which FurnitureProxy.test.ts keeps out of the catalogue.
  *
- * Split out of `renderMesh` so the routing can be asserted against the real
+ * Split out of the component so the routing can be asserted against the real
  * CANONICAL_ASSETS list without mounting R3F. Dispatch keys off `slug` — the
  * stable developer identifier — because `id` is a deterministic UUID v5 and
  * comparing it to a kebab-case literal silently never matches.
  */
-export function resolveFurnitureMeshKind(
-  item: Pick<CatalogueItem, "slug" | "category" | "tableShape">,
-): FurnitureMeshKind {
+export function resolveFurnitureMeshKind(item: Pick<CatalogueItem, "slug">): FurnitureMeshKind | null {
   if (isTableDressingApplicatorSlug(item.slug)) return "applicator";
   // Crafted models replace the supplied GLBs.
-  if (isCraftedFurnitureSlug(item.slug)) return "crafted";
-
-  switch (item.category) {
-    case "table":
-      if (item.slug.startsWith("poseur-table")) return "poseur-table";
-      return item.tableShape === "round" ? "round-table" : "trestle-table";
-    case "stage":
-      return "platform";
-    case "av":
-      switch (item.slug) {
-        case "projector-screen":
-          return "projector-screen";
-        case "laptop":
-          return "laptop";
-        case "microphone":
-        case "handheld-microphone":
-        case "lapel-microphone":
-          return "microphone";
-        case "mic-stand":
-          return "mic-stand";
-        // A flat panel on a stand reads as a screen, not a projector body.
-        case "hisense-television":
-          return "projector-screen";
-        default:
-          return "projector";
-      }
-    case "lectern":
-      return "lectern";
-    default:
-      return "platform";
-  }
+  return isCraftedFurnitureSlug(item.slug) ? "crafted" : null;
 }
 
 /**
@@ -128,45 +77,9 @@ export function resolveFurnitureMeshKind(
  * even if future or malformed catalogue metadata supplies a mesh URL.
  */
 export function standaloneFurnitureMeshUrl(
-  item: Pick<CatalogueItem, "slug" | "category" | "tableShape" | "meshUrl">,
+  item: Pick<CatalogueItem, "slug" | "meshUrl">,
 ): string | null {
   const kind = resolveFurnitureMeshKind(item);
   // Crafted models draw in code; applicators draw nothing.
   return kind === "applicator" || kind === "crafted" ? null : item.meshUrl;
-}
-
-function renderMesh(
-  item: CatalogueItem,
-  opacity: number,
-  colorOverride: string | undefined,
-): React.ReactElement | null {
-  switch (resolveFurnitureMeshKind(item)) {
-    case "applicator":
-      // Contextual catalogue tools have no standalone physical geometry. An
-      // empty FurnitureProxy group deliberately keeps the component contract
-      // stable while preventing corrupt/legacy rows from becoming platforms.
-      return null;
-    case "crafted":
-      return <CraftedFurniture item={item} opacity={opacity} colorOverride={colorOverride} />;
-    case "poseur-table":
-      return <PoseurTableMesh item={item} opacity={opacity} colorOverride={colorOverride} />;
-    case "round-table":
-      return <RoundTableMesh item={item} opacity={opacity} colorOverride={colorOverride} />;
-    case "trestle-table":
-      return <TrestleTableMesh item={item} opacity={opacity} colorOverride={colorOverride} />;
-    case "platform":
-      return <PlatformMesh item={item} opacity={opacity} colorOverride={colorOverride} />;
-    case "projector-screen":
-      return <ProjectorScreenMesh item={item} opacity={opacity} colorOverride={colorOverride} />;
-    case "laptop":
-      return <LaptopMesh item={item} opacity={opacity} colorOverride={colorOverride} />;
-    case "microphone":
-      return <MicrophoneMesh item={item} opacity={opacity} colorOverride={colorOverride} />;
-    case "mic-stand":
-      return <MicStandMesh item={item} opacity={opacity} colorOverride={colorOverride} />;
-    case "projector":
-      return <ProjectorMesh item={item} opacity={opacity} colorOverride={colorOverride} />;
-    case "lectern":
-      return <LecternMesh item={item} opacity={opacity} colorOverride={colorOverride} />;
-  }
 }

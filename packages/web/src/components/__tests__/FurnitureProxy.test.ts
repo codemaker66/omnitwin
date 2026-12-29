@@ -84,7 +84,7 @@ describe("furniture mesh dispatch", () => {
     }
   });
 
-  it("routes contextual dressing tools to a non-rendering kind, never a platform", () => {
+  it("routes contextual dressing tools to a non-rendering kind", () => {
     for (const slug of [
       "black-table-cloth",
       "white-table-cloth",
@@ -95,7 +95,6 @@ describe("furniture mesh dispatch", () => {
       if (item === undefined) continue;
       expect(item.id).not.toBe(slug);
       expect(resolveFurnitureMeshKind(item)).toBe("applicator");
-      expect(resolveFurnitureMeshKind(item)).not.toBe("platform");
     }
   });
 
