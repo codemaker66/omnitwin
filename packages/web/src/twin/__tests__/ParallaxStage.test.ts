@@ -28,7 +28,6 @@ describe("ParallaxStage geometry batch", () => {
     const batch = buildParallaxBatch(scene, projectiveMaterial);
 
     expect(batch).not.toBeNull();
-    expect(batch?.sourceMeshCount).toBe(144);
     expect(batch?.mesh).toBeInstanceOf(BatchedMesh);
     expect(batch?.mesh.instanceCount).toBe(144);
     expect(batch?.mesh.material).toBe(projectiveMaterial);
@@ -55,14 +54,7 @@ describe("ParallaxStage geometry batch", () => {
 
     expect(batch).not.toBeNull();
     if (batch === null) return;
-    const visible = updateParallaxCorridor(
-      batch,
-      new Vector3(0, 0, 0),
-      new Vector3(2, 0, 0),
-      2,
-    );
-
-    expect(visible).toBe(1);
+    updateParallaxCorridor(batch, new Vector3(0, 0, 0), new Vector3(2, 0, 0));
     expect(batch.mesh.getVisibleAt(batch.instances[0]?.id ?? -1)).toBe(true);
     expect(batch.mesh.getVisibleAt(batch.instances[1]?.id ?? -1)).toBe(false);
 
