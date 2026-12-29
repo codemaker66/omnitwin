@@ -1,0 +1,969 @@
+{
+ "paper-not-of-one-moment": {
+  "file": "packages/api/src/services/plan-paper.ts",
+  "from": "isolationLevel: \"repeatable read\"",
+  "to": "isolationLevel: \"read committed\""
+ },
+ "paper-says-another-version": {
+  "file": "packages/api/src/services/plan-paper.ts",
+  "from": "revision: found.plan.revision }",
+  "to": "revision: found.plan.revision + 1 }"
+ },
+ "paper-was-saved-just-now": {
+  "file": "packages/api/src/routes/plan-link-routes.ts",
+  "from": "revision, savedAt: plan.lastChangedAt.toISOString(),",
+  "to": "revision, savedAt: new Date().toISOString(),"
+ },
+ "page-offered-to-whoever-has-no-secret": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "if (record?.about.canClaim !== true || !online",
+  "to": "if (!online",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-offered-without-a-connection": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "canClaim !== true || !online ||",
+  "to": "canClaim !== true ||",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-offered-again-while-one-waits": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": " || personGone || takes !== null || reload !== null)",
+  "to": " || personGone || reload !== null)",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-signed-out-and-no-way-in": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "return notice?.kind === \"not-in-account\" ? [\"sign-in\"] : [];",
+  "to": "return [];",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-offered-out-of-reach": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "return stopped !== null && isOutOfReach(stopped.cause) ? [] : [\"to-account\"];",
+  "to": "return [\"to-account\"];",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-goes-before-the-save-has-landed": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "  if (isOffered && state.phase === \"saving\") return;\n",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-the-wish-outlives-its-moment": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "  turn.set({ takes: null, passedOn: false });\n  // The tab that had it",
+  "to": "  if (isOffered) turn.set({ takes: null, passedOn: false });\n  // The tab that had it",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-claims-with-nobody-signed-in": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "  if (person === NOBODY) {\n    turn.emit({ type: \"go\", to: { kind: \"sign-in\" }, takes: { plan: takes.plan, for: null } });\n    return;\n  }\n",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-the-sign-in-forgets-the-wish": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "turn.emit({ type: \"go\", to: { kind: \"sign-in\" }, takes: { plan: takes.plan, for: null } });",
+  "to": "turn.emit({ type: \"go\", to: { kind: \"sign-in\" } });",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-the-ended-sign-in-forgets-the-wish": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "...(state.notice?.kind === \"not-in-account\" && state.record !== null ? { takes: { plan: state.record.about.id, for: state.person } } : {})",
+  "to": "...{}",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-done-and-not-written-down": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "about: inAnAccount(record.about)",
+  "to": "about: record.about",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-a-lost-answer-is-a-no": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "known: answer.kind === \"no-token\" || (saysNo(answer) && code !== \"ALREADY_CLAIMED\")",
+  "to": "known: true",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-already-in-one-is-a-no": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": " && code !== \"ALREADY_CLAIMED\")",
+  "to": ")",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-whose-it-is-never-read": {
+  "file": "packages/studio-bridge/src/core/protocol/judging.ts",
+  "from": "planClass === \"owned\" && canShare ?",
+  "to": "planClass === \"owned\" ?",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-the-doubt-is-never-settled": {
+  "file": "packages/studio-bridge/src/core/protocol/judging.ts",
+  "from": "  turn.set({ notice: noticeOnceRead(turn.state.notice, read.about.class, read.about.canShare) });\n",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-denied-and-still-in-doubt": {
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": "if (turn.state.notice?.kind === \"not-in-account\" && meaning.kind === \"denied\"",
+  "to": "if (false && meaning.kind === \"denied\"",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-old-wish-still-good": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": " || clock.wallNow() - said[\"at\"] >= TIMING.signInMs",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-wish-good-with-nobody-in": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (this.withoutSignIn !== null || kind === \"signed-out\") return null;",
+  "to": "if (this.withoutSignIn !== null) return null;",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-wish-read-more-than-once": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "      device.remove(\"tab\", key);\n",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-no-day-said": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "  if (hours === null || saved === undefined) {\n",
+  "to": "  if (record !== null) return [];\n  if (hours === null || saved === undefined) {\n",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-a-day-gone-by": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "until > wallNow ? NOBODYS_WORDS.keptUntil(moment(new Date(until).toISOString(), wallNow)) : NOBODYS_WORDS.over",
+  "to": "NOBODYS_WORDS.keptUntil(moment(new Date(until).toISOString(), wallNow))",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-the-open-end-of-another-tab": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": " || isOpenHere(turn.state)",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-nothing-offered-beside-an-old-save": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "if (isOwed(state)) return [];",
+  "to": "if (hasUnsent(state)) return [];",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-brought-back-before-it-is-known": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "canRestore(state) && !hasUnsent(state)",
+  "to": "canRestore(state)",
+  "by": [
+   "protocol/people"
+  ]
+ },
+ "page-wakes-with-no-connection": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (this.state !== null && page.online() !== this.state.online) this.happened({ type: \"page\", what: page.online() ? \"online\" : \"offline\" });",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-offered-while-a-reload-waits": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": " || takes !== null || reload !== null)",
+  "to": " || takes !== null)",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-for-whoever-signs-in-after-her": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "for: state.person } }",
+  "to": "for: null } }",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-the-marker-asks-nobody-who": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "said[\"for\"] !== person && (said[\"for\"] !== null || !page.visible())",
+  "to": "said[\"for\"] === null && !page.visible()",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-somebody-signed-in-in-another-tab": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "    if (takes.for === null && here === \"since\") return false;\n",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-kept-after-going-back": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "      if (what === \"restored\") this.givesUpTheAccount();\n",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-kept-though-the-sign-in-never-came": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "        if ([this.goes, this.lies].some((since) => since !== null && clock.monotonicNow() - since >= TIMING.stateEveryMs)) this.givesUpTheAccount();\n",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-given-up-at-the-next-minute": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": " && clock.monotonicNow() - since >= TIMING.stateEveryMs)",
+  "to": " && id === \"state\")",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-reloads-on-the-way-to-the-sign-in": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "this.goes === null && !holds",
+  "to": "!holds",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-half-a-minute-at-the-sign-in": {
+  "file": "packages/studio-bridge/src/core/protocol/timing.ts",
+  "from": "signInMs: 900_000",
+  "to": "signInMs: 5_000",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-the-sleeping-tab-has-it": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "  if (isOffered && person !== NOBODY && !sends(turn)) {\n    turn.set({ passedOn: true });",
+  "to": "  if (isOffered && person !== NOBODY && !sends(turn)) {\n    turn.set({ takes: null });",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-done-by-both-tabs": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "  if (turn.state.passedOn && facts.notice?.kind === \"not-in-account\") turn.set({ takes: null, passedOn: false });\n",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-the-tab-nobody-looks-at-goes": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "  if (isOffered && person !== NOBODY && !sends(turn)) {",
+  "to": "  if (isOffered && !sends(turn)) {",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-any-yes-will-do": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "answer.status === 200 && answer.isJson && record !== null && namesPlan(answer.json, record.about.id)",
+  "to": "answer.status >= 200 && answer.status < 300 && record !== null",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-a-yes-that-is-no-answer-to-this": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": " && namesPlan(answer.json, record.about.id)",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-sent-elsewhere-is-a-yes": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "answer.status === 200 && answer.isJson",
+  "to": "answer.status < 400 && answer.isJson",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-done-is-never-read-again": {
+  "file": "packages/studio-bridge/src/core/protocol/judging.ts",
+  "from": "notice?.kind !== \"not-in-account\" && notice?.kind !== \"in-account\" ? notice",
+  "to": "notice?.kind !== \"not-in-account\" ? notice",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-why-not-is-not-said": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "known: answer.kind === \"no-token\" || (saysNo(answer) && code !== \"ALREADY_CLAIMED\"), isAtWork }",
+  "to": "known: answer.kind === \"no-token\" || (saysNo(answer) && code !== \"ALREADY_CLAIMED\"), isAtWork: false }",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-why-not-is-forgotten": {
+  "file": "packages/studio-bridge/src/core/protocol/judging.ts",
+  "from": "{ ...notice, kind: \"not-in-account\", known: true }",
+  "to": "{ kind: \"not-in-account\", known: true }",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-silent-while-a-link-keeps-it": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "    lines.push(NOBODYS_WORDS.plainly);\n",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-says-it-to-whoever-has-a-link": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "    if (record?.about.canClaim !== true) return [];\n",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-not-said-where-it-is-only-looked-at": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "if (phase === \"saved\" || phase === \"saving\" || phase === \"view-only\") lines.push(...nobodysLine",
+  "to": "if (phase === \"saved\" || phase === \"saving\") lines.push(...nobodysLine",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-says-it-of-what-it-cannot-read": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "  if (readOnly === \"newer-document\") return [];\n",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-not-whose-account": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "  if (person !== NOBODY && called !== null",
+  "to": "  if (person === \"\" && called !== null",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-names-them-where-nothing-is-asked": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": " && toAccount(state).includes(\"to-account\")) lines.push(signedInAs",
+  "to": ") lines.push(signedInAs",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-a-later-shape-says-nothing-of-it": {
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": ", notice: noticeOnceRead(turn.state.notice, meaning.envelope.plan.class, meaning.envelope.access.can.share)",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-nobodys-copy-still-opens": {
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": "if (person === NOBODY && record.about.class !== \"preview\" && !hasUnsent(turn.state)) {",
+  "to": "if (person === \"\") {",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-nobodys-unsent-work-is-hidden": {
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": "record.about.class !== \"preview\" && !hasUnsent(turn.state))",
+  "to": "record.about.class !== \"preview\")",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-nobodys-copy-is-not-marked": {
+  "file": "packages/studio-bridge/src/core/protocol/perform.ts",
+  "from": "if (bridge.kind === \"record\" && bridge.record.about.class === \"preview\")",
+  "to": "if (bridge.kind === \"none-of-them\")",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-the-minutes-answer-is-not-heard": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "    || (data.canClaim !== null && data.canClaim !== record.about.canClaim && !cannotRead(state))\n",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-a-press-waits-without-end": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "const isInTime = Math.abs(Date.parse(turn.at) - Date.parse(takes.at)) < TIMING.pressWaitsMs;",
+  "to": "const isInTime = turn.at !== \"\";",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-too-late-and-waits-for-the-reading": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "if (isInTime && unchecked && stopped === null) return;",
+  "to": "if (unchecked && stopped === null) return;",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-too-late-and-goes": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "const isOffered = isInTime && state.record",
+  "to": "const isOffered = state.record",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-a-left-page-keeps-its-press": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "      turn.set({ takes: null, passedOn: false });\n",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-a-left-tab-keeps-its-note": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "      if (what === \"restored\") this.givesUpTheAccount();\n",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-read-again-and-again-the-day": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "record.about.removedAfterHours && !cannotRead(state))",
+  "to": "record.about.removedAfterHours)",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-read-again-and-again-the-claim": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "record.about.canClaim && !cannotRead(state))",
+  "to": "record.about.canClaim)",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-at-work-for-ever": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "  if (notice?.kind === \"not-in-account\" && notice.isAtWork === true && record.about.canClaim) turn.set({ notice: null });\n",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-in-their-account-and-gone": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "  if (notice?.kind === \"in-account\" && stopped !== null && isOutOfReach(stopped.cause)) turn.set({ notice: null });\n",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-a-press-undone-by-taking-over": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "  if (pressing !== null && flight !== null) return;\n",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-pressed-beside-a-reload-and-nothing-said": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "state.pressing !== \"to-account\" && state.record?.about.canClaim === true)",
+  "to": "state.pressing !== \"to-account\" && state.record === null)",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-the-lying-press-never-ends": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "[this.goes, this.lies].some(",
+  "to": "[this.goes].some(",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-the-note-goes-with-the-first-page": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "    this.leaves(TO_ACCOUNT, { ...said, for: person });\n",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-the-library-is-late-and-the-press-lost": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "      this.leaves(TO_ACCOUNT, said);\n",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-taken-by-a-tab-nobody-looks-at": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "(said[\"for\"] !== null || !page.visible())",
+  "to": "said[\"for\"] !== null",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-the-note-outlives-the-press": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "    if (this.state.takes !== null && state.takes === null) this.leftFor(TO_ACCOUNT);\n",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-the-guided-request-is-somebodys-work": {
+  "file": "packages/studio-bridge/src/core/protocol/perform.ts",
+  "from": " && recordNamed(name)?.offTheFloor !== true",
+  "to": "",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-the-venues-no-is-not-noted": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "about: { ...record.about, canClaim: false } } });",
+  "to": "about: record.about } });",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-late-and-by-no-name": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "called: now.kind === \"signed-in\" ? now.name ?? null : null",
+  "to": "called: null",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-heard-of-and-forgotten": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "if (turn.state.passedOn && facts.notice?.kind === \"not-in-account\")",
+  "to": "if (turn.state.passedOn)",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-the-silent-tabs-press-ends-in-silence": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "  if (!isInTime && passedOn && !sends(turn)) turn",
+  "to": "  if (!isInTime && passedOn && sends(turn)) turn",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-not-known-of-a-press-of-ones-own": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "  if (!isInTime && passedOn && !sends(turn)) turn",
+  "to": "  if (!isInTime && !sends(turn)) turn",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-the-secret-goes-in-the-header": {
+  "file": "packages/studio-bridge/src/browser/network.ts",
+  "from": "claim: (planId, auth, timeoutMs) => ask({ method: \"POST\", path: `/configurations/${segment(planId)}/claim`, auth: { token: auth.token, claimSecret: null }, body: { claimSecret: auth.claimSecret }, timeoutMs }),",
+  "to": "claim: (planId, auth, timeoutMs) => ask({ method: \"POST\", path: `/configurations/${segment(planId)}/claim`, auth, body: { claimSecret: auth.claimSecret }, timeoutMs }),",
+  "by": [
+   "browser/network"
+  ]
+ },
+ "page-another-tabs-sign-in-is-not-seen": {
+  "file": "packages/studio-bridge/src/browser/sign-in.ts",
+  "from": "? \"since\" : \"unsure\"",
+  "to": "? \"unsure\" : \"unsure\"",
+  "by": [
+   "browser/sign-in"
+  ]
+ },
+ "page-an-old-sign-in-is-taken-for-a-new-one": {
+  "file": "packages/studio-bridge/src/browser/sign-in.ts",
+  "from": "!atOpening.includes(cookie)",
+  "to": "cookie !== \"\"",
+  "by": [
+   "browser/sign-in"
+  ]
+ },
+ "page-no-cookie-is-somebody": {
+  "file": "packages/studio-bridge/src/browser/sign-in.ts",
+  "from": "if (now.length === 0) return \"nobody\";\n",
+  "to": "if (now.length === 0) return \"unsure\";\n",
+  "by": [
+   "browser/sign-in"
+  ]
+ },
+ "page-no-name-is-given": {
+  "file": "packages/studio-bridge/src/browser/sign-in.ts",
+  "from": "...nameOf(user) }",
+  "to": "}",
+  "by": [
+   "browser/sign-in"
+  ]
+ },
+ "page-a-name-as-long-as-it-likes": {
+  "file": "packages/studio-bridge/src/browser/sign-in.ts",
+  "from": " || name.length > NAME_LENGTH",
+  "to": "",
+  "by": [
+   "browser/sign-in"
+  ]
+ },
+ "page-no-address-where-there-is-no-name": {
+  "file": "packages/studio-bridge/src/browser/sign-in.ts",
+  "from": " || (user.primaryEmailAddress?.emailAddress ?? \"\").trim()",
+  "to": "",
+  "by": [
+   "browser/sign-in"
+  ]
+ },
+ "paper-made-of-what-is-not-saved": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "      if (event.isSaved) return asks(state);\n",
+  "to": "      if (event.isSaved || event.canBeSaved) return asks(state);\n",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-waits-though-nothing-can-save": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "      if (!event.canBeSaved) return ends(state, { why: \"unsaved\" });\n",
+  "to": "",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-waits-for-ever": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "      if (state.waitsFor === \"the-save\") return ends(state, { why: \"unsaved\" });\n",
+  "to": "",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-two-at-once": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "      if (isMaking(state)) return still(state);\n",
+  "to": "",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-asks-without-a-connection": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "      if (!event.online) return ends(state, { why: \"offline\" });\n",
+  "to": "",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-an-old-answer-counts": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "state.ask?.request === event.request ? answered(state, state.ask, event.answer)",
+  "to": "state.ask !== null ? answered(state, state.ask, event.answer)",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-kept-when-the-sheet-is-shut": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "still({ ...NO_PAPER, requests: state.requests })",
+  "to": "still({ ...state, ask: null })",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-numbers-start-again": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "still({ ...NO_PAPER, requests: state.requests })",
+  "to": "still(NO_PAPER)",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-anything-is-a-pdf": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "return read.success ? still({ ...state, ask: null, file: read.data, trouble: null }) : lost();",
+  "to": "return still({ ...state, ask: null, file: read.data ?? null, trouble: null });",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-asks-once-only": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "const WAITS_MS = [1_000, 3_000] as const;",
+  "to": "const WAITS_MS = [] as readonly number[];",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-asks-without-end": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "const wait = WAITS_MS[ask.tries - 1];",
+  "to": "const wait = WAITS_MS[Math.min(ask.tries, 2) - 1];",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-a-new-token-every-time": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "(ask.fresh ? checked(ends(state, { why: \"signed-out\" })) : asks(state, ask.tries, true))",
+  "to": "asks(state, ask.tries, true)",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-the-plan-is-not-asked-about": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "const checked = ({ state }: Papered): Papered => ({ state, effects: [{ type: \"check-plan\" }] });",
+  "to": "const checked = ({ state }: Papered): Papered => ({ state, effects: [] });",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-a-refusal-is-lost": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "    case 404: return checked(ends(state, { why: \"not-theirs\" }));\n",
+  "to": "    case 404: return lost();\n",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-the-room-is-no-reason": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "refusal.code === \"PLAN_ROOM_NOT_IN_USE\" ? ends(state, { why: \"room-gone\" }) : lost()",
+  "to": "lost()",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-busy-is-lost": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "    case 429: return ends(state, { why: \"busy\", seconds: refusal.seconds });\n",
+  "to": "",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-the-old-file-stays-beside-a-new-one": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "waitsFor: null, file: null, trouble: null, requests: ask.request",
+  "to": "waitsFor: null, trouble: null, requests: ask.request",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-an-older-version-handed-out": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "(file.revision < revision || isOwed(state))",
+  "to": "isOwed(state)",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-a-change-on-its-way-forgotten": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "(file.revision < revision || isOwed(state))",
+  "to": "file.revision < revision",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-newer-and-not-said": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "(shown.revision > revision ? PAPER_WORDS.isNewer : PAPER_WORDS.shows)",
+  "to": "(PAPER_WORDS.shows)",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-send-where-there-is-no-way": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "page.canSend(shown) ? PAPER_WORDS.send : null",
+  "to": "PAPER_WORDS.send",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-no-way-to-sign-in": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": " || paper.trouble?.why === \"signed-out\" ? actionsFor",
+  "to": " ? actionsFor",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-says-nothing-while-it-waits": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "!isMaking ? null : waitsFor === \"the-save\"",
+  "to": "ask === null ? null : waitsFor === \"the-save\"",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-loads-itself-over-a-file": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": " && !isAtPaper(this.paper)",
+  "to": "",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-a-file-of-who-was-here-before": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "      this.paper = { ...NO_PAPER, requests: this.paper.requests };\n",
+  "to": "",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-the-save-is-not-noticed": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "    if (this.paper.waitsFor === \"the-save\" && !isOwed(state)) this.papers({ type: \"saved\" });\n",
+  "to": "",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-taken-though-it-is-old": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "    return shown === null ? null : this.paper.file;\n",
+  "to": "    return shown === undefined ? null : this.paper.file;\n",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-the-sending-that-failed-is-not-said": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (file !== null && !await this.ports.page.sendsFile(file) && this.paper.file === file) this.papers({ type: \"not-sent\" });",
+  "to": "if (file !== null) await this.ports.page.sendsFile(file);",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-saved-though-it-was-not": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "isSaved: !isOwed(state), canBeSaved",
+  "to": "isSaved: true, canBeSaved",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-the-timer-is-another-s": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "      else if (id === \"paper\") this.papers({ type: \"waited\" });\n",
+  "to": "",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-waits-while-they-choose": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "canBeSaved: state.stopped === null && !isChoosing(state) && !asksOfWords(state)",
+  "to": "canBeSaved: true",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-the-press-is-heard-beside-it": {
+  "file": "packages/studio-bridge/src/browser/files.ts",
+  "from": "event.stopPropagation();",
+  "to": "",
+  "by": [
+   "browser/files"
+  ]
+ },
+ "paper-the-link-stays-in-the-page": {
+  "file": "packages/studio-bridge/src/browser/files.ts",
+  "from": "      link.remove();\n",
+  "to": "",
+  "by": [
+   "browser/files"
+  ]
+ },
+ "paper-a-file-nobody-can-take-is-offered": {
+  "file": "packages/studio-bridge/src/browser/files.ts",
+  "from": "page.navigator.canShare?.({ files: [new File([], name, { type: PDF })] }) === true",
+  "to": "true",
+  "by": [
+   "browser/files"
+  ]
+ },
+ "paper-changed-their-mind-is-a-fault": {
+  "file": "packages/studio-bridge/src/browser/files.ts",
+  "from": "return error instanceof Error && error.name === \"AbortError\";",
+  "to": "return false;",
+  "by": [
+   "browser/files"
+  ]
+ },
+ "paper-asked-of-another-address": {
+  "file": "packages/studio-bridge/src/browser/network.ts",
+  "from": "/paper`, auth, timeoutMs })",
+  "to": "/papers`, auth, timeoutMs })",
+  "by": [
+   "browser/network"
+  ]
+ }
+}

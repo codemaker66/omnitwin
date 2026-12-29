@@ -36,7 +36,7 @@ const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const LEAVES: readonly string[] = ["calendar-date.ts", "occasion.ts"];
 
 /** The schemas the enquiry forms need; each imports only zod and the others. */
-const SCHEMAS: readonly string[] = ["configuration.ts", "enquiry-funnel.ts", "enquiry.ts", "space.ts", "user.ts", "venue.ts"];
+const SCHEMAS: readonly string[] = ["configuration.ts", "enquiry-funnel.ts", "enquiry.ts", "plan-send-request.ts", "space.ts", "user.ts", "venue.ts"];
 
 /** The one package these modules may import. */
 const PACKAGES: ReadonlySet<string> = new Set(["zod"]);

@@ -1,0 +1,138 @@
+import { PLAN_VIEW_LINK_LIMIT, type PlanViewLink } from "@omnitwin/types";
+import type { SharedLink, Sharing, SharingPaper, SharingSheet } from "../../ports/studio-surface.js";
+import type { BridgeRecordV1 } from "../records/types.js";
+import { offered } from "./offered.js";
+import type { PaperState, PaperTrouble } from "./paper.js";
+import { hasUnsent, isOwed, isWithheld } from "./phase.js";
+import { isRefused, type ShareState, type ShareTrouble } from "./sharing.js";
+import type { BridgeState } from "./state.js";
+import { actionsFor } from "./status.js";
+import { PAPER_WORDS, SHARE_WORDS, whenOf } from "./words.js";
+
+// ---------------------------------------------------------------------------
+// The button and the sheet of "Share this plan", from what is known (contract
+// 6.5). Like the status it decides nothing.
+// ---------------------------------------------------------------------------
+
+/** What the platform calls a plan that nobody has given a name. */
+const UNNAMED = "Untitled Layout";
+
+/** As the plan was last read, and only for somebody who is still given it. */
+export const mayShare = (state: BridgeState): boolean => state.started && !state.ended && state.record !== null && state.record.about.canShare && !isWithheld(state);
+
+/** What the page itself is asked for: a link's whole address, of its secret part, and whether this device can send the file on. */
+export interface SheetPage { addressOf(token: string): string; canSend(file: NonNullable<PaperState["file"]>): boolean }
+
+export function sharingOf(state: BridgeState, share: ShareState, paper: PaperState, page: SheetPage, wallNow: number): Sharing {
+  const { record } = state;
+  const may = mayShare(state);
+  if (record === null || !state.started) return { button: null, sheet: null };
+  const isOffered = may && !isRefused(share);
+  return { button: isOffered ? SHARE_WORDS.button : null, sheet: !share.isOpen ? null : isOffered ? sheetOf(state, record, share, paper, page, wallNow) : overOf(state) };
+}
+
+/** They may not share it any more, or nobody can say who they are. What they were shown of its links goes with that. */
+function overOf(state: BridgeState): SharingSheet {
+  const isSignedOut = state.personGone || state.stopped?.cause === "signed-out";
+  return {
+    title: SHARE_WORDS.title, lines: [], links: null, working: null, news: null, problem: isSignedOut ? SHARE_WORDS.signedOut : SHARE_WORDS.notTheirs,
+    makeWords: null, againWords: null, paper: null, closeWords: SHARE_WORDS.close, actions: actionsFor(offered(state).filter((id) => id === "sign-in"), state),
+  };
+}
+
+function sheetOf(state: BridgeState, record: BridgeRecordV1, share: ShareState, paper: PaperState, page: SheetPage, wallNow: number): SharingSheet {
+  const { links, tokens, ask, trouble, done, roomInUse } = share;
+  const { name, reader } = record.about;
+  // A list that is read once more behind what stands there is nothing to wait for.
+  const isAtWork = ask !== null && (ask.what !== "read" || links === null);
+  const isPressed = ask !== null && ask.what !== "read";
+  const isFull = links !== null && links.length >= PLAN_VIEW_LINK_LIMIT;
+  // Why no link can be made now, whoever presses.
+  const stands = !roomInUse ? (links === null || links.length === 0 ? SHARE_WORDS.roomGone : SHARE_WORDS.roomAway) : isFull ? SHARE_WORDS.full(PLAN_VIEW_LINK_LIMIT) : null;
+  // "Press again" is no word for a sheet with nothing to press.
+  const isOvertaken = trouble === null || (stands !== null && isOfMaking(trouble));
+  return {
+    title: SHARE_WORDS.title,
+    lines: [
+      SHARE_WORDS.shows(name === UNNAMED ? null : name), SHARE_WORDS.asSaved, ...(hasUnsent(state) ? [SHARE_WORDS.unsent] : []),
+      reader === "maker" ? SHARE_WORDS.lastsPastTheClaim : SHARE_WORDS.lasts,
+    ],
+    links: links?.map((link) => shownLink(link, tokens[link.id], reader === "maker" && link.outlivesClaim === false, isPressed, page, wallNow)) ?? null,
+    working: !isAtWork ? null : ask.tries > 1 ? SHARE_WORDS.tryingAgain : SHARE_WORDS.working[ask.what],
+    news: done === null ? null : SHARE_WORDS.done[done.what],
+    problem: !isOvertaken ? problemOf(trouble, state.online) : isPressed ? null : stands,
+    makeWords: isPressed || stands !== null ? null : links === null || links.length === 0 ? SHARE_WORDS.make : SHARE_WORDS.makeAnother,
+    againWords: (share.isUnread || links === null) && ask === null ? SHARE_WORDS.again : null,
+    paper: paperOf(state, record, paper, page, wallNow),
+    closeWords: SHARE_WORDS.close,
+    actions: trouble?.why === "signed-out" || paper.trouble?.why === "signed-out" ? actionsFor(["sign-in"], state) : [],
+  };
+}
+
+function paperOf(state: BridgeState, record: BridgeRecordV1, { ask, waitsFor, file, trouble }: PaperState, page: SheetPage, wallNow: number): SharingPaper {
+  const isMaking = ask !== null || waitsFor !== null;
+  const revision = record.base?.revision ?? 0;
+  // One that shows less than they see, or an earlier version than the page has, is not handed out as the plan.
+  const isOld = file !== null && (file.revision < revision || isOwed(state));
+  const shown = file === null || isOld ? null : file;
+  return {
+    title: PAPER_WORDS.title, line: PAPER_WORDS.holds,
+    working: !isMaking ? null : waitsFor === "the-save" ? PAPER_WORDS.waiting : (ask?.tries ?? 1) > 1 ? SHARE_WORDS.tryingAgain : PAPER_WORDS.working,
+    problem: isOld ? PAPER_WORDS.changed : trouble === null ? null : paperProblem(trouble),
+    file: shown === null ? null : {
+      name: shown.name, words: (shown.revision > revision ? PAPER_WORDS.isNewer : PAPER_WORDS.shows)(whenOf(shown.savedAt, wallNow)),
+      saveWords: PAPER_WORDS.save, sendWords: page.canSend(shown) ? PAPER_WORDS.send : null,
+    },
+    makeWords: isMaking || shown !== null ? null : isOld ? PAPER_WORDS.again : PAPER_WORDS.make,
+  };
+}
+
+function paperProblem(trouble: PaperTrouble): string {
+  switch (trouble.why) {
+    case "offline": return PAPER_WORDS.offline;
+    case "no-answer": return PAPER_WORDS.noAnswer;
+    case "unsaved": return PAPER_WORDS.unsaved;
+    case "room-gone": return PAPER_WORDS.roomGone;
+    case "signed-out": return PAPER_WORDS.signedOut;
+    case "not-theirs": return PAPER_WORDS.notTheirs;
+    case "not-sent": return PAPER_WORDS.notSent;
+    case "busy": return SHARE_WORDS.busy(trouble.seconds);
+  }
+}
+
+function shownLink({ id, createdAt, expiresAt, timezone }: PlanViewLink, token: string | undefined, endsAtTheClaim: boolean, isPressed: boolean, page: SheetPage, wallNow: number): SharedLink {
+  const until = lastDay(expiresAt, timezone);
+  return {
+    id, address: token === undefined ? null : page.addressOf(token),
+    words: token === undefined ? SHARE_WORDS.elsewhere(whenOf(createdAt, wallNow), until, endsAtTheClaim) : SHARE_WORDS.here(until),
+    stopWords: isPressed ? null : SHARE_WORDS.stop, stopAsks: SHARE_WORDS.stopAsks,
+  };
+}
+
+/** By the venue's own clock, so that whoever makes a link reads the same day as the person they send it to. */
+function lastDay(iso: string, timeZone: string | undefined): string {
+  const said = (zone: string | undefined): string => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", ...(zone === undefined ? {} : { timeZone: zone }) });
+  try {
+    return said(timeZone);
+  } catch {
+    return said(undefined);
+  }
+}
+
+/** It is about a link that was to be made. */
+const isOfMaking = (trouble: ShareTrouble): boolean => trouble.why === "not-made" || trouble.why === "taken" || trouble.why === "limit" || ("what" in trouble && trouble.what === "make");
+
+function problemOf(trouble: ShareTrouble, online: boolean): string {
+  switch (trouble.why) {
+    case "offline": return SHARE_WORDS.offline[trouble.what];
+    case "no-answer": return trouble.what === "read" && !online ? SHARE_WORDS.offline.read : SHARE_WORDS.noAnswer[trouble.what];
+    case "busy": return SHARE_WORDS.busy(trouble.seconds);
+    case "limit": return SHARE_WORDS.full(PLAN_VIEW_LINK_LIMIT);
+    case "room-gone": return SHARE_WORDS.roomGone;
+    case "not-made": return SHARE_WORDS.notMade;
+    case "not-stopped": return SHARE_WORDS.notStopped;
+    case "taken": return SHARE_WORDS.taken;
+    case "signed-out": return SHARE_WORDS.signedOut;
+    case "not-theirs": return SHARE_WORDS.notTheirs;
+  }
+}

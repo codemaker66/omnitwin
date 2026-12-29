@@ -1,4 +1,4 @@
-import { sha256Hex } from "./canonical-layout-snapshot.js";
+import { sha256Hex } from "./canonical-json.js";
 
 // ---------------------------------------------------------------------------
 // The id of a plan that is made with nobody signed in (T-926;
