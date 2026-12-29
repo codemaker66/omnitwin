@@ -116,8 +116,6 @@ export function diffLiveOps(before: readonly EditorObject[], after: readonly Edi
   return ops;
 }
 
-// --- the remote overlay ----------------------------------------------------
-
 export interface RemoteEntry {
   /** Scene key: the object id, or `remote:<connection>:<local-id>` for a
    *  placement its author has not saved yet. */
@@ -291,8 +289,6 @@ export function composeWithOverlay(local: readonly EditorObject[], overlay: Remo
   }
   return shown;
 }
-
-// --- rebase -----------------------------------------------------------------
 
 export interface RebaseInput {
   /** The server's document now. */

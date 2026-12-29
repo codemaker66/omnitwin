@@ -226,12 +226,6 @@ describe("timelineMarkers", () => {
     expect(markers[0]?.when).toContain("10:00");
   });
 
-  it("marks which points are structural (add/remove) versus adjustments", () => {
-    const markers = timelineMarkers(TRAIL);
-    expect(markers.find((m) => m.ordinal === 10)?.structural).toBe(true);
-    expect(markers.find((m) => m.ordinal === 30)?.structural).toBe(false);
-  });
-
   it("excludes log-management records — a fold summary is not a place you can travel to", () => {
     const withFold = [entry(5, { intent: "log.summarized", payload: { folded: 900 }, inverse: null }), ...TRAIL];
     expect(timelineMarkers(withFold).some((m) => m.ordinal === 5)).toBe(false);

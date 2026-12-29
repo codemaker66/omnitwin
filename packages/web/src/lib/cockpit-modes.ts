@@ -31,7 +31,3 @@ export type CockpitOverlayKey = (typeof COCKPIT_OVERLAY_KEYS)[number];
 
 export const COCKPIT_LAYER_MODES = ["mesh", "splat", "hybrid"] as const;
 export type CockpitLayerMode = (typeof COCKPIT_LAYER_MODES)[number];
-
-export function isCockpitMode(value: string): value is CockpitMode {
-  return COCKPIT_MODES.some((mode) => mode.id === value);
-}

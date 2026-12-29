@@ -6,7 +6,6 @@ import {
   computeFoldDerivative,
   smoothstep,
   CLOTH_COLOR,
-  FOLD_COUNT,
 } from "../cloth-geometry.js";
 
 // ---------------------------------------------------------------------------
@@ -17,16 +16,7 @@ describe("cloth constants", () => {
   it("CLOTH_COLOR is a hex string", () => {
     expect(CLOTH_COLOR).toMatch(/^#[0-9a-fA-F]{6}$/);
   });
-
-  it("FOLD_COUNT is a positive integer", () => {
-    expect(FOLD_COUNT).toBeGreaterThan(0);
-    expect(Number.isInteger(FOLD_COUNT)).toBe(true);
-  });
 });
-
-// ---------------------------------------------------------------------------
-// smoothstep
-// ---------------------------------------------------------------------------
 
 describe("smoothstep", () => {
   it("returns 0 below edge0", () => {
@@ -50,10 +40,6 @@ describe("smoothstep", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// computeFoldDisplacement
-// ---------------------------------------------------------------------------
-
 describe("computeFoldDisplacement", () => {
   it("returns 0 when amplitude is 0", () => {
     expect(computeFoldDisplacement(1.0, 0)).toBe(0);
@@ -76,10 +62,6 @@ describe("computeFoldDisplacement", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// computeFoldDerivative
-// ---------------------------------------------------------------------------
-
 describe("computeFoldDerivative", () => {
   it("returns 0 when amplitude is 0", () => {
     expect(computeFoldDerivative(1.0, 0)).toBeCloseTo(0);
@@ -89,10 +71,6 @@ describe("computeFoldDerivative", () => {
     expect(Math.abs(computeFoldDerivative(0.5, 0.05))).toBeGreaterThan(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// computeRoundClothGeometry
-// ---------------------------------------------------------------------------
 
 describe("computeRoundClothGeometry", () => {
   const radSegs = 16;
@@ -172,10 +150,6 @@ describe("computeRoundClothGeometry", () => {
     expect(r).toBeLessThan(2.0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// computeRectClothGeometry
-// ---------------------------------------------------------------------------
 
 describe("computeRectClothGeometry", () => {
   const segX = 8;

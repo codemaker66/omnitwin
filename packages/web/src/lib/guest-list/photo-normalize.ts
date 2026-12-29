@@ -24,8 +24,6 @@ export type PhotoRefusalReason = "too-large" | "not-an-image" | "decode-failed" 
 export interface NormalizedPhoto {
   readonly bytes: Uint8Array;
   readonly contentType: NormalizedPhotoType;
-  readonly width: number;
-  readonly height: number;
 }
 
 export type NormalizePhotoResult =
@@ -88,12 +86,6 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-/**
- * Compute the source square crop for an image of `srcW x srcH`.
- * On portrait images (taller than wide), default vertical placement biases
- * toward the upper third (0.25 of excess height) so faces stay centred inside
- * circular medallions instead of clipping foreheads.
- */
 /**
  * With no vertical framing chosen, a portrait keeps its upper part, where a face usually is: the
  * crop's anchor sits a quarter of the way down the spare height.
@@ -186,7 +178,7 @@ async function encodeCompact(canvas: OffscreenCanvas | HTMLCanvasElement): Promi
         const buffer = await blob.arrayBuffer();
         const bytes = new Uint8Array(buffer);
         if (bytes.byteLength > 0 && bytes.byteLength <= MAX_NORMALIZED_PHOTO_BYTES) {
-          return { bytes, contentType: actualType, width: PORTRAIT_PX, height: PORTRAIT_PX };
+          return { bytes, contentType: actualType };
         }
       }
     }
