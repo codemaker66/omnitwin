@@ -275,13 +275,13 @@ development builds only) shows the room alone, posed through a window bridge for
   triangles with the Saloon's dado; its oak, sRGB 100/68/48 as panorama 076 shows it) and stairwell
   into the dark, both from the scan; D3 the fireplace end of F.16 (its lobby in a square metre of the
   landing's photographed stone, the same corridor) and D4 Stair 7's landing from the 2010 FIRST plan.
-  Light falls out of each open door as a lit doorway throws it on a floor at night (`spillLight`,
-  `spillShare`: a band as wide as the doorway at its threshold, widening 0.7 m a side for each metre
+  Light falls out of each open door as a lit doorway throws it on a floor at night (`spillLight`:
+  a band as wide as the doorway at its threshold, widening 0.7 m a side for each metre
   out, soft at its sides, dimming as 1 / (1 + (d / 1.1 m)^2), 45% of the chandeliers' light). The
   photographs are relit by their own lamps (5% of the chandeliers' light at night, warm as they are)
   and daylight, the mood's ambient only as a level of light (`relitBeyondPhoto`), and rolled off
-  toward 40% of the photograph by the light's luminance, keeping its colour (`BEYOND_MAX_LIFT`,
-  `beyondLift`): lifted freely, the spill burned D3's floor to a cream oval brighter than the hall's
+  toward 40% of the photograph by the light's luminance, keeping its colour (`BEYOND_MAX_LIFT`):
+  lifted freely, the spill burned D3's floor to a cream oval brighter than the hall's
   floor (review LOOK-2); rolled off channel by channel, the warm spill came out grey and the
   photographed stone's cool cast showed (the skeptic's beyond-cool: the landing's Lab b* 0.5, now
   9.5). The section style draws

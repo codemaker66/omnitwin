@@ -51,8 +51,6 @@ import { GhostSet } from "./GhostSet.js";
 // PlacementGhost — ghost mesh following cursor during drag-and-drop placement
 // ---------------------------------------------------------------------------
 
-export { isCloth, isPoseurTable, isTableSetting } from "../lib/placement-ghost.js";
-
 /** Frames the piece in hand is drawn, too small to see, as it is armed: enough for its materials to compile. */
 const WARM_FRAMES = 3;
 /**

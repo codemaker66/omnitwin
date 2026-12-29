@@ -7,9 +7,9 @@ import {
   GRAND_HALL_SURFACES,
   GRAND_HALL_WAINSCOTING,
   DOME_RADIUS,
-  DOME_RECESS_DEPTH,
   type RoomSurface,
 } from "../GrandHallRoom.js";
+import { domeRiseForRadius } from "../GrandHallDome.js";
 import {
   FLOOR_COLOR, WALL_COLOR, CEILING_COLOR,
   WAINSCOT_COLOR, WAINSCOT_HEIGHT,
@@ -385,9 +385,9 @@ describe("dome constants", () => {
     expect(DOME_RADIUS).toBe(3.5);
   });
 
-  it("DOME_RECESS_DEPTH is a shallow cap, not a full hemisphere", () => {
-    expect(DOME_RECESS_DEPTH).toBeGreaterThan(1);
-    expect(DOME_RECESS_DEPTH).toBeLessThan(DOME_RADIUS);
+  it("the dome rises as a shallow cap, not a full hemisphere", () => {
+    expect(domeRiseForRadius(DOME_RADIUS)).toBeGreaterThan(1);
+    expect(domeRiseForRadius(DOME_RADIUS)).toBeLessThan(DOME_RADIUS);
   });
 
   it("dome fits within the room width", () => {

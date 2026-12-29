@@ -474,17 +474,6 @@ export function parseGlassPreset(search: string | null | undefined): GlassPreset
   return value !== null && isGlassPreset(value) ? value : "physical";
 }
 
-/** One face's Fresnel reflectance (Schlick) at `cosine` of the angle from its normal. */
-export function schlick(f0: number, cosine: number): number {
-  const c = Math.max(0, Math.min(1, cosine));
-  return f0 + (1 - f0) * (1 - c) ** 5;
-}
-
-/** A sheet's reflectance from one face's `single` (light bouncing between its two faces, none absorbed). */
-export function sheetReflectance(single: number): number {
-  return (2 * single) / (1 + single);
-}
-
 /** The room's box, onto which the panes' reflections are projected. */
 const ROOM_MIN = vec3(-HALL_HALF_LENGTH, 0, -HALL_HALF_WIDTH);
 const ROOM_MAX = vec3(HALL_HALF_LENGTH, HALL_HEIGHT, HALL_HALF_WIDTH);

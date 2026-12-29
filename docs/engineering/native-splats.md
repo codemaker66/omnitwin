@@ -328,9 +328,8 @@ measured surface rather than splats.
 - **Floor-slab removal.** While the skin is shown, the host hides every splat
   centre inside the floor outline and within 0.15 m below to 0.12 m above the
   plane: one shared R8 mask, a band and a scene→mask matrix (`SplatExclusion`),
-  tested in the addon's vertex-stage opacity node. `excludedBySlab` is the CPU
-  reference of the shader rule; `floorExclusionMatrix` builds the matrix from
-  the scene's and the floor group's world matrices, the host's own frame.
+  tested in the addon's vertex-stage opacity node. `floorExclusionMatrix`
+  builds the matrix from the scene's and the floor group's world matrices, the host's own frame.
 - **Where builds read room assets.** Development serves `/splats/*` from
   `SPLAT_STAGING_ROOT`; the staging middleware serves floor-skin files only inside
   a `floor-skin/` directory. Every Vercel deployment redirects `/splats/*` to
