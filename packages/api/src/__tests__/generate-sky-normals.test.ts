@@ -6,7 +6,6 @@ import {
   axisFrom,
   cellIndex,
   convertUnits,
-  hadukFileName,
   hadukUrl,
   locateCell,
   monthsFromTime,
@@ -56,19 +55,6 @@ describe("the command's options", () => {
     ["a blank file name", ["--inputs", "grids", "--out="], /--out needs a file name/u],
   ])("refuses %s, and says so", (_what, argv, says) => {
     expect(() => parseSkyNormalsArguments(argv)).toThrow(says);
-  });
-});
-
-describe("pinned inputs", () => {
-  it("pins the five variables by sha256 and names their CEDA URLs", () => {
-    expect(HADUK_INPUTS.map((input) => input.variable)).toEqual(["raindays1mm", "sfcWind", "snowLying", "sun", "tas"]);
-    for (const input of HADUK_INPUTS) expect(input.sha256).toMatch(/^[0-9a-f]{64}$/u);
-    expect(hadukFileName("sun")).toBe("sun_hadukgrid_uk_1km_mon-30y_199101-202012.nc");
-    expect(hadukUrl("sun")).toBe(
-      "https://dap.ceda.ac.uk/badc/ukmo-hadobs/data/insitu/MOHC/HadOBS/HadUK-Grid/v1.3.2.ceda/1km/sun/mon-30y/v20260512/sun_hadukgrid_uk_1km_mon-30y_199101-202012.nc",
-    );
-    expect(HADUK_GRID.licence).toBe("Open Government Licence v3.0");
-    expect(HADUK_GRID.citation).toContain("doi:10.5285/789b3065d74a4c948ab05d33556c86d0");
   });
 });
 

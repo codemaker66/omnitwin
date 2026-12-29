@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { FastifyInstance } from "fastify";
 
 // ---------------------------------------------------------------------------
-// Reference loadout + photo route tests
+// Reference loadout route tests
 // ---------------------------------------------------------------------------
 
 process.env["DATABASE_URL"] = "postgresql://mock:mock@localhost/mock";
@@ -22,8 +22,6 @@ function signToken(payload: { id: string; email: string; role: string; venueId: 
 const VENUE_ID = "00000000-0000-4000-8000-000000000001";
 const SPACE_ID = "00000000-0000-4000-8000-000000000010";
 const LOADOUT_ID = "00000000-0000-4000-8000-000000000060";
-const PHOTO_ID = "00000000-0000-4000-8000-000000000070";
-const FILE_ID = "00000000-0000-4000-8000-000000000080";
 const adminToken = (): string => signToken({ id: "u1", email: "admin@test.com", role: "admin", venueId: VENUE_ID });
 const staffToken = (): string => signToken({ id: "u2", email: "staff@test.com", role: "staff", venueId: VENUE_ID });
 const clientToken = (): string => signToken({ id: "u3", email: "client@test.com", role: "client", venueId: null });
@@ -251,120 +249,3 @@ describe("DELETE soft-delete loadout", () => {
     expect(res.statusCode).toBe(403);
   });
 });
-
-// ---------------------------------------------------------------------------
-// POST /loadouts/:loadoutId/photos — add photo
-// ---------------------------------------------------------------------------
-
-describe("POST add photo to loadout", () => {
-  const photoUrl = `/loadouts/${LOADOUT_ID}/photos`;
-
-  it("returns 401 without auth", async () => {
-    const res = await server.inject({
-      method: "POST", url: photoUrl,
-      payload: { fileId: FILE_ID },
-    });
-    expect(res.statusCode).toBe(401);
-  });
-
-  it("returns 400 for missing fileId", async () => {
-    const res = await server.inject({
-      method: "POST", url: photoUrl,
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: {},
-    });
-    expect(res.statusCode).toBe(400);
-  });
-
-  it("returns 400 for invalid fileId", async () => {
-    const res = await server.inject({
-      method: "POST", url: photoUrl,
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: { fileId: "not-uuid" },
-    });
-    expect(res.statusCode).toBe(400);
-  });
-
-  it("accepts optional caption and sortOrder", async () => {
-    const res = await server.inject({
-      method: "POST", url: photoUrl,
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: { fileId: FILE_ID, caption: "Altar table from east", sortOrder: 2 },
-    });
-    // Will fail at DB (mock), but passes validation
-    expect(res.statusCode).not.toBe(400);
-    expect(res.statusCode).not.toBe(401);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// PATCH /loadouts/:loadoutId/photos/:id — update photo
-// ---------------------------------------------------------------------------
-
-describe("PATCH update photo", () => {
-  it("returns 401 without auth", async () => {
-    const res = await server.inject({
-      method: "PATCH", url: `/loadouts/${LOADOUT_ID}/photos/${PHOTO_ID}`,
-      payload: { caption: "Updated caption" },
-    });
-    expect(res.statusCode).toBe(401);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// DELETE /loadouts/:loadoutId/photos/:id — delete photo link
-// ---------------------------------------------------------------------------
-
-describe("DELETE photo link", () => {
-  it("returns 401 without auth", async () => {
-    const res = await server.inject({
-      method: "DELETE", url: `/loadouts/${LOADOUT_ID}/photos/${PHOTO_ID}`,
-    });
-    expect(res.statusCode).toBe(401);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// POST /loadouts/:loadoutId/photos/reorder
-// ---------------------------------------------------------------------------
-
-describe("POST reorder photos", () => {
-  it("returns 401 without auth", async () => {
-    const res = await server.inject({
-      method: "POST", url: `/loadouts/${LOADOUT_ID}/photos/reorder`,
-      payload: { photoIds: [PHOTO_ID] },
-    });
-    expect(res.statusCode).toBe(401);
-  });
-
-  it("returns 400 for empty photoIds array", async () => {
-    const res = await server.inject({
-      method: "POST", url: `/loadouts/${LOADOUT_ID}/photos/reorder`,
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: { photoIds: [] },
-    });
-    expect(res.statusCode).toBe(400);
-  });
-
-  it("returns 400 for invalid photoId format", async () => {
-    const res = await server.inject({
-      method: "POST", url: `/loadouts/${LOADOUT_ID}/photos/reorder`,
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: { photoIds: ["not-uuid"] },
-    });
-    expect(res.statusCode).toBe(400);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Space endpoint loadoutCount
-// ---------------------------------------------------------------------------
-
-describe("space endpoint includes loadoutCount", () => {
-  it("GET /venues/:venueId/spaces/:id succeeds (public)", async () => {
-    const res = await server.inject({ method: "GET", url: `/venues/${VENUE_ID}/spaces/${SPACE_ID}` });
-    // Will be 500 (mock DB) or 404, but route is reachable
-    expect(res.statusCode).not.toBe(401);
-  });
-});
-

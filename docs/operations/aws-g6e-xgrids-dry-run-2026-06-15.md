@@ -55,7 +55,8 @@ The runbook registration steps match current routes:
 | Public room visual fallback | `GET /assets/runtime-packages/public-room-visual?venue=trades-hall&room=<room_slug>` | `packages/api/src/routes/assets.ts` |
 
 The tests in `packages/api/src/__tests__/assets.test.ts` cover unauthenticated
-admin rejection, non-admin rejection, malformed hash rejection, unsupported
+admin rejection, non-admin rejection, malformed hash rejection (the hash:
+`asset-version.test.ts` in the types package), unsupported
 room slug rejection, loadable-package primary-asset requirements, and
 client-safe public fallback output.
 
