@@ -1,16 +1,60 @@
-import { useMemo } from "react";
-import type { Phase } from "@omnitwin/types";
+import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { flushSync } from "react-dom";
+import type { Phase, SeatedChairNote } from "@omnitwin/types";
 const GOLD = "#986246";
+import { NOTE_DIGITS_PX, chairNoteMarks } from "../../lib/chair-note-marks.js";
 import type { PlanPoint, ProjectedFrozenPlan } from "../../lib/hallkeeper-frozen-plan.js";
 import { collectFloorPlanMarkers, markerColourFor } from "../../lib/hallkeeper-geometry.js";
 
 const pointsAttribute = (points: readonly PlanPoint[]): string => points.map((point) => `${String(point.x)},${String(point.y)}`).join(" ");
 
-export function SavedFloorPlan({ plan, phases, highlightedRowKey, onMarkerClick }: {
+/** The outline of the chair that somebody looks for. */
+const DEEP_GOLD = "#4f2f1c";
+const IVORY = "#fffdf7";
+
+const WIDTH = 1000;
+const HEIGHT = 648;
+/** How many pixels a unit of the plan is wide on paper, where nothing measures it: A4, less the page's margins. */
+const ON_PAPER = 0.7;
+/** The same on a screen until the plan is first drawn there: a phone's, which shows the checklist first. */
+const UNMEASURED = 0.35;
+
+/** How many pixels a unit of the plan is wide where it stands. */
+function useDrawnScale(onPaper: boolean): readonly [RefObject<SVGSVGElement>, number] {
+  const drawing = useRef<SVGSVGElement>(null);
+  const [scale, setScale] = useState(onPaper ? ON_PAPER : UNMEASURED);
+  useLayoutEffect(() => {
+    const svg = drawing.current;
+    if (onPaper || svg === null) return;
+    const measure = (): void => {
+      const { width, height } = svg.getBoundingClientRect();
+      const drawn = Math.round(Math.min(width / WIDTH, height / HEIGHT) * 1000) / 1000;
+      // While the plan is put away it has no size, and keeps the last one.
+      if (drawn > 0) setScale(drawn);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    // At once, before the plan is painted at its new size: no number is seen to jump.
+    const watch = new ResizeObserver(() => { flushSync(measure); });
+    watch.observe(svg);
+    return () => { watch.disconnect(); };
+  }, [onPaper]);
+  return [drawing, scale];
+}
+
+const NO_NOTES: readonly SeatedChairNote[] = [];
+
+export function SavedFloorPlan({ plan, phases, highlightedRowKey, onMarkerClick, chairNotes = NO_NOTES, shownNote = null, onNoteClick }: {
   readonly plan: ProjectedFrozenPlan;
   readonly phases: readonly Phase[];
   readonly highlightedRowKey: string | null;
   readonly onMarkerClick: (rowKey: string) => void;
+  /** The notes on chairs at the tables, each drawn as its number beside each of its chairs. */
+  readonly chairNotes?: readonly SeatedChairNote[];
+  /** The one of them that somebody looks for. */
+  readonly shownNote?: string | null;
+  /** Left out where nobody can press: on paper. */
+  readonly onNoteClick?: (note: string) => void;
 }): React.ReactElement {
   const links = useMemo(() => {
     // Only IDs explicitly present in manifest positions establish a row link.
@@ -23,24 +67,31 @@ export function SavedFloorPlan({ plan, phases, highlightedRowKey, onMarkerClick 
     }
     return byId;
   }, [phases]);
+  const [drawing, scale] = useDrawnScale(onNoteClick === undefined);
+  // Where they stand does not depend on the note that is looked for: a press moves none of them.
+  const marks = useMemo(() => chairNoteMarks(chairNotes, plan, scale), [chairNotes, plan, scale]);
+  const soughtChairs = new Set(chairNotes.find(({ note }) => note === shownNote)?.chairs);
+  const looksForNote = soughtChairs.size > 0;
+  const isQuiet = ({ note }: { readonly note: string }): boolean => looksForNote && note !== shownNote;
   // Choose a labelled scale length that fits even a very small saved room.
   const scaleMetres = Math.min(1, 10 ** Math.floor(Math.log10(200 / plan.pointsPerMetre)));
   return <div style={{ background: "#f8f5ee", border: "1px solid #e4dcd0", borderRadius: 10, overflow: "hidden" }}>
     <p style={{ margin: "16px 20px 0", color: "#686e5f", fontSize: 13 }}>
       Saved layout · {plan.objects.length} footprints
     </p>
-    <svg viewBox="0 0 1000 648" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Interactive saved floor plan"
+    <svg ref={drawing} viewBox={`0 0 ${String(WIDTH)} ${String(HEIGHT)}`} preserveAspectRatio="xMidYMid meet" role="group" aria-label="Interactive saved floor plan"
       style={{ display: "block", width: "100%", height: "auto" }}>
       <polygon data-room-outline points={pointsAttribute(plan.outline)} fill="#fffdf7" stroke="#8a8d7c" strokeWidth={2} vectorEffect="non-scaling-stroke" />
       {plan.objects.map(({ object, center, corners, width, depth }) => {
         const rows = links.get(object.objectId) ?? [];
         const current = rows.find((row) => row.key === highlightedRowKey);
         const row = current ?? rows[0];
-        const highlighted = current !== undefined;
-        const dimmed = highlightedRowKey !== null && !highlighted;
+        const sought = soughtChairs.has(object.objectId);
+        const highlighted = current !== undefined || sought;
+        const dimmed = (highlightedRowKey !== null || looksForNote) && !highlighted;
         const colour = highlighted ? GOLD : markerColourFor(object.category);
-        const shape = { "data-footprint-shape": true, fill: colour, fillOpacity: highlighted ? 0.4 : 0.16,
-          stroke: colour, strokeWidth: highlighted ? 2 : 1, vectorEffect: "non-scaling-stroke" } as const;
+        const shape = { "data-footprint-shape": true, fill: colour, fillOpacity: sought ? 1 : highlighted ? 0.4 : 0.16,
+          stroke: sought ? DEEP_GOLD : colour, strokeWidth: highlighted ? 2 : 1, vectorEffect: "non-scaling-stroke" } as const;
         return <g key={object.objectId} data-footprint-id={object.objectId} data-highlighted={highlighted}
           opacity={dimmed ? 0.35 : 1} role={row === undefined ? undefined : "button"} tabIndex={row === undefined ? undefined : 0}
           aria-label={row === undefined ? undefined : `Find ${row.name} in the manifest`}
@@ -57,6 +108,23 @@ export function SavedFloorPlan({ plan, phases, highlightedRowKey, onMarkerClick 
             : <polygon {...shape} points={pointsAttribute(corners)} />}
         </g>;
       })}
+      {/* The numbers, each with a line to its chair. The one that is looked for is painted last, and lies on top where a full plan has no ground free. */}
+      <g aria-hidden="true" pointerEvents="none">{[...marks.filter(isQuiet), ...marks.filter((mark) => !isQuiet(mark))].map((mark) => {
+        const { number, chair, plate, line } = mark, quiet = isQuiet(mark), height = plate.bottom - plate.top;
+        return <g key={chair.object.objectId} data-note-number={number} data-leads-to={chair.object.objectId}>
+          <line x1={line.from.x} y1={line.from.y} x2={line.to.x} y2={line.to.y} stroke={GOLD} strokeWidth={looksForNote && !quiet ? 2 : 1} vectorEffect="non-scaling-stroke" />
+          <rect x={plate.left} y={plate.top} width={plate.right - plate.left} height={height} rx={height / 2} fill={quiet ? IVORY : GOLD} stroke={quiet ? GOLD : IVORY} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+          <text x={line.from.x} y={line.from.y} dy="0.36em" textAnchor="middle" fill={quiet ? GOLD : IVORY} fontSize={NOTE_DIGITS_PX / scale} fontWeight={600} style={{ fontVariantNumeric: "lining-nums tabular-nums" }}>{number}</text>
+        </g>;
+      })}</g>
+      {/* What is pressed, and what the keyboard goes through: always in the order of the numbers. */}
+      {onNoteClick !== undefined && marks.map(({ number, note, chair, press }) => <rect key={chair.object.objectId} data-chair-note={number} data-leads-to={chair.object.objectId}
+        x={press.left} y={press.top} width={press.right - press.left} height={press.bottom - press.top} rx={(press.bottom - press.top) / 2} fill="transparent"
+        role="button" tabIndex={0} aria-label={`Note ${String(number)}: ${note}`} aria-pressed={note === shownNote} style={{ cursor: "pointer" }}
+        onClick={(event) => { event.stopPropagation(); onNoteClick(note); }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); onNoteClick(note); }
+        }}><title>{note}</title></rect>)}
       {plan.objects.length === 0 && <text x={500} y={300} textAnchor="middle" fill="#686e5f" fontSize={22}>No furniture in this saved layout</text>}
       <g aria-label={`${String(scaleMetres)} metre scale`} fill="#686e5f" stroke="#686e5f">
         <path d={`M32 616v8h${String(plan.pointsPerMetre * scaleMetres)}v-8`} fill="none" strokeWidth={1.5} />

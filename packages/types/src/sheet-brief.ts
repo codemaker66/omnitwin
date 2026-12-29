@@ -1,6 +1,6 @@
 import type { AccessibilityRequirements, DietarySummary } from "./event-requirements.js";
 import { PHASE_METADATA, type SetupPhase } from "./hallkeeper-accessories.js";
-import type { HallkeeperSheetV2 } from "./hallkeeper-v2.js";
+import type { HallkeeperSheetV2, ManifestRowV2 } from "./hallkeeper-v2.js";
 import { turnedCorners } from "./turned-footprint.js";
 import type { Zone } from "./zone.js";
 
@@ -475,7 +475,7 @@ export interface SetupItem {
   readonly seats: readonly SeatsAt[] | null;
   /** Where the pieces go, busiest zone first. */
   readonly where: readonly { readonly zone: Zone; readonly qty: number }[];
-  /** The planner's notes, each printed only at its first row in the setup. */
+  /** What the planner's notes on these pieces say, each once. */
   readonly notes: readonly string[];
   readonly accessory: boolean;
   /** The planner's names for these pieces ("Table 1"); formatTableLabels prints them. */
@@ -573,21 +573,48 @@ function chairsEach(draft: ItemDraft): number | null {
  * The chairs the plan seats at its tables, which have no line of their own:
  * the generator folds each into its table's "… with N chairs". They are the
  * plan's chairs that no line lists (an accessory's line may list the chairs
- * it dresses). Their model names them when they are all one model and as
- * many as the tables' lines count, so the line agrees with the store.
+ * it dresses).
  */
-function seatedChairs(sheet: HallkeeperSheetV2, seatedTotal: number): { readonly name: string; readonly notes: readonly string[] } {
+function seatedChairs(sheet: HallkeeperSheetV2): readonly PlanPiece[] {
   const listed = new Set<string>();
   for (const phase of sheet.phases) for (const zone of phase.zones) for (const row of zone.rows) {
     if (!row.isAccessory) for (const position of row.positions) listed.add(position.objectId);
   }
-  const seated = (sheet.floorPlan?.objects ?? []).filter((object) => object.category === "chair" && !listed.has(object.objectId));
+  return (sheet.floorPlan?.objects ?? []).filter((object) => object.category === "chair" && !listed.has(object.objectId));
+}
+
+/** The notes on the chairs at the tables, each once. A sheet does not hold which table such a chair stands at. */
+export function seatedChairNotes(sheet: HallkeeperSheetV2): ReadonlySet<string> {
+  return new Set(seatedChairs(sheet).flatMap((chair) => (chair.note === undefined ? [] : [chair.note])));
+}
+
+/** A note on chairs at the tables, in the words and under the number that the printed sheet has, and the plan's chairs that have it. */
+export interface SeatedChairNote { readonly number: number; readonly note: string; readonly chairs: readonly string[] }
+
+/**
+ * The same notes with where they stand, in the order of their numbers: for a
+ * page that lists the sheet's lines as they are, where a chair at a table has
+ * none and its note would be nowhere. The PDF reads every note as it prints
+ * before it numbers them, so two that differ only by their spaces share a
+ * number, a table's among them; the notes are read the same way here.
+ */
+export function seatedChairNotesOnPlan(sheet: HallkeeperSheetV2): readonly SeatedChairNote[] {
+  const plan = sheet.floorPlan ?? null;
+  if (plan === null) return [];
+  const printed = { ...sheet, floorPlan: { ...plan, objects: plan.objects.map((object) => (object.note === undefined ? object : { ...object, note: wordsAsPrinted(object.note) })) } };
+  const seated = seatedChairs(printed);
+  return [...sheetNoteMarkers(printed)].flatMap(([note, number]) => {
+    const chairs = seated.filter((chair) => chair.note === note).map((chair) => chair.objectId);
+    return chairs.length === 0 ? [] : [{ number, note, chairs }];
+  });
+}
+
+/** Their model names them when they are all one model and as many as the tables' lines count, so their line agrees with the store. */
+function seatedChairsName(sheet: HallkeeperSheetV2, seatedTotal: number): string {
+  const seated = seatedChairs(sheet);
   const models = new Set(seated.map((chair) => chair.name));
   const [model] = models;
-  return {
-    name: models.size === 1 && model !== undefined && seated.length === seatedTotal ? model : SEATED_CHAIRS,
-    notes: seated.flatMap((chair) => (chair.note === undefined ? [] : [chair.note])),
-  };
+  return models.size === 1 && model !== undefined && seated.length === seatedTotal ? model : SEATED_CHAIRS;
 }
 
 /** A table's line as the generator writes it, "… with N chairs": the table, and the chairs seated at each. Only a table's line seats chairs. */
@@ -709,10 +736,10 @@ function seatsAt(draft: ItemDraft, plan: ReadonlyMap<string, PlanPiece> | null):
 export interface SetupStepsOptions {
   /**
    * Whether the chairs at a step's tables get a line of their own (the
-   * setup's own page) and claim their chairs' notes. False for a setup short
-   * enough to sit under the brief on page 1, which keeps each table's chairs
-   * on its own line: there the chairs' notes go to the next line that carries
-   * them, or among the plan's notes.
+   * setup's own page), which prints their chairs' notes. False for a setup
+   * short enough to sit under the brief on page 1, which keeps each table's
+   * chairs on its own line: there the chairs' notes (seatedChairNotes) go to
+   * an accessory's line that carries them, or among the plan's notes.
    */
   readonly chairsLine?: boolean;
 }
@@ -722,9 +749,14 @@ export interface SetupStepsOptions {
  * set in (one dance floor is one line, not three), with the planner's
  * deadline for the phase. The tables that seat chairs lead their step, and
  * (unless `chairsLine` is false) a line of their own follows them with the
- * chairs: how many go to which tables, with the seated chairs' notes. A note
- * prints once, where it first belongs, so an allergy on a table does not
- * repeat on its linen.
+ * chairs: how many go to which tables, with the seated chairs' notes.
+ *
+ * Every line prints its own notes, whoever else's have the same words: a line
+ * without one reads as a line that has none, and the note can be an allergy.
+ * An accessory's line repeats those of the pieces it goes on
+ * (services/manifest-generator-v2.ts in the API), so it leaves out what a
+ * line of the same part of the room says for it: an allergy on a table does
+ * not repeat on its linen.
  */
 export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }: SetupStepsOptions = {}): SetupStep[] {
   // Late means after the room's ready-by time (sheetTimes), or after guests
@@ -733,15 +765,9 @@ export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }:
   const times = sheetTimes(sheet);
   const timeZone = sheet.venue.timezone;
   const eventDay = times.guestsIn === null ? null : venueDay(times.guestsIn, timeZone);
-  const seenNotes = new Set<string>();
   const planNotes = new Map<string, string>();
   for (const object of sheet.floorPlan?.objects ?? []) if (object.note !== undefined) planNotes.set(object.objectId, object.note);
   const plan = sheet.floorPlan === null || sheet.floorPlan === undefined ? null : new Map(sheet.floorPlan.objects.map((object) => [object.objectId, object]));
-  let seatedTotal = 0;
-  for (const phase of sheet.phases) for (const zone of phase.zones) for (const row of zone.rows) {
-    seatedTotal += row.qty * (tableWithChairs(row)?.each ?? 0);
-  }
-  const chairs = seatedChairs(sheet, seatedTotal);
   const anyWhole = wholeNotes([...planNotes.values()]);
   // A row's notes are its own pieces' notes, so only those can stand whole in
   // it; two notes that happen to read as a third piece's note stay two. A row
@@ -750,6 +776,29 @@ export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }:
   const wholeOf = (positions: readonly { readonly objectId: string }[]): readonly WholeNote[] => positions.length === 0
     ? anyWhole
     : wholeNotes(positions.flatMap((position) => { const note = planNotes.get(position.objectId); return note === undefined ? [] : [note]; }));
+  const notesOf = (row: ManifestRowV2): readonly string[] => [...new Set(splitNotes(row.notes, wholeOf(row.positions)).filter((note) => note.length > 0))];
+  let seatedTotal = 0;
+  let chairsLinePrints = false;
+  /** What the lines of a part of the room say themselves, and not for another piece. */
+  const saidIn = new Map<Zone, Set<string>>();
+  for (const phase of sheet.phases) for (const zone of phase.zones) for (const row of zone.rows) {
+    const table = tableWithChairs(row);
+    seatedTotal += row.qty * (table?.each ?? 0);
+    chairsLinePrints ||= chairsLine && table !== null;
+    if (!row.isAccessory) saidIn.set(zone.zone, new Set([...saidIn.get(zone.zone) ?? [], ...notesOf(row)]));
+  }
+  const chairsName = seatedChairsName(sheet, seatedTotal);
+  const chairsSay = chairsLinePrints ? seatedChairNotes(sheet) : new Set<string>();
+  let chairsSaid = false;
+  /** What an accessory's line has said already for the piece that it goes on with others. */
+  const repeatedIn = new Map<Zone, Set<string>>();
+  const printedOf = (row: ManifestRowV2, zone: Zone): readonly string[] => {
+    if (!row.isAccessory) return notesOf(row);
+    const before = repeatedIn.get(zone) ?? new Set<string>();
+    const says = notesOf(row).filter((note) => saidIn.get(zone)?.has(note) !== true && !chairsSay.has(note) && !before.has(note));
+    repeatedIn.set(zone, new Set([...before, ...says]));
+    return says;
+  };
   return sheet.phases.filter((phase) => phase.zones.some((zone) => zone.rows.length > 0)).map((phase) => {
     const drafts = new Map<string, ItemDraft>();
     for (const zone of phase.zones) for (const row of zone.rows) {
@@ -767,11 +816,7 @@ export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }:
         draft.chairEach.add(table.each);
       }
       draft.where.set(zone.zone, (draft.where.get(zone.zone) ?? 0) + row.qty);
-      for (const note of splitNotes(row.notes, wholeOf(row.positions))) {
-        if (note.length === 0 || seenNotes.has(note)) continue;
-        seenNotes.add(note);
-        draft.notes.push(note);
-      }
+      draft.notes.push(...printedOf(row, zone.zone).filter((note) => !draft.notes.includes(note)));
       drafts.set(key, draft);
     }
     // The tables that seat chairs lead the step, as a crew sets a room: then the chairs at them, then the rest in order.
@@ -787,16 +832,12 @@ export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }:
       accessory: draft.accessory,
       labels: draft.labels,
     }));
-    // The chairs' notes are claimed only where their line prints, so under the brief a later line still carries them.
     if (chairsLine && seatingTables.length > 0) {
-      const notes: string[] = [];
-      for (const note of chairs.notes) {
-        if (seenNotes.has(note)) continue;
-        seenNotes.add(note);
-        notes.push(note);
-      }
+      // The chairs are not told apart by their step: the first line of them has what they say.
+      const notes = chairsSaid ? [] : [...chairsSay];
+      chairsSaid = true;
       items.splice(seatingTables.length, 0, {
-        name: chairs.name,
+        name: chairsName,
         qty: seatingTables.reduce((sum, draft) => sum + draft.chairTotal, 0),
         chairs: null,
         seats: seatingTables.map((draft) => seatsAt(draft, plan)),
@@ -819,6 +860,21 @@ export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }:
       items,
     };
   });
+}
+
+// ------------------------------------------------------- words as printed --
+
+/** A run of spaces of any kind (a tab, a no-break, figure or narrow no-break space, a doubled space), short of a line break. */
+const SPACE_RUN = /[^\S\r\n]+/gu;
+
+/**
+ * Words as the printed sheet has them: every run of spaces one plain space,
+ * the writer's line breaks kept. The PDF reads all of a sheet's data so
+ * (`spacesAsPrinted` in the API's services/sheet-pdf/style.ts), and whatever
+ * has to agree with the paper reads its words with this.
+ */
+export function wordsAsPrinted(text: string): string {
+  return text.replace(SPACE_RUN, " ");
 }
 
 // ------------------------------------------------------------ plan markers --
