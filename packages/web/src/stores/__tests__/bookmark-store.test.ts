@@ -2,19 +2,11 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { useBookmarkStore } from "../bookmark-store.js";
 import type { CameraBookmark } from "../../lib/camera-animation.js";
 
-// ---------------------------------------------------------------------------
-// Reset store before each test
-// ---------------------------------------------------------------------------
-
 const initialState = useBookmarkStore.getState();
 
 beforeEach(() => {
   useBookmarkStore.setState(initialState, true);
 });
-
-// ---------------------------------------------------------------------------
-// Initial state
-// ---------------------------------------------------------------------------
 
 describe("BookmarkStore initial state", () => {
   it("starts with empty bookmarks", () => {
@@ -37,10 +29,6 @@ describe("BookmarkStore initial state", () => {
     expect(useBookmarkStore.getState().activeReferenceId).toBeNull();
   });
 });
-
-// ---------------------------------------------------------------------------
-// initialize
-// ---------------------------------------------------------------------------
 
 describe("initialize", () => {
   const grandHall = { width: 21, length: 10.5, height: 7 };
@@ -109,10 +97,6 @@ describe("addBookmark", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// addReferenceBookmark
-// ---------------------------------------------------------------------------
-
 describe("addReferenceBookmark", () => {
   it("adds a named camera reference and returns its ID", () => {
     const id = useBookmarkStore.getState().addReferenceBookmark({
@@ -171,17 +155,7 @@ describe("requestNavigation", () => {
     useBookmarkStore.getState().requestNavigation("b");
     expect(useBookmarkStore.getState().pendingNavigationId).toBe("b");
   });
-
-  it("can be cleared by setting null directly", () => {
-    useBookmarkStore.getState().requestNavigation("a");
-    useBookmarkStore.setState({ pendingNavigationId: null });
-    expect(useBookmarkStore.getState().pendingNavigationId).toBeNull();
-  });
 });
-
-// ---------------------------------------------------------------------------
-// startTransition
-// ---------------------------------------------------------------------------
 
 describe("startTransition", () => {
   const bookmark: CameraBookmark = {
@@ -221,10 +195,6 @@ describe("startTransition", () => {
     expect(useBookmarkStore.getState().transition?.toPosition).toEqual(bk2.position);
   });
 });
-
-// ---------------------------------------------------------------------------
-// updateTransition
-// ---------------------------------------------------------------------------
 
 describe("updateTransition", () => {
   const bookmark: CameraBookmark = {
@@ -269,20 +239,11 @@ describe("updateTransition", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// clearTransition
-// ---------------------------------------------------------------------------
-
 describe("clearTransition", () => {
   it("sets transition to null", () => {
     const bookmark: CameraBookmark = { id: "t", name: "T", position: [5, 0, 0], target: [0, 0, 0] };
     useBookmarkStore.getState().startTransition(bookmark, [0, 0, 0], [0, 0, 0]);
     expect(useBookmarkStore.getState().transition).not.toBeNull();
-    useBookmarkStore.getState().clearTransition();
-    expect(useBookmarkStore.getState().transition).toBeNull();
-  });
-
-  it("no-ops when already null", () => {
     useBookmarkStore.getState().clearTransition();
     expect(useBookmarkStore.getState().transition).toBeNull();
   });

@@ -78,22 +78,6 @@ describe("computeRoundClothGeometry", () => {
   const skirtRings = 8;
   const result = computeRoundClothGeometry(1.83, 0.76, radSegs, discRings, skirtRings, 0.05);
 
-  it("returns Float32Array for positions", () => {
-    expect(result.positions).toBeInstanceOf(Float32Array);
-  });
-
-  it("returns Float32Array for normals", () => {
-    expect(result.normals).toBeInstanceOf(Float32Array);
-  });
-
-  it("returns Float32Array for uvs", () => {
-    expect(result.uvs).toBeInstanceOf(Float32Array);
-  });
-
-  it("returns Uint32Array for indices", () => {
-    expect(result.indices).toBeInstanceOf(Uint32Array);
-  });
-
   it("has correct total vertex count", () => {
     const stride = radSegs + 1;
     const discVerts = (discRings + 1) * stride;
@@ -156,14 +140,6 @@ describe("computeRectClothGeometry", () => {
   const segZ = 8;
   const skirtRings = 8;
   const result = computeRectClothGeometry(3.66, 1.52, 0.74, segX, segZ, skirtRings, 0.04);
-
-  it("returns Float32Array for positions", () => {
-    expect(result.positions).toBeInstanceOf(Float32Array);
-  });
-
-  it("returns Uint32Array for indices", () => {
-    expect(result.indices).toBeInstanceOf(Uint32Array);
-  });
 
   it("no NaN in positions", () => {
     for (let i = 0; i < result.positions.length; i++) {

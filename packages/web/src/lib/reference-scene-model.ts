@@ -61,9 +61,10 @@ export function referenceSelection(entries: readonly ReferenceSceneEntry[], ids:
   return { primary, members: entries.filter((entry) => expanded.has(entry.item.id)), ids: expanded };
 }
 
+/** A kind's heading in the list, in the venue's words. */
 export function referenceCategoryLabel(category: string): string {
   const labels: Readonly<Record<string, string>> = {
-    table: "Tables", chair: "Chairs", stage: "Staging", av: "AV", decor: "Decor", other: "Other objects",
+    table: "Tables", chair: "Chairs", stage: "Staging", av: "AV", decor: "Decor", other: "Other pieces",
   };
   return labels[category] ?? category.charAt(0).toUpperCase() + category.slice(1).replaceAll("-", " ");
 }

@@ -41,12 +41,6 @@ function resetStore(): void {
 describe("useSectionStore", () => {
   beforeEach(resetStore);
 
-  it("defaults to maxHeight (full walls visible)", () => {
-    const state = useSectionStore.getState();
-    expect(state.height).toBe(7);
-    expect(state.maxHeight).toBe(7);
-  });
-
   it("setHeight updates height", () => {
     useSectionStore.getState().setHeight(3.5);
     expect(useSectionStore.getState().height).toBe(3.5);

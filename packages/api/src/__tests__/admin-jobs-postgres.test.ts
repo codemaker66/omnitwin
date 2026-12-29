@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { SelfTestResultSchema, StuckJobSchema, StuckWorkSchema, USER_ROLES, type SelfTestResult, type StuckJob } from "@omnitwin/types";
+import { SelfTestResultSchema, StuckJobSchema, StuckWorkSchema, USER_ROLES, type JobState, type SelfTestResult, type StuckJob } from "@omnitwin/types";
 import { sql } from "drizzle-orm";
 import Fastify, { type FastifyInstance } from "fastify";
 import type { Pool } from "pg";
@@ -198,8 +198,6 @@ function fieldsOf(line: string): Record<string, unknown> {
   const parsed: unknown = JSON.parse(line);
   return z.record(z.string(), z.unknown()).parse(parsed);
 }
-
-type JobState = "queued" | "running" | "done" | "dead" | "abandoned";
 
 interface Seed {
   readonly id?: string;

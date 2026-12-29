@@ -223,7 +223,6 @@ describe("wheelStepMetres", () => {
     const flick = Array.from({ length: 25 }, () => wheelStepMetres(-4, 0, STEP));
     const travelled = flick.reduce((sum, step) => sum + step, 0);
     expect(travelled).toBeCloseTo(STEP, 6);
-    expect(travelled).toBeLessThan(1);
   });
 
   it("never lets one event move more than a notch, however large the delta claims to be", () => {

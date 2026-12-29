@@ -58,8 +58,6 @@ describe("rounds to long tables", () => {
     const result = planReplace(new Set(tables), params("long-table"), world(room), { newId: ids, hasNote: () => true });
     if (!result.ok) throw new Error(result.reason);
     const { plan } = result;
-    expect(plan.seatsBefore).toBe(40);
-    expect(plan.seatsAfter).toBe(48);
     expect(plan.removeIds.size).toBe(44);
     expect(plan.add.filter((piece) => slugOf(piece) === "trestle-6ft-white")).toHaveLength(8);
     expect(new Set(plan.add.map((piece) => piece.setId)).size).toBe(2);
@@ -115,7 +113,6 @@ describe("a table to another table", () => {
     expect(swapped?.label).toBe("Table 1");
     expect(result.plan.removeIds.size).toBe(0);
     expect(result.plan.notes).toEqual([]);
-    expect(result.plan.seatsAfter).toBe(10);
     expect(result.plan.sentence).toBe("Replace 1 round with 1 round · 10 seats become 10");
   });
 
@@ -125,7 +122,6 @@ describe("a table to another table", () => {
     if (!result.ok) throw new Error(result.reason);
     const tables = result.plan.add.filter((piece) => getCatalogueItem(piece.catalogueItemId)?.category === "table");
     expect(tables.map(slugOf).sort()).toEqual(["round-table-6ft-black", "round-table-6ft-white"]);
-    expect(result.plan.seatsAfter).toBe(24);
     expect(result.plan.sentence).toBe("Replace 2 rounds with 2 rounds · 20 seats become 24 · cloth kept");
   });
 });
@@ -158,8 +154,7 @@ describe("a set as a table", () => {
     expect(tables).toHaveLength(1);
     expect(tables[0]).toMatchObject({ id: first.id, label: "Table 9", x: 0, z: 0 });
     expect(tables[0] === undefined ? undefined : slugOf(tables[0])).toBe("round-table-6ft-white");
-    expect(result.plan.seatsBefore).toBe(24);
-    expect(result.plan.seatsAfter).toBe(10);
+    expect(result.plan.sentence).toContain("24 seats become 10");
     expect(result.plan.removeIds.size).toBe(long.length - 1);
     expect(result.plan.notes.map((note) => note.toId)).toEqual([first.id, first.id, first.id]);
   });

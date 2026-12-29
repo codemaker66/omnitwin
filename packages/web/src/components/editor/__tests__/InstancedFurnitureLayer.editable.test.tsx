@@ -35,9 +35,9 @@ function chair(x: number, z: number, rotationY = 0, scale?: number): PlacedItem 
   return scale === undefined ? placed : { ...placed, scale };
 }
 
-function StoreLayer({ opacity }: { readonly opacity?: number }): React.ReactElement {
+function StoreLayer({ opacitySource }: { readonly opacitySource?: () => number }): React.ReactElement {
   const items = usePlacementStore((state) => state.placedItems);
-  return <InstancedFurnitureLayer items={items} opacity={opacity} />;
+  return <InstancedFurnitureLayer items={items} opacitySource={opacitySource} />;
 }
 
 let mounted: StubRoot | null = null;
@@ -47,9 +47,9 @@ function frame(): void {
   act(() => { advance(performance.now(), true); });
 }
 
-function mountLayer(items: readonly PlacedItem[], opacity?: number): StubRoot {
+function mountLayer(items: readonly PlacedItem[], opacitySource?: () => number): StubRoot {
   usePlacementStore.setState({ placedItems: [...items] });
-  mounted = mountInStubRoot(<StoreLayer opacity={opacity} />);
+  mounted = mountInStubRoot(<StoreLayer opacitySource={opacitySource} />);
   frame();
   return mounted;
 }
@@ -152,7 +152,7 @@ describe("InstancedFurnitureLayer editable batches", () => {
   });
 
   it("keeps each harvested group's geometry, material, shadows and presentation opacity", () => {
-    const { scene } = mountLayer([chair(0, 0), createPlacedItem(TABLE, 3, 0)], 0.5);
+    const { scene } = mountLayer([chair(0, 0), createPlacedItem(TABLE, 3, 0)], () => 0.5);
     const meshes = batches(scene);
     let offset = 0;
     for (const id of [CHAIR, TABLE]) {

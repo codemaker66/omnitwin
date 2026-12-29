@@ -9,10 +9,6 @@ beforeEach(() => {
   useMeasurementStore.setState(initialState, true);
 });
 
-// ---------------------------------------------------------------------------
-// Initial state
-// ---------------------------------------------------------------------------
-
 describe("initial state", () => {
   it("starts inactive", () => {
     expect(useMeasurementStore.getState().active).toBe(false);
@@ -26,10 +22,6 @@ describe("initial state", () => {
     expect(useMeasurementStore.getState().measurements).toHaveLength(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// activate / deactivate / toggle
-// ---------------------------------------------------------------------------
 
 describe("activate / deactivate", () => {
   it("activate sets active to true", () => {
@@ -47,10 +39,6 @@ describe("activate / deactivate", () => {
     expect(useMeasurementStore.getState().pendingPoint).toBeNull();
   });
 });
-
-// ---------------------------------------------------------------------------
-// placePoint
-// ---------------------------------------------------------------------------
 
 describe("placePoint", () => {
   it("does nothing when inactive", () => {
@@ -92,26 +80,16 @@ describe("placePoint", () => {
     useMeasurementStore.getState().placePoint([1, 0, 0]);
     useMeasurementStore.getState().placePoint([0, 0, 0]);
     useMeasurementStore.getState().placePoint([2, 0, 0]);
+    useMeasurementStore.getState().placePoint([0, 0, 0]);
+    useMeasurementStore.getState().placePoint([3, 0, 0]);
 
     const { measurements } = useMeasurementStore.getState();
-    expect(measurements).toHaveLength(2);
+    expect(measurements).toHaveLength(3);
     expect(measurements[0]?.id).toBe(1);
     expect(measurements[1]?.id).toBe(2);
-  });
-
-  it("can place multiple measurements sequentially", () => {
-    useMeasurementStore.getState().activate();
-    for (let i = 0; i < 5; i++) {
-      useMeasurementStore.getState().placePoint([0, 0, 0]);
-      useMeasurementStore.getState().placePoint([i + 1, 0, 0]);
-    }
-    expect(useMeasurementStore.getState().measurements).toHaveLength(5);
+    expect(measurements[2]?.id).toBe(3);
   });
 });
-
-// ---------------------------------------------------------------------------
-// cancelPending
-// ---------------------------------------------------------------------------
 
 describe("cancelPending", () => {
   it("clears pending point", () => {
@@ -134,10 +112,6 @@ describe("cancelPending", () => {
     expect(useMeasurementStore.getState().pendingPoint).toBeNull();
   });
 });
-
-// ---------------------------------------------------------------------------
-// clearAll
-// ---------------------------------------------------------------------------
 
 describe("clearAll", () => {
   it("removes all measurements and pending point", () => {

@@ -5,13 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import {
-  INTEGRATION_TEST_DATABASE_VARIABLE,
-  OUTBOUND_KEYS,
-  integrationTestDatabaseUrl,
-  isolateFromOutsideServices,
-  outboundKeysSet,
-} from "./support/integration-database-target.js";
+import { INTEGRATION_TEST_DATABASE_VARIABLE, integrationTestDatabaseUrl } from "../scripts/run-integration-postgres-tests.js";
+import { OUTBOUND_KEYS, isolateFromOutsideServices, outboundKeysSet } from "./support/integration-database-target.js";
 
 // ---------------------------------------------------------------------------
 // The integration suite's database guard, as a pure function: no database.

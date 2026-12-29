@@ -660,10 +660,6 @@ const RECIPES: Readonly<Record<CraftedTextureId, TextureRecipe>> = {
 /** Every crafted texture, in the order they are painted ahead of use. */
 export const CRAFTED_TEXTURE_IDS = Object.keys(RECIPES) as readonly CraftedTextureId[];
 
-export function isCraftedTextureId(value: unknown): value is CraftedTextureId {
-  return typeof value === "string" && Object.hasOwn(RECIPES, value);
-}
-
 /** A map's size and tiling, without painting it. */
 export function craftedTextureFormat(id: CraftedTextureId): { readonly size: number; readonly tileMetres: number; readonly colour: boolean; readonly rest: Texel } {
   const { size, tileMetres, colour, rest } = RECIPES[id];

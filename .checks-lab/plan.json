@@ -1,0 +1,544 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "check-sh",
+     "dir": ".",
+     "run": "bash .checks-lab/check-sh.sh"
+    },
+    {
+     "name": "gate-tools",
+     "dir": ".",
+     "run": "bash .checks-lab/ci-tools.sh workflow-scripts"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "site-13",
+     "dir": ".",
+     "run": "node .checks-lab/state.mjs .checks-lab/state-13.txt && { test 1 = 0 || pnpm --filter @omnitwin/types build; } && cd packages/web && rm -rf dist && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && rm -rf /tmp/site-13 && mkdir /tmp/site-13 && cp -r dist/assets dist/*.html /tmp/site-13/ && echo \"files of the site: $(find dist -type f | wc -l)\""
+    },
+    {
+     "name": "built-site-tests",
+     "dir": "packages/web",
+     "run": "REQUIRE_WEB_DIST=1 node node_modules/vitest/vitest.mjs run src/__tests__/twin-chunk-budget.test.ts src/__tests__/public-copy-sweep.test.ts src/__tests__/hud-chunk-isolation.test.ts src/__tests__/bundle-splitting.test.ts"
+    },
+    {
+     "name": "site-12",
+     "dir": ".",
+     "run": "node .checks-lab/state.mjs .checks-lab/state-12.txt && { test 0 = 0 || pnpm --filter @omnitwin/types build; } && cd packages/web && rm -rf dist && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && rm -rf /tmp/site-12 && mkdir /tmp/site-12 && cp -r dist/assets dist/*.html /tmp/site-12/ && echo \"files of the site: $(find dist -type f | wc -l)\"",
+     "old": [
+      {
+       "commit": "ee40ebb761eccce4150657273c128926b940bc98",
+       "paths": [
+        "packages/web/src/components/CameraRig.tsx",
+        "packages/web/src/components/SelectionSystem.tsx",
+        "packages/web/src/components/editor/PlannerCommandDeck.tsx",
+        "packages/web/src/components/editor/cockpit/FixtureModelPreview.tsx",
+        "packages/web/src/lib/camera-rig.ts",
+        "packages/web/src/lib/planner-room-arrival.ts",
+        "packages/web/src/pages/PlannerLabPage.tsx",
+        "packages/web/src/pages/SurveyedRoomLabPage.tsx",
+        "packages/web/src/stores/catalogue-store.ts",
+        "packages/web/src/stores/selection-store.ts",
+        "packages/web/src/twin/shell/compose-link.ts"
+       ]
+      },
+      {
+       "kept": {
+        "packages/web/src/stores/device-store.ts": "kept-002-device-store.ts.txt"
+       }
+      }
+     ]
+    },
+    {
+     "name": "site-11",
+     "dir": ".",
+     "run": "node .checks-lab/state.mjs .checks-lab/state-11.txt && { test 0 = 0 || pnpm --filter @omnitwin/types build; } && cd packages/web && rm -rf dist && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && rm -rf /tmp/site-11 && mkdir /tmp/site-11 && cp -r dist/assets dist/*.html /tmp/site-11/ && echo \"files of the site: $(find dist -type f | wc -l)\"",
+     "old": [
+      {
+       "commit": "ee40ebb761eccce4150657273c128926b940bc98",
+       "paths": [
+        "packages/web/src/components/CameraRig.tsx",
+        "packages/web/src/components/SelectionSystem.tsx",
+        "packages/web/src/components/editor/PlannerCommandDeck.tsx",
+        "packages/web/src/components/editor/cockpit/FixtureModelPreview.tsx",
+        "packages/web/src/floor/assembly/recall.ts",
+        "packages/web/src/lib/camera-rig.ts",
+        "packages/web/src/lib/planner-room-arrival.ts",
+        "packages/web/src/pages/PlannerLabPage.tsx",
+        "packages/web/src/pages/SurveyedRoomLabPage.tsx",
+        "packages/web/src/stores/catalogue-store.ts",
+        "packages/web/src/stores/selection-store.ts",
+        "packages/web/src/twin/shell/compose-link.ts"
+       ]
+      },
+      {
+       "kept": {
+        "packages/web/src/stores/device-store.ts": "kept-002-device-store.ts.txt"
+       }
+      }
+     ]
+    },
+    {
+     "name": "site-10",
+     "dir": ".",
+     "run": "node .checks-lab/state.mjs .checks-lab/state-10.txt && { test 0 = 0 || pnpm --filter @omnitwin/types build; } && cd packages/web && rm -rf dist && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && rm -rf /tmp/site-10 && mkdir /tmp/site-10 && cp -r dist/assets dist/*.html /tmp/site-10/ && echo \"files of the site: $(find dist -type f | wc -l)\"",
+     "old": [
+      {
+       "commit": "ee40ebb761eccce4150657273c128926b940bc98",
+       "paths": [
+        "packages/web/src/components/CameraRig.tsx",
+        "packages/web/src/components/SelectionSystem.tsx",
+        "packages/web/src/components/editor/PlannerCommandDeck.tsx",
+        "packages/web/src/components/editor/cockpit/FixtureModelPreview.tsx",
+        "packages/web/src/floor/assembly/recall.ts",
+        "packages/web/src/lib/camera-rig.ts",
+        "packages/web/src/lib/planner-room-arrival.ts",
+        "packages/web/src/pages/PlannerLabPage.tsx",
+        "packages/web/src/pages/SurveyedRoomLabPage.tsx",
+        "packages/web/src/stores/catalogue-store.ts",
+        "packages/web/src/stores/selection-store.ts",
+        "packages/web/src/twin/neighbour-warm.ts",
+        "packages/web/src/twin/shell/FloorConstellation.tsx",
+        "packages/web/src/twin/shell/compose-link.ts",
+        "packages/web/src/twin/shell/constellation-depth.ts"
+       ]
+      },
+      {
+       "kept": {
+        "packages/web/src/stores/device-store.ts": "kept-002-device-store.ts.txt",
+        "packages/web/src/twin/ParallaxStage.tsx": "kept-013-ParallaxStage.tsx.txt"
+       }
+      }
+     ]
+    },
+    {
+     "name": "site-9",
+     "dir": ".",
+     "run": "node .checks-lab/state.mjs .checks-lab/state-9.txt && { test 0 = 0 || pnpm --filter @omnitwin/types build; } && cd packages/web && rm -rf dist && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && rm -rf /tmp/site-9 && mkdir /tmp/site-9 && cp -r dist/assets dist/*.html /tmp/site-9/ && echo \"files of the site: $(find dist -type f | wc -l)\"",
+     "old": [
+      {
+       "commit": "ee40ebb761eccce4150657273c128926b940bc98",
+       "paths": [
+        "packages/web/scripts/twin-visual-check.mjs",
+        "packages/web/src/components/CameraRig.tsx",
+        "packages/web/src/components/SelectionSystem.tsx",
+        "packages/web/src/components/editor/PlannerCommandDeck.tsx",
+        "packages/web/src/components/editor/cockpit/FixtureModelPreview.tsx",
+        "packages/web/src/floor/assembly/recall.ts",
+        "packages/web/src/lib/camera-rig.ts",
+        "packages/web/src/lib/planner-room-arrival.ts",
+        "packages/web/src/pages/PlannerLabPage.tsx",
+        "packages/web/src/pages/SurveyedRoomLabPage.tsx",
+        "packages/web/src/stores/catalogue-store.ts",
+        "packages/web/src/stores/selection-store.ts",
+        "packages/web/src/twin/PanoStage.tsx",
+        "packages/web/src/twin/ParallaxStage.tsx",
+        "packages/web/src/twin/TravelControls.tsx",
+        "packages/web/src/twin/neighbour-warm.ts",
+        "packages/web/src/twin/shell/FloorConstellation.tsx",
+        "packages/web/src/twin/shell/RoomDossier.tsx",
+        "packages/web/src/twin/shell/compose-link.ts",
+        "packages/web/src/twin/shell/constellation-depth.ts",
+        "packages/web/src/twin/shell/twin-rooms.ts",
+        "packages/web/src/twin/texture-residency.ts",
+        "packages/web/src/twin/twin-basis.ts"
+       ]
+      },
+      {
+       "kept": {
+        "packages/web/src/stores/device-store.ts": "kept-002-device-store.ts.txt",
+        "packages/web/src/twin/TwinViewer.tsx": "kept-010-TwinViewer.tsx.txt",
+        "packages/web/src/twin/WalkControls.tsx": "kept-011-WalkControls.tsx.txt",
+        "packages/web/src/twin/tour/tour-model.ts": "kept-012-tour-model.ts.txt"
+       }
+      }
+     ]
+    },
+    {
+     "name": "site-8",
+     "dir": ".",
+     "run": "node .checks-lab/state.mjs .checks-lab/state-8.txt && { test 0 = 0 || pnpm --filter @omnitwin/types build; } && cd packages/web && rm -rf dist && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && rm -rf /tmp/site-8 && mkdir /tmp/site-8 && cp -r dist/assets dist/*.html /tmp/site-8/ && echo \"files of the site: $(find dist -type f | wc -l)\"",
+     "old": [
+      {
+       "commit": "ee40ebb761eccce4150657273c128926b940bc98",
+       "paths": [
+        "packages/web/scripts/twin-visual-check.mjs",
+        "packages/web/src/components/CameraRig.tsx",
+        "packages/web/src/components/SectionPlane.tsx",
+        "packages/web/src/components/SelectionSystem.tsx",
+        "packages/web/src/components/WarmPlacedVariants.tsx",
+        "packages/web/src/components/cloth/ClothPreview.tsx",
+        "packages/web/src/components/cloth/useClothPhysics.ts",
+        "packages/web/src/components/editor/InstancedFurnitureLayer.tsx",
+        "packages/web/src/components/editor/PlannerCommandDeck.tsx",
+        "packages/web/src/components/editor/cockpit/FixtureModelPreview.tsx",
+        "packages/web/src/components/meshes/GltfFurniture.tsx",
+        "packages/web/src/components/meshes/GltfFurnitureTemplateContext.ts",
+        "packages/web/src/components/meshes/crafted/crafted-materials.ts",
+        "packages/web/src/components/meshes/crafted/crafted-texture-recipes.ts",
+        "packages/web/src/components/meshes/crafted/crafted-texture.worker.ts",
+        "packages/web/src/components/scene/NativeSplatLayer.tsx",
+        "packages/web/src/floor/assembly/accio.ts",
+        "packages/web/src/floor/assembly/engine.ts",
+        "packages/web/src/floor/assembly/recall.ts",
+        "packages/web/src/lib/camera-rig.ts",
+        "packages/web/src/lib/native-renderer.ts",
+        "packages/web/src/lib/planner-room-arrival.ts",
+        "packages/web/src/pages/PlannerLabPage.tsx",
+        "packages/web/src/pages/SurveyedRoomLabPage.tsx",
+        "packages/web/src/stores/catalogue-store.ts",
+        "packages/web/src/stores/selection-store.ts",
+        "packages/web/src/twin/PanoStage.tsx",
+        "packages/web/src/twin/ParallaxStage.tsx",
+        "packages/web/src/twin/TravelControls.tsx",
+        "packages/web/src/twin/neighbour-warm.ts",
+        "packages/web/src/twin/shell/FloorConstellation.tsx",
+        "packages/web/src/twin/shell/RoomDossier.tsx",
+        "packages/web/src/twin/shell/compose-link.ts",
+        "packages/web/src/twin/shell/constellation-depth.ts",
+        "packages/web/src/twin/shell/twin-rooms.ts",
+        "packages/web/src/twin/texture-residency.ts",
+        "packages/web/src/twin/twin-basis.ts"
+       ]
+      },
+      {
+       "kept": {
+        "packages/web/src/components/PlacementGhost.tsx": "kept-003-PlacementGhost.tsx.txt",
+        "packages/web/src/components/scene/NativeCanvas.tsx": "kept-009-NativeCanvas.tsx.txt",
+        "packages/web/src/stores/device-store.ts": "kept-002-device-store.ts.txt",
+        "packages/web/src/twin/TwinViewer.tsx": "kept-010-TwinViewer.tsx.txt",
+        "packages/web/src/twin/WalkControls.tsx": "kept-011-WalkControls.tsx.txt",
+        "packages/web/src/twin/tour/tour-model.ts": "kept-012-tour-model.ts.txt"
+       }
+      }
+     ]
+    },
+    {
+     "name": "site-7",
+     "dir": ".",
+     "run": "node .checks-lab/state.mjs .checks-lab/state-7.txt && { test 0 = 0 || pnpm --filter @omnitwin/types build; } && cd packages/web && rm -rf dist && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && rm -rf /tmp/site-7 && mkdir /tmp/site-7 && cp -r dist/assets dist/*.html /tmp/site-7/ && echo \"files of the site: $(find dist -type f | wc -l)\"",
+     "old": [
+      {
+       "commit": "ee40ebb761eccce4150657273c128926b940bc98",
+       "paths": [
+        "packages/web/scripts/twin-visual-check.mjs",
+        "packages/web/src/components/CameraRig.tsx",
+        "packages/web/src/components/SectionPlane.tsx",
+        "packages/web/src/components/SelectionSystem.tsx",
+        "packages/web/src/components/WarmPlacedVariants.tsx",
+        "packages/web/src/components/cloth/ClothPreview.tsx",
+        "packages/web/src/components/cloth/useClothPhysics.ts",
+        "packages/web/src/components/editor/InstancedFurnitureLayer.tsx",
+        "packages/web/src/components/editor/PlannerCommandDeck.tsx",
+        "packages/web/src/components/editor/cockpit/FixtureModelPreview.tsx",
+        "packages/web/src/components/grand-hall-ornament-parts.ts",
+        "packages/web/src/components/grand-hall/GrandHallModel.tsx",
+        "packages/web/src/components/grand-hall/hall-beyond-cut.ts",
+        "packages/web/src/components/grand-hall/hall-sky.ts",
+        "packages/web/src/components/grand-hall/hall-street-light.ts",
+        "packages/web/src/components/grand-hall/hall-wall-body.ts",
+        "packages/web/src/components/meshes/GltfFurniture.tsx",
+        "packages/web/src/components/meshes/GltfFurnitureTemplateContext.ts",
+        "packages/web/src/components/meshes/crafted/crafted-materials.ts",
+        "packages/web/src/components/meshes/crafted/crafted-texture-recipes.ts",
+        "packages/web/src/components/meshes/crafted/crafted-texture.worker.ts",
+        "packages/web/src/components/scene/NativeSplatLayer.tsx",
+        "packages/web/src/components/surveyed-room/room-geometry.ts",
+        "packages/web/src/components/surveyed-room/room-registry.ts",
+        "packages/web/src/components/surveyed-room/use-surveyed-room.ts",
+        "packages/web/src/floor/assembly/accio.ts",
+        "packages/web/src/floor/assembly/engine.ts",
+        "packages/web/src/floor/assembly/recall.ts",
+        "packages/web/src/lib/camera-rig.ts",
+        "packages/web/src/lib/native-renderer.ts",
+        "packages/web/src/lib/planner-room-arrival.ts",
+        "packages/web/src/pages/PlannerLabPage.tsx",
+        "packages/web/src/pages/SurveyedRoomLabPage.tsx",
+        "packages/web/src/stores/catalogue-store.ts",
+        "packages/web/src/stores/selection-store.ts",
+        "packages/web/src/twin/PanoStage.tsx",
+        "packages/web/src/twin/ParallaxStage.tsx",
+        "packages/web/src/twin/TravelControls.tsx",
+        "packages/web/src/twin/neighbour-warm.ts",
+        "packages/web/src/twin/shell/FloorConstellation.tsx",
+        "packages/web/src/twin/shell/RoomDossier.tsx",
+        "packages/web/src/twin/shell/compose-link.ts",
+        "packages/web/src/twin/shell/constellation-depth.ts",
+        "packages/web/src/twin/shell/twin-rooms.ts",
+        "packages/web/src/twin/texture-residency.ts",
+        "packages/web/src/twin/twin-basis.ts"
+       ]
+      },
+      {
+       "kept": {
+        "packages/web/src/components/PlacementGhost.tsx": "kept-003-PlacementGhost.tsx.txt",
+        "packages/web/src/components/grand-hall/hall-detail.ts": "kept-004-hall-detail.ts.txt",
+        "packages/web/src/components/grand-hall/hall-glazing.ts": "kept-005-hall-glazing.ts.txt",
+        "packages/web/src/components/grand-hall/hall-materials.ts": "kept-006-hall-materials.ts.txt",
+        "packages/web/src/components/grand-hall/hall-neighbours.ts": "kept-007-hall-neighbours.ts.txt",
+        "packages/web/src/components/grand-hall/hall-section.ts": "kept-008-hall-section.ts.txt",
+        "packages/web/src/components/scene/NativeCanvas.tsx": "kept-009-NativeCanvas.tsx.txt",
+        "packages/web/src/stores/device-store.ts": "kept-002-device-store.ts.txt",
+        "packages/web/src/twin/TwinViewer.tsx": "kept-010-TwinViewer.tsx.txt",
+        "packages/web/src/twin/WalkControls.tsx": "kept-011-WalkControls.tsx.txt",
+        "packages/web/src/twin/tour/tour-model.ts": "kept-012-tour-model.ts.txt"
+       }
+      }
+     ]
+    },
+    {
+     "name": "site-6",
+     "dir": ".",
+     "run": "node .checks-lab/state.mjs .checks-lab/state-6.txt && { test 0 = 0 || pnpm --filter @omnitwin/types build; } && cd packages/web && rm -rf dist && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && rm -rf /tmp/site-6 && mkdir /tmp/site-6 && cp -r dist/assets dist/*.html /tmp/site-6/ && echo \"files of the site: $(find dist -type f | wc -l)\"",
+     "old": [
+      {
+       "commit": "ee40ebb761eccce4150657273c128926b940bc98",
+       "paths": [
+        "packages/web/scripts/twin-visual-check.mjs",
+        "packages/web/src/components/CameraRig.tsx",
+        "packages/web/src/components/SectionPlane.tsx",
+        "packages/web/src/components/SelectionSystem.tsx",
+        "packages/web/src/components/TapeMeasure.tsx",
+        "packages/web/src/components/WallTogglePanel.tsx",
+        "packages/web/src/components/WarmPlacedVariants.tsx",
+        "packages/web/src/components/cloth/ClothPreview.tsx",
+        "packages/web/src/components/cloth/useClothPhysics.ts",
+        "packages/web/src/components/editor/CockpitSceneOverlays.tsx",
+        "packages/web/src/components/editor/InstancedFurnitureLayer.tsx",
+        "packages/web/src/components/editor/PlannerCommandDeck.tsx",
+        "packages/web/src/components/editor/cockpit/FixtureModelPreview.tsx",
+        "packages/web/src/components/grand-hall-ornament-parts.ts",
+        "packages/web/src/components/grand-hall/GrandHallModel.tsx",
+        "packages/web/src/components/grand-hall/hall-beyond-cut.ts",
+        "packages/web/src/components/grand-hall/hall-sky.ts",
+        "packages/web/src/components/grand-hall/hall-street-light.ts",
+        "packages/web/src/components/grand-hall/hall-wall-body.ts",
+        "packages/web/src/components/meshes/GltfFurniture.tsx",
+        "packages/web/src/components/meshes/GltfFurnitureTemplateContext.ts",
+        "packages/web/src/components/meshes/crafted/crafted-materials.ts",
+        "packages/web/src/components/meshes/crafted/crafted-texture-recipes.ts",
+        "packages/web/src/components/meshes/crafted/crafted-texture.worker.ts",
+        "packages/web/src/components/rooms/RoomSplatScene.tsx",
+        "packages/web/src/components/scene/NativeSplatLayer.tsx",
+        "packages/web/src/components/surveyed-room/room-geometry.ts",
+        "packages/web/src/components/surveyed-room/room-registry.ts",
+        "packages/web/src/components/surveyed-room/use-surveyed-room.ts",
+        "packages/web/src/constants/scale.ts",
+        "packages/web/src/data/room-splat-bundles.ts",
+        "packages/web/src/floor/assembly/accio.ts",
+        "packages/web/src/floor/assembly/engine.ts",
+        "packages/web/src/floor/assembly/recall.ts",
+        "packages/web/src/lib/camera-rig.ts",
+        "packages/web/src/lib/cockpit-scene-overlay-model.ts",
+        "packages/web/src/lib/guideline.ts",
+        "packages/web/src/lib/native-renderer.ts",
+        "packages/web/src/lib/native-splat-spz.ts",
+        "packages/web/src/lib/planner-room-arrival.ts",
+        "packages/web/src/lib/runtime-package-resolution.ts",
+        "packages/web/src/pages/PlannerLabPage.tsx",
+        "packages/web/src/pages/SurveyedRoomLabPage.tsx",
+        "packages/web/src/stores/catalogue-store.ts",
+        "packages/web/src/stores/selection-store.ts",
+        "packages/web/src/twin/PanoStage.tsx",
+        "packages/web/src/twin/ParallaxStage.tsx",
+        "packages/web/src/twin/TravelControls.tsx",
+        "packages/web/src/twin/neighbour-warm.ts",
+        "packages/web/src/twin/shell/FloorConstellation.tsx",
+        "packages/web/src/twin/shell/RoomDossier.tsx",
+        "packages/web/src/twin/shell/compose-link.ts",
+        "packages/web/src/twin/shell/constellation-depth.ts",
+        "packages/web/src/twin/shell/twin-rooms.ts",
+        "packages/web/src/twin/texture-residency.ts",
+        "packages/web/src/twin/twin-basis.ts"
+       ]
+      },
+      {
+       "kept": {
+        "packages/web/src/components/PlacementGhost.tsx": "kept-003-PlacementGhost.tsx.txt",
+        "packages/web/src/components/grand-hall/hall-detail.ts": "kept-004-hall-detail.ts.txt",
+        "packages/web/src/components/grand-hall/hall-glazing.ts": "kept-005-hall-glazing.ts.txt",
+        "packages/web/src/components/grand-hall/hall-materials.ts": "kept-006-hall-materials.ts.txt",
+        "packages/web/src/components/grand-hall/hall-neighbours.ts": "kept-007-hall-neighbours.ts.txt",
+        "packages/web/src/components/grand-hall/hall-section.ts": "kept-008-hall-section.ts.txt",
+        "packages/web/src/components/scene/NativeCanvas.tsx": "kept-009-NativeCanvas.tsx.txt",
+        "packages/web/src/lib/placement.ts": "kept-001-placement.ts.txt",
+        "packages/web/src/stores/device-store.ts": "kept-002-device-store.ts.txt",
+        "packages/web/src/twin/TwinViewer.tsx": "kept-010-TwinViewer.tsx.txt",
+        "packages/web/src/twin/WalkControls.tsx": "kept-011-WalkControls.tsx.txt",
+        "packages/web/src/twin/tour/tour-model.ts": "kept-012-tour-model.ts.txt"
+       }
+      }
+     ]
+    },
+    {
+     "name": "site-0",
+     "dir": ".",
+     "run": "node .checks-lab/state.mjs .checks-lab/state-0.txt && { test 0 = 0 || pnpm --filter @omnitwin/types build; } && cd packages/web && rm -rf dist && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && rm -rf /tmp/site-0 && mkdir /tmp/site-0 && cp -r dist/assets dist/*.html /tmp/site-0/ && echo \"files of the site: $(find dist -type f | wc -l)\"",
+     "old": [
+      {
+       "commit": "ee40ebb761eccce4150657273c128926b940bc98",
+       "paths": [
+        "packages/web/scripts/twin-visual-check.mjs",
+        "packages/web/src/components/CameraRig.tsx",
+        "packages/web/src/components/GrandHallRoom.tsx",
+        "packages/web/src/components/PlacementGhost.tsx",
+        "packages/web/src/components/SectionPlane.tsx",
+        "packages/web/src/components/SelectionSystem.tsx",
+        "packages/web/src/components/TapeMeasure.tsx",
+        "packages/web/src/components/WallTogglePanel.tsx",
+        "packages/web/src/components/WarmPlacedVariants.tsx",
+        "packages/web/src/components/cloth/ClothPreview.tsx",
+        "packages/web/src/components/cloth/useClothPhysics.ts",
+        "packages/web/src/components/editor/CockpitSceneOverlays.tsx",
+        "packages/web/src/components/editor/InstancedFurnitureLayer.tsx",
+        "packages/web/src/components/editor/PlannerCommandDeck.tsx",
+        "packages/web/src/components/editor/cockpit/FixtureModelPreview.tsx",
+        "packages/web/src/components/grand-hall-ornament-parts.ts",
+        "packages/web/src/components/grand-hall/GrandHallModel.tsx",
+        "packages/web/src/components/grand-hall/hall-beyond-cut.ts",
+        "packages/web/src/components/grand-hall/hall-beyond.ts",
+        "packages/web/src/components/grand-hall/hall-ceiling.ts",
+        "packages/web/src/components/grand-hall/hall-coping.ts",
+        "packages/web/src/components/grand-hall/hall-cut-lines.ts",
+        "packages/web/src/components/grand-hall/hall-detail.ts",
+        "packages/web/src/components/grand-hall/hall-floor-light.ts",
+        "packages/web/src/components/grand-hall/hall-glazing.ts",
+        "packages/web/src/components/grand-hall/hall-materials.ts",
+        "packages/web/src/components/grand-hall/hall-neighbours.ts",
+        "packages/web/src/components/grand-hall/hall-section.ts",
+        "packages/web/src/components/grand-hall/hall-sky.ts",
+        "packages/web/src/components/grand-hall/hall-street-light.ts",
+        "packages/web/src/components/grand-hall/hall-wall-body.ts",
+        "packages/web/src/components/meshes/GltfFurniture.tsx",
+        "packages/web/src/components/meshes/GltfFurnitureTemplateContext.ts",
+        "packages/web/src/components/meshes/crafted/crafted-materials.ts",
+        "packages/web/src/components/meshes/crafted/crafted-texture-recipes.ts",
+        "packages/web/src/components/meshes/crafted/crafted-texture.worker.ts",
+        "packages/web/src/components/rooms/RoomSplatScene.tsx",
+        "packages/web/src/components/scene/NativeCanvas.tsx",
+        "packages/web/src/components/scene/NativeSplatLayer.tsx",
+        "packages/web/src/components/surveyed-room/room-geometry.ts",
+        "packages/web/src/components/surveyed-room/room-registry.ts",
+        "packages/web/src/components/surveyed-room/use-surveyed-room.ts",
+        "packages/web/src/constants/scale.ts",
+        "packages/web/src/data/room-splat-bundles.ts",
+        "packages/web/src/floor/assembly/AssemblyReplay.tsx",
+        "packages/web/src/floor/assembly/accio.ts",
+        "packages/web/src/floor/assembly/engine.ts",
+        "packages/web/src/floor/assembly/recall.ts",
+        "packages/web/src/lib/camera-rig.ts",
+        "packages/web/src/lib/cockpit-scene-overlay-model.ts",
+        "packages/web/src/lib/guideline.ts",
+        "packages/web/src/lib/native-renderer.ts",
+        "packages/web/src/lib/native-splat-spz.ts",
+        "packages/web/src/lib/placement-ghost.ts",
+        "packages/web/src/lib/planner-room-arrival.ts",
+        "packages/web/src/lib/runtime-package-resolution.ts",
+        "packages/web/src/lib/scene-grade.ts",
+        "packages/web/src/lib/splat-exclusion.ts",
+        "packages/web/src/pages/PlannerLabPage.tsx",
+        "packages/web/src/pages/SurveyedRoomLabPage.tsx",
+        "packages/web/src/stores/catalogue-store.ts",
+        "packages/web/src/stores/selection-store.ts",
+        "packages/web/src/twin/PanoStage.tsx",
+        "packages/web/src/twin/ParallaxStage.tsx",
+        "packages/web/src/twin/TravelControls.tsx",
+        "packages/web/src/twin/TwinViewer.tsx",
+        "packages/web/src/twin/WalkControls.tsx",
+        "packages/web/src/twin/dollhouse-cutaway.ts",
+        "packages/web/src/twin/dollhouse-shell.ts",
+        "packages/web/src/twin/neighbour-warm.ts",
+        "packages/web/src/twin/shell/FloorConstellation.tsx",
+        "packages/web/src/twin/shell/RoomDossier.tsx",
+        "packages/web/src/twin/shell/RoomSelector.tsx",
+        "packages/web/src/twin/shell/compose-link.ts",
+        "packages/web/src/twin/shell/constellation-depth.ts",
+        "packages/web/src/twin/shell/twin-rooms.ts",
+        "packages/web/src/twin/texture-residency.ts",
+        "packages/web/src/twin/tour/tour-copy.ts",
+        "packages/web/src/twin/tour/tour-model.ts",
+        "packages/web/src/twin/tour/tour.css",
+        "packages/web/src/twin/travel.ts",
+        "packages/web/src/twin/twin-basis.ts",
+        "packages/web/src/twin/useDive.ts",
+        "packages/web/src/twin/useTwinManifest.ts",
+        "packages/web/src/twin/useTwinMode.ts",
+        "packages/web/src/twin/useTwinWalk.ts"
+       ]
+      },
+      {
+       "kept": {
+        "packages/web/src/lib/placement.ts": "kept-001-placement.ts.txt",
+        "packages/web/src/stores/device-store.ts": "kept-002-device-store.ts.txt"
+       }
+      }
+     ]
+    },
+    {
+     "name": "from-0-to-6",
+     "dir": ".",
+     "run": "node .checks-lab/compare.mjs /tmp/site-0 /tmp/site-6 same"
+    },
+    {
+     "name": "from-6-to-7",
+     "dir": ".",
+     "run": "node .checks-lab/compare.mjs /tmp/site-6 /tmp/site-7"
+    },
+    {
+     "name": "from-7-to-8",
+     "dir": ".",
+     "run": "node .checks-lab/compare.mjs /tmp/site-7 /tmp/site-8"
+    },
+    {
+     "name": "from-8-to-9",
+     "dir": ".",
+     "run": "node .checks-lab/compare.mjs /tmp/site-8 /tmp/site-9"
+    },
+    {
+     "name": "from-9-to-10",
+     "dir": ".",
+     "run": "node .checks-lab/compare.mjs /tmp/site-9 /tmp/site-10"
+    },
+    {
+     "name": "from-10-to-11",
+     "dir": ".",
+     "run": "node .checks-lab/compare.mjs /tmp/site-10 /tmp/site-11"
+    },
+    {
+     "name": "from-11-to-12",
+     "dir": ".",
+     "run": "node .checks-lab/compare.mjs /tmp/site-11 /tmp/site-12"
+    },
+    {
+     "name": "from-12-to-13",
+     "dir": ".",
+     "run": "node .checks-lab/compare.mjs /tmp/site-12 /tmp/site-13"
+    },
+    {
+     "name": "keep-both-ends",
+     "dir": ".",
+     "run": "for s in 0 13; do mkdir -p \"$LAB_OUT/site-$s\"; cp -r /tmp/site-$s/. \"$LAB_OUT/site-$s/\"; done; du -sh \"$LAB_OUT\"/site-*"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "lint-everything",
+     "dir": ".",
+     "run": "node .github/scripts/lint-in-parts.mjs"
+    },
+    {
+     "name": "every-type",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    }
+   ]
+  }
+ }
+}

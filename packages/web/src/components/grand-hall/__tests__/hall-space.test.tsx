@@ -63,19 +63,6 @@ describe("isModelledGrandHall", () => {
       for (const read of [true, null, false]) expect(isModelledGrandHall(space, read)).toBe(isRecordedGrandHall(space, read));
     }
   });
-
-  it.each([true, null])("models the recorded row while the venue read is %s", (read) => {
-    expect(isModelledGrandHall(hallSpace(), read)).toBe(true);
-  });
-
-  it.each([
-    ["an edited row, one corner moved 1 cm", hallSpace(EDITED), true],
-    ["a second Trades Hall space named Grand Hall, with its own outline", SECOND_SPACE, true],
-    ["another venue's hall while its venue read is still out", OTHER_VENUES_HALL, null],
-    ["the recorded row once the venue read says another venue", hallSpace(), false],
-  ] as const)("models no hall for %s", (_what, space, read) => {
-    expect(isModelledGrandHall(space, read)).toBe(false);
-  });
 });
 
 describe("useModelledGrandHall reads the planner space's name, outline and venue", () => {

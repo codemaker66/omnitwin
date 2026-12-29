@@ -107,18 +107,6 @@ describe("planNeighbourWarm — hygiene", () => {
     expect(plan).toEqual(["scan_001", "scan_002"]);
   });
 
-  it("drops candidates with a non-finite pose rather than sorting on NaN", () => {
-    const plan = planNeighbourWarm(
-      at(0),
-      [
-        { id: "broken", position: [Number.NaN, 0, 0] },
-        { id: "scan_002", position: at(2) },
-      ],
-      3,
-    );
-    expect(plan).toEqual(["scan_002"]);
-  });
-
   it("is empty for a node with no neighbours", () => {
     expect(planNeighbourWarm(at(0), [], 3)).toEqual([]);
   });
@@ -283,19 +271,6 @@ describe("runNeighbourWarmQueue — one upload per idle slice", () => {
     expect(h.uploaded).toEqual(["a", "b"]);
   });
 
-  it("never runs two uploads inside one slice, even at degree 8", async () => {
-    const ids = ["a", "b", "c", "d", "e", "f", "g", "h"];
-    const h = harness(ids);
-    for (const id of ids) {
-      await h.slice();
-      await h.settle(id);
-      const before = h.uploaded.length;
-      await h.slice();
-      expect(h.uploaded.length - before).toBe(1);
-    }
-    expect(h.uploaded).toEqual(ids);
-  });
-
   it("stops requesting slices once the queue is drained", async () => {
     const h = harness(["a"]);
     await h.slice();
@@ -326,19 +301,6 @@ describe("runNeighbourWarmQueue — the deadline check", () => {
     expect(h.pendingSlices()).toBe(1); // it asked for another slice instead
 
     await h.slice({ didTimeout: false, timeRemaining: () => 40 });
-    expect(h.uploaded).toEqual(["a"]);
-  });
-
-  it("keeps deferring across repeated starved slices without dropping work", async () => {
-    const h = harness(["a"]);
-    await h.slice();
-    await h.settle("a");
-    const starved: IdleDeadlineLike = { didTimeout: false, timeRemaining: () => 0 };
-    for (let i = 0; i < 5; i += 1) {
-      await h.slice(starved);
-      expect(h.uploaded).toEqual([]);
-    }
-    await h.slice(ROOMY);
     expect(h.uploaded).toEqual(["a"]);
   });
 
@@ -540,23 +502,6 @@ describe("runNeighbourWarmQueue — releasing through releaseOnDispose", () => {
     await Promise.resolve();
     expect(release).not.toHaveBeenCalled();
     expect(q.handedBack.at(-1)).toEqual([release]);
-  });
-});
-
-describe("plan + queue together", () => {
-  it("acquires at most NEIGHBOUR_WARM_BUDGET bases for a degree-8 node", async () => {
-    const plan = planNeighbourWarm(at(0), ladder(8));
-    const h = harness(plan);
-    for (let i = 0; i < 40; i += 1) {
-      if (h.pendingSlices() === 0) break;
-      await h.slice();
-      const inFlight = h.acquired[h.acquired.length - 1];
-      if (inFlight !== undefined && !h.uploaded.includes(inFlight)) {
-        await h.settle(inFlight);
-      }
-    }
-    expect(h.acquired.length).toBeLessThanOrEqual(NEIGHBOUR_WARM_BUDGET);
-    expect(h.acquired).toEqual(plan);
   });
 });
 

@@ -44,8 +44,8 @@ describe("room layout timeline — auth and validation boundary", () => {
   const validQuery = {
     venueId: VENUE_ID,
     spaceId: SPACE_ID,
-    from: "2026-10-25T00:00:00.000Z",
-    to: "2026-11-01T01:00:00.000Z",
+    scope: "week",
+    anchorDate: "2026-10-25",
   };
 
   it("returns 401 without authentication", async () => {
@@ -65,15 +65,9 @@ describe("room layout timeline — auth and validation boundary", () => {
     expect(response.statusCode, response.body).toBe(400);
   });
 
-  it("rejects malformed room identity, inverted ranges, and ranges over eight days", async () => {
+  it("rejects malformed room identity", async () => {
     const cases = [
       { ...validQuery, spaceId: "not-a-uuid" },
-      { ...validQuery, from: validQuery.to, to: validQuery.from },
-      {
-        ...validQuery,
-        from: "2026-10-01T00:00:00.000Z",
-        to: "2026-10-09T00:00:00.001Z",
-      },
     ];
     for (const query of cases) {
       const response = await server.inject({
@@ -85,10 +79,11 @@ describe("room layout timeline — auth and validation boundary", () => {
     }
   });
 
-  it("rejects partial or mixed venue-local scope requests", async () => {
+  it("rejects a day without its date, and a free range from one time to another", async () => {
     const cases = [
       { venueId: VENUE_ID, spaceId: SPACE_ID, scope: "day" },
-      { ...validQuery, scope: "week", anchorDate: "2026-10-25" },
+      { venueId: VENUE_ID, spaceId: SPACE_ID, from: "2026-10-25T00:00:00.000Z", to: "2026-11-01T01:00:00.000Z" },
+      { ...validQuery, from: "2026-10-25T00:00:00.000Z", to: "2026-11-01T01:00:00.000Z" },
     ];
     for (const query of cases) {
       const response = await server.inject({
@@ -169,8 +164,8 @@ describe("room layout timeline — aggregate response limits", () => {
     from: "2026-06-07T18:00:00.000Z",
     to: "2026-06-07T23:00:00.000Z",
     range: {
-      scope: "custom",
-      anchorDate: null,
+      scope: "day",
+      anchorDate: "2026-06-07",
       from: "2026-06-07T18:00:00.000Z",
       to: "2026-06-07T23:00:00.000Z",
     },
