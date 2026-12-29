@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ConfigurationReviewStatusSchema } from "./configuration-review.js";
+import { readAnswer } from "./plan-answer.js";
 import { PLAN_DOCUMENT_SCHEMA, PlanDocumentV1Schema, PlanIdSchema } from "./plan-document.js";
 import { PlanDecisionSchema } from "./plan-rows.js";
 import { FloorPlanOutlineSchema } from "./space.js";
@@ -14,9 +15,10 @@ import { ShortCodeSchema } from "./url-identifiers.js";
 // client never chooses between a public and a signed-in read.
 //
 // A client reads an answer in two steps (readPlanLoadResponse): the envelope,
-// which this version reads whole or refuses, and then its document. A document
-// of a later shape leaves the rest of the answer readable, so the plan can
-// still be opened to look at, and is never saved.
+// of which it leaves out what a later release has added (plan-answer.ts), and
+// refuses the rest unless it is one this version reads; and then its document.
+// A document of a later shape leaves the rest of the answer readable, so the
+// plan can still be opened to look at, and is never saved.
 // ---------------------------------------------------------------------------
 
 export const PLAN_ENVELOPE_SCHEMA = "plan-envelope.v1";
@@ -92,6 +94,9 @@ const ENVELOPE_FIELDS = {
       claim: z.boolean(),
       send: z.enum(["enquiry", "review"]).nullable(),
       withdraw: z.boolean(),
+      /** Whether a review leaves this reader free to change the plan: the venue's own admin, and the platform's. It holds
+       *  everybody else, the venue's managers and staff too. Said in every state, so that it is known before a send. */
+      changeUnderReview: z.boolean(),
     }),
   }),
   review: z.strictObject({
@@ -99,6 +104,10 @@ const ENVELOPE_FIELDS = {
     /** The venue's note with a review: what it asked to change, or why it said no. Null in any other state, and for a
      *  reader who is not shown it. */
     note: z.string().nullable(),
+    /** When the venue gave the answer that stands: asked for a change, or said no. It tells one round's answer from
+     *  the next, which the status and the note may not. Null in any other state, when nobody recorded the answer, and
+     *  for a reader who is not told. */
+    answeredAt: z.iso.datetime().nullable(),
     /** When the plan last went to the venue, while its review holds it. Null once it is its planner's to change
      *  again, when no time was kept, and for a reader who is not told. */
     sentAt: z.iso.datetime().nullable(),
@@ -133,7 +142,7 @@ export type PlanEnvelopeHead = Omit<PlanEnvelopeV1, "document">;
 /** A document's name, which a client reads whatever the shape of the rest. */
 const DocumentNameSchema = z.looseObject({ schema: z.string() });
 
-/** The answer as a client first reads it: the envelope whole and strict, and of the document only its name, so that
+/** The answer as it is sent: the envelope whole and strict, and of the document only its name, so that
  *  a document this version cannot read does not make the rest of the answer unreadable. It checks nothing of the
  *  document but its name: an answer is read with readPlanLoadResponse, which reads the document too. */
 export const PlanLoadResponseSchema = z.strictObject({
@@ -153,10 +162,13 @@ export type PlanLoadRead =
 
 /**
  * Reads the answer to a load: the envelope, which is refused whole (a ZodError) when it is not one this version
- * reads or its document has no name, and then its document on its own.
+ * reads or its document has no name, and then its document on its own. A field that a later release has added to the
+ * envelope is left out. One in the document is not: a plan is never saved from a page that has not read all of it.
  */
 export function readPlanLoadResponse(answer: unknown): PlanLoadRead {
-  const { document: sent, ...envelope } = SentEnvelopeSchema.parse(answer).data;
+  const whole = readAnswer(SentEnvelopeSchema, answer);
+  if (!whole.success) throw whole.error;
+  const { document: sent, ...envelope } = whole.data.data;
   const { schema } = DocumentNameSchema.parse(sent);
   // The document as it was sent, the one value both steps read, and not a copy of it: a copy leaves out a key it
   // cannot copy ("__proto__"), so that a document holding one would be taken as whole.

@@ -1,0 +1,53 @@
+{
+ "it-wakes-and-does-not-ask-about-the-connection": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (this.state !== null && page.online() !== this.state.online) this.happened(",
+  "to": "if (this.state !== null && page.online() !== this.state.online && this.state.ended) this.happened(",
+  "by": [
+   "protocol/tabs"
+  ]
+ },
+ "it-tells-itself-the-wrong-one": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "what: page.online() ? \"online\" : \"offline\"",
+  "to": "what: page.online() ? \"offline\" : \"online\"",
+  "by": [
+   "protocol/tabs"
+  ]
+ },
+ "an-open-end-is-left-open": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "isLeftOver(turn.state) || isOpenHere(turn.state) ||",
+  "to": "isLeftOver(turn.state) ||",
+  "by": [
+   "protocol/sending"
+  ]
+ },
+ "what-is-known-is-asked-again": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "notice?.kind === \"not-withdrawn\" && !notice.known",
+  "to": "notice?.kind === \"not-withdrawn\" && notice.known",
+  "by": [
+   "protocol/sending"
+  ]
+ },
+ "a-save-never-answered-takes-the-button": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "if (isOwed(state)) return [];",
+  "to": "if (hasUnsent(state)) return [];",
+  "by": [
+   "protocol/sending"
+  ]
+ },
+ "their-own-version-is-offered-too-early": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "canRestore(state) && !hasUnsent(state)",
+  "to": "canRestore(state)",
+  "by": [
+   "protocol/sending",
+   "protocol/page",
+   "protocol/people",
+   "protocol/clash"
+  ]
+ }
+}
