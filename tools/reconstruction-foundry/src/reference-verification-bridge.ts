@@ -273,63 +273,6 @@ function sourceIdentityFromMetadata(
   });
 }
 
-function isDecimalBigIntString(value: unknown): value is string {
-  return typeof value === "string" && /^(?:0|[1-9][0-9]*)$/u.test(value);
-}
-
-function parseTrustedSourceIdentity(
-  value: unknown,
-): ReferenceVerificationSourceIdentityV0 {
-  if (
-    typeof value !== "object" ||
-    value === null ||
-    Object.getPrototypeOf(value) !== Object.prototype ||
-    Object.keys(value).sort().join("\0") !==
-      [
-        "canonicalPathSha256",
-        "ctimeNs",
-        "dev",
-        "inode",
-        "kind",
-        "mtimeNs",
-        "schemaVersion",
-        "size",
-      ].sort().join("\0")
-  ) {
-    return fail(
-      "REFERENCE_SOURCE_IDENTITY_INVALID",
-      "The trusted startup source identity is missing or malformed.",
-    );
-  }
-  const identity = value as Record<string, unknown>;
-  if (
-    identity.schemaVersion !== SOURCE_IDENTITY_SCHEMA ||
-    (identity.kind !== "file" && identity.kind !== "directory") ||
-    !isDecimalBigIntString(identity.dev) ||
-    !isDecimalBigIntString(identity.inode) ||
-    !isDecimalBigIntString(identity.size) ||
-    !isDecimalBigIntString(identity.mtimeNs) ||
-    !isDecimalBigIntString(identity.ctimeNs) ||
-    typeof identity.canonicalPathSha256 !== "string" ||
-    !/^[a-f0-9]{64}$/u.test(identity.canonicalPathSha256)
-  ) {
-    return fail(
-      "REFERENCE_SOURCE_IDENTITY_INVALID",
-      "The trusted startup source identity is missing or malformed.",
-    );
-  }
-  return Object.freeze({
-    schemaVersion: SOURCE_IDENTITY_SCHEMA,
-    kind: identity.kind,
-    dev: identity.dev,
-    inode: identity.inode,
-    size: identity.size,
-    mtimeNs: identity.mtimeNs,
-    ctimeNs: identity.ctimeNs,
-    canonicalPathSha256: identity.canonicalPathSha256,
-  });
-}
-
 function sameSourceIdentity(
   left: ReferenceVerificationSourceIdentityV0,
   right: ReferenceVerificationSourceIdentityV0,
@@ -510,11 +453,8 @@ export async function buildReferenceVerificationAdmittedSubjectV0(
     );
   }
 
-  const trustedStartupSourceIdentity = parseTrustedSourceIdentity(
-    options.trustedStartupSourceIdentity,
-  );
   const source = await inspectCanonicalSource(options.source);
-  if (!sameSourceIdentity(trustedStartupSourceIdentity, source.identity)) {
+  if (!sameSourceIdentity(options.trustedStartupSourceIdentity, source.identity)) {
     return fail(
       "REFERENCE_SOURCE_IDENTITY_MISMATCH",
       "The current source is not the exact filesystem object captured for this intake session.",
