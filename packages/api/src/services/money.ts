@@ -7,11 +7,6 @@
 // GBP), so addition and integer scaling are exact, and the only place rounding
 // happens is one explicit, documented step with a chosen rounding mode.
 //
-// The centrepiece is `allocateMinor` — largest-remainder apportionment — which
-// splits a total across weighted parts so the parts sum to the total EXACTLY,
-// with no penny created or destroyed. That invariant (Σ parts ≡ total) is the
-// thing floating-point money silently violates (e.g. £100 split three ways).
-//
 // Pure and deterministic. All amounts are assumed to sit within
 // Number.MAX_SAFE_INTEGER, which holds for any realistic venue quote.
 // ---------------------------------------------------------------------------
@@ -87,76 +82,4 @@ export function sumMinor(values: readonly Minor[]): Minor {
   let total = 0;
   for (const v of values) total += v;
   return total;
-}
-
-/**
- * Largest-remainder apportionment. Split `total` minor units across parts
- * proportional to `weights`, so the returned parts sum to `total` EXACTLY.
- *
- * Each part gets the floor of its ideal share; the leftover units (at most
- * n − 1 of them) are handed out one each to the parts with the largest
- * fractional remainders, ties broken by original index for determinism.
- *
- * Preconditions: `total` ≥ 0, weights non-negative and not all zero. With
- * all-zero weights it would divide by zero, so that is treated as an even split.
- */
-export function allocateMinor(total: Minor, weights: readonly number[]): Minor[] {
-  const n = weights.length;
-  if (n === 0) return [];
-  const totalWeight = weights.reduce((sum, w) => sum + Math.max(0, w), 0);
-  if (totalWeight <= 0) return splitEvenly(total, n);
-
-  const ideal = weights.map((w) => (total * Math.max(0, w)) / totalWeight);
-  const floors = ideal.map((x) => Math.floor(x));
-  const allocated = floors.reduce((sum, x) => sum + x, 0);
-  let remainder = total - allocated; // whole units still to distribute
-
-  // Distribute the remaining units to the largest fractional remainders.
-  const order = ideal
-    .map((x, i) => ({ i, frac: x - Math.floor(x) }))
-    .sort((a, b) => b.frac - a.frac || a.i - b.i);
-
-  const parts = [...floors];
-  for (let k = 0; k < order.length && remainder > 0; k += 1) {
-    const entry = order[k];
-    if (entry === undefined) continue;
-    parts[entry.i] = (parts[entry.i] ?? 0) + 1;
-    remainder -= 1;
-  }
-  return parts;
-}
-
-/** Even split of `total` into `n` parts that sum to `total` exactly (the first
- *  `total mod n` parts get one extra unit). */
-export function splitEvenly(total: Minor, n: number): Minor[] {
-  if (n <= 0) return [];
-  const base = Math.trunc(total / n);
-  let remainder = total - base * n;
-  const parts: Minor[] = [];
-  for (let i = 0; i < n; i += 1) {
-    const extra = remainder > 0 ? 1 : 0;
-    remainder -= extra;
-    parts.push(base + extra);
-  }
-  return parts;
-}
-
-/**
- * Split a total into a deposit and a balance. The deposit is `total × rate`
- * rounded to whole minor units; the balance is the exact remainder, so
- * deposit + balance ≡ total with no independent rounding of the balance.
- */
-export function depositSplit(
-  total: Minor,
-  rate: number,
-  mode: RoundingMode = "half-even",
-): { readonly deposit: Minor; readonly balance: Minor } {
-  const clamped = Math.max(0, Math.min(1, rate));
-  const deposit = scaleMinor(total, clamped, mode);
-  return { deposit, balance: total - deposit };
-}
-
-/** Format minor units as a localised currency string (e.g. "£1,234.56"). */
-export function formatMinor(minor: Minor, currency = "GBP", locale = "en-GB"): string {
-  return new Intl.NumberFormat(locale, { style: "currency", currency }).format(minorToMajor(minor));
 }

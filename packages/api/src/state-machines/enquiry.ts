@@ -1,4 +1,4 @@
-import { ENQUIRY_STATUSES, isBookingEnquiry, type EnquiryStatus, type UserRole } from "@omnitwin/types";
+import { ENQUIRY_STATUSES, isBookingEnquiry, type UserRole } from "@omnitwin/types";
 
 // ---------------------------------------------------------------------------
 // Enquiry state machine — pure functions, no side effects
@@ -6,9 +6,6 @@ import { ENQUIRY_STATUSES, isBookingEnquiry, type EnquiryStatus, type UserRole }
 
 /** All valid enquiry states — imported from @omnitwin/types (single source of truth). */
 export const ENQUIRY_STATES = ENQUIRY_STATUSES;
-
-/** Re-export the canonical type from @omnitwin/types rather than re-deriving. */
-export type EnquiryState = EnquiryStatus;
 
 /** The venue side of the enquiry inbox: who may triage what arrives. Matches
  *  the roles routes/enquiries.ts admits to the venue inbox, so a role that can
@@ -98,15 +95,4 @@ export function canTransition(
   const allowed = (kind === "request" ? REQUEST_TRANSITIONS : TRANSITIONS)[key];
   if (allowed === undefined) return false;
   return allowed.includes(role as UserRole);
-}
-
-/**
- * Returns all states the given role can transition TO from the current state.
- */
-export function getAvailableTransitions(
-  currentState: string,
-  role: string,
-  kind: EnquiryKind = "booking",
-): readonly EnquiryState[] {
-  return ENQUIRY_STATES.filter((state) => state !== currentState && canTransition(currentState, state, role, kind));
 }

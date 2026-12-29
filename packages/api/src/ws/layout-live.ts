@@ -152,10 +152,6 @@ export class LayoutLiveHub {
     this.leave(connection);
   }
 
-  connectionCount(configId: string): number {
-    return this.#rooms.get(configId)?.connections.size ?? 0;
-  }
-
   touch(connection: LayoutLiveConnection): void {
     connection.lastSeenMs = this.#clock();
   }

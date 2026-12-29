@@ -117,10 +117,6 @@ export class PublicMcpBudget {
     this.newSessionId = options.newSessionId ?? randomUUID;
   }
 
-  limitsFor(kind: BudgetKey["kind"]): BudgetLimits {
-    return this.limits[kind];
-  }
-
   /** A new session id for an initialize answer. */
   issueSession(nowMs: number): string {
     const id = this.newSessionId();
