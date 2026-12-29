@@ -48,9 +48,6 @@ import "./ChromeFold.css";
 // frozen-preview camera measures the docks.
 // ---------------------------------------------------------------------------
 
-/** An animated unfold or restore keeps its transition this long. */
-export { CHROME_SETTLE_MS };
-
 /** How long the clear-all note stays on screen. */
 export const CLEAR_HINT_MS = 4000;
 

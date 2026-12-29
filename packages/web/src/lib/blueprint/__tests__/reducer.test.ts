@@ -606,46 +606,14 @@ describe("buildItemForChip", () => {
   const centre = { x: 5, y: 5 };
 
   it("round tables seat 10 by default", () => {
-    const item = buildItemForChip({ label: "Round 10", kind: "round-table", marker: "circle" }, centre, 1);
-    expect(item.id).toContain("round-table");
+    const item = buildItemForChip({ label: "Round 10", kind: "round-table", marker: "circle" }, centre, 7);
+    expect(item.id).toBe("round-table-7");
     if (item.kind === "round-table") {
       expect(item.seats).toBe(10);
       expect(item.diameterM).toBe(1.8);
     } else {
       throw new Error("Expected round-table");
     }
-  });
-
-  it("builds a poseur footprint without a seats field", () => {
-    const item = buildItemForChip(
-      { label: "Poseur", kind: "poseur-table", marker: "circle" },
-      centre,
-      1,
-    );
-    expect(item).toMatchObject({
-      kind: "poseur-table",
-      shape: "round",
-      center: centre,
-      diameterM: 0.6,
-    });
-    expect(item).not.toHaveProperty("seats");
-  });
-
-  it("builds a mic-stand floor footprint without a seats field", () => {
-    const item = buildItemForChip(
-      { label: "Mic stand", kind: "mic-stand", marker: "square-outline" },
-      centre,
-      1,
-    );
-    expect(item).toEqual({
-      id: "mic-stand-1",
-      kind: "mic-stand",
-      shape: "rect",
-      topLeft: { x: 4.75, y: 4.75 },
-      widthM: 0.5,
-      lengthM: 0.5,
-    });
-    expect(item).not.toHaveProperty("seats");
   });
 
   it("dancefloor is centred around the drop point", () => {

@@ -10,9 +10,6 @@ import type { ConvertSource } from "./drawer-form.js";
 // guest chose one, its room.
 // ---------------------------------------------------------------------------
 
-// The API's own list, so the Diary never offers a hold it would refuse.
-export { HOLDABLE_ENQUIRY_STATES };
-
 /** The Diary's address for holding a date for this enquiry: the week of the
  *  date it asks for, when it asks for one. */
 export function diaryHoldHref(enquiry: Pick<Enquiry, "id" | "preferredDate">): string {

@@ -31,7 +31,7 @@ function seedLog(count: number, sent = 0): void {
   useActionLogStore.getState().reset();
   useActionLogStore.getState().beginLog("cfg-sync-test");
   for (let i = 0; i < count; i += 1) useActionLogStore.getState().append(testAction(i));
-  useActionLogStore.getState().markSent(sent);
+  useActionLogStore.getState().markSentThrough(testAction(sent - 1).id);
 }
 
 /** What the action-log route states about itself in its answers. */
@@ -68,11 +68,11 @@ beforeEach(() => {
 });
 
 describe("action-log store sent cursor", () => {
-  it("markSent is monotone and config boundaries zero it", () => {
+  it("markSentThrough is monotone and config boundaries zero it", () => {
     seedLog(3);
-    useActionLogStore.getState().markSent(2);
+    useActionLogStore.getState().markSentThrough(testAction(1).id);
     expect(useActionLogStore.getState().sentCount).toBe(2);
-    useActionLogStore.getState().markSent(1); // stale ack must not regress
+    useActionLogStore.getState().markSentThrough(testAction(0).id); // stale ack must not regress
     expect(useActionLogStore.getState().sentCount).toBe(2);
     useActionLogStore.getState().beginLog("cfg-other");
     expect(useActionLogStore.getState().sentCount).toBe(0);
@@ -205,9 +205,9 @@ describe("flushActionLog", () => {
   it("an ack that resolves after a config switch never advances the new log's cursor", async () => {
     // Same race class as slice 2's save-continuation CRITICAL: the flush
     // snapshots config A's tail, the planner switches to B while the POST
-    // is in flight, and the late ack must not markSent into B's log —
-    // markSent is monotone, so a stale A-cursor would permanently skip B's
-    // first unsent entries.
+    // is in flight, and the late ack must leave B's mark where it is. It
+    // names the last entry of A, and B's log does not hold that one, so
+    // nothing of B's may be taken for sent.
     seedLog(2);
     let release: (() => void) | undefined;
     const post = vi.fn<ActionLogPost>(
