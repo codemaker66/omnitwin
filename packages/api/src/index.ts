@@ -112,9 +112,6 @@ import {
   adminReconstructionFoundryRoutes,
   publicReconstructionReleaseRoutes,
 } from "./routes/reconstruction-foundry.js";
-import { adminFoundryDerivativeRightsRoutes } from "./routes/foundry-derivative-rights.js";
-import { FoundryDerivativeExecutionCandidatesService } from "./services/foundry-derivative-execution-candidates.js";
-import { FoundryDerivativeRightsCustodyService } from "./services/foundry-derivative-rights-custody.js";
 import { createReconstructionFoundryService } from "./services/reconstruction-foundry-integrations.js";
 import { registerLayoutSocket } from "./ws/layout-socket.js";
 import { registerDiaryLive } from "./ws/diary-live.js";
@@ -442,10 +439,6 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   }
 
   const reconstructionFoundryService = createReconstructionFoundryService(db, env);
-  const foundryDerivativeRightsCustodyService =
-    new FoundryDerivativeRightsCustodyService(db);
-  const foundryDerivativeExecutionCandidatesService =
-    new FoundryDerivativeExecutionCandidatesService(db);
 
   // --- DB-probe health check ---
   // Separate from /health so process liveness stays DB-independent.
@@ -626,11 +619,6 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(adminReconstructionFoundryRoutes, {
     service: reconstructionFoundryService,
     prefix: "/admin/reconstruction-foundry",
-  });
-  await server.register(adminFoundryDerivativeRightsRoutes, {
-    service: foundryDerivativeRightsCustodyService,
-    executionCandidatesService: foundryDerivativeExecutionCandidatesService,
-    prefix: "/admin/reconstruction-foundry/derivative-rights",
   });
   await server.register(webhookRoutes, { db, prefix: "/webhooks" });
   // Deposits (Plan 19 L5): off without the Stripe variables; refused, with a
