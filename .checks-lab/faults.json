@@ -1,0 +1,592 @@
+{
+ "k1-the-number-lies-on-its-chair": {
+  "file": "packages/web/src/lib/chair-note-marks.ts",
+  "from": "const at = placeFor(chair, half);",
+  "to": "const at = chair.center;"
+ },
+ "k2-the-number-lies-on-a-noted-neighbour": {
+  "file": "packages/web/src/lib/chair-note-marks.ts",
+  "from": "const never = other.noted || other.piece === chair;",
+  "to": "const never = other.piece === chair;"
+ },
+ "k3-a-chair-is-as-good-as-free-floor": {
+  "file": "packages/web/src/lib/chair-note-marks.ts",
+  "from": "coversPiece: 490,",
+  "to": "coversPiece: 0,"
+ },
+ "k4-numbers-over-each-other": {
+  "file": "packages/web/src/lib/chair-note-marks.ts",
+  "from": "if (meet(plate, other.plate)) cost += AGAINST.coversNumber;\n          else if (meet(press, other.press)) cost += AGAINST.pressesMeet;",
+  "to": ""
+ },
+ "k5-every-number-in-one-corner": {
+  "file": "packages/web/src/lib/chair-note-marks.ts",
+  "from": "const at = placeFor(chair, half);",
+  "to": "const at = { x: 60, y: 60 };"
+ },
+ "k6-the-line-ends-in-the-middle-of-the-chair": {
+  "file": "packages/web/src/lib/chair-note-marks.ts",
+  "from": "to: edgeTowards(chair, at) } };",
+  "to": "to: chair.center } };"
+ },
+ "k7-the-line-leads-to-another-chair": {
+  "file": "packages/web/src/lib/chair-note-marks.ts",
+  "from": "to: edgeTowards(chair, at) } };",
+  "to": "to: edgeTowards(placed[0]?.chair ?? chair, at) } };"
+ },
+ "k8-a-table-top-before-free-floor": {
+  "file": "packages/web/src/lib/chair-note-marks.ts",
+  "from": "onTop: 60,",
+  "to": "onTop: -60,"
+ },
+ "k8b-a-table-top-is-as-good-as-free-floor": {
+  "file": "packages/web/src/lib/chair-note-marks.ts",
+  "from": "onTop: 60,",
+  "to": "onTop: 0,"
+ },
+ "k9-a-line-over-other-chairs": {
+  "file": "packages/web/src/lib/chair-note-marks.ts",
+  "from": "for (const other of otherChairs) if",
+  "to": "for (const other of []) if"
+ },
+ "k10-out-of-the-picture": {
+  "file": "packages/web/src/lib/chair-note-marks.ts",
+  "from": "box.top < PICTURE.top || ",
+  "to": ""
+ },
+ "k11-the-full-hall-covers-its-chairs": {
+  "file": "packages/web/src/lib/chair-note-marks.ts",
+  "from": "return nearest.find((at) =>",
+  "to": "return { x, y: y - chair.depth }; nearest.find((at) =>"
+ },
+ "k12-ground-to-press-that-is-too-small": {
+  "file": "packages/web/src/lib/chair-note-marks.ts",
+  "from": "const PRESS_PX = 24;",
+  "to": "const PRESS_PX = 18;"
+ },
+ "k13-ground-to-press-that-takes-the-neighbours": {
+  "file": "packages/web/src/lib/chair-note-marks.ts",
+  "from": "Math.max(plateReach, Math.min(pressReach, apart / 2))",
+  "to": "pressReach"
+ },
+ "k14-one-digit-wide-for-all": {
+  "file": "packages/web/src/lib/chair-note-marks.ts",
+  "from": "DIGIT_WIDTH_PX * String(number).length",
+  "to": "DIGIT_WIDTH_PX"
+ },
+ "k15-a-round-chair-as-if-it-stood-straight": {
+  "file": "packages/web/src/lib/chair-note-marks.ts",
+  "from": "const c = Math.cos(object.rotationY), s = Math.sin(object.rotationY);",
+  "to": "const c = 1, s = 0;"
+ },
+ "i1-numbers-of-their-own": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "return chairs.length === 0 ? [] : [{ number, note, chairs }];",
+  "to": "return chairs.length === 0 ? [] : [{ number: number - 1, note, chairs }];"
+ },
+ "i2-every-piece-with-the-words": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "const chairs = seated.filter((chair) => chair.note === note)",
+  "to": "const chairs = printed.floorPlan.objects.filter((chair) => chair.note === note)"
+ },
+ "i3-the-first-chair-only": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "map((chair) => chair.objectId);\n    return chairs.length",
+  "to": "map((chair) => chair.objectId).slice(0, 1);\n    return chairs.length"
+ },
+ "i4-the-notes-as-they-were-typed": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "{ ...object, note: wordsAsPrinted(object.note) }",
+  "to": "object"
+ },
+ "i5-the-numbers-as-they-were-typed": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "[...sheetNoteMarkers(printed)]",
+  "to": "[...sheetNoteMarkers(sheet)]"
+ },
+ "i6-line-breaks-are-spaces": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "/[^\\S\\r\\n]+/gu",
+  "to": "/\\s+/gu"
+ },
+ "i7-only-the-plain-space": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "/[^\\S\\r\\n]+/gu",
+  "to": "/ +/gu"
+ },
+ "j1-the-paper-numbers-them-as-typed": {
+  "file": "packages/api/src/services/sheet-pdf/style.ts",
+  "from": "return wordsAsPrinted(value);",
+  "to": "return value;"
+ },
+ "j2-the-paper-has-another-number": {
+  "file": "packages/api/src/services/sheet-pdf/plan-drawing.ts",
+  "from": "drawMarker(doc, number, piece.center.x",
+  "to": "drawMarker(doc, number + 1, piece.center.x"
+ },
+ "q01-a-line-s-note-does-not-count": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "zone.rows.some((row) => row.notes.trim() !== \"\")",
+  "to": "zone.rows.some(() => false)"
+ },
+ "q02-a-chair-s-note-does-not-count": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": " || seatedChairNotes(sheet).size > 0;",
+  "to": ";"
+ },
+ "q03-spaces-on-a-line-count": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "zone.rows.some((row) => row.notes.trim() !== \"\")",
+  "to": "zone.rows.some((row) => row.notes !== \"\")"
+ },
+ "q04-special-instructions-left-out": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "    instructions.specialInstructions, instructions.accessNotes, ...instructions",
+  "to": "    instructions.accessNotes, ...instructions"
+ },
+ "q05-access-notes-left-out": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "    instructions.specialInstructions, instructions.accessNotes, ...instructions",
+  "to": "    instructions.specialInstructions, ...instructions"
+ },
+ "q06-a-deadline-s-reason-left-out": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "instructions.accessNotes, ...instructions.phaseDeadlines.map((deadline) => deadline.reason),",
+  "to": "instructions.accessNotes,"
+ },
+ "q07-a-door-s-note-left-out": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "flatMap((door) => door.events.map((event) => event.note))",
+  "to": "flatMap(() => [\"\"])"
+ },
+ "q08-a-procedure-s-note-left-out": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": ".map((procedure) => procedure?.note), doorSupervision?.note, notes,",
+  "to": ".map(() => \"\"), doorSupervision?.note, notes,"
+ },
+ "q09-the-door-staff-s-note-left-out": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "procedure?.note), doorSupervision?.note, notes,",
+  "to": "procedure?.note), notes,"
+ },
+ "q10-the-premises-notes-left-out": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "procedure?.note), doorSupervision?.note, notes,",
+  "to": "procedure?.note), doorSupervision?.note,"
+ },
+ "q11-spaces-in-a-box-count": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "words !== undefined && words.trim() !== \"\"",
+  "to": "words !== undefined && words !== \"\""
+ },
+ "q12-only-the-planner-s-are-said": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "`Read ${notes.join(\" and \")} too.`",
+  "to": "`Read ${notes[0] ?? \"\"} too.`"
+ },
+ "q13-never-none": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "notes === null ? \"None recorded on this sheet\" : `None entered here. ${notes}`",
+  "to": "`None entered here. ${notes ?? \"\"}`"
+ },
+ "q14-always-none": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "notes === null ? \"None recorded on this sheet\" : `None entered here. ${notes}`",
+  "to": "\"None recorded on this sheet\""
+ },
+ "q30-the-cover-is-silent": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "...(noted.length === 0 ? [] : [{ text: where",
+  "to": "...(noted.length >= 0 ? [] : [{ text: where"
+ },
+ "q31-only-sheets-that-name-nothing": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "printed.some(sheetHasNotes));",
+  "to": "printed.some(sheetHasNotes) && !printed.some((sheet) => careOf(sheet).length > 0));"
+ },
+ "q32-sheets-without-notes-too": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "printed.some(sheetHasNotes));",
+  "to": "printed.length > 0);"
+ },
+ "q33-all-said-of-some": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "noted.length > 1 && noted.length === events.length",
+  "to": "noted.length > 1"
+ },
+ "q34-all-said-of-one": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "noted.length > 1 && noted.length === events.length",
+  "to": "noted.length === events.length"
+ },
+ "q35-every-name-on-a-day-where-all-have-notes": {
+  "file": "packages/api/src/services/hallkeeper-day-facts.ts",
+  "from": "noted.length > 1 && noted.length === events.length",
+  "to": "noted.length > 99"
+ },
+ "q20-the-paper-says-none": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "noCareNamed(sheet), x, width, 4",
+  "to": "\"None recorded on this sheet\", x, width, 4"
+ },
+ "q21-no-pointer-beside-named-care": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "pointsToNotes = named && sheetHasNotes(sheet);",
+  "to": "pointsToNotes = false;"
+ },
+ "q22-the-pointer-without-notes": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "pointsToNotes = named && sheetHasNotes(sheet);",
+  "to": "pointsToNotes = named;"
+ },
+ "q23-the-pointer-where-nothing-is-named": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "pointsToNotes = named && sheetHasNotes(sheet);",
+  "to": "pointsToNotes = sheetHasNotes(sheet);"
+ },
+ "q24-the-pointer-takes-a-line-on-page-1": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "const beside = pointsToNotes && wordsX",
+  "to": "const beside = !pointsToNotes && wordsX"
+ },
+ "q25-the-pointer-runs-into-the-heading": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "const HEADING_GAP = 14;",
+  "to": "const HEADING_GAP = -200;"
+ },
+ "q26-a-narrow-lane-says-nothing": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "if (pointsToNotes && !beside) units.push",
+  "to": "if (pointsToNotes && beside && !named) units.push"
+ },
+ "q27-off-the-heading-s-line": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "y + PANEL_PAD - (TYPE.detail.size - TYPE.overlineAlert.size)",
+  "to": "y + PANEL_PAD + 4"
+ },
+ "v1-the-pack-counts-notes-and-not-chairs": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "reduce((sum, note) => sum + note.chairs.length, 0);",
+  "to": "reduce((sum, note) => sum + Math.min(1, note.chairs.length), 0);"
+ },
+ "v2-the-pack-sends-the-crew-to-notes-that-are-not-there": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "  if (chairs === 0) return [];\n  const one",
+  "to": "  const one"
+ },
+ "v3-the-notes-come-after-the-lines": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "[...compileChairNotesTask(input.snapshot, wording), ...compileSetupTasks(input.snapshot, wording)];",
+  "to": "[...compileSetupTasks(input.snapshot, wording), ...compileChairNotesTask(input.snapshot, wording)];"
+ },
+ "v4-the-pack-leaves-the-task-out": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "[...compileChairNotesTask(input.snapshot, wording), ...compileSetupTasks(input.snapshot, wording)];",
+  "to": "compileSetupTasks(input.snapshot, wording);"
+ },
+ "v5-one-chair-reads-as-several": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "  const one = chairs === 1;",
+  "to": "  const one = chairs === 0;"
+ },
+ "v6-the-pack-repeats-the-note": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "the sheet shows which ${one ?",
+  "to": "${seatedChairNotesOnPlan(snapshot.payload).map((note) => note.note).join(\" \")} the sheet shows which ${one ?"
+ },
+ "v7-a-mark-on-the-chairs-notes-goes-along-to-a-new-pack": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "new Set([\"snapshot.instructions.dietary\", CHAIR_NOTES_SOURCE]);",
+  "to": "new Set([\"snapshot.instructions.dietary\"]);"
+ },
+ "q40-the-page-says-none": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "noCare={noCareNamed(data)}",
+  "to": "noCare=\"None recorded on this sheet\""
+ },
+ "q41-the-page-drops-the-pointer": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "notesToo={readNotesToo(data)}",
+  "to": "notesToo={null}"
+ },
+ "q42-the-band-says-its-own": {
+  "file": "packages/web/src/components/hallkeeper/KeepInView.tsx",
+  "from": "<dd className=\"hkf-keep-quiet\">{noCare}</dd>",
+  "to": "<dd className=\"hkf-keep-quiet\">None recorded on this sheet</dd>"
+ },
+ "q43-no-pointer-under-access-needs": {
+  "file": "packages/web/src/components/hallkeeper/KeepInView.tsx",
+  "from": "{allergies === null && alsoInNotes}",
+  "to": ""
+ },
+ "q44-the-pointer-twice": {
+  "file": "packages/web/src/components/hallkeeper/KeepInView.tsx",
+  "from": "{allergies === null && alsoInNotes}",
+  "to": "{alsoInNotes}"
+ },
+ "q45-no-pointer-under-allergies": {
+  "file": "packages/web/src/components/hallkeeper/KeepInView.tsx",
+  "from": "{allergies.notes}</span>}{alsoInNotes}</dd>",
+  "to": "{allergies.notes}</span>}</dd>"
+ },
+ "q46-the-words-beside-the-plan-gone": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "{marks.length > 0 && <span",
+  "to": "{marks.length > 999 && <span"
+ },
+ "q47-the-words-where-no-number-is": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "{marks.length > 0 && <span",
+  "to": "{marks.length >= 0 && <span"
+ },
+ "q50-another-table-s-top-is-as-good": {
+  "file": "packages/web/src/lib/chair-note-marks.ts",
+  "from": "onOtherTable: 480,",
+  "to": "onOtherTable: 60,"
+ },
+ "q51-its-own-table-counts-as-another": {
+  "file": "packages/web/src/lib/chair-note-marks.ts",
+  "from": "other.table && other !== nearestTable ?",
+  "to": "other.table ?"
+ },
+ "q52-the-farthest-table-is-its-own": {
+  "file": "packages/web/src/lib/chair-note-marks.ts",
+  "from": ".sort((a, b) => a.far - b.far)[0]?.table;",
+  "to": ".sort((a, b) => b.far - a.far)[0]?.table;"
+ },
+ "q53-nearer-the-neighbour-is-as-good": {
+  "file": "packages/web/src/lib/chair-note-marks.ts",
+  "from": "nearerOther: 200,",
+  "to": "nearerOther: 0,"
+ },
+ "q54-the-same-note-counts-as-another": {
+  "file": "packages/web/src/lib/chair-note-marks.ts",
+  "from": "noted && piece.object.note !== chair.object.note",
+  "to": "noted"
+ },
+ "q55-a-chair-may-be-covered-before-another-table": {
+  "file": "packages/web/src/lib/chair-note-marks.ts",
+  "from": "coversPiece: 490,",
+  "to": "coversPiece: 100,"
+ },
+ "q48-the-lines-over-the-numbers": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "      <g aria-hidden=\"true\" pointerEvents=\"none\">{inOrder.map(({ chair, line }, index) => <line key={chair.object.objectId} data-line-to={chair.object.objectId}\n        x1={line.from.x} y1={line.from.y} x2={line.to.x} y2={line.to.y} stroke={GOLD} strokeWidth={looksForNote && index >= quietNumbers ? 2 : 1} vectorEffect=\"non-scaling-stroke\" />)}</g>\n      <g aria-hidden=\"true\" pointerEvents=\"none\">{inOrder.map(({ number, chair, plate, line }, index) => {\n        const quiet = index < quietNumbers, height = plate.bottom - plate.top;\n        return <g key={chair.object.objectId} data-note-number={number} data-leads-to={chair.object.objectId}>\n          <rect x={plate.left} y={plate.top} width={plate.right - plate.left} height={height} rx={height / 2} fill={quiet ? IVORY : GOLD} stroke={quiet ? GOLD : IVORY} strokeWidth={1} vectorEffect=\"non-scaling-stroke\" />\n          <text x={line.from.x} y={line.from.y} dy=\"0.36em\" textAnchor=\"middle\" fill={quiet ? GOLD : IVORY} fontSize={NOTE_DIGITS_PX / scale} fontWeight={600} style={{ fontVariantNumeric: \"lining-nums tabular-nums\" }}>{number}</text>\n        </g>;\n      })}</g>",
+  "to": "      <g aria-hidden=\"true\" pointerEvents=\"none\">{inOrder.map(({ number, chair, plate, line }, index) => {\n        const quiet = index < quietNumbers, height = plate.bottom - plate.top;\n        return <g key={chair.object.objectId} data-note-number={number} data-leads-to={chair.object.objectId}>\n          <rect x={plate.left} y={plate.top} width={plate.right - plate.left} height={height} rx={height / 2} fill={quiet ? IVORY : GOLD} stroke={quiet ? GOLD : IVORY} strokeWidth={1} vectorEffect=\"non-scaling-stroke\" />\n          <text x={line.from.x} y={line.from.y} dy=\"0.36em\" textAnchor=\"middle\" fill={quiet ? GOLD : IVORY} fontSize={NOTE_DIGITS_PX / scale} fontWeight={600} style={{ fontVariantNumeric: \"lining-nums tabular-nums\" }}>{number}</text>\n        </g>;\n      })}</g>\n      <g aria-hidden=\"true\" pointerEvents=\"none\">{inOrder.map(({ chair, line }, index) => <line key={chair.object.objectId} data-line-to={chair.object.objectId}\n        x1={line.from.x} y1={line.from.y} x2={line.to.x} y2={line.to.y} stroke={GOLD} strokeWidth={looksForNote && index >= quietNumbers ? 2 : 1} vectorEffect=\"non-scaling-stroke\" />)}</g>"
+ },
+ "k16-the-plan-is-not-measured": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "if (drawn > 0) setScale(drawn);",
+  "to": "void drawn;"
+ },
+ "k17-put-away-it-has-no-size": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "if (drawn > 0) setScale(drawn);",
+  "to": "setScale(drawn);"
+ },
+ "k18-a-turned-screen-is-not-measured-again": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "new ResizeObserver(() => { flushSync(measure); });",
+  "to": "new ResizeObserver(() => undefined);"
+ },
+ "k19-paper-is-measured-like-a-screen": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "if (onPaper || svg === null) return;",
+  "to": "if (svg === null) return;"
+ },
+ "k20-small-digits": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "fontSize={NOTE_DIGITS_PX / scale}",
+  "to": "fontSize={23}"
+ },
+ "k21-a-press-changes-the-order": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "{onNoteClick !== undefined && marks.map(",
+  "to": "{onNoteClick !== undefined && [...marks.filter(isQuiet), ...marks.filter((mark) => !isQuiet(mark))].map("
+ },
+ "k22-a-press-moves-the-numbers": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "chairNoteMarks(chairNotes, plan, scale), [chairNotes, plan, scale]);",
+  "to": "chairNoteMarks([...chairNotes].sort((a, b) => Number(b.note === shownNote) - Number(a.note === shownNote)), plan, scale), [chairNotes, plan, scale, shownNote]);"
+ },
+ "k23-the-sought-chair-is-not-plain": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "fillOpacity: sought ? 1 : highlighted ? 0.4 : 0.16",
+  "to": "fillOpacity: highlighted ? 0.4 : 0.16"
+ },
+ "k24-no-firm-outline": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "stroke: sought ? DEEP_GOLD : colour",
+  "to": "stroke: colour"
+ },
+ "k25-small-words-under-the-plan": {
+  "file": "packages/web/src/components/hallkeeper/hallkeeper-workspace.css",
+  "from": ".hkf-plan-footer > .hkf-chair-note {\n  font-size: 16px;\n}\n",
+  "to": ""
+ },
+ "k26-small-buttons-on-a-tablet": {
+  "file": "packages/web/src/components/hallkeeper/hallkeeper-workspace.css",
+  "from": "  .hkf-plan-footer > .hkf-chair-note ~ button {\n    min-width: 44px;\n    min-height: 44px;\n  }\n",
+  "to": ""
+ },
+ "k27-the-words-share-the-line-with-the-buttons": {
+  "file": "packages/web/src/components/hallkeeper/hallkeeper-workspace.css",
+  "from": "  .hkf-plan-footer > .hkf-chair-note {\n    flex-basis: 100%;\n  }\n",
+  "to": ""
+ },
+ "k28-the-keyboard-stays-behind": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "      planWords.current?.focus({ preventScroll: true });\n",
+  "to": ""
+ },
+ "k29-no-way-back-to-the-button": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "if (phoneView === \"work\" && pressed.isConnected) pressed.focus();",
+  "to": ""
+ },
+ "k30-the-desk-loses-the-keyboard-too": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": " && getComputedStyle(workPart.current).display === \"none\"",
+  "to": ""
+ },
+ "k31-another-stage-gives-the-keyboard-back": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "onClick={() => { locatedFrom.current = null; setStage(item.id);",
+  "to": "onClick={() => { setStage(item.id);"
+ },
+ "k32-a-line-s-locate-stays-behind": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "{ locatedFrom.current = pressed; setReference(false); highlight(key);",
+  "to": "{ setReference(false); highlight(key);"
+ },
+ "k33-three-can-be-put-away": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "const KEPT_OPEN = 3;",
+  "to": "const KEPT_OPEN = 2;"
+ },
+ "k34-four-cannot-be-put-away": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "const KEPT_OPEN = 3;",
+  "to": "const KEPT_OPEN = 4;"
+ },
+ "k35-put-away-at-first": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "const [notesPutAway, setNotesPutAway] = useState(false);",
+  "to": "const [notesPutAway, setNotesPutAway] = useState(true);"
+ },
+ "k36-put-away-and-still-there": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "{!(long && putAway) && <ul>",
+  "to": "{<ul>"
+ },
+ "k37-the-plan-goes-out-of-view": {
+  "file": "packages/web/src/components/hallkeeper/hallkeeper-workspace.css",
+  "from": "    position: sticky;\n    top: clamp",
+  "to": "    top: clamp"
+ },
+ "k38-the-plan-in-the-middle-of-a-long-card": {
+  "file": "packages/web/src/components/hallkeeper/hallkeeper-workspace.css",
+  "from": "100svh - 600px, 12px);\n    align-self: start;",
+  "to": "100svh - 600px, 12px);"
+ },
+ "k39-the-page-s-frame-is-a-scroll-box": {
+  "file": "packages/web/src/components/hallkeeper/hallkeeper-workspace.css",
+  "from": "  .hkf-app:has(.hkf-chair-notes) {\n    overflow: clip;\n  }\n",
+  "to": ""
+ },
+ "k40-another-sheet-s-plan-moves-too": {
+  "file": "packages/web/src/components/hallkeeper/hallkeeper-workspace.css",
+  "from": ".hkf-work-area:has(.hkf-chair-notes) > .hkf-plan {",
+  "to": ".hkf-work-area > .hkf-plan {"
+ },
+ "k41-clear-selection-drops-the-keyboard": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "highlight(null); planWords.current?.focus({ preventScroll: true }); }}>Clear",
+  "to": "highlight(null); }}>Clear"
+ },
+ "h1-the-block-is-gone": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "<ChairNotes notes={chairNotes} shownNote",
+  "to": "<ChairNotes notes={[]} shownNote"
+ },
+ "h2-the-search-hides-it": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "<ChairNotes notes={chairNotes} shownNote",
+  "to": "<ChairNotes notes={chairNotes.filter(({ note }) => note.includes(search))} shownNote"
+ },
+ "h3-only-on-the-first-page": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "<ChairNotes notes={chairNotes} shownNote",
+  "to": "<ChairNotes notes={currentPage === 0 ? chairNotes : []} shownNote"
+ },
+ "h4-a-line-does-not-take-over": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "{ setNoteSought(null); onHighlight(key); }",
+  "to": "{ onHighlight(key); }"
+ },
+ "h5-a-note-does-not-take-over": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "{ onHighlight(null); setNoteSought(note);",
+  "to": "{ setNoteSought(note);"
+ },
+ "h6-the-phone-does-not-turn-to-the-plan": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "setNoteSought(note); setReference(false); setPhoneView(\"plan\");",
+  "to": "setNoteSought(note); setReference(false);"
+ },
+ "h7-the-plan-has-no-numbers": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "onMarkerClick={locate} chairNotes={chairNotes}",
+  "to": "onMarkerClick={locate} chairNotes={[]}"
+ },
+ "h8-no-way-to-clear": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "(highlightedRowKey !== null || shownNote !== null) &&",
+  "to": "highlightedRowKey !== null &&"
+ },
+ "h9-the-words-are-not-under-the-plan": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": ": shownNote !== null ? <>",
+  "to": ": shownNote !== null && highlightedRowKey !== null ? <>"
+ },
+ "h10-its-chairs-do-not-stand-out": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "const highlighted = current !== undefined || sought;",
+  "to": "const highlighted = current !== undefined;"
+ },
+ "h11-every-noted-chair-stands-out": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "new Set(chairNotes.find(({ note }) => note === shownNote)?.chairs)",
+  "to": "new Set(shownNote === null ? [] : chairNotes.flatMap(({ chairs }) => chairs))"
+ },
+ "h12-the-sought-number-lies-under-the-others": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "const inOrder = [...passedOver, ...marks.filter((mark) => !passedOver.includes(mark))];",
+  "to": "const inOrder = [...marks.filter((mark) => !passedOver.includes(mark)), ...passedOver];"
+ },
+ "h13-no-keyboard-on-the-numbers": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "event.stopPropagation(); onNoteClick(note); }\n        }}>",
+  "to": "event.stopPropagation(); }\n        }}>"
+ },
+ "h14-the-print-says-nothing": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "{chairNotes.length > 0 && <section className=\"hk-chair-notes\">",
+  "to": "{chairNotes.length > 9 && <section className=\"hk-chair-notes\">"
+ },
+ "h15-the-printed-plan-has-no-numbers": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "onMarkerClick={() => undefined} chairNotes={chairNotes} />",
+  "to": "onMarkerClick={() => undefined} />"
+ },
+ "h16-its-own-count-of-chairs": {
+  "file": "packages/web/src/components/hallkeeper/ChairNotes.tsx",
+  "from": "count === 1 ? \"1 chair\"",
+  "to": "count <= 2 ? \"1 chair\""
+ },
+ "h17-the-others-cannot-be-read": {
+  "file": "packages/web/src/components/hallkeeper/SavedFloorPlan.tsx",
+  "from": "fill={quiet ? GOLD : IVORY} fontSize",
+  "to": "fill={IVORY} fontSize"
+ }
+}

@@ -11,7 +11,11 @@ import {
   otherMeals,
   readyByWords,
   seatedChairNotes,
+  seatedChairNotesOnPlan,
   sheetNoteMarkers,
+  noCareNamed,
+  readNotesToo,
+  sheetHasNotes,
   sheetRunningOrder,
   sheetSetupSteps,
   sheetStoreList,
@@ -20,6 +24,7 @@ import {
   sheetIntervals,
   sheetTimes,
   venueZoneLabel,
+  wordsAsPrinted,
 } from "../sheet-brief.js";
 
 // What the paper sheet derives from a hallkeeper sheet: the day in order,
@@ -651,6 +656,80 @@ describe("sheetSetupSteps: every line prints its own notes, whoever else's have 
     // Without that line the paper keeps the chairs' notes among the plan's (sheet-pdf/blocks.ts in the API). The table's own is none of them.
     expect([...seatedChairNotes(sheet({ phases, floorPlan: planOf([table, ...seated]) }))]).toEqual([NUTS]);
     expect([...seatedChairNotes(sheet({ phases, floorPlan: planOf([table]) }))]).toEqual([]);
+  });
+
+  it("on the plan, with the paper's number and every chair at a table that has it", () => {
+    const table = plannedObject(1, "6ft Round Table", "table", 0, -4, { note: "Keep the aisle clear" });
+    const loose = plannedObject(2, "Piper's Chair", "chair", 1, -3, { note: NUTS });
+    const seated = Array.from({ length: 10 }, (_, n) => plannedObject(100 + n, "Chiavari Wedding Chair", "chair", n * 0.4, 1.5,
+      n === 7 ? { note: "Uses a wheelchair" } : n === 2 || n === 5 ? { note: NUTS } : {}));
+    const rows = [row({ name: "6ft Round Table with 10 chairs", qty: 1, notes: "Keep the aisle clear", positions: at([table]) }), row({ name: "Piper's Chair", category: "chair", qty: 1, notes: NUTS, positions: at([loose]) })];
+    const laid = sheet({ phases: [{ phase: "furniture", zones: [{ zone: "Centre", rows }] }], floorPlan: planOf([...seated, loose, table]) });
+    // The piper's chair has a line of its own that says it, and is none of them; it gives the words their number all the same.
+    expect(seatedChairNotesOnPlan(laid)).toEqual([
+      { number: 2, note: NUTS, chairs: [seated[2]?.objectId, seated[5]?.objectId] },
+      { number: 3, note: "Uses a wheelchair", chairs: [seated[7]?.objectId] },
+    ]);
+    expect([...sheetNoteMarkers(laid)]).toEqual([["Keep the aisle clear", 1], [NUTS, 2], ["Uses a wheelchair", 3]]);
+    expect(seatedChairNotesOnPlan({ ...laid, floorPlan: null })).toEqual([]);
+  });
+
+  it("are spoken of beside the needs: on a line, on a guest's chair alone, and not where nobody wrote any", () => {
+    const table = plannedObject(1, "6ft Round Table", "table", 0, 0);
+    const chairs = (note?: string): ReturnType<typeof plannedObject>[] => Array.from({ length: 10 }, (_, n) => plannedObject(100 + n, "Chiavari Wedding Chair", "chair", n * 0.4, 1.5, n === 2 && note !== undefined ? { note } : {}));
+    const laid = (notes: string, note?: string): HallkeeperSheetV2 => sheet({
+      phases: [{ phase: "furniture", zones: [{ zone: "Centre", rows: [row({ name: "6ft Round Table with 10 chairs", qty: 1, notes, positions: at([table]) })] }] }], floorPlan: planOf([table, ...chairs(note)]),
+    });
+    const read = "None entered here. Read the setup's notes too.";
+    expect(noCareNamed(laid(NUTS))).toBe(read);
+    expect(noCareNamed(laid("", NUTS))).toBe(read);
+    expect(noCareNamed(laid(" "))).toBe("None recorded on this sheet");
+    // Without its plan the sheet has its lines alone.
+    expect(noCareNamed({ ...laid("", NUTS), floorPlan: null })).toBe("None recorded on this sheet");
+    expect(noCareNamed({ ...laid(NUTS), floorPlan: null })).toBe(read);
+    // Under a need that is named the same notes are spoken of, and nothing where there are none.
+    expect([laid(NUTS), laid("", NUTS), laid(" ")].map((one) => [readNotesToo(one), sheetHasNotes(one)])).toEqual([["Read the setup's notes too.", true], ["Read the setup's notes too.", true], [null, false]]);
+  });
+
+  it.each([
+    ["the special instructions", { specialInstructions: "The bride's grandmother uses a wheelchair." }],
+    ["the access notes", { accessNotes: "Step-free route from the lift" }],
+    ["a deadline's reason", { phaseDeadlines: [{ phase: "dress", deadline: bst(12), reason: "" }, { phase: "final", deadline: bst(14), reason: "Two guests in wheelchairs come early" }] }],
+    ["a note beside a door's time", { doorSchedule: { entries: [{ label: "Side door", events: [{ at: bst(12), kind: "open", note: "" }, { at: bst(13), kind: "open", note: "Ramp down for two wheelchairs" }] }] } }],
+    ["a procedure's note", { protectedPremises: { procedures: { evacuation: { briefed: true }, lockdown: { note: "One guest is deaf" } } } }],
+    ["the note on the doors' staff", { protectedPremises: { doorSupervision: { note: "Ramp at the side door" } } }],
+    ["the notes on the premises", { protectedPremises: { notes: "Two guests need help on the stairs" } }],
+  ] satisfies [string, Partial<EventInstructions>][])("the planner's own count as well: %s", (_where, words) => {
+    const written = sheet({ instructions: { ...EMPTY_INSTRUCTIONS, ...words } });
+    expect(noCareNamed(written)).toBe("None entered here. Read the planner's notes too.");
+    expect([readNotesToo(written), sheetHasNotes(written)]).toEqual(["Read the planner's notes too.", true]);
+    const both = { ...written, phases: [{ phase: "furniture" as const, zones: [{ zone: "Centre" as const, rows: [row({ name: "6ft Round Table", qty: 1, notes: NUTS })] }] }] };
+    expect(noCareNamed(both)).toBe("None entered here. Read the planner's notes and the setup's notes too.");
+  });
+
+  it("are not made of spaces, of a contact, of a time or of a door that somebody only ticked", () => {
+    const empty = sheet({ instructions: {
+      ...EMPTY_INSTRUCTIONS, specialInstructions: " \n ", accessNotes: "  ", phaseDeadlines: [{ phase: "dress", deadline: bst(12), reason: " " }],
+      dayOfContact: { name: "Elaine Gray", role: "Events manager", phone: "", email: "" }, protectedPremises: { procedures: { evacuation: { briefed: true, note: " " } }, doorSupervision: { arranged: true }, notes: "" },
+      doorSchedule: { entries: [{ label: "Front door", events: [{ at: bst(12), kind: "open", note: " " }] }] },
+    } });
+    expect([noCareNamed(empty), readNotesToo(empty), sheetHasNotes(empty)]).toEqual(["None recorded on this sheet", null, false]);
+    expect(noCareNamed(sheet())).toBe("None recorded on this sheet");
+  });
+
+  it("on the plan, read as the paper prints them: two that differ by their spaces are one note, under one number", () => {
+    const tables = ["Keep the aisle  clear", "Keep the aisle clear"].map((note, n) => plannedObject(1 + n, "6ft Round Table", "table", n * 3, -4, { note }));
+    const typed = ["Sesame  allergy", "Uses a\u00A0wheelchair", "Sesame allergy", " Sesame allergy", "Sesame\nallergy"];
+    const seated = Array.from({ length: 20 }, (_, n) => plannedObject(100 + n, "Chiavari Wedding Chair", "chair", n * 0.4, 1.5, typed[n] === undefined ? {} : { note: typed[n] }));
+    const laid = sheet({ phases: [{ phase: "furniture", zones: [{ zone: "Centre", rows: [row({ name: "6ft Round Table with 10 chairs", qty: 2, positions: at(tables) })] }] }], floorPlan: planOf([...tables, ...seated]) });
+    // The tables' two notes are one on the paper, and the chairs' numbers follow on from it. A line break, and a space before the words, print.
+    expect(seatedChairNotesOnPlan(laid)).toEqual([
+      { number: 2, note: "Sesame allergy", chairs: [seated[0]?.objectId, seated[2]?.objectId] },
+      { number: 3, note: "Uses a wheelchair", chairs: [seated[1]?.objectId] },
+      { number: 4, note: " Sesame allergy", chairs: [seated[3]?.objectId] },
+      { number: 5, note: "Sesame\nallergy", chairs: [seated[4]?.objectId] },
+    ]);
+    expect(wordsAsPrinted("Nuts:\t no\u202F\u2007peanuts \r\n  at all")).toBe("Nuts: no peanuts \r\n at all");
   });
 
   it("not at the linen, in whichever part of the room the noted table stands", () => {

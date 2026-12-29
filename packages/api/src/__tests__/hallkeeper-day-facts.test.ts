@@ -53,7 +53,7 @@ import {
   windowEdgeDay,
   withUnknowns,
 } from "./fixtures/hallkeeper-day-fixtures.js";
-import { boardMeetingSheet, longTextSheet, weddingSheet } from "./fixtures/hallkeeper-sheet-fixtures.js";
+import { boardMeetingSheet, longTextSheet, oneAllergySheet, weddingSheet } from "./fixtures/hallkeeper-sheet-fixtures.js";
 
 // ---------------------------------------------------------------------------
 // The venue day's facts (T-696 F): which bookings a day holds, what it counts,
@@ -63,6 +63,9 @@ import { boardMeetingSheet, longTextSheet, weddingSheet } from "./fixtures/hallk
 
 const LONDON = "Europe/London";
 const spanOf = (date: string): DaySpan => ({ ...venueDayWindow(date, LONDON), midnightMs: rotaInstant(date, 0, LONDON), nextMidnightMs: rotaInstant(addRotaDays(date, 1), 0, LONDON) });
+/** What the care list says of an event whose details name no need while its setup has notes. */
+const readNotes = (where: string): unknown => ({ text: `Read the notes on the setup sheet for ${where}`, tone: "quiet" });
+const READ_ALL_NOTES = { text: "Read the notes on all of today's setup sheets", tone: "quiet" };
 const study = (uses: readonly DayUse[]): HallkeeperDay => dayOf(STUDY_DATE, STUDY_PRINTED_AT, uses);
 
 function bookingOf(day: HallkeeperDay, title: string): DayUse {
@@ -666,7 +669,7 @@ describe("cards, care and people", () => {
     const morning = useOf({ booking: 100, event: 100, room: room("grand-hall"), title: "Morning in the Grand Hall", startsAt: bst(9, 30), endsAt: bst(11), printed: [copyOf(boardMeetingSheet(), 100)] });
     const twice = study([morning, studyWeddingUse(), studyBoardUse()]);
     expect(careLinesOf(twice)).toEqual(inHall("Grand Hall at 14:30"));
-    expect(careGapsOf(twice)).toEqual([{ text: "Nothing entered for Robert Adam Room, Grand Hall at 09:30", tone: "quiet" }]);
+    expect(careGapsOf(twice)).toEqual([{ text: "Nothing entered for Robert Adam Room, Grand Hall at 09:30", tone: "quiet" }, READ_ALL_NOTES]);
     // With two events that need care, every allergy of the day stands before any access need.
     const kinds = careLinesOf(withUnknowns()).map((line) => line.kind);
     expect(kinds.filter((kind) => kind === "access")).toHaveLength(2);
@@ -704,7 +707,7 @@ describe("cards, care and people", () => {
     };
     const rivals = study([option(83, "Smith dinner", bst(18)), option(84, "Jones dinner", bst(18))]);
     expect(new Set(careLinesOf(rivals).map((line) => line.prefix))).toEqual(new Set(["Grand Hall at 18:00 (Smith dinner)"]));
-    expect(careGapsOf(rivals)).toEqual([{ text: "Nothing entered for Grand Hall at 18:00 (Jones dinner)", tone: "quiet" }]);
+    expect(careGapsOf(rivals)).toEqual([{ text: "Nothing entered for Grand Hall at 18:00 (Jones dinner)", tone: "quiet" }, READ_ALL_NOTES]);
     expect(callLinesOf(rivals).map((line) => line.prefix)).toEqual(["Grand Hall at 18:00 (Smith dinner)"]);
     // Two of one name, by which option each is.
     const named = (serial: number, rank: number): DayUse => {
@@ -713,9 +716,9 @@ describe("cards, care and people", () => {
     };
     const wedding = study([named(83, 1), named(84, 2)]);
     expect(new Set(careLinesOf(wedding).map((line) => line.prefix))).toEqual(new Set(["Grand Hall at 18:00 (Provisional · 1st option · Wedding)"]));
-    expect(careGapsOf(wedding)).toEqual([{ text: "Nothing entered for Grand Hall at 18:00 (Provisional · 2nd option · Wedding)", tone: "quiet" }]);
+    expect(careGapsOf(wedding)).toEqual([{ text: "Nothing entered for Grand Hall at 18:00 (Provisional · 2nd option · Wedding)", tone: "quiet" }, READ_ALL_NOTES]);
     // Different hours tell them apart already.
-    expect(careGapsOf(study([option(83, "Smith dinner", bst(18)), option(84, "Jones dinner", bst(20))]))).toEqual([{ text: "Nothing entered for Grand Hall at 20:00", tone: "quiet" }]);
+    expect(careGapsOf(study([option(83, "Smith dinner", bst(18)), option(84, "Jones dinner", bst(20))]))).toEqual([{ text: "Nothing entered for Grand Hall at 20:00", tone: "quiet" }, READ_ALL_NOTES]);
   });
   it("says whose sheets are an earlier day's, for an event on its second day, whether or not others start today", () => {
     const exhibition = useOf({ booking: 85, event: 85, room: room("south-gallery"), title: "Exhibition", startsAt: bst(9, 0, -1), endsAt: bst(17), printed: [weddingWith(85, {})] });
@@ -724,8 +727,8 @@ describe("cards, care and people", () => {
     const elsewhere = { text: `See the sheets of ${went} for South Gallery`, tone: "quiet" };
     for (const gapsOf of [careGapsOf, callGapsOf, onDutyGapsOf]) {
       expect(gapsOf(study([second]))).toEqual([elsewhere]);
-      expect(gapsOf(study([studyWeddingUse(), second]))).toEqual([elsewhere]);
-      expect(gapsOf({ ...clockChangeDay(), uses: [...clockChangeDay().uses, second] })).toEqual([{ text: "Not entered on today's sheets", tone: "quiet" }, elsewhere]);
+      expect(gapsOf(study([studyWeddingUse(), second]))).toEqual([elsewhere, ...(gapsOf === careGapsOf ? [readNotes("Grand Hall")] : [])]);
+      expect(gapsOf({ ...clockChangeDay(), uses: [...clockChangeDay().uses, second] })).toEqual([{ text: "Not entered on today's sheets", tone: "quiet" }, elsewhere, ...(gapsOf === careGapsOf ? [readNotes("Robert Adam Room")] : [])]);
       // One not going ahead, or no event at all, has no sheets anywhere.
       expect(gapsOf(study([{ ...second, booking: { ...second.booking, eventId: null } }]))).toEqual([]);
       expect(gapsOf(study([{ ...second, booking: { ...second.booking, eventId: null, eventNotGoingAhead: true } }]))).toEqual([]);
@@ -785,19 +788,22 @@ describe("cards, care and people", () => {
   it("names the events a list has nothing from, and why, so silence never reads as none", () => {
     const quiet = (text: string): unknown => ({ text, tone: "quiet" });
     for (const [gapsOf, nothing] of [[careGapsOf, "Nothing entered"], [callGapsOf, "No contact entered"], [onDutyGapsOf, "Nobody entered"]] as const) {
+      // Their sheets have notes, which may hold a need: the care list alone says where to read them, also for the wedding, which names some.
+      const notes = (...said: unknown[]): unknown[] => (gapsOf === careGapsOf ? said : []);
       // Nothing on any sheet; nothing on one of two; nothing missing.
-      expect(gapsOf(clockChangeDay())).toEqual([quiet("Not entered on today's sheets")]);
-      expect(gapsOf(studyDay())).toEqual([quiet(`${nothing} for Robert Adam Room`)]);
-      expect(gapsOf(study([studyWeddingUse()]))).toEqual([]);
+      expect(gapsOf(clockChangeDay())).toEqual([quiet("Not entered on today's sheets"), ...notes(readNotes("Robert Adam Room"))]);
+      expect(gapsOf(studyDay())).toEqual([quiet(`${nothing} for Robert Adam Room`), ...notes(READ_ALL_NOTES)]);
+      expect(gapsOf(study([studyWeddingUse()]))).toEqual(notes(readNotes("Grand Hall")));
       expect(gapsOf(withUnknowns())).toEqual([
         { text: "Sheet unavailable for Reception Room", tone: "alert" },
         quiet("No setup sheet for Saloon"),
         quiet(`${nothing} for Robert Adam Room, North Gallery`),
+        ...notes(readNotes("Robert Adam Room, North Gallery, Grand Hall, South Gallery")),
       ]);
       // One of its two sheets cannot be read: what that one held is unknown, though the other gave something.
       const [wedding] = study([studyWeddingUse()]).uses;
       if (wedding === undefined || wedding.sheets === null) throw new Error("the study's wedding has no sheets");
-      expect(gapsOf(study([{ ...wedding, sheets: { ...wedding.sheets, unavailable: ["Second layout"] } }]))).toEqual([{ text: "Sheet unavailable for Grand Hall", tone: "alert" }]);
+      expect(gapsOf(study([{ ...wedding, sheets: { ...wedding.sheets, unavailable: ["Second layout"] } }]))).toEqual([{ text: "Sheet unavailable for Grand Hall", tone: "alert" }, ...notes(readNotes("Grand Hall"))]);
     }
     // A sheet that gives only its allergen meals has given something to keep in view.
     const meals = weddingWith(71, { name: "Meals only" });
@@ -805,8 +811,33 @@ describe("cards, care and people", () => {
     meals.instructions = { ...given, accessibility: null, dietary: given.dietary === null ? null : { ...given.dietary, otherAllergies: "" } };
     const only = study([useOf({ booking: 71, event: 71, room: room("saloon"), title: "Meals only", startsAt: bst(14, 30), endsAt: bst(20), printed: [meals] })]);
     expect(careLinesOf(only)).toEqual([{ prefix: "Saloon", place: null, words: "2 nut-free and 6 gluten-free meals", kind: "allergy" }]);
-    expect(careGapsOf(only)).toEqual([]);
+    expect(careGapsOf(only)).toEqual([readNotes("Saloon")]);
   });
+  it("sends the reader to every sheet that has notes, whether its details name a need or not, and to no other", () => {
+    const supper = (instructions: HallkeeperSheetV2["instructions"]): HallkeeperDay => study([
+      useOf({ booking: 72, event: 72, room: room("saloon"), title: "Supper", startsAt: bst(18), endsAt: bst(22), printed: [{ ...copyOf(oneAllergySheet("guest at a supper"), 72), instructions }] }),
+      studyWeddingUse(),
+    ]);
+    expect(careGapsOf(supper(null))).toEqual([
+      { text: "Nothing entered for Saloon", tone: "quiet" },
+      READ_ALL_NOTES,
+    ]);
+    // Needs that are named say nothing of another in a note: nobody passes over that sheet.
+    expect(careGapsOf(supper(weddingSheet().instructions))).toEqual([READ_ALL_NOTES]);
+    // Nobody is sent to a sheet that has none.
+    const plain = copyOf(oneAllergySheet("supper"), 73);
+    const without = { ...plain, floorPlan: null, phases: plain.phases.map((phase) => ({ ...phase, zones: phase.zones.map((zone) => ({ ...zone, rows: zone.rows.map((row) => ({ ...row, notes: "" })) })) })) };
+    expect(careGapsOf(study([
+      useOf({ booking: 73, event: 73, room: room("saloon"), title: "Supper", startsAt: bst(18), endsAt: bst(22), printed: [without] }),
+      studyWeddingUse(),
+    ]))).toEqual([{ text: "Nothing entered for Saloon", tone: "quiet" }, readNotes("Grand Hall")]);
+    // The planner's own words count like a line's, on a sheet whose setup has none.
+    const instructions = { ...instructionsOf(copyOf(weddingSheet(), 73)), accessibility: null, dietary: null, specialInstructions: "The bride's grandmother uses a wheelchair." };
+    expect(careGapsOf(study([
+      useOf({ booking: 73, event: 73, room: room("saloon"), title: "Supper", startsAt: bst(18), endsAt: bst(22), printed: [{ ...without, instructions }] }),
+    ]))).toEqual([{ text: "Not entered on today's sheets", tone: "quiet" }, readNotes("Saloon")]);
+  });
+
   it("names each contact's room when one event's rooms have different people", () => {
     const ceremony = weddingWith(63, { name: "Saloon ceremony layout" });
     ceremony.instructions = { ...instructionsOf(ceremony), dayOfContact: { name: "Ceremony lead", role: "Celebrant", phone: "", email: "" } };

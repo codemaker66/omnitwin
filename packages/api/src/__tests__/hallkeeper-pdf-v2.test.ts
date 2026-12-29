@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, it, expect } from "vitest";
 import PDFDocument from "pdfkit";
-import { crowdedTradesHallDay, type EventInstructions, type HallkeeperFloorPlan, type HallkeeperSheetV2 } from "@omnitwin/types";
+import { crowdedTradesHallDay, seatedChairNotesOnPlan, type EventInstructions, type HallkeeperFloorPlan, type HallkeeperSheetV2 } from "@omnitwin/types";
 import { generateSheetPdfV2, sheetCopyLine, sheetQrTarget } from "../services/hallkeeper-pdf-v2.js";
 import { resolveTurnaroundRule } from "../services/calendar-conflicts.js";
 import { deriveSheetTiming } from "../services/hallkeeper-sheet-v2-data.js";
@@ -244,6 +244,39 @@ describe("a note that several lines have in the same words", () => {
     expect(setup.slice(setup.indexOf("NOTES ON THE PLAN"))).toContain(NUMBERED);
   });
 
+  it("keeps the panel above it from saying that no need is recorded, on page 1 and on a setup page of its own", async () => {
+    for (const [size, form] of [["guest at a supper", "under-brief"], ["dinner", "own-page"]] as const) {
+      const pdf = await generateSheetPdfV2(await withPaperCheck({ ...oneAllergySheet(size), instructions: null }, true));
+      expect(setupForm(pdf)).toBe(form);
+      const text = textOf(pdfPages(pdf).flat());
+      expect(text).toContain("None entered here. Read the setup's notes too.");
+      expect(text).not.toContain("None recorded on this sheet");
+      expect(text).not.toContain("Read the notes too.");
+    }
+  });
+
+  it("points to the notes beside the panel's heading where a need is named, on that line and in no more room", async () => {
+    const drawn = async (sheet: HallkeeperSheetV2) => pdfPages(await generateSheetPdfV2(await withPaperCheck(sheet, true)));
+    const pages = await drawn(weddingSheet());
+    const lines = pages[0] ?? [], heading = lines.find(({ text }) => plainSpaces(text) === "KEEP IN VIEW"), words = lines.find(({ text }) => plainSpaces(text) === "Read the notes too.");
+    if (heading === undefined || words === undefined) throw new Error("page 1 has the panel and its pointer");
+    expect(Math.abs(words.y - heading.y)).toBeLessThan(0.5);
+    expect(words.x - heading.x2).toBeGreaterThan(13);
+    // The same sheet with nobody's words on it: no pointer, and every other line of the panel where it stood.
+    const wedding = weddingSheet();
+    if (wedding.instructions === null || wedding.floorPlan === null || wedding.floorPlan === undefined) throw new Error("the wedding has its details and its plan");
+    const bare: HallkeeperSheetV2 = {
+      ...wedding,
+      instructions: { ...wedding.instructions, specialInstructions: "", accessNotes: "", phaseDeadlines: wedding.instructions.phaseDeadlines.map((deadline) => ({ ...deadline, reason: "" })), doorSchedule: null, protectedPremises: null },
+      phases: wedding.phases.map((phase) => ({ ...phase, zones: phase.zones.map((zone) => ({ ...zone, rows: zone.rows.map((row) => ({ ...row, notes: "" })) })) })),
+      floorPlan: { ...wedding.floorPlan, objects: wedding.floorPlan.objects.map(({ note: _note, ...piece }) => piece) },
+    };
+    const plain = await drawn(bare);
+    expect(textOf(plain.flat())).not.toContain("Read the notes too.");
+    const meals = (of: typeof pages): number | undefined => (of[0] ?? []).find(({ text }) => text.startsWith("Other meals"))?.y;
+    expect(meals(pages)).toBeCloseTo(meals(plain) ?? NaN, 1);
+  });
+
   it("is said once for a guest's chair on page 1 when no other piece has it", async () => {
     const sheet = oneAllergySheet("guest at a supper");
     const setup = setupOf(await generateSheetPdfV2(await withPaperCheck({
@@ -269,6 +302,37 @@ describe("a note that several lines have in the same words", () => {
     const setup = setupOf(await generateSheetPdfV2(await withPaperCheck({ ...sheet, phases: sheet.phases.map((phase) => ({ ...phase, zones: phase.zones.map((zone) => ({ ...zone,
       rows: zone.rows.map((row) => (row.name === "6ft Trestle Table" ? { ...row, notes: `${ONE_ALLERGY} · ${spaced}` } : row)) })) })) }, true)));
     expect(between(setup, "1 6ft Trestle Table", "Dress").split(ONE_ALLERGY)).toHaveLength(1 + 1);
+  });
+
+  it("has the number at each guest's chair that the page finds it by, though the planner typed its spaces in several ways", async () => {
+    const base = oneAllergySheet("dinner");
+    const plan = base.floorPlan;
+    if (plan === null || plan === undefined) throw new Error("the dinner has a plan");
+    // Two tables and three guests, each note typed in its own way: with a space doubled, with a no-break space, and plainly.
+    const [first, second] = plan.objects.filter((object) => object.name === "6ft Round Table");
+    // On the south side of their tables, so that the paper, which numbers from the top row down, comes to them after the tables.
+    const chairs = plan.objects.filter((object) => object.category === "chair" && object.z > 0.5).sort((a, b) => a.x - b.x);
+    const typed = new Map<unknown, string>([[first, "Keep the aisle  clear"], [second, "Keep the aisle clear"],
+      [chairs[0], "Sesame  allergy"], [chairs[1], "Uses a wheelchair"], [chairs[2], "Sesame\u00A0allergy"], [chairs[3], "Sesame allergy"]]);
+    const sheet: HallkeeperSheetV2 = {
+      ...base, floorPlan: { ...plan, objects: plan.objects.map((object) => ({ ...object, note: typed.get(object) })) },
+      phases: base.phases.map((phase) => ({ ...phase, zones: phase.zones.map((zone) => ({ ...zone, rows: zone.rows.map((row) => ({ ...row, notes: "" })) })) })),
+    };
+    const pdf = await generateSheetPdfV2(sheet);
+    // The plan's own numbers, read off the paper: 6 pt in the accent colour, drawn piece after piece. A setup line's are smaller.
+    const drawn = pdfPages(pdf).flat().filter((run) => /\+Inter\w*-SemiBold$/u.test(run.font) && Math.abs(run.size - 6) < 0.01 && run.color === INK.accent.toLowerCase());
+    const noted = (sheet.floorPlan?.objects ?? []).filter((object) => object.note !== undefined);
+    expect(drawn).toHaveLength(noted.length);
+    const onPaper = new Map(noted.map((object, n) => [object.objectId, Number(drawn[n]?.text)]));
+
+    const onPage = seatedChairNotesOnPlan(sheet);
+    expect(onPage.map(({ note, chairs: at }) => [note, at.length])).toEqual([["Sesame allergy", 3], ["Uses a wheelchair", 1]]);
+    for (const { number, note, chairs: at } of onPage) {
+      expect(at.map((objectId) => onPaper.get(objectId)), note).toEqual(at.map(() => number));
+      expect(setupOf(pdf), note).toContain(`${String(number)} ${note}`);
+    }
+    // The two tables' notes print as one, so the guests' begin at 2.
+    expect(onPage.map(({ number }) => number)).toEqual([2, 3]);
   });
 
   it("keeps every line and every word inside the pages, with one long note at every line of a full wedding", async () => {

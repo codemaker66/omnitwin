@@ -54,8 +54,10 @@ function withIssues(titles: readonly string[], read: Partial<HallkeeperVerifiedC
   return { status: "ready", context, error: null, retry: vi.fn() };
 }
 
-function mount(instructions: EventInstructions | null, context: HallkeeperContextResult = idle, nowMs = MORNING) {
-  render(<MemoryRouter><KeepInView instructions={instructions} timeZone="Europe/London" eventDay="2026-10-03" nowMs={nowMs} context={context} /></MemoryRouter>);
+const NO_CARE = "None recorded on this sheet";
+
+function mount(instructions: EventInstructions | null, context: HallkeeperContextResult = idle, nowMs = MORNING, noCare = NO_CARE, notesToo: string | null = null) {
+  render(<MemoryRouter><KeepInView instructions={instructions} noCare={noCare} notesToo={notesToo} timeZone="Europe/London" eventDay="2026-10-03" nowMs={nowMs} context={context} /></MemoryRouter>);
   return within(screen.getByRole("region", { name: "Keep in view" }));
 }
 
@@ -85,6 +87,26 @@ describe("Keep in view", () => {
     expect(fact(mount(FULL, idle, Date.parse("2026-10-03T13:45:00.000Z")), "Next deadline").textContent).toBe("Dress by 15:30");
     cleanup();
     expect(mount(FULL, idle, Date.parse("2026-10-03T16:00:00.000Z")).queryByText("Next deadline")).toBeNull();
+  });
+
+  it("sends to the sheet's notes where nobody entered a need, and only there", () => {
+    const words = "None entered here. Read the setup's notes too.";
+    expect(fact(mount(null, idle, MORNING, words), "Access and allergies").textContent).toBe(words);
+    cleanup();
+    expect(mount(FULL, idle, MORNING, words).queryByText(words)).toBeNull();
+  });
+
+  it("sends to the sheet's notes under a need that is named as well, once, and not where the sheet has none", () => {
+    const words = "Read the setup's notes too.";
+    const both = mount(FULL, idle, MORNING, NO_CARE, words);
+    expect(fact(both, "Allergies").textContent).toBe(`3 nut-free and 2 gluten-free mealsTable 4: sesame.${words}`);
+    expect(both.getAllByText(words)).toHaveLength(1);
+    cleanup();
+    // One access need alone says nothing of an allergy that stands in a note.
+    const access = mount({ ...FULL, dietary: null }, idle, MORNING, NO_CARE, words);
+    expect(fact(access, "Access needs").textContent).toBe(`Hearing loop in Centre4 wheelchair spaces${words}`);
+    cleanup();
+    expect(mount({ ...FULL, dietary: null }).queryByText(/notes too/u)).toBeNull();
   });
 
   it("says what nobody recorded rather than claiming there is nothing", () => {
