@@ -1,3 +1,4 @@
+import { PLAN_BRIEF_LIMITS, isEmptyPlanBrief, type PlanActivity, type PlanBrief } from "./plan-brief.js";
 import {
   PlanCenterpieceSchema,
   PlanChairStyleSchema,
@@ -17,7 +18,9 @@ import { isPlanOpaqueGroupId } from "./plan-projection.js";
 // An erasure takes a person's name out wherever it stands. These are the
 // places in a document where one can stand: a test reads the document's own
 // schema, place by place, and fails for a text nobody has put on this list.
-// A group's id is one of them: a client may make it of any words.
+// A group's id is one of them: a client may make it of any words. The event's
+// name and what each activity is called are two more (plan-brief.ts); they
+// stand in the document alone, and on no row.
 //
 // A document plan's rows are written from its document, so the two are
 // reworded by one set of rules (rewriteStoredTexts, rewritePlanRowTexts): the
@@ -28,25 +31,46 @@ import { isPlanOpaqueGroupId } from "./plan-projection.js";
 /** Equal to ERASED_TEXT in packages/api/src/services/people-erasure-text.ts; a test here reads that file, and a test in the API holds them equal. */
 export const PLAN_ERASED_WORD = "Erased" as const;
 export const PLAN_LISTED_TEXT_FIELDS: readonly ["notes", "label", "chairStyle", "centerpiece"] = ["notes", "label", "chairStyle", "centerpiece"];
-export type PlanListedTextField = (typeof PLAN_LISTED_TEXT_FIELDS)[number];
+/** Of the brief: the event's name, and what an activity is called. */
+export const PLAN_BRIEF_TEXT_FIELDS: readonly ["title", "use"] = ["title", "use"];
+export type PlanPieceTextField = (typeof PLAN_LISTED_TEXT_FIELDS)[number];
+export type PlanBriefTextField = (typeof PLAN_BRIEF_TEXT_FIELDS)[number];
+export type PlanListedTextField = PlanPieceTextField | PlanBriefTextField;
+/** Where the event's own name stands, in place of a piece's id: a plan has one event. */
+export const PLAN_BRIEF_TEXT_ID = "brief" as const;
+/** `id` is the piece's or the stack member's, the activity's key, or PLAN_BRIEF_TEXT_ID. */
 export interface PlanListedText { readonly id: string; readonly field: PlanListedTextField; readonly text: string }
 
 /** The listed texts as a piece or a stack member may hold them, its group's id, and what the server alone keeps for it. */
-type Written = { readonly [Field in PlanListedTextField]?: string | null | undefined } & {
+type Written = { readonly [Field in PlanPieceTextField]?: string | null | undefined } & {
   readonly groupId?: string | null | undefined;
   readonly carried?: Readonly<Record<string, unknown>> | undefined;
 };
 
-/** Every text a person wrote in the document, with its piece or stack member: each piece's, then its stack's, in the document's order. An empty text is none. */
+/** The texts of a brief: the event's name, then each activity's, in their order. */
+function briefTexts(brief: PlanBrief | null): readonly PlanListedText[] {
+  if (brief === null) return [];
+  const title: readonly PlanListedText[] = brief.title === "" ? [] : [{ id: PLAN_BRIEF_TEXT_ID, field: "title", text: brief.title }];
+  return [...title, ...brief.schedule.map(({ key, use }): PlanListedText => ({ id: key, field: "use", text: use }))];
+}
+
+/**
+ * Every text a person wrote in the document, with its piece or stack member: each piece's, then its stack's, in the
+ * document's order, and after them the brief's. An empty text is none.
+ */
 export function planListedTexts(document: PlanDocumentV1): readonly PlanListedText[] {
   const textsOf = (piece: Written & { readonly id: string }): PlanListedText[] => PLAN_LISTED_TEXT_FIELDS.flatMap((field) => {
     const text = piece[field];
     return typeof text === "string" && text !== "" ? [{ id: piece.id, field, text }] : [];
   });
-  return document.room.pieces.flatMap((piece) => [...textsOf(piece), ...(piece.stacked ?? []).flatMap(textsOf)]);
+  return [...document.room.pieces.flatMap((piece) => [...textsOf(piece), ...(piece.stacked ?? []).flatMap(textsOf)]), ...briefTexts(document.brief)];
 }
 
-export const PLAN_TEXT_BOUNDS: Readonly<Record<PlanListedTextField, number>> = { notes: 500, label: 80, chairStyle: 40, centerpiece: 80 };
+export const PLAN_TEXT_BOUNDS: Readonly<Record<PlanListedTextField, number>> = {
+  notes: 500, label: 80, chairStyle: 40, centerpiece: 80, title: PLAN_BRIEF_LIMITS.title, use: PLAN_BRIEF_LIMITS.use,
+};
+/** The brief's texts are counted in the units of a JavaScript text, as Studio counts them, and hold no room at their ends. */
+const isBriefText = (field: PlanListedTextField): field is PlanBriefTextField => (PLAN_BRIEF_TEXT_FIELDS as readonly string[]).includes(field);
 
 /** Whether a character outside the first plane, written as a pair, starts here. */
 function pairAt(text: string, at: number): boolean {
@@ -56,6 +80,11 @@ function pairAt(text: string, at: number): boolean {
 /** The text as its field holds it at most: its first characters, up to the field's bound. A length is counted as the document's schema counts it, a character outside the first plane once, so such a character is kept whole or not at all. */
 export function clipListedText(field: PlanListedTextField, text: string): string {
   const bound = PLAN_TEXT_BOUNDS[field];
+  if (isBriefText(field)) {
+    const trimmed = text.trim();
+    // Never half of a pair at the end.
+    return trimmed.slice(0, trimmed.length > bound && pairAt(trimmed, bound - 1) ? bound - 1 : bound).trimEnd();
+  }
   if (text.length <= bound) return text;
   let end = 0;
   for (let characters = 0; end < text.length && characters < bound; characters += 1) end += pairAt(text, end) ? 2 : 1;
@@ -102,7 +131,7 @@ function groupIdRewritten(groupId: string, rewrite: (text: string) => string): s
 }
 
 /** The key a row has each listed text by, and what the document's own field takes. */
-const LISTED_ON_A_ROW: ReadonlyMap<string, { readonly field: PlanListedTextField; readonly takes: (text: string) => boolean }> = new Map([
+const LISTED_ON_A_ROW: ReadonlyMap<string, { readonly field: PlanPieceTextField; readonly takes: (text: string) => boolean }> = new Map([
   ["notes", { field: "notes", takes: (text) => PlanNoteSchema.safeParse(text).success }],
   ["displayLabel", { field: "label", takes: (text) => PlanLabelSchema.safeParse(text).success }],
   ["chairStyle", { field: "chairStyle", takes: (text) => PlanChairStyleSchema.safeParse(text).success }],
@@ -170,6 +199,21 @@ function pieceRewritten<Piece extends Written>(piece: Piece, rewrite: (text: str
 }
 
 /**
+ * A brief with its texts through the rewrite; the same one when nothing changed. An activity is always called
+ * something: one with nothing left of its name has the erasure's word. A brief with nothing left in it is none.
+ */
+function briefRewritten(brief: PlanBrief, rewrite: (text: string) => string): PlanBrief | null {
+  const title = clipListedText("title", rewrite(brief.title));
+  const schedule = brief.schedule.map((activity): PlanActivity => {
+    const use = clipListedText("use", rewrite(activity.use)) || PLAN_ERASED_WORD;
+    return use === activity.use ? activity : { ...activity, use };
+  });
+  if (title === brief.title && schedule.every((activity, index) => activity === brief.schedule[index])) return brief;
+  const reworded = { ...brief, title, schedule };
+  return isEmptyPlanBrief(reworded) ? null : reworded;
+}
+
+/**
  * For the erasure service: every listed text of a stored document, each group's id wherever the document names the group (its pieces and its table sets), and every text at any depth of each piece's and each stack member's `carried`, through `rewrite`. The listed texts are then clipped to their bounds; a carried text has none, unless it stands under a listed text's own key and that field could hold it. The result is still a valid stored document. Without the last of the three a name under a carried key stays in the stored document, and the next save's projection lays it on the row again.
  *
  * A stored document holds no note: a note is on its piece's own row, and the erasure rewrites it there (rewritePlanRowTexts). When nothing changed, `stored` is the document that was given.
@@ -186,9 +230,10 @@ export function rewriteStoredTexts(stored: StoredPlanDocumentV1, rewrite: (text:
     const groupId = groupIdRewritten(set.groupId, whole);
     return groupId === set.groupId ? set : { ...set, groupId };
   }) ?? null;
-  const changed = pieces.some((piece, index) => piece !== stored.room.pieces[index])
+  const brief = stored.brief === null ? null : briefRewritten(stored.brief, whole);
+  const changed = brief !== stored.brief || pieces.some((piece, index) => piece !== stored.room.pieces[index])
     || tableSets?.some((set, index) => set !== sets?.[index]) === true;
-  return changed ? { stored: { ...stored, room: { ...stored.room, pieces, tableSets } }, changed } : { stored, changed };
+  return changed ? { stored: { ...stored, room: { ...stored.room, pieces, tableSets }, brief }, changed } : { stored, changed };
 }
 
 /**

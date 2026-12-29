@@ -1,0 +1,36 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-core",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.core.json"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/studio-bridge",
+     "run": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/"
+    },
+    {
+     "name": "every-case",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/vitest/vitest.mjs run --reporter=default"
+    },
+    {
+     "name": "sessions-on-devices-that-fail",
+     "run": "node .checks-lab/many.mjs 1 on-devices-that-fail src/__tests__/records/bad-device.test.ts 16860001 8 1000 4"
+    },
+    {
+     "name": "sessions-with-an-event-on-devices-that-fail",
+     "run": "node .checks-lab/many.mjs 1 with-an-event-failing src/__tests__/records/bad-device.event.test.ts 16880001 6 1000 4"
+    }
+   ]
+  }
+ }
+}
