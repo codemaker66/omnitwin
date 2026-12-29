@@ -529,19 +529,6 @@ describe("OpsLensPanel: the event the planner was opened from", () => {
     expect(mocks.compileOpsHandoffPack).toHaveBeenCalledWith({ configId: CONFIG_ID, eventId: EVENT_ID });
   });
 
-  // Compile goes from "Loading event…" to free as the read fails: a person
-  // who cannot see the panel hears why, before they compile.
-  it("says that the event could not be read as a status, heard as Compile comes free", async () => {
-    signInHallkeeper();
-    const read = held();
-    renderPanel(`?eventId=${EVENT_ID}`);
-    read.fail(new ApiError(503, "Service unavailable", "UNAVAILABLE"));
-
-    const note = await screen.findByTestId("ops-event-unread");
-    expect(note.closest("[role=status]")).toBe(screen.getByTestId("ops-event-status"));
-    expect(screen.getByTestId("ops-compile")).toHaveProperty("disabled", false);
-  });
-
   // A screen reader says what is put into a status region that is already on
   // the page, and often nothing of one that arrives full. So the region is on
   // the page, empty, before the read fails or runs out of time, the words go

@@ -116,9 +116,6 @@ interface SaveEnd {
   readonly busy: boolean;
 }
 
-/** What `flush` answers: how the last run of saves it waited for ended. */
-export type Flushed = SaveEnd;
-
 /**
  * What `compareWithKept` answers. "same": the list on the page is the copy the
  * device holds, or the device holds none. "busy": another tab is at work on the
@@ -202,7 +199,7 @@ export interface GuestListState {
    * state afterwards, so a try another caller starts as the run ends cannot
    * change it.
    */
-  flush(): Promise<Flushed>;
+  flush(): Promise<SaveEnd>;
   /**
    * Whether anything is still waiting: a change waiting to be kept or being
    * kept (true from a change until its save has finished), or a delete asked

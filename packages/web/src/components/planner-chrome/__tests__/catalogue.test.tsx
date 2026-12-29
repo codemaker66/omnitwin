@@ -20,16 +20,6 @@ import { usePlacementStore } from "../../../stores/placement-store.js";
 import { usePlannerChromeStore } from "../../../stores/planner-chrome-store.js";
 import { useSelectionStore } from "../../../stores/selection-store.js";
 
-// ---------------------------------------------------------------------------
-// The catalogue, "More" (T-671 slice 12′; card-dock spec §3, §4, §5, §12,
-// §15): shut until something opens it; five tabs over the cards in their
-// order; search across the tabs, Enter arming the first and an empty search
-// saying so plainly; a card clicked is in hand while the catalogue stays
-// open, the card again puts it down, a swatch puts that piece in hand; the
-// placed pip and the seat chip; one tab stop moved by the arrows; and Esc,
-// through the planner's one keyboard owner, closing it.
-// ---------------------------------------------------------------------------
-
 beforeEach(() => {
   localStorage.clear();
   useCardsStore.getState().reset();

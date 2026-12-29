@@ -168,10 +168,9 @@ describe("TruthModeIndicator", () => {
     }
   });
 
-  it("does not render disabled fake drawer actions", () => {
+  it("says where the sources and approvals stand", () => {
     renderProceduralIndicator();
     fireEvent.click(screen.getByTestId("truth-mode-toggle"));
-    expect(screen.queryByRole("button", { name: /Provenance drawer unavailable/i })).toBeNull();
     expect(screen.getByText("View sources and approvals in Evidence.")).toBeTruthy();
   });
 

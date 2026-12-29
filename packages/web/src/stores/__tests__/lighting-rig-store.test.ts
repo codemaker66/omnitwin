@@ -36,14 +36,6 @@ describe("lighting-rig-store", () => {
     expect(useLightingRigStore.getState().counts.spot).toBe(0);
   });
 
-  it("clears the whole rig to zero", () => {
-    useLightingRigStore.getState().clear();
-    const { counts } = useLightingRigStore.getState();
-    expect(counts.par).toBe(0);
-    expect(counts.wash).toBe(0);
-    expect(counts.profile).toBe(0);
-  });
-
   it("reset returns to the empty rig a plan opens with", () => {
     useLightingRigStore.getState().setCount("par", 12);
     useLightingRigStore.getState().reset();

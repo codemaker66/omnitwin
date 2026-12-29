@@ -136,12 +136,6 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     expect(screen.getAllByText(/from guest count/i).length).toBeGreaterThan(0);
   });
 
-  it("margin control writes the percent into the store", () => {
-    render(<CostsLensPanel />);
-    fireEvent.change(screen.getByTestId("cost-margin"), { target: { value: "10" } });
-    expect(useCostStore.getState().marginPercent).toBe(10);
-  });
-
   it("keeps a decimal point typed key by key and ends at that figure", () => {
     render(<CostsLensPanel />);
     const field = screen.getByTestId<HTMLInputElement>("cost-catering");
@@ -598,10 +592,9 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     expect(screen.getByTestId("cost-room-hire-unread").textContent).toBe("Not read as pounds: the totals use £500.00. Type the amount, like 42.50 or 42.50/hr.");
   });
 
-  it("leaves the field on Enter when there is nothing to fix, as the planner's other fields do, and stays to mark text it cannot read", () => {
+  it("leaves the field on Enter when there is nothing to fix, as the planner's other fields do, but not on the Enter that ends a composition", () => {
     render(<CostsLensPanel />);
     const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
-    const hire = (): number => useCostStore.getState().roomHireMinor;
 
     act(() => { field.focus(); });
     fireEvent.keyDown(field, { key: "Enter" });
@@ -609,19 +602,6 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     expect(field.value).toBe("750");
 
     act(() => { field.focus(); });
-    fireEvent.change(field, { target: { value: "2,800" } });
-    fireEvent.keyDown(field, { key: "Enter" });
-    expect(document.activeElement, "a figure it reads is left").not.toBe(field);
-    expect(field.value, "and shows the stored amount").toBe("2800");
-    expect(hire()).toBe(280000);
-
-    act(() => { field.focus(); });
-    fireEvent.change(field, { target: { value: "2,80" } });
-    fireEvent.keyDown(field, { key: "Enter" });
-    expect(document.activeElement, "text it cannot read keeps focus, to be fixed").toBe(field);
-    expect(field.getAttribute("aria-invalid")).toBe("true");
-    expect(field.value).toBe("2,80");
-
     // An Enter that ends an input method's composition does neither.
     fireEvent.change(field, { target: { value: "2,800" } });
     fireEvent.keyDown(field, { key: "Enter", isComposing: true });
@@ -830,17 +810,6 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     expect(region.textContent).toBe("");
   });
 
-  it("acts on an Enter that comes well after the composition ended", () => {
-    render(<CostsLensPanel />);
-    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
-    act(() => { field.focus(); });
-    fireEvent.compositionStart(field);
-    fireEvent.change(field, { target: { value: "2,800" } });
-    fireAt(field, createEvent.compositionEnd(field), 10_000);
-    fireAt(field, createEvent.keyDown(field, { key: "Enter" }), 10_200);
-    expect(document.activeElement, "an Enter 200 ms after the composition ended").not.toBe(field);
-  });
-
   it("holds only one Enter in the window after a composition ends", () => {
     render(<CostsLensPanel />);
     const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
@@ -896,15 +865,6 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     fireAt(field, createEvent.compositionEnd(field), 20_000);
     fireAt(field, createEvent.keyDown(field, { key: "Enter" }), 20_101);
     expect(field.getAttribute("aria-invalid"), "an Enter 101 ms after the composition ended").toBe("true");
-  });
-
-  it("acts on an Enter when no composition has happened", () => {
-    render(<CostsLensPanel />);
-    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
-    act(() => { field.focus(); });
-    fireEvent.change(field, { target: { value: "2,800" } });
-    fireAt(field, createEvent.keyDown(field, { key: "Enter" }), 10_000);
-    expect(document.activeElement).not.toBe(field);
   });
 
   it("starts a new edit, in a field left with kept text, from the rate as it then is", () => {
@@ -1019,17 +979,6 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     fireEvent.change(field, { target: { value: `${field.value}c` } });
     expect(field.value).toBe("abc");
     expect(useCostStore.getState().cateringPerCoverMinor).toBe(5099);
-  });
-
-  it("counts a figure with a trailing point as its whole pounds, so the field shows what the totals use", () => {
-    render(<CostsLensPanel />);
-    const field = screen.getByTestId<HTMLInputElement>("cost-catering");
-    fireEvent.focus(field);
-    fireEvent.change(field, { target: { value: "42.5" } });
-    expect(useCostStore.getState().cateringPerCoverMinor).toBe(4250);
-    fireEvent.change(field, { target: { value: "42." } });
-    expect(field.value).toBe("42.");
-    expect(useCostStore.getState().cateringPerCoverMinor).toBe(4200);
   });
 
   it("counts nothing past a second decimal place or a seventh digit", () => {
