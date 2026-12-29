@@ -8,26 +8,11 @@ import type {
 // Event-sheet rendering helpers — pure functions shared across every
 // renderer (tablet HallkeeperPage, pdfkit PDF, email templates).
 //
-// Before this module existed, the "how do we surface accessibility
-// callouts?" and "which severity does hearingLoop get?" decisions lived
-// inside `packages/api/src/services/event-sheet-extractor.ts`. Only the
-// API could build callouts; the web sheet renderer would have had to
-// duplicate the logic to render them client-side.
-//
-// By lifting the pure helpers into @omnitwin/types, every renderer
-// derives the same callouts + severity ranking + content-bearing
-// decisions from the same planner-authored input. Drift risk goes to
-// zero.
-//
 // This module intentionally DOES NOT touch the geometry side (manifest,
 // equipment tags). Those stay in the extractor because they need the
 // canonical-asset catalogue. This module only handles human-metadata
 // transforms: accessibility → severity-ranked callouts, door schedule →
 // chronologically-sorted summary.
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// AccessibilityCallout
 // ---------------------------------------------------------------------------
 
 export type AccessibilityCalloutSeverity = "critical" | "warning" | "info";

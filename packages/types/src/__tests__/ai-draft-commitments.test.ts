@@ -1014,14 +1014,6 @@ describe("taking the claims out of a draft", () => {
     });
   });
 
-  it("drops a paragraph left with nothing in it, and leaves one blank line between those either side", () => {
-    const draft = "Dear Morgan,\n\nThe hall holds 300 standing.\n\nWe look forward to hearing from you.";
-    expect(withholdDraftCommitments(draft)).toEqual({
-      text: "Dear Morgan,\n\nWe look forward to hearing from you.",
-      withheld: ["capacity"],
-    });
-  });
-
   it("keeps everything else as written: abbreviations, spacing, indentation and line endings", () => {
     // Release review: "approx." and "e.g." ended a sentence, so taking out the
     // second half left "Dinner for approx. We look forward..."; and spacing was

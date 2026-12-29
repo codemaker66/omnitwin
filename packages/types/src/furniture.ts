@@ -7,11 +7,6 @@ import { AssetDefinitionIdSchema } from "./configuration.js";
 
 export { AssetDefinitionIdSchema } from "./configuration.js";
 
-
-// ---------------------------------------------------------------------------
-// Furniture Category — classification of furniture/asset types
-// ---------------------------------------------------------------------------
-
 export const FURNITURE_CATEGORIES = [
   "chair",
   "table",

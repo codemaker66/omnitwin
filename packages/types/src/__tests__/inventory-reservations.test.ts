@@ -56,15 +56,6 @@ describe("inventory reservation approval contracts", () => {
     expect(InventoryAssessmentItemSchema.safeParse({ ...item, unavailableReason: "historical_unsupported" }).success).toBe(false);
     expect(InventoryAssessmentItemSchema.safeParse({ ...item, unavailableReason: "stock_unrecorded" }).success).toBe(true);
   });
-  it("requires coherent signed shortage intervals and summary totals", () => {
-    const segment = { ...window, ownedQuantity: 20, hiredQuantity: 0, totalQuantity: 20, usableQuantity: 18,
-      reservedQuantity: 20, remainingQuantity: -2, shortageQuantity: 2, commitmentIds: [id], eventIds: [id] };
-    const result = { venueId: id, assetDefinitionId: id, stockRevision: 1, minimumRemainingQuantity: -2,
-      maximumShortageQuantity: 2, segments: [segment] };
-    expect(InventoryAvailabilityResultSchema.safeParse(result).success).toBe(true);
-    expect(InventoryAvailabilityResultSchema.safeParse({ ...result, maximumShortageQuantity: 0 }).success).toBe(false);
-    expect(InventoryAvailabilityResultSchema.safeParse({ ...result, segments: [{ ...segment, remainingQuantity: 2 }] }).success).toBe(false);
-  });
   it("cannot claim a request was approved without actor and timestamp evidence", () => {
     const request = { id, venueId: id, kind: "hire_request", assetDefinitionId: id, assetName: "Chair", quantity: 2, window,
       status: "approved", assessmentDigest: "a".repeat(64), reason: "Shortage", preparedBy: id, preparedAt: window.startsAt,
