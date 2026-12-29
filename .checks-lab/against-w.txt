@@ -1,0 +1,3 @@
+src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx
+src/pages/__tests__/HallkeeperPage.test.tsx
+src/lib/__tests__/furniture-semantics.test.ts

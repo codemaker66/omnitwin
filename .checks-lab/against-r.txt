@@ -1,0 +1,2 @@
+src/__tests__/manifest-generator-v2.test.ts
+src/__tests__/services/event-sheet-extractor.test.ts

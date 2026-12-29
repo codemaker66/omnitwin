@@ -1,0 +1,3 @@
+src/__tests__/hallkeeper-long-notes-postgres.test.ts
+src/__tests__/hallkeeper-timing-postgres.test.ts
+src/__tests__/ops-phase-postgres.test.ts

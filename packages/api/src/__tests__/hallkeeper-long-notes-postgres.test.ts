@@ -6,12 +6,13 @@ import { eq } from "drizzle-orm";
 import { Pool as PgPool } from "pg";
 import { drizzle as nodeDrizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { HallkeeperSheetV2Schema, emptyDietarySummary, emptyEventInstructions, readEventInstructions, type HallkeeperSheetV2 } from "@omnitwin/types";
+import { HallkeeperSheetV2Schema, dressingWords, emptyDietarySummary, emptyEventInstructions, readEventInstructions, type HallkeeperSheetV2 } from "@omnitwin/types";
 import { createDbConnection, type Database, type DatabaseConnection } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { configurationReviewRoutes } from "../routes/configuration-reviews.js";
 import { configurationRoutes } from "../routes/configurations.js";
 import { hallkeeperSheetRoutes } from "../routes/hallkeeper-sheet.js";
+import { approveSnapshot } from "../services/sheet-snapshot.js";
 import { bodyText } from "./helpers/sheet-paper-reading.js";
 
 // ---------------------------------------------------------------------------
@@ -217,5 +218,99 @@ describe.skipIf(explicitUrl === undefined)("a setup row whose pieces' notes run 
     await save((read) => ({ dietary: { ...read.dietary, otherAllergies: then } }));
     expect((await review("submit")).statusCode).toBe(200);
     expect((await versions()).map((one) => HallkeeperSheetV2Schema.parse(one.payload).instructions?.dietary?.otherAllergies)).toEqual([allergies, then]);
+  });
+
+  // The planner keeps a table's linen, place setting, chair style and centrepiece with it. None of them was on any
+  // sheet, and the hall's rule ordered a black cloth for a table that staff had given white linen.
+  describe("whose tables are dressed on the plan", () => {
+    const CLOTH = "Black Round Table Linen";
+    /** The wedding's eight tables without their notes, these details on the first of them, and the hall's rule: a black cloth for each round table. */
+    async function dressedWedding(details: readonly object[]) {
+      const layout = await wedding();
+      const tables = (await db.select({ id: schema.placedObjects.id, assetId: schema.placedObjects.assetDefinitionId, x: schema.placedObjects.positionX }).from(schema.placedObjects)
+        .where(eq(schema.placedObjects.configurationId, layout.configId))).sort((a, b) => Number(a.x) - Number(b.x));
+      const [first] = tables;
+      if (first === undefined) throw new Error("The wedding has no tables");
+      await db.insert(schema.assetAccessories).values({ parentAssetId: first.assetId, name: CLOTH, category: "decor", quantityPerParent: 1, phase: "dress", afterDepth: 1 });
+      const dress = async (index: number, more: object): Promise<void> => {
+        await db.update(schema.placedObjects).set({ metadata: { displayLabel: `Table ${String(index + 1)}`, ...more }, coordinateWriteToken: randomUUID() })
+          .where(eq(schema.placedObjects.id, tables[index]?.id ?? ""));
+      };
+      for (const index of tables.keys()) await dress(index, details[index] ?? {});
+      const review = async (step: "submit" | "withdraw"): Promise<void> => {
+        const done = await server.inject({ method: "POST", url: `/configurations/${layout.configId}/review/${step}`, headers: layout.headers, payload: {} });
+        expect(done.statusCode, done.body).toBe(200);
+      };
+      const versions = async () => (await db.select().from(schema.configurationSheetSnapshots).where(eq(schema.configurationSheetSnapshots.configurationId, layout.configId)))
+        .sort((a, b) => a.version - b.version);
+      const page = async (): Promise<HallkeeperSheetV2> => {
+        const answer = await server.inject({ method: "GET", url: `/hallkeeper/${layout.configId}/v2`, headers: layout.headers });
+        expect(answer.statusCode, answer.body).toBe(200);
+        return HallkeeperSheetV2Schema.parse(answer.json<{ data: unknown }>().data);
+      };
+      const paper = async (): Promise<string> => {
+        const answer = await server.inject({ method: "GET", url: `/hallkeeper/${layout.configId}/sheet`, headers: layout.headers });
+        expect(answer.statusCode).toBe(200);
+        return bodyText(answer.rawPayload);
+      };
+      /** What the sheet says of the tables, and how many black cloths it orders. */
+      const read = (sheet: HallkeeperSheetV2) => ({
+        tables: dressingWords(rowsNamed(sheet, layout.tableName)), blackCloths: rowsNamed(sheet, CLOTH).reduce((sum, row) => sum + row.qty, 0),
+      });
+      return { ...layout, dress, review, versions, page, paper, read };
+    }
+    const WHITE = { clothed: true, clothStyle: "white", tableSetting: "dinner" };
+    /** What the planner saves for "None". */
+    const NONE = { clothed: false, clothStyle: null, tableSetting: null, chairStyle: null, centerpiece: null };
+
+    it("orders no black cloth for white linen, and says how each table is dressed: served, printed and as it goes to the venue", async () => {
+      const layout = await dressedWedding([{ ...WHITE, centerpiece: " candelabra " }, WHITE, WHITE, { ...WHITE, centerpiece: "candelabra" }, WHITE, WHITE, { clothed: true, clothStyle: "black" }, NONE]);
+      const said = {
+        tables: ["White linen (Tables 1\u20136)", "Black linen (Table 7)", "Dinner place setting (Tables 1\u20136)", "Centrepiece: candelabra (Tables 1, 4)"], blackCloths: 2,
+      };
+      expect(layout.read(await layout.page())).toEqual(said);
+      expect(await layout.paper()).toContain(said.tables.join(" \u00b7 "));
+      await layout.review("submit");
+      expect((await layout.versions()).map((version) => layout.read(HallkeeperSheetV2Schema.parse(version.payload)))).toEqual([said]);
+    });
+
+    it("tells a change of the dressing alone as a change, and the same plan sent again as none", async () => {
+      const layout = await dressedWedding([WHITE, WHITE]);
+      await layout.review("submit");
+      await layout.review("withdraw");
+      await layout.review("submit");
+      expect(await layout.versions()).toHaveLength(1);
+      await layout.review("withdraw");
+      await layout.dress(0, { ...WHITE, centerpiece: "candelabra" });
+      await layout.review("submit");
+      const versions = await layout.versions();
+      expect(versions.map((one) => one.version)).toEqual([1, 2]);
+      const [before, after] = versions;
+      const tablesOf = (version: { readonly payload: unknown } | undefined) => layout.read(HallkeeperSheetV2Schema.parse(version?.payload)).tables;
+      expect(tablesOf(before)).toEqual(["White linen (Tables 1\u20132)", "Dinner place setting (Tables 1\u20132)"]);
+      expect(tablesOf(after)).toEqual(["White linen (Tables 1\u20132)", "Dinner place setting (Tables 1\u20132)", "Centrepiece: candelabra (Table 1)"]);
+      expect(after?.sourceHash).not.toBe(before?.sourceHash);
+    });
+
+    it("leaves a sheet approved before its lines said it as it was, served and printed", async () => {
+      const layout = await dressedWedding([WHITE, WHITE]);
+      await layout.review("submit");
+      const [version] = await layout.versions();
+      if (version === undefined) throw new Error("The layout has no version");
+      // As it was frozen then: no line says how its tables are dressed, and every table has its black cloth.
+      const payload = version.payload as HallkeeperSheetV2;
+      const phases = payload.phases.map((phase) => ({ ...phase, zones: phase.zones.map((zone) => ({ ...zone, rows: zone.rows.map(({ dressing: _said, ...row }) => (row.name === CLOTH ? { ...row, qty: 8 } : row)) })) }));
+      const frozen = { ...payload, phases };
+      await db.update(schema.configurationSheetSnapshots).set({ payload: frozen, sourceHash: "7".repeat(64) }).where(eq(schema.configurationSheetSnapshots.id, version.id));
+      const [plan] = await db.select({ userId: schema.configurations.userId }).from(schema.configurations).where(eq(schema.configurations.id, layout.configId));
+      await approveSnapshot(db, version.id, plan?.userId ?? "");
+      await db.update(schema.configurations).set({ reviewStatus: "approved" }).where(eq(schema.configurations.id, layout.configId));
+      const served = await layout.page();
+      expect(served.phases).toEqual(HallkeeperSheetV2Schema.parse(frozen).phases);
+      expect(layout.read(served)).toEqual({ tables: [], blackCloths: 8 });
+      expect(await layout.paper()).not.toMatch(/white linen|place setting/iu);
+      // Its number and its hash, which its printed code is made from, are its own still.
+      expect((await layout.versions()).map((one) => [one.version, one.sourceHash])).toEqual([[1, "7".repeat(64)]]);
+    });
   });
 });

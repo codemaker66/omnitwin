@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { formatTableLabels } from "@omnitwin/types";
+import { ACCESSORY_RULES, dressingWords, formatTableLabels, pieceDressing } from "@omnitwin/types";
 import {
   generateManifestV2,
   manifestKey,
@@ -551,6 +551,93 @@ describe("generateManifestV2 — the planner's table numbers", () => {
     const tableRow = rows.find((row) => row.category === "table");
     expect(tableRow?.labels).toEqual(["Table 1", "Table 2", "Table 3"]);
     expect(rows.filter((row) => row.isAccessory).every((row) => row.labels === undefined)).toBe(true);
+  });
+});
+
+// Staff chose white linen and the sheet ordered black: what the planner dresses
+// a table with reached no line, and the rule for the cloth looked at nothing
+// but the table's name.
+describe("generateManifestV2: what its tables are dressed with", () => {
+  const RULES: AccessoryMap = new Map(Object.entries(ACCESSORY_RULES));
+  const WHITE = { clothed: true, clothStyle: "white" };
+  const BLACK = { clothed: true, clothStyle: "black" };
+  /** What the planner saves for "None", and for a table nobody has chosen anything for. */
+  const NONE = { clothed: false, clothStyle: null, tableSetting: null, chairStyle: null, centerpiece: null };
+  const table = (id: string, details: object, more: Partial<ManifestObjectV2> & { assetName?: string } = {}): ManifestObjectV2 => {
+    const piece = { assetName: "6ft Round Table", assetCategory: "table", ...more };
+    return obj({ id, ...piece, dressing: pieceDressing(piece, details) });
+  };
+  const rowsOf = (objects: readonly ManifestObjectV2[]) => generateManifestV2(objects, ROOM, RULES).phases.flatMap((p) => p.zones.flatMap((z) => z.rows));
+  /** Every line as the crew reads it: how many of what, and what it is dressed with. */
+  const read = (objects: readonly ManifestObjectV2[]) => rowsOf(objects).map((row) => [row.qty, row.name, ...dressingWords([row])]);
+
+  it("says white linen where white was chosen, and does not order the black cloth of the rule", () => {
+    expect(read([table("t1", WHITE), table("t2", WHITE)])).toEqual([[2, "6ft Round Table", "White linen"]]);
+    expect(read([table("p1", WHITE, { assetName: "Poseur Table" })])).toEqual([[1, "Poseur Table", "White linen"]]);
+  });
+
+  it("leaves out nothing but the black cloth: a white table brings all else that its rule names", () => {
+    const more: AccessoryMap = new Map([["6ft Round Table", [
+      ...(ACCESSORY_RULES["6ft Round Table"] ?? []), { name: "White Round Table Linen", category: "decor", quantityPerParent: 1, phase: "dress", afterDepth: 0 },
+      { name: "Table Number Stand", category: "decor", quantityPerParent: 1, phase: "dress", afterDepth: 1 },
+    ]]]);
+    const brought = (details: object): readonly string[] => generateManifestV2([table("t1", details)], ROOM, more).phases.flatMap((p) => p.zones.flatMap((z) => z.rows)).filter((row) => row.isAccessory).map((row) => row.name);
+    expect(brought(WHITE)).toEqual(["White Round Table Linen", "Table Number Stand"]);
+    expect(brought(BLACK)).toEqual(["Black Round Table Linen", "White Round Table Linen", "Table Number Stand"]);
+  });
+
+  it("orders the black cloth once where black was chosen, and says so at the table", () => {
+    expect(read([table("t1", BLACK)])).toEqual([[1, "6ft Round Table", "Black linen"], [1, "Black Round Table Linen"]]);
+    expect(read([table("p1", BLACK, { assetName: "Poseur Table" })])).toEqual([[1, "Poseur Table", "Black linen"], [1, "Black Poseur Table Linen"]]);
+  });
+
+  it("leaves the rule as it was where nothing was chosen, and says nothing at the table", () => {
+    const [round, cloth] = rowsOf([table("t1", NONE)]);
+    expect([round?.name, cloth?.name, cloth?.qty]).toEqual(["6ft Round Table", "Black Round Table Linen", 1]);
+    // Left out, not an empty list: the row is what it was before there was any dressing.
+    for (const row of [round, cloth]) expect(Object.hasOwn(row ?? {}, "dressing")).toBe(false);
+    expect(rowsOf([table("t1", NONE)])).toEqual(rowsOf([obj({ id: "t1", assetName: "6ft Round Table", assetCategory: "table" })]));
+  });
+
+  it("orders black cloths for the tables that are not white, among tables on one line", () => {
+    const names = (n: number) => ({ displayLabel: `Table ${String(n)}` });
+    expect(read([table("t1", WHITE, names(1)), table("t2", BLACK, names(2)), table("t3", NONE, names(3)), table("t4", WHITE, names(4))])).toEqual([
+      [4, "6ft Round Table", "White linen (Tables 1, 4)", "Black linen (Table 2)"], [2, "Black Round Table Linen"],
+    ]);
+  });
+
+  it("counts the tables where one of those meant has no name", () => {
+    expect(read([table("t1", { ...NONE, centerpiece: "candelabra" }, { displayLabel: "Table 1" }), table("t2", { ...NONE, centerpiece: " candelabra " }), table("t3", NONE)]))
+      .toEqual([[3, "6ft Round Table", "Centrepiece: candelabra (2 of 3 tables)"], [3, "Black Round Table Linen"]]);
+  });
+
+  it("says a run of trestles in one group once, or which of them it is", () => {
+    const run = (dressed: (index: number) => object) => [0, 1, 2, 3, 4].map((index) =>
+      table(`t${String(index)}`, dressed(index), { assetName: "6ft Trestle Table", groupId: "top", positionX: (index - 2) * 1.83, ...(index === 2 ? { displayLabel: "Top table" } : {}) }));
+    const said = (dressed: (index: number) => object) => dressingWords(rowsOf(run(dressed)));
+    expect(said(() => ({ ...WHITE, tableSetting: "dinner" }))).toEqual(["White linen", "Dinner place setting"]);
+    // The planner's panel gives one trestle of a group its linen, and the plan shows it on that one.
+    expect(said((index) => (index === 0 ? WHITE : NONE))).toEqual(["White linen (1 of 5 tables)"]);
+    expect(said((index) => (index === 2 ? { ...NONE, centerpiece: "Low white florals" } : NONE))).toEqual(["Centrepiece: Low white florals (Top table)"]);
+  });
+
+  it("keeps a table's dressing out of its notes, and off the lines of its chairs and its cloth", () => {
+    const rows = rowsOf([
+      table("t1", { ...BLACK, chairStyle: "Chiavari gold", tableSetting: "dinner", serviceToken: "service-7" }, { groupId: "g1", notes: "Keep the aisle clear" }),
+      obj({ id: "c1", assetName: "Chiavari Wedding Chair", assetCategory: "chair", groupId: "g1", positionZ: 1 }),
+      obj({ id: "c2", assetName: "Chiavari Wedding Chair", assetCategory: "chair" }),
+    ]);
+    expect(rows.map((row) => [row.name, row.notes, dressingWords([row])])).toEqual([
+      ["6ft Round Table with 1 chairs", "Keep the aisle clear", ["Black linen", "Place setting: plates, cutlery and glasses", "Chairs: Chiavari gold"]],
+      ["Chiavari Wedding Chair", "", []],
+      ["Black Round Table Linen", "Keep the aisle clear", []],
+    ].sort((a, b) => String(a[0]).localeCompare(String(b[0]))).sort((a, b) => Number(a[0] === "Black Round Table Linen") - Number(b[0] === "Black Round Table Linen")));
+  });
+
+  it("gives the same rows whatever order the pieces come back in", () => {
+    const pieces = [table("t1", WHITE, { displayLabel: "Table 1" }), table("t2", { ...BLACK, centerpiece: "Ivy" }, { displayLabel: "Table 2" }), table("t3", { ...WHITE, centerpiece: "Roses" }, { displayLabel: "Table 3" })];
+    const dressing = (objects: readonly ManifestObjectV2[]) => rowsOf(objects).map((row) => row.dressing);
+    expect(dressing([...pieces].reverse())).toEqual(dressing(pieces));
   });
 });
 

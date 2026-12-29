@@ -115,6 +115,39 @@ An approved sheet keeps the words it was frozen with, so one approved before
 these can still say "Laid as one floor" of two; an edit and a new approval put
 it right.
 
+## What the tables are dressed with
+
+The planner keeps a table's linen, place setting, chair style and centrepiece
+with it. A line of the sheet says them in a field of its own, `dressing`: each
+thing once, with how many of the line's tables have it and which, where each of
+those has a name of its own. The words are made in one place in the shared
+types: `pieceDressing` and `lineDressing` in `table-dressing.ts` for a table and
+for a line, and `dressingWords` in `sheet-brief.ts` for a line as it is read. It
+adds up the lines that the paper puts on one: "White linen", "Centrepiece:
+candelabra (Tables 1, 4)", "Chairs: Chiavari gold (2 of 8 tables)". The page, its
+search and its print, the PDF of a sheet and of a day, and the handoff pack's
+set-up tasks all read that one function.
+
+- It is not a note. A note can be an allergy, so a sheet sends its reader to its
+  notes, and a note is taken out when its time is up; the dressing stays, as a
+  table's name does. An erasure rewords both. In a pack's task the dressing stands
+  before " Notes: ", from where the notes are taken out.
+- Only what the planner offers for a table is said: linen for one with no cloth of
+  its own, the rest for one that people dine at.
+- The hall's rule brings a black cloth for every 6ft round table and every poseur
+  table (`hallkeeper-accessories.ts`). It is not counted for a table that was given
+  white linen. Where nothing is chosen the rule stands: the plan keeps "None" and
+  "nothing chosen" alike. No line orders a white cloth: the hall's list of its
+  stock counts white ones for poseur tables alone.
+- The hash that tells one version from the next holds the dressing of each table
+  that has any, so a change of nothing else makes a new version, and a layout
+  without dressing keeps the hash it had. A sheet approved before 29 December 2026
+  has no such field: it is served, printed and checked as it was. Its layout, sent
+  to the venue again, gets a new version whose lines say it.
+- The changes between two packs say when the tables' dressing changed. Against a
+  sheet that says nothing of it they say that it can't be compared, never that the
+  plan changed.
+
 ## What the check answers
 
 `GET /public/sheet-check` (`packages/api/src/routes/public-sheet-check.ts`,

@@ -1,6 +1,7 @@
 import type { AccessibilityRequirements, DietarySummary } from "./event-requirements.js";
 import { PHASE_METADATA, type SetupPhase } from "./hallkeeper-accessories.js";
 import type { HallkeeperSheetV2, ManifestRowV2 } from "./hallkeeper-v2.js";
+import { inDressingOrder, type TableDressing } from "./table-dressing.js";
 import { turnedCorners } from "./turned-footprint.js";
 import type { Zone } from "./zone.js";
 
@@ -480,6 +481,8 @@ export interface SetupItem {
   readonly accessory: boolean;
   /** The planner's names for these pieces ("Table 1"); formatTableLabels prints them. */
   readonly labels: readonly string[];
+  /** What these tables are dressed with, ready to read; empty on every line but a table's (dressingWords). */
+  readonly dressing: readonly string[];
 }
 
 /** "Table 4" exactly: "Table 04" and "TABLE 4" are other tables' names. */
@@ -508,6 +511,30 @@ export function formatTableLabels(labels: readonly string[]): string {
     return `${sorted.length === 1 ? "Table" : "Tables"} ${runs.join(", ")}`;
   }
   return [...unique].sort((a, b) => a.localeCompare(b, "en-GB", { numeric: true })).join(", ");
+}
+
+/**
+ * What the tables of a line are dressed with, ready to read, each thing once:
+ * "White linen" where all of them have it; where only some do, which they are,
+ * by the planner's names when each has one of its own ("Centrepiece: candelabra
+ * (Tables 1, 4)"), else how many ("(2 of 8 tables)"). It takes every row that
+ * the line counts: one for the page and the pack, more where the paper puts
+ * the same table in several parts of the room on one line.
+ */
+export function dressingWords(rows: readonly Pick<ManifestRowV2, "qty" | "labels" | "dressing">[]): readonly string[] {
+  const tables = rows.reduce((sum, row) => sum + row.qty, 0);
+  const rowsWith = (name: string): number => rows.filter((row) => row.labels?.includes(name) === true).length;
+  const said = new Map<string, Omit<TableDressing, "names"> & { readonly names: readonly string[] }>();
+  for (const { part, words, tables: count, names } of rows.flatMap((row) => row.dressing ?? [])) {
+    const before = said.get(`${part}|${words}`) ?? { part, words, tables: 0, names: [] };
+    said.set(`${part}|${words}`, { part, words, tables: before.tables + count, names: [...before.names, ...(names ?? [])] });
+  }
+  return inDressingOrder(said.values()).map(({ words, tables: count, names }) => {
+    if (count >= tables) return words;
+    // As many different names as tables: each of them has one.
+    const byName = new Set(names).size === count && names.every((name) => rowsWith(name) === 1);
+    return `${words} (${byName ? formatTableLabels(names) : `${String(count)} of ${String(tables)} tables`})`;
+  });
 }
 
 export interface SetupStep {
@@ -562,6 +589,8 @@ interface ItemDraft {
   labels: string[];
   /** The plan pieces its rows list, by id. */
   pieces: string[];
+  /** The sheet's rows it counts. */
+  rows: ManifestRowV2[];
 }
 
 /** The chairs at each of an item's tables, when every one seats the same; null when they differ or some seat none. */
@@ -784,10 +813,11 @@ export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }:
       const table = tableWithChairs(row);
       const name = table?.name ?? row.name;
       const key = `${name}|${String(row.afterDepth)}|${String(row.isAccessory)}`;
-      const draft = drafts.get(key) ?? { name, qty: 0, chairTotal: 0, chairEach: new Set<number>(), someBare: false, where: new Map<Zone, number>(), notes: [], accessory: row.isAccessory, labels: [], pieces: [] };
+      const draft = drafts.get(key) ?? { name, qty: 0, chairTotal: 0, chairEach: new Set<number>(), someBare: false, where: new Map<Zone, number>(), notes: [], accessory: row.isAccessory, labels: [], pieces: [], rows: [] };
       draft.qty += row.qty;
       draft.labels.push(...(row.labels ?? []));
       draft.pieces.push(...row.positions.map((position) => position.objectId));
+      draft.rows.push(row);
       if (table === null) {
         draft.someBare = true;
       } else {
@@ -810,6 +840,7 @@ export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }:
       notes: draft.notes,
       accessory: draft.accessory,
       labels: draft.labels,
+      dressing: dressingWords(draft.rows),
     }));
     if (chairsLine && seatingTables.length > 0) {
       // The chairs are not told apart by their step: the first line of them has what they say.
@@ -824,6 +855,7 @@ export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }:
         notes,
         accessory: false,
         labels: [],
+        dressing: [],
       });
     }
     const deadline = phaseDeadline(sheet.instructions, phase.phase);

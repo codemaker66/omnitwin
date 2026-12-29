@@ -24,6 +24,7 @@ import {
   WITH_CHAIRS,
   LayoutVariantSchema,
   PhaseLayoutSnapshotSchema,
+  dressingWords,
   eventDisplayName,
   opsHandoffPayloadDigest,
   safePlanningLanguage,
@@ -600,6 +601,52 @@ function hasChairsAtTables(payload: ConfigurationSheetSnapshot["payload"]): bool
  */
 const CHAIRS_AT_TABLES_NOT_COMPARED = "Chairs at tables can't be compared with a plan frozen before 6 September 2026.";
 
+/** One thing that a sheet's tables of one kind are dressed with: how many have it and, where each has a name, which. */
+interface KindDressing {
+  readonly tables: number;
+  readonly names: readonly string[] | null;
+  readonly everyTable: boolean;
+}
+
+/** What a sheet's tables are dressed with, kind by kind. Empty where no line says it, as on every sheet frozen before 29 December 2026. */
+function tablesDressing(payload: ConfigurationSheetSnapshot["payload"]): ReadonlyMap<string, KindDressing> {
+  const rows = payload.phases.flatMap((phase) => phase.zones.flatMap((zone) => zone.rows)).filter((row) => row.category === "table")
+    .map((row) => ({ kind: WITH_CHAIRS.exec(row.name)?.[1] ?? row.name, row }));
+  const said = new Map<string, KindDressing>();
+  for (const { kind, row } of rows) for (const { words, tables, names } of row.dressing ?? []) {
+    const before = said.get(`${kind}: ${words}`) ?? { tables: 0, names: [] };
+    const count = before.tables + tables;
+    said.set(`${kind}: ${words}`, {
+      tables: count, names: before.names === null || names === undefined ? null : [...before.names, ...names],
+      everyTable: count === rows.reduce((sum, one) => sum + (one.kind === kind ? one.row.qty : 0), 0),
+    });
+  }
+  return said;
+}
+
+/** The same thing on as many tables, and on the same ones where both name them. All of them renumbered are the same tables still. */
+function sameDressing(now: KindDressing, before: KindDressing | undefined): boolean {
+  if (before === undefined || now.tables !== before.tables) return false;
+  if (now.names === null || before.names === null || (now.everyTable && before.everyTable)) return true;
+  const earlier = new Set(before.names);
+  return now.names.every((name) => earlier.has(name));
+}
+
+/**
+ * What the changes say of the tables' dressing, which no count shows: no line
+ * orders a white cloth or a centrepiece. An earlier sheet that says nothing of
+ * it may be one from before a line said it, so that is no change of the plan.
+ * Never the words themselves: a supplier reads the changes too, and a typed
+ * centrepiece can hold a name.
+ */
+function dressingChange(current: ConfigurationSheetSnapshot["payload"], previous: ConfigurationSheetSnapshot["payload"]): string | null {
+  const [now, before] = [tablesDressing(current), tablesDressing(previous)];
+  if (now.size === before.size && [...now].every(([key, said]) => sameDressing(said, before.get(key)))) return null;
+  return before.size === 0
+    ? "What the tables are dressed with can't be compared: the earlier plan doesn't say it."
+    : "What the tables are dressed with has changed.";
+}
+
 function compileSnapshotDiff(
   snapshot: ConfigurationSheetSnapshot,
   previousSnapshot: ConfigurationSheetSnapshot | null,
@@ -651,9 +698,10 @@ function compileSnapshotDiff(
   // at its tables is unknown, so no comparison can say whether they changed:
   // say so, never "No furniture count changes" (T-695 review C6).
   const chairsNotCompared = !piecesOnBoth && (hasChairsAtTables(snapshot.payload) || hasChairsAtTables(previousSnapshot.payload));
-  const summary = chairsNotCompared
+  const furniture = chairsNotCompared
     ? [counted, CHAIRS_AT_TABLES_NOT_COMPARED].filter((part): part is string => part !== null).join(" ")
     : counted ?? "No furniture count changes since the previous approved snapshot.";
+  const summary = [furniture, dressingChange(snapshot.payload, previousSnapshot.payload)].filter((part): part is string => part !== null).join(" ");
 
   return {
     previousSnapshotHash: previousSnapshot.sourceHash,
@@ -682,6 +730,20 @@ function compilePickList(snapshot: ConfigurationSheetSnapshot, wording: Wording)
 
 /** Said where a row's notes go on in the next task. */
 const MORE_BELOW = " Its notes go on in the next task.";
+/** Said where what a row's tables are dressed with goes on in the next task. */
+const DRESSING_BELOW = ". What they are dressed with goes on in the next task.";
+const SAME_PIECES = "The same pieces as in the task before, not more of them.";
+
+/**
+ * What a row's tables are dressed with, as a sentence of the task that sets
+ * them. It stands before the notes, which are taken out from " Notes: " on when
+ * their time is up (piece-note-retention.ts), so the same letters typed in a
+ * chair style or a centrepiece are held together with a no-break space.
+ */
+function dressingSentence(row: SheetRow, wording: Wording): string {
+  const said = opsWording(dressingWords([row]).join(" \u00b7 "), wording).replaceAll(" Notes: ", "\u00a0Notes: ");
+  return said.length === 0 || /[.!?]$/u.test(said) ? said : `${said}.`;
+}
 
 function compileSetupTasks(snapshot: ConfigurationSheetSnapshot, wording: Wording): readonly DraftOpsTask[] {
   const tasks: DraftOpsTask[] = [];
@@ -693,15 +755,20 @@ function compileSetupTasks(snapshot: ConfigurationSheetSnapshot, wording: Wordin
         const phaseLabel = titleCase(phase.phase);
         const title = `Set ${String(row.qty)} x ${row.name}`;
         const place = `Place in ${zoneLabel} during ${phaseLabel}.`;
-        const [notes, ...moreNotes] = inParts(opsWording(row.notes, wording), LONGEST_TEXT - place.length - MORE_BELOW.length - 10, LONGEST_TEXT - 200);
+        const dressing = inParts(dressingSentence(row, wording), LONGEST_TEXT / 2, LONGEST_TEXT / 2);
+        const laid = dressing.length === 0 ? [place]
+          : dressing.map((part, index) => `${index === 0 ? place : SAME_PIECES} ${part}${index + 1 < dressing.length ? DRESSING_BELOW : ""}`);
+        const lastLaid = laid.at(-1) ?? place;
+        const [notes, ...moreNotes] = inParts(opsWording(row.notes, wording), LONGEST_TEXT - lastLaid.length - MORE_BELOW.length - 10, LONGEST_TEXT - 200);
+        // The notes stand last, after "Notes: ": when their time is up they
+        // are taken from there on (piece-note-retention.ts).
+        const [detail, ...moreDressing] = [...laid.slice(0, -1), `${lastLaid}${moreNotes.length > 0 ? MORE_BELOW : ""}${notes === undefined ? "" : ` Notes: ${notes}`}`];
         tasks.push({
           groupKey: "setup",
           phaseId: null,
           kind: "setup",
           title: safeOpsText(title, wording, 220),
-          // The notes stand last, after "Notes: ": when their time is up they
-          // are taken from there on (piece-note-retention.ts).
-          detail: safeOpsText(`${place}${moreNotes.length > 0 ? MORE_BELOW : ""}${notes === undefined ? "" : ` Notes: ${notes}`}`, wording),
+          detail: safeOpsText(detail ?? place, wording),
           sortOrder: tasks.length,
           dueLabel: null,
           sourceRef: row.key,
@@ -717,19 +784,21 @@ function compileSetupTasks(snapshot: ConfigurationSheetSnapshot, wording: Wordin
             source: "frozen_snapshot",
           })),
         });
-        moreNotes.forEach((part, index) => {
+        const goOn = (what: string, words: string): void => {
           tasks.push({
             groupKey: "setup",
             phaseId: null,
             kind: "setup",
-            title: `${safeOpsText(title, wording, 190)}: more notes (${String(index + 2)} of ${String(moreNotes.length + 1)})`,
-            detail: safeOpsText(`The same pieces as in the task before, not more of them. Notes: ${part}`, wording),
+            title: `${safeOpsText(title, wording, 190)}: ${what}`,
+            detail: safeOpsText(words, wording),
             sortOrder: tasks.length,
             dueLabel: null,
             sourceRef: row.key,
             spatialAnchors: [],
           });
-        });
+        };
+        moreDressing.forEach((words, index) => { goOn(`more of their dressing (${String(index + 2)} of ${String(laid.length)})`, words); });
+        moreNotes.forEach((part, index) => { goOn(`more notes (${String(index + 2)} of ${String(moreNotes.length + 1)})`, `${SAME_PIECES} Notes: ${part}`); });
       }
     }
   }

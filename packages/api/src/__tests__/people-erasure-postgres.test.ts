@@ -1715,8 +1715,9 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
   });
 
   /** An approved layout, a table and two chairs, with planner notes, and a
-   *  note on the table when one is given (it reaches the setup task's detail). */
-  async function approvedPlan(name: string, specialInstructions: string, tableNote?: string): Promise<string> {
+   *  note on the table and what it is dressed with when they are given (both
+   *  reach the setup task's detail). */
+  async function approvedPlan(name: string, specialInstructions: string, tableNote?: string, dressedWith: object = {}): Promise<string> {
     const plan = await layout(name, { specialInstructions, dayOfContact: null, phaseDeadlines: [],
       accessNotes: "TEST ONLY deliveries by the service entrance", accessibility: null,
       dietary: { vegetarian: 0, vegan: 0, glutenFree: 0, nutFree: 0, halal: 0, kosher: 0, otherAllergies: "" }, doorSchedule: null });
@@ -1728,7 +1729,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     const tableId = randomUUID();
     await f.db.insert(schema.placedObjects).values([
       { id: tableId, configurationId: plan, assetDefinitionId: table.id, positionX: "1", positionY: "0", positionZ: "1",
-        metadata: tableNote === undefined ? { groupId: tableId } : { groupId: tableId, notes: tableNote } },
+        metadata: { groupId: tableId, ...(tableNote === undefined ? {} : { notes: tableNote }), ...dressedWith } },
       { configurationId: plan, assetDefinitionId: chair.id, positionX: "1", positionY: "0", positionZ: "0", metadata: { groupId: tableId } },
       { configurationId: plan, assetDefinitionId: chair.id, positionX: "1", positionY: "0", positionZ: "2", metadata: { groupId: tableId } },
     ].map((piece) => ({ ...piece, coordinateSpace: "real_m_v1" as const, coordinateWriteToken: randomUUID() })));
@@ -1786,6 +1787,37 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
       .toBe(0);
     expect(await count("ops_tasks WHERE handoff_pack_id = $1 AND kind = 'setup' AND detail LIKE '%Notes: TEST ONLY Erased sits here%'", [pack]))
       .toBeGreaterThan(0);
+  });
+
+  // Staff type a chair style and a centrepiece, and either can hold a name.
+  it("takes her name out of what a table is dressed with, on the approved sheet and in the pack made from it", async () => {
+    const email = `isla.rosebowl-${randomUUID().slice(0, 8)}@example.test`;
+    const person = await f.addPerson({ name: "Isla Rosebowl", emails: [email] });
+    peopleIds.push(person);
+    leadEmails.push(email);
+    const asked = await enquiry({ email, contactId: person, name: "Isla Rosebowl" });
+    const hold = await bound({ enquiryId: asked, kind: "hold", title: "TEST ONLY Isla's released hold" });
+    await f.pool.query("UPDATE bookings SET status = 'released' WHERE id = $1", [hold.id]);
+    const plan = await approvedPlan("TEST ONLY her plan", "TEST ONLY nothing to note", undefined,
+      { clothed: true, clothStyle: "white", chairStyle: "Isla Rosebowl's own", centerpiece: "Roses for Isla Rosebowl" });
+    await laidOutFrom(hold.eventId, plan);
+    const packed = await post(`/ops/handoff-packs/from-configuration/${plan}`, "admin", { eventId: hold.eventId });
+    expect(packed.statusCode, packed.body).toBe(201);
+    const said = async (): Promise<unknown> => ({
+      sheet: await value("SELECT jsonb_path_query_array(payload, '$.phases[*].zones[*].rows[*].dressing[*].words') AS value FROM configuration_sheet_snapshots WHERE configuration_id = $1", [plan]),
+      task: await value(`SELECT substring(t.detail FROM 'White linen.*$') AS value FROM ops_tasks t JOIN handoff_packs p ON p.id = t.handoff_pack_id
+        WHERE p.config_id = $1 AND t.kind = 'setup'`, [plan]),
+    });
+    expect(await said()).toEqual({
+      sheet: ["White linen", "Chairs: Isla Rosebowl's own", "Centrepiece: Roses for Isla Rosebowl"],
+      task: "White linen \u00b7 Chairs: Isla Rosebowl's own \u00b7 Centrepiece: Roses for Isla Rosebowl.",
+    });
+    const erased = await post(`/people/${person}/erase`, "admin");
+    expect(erased.statusCode, erased.body).toBe(200);
+    expect(await said()).toEqual({
+      sheet: ["White linen", "Chairs: Erased's own", "Centrepiece: Roses for Erased"],
+      task: "White linen \u00b7 Chairs: Erased's own \u00b7 Centrepiece: Roses for Erased.",
+    });
   });
 
   it("compiles a layout's pack with no event beside her erasure: the compile waits on her layout, never in a circle", async () => {

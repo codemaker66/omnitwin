@@ -6,6 +6,7 @@ import { GangwayReviewSchema } from "./gangway-review.js";
 import { TimezoneSchema, DEFAULT_VENUE_TIMEZONE } from "./venue.js";
 import { ZONES, ZoneSchema, type Zone } from "./zone.js";
 import { SheetPaperCheckSchema } from "./sheet-paper-check.js";
+import { TableDressingSchema } from "./table-dressing.js";
 
 // Re-export the Zone primitives so existing import paths through
 // hallkeeper-v2 (including the `index.ts` re-export block) continue to
@@ -109,6 +110,14 @@ export const ManifestRowV2Schema = z.object({
    * carry none; formatTableLabels prints them.
    */
   labels: z.array(z.string().min(1).max(80)).max(500).optional(),
+  /**
+   * What the planner dressed this row's tables with: linen, place setting,
+   * chair style and centrepiece (table-dressing.ts). A field of its own, never
+   * part of `notes`. Left out where no table of the row has any, so a sheet
+   * frozen before 29 December 2026 has none, and that says nothing of its
+   * tables. dressingWords (sheet-brief.ts) gives the words to read.
+   */
+  dressing: z.array(TableDressingSchema).optional(),
 });
 
 export type ManifestRowV2 = z.infer<typeof ManifestRowV2Schema>;

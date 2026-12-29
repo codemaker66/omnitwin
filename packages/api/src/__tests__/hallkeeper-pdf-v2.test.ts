@@ -13,7 +13,7 @@ import { registerSheetFonts } from "../services/sheet-pdf/fonts.js";
 import { INK, PAGE } from "../services/sheet-pdf/style.js";
 import { buildSheetPaperCheck } from "../services/sheet-paper-check.js";
 import { renderMetrics, __resetMetricsForTests } from "../observability/metrics.js";
-import { boardMeetingSheet, emptyDraftSheet, longTextSheet, ONE_ALLERGY, oneAllergySheet, weddingSheet } from "./fixtures/hallkeeper-sheet-fixtures.js";
+import { boardMeetingSheet, dressedDinnerSheet, emptyDraftSheet, longTextSheet, ONE_ALLERGY, oneAllergySheet, weddingSheet } from "./fixtures/hallkeeper-sheet-fixtures.js";
 import { pdfImageCount, pdfPageContents, pdfPages, pdfRules, pdfText, pdfUprights, plainSpaces, type PdfLine } from "./helpers/pdf-text.js";
 import { printedSetupLines, roomDisagreements, setupForm } from "./helpers/sheet-paper-reading.js";
 
@@ -46,6 +46,9 @@ const BASE_SHEET: HallkeeperSheetV2 = {
   generatedAt: "2026-04-16T10:00:00.000Z",
   approval: null,
 };
+
+/** From a line's name down to its first note on paper, in points, as it was before a line said what its tables are dressed with. */
+const FROZEN_NAME_TO_NOTE = 11.58;
 
 const EMPTY_INSTRUCTIONS: EventInstructions = {
   specialInstructions: "", dayOfContact: null, phaseDeadlines: [], accessNotes: "",
@@ -1150,6 +1153,89 @@ describe("A, then D (T-696): the brief with the room, then the setup to tick", (
 // rail's times, the plan's names and rings, and the branches the first tests
 // left out.
 // ---------------------------------------------------------------------------
+
+describe("generateSheetPdfV2: what the tables are dressed with", () => {
+  const rows = (sheet: HallkeeperSheetV2) => sheet.phases.flatMap((phase) => phase.zones.flatMap((zone) => zone.rows));
+  type Row = ReturnType<typeof rows>[number];
+  const withRows = (sheet: HallkeeperSheetV2, change: (row: Row) => Row): HallkeeperSheetV2 =>
+    ({ ...sheet, phases: sheet.phases.map((phase) => ({ ...phase, zones: phase.zones.map((zone) => ({ ...zone, rows: zone.rows.map(change) })) })) });
+  const ROUNDS = "White linen (Tables 1–5) · Black linen (Table 6) · Dinner place setting · Chairs: Chiavari gold · Centrepiece: candelabra (Tables 1, 4)";
+
+  it("prints it under the line's name, once for all the tables of the line, and never the black cloth of a white table", async () => {
+    const sheet = dressedDinnerSheet();
+    const pdf = await generateSheetPdfV2(sheet);
+    const text = textOf(pdfPages(pdf).flat());
+    // The six rounds stand in two parts of the room, and the paper puts them on one line.
+    expect(rows(sheet).filter((row) => row.name.startsWith("6ft Round Table"))).toHaveLength(2);
+    expect(text.split(ROUNDS)).toHaveLength(2);
+    expect(text).toContain("White linen (1 of 2 tables)");
+    expect(text).toContain("White linen · Place setting: plates, cutlery and glasses");
+    expect(printedSetupLines(pdf).filter((line) => line.name.includes("Linen")).map((line) => [line.qty, line.name]).sort())
+      .toEqual([[1, "Black Poseur Table Linen"], [1, "Black Round Table Linen"]]);
+    expect(roomDisagreements(sheet, pdf)).toEqual([]);
+  });
+
+  it("sets it between the name and the notes, quieter than the name and without a note's mark", async () => {
+    const lines = pdfPages(await generateSheetPdfV2(dressedDinnerSheet())).flat();
+    const first = (start: string): PdfLine => {
+      const found = lines.find((line) => plainSpaces(line.text).startsWith(start));
+      if (found === undefined) throw new Error(`the paper has no line that starts "${start}"`);
+      return found;
+    };
+    const said = first("White linen (Tables 1–5)");
+    const name = lines.filter((line) => line.text.startsWith("6ft Round Table") && line.y > said.y).at(-1);
+    const note = lines.filter((line) => line.text.includes("Keep the aisle side clear") && line.y < said.y).at(0);
+    if (name === undefined || note === undefined) throw new Error("the rounds have a name above and a note below");
+    expect(said.x).toBeCloseTo(name.x, 1);
+    expect(said.size).toBeLessThan(name.size);
+    expect(note.x).toBeGreaterThan(said.x);
+  });
+
+  it("sends nobody to the notes for it", async () => {
+    const quiet = withRows({ ...dressedDinnerSheet(), floorPlan: undefined, instructions: EMPTY_INSTRUCTIONS }, (row) => ({ ...row, notes: "" }));
+    const text = textOf(pdfPages(await generateSheetPdfV2(quiet)).flat());
+    expect(text).toContain(ROUNDS);
+    expect(text).not.toMatch(/\bnotes?\b/iu);
+  });
+
+  it("prints every word of the longest, inside the page", async () => {
+    const pages = pdfPages(await generateSheetPdfV2(dressedDinnerSheet("longest")));
+    expectInsideMargins(pages);
+    const text = textOf(pages.flat());
+    // Forty letters and eighty: as many as the planner takes.
+    for (let n = 1; n <= 6; n++) {
+      expect(text).toContain(`Chairs: Table ${String(n)}: a gilded chair with a cushion o (Table ${String(n)})`);
+      expect(text).toContain(`Centrepiece: Table ${String(n)}: tall white florals on a mirrored stand with six candles about the foot (Table ${String(n)})`);
+    }
+    // No line of a table's words is set over another: each stands at least its own letters' height below the last.
+    for (const page of pages) {
+      const column = page.filter((line) => /Inter\w*-(?:Regular|Medium)$/u.test(line.font) && line.size > 8 && line.size < 10).sort((a, b) => b.y - a.y);
+      for (const [index, line] of column.entries()) {
+        const above = column.slice(0, index).filter((other) => Math.abs(other.x - line.x) < 0.5).at(-1);
+        if (above !== undefined) expect(above.y - line.y, `"${line.text.slice(0, 40)}" under "${above.text.slice(0, 40)}"`).toBeGreaterThan(8);
+      }
+    }
+  });
+
+  it("goes on over the page with what a page cannot hold", async () => {
+    const dressing: Row["dressing"] = Array.from({ length: 90 }, (_, n) => ({
+      part: "centrepiece" as const, words: `Centrepiece: number ${String(n + 1)} of the hall's own, tall white florals on a mirrored stand with candles`, tables: 1, names: [`Table ${String(n + 1)}`],
+    }));
+    const sheet = withRows(BASE_SHEET, (row) => ({ ...row, qty: 90, labels: dressing.map((said) => said.names?.[0] ?? ""), dressing, notes: "The florist comes at noon" }));
+    const pages = pdfPages(await generateSheetPdfV2(sheet));
+    expectInsideMargins(pages);
+    const text = textOf(pages.flatMap((page) => page.filter((line) => !isFooter(line))));
+    for (let n = 1; n <= 90; n++) expect(text).toContain(`Centrepiece: number ${String(n)} of the hall's own, tall white florals on a mirrored stand with candles (Table ${String(n)})`);
+    expect(text.indexOf("The florist comes at noon")).toBeGreaterThan(text.indexOf("Centrepiece: number 90"));
+  });
+
+  it("leaves a sheet approved before as it printed", async () => {
+    const lines = pdfPages(await generateSheetPdfV2(withRows(BASE_SHEET, (row) => ({ ...row, notes: "Keep the aisle clear" })))).flat();
+    const note = lines.findIndex((line) => plainSpaces(line.text) === "Keep the aisle clear");
+    const name = lines.slice(0, note).filter((line) => plainSpaces(line.text) === "6ft Round Table").at(-1);
+    expect((name?.y ?? Number.NaN) - (lines[note]?.y ?? Number.NaN)).toBeCloseTo(FROZEN_NAME_TO_NOTE, 1);
+  });
+});
 
 /** The wedding with so many dietary notes that its brief runs a little way onto page 2, where the setup then starts. */
 function briefThatRunsOver(): HallkeeperSheetV2 {

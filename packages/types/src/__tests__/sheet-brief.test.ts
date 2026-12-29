@@ -482,7 +482,7 @@ describe("sheetSetupSteps", () => {
     expect(steps[0]?.items).toEqual([{
       name: "Parquet Dance Floor Panel", qty: 30, chairs: null, seats: null, accessory: false, notes: [],
       where: [{ zone: "Perimeter", qty: 16 }, { zone: "East wall", qty: 10 }, { zone: "Centre", qty: 4 }],
-      labels: [],
+      labels: [], dressing: [],
     }]);
     expect(steps[0]?.deadline).toEqual({ at: bst(10), reason: "Band at 10:15", late: false, afterGuests: false, otherDay: false });
   });
@@ -965,6 +965,25 @@ describe("sheetSetupSteps: table numbers", () => {
     const [item] = steps[0]?.items ?? [];
     expect(item?.labels).toEqual(["Table 1", "Table 2", "Table 3"]);
     expect(formatTableLabels(item?.labels ?? [])).toBe("Tables 1–3");
+  });
+
+  it("says which of one item's tables are dressed, over every zone it is set in, and nothing on the chairs' line", () => {
+    const white = { part: "linen" as const, words: "White linen" };
+    const steps = sheetSetupSteps(sheet({
+      instructions: null,
+      phases: [{ phase: "furniture", zones: [
+        { zone: "Centre", rows: [row({ name: "6ft Round Table with 10 chairs", qty: 2, labels: ["Table 1", "Table 2"], dressing: [{ ...white, tables: 2, names: ["Table 1", "Table 2"] }] })] },
+        { zone: "South wall", rows: [
+          row({ name: "6ft Round Table with 8 chairs", qty: 1, labels: ["Table 3"], dressing: [{ part: "centrepiece", words: "Centrepiece: Roses", tables: 1, names: ["Table 3"] }] }),
+          row({ name: "6ft Trestle Table", qty: 1, dressing: [{ ...white, tables: 1 }] }),
+        ] },
+      ] }],
+    }));
+    expect(steps[0]?.items.map((item) => [item.name, item.dressing])).toEqual([
+      ["6ft Round Table", ["White linen (Tables 1–2)", "Centrepiece: Roses (Table 3)"]],
+      ["Chairs for the tables", []],
+      ["6ft Trestle Table", ["White linen"]],
+    ]);
   });
 });
 

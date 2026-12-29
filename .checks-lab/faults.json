@@ -1,0 +1,317 @@
+{
+ "a-cloth-with-no-colour-recorded-is-white": {
+  "file": "packages/types/src/table-dressing.ts",
+  "from": "held[\"clothStyle\"] === \"white\" ? \"white\" : \"black\"",
+  "to": "held[\"clothStyle\"] === \"black\" ? \"black\" : \"white\""
+ },
+ "linen-is-said-for-a-table-with-a-cloth-of-its-own": {
+  "file": "packages/types/src/table-dressing.ts",
+  "from": "!canApplyTableLinenToItem(item) || held[\"clothed\"] !== true ? null",
+  "to": "held[\"clothed\"] !== true ? null"
+ },
+ "a-cloth-taken-off-again-is-still-said": {
+  "file": "packages/types/src/table-dressing.ts",
+  "from": "!canApplyTableLinenToItem(item) || held[\"clothed\"] !== true ? null",
+  "to": "!canApplyTableLinenToItem(item) || held[\"clothStyle\"] == null ? null"
+ },
+ "a-poseur-table-is-laid-for-dinner": {
+  "file": "packages/types/src/table-dressing.ts",
+  "from": "const dining = isDiningTableItem(item);",
+  "to": "const dining = true;"
+ },
+ "a-chair-is-dressed-as-a-table": {
+  "file": "packages/types/src/table-dressing.ts",
+  "from": "if (piece.assetCategory !== \"table\" || typeof details",
+  "to": "if (typeof details"
+ },
+ "a-service-that-lays-nothing-is-said": {
+  "file": "packages/types/src/table-dressing.ts",
+  "from": "return parts.length === 0 ? null : `Place setting",
+  "to": "return `Place setting"
+ },
+ "a-service-left-behind-by-an-older-plan-is-said": {
+  "file": "packages/types/src/table-dressing.ts",
+  "from": "if (parts !== null && parts.includes(\"plates\") === dinner) {",
+  "to": "if (parts !== null) {"
+ },
+ "a-service-nobody-knows-breaks-the-setting": {
+  "file": "packages/types/src/table-dressing.ts",
+  "from": "if (!isTableSettingToken(token) || token === \"dinner\") return null;",
+  "to": "if (typeof token !== \"string\") return null;"
+ },
+ "blanks-count-as-a-centrepiece": {
+  "file": "packages/types/src/table-dressing.ts",
+  "from": "return words.length === 0 ? null : words;",
+  "to": "return words;"
+ },
+ "typed-words-keep-the-blanks-around-them": {
+  "file": "packages/types/src/table-dressing.ts",
+  "from": "const words = value.trim().slice(0, most)",
+  "to": "const words = value.slice(0, most)"
+ },
+ "half-a-character-is-left-at-the-cut": {
+  "file": "packages/types/src/table-dressing.ts",
+  "from": ".replace(/[\\uD800-\\uDBFF]$/u, \"\")",
+  "to": ""
+ },
+ "a-centrepiece-is-cut-short-of-its-eighty-letters": {
+  "file": "packages/types/src/table-dressing.ts",
+  "from": "const CENTREPIECE_MOST = 80;",
+  "to": "const CENTREPIECE_MOST = 79;"
+ },
+ "a-chair-style-is-cut-short-of-its-forty-letters": {
+  "file": "packages/types/src/table-dressing.ts",
+  "from": "const CHAIR_STYLE_MOST = 40;",
+  "to": "const CHAIR_STYLE_MOST = 39;"
+ },
+ "a-table-is-known-by-its-name-before-its-own-id": {
+  "file": "packages/types/src/table-dressing.ts",
+  "from": "const own = CANONICAL_ASSETS.find((asset) => asset.id === piece.assetDefinitionId)\n    ?? CANONICAL_ASSETS.find((asset) => asset.name === piece.assetName);",
+  "to": "const own = CANONICAL_ASSETS.find((asset) => asset.name === piece.assetName)\n    ?? CANONICAL_ASSETS.find((asset) => asset.id === piece.assetDefinitionId);"
+ },
+ "any-linen-is-taken-for-the-black-one": {
+  "file": "packages/types/src/table-dressing.ts",
+  "from": "return /^black\\b.*\\b",
+  "to": "return /\\b"
+ },
+ "two-tables-of-one-name-are-named-as-if-one": {
+  "file": "packages/types/src/table-dressing.ts",
+  "from": "name !== null && wearing.get(name) === 1 ? [name]",
+  "to": "name !== null ? [name]"
+ },
+ "only-the-tables-with-a-name-are-named": {
+  "file": "packages/types/src/table-dressing.ts",
+  "from": "...(names.length === of.length ? { names",
+  "to": "...(names.length > 0 ? { names"
+ },
+ "what-fewest-tables-have-comes-first": {
+  "file": "packages/types/src/table-dressing.ts",
+  "from": "|| b.tables - a.tables",
+  "to": "|| a.tables - b.tables"
+ },
+ "the-parts-stand-in-no-order-of-their-own": {
+  "file": "packages/types/src/table-dressing.ts",
+  "from": "TABLE_DRESSING_PARTS.indexOf(a.part) - TABLE_DRESSING_PARTS.indexOf(b.part)\n    || b.tables",
+  "to": "b.tables"
+ },
+ "a-sheet-from-before-is-refused": {
+  "file": "packages/types/src/hallkeeper-v2.ts",
+  "from": "dressing: z.array(TableDressingSchema).optional()",
+  "to": "dressing: z.array(TableDressingSchema)"
+ },
+ "a-sheet-from-before-is-given-an-empty-list": {
+  "file": "packages/types/src/hallkeeper-v2.ts",
+  "from": "dressing: z.array(TableDressingSchema).optional()",
+  "to": "dressing: z.array(TableDressingSchema).default([])"
+ },
+ "which-tables-is-said-where-all-have-it": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "if (count >= tables) return words;",
+  "to": "if (count > tables) return words;"
+ },
+ "of-how-many-counts-only-the-lines-with-dressing": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "const tables = rows.reduce((sum, row) => sum + row.qty, 0);",
+  "to": "const tables = rows.reduce((sum, row) => sum + (row.dressing === undefined ? 0 : row.qty), 0);"
+ },
+ "a-name-that-two-lines-have-names-a-table": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "names.every((name) => rowsWith(name) === 1)",
+  "to": "names.every((name) => rowsWith(name) >= 1)"
+ },
+ "names-stand-for-fewer-tables-than-have-it": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "const byName = new Set(names).size === count && names.every",
+  "to": "const byName = names.length > 0 && names.every"
+ },
+ "one-thing-on-two-lines-is-said-twice": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "const before = said.get(`${part}|${words}`) ?? {",
+  "to": "const before = {"
+ },
+ "the-paper-s-line-leaves-its-dressing-out": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "dressing: dressingWords(draft.rows),",
+  "to": "dressing: [],"
+ },
+ "the-black-cloth-is-ordered-for-a-white-table": {
+  "file": "packages/api/src/services/manifest-generator-v2.ts",
+  "from": "if (obj.dressing?.linen === \"white\" && isBlackLinen(acc.name)) continue;",
+  "to": ""
+ },
+ "the-black-cloth-is-not-ordered-for-a-black-table": {
+  "file": "packages/api/src/services/manifest-generator-v2.ts",
+  "from": "if (obj.dressing?.linen === \"white\" && isBlackLinen",
+  "to": "if ((obj.dressing?.linen ?? null) !== null && isBlackLinen"
+ },
+ "a-white-table-brings-nothing-of-its-rule": {
+  "file": "packages/api/src/services/manifest-generator-v2.ts",
+  "from": "if (obj.dressing?.linen === \"white\" && isBlackLinen(acc.name)) continue;",
+  "to": "if (obj.dressing?.linen === \"white\") continue;"
+ },
+ "the-rule-is-dropped-where-nothing-is-chosen": {
+  "file": "packages/api/src/services/manifest-generator-v2.ts",
+  "from": "if (obj.dressing?.linen === \"white\" && isBlackLinen",
+  "to": "if (obj.dressing?.linen !== \"black\" && isBlackLinen"
+ },
+ "a-cloth-s-line-says-the-table-s-dressing": {
+  "file": "packages/api/src/services/manifest-generator-v2.ts",
+  "from": "if (!args.isAccessory) row.tables.push(",
+  "to": "row.tables.push("
+ },
+ "only-the-first-table-of-a-line-counts": {
+  "file": "packages/api/src/services/manifest-generator-v2.ts",
+  "from": "if (!args.isAccessory) existing.tables.push({ name: label, dressing: args.source.dressing ?? null });",
+  "to": ""
+ },
+ "a-line-with-none-has-an-empty-list": {
+  "file": "packages/api/src/services/manifest-generator-v2.ts",
+  "from": "...(dressing.length > 0 ? { dressing } : {}),",
+  "to": "dressing,"
+ },
+ "a-change-of-the-dressing-alone-is-no-change": {
+  "file": "packages/api/src/services/event-sheet-extractor.ts",
+  "from": "...(p.dressing === null || p.dressing === undefined ? {} : { dressing: p.dressing.says.map(({ words }) => words) }),",
+  "to": ""
+ },
+ "a-layout-without-dressing-gets-another-hash": {
+  "file": "packages/api/src/services/event-sheet-extractor.ts",
+  "from": "...(p.dressing === null || p.dressing === undefined ? {} : { dressing: p.dressing.says.map(({ words }) => words) }),",
+  "to": "dressing: p.dressing?.says.map(({ words }) => words) ?? [],"
+ },
+ "the-hash-knows-the-linen-alone": {
+  "file": "packages/api/src/services/event-sheet-extractor.ts",
+  "from": "{ dressing: p.dressing.says.map(({ words }) => words) }",
+  "to": "{ dressing: [p.dressing.linen ?? \"\"] }"
+ },
+ "the-pack-does-not-say-the-dressing": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "const said = opsWording(dressingWords([row]).join(\" \\u00b7 \"), wording)",
+  "to": "const said = opsWording(\"\", wording)"
+ },
+ "typed-words-are-taken-for-the-start-of-the-notes": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": ".replaceAll(\" Notes: \", \"\\u00a0Notes: \")",
+  "to": ""
+ },
+ "the-dressing-s-sentence-has-no-end": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": ": `${said}.`;",
+  "to": ": said;"
+ },
+ "the-rest-of-a-long-dressing-is-lost": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "moreDressing.forEach((words, index) => { goOn(`more of their dressing (${String(index + 2)} of ${String(laid.length)})`, words); });",
+  "to": ""
+ },
+ "nothing-says-that-the-dressing-goes-on": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "${index + 1 < dressing.length ? DRESSING_BELOW : \"\"}",
+  "to": ""
+ },
+ "the-changes-say-nothing-of-the-dressing": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "if (now.size === before.size && [...now].every(([key, said]) => sameDressing(said, before.get(key)))) return null;",
+  "to": "return null;"
+ },
+ "a-centrepiece-that-moved-to-another-table-is-not-told": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "return now.names.every((name) => earlier.has(name));",
+  "to": "return true;"
+ },
+ "one-more-table-with-it-is-not-told": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "if (before === undefined || now.tables !== before.tables) return false;",
+  "to": "if (before === undefined) return false;"
+ },
+ "tables-that-were-renumbered-are-told-as-dressed-otherwise": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": " || (now.everyTable && before.everyTable)) return true;",
+  "to": ") return true;"
+ },
+ "a-sheet-from-before-is-told-as-a-change": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "return before.size === 0\n    ?",
+  "to": "return now.size === 0\n    ?"
+ },
+ "tables-seated-otherwise-are-told-as-dressed-otherwise": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "kind: WITH_CHAIRS.exec(row.name)?.[1] ?? row.name, row }",
+  "to": "kind: row.name, row }"
+ },
+ "the-paper-does-not-print-the-dressing": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "if (item.dressing.length > 0) cursor = drawBlock(doc, DRESSING_STYLE, dressingText(item), geometry.nameX, cursor + DRESSING_GAP, geometry.nameW);",
+  "to": ""
+ },
+ "the-paper-leaves-no-room-for-the-dressing": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "if (item.dressing.length > 0) itemH += DRESSING_GAP + blockHeight(doc, DRESSING_STYLE, dressingText(item), geometry.nameW);",
+  "to": ""
+ },
+ "a-line-taller-than-a-page-loses-its-dressing": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "    ...dressingLineUnits(doc, item, geometry),\n",
+  "to": ""
+ },
+ "a-line-taller-than-a-page-is-not-parted": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "const bare: SetupItem = { ...item, notes: [], dressing: [] };",
+  "to": "const bare: SetupItem = { ...item, notes: [] };"
+ },
+ "the-dressing-is-as-loud-as-the-name": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "const DRESSING_STYLE: TextStyle = { face: \"Inter-Regular\", size: 8.4,",
+  "to": "const DRESSING_STYLE: TextStyle = { face: \"Inter-Regular\", size: 9.6,"
+ },
+ "the-search-does-not-know-the-dressing": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "${dressingWords([row]).join(\" \")} ${row.notes}",
+  "to": "${row.notes}"
+ },
+ "the-list-does-not-say-the-dressing": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "{row.dressing !== undefined && <small className=\"hkf-dressing\">{dressingWords([row]).join(\" · \")}</small>}",
+  "to": ""
+ },
+ "a-line-with-none-has-an-empty-one": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "{row.dressing !== undefined && <small className=\"hkf-dressing\">",
+  "to": "{<small className=\"hkf-dressing\">"
+ },
+ "the-page-s-print-does-not-say-the-dressing": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "                {row.dressing !== undefined && <span className=\"hk-row-dressing\">{dressingWords([row]).join(\" · \")}</span>}\n",
+  "to": ""
+ },
+ "a-printed-line-with-none-has-an-empty-one": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "{row.dressing !== undefined && <span className=\"hk-row-dressing\">",
+  "to": "{<span className=\"hk-row-dressing\">"
+ },
+ "a-dressed-table-takes-a-second-cloth-in-the-planner": {
+  "file": "packages/web/src/lib/furniture-semantics.ts",
+  "from": "if (!canApplyTableLinenToItem(item) || !state.clothed) return null;",
+  "to": "if (!state.clothed) return null;"
+ },
+ "the-served-and-frozen-sheet-does-not-read-the-dressing": {
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "from": "dressing: pieceDressing({ assetDefinitionId: obj.assetDefinitionId, assetName: asset?.name ?? \"Unknown\", assetCategory: asset?.category ?? \"other\" }, meta),",
+  "to": "dressing: null,"
+ },
+ "sent-again-with-other-dressing-it-is-the-same-version": {
+  "file": "packages/api/src/services/sheet-snapshot.ts",
+  "from": "dressing: pieceDressing({ assetDefinitionId: obj.assetDefinitionId, assetName: asset?.name ?? \"Unknown\", assetCategory: asset?.category ?? \"other\" }, meta),",
+  "to": "dressing: null,"
+ },
+ "an-erasure-leaves-a-pack-s-tasks": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "columns: { title: 240, detail: null }, where: packs(\"ops_tasks\"",
+  "to": "columns: { title: 240 }, where: packs(\"ops_tasks\""
+ },
+ "the-floor-s-mark-stays-on-a-table-dressed-otherwise": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "const said = opsWording(dressingWords([row]).join(\" \\u00b7 \"), wording)",
+  "to": "const said = opsWording(\"\", wording)"
+ }
+}

@@ -283,6 +283,16 @@ function wordy(input: {
   } });
 }
 
+type Dressing = NonNullable<ConfigurationSheetSnapshot["payload"]["phases"][number]["zones"][number]["rows"][number]["dressing"]>;
+
+/** The approved plan with its twelve round tables dressed so, or as a sheet from before the lines said it, and with these notes on them. */
+function dressedPlan(dressing: Dressing | undefined, rowNotes = ""): ConfigurationSheetSnapshot {
+  const base = wordy({ rowNotes });
+  const labels = [...new Set((dressing ?? []).flatMap(({ names }) => names ?? []))];
+  return { ...base, payload: { ...base.payload, phases: base.payload.phases.map((phase) => ({ ...phase, zones: phase.zones.map((zone) => ({ ...zone, rows: zone.rows.map((row) =>
+    row.isAccessory || dressing === undefined ? row : { ...row, dressing, ...(labels.length > 0 ? { labels } : {}) }) })) })) } };
+}
+
 beforeAll(async () => {
   server = await buildServer();
 });
@@ -602,6 +612,92 @@ describe("ops compiler services", () => {
         snapshot: frozen("Chiavari Chair", 8, 0), previousSnapshot: before(frozen("Chiavari Chair", 8, 0)), eventGraph: null, clientNotes: null,
       });
       expect(draft.snapshotDiff.summary).toBe("No furniture count changes since the previous approved snapshot.");
+    });
+
+    // The counts say nothing of a table's linen or centrepiece, and a plan
+    // approved before the sheet said them does not hold them.
+    it("says that the tables' dressing changed, and that it cannot be compared with a plan that does not hold it", () => {
+      const NO_CHANGE = "No furniture count changes since the previous approved snapshot.";
+      const summary = (current: Dressing | undefined, previous: Dressing | undefined): string => diffOf(dressedPlan(current), dressedPlan(previous)).summary;
+      const white: Dressing = [{ part: "linen", words: "White linen", tables: 12 }];
+      const roses: Dressing = [...white, { part: "centrepiece", words: "Centrepiece: Rosa's roses", tables: 1, names: ["Table 4"] }];
+      expect(summary(roses, white)).toBe(`${NO_CHANGE} What the tables are dressed with has changed.`);
+      expect(summary(undefined, white)).toBe(`${NO_CHANGE} What the tables are dressed with has changed.`);
+      expect(summary(roses, undefined)).toBe(`${NO_CHANGE} What the tables are dressed with can't be compared: the earlier plan doesn't say it.`);
+      for (const same of [roses, undefined]) expect(summary(same, same)).toBe(NO_CHANGE);
+      // Tables with white linen that seat others than before have white linen still: how they are seated the counts say.
+      const reseated = dressedPlan(white);
+      const plan = { ...reseated, payload: { ...reseated.payload, phases: reseated.payload.phases.map((phase) => ({ ...phase, zones: phase.zones.map((zone) => ({ ...zone,
+        rows: zone.rows.map((row) => (row.name === "Round Table" ? { ...row, name: "Round Table with 8 chairs" } : row)) })) })) } };
+      expect(diffOf(plan, dressedPlan(white)).summary).not.toContain("dressed with");
+    });
+
+    it("counts a change by the tables that have something, not by those that have nothing", () => {
+      const CHANGED = "What the tables are dressed with has changed.";
+      const named = (...tables: number[]): Dressing => [{ part: "centrepiece", words: "Centrepiece: candelabra", tables: tables.length, names: tables.map((n) => `Table ${String(n)}`) }];
+      const told = (current: ConfigurationSheetSnapshot, previous: ConfigurationSheetSnapshot): boolean => diffOf(current, previous).summary.includes(CHANGED);
+      const of = (qty: number, dressing: Dressing): ConfigurationSheetSnapshot => {
+        const plan = dressedPlan(dressing);
+        return { ...plan, payload: { ...plan.payload, phases: plan.payload.phases.map((phase) => ({ ...phase, zones: phase.zones.map((zone) => ({ ...zone, rows: zone.rows.map((row) => (row.name === "Round Table" ? { ...row, qty } : row)) })) })) } };
+      };
+      expect(told(of(3, named(1, 2)), of(2, named(1, 2)))).toBe(false);
+      expect(told(of(3, named(1, 2, 3)), of(2, named(1, 2)))).toBe(true);
+      expect(told(of(4, named(1, 4)), of(4, named(1, 2)))).toBe(true);
+      expect(told(of(2, named(7, 8)), of(2, named(1, 2)))).toBe(false);
+      const unnamed: Dressing = [{ part: "centrepiece", words: "Centrepiece: candelabra", tables: 2 }];
+      expect(told(of(4, named(1, 2)), of(4, unnamed))).toBe(false);
+    });
+  });
+
+  // Staff chose the linen, the place setting, the chairs and the centrepiece,
+  // and none of it was in the work the floor was given.
+  describe("says what a line's tables are dressed with", () => {
+    const setTables = (dressing: Dressing | undefined, notes = "") =>
+      compileOpsHandoffDraft({ snapshot: dressedPlan(dressing, notes), previousSnapshot: null, eventGraph: eventGraph(), clientNotes: null })
+        .opsTasks.filter((task) => task.kind === "setup" && task.title.startsWith("Set 12 x Round Table"));
+    const CANDELABRA: Dressing = [
+      { part: "linen", words: "White linen", tables: 12 }, { part: "setting", words: "Dinner place setting", tables: 12 },
+      { part: "centrepiece", words: "Centrepiece: candelabra", tables: 2, names: ["Table 1", "Table 4"] },
+    ];
+
+    it("in the task that sets them, before the notes, and still when the notes' time is up", () => {
+      const said = "White linen \u00b7 Dinner place setting \u00b7 Centrepiece: candelabra (Tables 1, 4).";
+      const [bare] = setTables(undefined);
+      expect(bare?.detail).toMatch(/^Place in Centre during [^.]+\.$/u);
+      expect(setTables(CANDELABRA).map((task) => task.detail)).toEqual([`${bare?.detail ?? ""} ${said}`]);
+      const [noted] = setTables(CANDELABRA, "VIP table at the north edge.");
+      expect(noted?.detail).toBe(`${bare?.detail ?? ""} ${said} Notes: VIP table at the north edge.`);
+      expect(setupDetailWithoutNotes(noted?.detail ?? "")).toBe(`${bare?.detail ?? ""} ${said}`);
+    });
+
+    it("whatever the planner typed, as it was typed", () => {
+      // " Notes: " is where a task's notes begin when they are taken out (piece-note-retention.ts).
+      const typed = "Centrepiece: black Label roses, fire approved. Notes: on the left.";
+      const [task] = setTables([{ part: "centrepiece", words: typed, tables: 12 }], "VIP table");
+      const detail = task?.detail ?? "";
+      expect(detail.replaceAll("\u00a0", " ").replaceAll("\u2011", "-")).toMatch(new RegExp(`\\. ${typed.replaceAll(".", "\\.")} Notes: VIP table$`, "u"));
+      expect(setupDetailWithoutNotes(detail)?.endsWith("on the left.")).toBe(true);
+    });
+
+    it("to the last of forty tables that each have a style and a centrepiece of their own", () => {
+      const own: Dressing = (["chairs", "centrepiece"] as const).flatMap((part) => Array.from({ length: 40 }, (_, index) => ({
+        part, words: `${part === "chairs" ? "Chairs" : "Centrepiece"}: ${`number ${String(index + 1)} of a long description `.repeat(4).slice(0, part === "chairs" ? 40 : 80).trim()}`, tables: 1, names: [`Table ${String(index + 1)}`],
+      })));
+      const notes = Array.from({ length: 9 }, (_, table) => `Table ${String(table + 1)}: ${"set the cloth to the floor and keep the legs hidden ".repeat(9)}end`).join(" \u00b7 ");
+      const tasks = setTables(own, notes);
+      expect(tasks.every((task) => task.detail.length <= 3800)).toBe(true);
+      const all = tasks.map((task) => task.detail).join("\n");
+      for (const { words, names } of own) expect(all.split(`${words} (${names?.[0] ?? ""})`)).toHaveLength(2);
+      // Every note after them, and each task that is not the last of a text says that it goes on.
+      expect(tasks.flatMap((task) => (task.detail.includes(" Notes: ") ? [task.detail.slice(task.detail.indexOf(" Notes: ") + " Notes: ".length)] : [])).join(" \u00b7 ")).toBe(notes);
+      expect(tasks.map((task) => task.title.slice("Set 12 x Round Table".length))).toEqual([
+        "", ": more of their dressing (2 of 4)", ": more of their dressing (3 of 4)", ": more of their dressing (4 of 4)", ": more notes (2 of 2)",
+      ]);
+      expect(tasks[0]?.detail).toContain(" What they are dressed with goes on in the next task.");
+      expect(tasks[1]?.detail).toMatch(/^The same pieces as in the task before, not more of them\. /u);
+      expect(tasks.map((task) => task.sortOrder - (tasks[0]?.sortOrder ?? 0))).toEqual([0, 1, 2, 3, 4]);
+      expect(new Set(tasks.map((task) => task.sourceRef)).size).toBe(1);
+      expect(tasks.slice(1).every((task) => task.spatialAnchors.length === 0)).toBe(true);
     });
   });
 
