@@ -1,0 +1,8 @@
+packages/web/src/components/editor/__tests__/PlannerCommandDeck.test.tsx
+packages/web/src/components/editor/__tests__/TimelinePreviewFurniture.test.ts
+packages/web/src/components/editor/cockpit/__tests__/FurnitureInspectionDock.test.tsx
+packages/web/src/features/trades-house/convener/__tests__/convener-voice.test.ts
+packages/web/src/pages/diary/lib/__tests__/decision-age.test.ts
+packages/web/src/stores/__tests__/catalogue-store.test.ts
+packages/web/src/stores/__tests__/selection-store.test.ts
+packages/web/src/stores/__tests__/visibility-store.test.ts

@@ -48,11 +48,15 @@ describe("computeCapacityIntelligence", () => {
   it("reports tight between minimum and comfortable allowances", () => {
     const c = computeCapacityIntelligence(GRAND_HALL_M2, 180, "dinner-rounds");
     expect(c.band).toBe("tight");
+    // The minimum at round tables is 1.1 m² a guest: 200 guests have 1.1025 each.
+    expect(computeCapacityIntelligence(GRAND_HALL_M2, 200, "dinner-rounds").band).toBe("tight");
   });
 
   it("reports over-capacity below the minimum allowance", () => {
     const c = computeCapacityIntelligence(GRAND_HALL_M2, 250, "dinner-rounds");
     expect(c.band).toBe("over-capacity");
+    // One guest more and each has 1.0970 m², under that minimum.
+    expect(computeCapacityIntelligence(GRAND_HALL_M2, 201, "dinner-rounds").band).toBe("over-capacity");
   });
 
   it("guards against zero/negative/NaN floor area", () => {

@@ -32,11 +32,6 @@ export function markAIDraftsUnavailable(feature?: AIUsageFeature): void {
   if (feature !== undefined) pending.set(feature, gone);
 }
 
-/** Forgets every shared answer. For tests. */
-export function resetAIDraftsAvailability(): void {
-  pending.clear();
-}
-
 function aiDraftsAvailable(feature: AIUsageFeature): Promise<boolean> {
   const known = pending.get(feature);
   if (known !== undefined) return known;

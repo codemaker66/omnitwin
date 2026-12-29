@@ -166,13 +166,3 @@ export function FurnitureInspectionDock({
     </aside>
   );
 }
-
-/**
- * The stand-in line ("AI-generated furniture proxy · visual stand-in · not
- * measured") is retired: Blake decided on 26 Oct 2026 that nobody sees it, and
- * that the furniture itself should carry accurate sizes (T-674, QoL F-15). It
- * renders nothing until lane P's App.tsx stops mounting it.
- */
-export function GeneratedFurnitureProxyBadge(): null {
-  return null;
-}
