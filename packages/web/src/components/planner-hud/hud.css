@@ -141,7 +141,7 @@
 
 /*
  * The keyboard's ring. The app draws the one ring there is (global.css) from
- * three tokens, and on a key that is a stop in the Tab order its rule outranks
+ * two tokens, and on a key that is a stop in the Tab order its rule outranks
  * any ring this sheet could draw. So the screen says what its ring is by
  * setting those tokens: the ink of the ground the key stands on, as thick as a
  * chosen frame, and that far clear of the key. They are set on the bar and on
@@ -156,7 +156,6 @@
 .hud-root .hud-shelf {
   --vv-focus-ring: var(--hud-chosen) solid var(--hud-ink);
   --vv-focus-ring-offset: var(--hud-chosen);
-  --vv-focus-halo: none;
 }
 
 /* The top bar's keys reach the screen's edges, which would cut a ring drawn outside them: theirs is drawn inside. */
@@ -632,8 +631,8 @@
 
 /*
  * The photograph: the square render on its seamless ground, standing on the
- * frame's foot. The frame's own ground is the tile (the shelf's ground on the
- * light grounds), and the render darkens onto it, so the render's pale ground
+ * frame's foot. The frame's own ground is the shelf's, and the render
+ * darkens onto it, so the render's pale ground
  * is the shelf exactly and only the furniture shows. That holds while the card
  * rises or fades, when the card becomes its own isolated group.
  */
@@ -645,7 +644,7 @@
   flex: none;
   aspect-ratio: 2 / 3;
   overflow: hidden;
-  background: var(--hud-tile);
+  background: var(--hud-ground);
 }
 
 .hud-card__art {
@@ -664,7 +663,7 @@
   object-fit: contain;
   transform-origin: 50% 100%;
   scale: var(--hud-photo-zoom);
-  mix-blend-mode: var(--hud-photo-blend);
+  mix-blend-mode: darken;
   pointer-events: none;
 }
 
