@@ -1,0 +1,7 @@
+src/components/dashboard/proposals/__tests__/composer-vat.test.ts
+src/components/dashboard/proposals/__tests__/quote-lines.test.ts
+src/components/dashboard/proposals/__tests__/template-format.test.ts
+src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts
+src/components/dashboard/pricing/__tests__/rate-vat.test.ts
+src/components/proposal/__tests__/schedule-words.test.ts
+src/components/proposal/__tests__/proposal-document-format.test.ts

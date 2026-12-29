@@ -22,6 +22,8 @@ export interface ClientAnswerNoticeInput {
   readonly name: string | null | undefined;
   /** What the client wrote, if anything. */
   readonly words: string | null | undefined;
+  /** On an acceptance: what became of its agreement, in a sentence (agreementNoticeWords). */
+  readonly agreement?: string | null;
 }
 
 export interface ClientAnswerNotice {
@@ -87,9 +89,13 @@ export function clientAnswerNotice(input: ClientAnswerNoticeInput): ClientAnswer
   const name = input.name?.trim() ?? "";
   const who = name === "" ? "The client" : clipped(name, 80);
   const words = input.words?.trim() ?? "";
+  const agreement = input.agreement ?? null;
+  // Their own words give way to what is to be done next: the whole is at most 800 characters.
+  const room = 700 - (agreement === null ? 0 : agreement.length);
   const parts = [
     input.version === null ? null : `Version ${String(input.version)}.`,
-    words === "" ? null : `“${clipped(words, 700)}”`,
+    agreement,
+    words === "" ? null : `“${clipped(words, room)}”`,
   ].filter((part): part is string => part !== null);
   return {
     title: clipped(`${who} ${ACT_WORDS[input.act]} ${input.proposalTitle.trim()}`, 180),

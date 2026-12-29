@@ -949,6 +949,11 @@ async function mockApiRoutes(page: Page): Promise<MockState> {
       void route.fulfill({ json: { data: [staffProposalFixture()], meta: { total: 1, limit: 50, offset: 0 }, statusCounts: { draft: 1 } } });
       return;
     }
+    // ...and how its venue's prices stand with VAT, for the composer.
+    if (path === `/venues/${VENUE_ID}/billing-details` && method === "GET") {
+      void route.fulfill({ json: { data: { legalName: null, billingAddress: null, companyNumber: null, billContact: null, vat: null, revision: 0, updatedAt: null, updatedBy: null } } });
+      return;
+    }
     if (path === `/proposals/${PROPOSAL_ID}`) {
       void route.fulfill({ json: { data: staffProposalFixture({ currentVersion: 1 }) } });
       return;
@@ -1043,6 +1048,11 @@ async function mockApiRoutes(page: Page): Promise<MockState> {
 
     if (path === `/events/${EVENT_ID}/ops-board`) {
       void route.fulfill({ json: { data: eventDayBoardFixture(taskStatus) } });
+      return;
+    }
+    if (path === `/events/${EVENT_ID}/participants`) {
+      // Who on the client's side can open the event's page, as a colleague on the floor reads it.
+      void route.fulfill({ json: { data: { mayChange: false, eventId: EVENT_ID, people: [] } } });
       return;
     }
     if (path === `/events/${EVENT_ID}/change-feed` || path === `/events/${EVENT_ID}/changes-awaiting-acknowledgement`) {

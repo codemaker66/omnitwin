@@ -10,6 +10,7 @@ import {
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import type { SheetDataV2Internal } from "../services/hallkeeper-sheet-v2-data.js";
+import { NO_LINE_CHANGES } from "../services/sheet-line-changes.js";
 import { decideSheetPaperCheck, printedHoursMark, type SheetPaperFacts } from "../services/sheet-paper-check.js";
 import { weddingSheet } from "./fixtures/hallkeeper-sheet-fixtures.js";
 import {
@@ -99,7 +100,7 @@ interface Served {
 let server: FastifyInstance;
 
 async function serve(payload: HallkeeperSheetV2, issue: { snapshotId: string; version: number; sourceHash: string }): Promise<Served> {
-  assemble.mockResolvedValue({ authPivot: { venueId: VENUE_ID, configUserId: null }, payload, issue });
+  assemble.mockResolvedValue({ authPivot: { venueId: VENUE_ID, configUserId: null }, payload, eventNumbers: { setFor: 130, expected: 126 }, lineChanges: NO_LINE_CHANGES, issue });
   const json = await server.inject({ method: "GET", url: `/hallkeeper/${payload.config.id}/v2`, headers: HEADERS });
   expect(json.statusCode).toBe(200);
   const body: unknown = json.json();
@@ -178,12 +179,13 @@ describe("the phone and the paper list the same room", () => {
   it("is the served sheet the web's release test renders", async () => {
     const v3 = await serveV3();
     const v4 = await serveV4();
-    // v4 is v3 approved again: only its approval, check link and serve time differ.
-    expect({ ...v4.sheet, approval: v3.sheet.approval, paperCheck: v3.sheet.paperCheck, generatedAt: v3.sheet.generatedAt }).toEqual(v3.sheet);
+    // v4 is v3 approved again: only its approval, check link and serve time differ, and the version its lines would be changed on.
+    expect(v4.sheet.lineChanges).toEqual({ ...v3.sheet.lineChanges, version: 4 });
+    expect({ ...v4.sheet, approval: v3.sheet.approval, paperCheck: v3.sheet.paperCheck, lineChanges: v3.sheet.lineChanges, generatedAt: v3.sheet.generatedAt }).toEqual(v3.sheet);
     const fixture = {
       about: "GET /hallkeeper/:configId/v2 for the demo wedding fixture approved as v3, and what v4 changes. Kept by packages/api/src/__tests__/sheet-release-identity.test.ts; rendered by packages/web/src/pages/__tests__/HallkeeperPage.release.test.tsx.",
       v3: v3.body,
-      v4: { approval: v4.sheet.approval, paperCheck: v4.sheet.paperCheck, generatedAt: v4.sheet.generatedAt },
+      v4: { approval: v4.sheet.approval, paperCheck: v4.sheet.paperCheck, lineChanges: v4.sheet.lineChanges, generatedAt: v4.sheet.generatedAt },
     };
     await expect(`${JSON.stringify(fixture, null, 1)}\n`).toMatchFileSnapshot("./fixtures/served-wedding-sheet.json");
   });

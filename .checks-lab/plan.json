@@ -1,0 +1,422 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/keyboard-focus-performance.spec.ts e2e/proposals-desk.spec.ts src/__tests__/ProposalPage.payments.test.tsx src/__tests__/ProposalPage.test.tsx src/api/crm.ts src/api/proposals.ts src/components/dashboard/ProposalsDesk.tsx src/components/dashboard/__tests__/PipelineDesk.test.tsx src/components/dashboard/__tests__/ProposalsDesk.steps.test.tsx src/components/dashboard/__tests__/ProposalsDesk.test.tsx src/components/dashboard/__tests__/ProposalsDesk.vat.test.tsx src/components/dashboard/billing-details/BillingDetailsSettings.tsx src/components/dashboard/billing-details/__tests__/BillingDetailsSettings.test.tsx src/components/dashboard/billing-details/__tests__/billing-details-form.test.ts src/components/dashboard/billing-details/billing-details-form.ts src/components/dashboard/pipeline/DealPanel.tsx src/components/dashboard/pricing/PricingDesk.tsx src/components/dashboard/pricing/PricingPanels.tsx src/components/dashboard/pricing/RateForm.tsx src/components/dashboard/pricing/__tests__/RateVat.test.tsx src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts src/components/dashboard/pricing/__tests__/rate-vat.test.ts src/components/dashboard/pricing/pricing-desk-format.ts src/components/dashboard/pricing/rate-vat.ts src/components/dashboard/proposals/ComposerVat.tsx src/components/dashboard/proposals/PriceList.tsx src/components/dashboard/proposals/ProposalPanel.tsx src/components/dashboard/proposals/__tests__/composer-vat.test.ts src/components/dashboard/proposals/__tests__/price-list-format.test.ts src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts src/components/dashboard/proposals/__tests__/quote-lines.test.ts src/components/dashboard/proposals/__tests__/template-format.test.ts src/components/dashboard/proposals/composer-vat.ts src/components/dashboard/proposals/price-list-format.ts src/components/dashboard/proposals/proposals-desk-format.ts src/components/dashboard/proposals/quote-lines.ts src/components/dashboard/proposals/template-format.ts src/components/proposal/ProposalDocument.tsx src/components/proposal/__tests__/ClientContract.test.tsx src/components/proposal/__tests__/proposal-document-format.test.ts src/components/proposal/__tests__/quote-vat.test.ts src/components/proposal/__tests__/schedule-words.test.ts src/components/proposal/quote-vat.ts src/components/proposal/schedule-words.ts"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/billing-details-postgres.test.ts src/__tests__/competitor-watch-postgres.test.ts src/__tests__/helpers/confirm-rule-db.ts src/__tests__/opportunities-postgres.test.ts src/__tests__/pricing-advice.test.ts src/__tests__/pricing-desk-postgres.test.ts src/__tests__/proposal-client-page-postgres.test.ts src/__tests__/proposal-send-records-postgres.test.ts src/__tests__/proposals-announcement-isolation-postgres.test.ts src/__tests__/proposals-desk-postgres.test.ts src/__tests__/quote-permissions-postgres.test.ts src/__tests__/quote-vat-postgres.test.ts src/db/schema.ts src/routes/opportunities.ts src/routes/proposals.ts src/routes/quotes.ts src/scripts/check-required-postgres-suites.ts src/services/billing-details.ts src/services/pricing-advice.ts src/services/pricing-desk-data.ts src/services/quote-money.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/proposal.test.ts src/__tests__/vat.test.ts src/billing-details.ts src/index.ts src/pricing-desk.ts src/proposal.ts src/vat.ts"
+        },
+        {
+          "name": "planted-faults-a",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs a"
+        },
+        {
+          "name": "planted-faults-w",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs w"
+        },
+        {
+          "name": "planted-faults-p",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs p"
+        },
+        {
+          "name": "planted-faults-d",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs d"
+        },
+        {
+          "name": "planted-faults-m",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs m"
+        },
+        {
+          "name": "planted-faults-n",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs n"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "event-access-gate",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/event-access.sh --unmigrated pnpm --filter @omnitwin/api test:event-access-db"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-t",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs t"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-o",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs o"
+        },
+        {
+          "name": "planted-faults-r",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs r"
+        },
+        {
+          "name": "planted-faults-k",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs k"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-quotevat.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-quotevat.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-quotevat.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/proposals-desk.spec.ts e2e/proposal-share-link.spec.ts e2e/proposal-contract.spec.ts e2e/proposal-deposit.spec.ts e2e/pipeline-desk.spec.ts e2e/keyboard-focus-performance.spec.ts e2e/button-action-audit.spec.ts e2e/accessibility-route-audit.spec.ts e2e/operational-state-visual-performance.spec.ts e2e/sspp-hardening.spec.ts --reporter=list --retries=0"
+        },
+        {
+          "name": "planted-in-the-browser",
+          "dir": ".",
+          "run": "node .checks-lab/plant-browser.mjs"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "a": {
+      "steps": [],
+      "faults": {
+        "against": "against-a.txt",
+        "pkg": "web",
+        "names": [
+          "a-tick-set-still-opens-a-line-s-vat",
+          "a-save-goes-without-a-total-that-was-read",
+          "a-statement-that-could-not-be-read-is-not-asked-for-again",
+          "words-about-a-press-outlive-the-lines-they-were-said-of",
+          "the-total-under-the-lines-is-the-page-s-after-a-refusal",
+          "a-turn-while-somebody-writes-is-not-said",
+          "the-answers-do-not-close-at-a-choice",
+          "the-occasion-shown-is-not-the-one-the-tick-goes-by",
+          "an-occasion-given-by-its-name-does-not-set-the-tick",
+          "the-open-price-list-is-not-told-of-the-tick",
+          "the-save-is-not-described-by-the-total",
+          "a-venue-that-has-not-said-reads-no-word-of-it",
+          "a-clerk-is-sent-to-settings-they-may-not-change",
+          "escape-leaves-the-answers-open",
+          "what-the-api-said-of-the-venue-is-not-taken-over",
+          "a-quote-without-its-vat-is-taken-from-an-older-api",
+          "a-statement-read-long-ago-is-not-read-again",
+          "a-price-taken-off-the-list-loses-the-line-s-vat",
+          "an-api-without-the-page-stops-the-composer"
+        ]
+      }
+    },
+    "w": {
+      "steps": [],
+      "faults": {
+        "against": "against-w.txt",
+        "pkg": "web",
+        "names": [
+          "the-settings-occasion-does-not-set-the-tick",
+          "a-cleared-tick-comes-back",
+          "the-tick-is-shown-where-it-does-nothing",
+          "the-line-does-not-know-its-price-s-vat",
+          "the-line-does-not-hear-the-person",
+          "the-sum-goes-by-the-lines-without-the-tick",
+          "a-venue-that-has-not-said-is-sent-as-not-registered",
+          "the-ceiling-is-not-asked-of-the-total-with-vat",
+          "a-venue-at-0-is-said-to-add-vat",
+          "no-vat-reads-as-0-00-of-it",
+          "a-refusal-that-names-no-figures-is-guessed-at",
+          "the-page-keeps-its-own-sum-after-a-refusal",
+          "the-figures-of-another-way-of-pricing-are-taken",
+          "the-refusal-has-the-two-totals-the-wrong-way-round",
+          "a-version-that-says-nothing-of-vat-is-followed-in-silence",
+          "a-person-s-word-is-called-a-new-rate",
+          "vat-on-top-that-is-left-out-is-not-said",
+          "a-turn-that-changes-nothing-here-is-said",
+          "a-version-with-another-word-of-vat-is-taken-for-the-one-that-was-sent",
+          "the-next-version-ticks-what-was-cleared",
+          "a-line-carried-over-loses-its-word",
+          "changing-a-line-s-vat-is-not-unsaved-work",
+          "setting-the-tick-is-not-unsaved-work",
+          "the-list-does-not-mark-a-figure-that-lacks-its-vat",
+          "a-send-is-not-told-that-the-client-reads-too-little",
+          "what-is-not-carried-is-said-where-it-is",
+          "an-hourly-price-before-vat-does-not-say-so",
+          "a-price-from-the-list-does-not-bring-its-vat",
+          "the-client-s-sum-before-vat-is-the-total",
+          "the-settings-say-a-venue-not-registered-adds-vat"
+        ]
+      }
+    },
+    "p": {
+      "steps": [],
+      "faults": {
+        "against": "against-p.txt",
+        "pkg": "web",
+        "names": [
+          "a-price-with-vat-where-the-usual-has-none-does-not-say-whether-it-is-in-the-figure",
+          "a-price-before-vat-is-said-to-have-it-in",
+          "every-price-with-vat-says-it-needed-or-not",
+          "the-rate-s-form-does-not-say-it",
+          "all-three-say-again-that-a-quote-has-no-vat",
+          "venue-settings-alone-say-it-again",
+          "the-price-list-alone-says-nothing-of-the-quote",
+          "a-rate-s-form-says-again-that-quotes-do-not-show-vat",
+          "the-desk-s-row-goes-by-the-shorter-words",
+          "the-composer-s-price-goes-by-the-shorter-words",
+          "the-open-price-list-goes-by-the-occasion-whatever-the-tick",
+          "the-desk-does-not-say-what-a-quote-makes-of-prices-before-vat"
+        ]
+      }
+    },
+    "d": {
+      "steps": [],
+      "faults": {
+        "against": "against-d.txt",
+        "pkg": "web",
+        "names": [
+          "the-deal-s-quote-does-not-say-its-vat",
+          "a-deal-s-silent-quote-is-not-marked",
+          "every-client-reads-the-sum-before-vat",
+          "the-desk-says-it-of-none",
+          "the-desk-does-not-say-it"
+        ]
+      }
+    },
+    "t": {
+      "steps": [],
+      "faults": {
+        "against": "against-t.txt",
+        "pkg": "types",
+        "names": [
+          "the-tick-gives-way-to-a-person-s-word",
+          "the-tick-gives-way-to-the-price-s-own-word",
+          "the-tick-takes-money-passed-on-into-the-sale",
+          "the-price-s-word-goes-before-the-person-s",
+          "the-price-s-word-is-not-heard",
+          "the-venue-s-usual-goes-before-all",
+          "prices-with-vat-have-it-added",
+          "prices-before-vat-are-the-total",
+          "prices-with-vat-are-reckoned-as-before-it",
+          "a-venue-not-registered-keeps-a-word-on-each-line",
+          "vat-of-the-whole-and-not-of-each-line",
+          "a-quote-with-vat-may-leave-a-line-s-word-out",
+          "lines-may-say-vat-on-a-quote-that-says-none"
+        ]
+      }
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "nobody-holds-the-venue-s-answers",
+          "another-way-of-pricing-is-taken-in-silence",
+          "another-vat-than-the-one-read-is-saved",
+          "another-total-than-the-one-read-is-saved",
+          "a-refused-total-does-not-say-the-right-one",
+          "a-quote-silent-on-vat-is-saved-at-a-venue-that-adds-it",
+          "a-quote-silent-on-vat-is-refused-at-any-registered-venue",
+          "the-ceiling-is-not-asked-of-the-total-with-vat-g",
+          "the-ceiling-does-not-say-it-is-the-vat",
+          "a-line-is-added-without-its-word-of-vat",
+          "a-line-s-word-of-vat-is-dropped-from-a-quote-without",
+          "a-line-added-leaves-its-vat-out-of-the-total",
+          "a-line-is-added-to-vat-kept-only-in-part",
+          "the-ceiling-is-not-asked-of-a-line-s-vat",
+          "a-refused-quote-leaves-its-event-behind",
+          "the-deal-is-worth-the-lines-without-their-vat",
+          "a-version-brings-vat-of-its-own-making",
+          "a-quote-whose-vat-is-not-whole-is-refused-without-saying-so",
+          "a-venue-with-vat-in-its-prices-is-told-that-they-are-before-it",
+          "a-venue-not-registered-is-told-its-figures-lack-vat",
+          "a-household-reads-the-sum-before-vat",
+          "an-organisation-reads-a-sum-before-no-vat"
+        ]
+      }
+    },
+    "o": {
+      "steps": [],
+      "faults": {
+        "against": "against-o.txt",
+        "pkg": "api",
+        "names": [
+          "a-deal-s-quote-is-marked-whatever-it-says",
+          "a-deal-s-quote-is-marked-at-a-venue-not-registered",
+          "a-deal-does-not-say-what-of-its-quote-is-vat"
+        ]
+      }
+    },
+    "r": {
+      "steps": [],
+      "faults": {
+        "against": "against-r.txt",
+        "pkg": "api",
+        "names": [
+          "lines-written-the-other-way-are-counted",
+          "a-line-silent-on-vat-is-counted-after-the-way-was-changed",
+          "a-line-silent-on-vat-is-never-counted",
+          "nobody-hears-how-many-are-left-out",
+          "the-advice-does-not-pass-the-number-on"
+        ]
+      }
+    },
+    "m": {
+      "steps": [],
+      "faults": {
+        "against": "against-m.txt",
+        "pkg": "web",
+        "names": [
+          "the-desk-tells-everybody-to-save-again-without-a-word-of-prices-that-have-vat-in-them",
+          "prices-known-to-have-vat-in-them-are-only-asked-after",
+          "a-price-that-is-another-already-is-still-asked-after",
+          "a-line-that-vat-does-not-come-on-top-of-is-asked-after",
+          "a-line-that-had-no-vat-in-its-price-is-said-to-have-had-it",
+          "a-line-is-held-to-the-one-that-stands-in-its-place-now",
+          "lines-that-are-all-there-are-called-incomplete-over-the-ceiling",
+          "words-typed-at-a-venue-that-has-said-nothing-are-taken-away",
+          "a-line-that-is-too-much-counts-as-one-that-is-not-complete",
+          "a-quote-that-is-too-much-counts-as-one-that-is-not-complete",
+          "a-template-that-keeps-the-lines-loses-the-tick-over-them",
+          "a-template-with-lines-of-its-own-keeps-the-old-lines-tick",
+          "a-list-is-held-to-say-otherwise-by-the-order-of-its-occasions",
+          "a-list-from-an-api-that-says-nothing-of-vat-says-otherwise",
+          "several-days-not-counted-yet-are-said-as-one",
+          "what-has-just-changed-stands-right-on-what-the-version-comes-to"
+        ]
+      }
+    },
+    "n": {
+      "steps": [],
+      "faults": {
+        "against": "against-n.txt",
+        "pkg": "web",
+        "names": [
+          "a-refusal-stands-after-the-venue-has-turned-back",
+          "the-total-that-a-save-waited-for-arrives-in-silence",
+          "each-total-after-the-one-waited-for-is-said-too",
+          "the-start-line-never-asks-after-the-old-prices",
+          "try-again-goes-as-it-is-pressed-and-the-focus-with-it",
+          "the-focus-is-not-taken-to-the-total-that-was-asked-for",
+          "the-focus-is-taken-from-whoever-has-gone-on-meanwhile",
+          "an-open-price-list-keeps-the-sentence-from-before-the-turn",
+          "a-price-list-that-still-says-otherwise-is-asked-for-again-and-again",
+          "the-composer-does-not-tell-the-price-list-how-the-venue-stands",
+          "one-venue-s-way-is-shown-on-another-s-proposal-first",
+          "a-refusal-of-one-venue-s-proposal-turns-another-s"
+        ]
+      }
+    },
+    "k": {
+      "steps": [],
+      "faults": {
+        "against": "against-k.txt",
+        "pkg": "api",
+        "names": [
+          "only-a-venue-whose-usual-has-vat-is-told-that-its-prices-are-before-it",
+          "a-version-from-while-the-venue-was-not-registered-goes-unmarked",
+          "a-deal-s-quote-from-while-the-venue-was-not-registered-goes-unmarked",
+          "a-line-silent-on-vat-is-counted-beside-a-list-that-is-before-it",
+          "an-answer-that-comes-back-counts-from-when-it-was-first-changed",
+          "the-first-answer-of-a-venue-counts-as-a-change"
+        ]
+      }
+    }
+  }
+}

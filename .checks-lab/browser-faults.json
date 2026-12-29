@@ -1,0 +1,8 @@
+[
+ {
+  "name": "the longest word of a line's VAT has to fit beside Remove",
+  "file": "packages/web/src/components/dashboard/proposals/ProposalsDesk.css",
+  "from": ".pr-line__vat { grid-column: 1 / -1; justify-self: start; }",
+  "to": ".pr-line__vat { justify-self: start; }"
+ }
+]

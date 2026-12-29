@@ -8,6 +8,7 @@ import type {
   RequestKind,
   RequestState,
   RequestUrgency,
+  UnheardWords,
 } from "@omnitwin/types";
 import {
   describeObservationKind,
@@ -22,8 +23,10 @@ import {
 } from "@omnitwin/types";
 import { VENUE_TIME_ZONE, formatWallDay, formatWallTime, msToWallInput } from "../../diary/lib/board-time.js";
 import { boardDate } from "./board-day-date.js";
+import { boardTitle } from "./board-title.js";
 import { bookingStateLabel } from "../../diary/lib/board-overview.js";
 import { statedGuestCount } from "../../../lib/stated-guest-count.js";
+import { quoteUnheard } from "../../../lib/unheard-words.js";
 import { resolveTurnaroundRule } from "../../../lib/turnaround-guidelines.js";
 import { setupFrom } from "./setup-from.js";
 
@@ -226,6 +229,9 @@ export interface DayBoardSlotRequest {
   /** While it is handed on and not taken yet: who it was handed to. */
   readonly handoverToUserId?: string | null;
   readonly handoverToName?: string | null;
+  /** What its client wrote that nobody here has opened, while nobody here has
+   *  it in hand: it may be finished. */
+  readonly clientWrote?: UnheardWords | null;
 }
 
 export interface DayBoardRequestSignal {
@@ -471,6 +477,9 @@ export interface UnownedRequest {
   /** "Chairs × 10 · Grand Hall · waiting 3 min", or "… · handed to Callum,
    *  waiting 3 min" while his taking it is waited for. */
   readonly line: string;
+  /** It is here for what its client wrote, and the line quotes that: the same
+   *  line without a name or a word of theirs, for the wall. */
+  readonly wrote?: { readonly onWall: string } | null;
 }
 
 export type NextActionKind = "request" | "slot" | "quiet";
@@ -479,8 +488,8 @@ export type NextActionKind = "request" | "slot" | "quiet";
 export interface NextAction {
   readonly kind: NextActionKind;
   /** Before the words of a request: "URGENT" for an urgent one, "Take now"
-   *  for any other, "Not taken yet" for one a colleague was handed. Null for
-   *  a slot or a quiet day. */
+   *  for any other, "Not taken yet" for one a colleague was handed, "A client
+   *  wrote" for words nobody has opened. Null for a slot or a quiet day. */
   readonly label: string | null;
   /** What to take or where to look: "Chairs × 10 · Saloon · waiting 3 min". */
   readonly words: string;
@@ -490,6 +499,8 @@ export interface NextAction {
   readonly line: string;
   readonly bookingId: string | null;
   readonly requestId: string | null;
+  /** The words for the wall, where they quote a client. */
+  readonly onWall?: string;
 }
 
 export interface DayBoard {
@@ -671,12 +682,30 @@ export function isBoardWorthy(entry: CalendarBookingEntry): boolean {
   return entry.status === "active" && entry.kind !== "prospect";
 }
 
-function unownedLine(request: DayBoardSlotRequest, roomName: string | null, nowMs: number, readerId: string | null): string {
+/** "Chairs × 10 · Grand Hall". */
+function askedWhere(request: DayBoardSlotRequest, roomName: string | null): string {
   const what = request.quantity === null
     ? describeRequestKind(request.kind)
     : `${describeRequestKind(request.kind)} × ${String(request.quantity)}`;
+  return roomName === null ? what : `${what} · ${roomName}`;
+}
+
+/** "Chairs × 10 · Grand Hall · Morag wrote after this was finished, 3 min ago:
+ *  “Two are broken.”": who, under what and why nobody was told in person, then
+ *  the words. */
+function unheardLine(request: DayBoardSlotRequest, wrote: UnheardWords, roomName: string | null, nowMs: number, onWall: boolean): string {
+  const minutes = Math.floor((nowMs - Date.parse(wrote.at)) / MIN_MS);
+  const ago = minutes < 1 ? "just now" : `${formatMinutes(minutes)} ago`;
+  const by = onWall ? "a client" : wrote.by;
+  const how = isOpenRequest(request)
+    ? `${by} wrote ${ago}, and ${request.ownerName ?? "whoever had this"} is no longer on the team`
+    : `${by} wrote after this was finished, ${ago}`;
+  return `${askedWhere(request, roomName)} · ${how}${onWall ? "" : `: ${quoteUnheard(wrote.words)}`}`;
+}
+
+function unownedLine(request: DayBoardSlotRequest, roomName: string | null, nowMs: number, readerId: string | null): string {
   const waiting = Math.max(0, Math.floor((nowMs - waitingSinceMs(request)) / MIN_MS));
-  const where = roomName === null ? what : `${what} · ${roomName}`;
+  const where = askedWhere(request, roomName);
   // Handed on, it is somebody's to take: who, before for how long.
   const to = request.state !== "handed-over" ? ""
     : handedTo(request, readerId) ? "handed to you, "
@@ -701,14 +730,15 @@ function nextMoment(slot: DayBoardSlot, nowMs: number, timeZone: string): string
 }
 
 /** This hallkeeper's next action: an urgent request nobody owns first, then
- *  any unowned request, then the slot nearest its next moment, then quiet.
+ *  any unowned request or what a client wrote that nobody has opened, whichever
+ *  has waited longer, then the slot nearest its next moment, then quiet.
  *  One that waits for the colleague it was handed to comes after those of the
  *  same urgency that the reader could take themselves, and never tells them
  *  to take it: an urgent one stands first on everybody's board as "URGENT",
  *  with whose it is to take.
- *  A request carries its label ("URGENT", "Take now" or "Not taken yet")
- *  apart from its words, so the board can set the label in capitals of its
- *  own. */
+ *  A request carries its label ("URGENT", "Take now", "Not taken yet" or "A
+ *  client wrote") apart from its words, so the board can set the label in
+ *  capitals of its own. */
 export function deriveNextAction(
   lanes: readonly DayBoardLane[],
   unownedRail: readonly UnownedRequest[],
@@ -720,10 +750,12 @@ export function deriveNextAction(
     ?? unownedRail.find((item) => item.forReader) ?? unownedRail[0];
   if (first !== undefined) {
     const urgent = first.urgency === "now";
-    const label = urgent ? "URGENT" : first.forReader ? "Take now" : "Not taken yet";
+    const wrote = first.wrote ?? null;
+    const label = urgent ? "URGENT" : wrote !== null ? "A client wrote" : first.forReader ? "Take now" : "Not taken yet";
     return {
       kind: "request", label, words: first.line, urgent, line: `${label}: ${first.line}`,
       bookingId: first.bookingId, requestId: first.id,
+      ...(wrote === null ? {} : { onWall: wrote.onWall }),
     };
   }
   const order: Readonly<Record<DayBoardState, number>> = {
@@ -829,9 +861,12 @@ export function deriveDayBoard(
   const observationsByBooking = groupObservationsByBooking(observations);
   const bookings: CalendarBookingEntry[] = [];
   const phases: CalendarPhaseEntry[] = [];
+  const titles = new Map<string, { readonly written: string; readonly shown: string }>();
   for (const entry of response.entries) {
     if (entry.entryType === "booking") {
-      if (isBoardWorthy(entry)) bookings.push(entry);
+      const shown = boardTitle(entry, timeZone);
+      titles.set(entry.id, { written: entry.title, shown });
+      if (isBoardWorthy(entry)) bookings.push({ ...entry, title: shown });
     } else {
       phases.push(entry);
     }
@@ -844,8 +879,13 @@ export function deriveDayBoard(
   for (const conflict of response.conflicts.conflicts) {
     if (conflict.type !== "insufficient_turnaround") continue;
     const target = conflict.severity === "blocking" ? blockingByBooking : warningByBooking;
+    // The server's words quote each booking by the title it was written under.
+    const explanation = conflict.entryIds.reduce((words, entryId) => {
+      const title = titles.get(entryId);
+      return title === undefined ? words : words.replace(`"${title.written}"`, () => `"${title.shown}"`);
+    }, conflict.explanation);
     for (const entryId of conflict.entryIds) {
-      target.set(entryId, conflict.explanation);
+      target.set(entryId, explanation);
     }
   }
 
@@ -1135,8 +1175,9 @@ export function deriveDayBoard(
   const nextBoundaryMs = boundaries.length === 0 ? null : Math.min(...boundaries);
 
   const rail: UnownedRequest[] = requests
-    .filter((request) => isOpenRequest(request) && unowned(request))
+    .filter((request) => (request.clientWrote ?? null) !== null || (isOpenRequest(request) && unowned(request)))
     .map((request) => {
+      const wrote = request.clientWrote ?? null;
       const roomName = request.roomId !== undefined
         ? roomNameById.get(request.roomId) ?? null
         : request.bookingId === null
@@ -1148,11 +1189,22 @@ export function deriveDayBoard(
         roomName,
         kind: request.kind,
         quantity: request.quantity,
-        urgency: request.urgency,
+        // What was urgent and is finished presses nobody now.
+        urgency: isOpenRequest(request) ? request.urgency : "routine",
         state: request.state,
-        waitingSinceMs: waitingSinceMs(request),
-        forReader: request.state !== "handed-over" || handedTo(request, readerId),
-        line: unownedLine(request, roomName, nowMs, readerId),
+        ...(wrote === null
+          ? {
+            waitingSinceMs: waitingSinceMs(request),
+            forReader: request.state !== "handed-over" || handedTo(request, readerId),
+            line: unownedLine(request, roomName, nowMs, readerId),
+          }
+          // What a client wrote is anybody's to open, whoever had the request.
+          : {
+            waitingSinceMs: Date.parse(wrote.at),
+            forReader: true,
+            line: unheardLine(request, wrote, roomName, nowMs, false),
+            wrote: { onWall: unheardLine(request, wrote, roomName, nowMs, true) },
+          }),
       };
     })
     // Urgent first, then the longest wait: the order the panel says it keeps
