@@ -788,6 +788,9 @@ describe("RoomSelector — the HUD slot", () => {
 
   it("pins every placement number the model used to the stylesheet it came from", () => {
     for (const declaration of [
+      "top: calc(18px + env(safe-area-inset-top));", // .vv-twin-mode
+      "top: calc(62px + env(safe-area-inset-top));", // .vv-twin-surface
+      "right: calc(18px + env(safe-area-inset-right));", // …and the whole right-hand column
       "bottom: calc(64px + env(safe-area-inset-bottom));", // .vv-twin-coach
       "bottom: calc(14px + env(safe-area-inset-bottom));", // .vv-twin-viewer-disclosure
       "bottom: calc(10px + env(safe-area-inset-bottom));", // …at ≤480px
@@ -804,8 +807,11 @@ describe("RoomSelector — the HUD slot", () => {
 
     for (const declaration of [
       "top: calc(62px + env(safe-area-inset-top));",
+      "left: calc(18px + env(safe-area-inset-left));",
+      "width: min(340px, calc(100vw - 150px));",
       "max-height: calc(100dvh - 200px);",
       "top: calc(56px + env(safe-area-inset-top));",
+      "width: min(320px, calc(100vw - 130px));",
       "max-height: calc(100dvh - 230px);",
       "--vv-dossier-bottom-clearance: 103px;",
       "--vv-dossier-bottom-clearance: 135px;",
@@ -818,6 +824,7 @@ describe("RoomSelector — the HUD slot", () => {
 
     for (const declaration of [
       "bottom: calc(56px + env(safe-area-inset-bottom));",
+      "max-width: min(300px, calc(100vw - 110px));",
       "bottom: calc(88px + env(safe-area-inset-bottom));",
       "gap: 8px;",
       "padding: 6px 32px 6px 0;",
