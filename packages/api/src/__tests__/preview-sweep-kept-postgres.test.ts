@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { cleanupPreviewConfigurations } from "../services/cleanup.js";
+import { hoursUntilRemoved } from "../services/plan-keep.js";
 
 // ---------------------------------------------------------------------------
 // The preview sweep removes only a plan nobody is using (release audit
@@ -262,6 +263,7 @@ describe.skipIf(explicitUrl === undefined)("the preview sweep keeps what a plan 
         if (typeof row !== "object" || row === null) throw new Error(`No row was written to ${table}`);
         const written: Readonly<Record<string, unknown>> = { ...row };
 
+        const said = await hoursUntilRemoved(tx, referredTo, NOW);
         try {
           await cleanupPreviewConfigurations(tx, NOW);
         } catch (error) {
@@ -270,6 +272,8 @@ describe.skipIf(explicitUrl === undefined)("the preview sweep keeps what a plan 
         }
 
         const left = await plansLeft(tx, [referredTo, nothingRefersTo]);
+        // Whoever made the plan has been told that it stays, or that it goes: by the same rule, for every key.
+        if ((said === null) !== left.has(referredTo)) throw new Error(`${key}: its maker is told ${String(said)} hours, and the sweep ${left.has(referredTo) ? "keeps" : "removes"} it`);
         const others = primaryKey.filter((name) => name !== column);
         const sameRow = others.length === 0
           ? sql`${sql.identifier(column)} = ${referredTo}::uuid`
@@ -302,7 +306,7 @@ describe.skipIf(explicitUrl === undefined)("the preview sweep keeps what a plan 
       ORDER BY 1`);
     // A key missing from KEYS is a table the sweep has not been told about:
     // decide whether its rows keep a plan (add it to PLAN_KEPT_BY in
-    // services/cleanup.ts) or go with it, then record that in KEYS.
+    // services/plan-keep.ts) or go with it, then record that in KEYS.
     expect(keys.rows.map((row) => row.key)).toEqual(Object.keys(KEYS).sort());
   });
 

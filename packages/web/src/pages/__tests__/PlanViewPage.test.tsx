@@ -85,6 +85,17 @@ describe("view-only plan page", () => {
     expect(document.title).toBe("Grand Hall plan — Trades Hall Glasgow");
   });
 
+  it.each([
+    ["organiser", null, "Drawn by the organiser; not approved by the venue."],
+    // Half past midnight in Glasgow on the 18th.
+    ["approved", "2026-10-17T23:30:00.000Z", "Approved by the venue on 18 October 2026."],
+    ["put-away", null, "The venue has put this plan away."],
+  ] as const)("says how a plan stands that is somebody's by now: %s", async (kind, approvedAt, line) => {
+    mocks.fetch.mockResolvedValue({ ...VIEW, standing: { kind, approvedAt } });
+    open();
+    expect((await screen.findByTestId("plan-view-provenance")).textContent).toBe(`${line}Last changed 17 October 2026, 14:02.`);
+  });
+
   it("offers nothing that edits, no price and no planner address", async () => {
     mocks.fetch.mockResolvedValue(VIEW);
     open();
