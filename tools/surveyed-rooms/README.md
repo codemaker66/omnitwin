@@ -15,7 +15,7 @@ build (`build-room.py`) reads every room fact from the config; the Grand Hall's 
 | `roomlib.py` | frames, wall geometry and view generation (standard library only) |
 | `check_room.py` | validates a config against the schema, then checks its geometry |
 | `prove-grand-hall.py` | the proof that the Grand Hall's config carries today's values |
-| `build-room.py`, `build-room.sh` | the survey build for any room, from its config |
+| `build-room.py` | the survey build for any room, from its config |
 | `roombuild/` | the build's steps (one process per step) |
 | `render-depth-room.mjs` | depth cubemaps for the config's stations |
 | `relief-mesh-room.mjs` | meshes depth maps into a GHR1 file from a job file |
@@ -23,7 +23,7 @@ build (`build-room.py`) reads every room fact from the config; the Grand Hall's 
 | `measure/saloon/` | the scripts that measured the Saloon (`32_glass_split.py`: where its glass changes plane) |
 | `measure/walls/` | measures of a finished build's wall photographs, for judging a change to how the walls are coloured on a real room: `compare_builds.py` (two builds, on the texels whose station changed: as rates, and as pairs that turned worse, turned better or stayed, by texel and by connected patch, beside the same count on clean texels), `doubtful_rules.py` (the rules for a doubtful view, each view against its own station's clean wall), `raw_bar_chance.py` (how often `compare_builds.py`'s per-wall tests, read raw, would name some wall by chance on their own patch counts), `changed_crops.py` (where two builds' walls differ, to be looked at), `unlike_reference_crops.py` (the texels one build gives a station that is neither an earlier build's nor a reference build's, cut out cluster by cluster to be looked at), `three_way.py` (three builds side by side at named places, from the atlas or the walls step's photographs), `forecast_labels.py` (the labels step as coded, run on a build's saved statistics: a forecast of a build's labels before it is built), `labels_diff.py` (where two builds label a texel differently, by kind, whether that is as forecast, and with `--photographs` whether a wall labelled the same in both has the same photograph files, array for array), `former_holes.py` (a view against the atlas step's fill, for texels a build left without a station), `stations_in_box.py` (which stations coloured a box of a wall in two builds), `patch_seams.py` (one build's patches replayed with the atlas step's own patch function: for each feathered edge of each patch, how much of what lies beneath it is the photograph of a thing that stood before the wall, or the atlas step's fill of a place no station coloured, when the patch was laid and with every patch applied). They take the builds' work folders; no scan data is kept with them |
 | `tests/` | T0 static, T1 units, T3 an analytic room, T4 the gates that neither the Grand Hall nor T3 opens, and single steps on small walls |
-| `.gitattributes` | keeps the configs, the schema and the shell scripts LF on every checkout |
+| `.gitattributes` | keeps the configs and the schema LF on every checkout |
 
 `roomlib.py`, `check_room.py` and `prove-grand-hall.py` run under `python -X utf8 -I` with the
 standard library only. The build and its proofs need numpy and
@@ -285,7 +285,6 @@ statistics.
     python -X utf8 tools/surveyed-rooms/build-room.py <room.json> <work-dir> [--publish DIR]
         [--from STEP] [--to STEP] [--inputs-from DIR [--reuse-depth]] [--twin URL] [--plan]
         [--expect-legacy] [--relief keep|rebuild] [--list] [--only ID] [--resume]
-    bash tools/surveyed-rooms/build-room.sh <room.json> <work-dir> [<publish-dir>]
 
 | # | Step | Runs (in the work directory) | From `tools/grand-hall-survey` |
 | --- | --- | --- | --- |

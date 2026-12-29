@@ -2013,14 +2013,6 @@ class SurveyScripts(unittest.TestCase):
                 f.write(f'{{ id: "w-{i}", kind: "window", wall: "window", centre: windowU({i}), width: 1, sill: 1, head: 2 }}\n')
         self.assertEqual([round(o["centreX"], 9) for o in skyline.read_openings(made_up)], [3, 2, 1, 0, -1])
 
-    @unittest.skipUnless(os.path.exists(os.path.join(ROOMS, "..", "..", ".git")), "not a git checkout: nothing to ask")
-    def test_every_shell_script_is_checked_out_with_line_ends_bash_can_read(self):
-        def git(*args):
-            return subprocess.run(["git", *args], cwd=os.path.dirname(os.path.dirname(ROOMS)), capture_output=True, text=True, check=True).stdout.splitlines()
-        scripts = git("ls-files", "tools/grand-hall-survey/*.sh", "tools/surveyed-rooms/*.sh")
-        self.assertIn("tools/surveyed-rooms/build-room.sh", scripts)
-        self.assertEqual(git("check-attr", "eol", "--", *scripts), [f"{script}: eol: lf" for script in scripts])
-
     def test_the_saloons_first_check_runs_without_a_second_dump(self):
         work = os.path.join(T0, "saloon-check")
         shutil.rmtree(work, ignore_errors=True)
