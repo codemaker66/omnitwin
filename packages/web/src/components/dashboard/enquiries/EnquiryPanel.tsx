@@ -113,6 +113,8 @@ interface EnquiryPanelProps {
    *  control is not offered at all, rather than offered and refused. */
   readonly canCreateOpportunity: boolean;
   readonly creatingOpportunity: boolean;
+  /** Whether the layout is still what came with the enquiry, read since it was opened; null while nobody knows. */
+  readonly layoutAsSent: boolean | null;
   /** Why Create opportunity failed, said beside it; null when it has not. */
   readonly opportunityFailure: string | null;
   /** Where the enquiry stands in the Diary; null when the reader reads no
@@ -261,6 +263,7 @@ export function EnquiryPanel(props: EnquiryPanelProps): ReactElement {
         {request === null && (
           <>
             <EnquiryTools enquiry={enquiry} canCreateOpportunity={props.canCreateOpportunity}
+              layoutAsSent={props.layoutAsSent}
               creatingOpportunity={props.creatingOpportunity} opportunityFailure={props.opportunityFailure}
               onCreateOpportunity={props.onCreateOpportunity} />
             {props.canDraftWithAI && <EnquiryDrafts enquiry={enquiry} />}
@@ -818,8 +821,9 @@ function ConfirmStep({ enquiry, to, room, diary, saving, failure, onConfirm, onC
 // Tools, drafts, timeline
 // ---------------------------------------------------------------------------
 
-function EnquiryTools({ enquiry, canCreateOpportunity, creatingOpportunity, opportunityFailure, onCreateOpportunity }: {
+function EnquiryTools({ enquiry, layoutAsSent, canCreateOpportunity, creatingOpportunity, opportunityFailure, onCreateOpportunity }: {
   readonly enquiry: Enquiry;
+  readonly layoutAsSent: boolean | null;
   readonly canCreateOpportunity: boolean;
   readonly creatingOpportunity: boolean;
   readonly opportunityFailure: string | null;
@@ -830,13 +834,20 @@ function EnquiryTools({ enquiry, canCreateOpportunity, creatingOpportunity, oppo
   // only the commercial team is offered it at all. Holding a date lives with
   // the Diary's answer, In the Diary.
   const offersOpportunity = canCreateOpportunity && enquiry.state !== "approved" && enquiry.state !== "draft";
+  const layoutNoteId = useId();
   if (!offersOpportunity && enquiry.configurationId === null) return null;
+  // "Open their layout" opens it as it is saved now, which need not be what came with this enquiry. That it still is, is
+  // said only when it was read since the enquiry was opened.
+  const layoutNote = enquiry.configurationId === null || enquiry.planSent === undefined ? null
+    : enquiry.planSent.savedSince || layoutAsSent === false ? "Their layout has been changed since they sent this enquiry."
+      : layoutAsSent === true ? "Their layout is as it was when they sent this enquiry." : null;
   return (
     <section className="enq-section">
       <h3>Tools</h3>
       <div className="enq-actions">
         {enquiry.configurationId !== null && (
-          <a className="enq-quiet" href={`/plan/${enquiry.configurationId}`} target="_blank" rel="noreferrer">
+          <a className="enq-quiet" href={`/plan/${enquiry.configurationId}`} target="_blank" rel="noreferrer"
+            aria-describedby={layoutNote === null ? undefined : layoutNoteId}>
             Open their layout <ArrowUpRight size={16} aria-hidden="true" />
             <span className="vv-sr-only"> (opens in a new tab)</span>
           </a>
@@ -849,6 +860,7 @@ function EnquiryTools({ enquiry, canCreateOpportunity, creatingOpportunity, oppo
           </button>
         )}
       </div>
+      {layoutNote !== null && <p className="enq-tools__note" id={layoutNoteId}>{layoutNote}</p>}
       {offersOpportunity && opportunityFailure !== null && <p className="enq-confirm__error" role="alert">{opportunityFailure}</p>}
     </section>
   );

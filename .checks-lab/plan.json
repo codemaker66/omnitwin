@@ -1,0 +1,4 @@
+{ "parts": { "1": { "steps": [
+  { "name": "browsers", "run": "bash .checks-lab/install-browsers.sh" },
+  { "name": "walk", "run": "bash .checks-lab/walk.sh" }
+] } } }

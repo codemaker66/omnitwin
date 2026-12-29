@@ -1492,6 +1492,10 @@ export const configurationViewTokens = pgTable("configuration_view_tokens", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  /** Whether it goes on when the plan is saved to an account: as its maker was told when it was made. */
+  outlivesClaim: boolean("outlives_claim").notNull().default(false),
+  /** Who of the venue's team made it, for a link to a plan that is the venue's own: it stops when they leave. */
+  madeBy: uuid("made_by").references(() => users.id, { onDelete: "set null" }),
 }, (table) => [
   unique("configuration_view_tokens_token_hash_unique").on(table.tokenHash),
   check("configuration_view_tokens_token_hash_shape", sql`${table.tokenHash} ~ '^[a-f0-9]{64}$'`),
