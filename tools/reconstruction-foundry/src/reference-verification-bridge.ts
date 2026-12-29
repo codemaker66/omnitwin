@@ -648,20 +648,6 @@ function assertSourceStateDisjoint(sourcePath: string, stateRoot: string): void 
   }
 }
 
-async function pathEntryExistsNoFollow(path: string): Promise<boolean> {
-  try {
-    await lstat(path, { bigint: true });
-    return true;
-  } catch (error) {
-    if (isNodeError(error) && error.code === "ENOENT") return false;
-    return fail(
-      "REFERENCE_PRIVATE_STATE_UNAVAILABLE",
-      "The default private state path could not be inspected safely.",
-      error,
-    );
-  }
-}
-
 function assertSameDirectoryObject(
   expected: { readonly canonicalPath: string; readonly metadata: BigIntStats },
   observed: { readonly canonicalPath: string; readonly metadata: BigIntStats },
@@ -722,17 +708,15 @@ export async function prepareDefaultReferenceVerificationPrivateStateRootV0(
     "The trusted profile base changed before the private state folder could be prepared.",
   );
 
-  if (!(await pathEntryExistsNoFollow(childPath))) {
-    try {
-      await mkdir(childPath, { mode: 0o700 });
-    } catch (error) {
-      if (!isNodeError(error) || error.code !== "EEXIST") {
-        return fail(
-          "REFERENCE_DEFAULT_PRIVATE_STATE_CREATE_FAILED",
-          "The one app-private state folder could not be created safely.",
-          error,
-        );
-      }
+  try {
+    await mkdir(childPath, { mode: 0o700 });
+  } catch (error) {
+    if (!isNodeError(error) || error.code !== "EEXIST") {
+      return fail(
+        "REFERENCE_DEFAULT_PRIVATE_STATE_CREATE_FAILED",
+        "The one app-private state folder could not be created safely.",
+        error,
+      );
     }
   }
   const childBeforeFinalCheck = await inspectExistingPrivateDirectory(
