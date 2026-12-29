@@ -295,6 +295,44 @@ export function boardMeetingSheet(): HallkeeperSheetV2 {
   };
 }
 
+/** What the sheets below say of every noted piece, word for word. */
+export const ONE_ALLERGY = "Nut allergy at this table: no nuts in the favours";
+
+/**
+ * Two kinds of table with the same allergy. The dinner's stand in two parts of
+ * the room, one guest's chair and the cake table have it too, and its setup
+ * has a page of its own; the supper's setup is short enough for page 1. At the
+ * third, as short, it is the cake table and a guest's chair at the other table
+ * that have it, and that table itself says nothing.
+ */
+export function oneAllergySheet(size: "dinner" | "supper" | "guest at a supper"): HallkeeperSheetV2 {
+  const layout = new Layout();
+  if (size === "supper") {
+    layout.round(-3, 0, 8, ONE_ALLERGY, "Table 1");
+    layout.place("6ft Trestle Table", 3, 0, { notes: ONE_ALLERGY, label: "Table 2" });
+  } else if (size === "guest at a supper") {
+    const group = fixtureId();
+    layout.place("6ft Trestle Table", 3, 0, { groupId: group, label: "Table 2" });
+    layout.place("Chiavari Wedding Chair", 3, 0.75, { groupId: group, notes: ONE_ALLERGY });
+    layout.place("Cake Cutting Table", -3, 0, { notes: ONE_ALLERGY });
+  } else {
+    layout.round(-6, 0, 10, ONE_ALLERGY, "Table 1");
+    layout.round(-2, 0, 10, undefined, "Table 2");
+    layout.round(2, 0, 10, undefined, "Table 3");
+    layout.round(6, 0, 10, "Keep the aisle side clear", "Table 4");
+    const group = fixtureId();
+    layout.place("6ft Trestle Table", 0, -4, { groupId: group, notes: ONE_ALLERGY, label: "Top table" });
+    for (const x of [-0.5, 0.5]) layout.place("Chiavari Wedding Chair", x, -4.75, { groupId: group, rotationY: Math.PI, ...(x > 0 ? { notes: ONE_ALLERGY } : {}) });
+    layout.place("Cake Cutting Table", 5, -4, { notes: ONE_ALLERGY });
+  }
+  return {
+    ...weddingSheet(),
+    config: { id: "5c0f7a18-2d3e-4b6a-9f10-7e8d9c0b1a27", name: "Allergy evening", guestCount: { dinner: 42, supper: 8, "guest at a supper": 1 }[size], layoutStyle: "dinner-rounds" },
+    ...(size === "dinner" ? {} : { instructions: null }),
+    ...build(layout, GRAND_HALL),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // 3. A draft with nothing in it yet: no booking, no rows, no plan.
 // ---------------------------------------------------------------------------

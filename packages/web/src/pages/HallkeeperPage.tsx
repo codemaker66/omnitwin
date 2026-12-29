@@ -38,11 +38,13 @@ import {
   buildDoorScheduleSummary,
   dietaryTotal,
   hasDietaryContent,
+  seatedChairNotesOnPlan,
 } from "@omnitwin/types";
 import { API_URL } from "../config/env.js";
 import { getAuthToken } from "../api/client.js";
 import { SENT_BY_THE_SHEET, useKeptWorkAtSignIn } from "../components/auth/kept-work-at-sign-in.js";
 import { InstructionsBanner, hasPlannerBrief } from "../components/hallkeeper/InstructionsBanner.js";
+import { CHAIR_NOTES_HEADING, chairsCounted } from "../components/hallkeeper/ChairNotes.js";
 import { InteractiveFloorPlan } from "../components/hallkeeper/InteractiveFloorPlan.js";
 import { HallkeeperStatusBanner } from "../components/hallkeeper/HallkeeperStatusBanner.js";
 import { HallkeeperWorkspace } from "../components/hallkeeper/HallkeeperWorkspace.js";
@@ -1586,6 +1588,7 @@ export function HallkeeperPage(): React.ReactElement {
   const instructions = parsedInstructions.success ? parsedInstructions.data : null;
   const approval = data.approval ?? null;
   const doorSummary = instructions === null ? null : buildDoorScheduleSummary(instructions.doorSchedule);
+  const chairNotes = seatedChairNotesOnPlan(data);
   // The day guests come in, as the PDF counts it: the notes and the doors date a time on any other.
   const eventDay = data.timing === null ? null : venueDay(Date.parse(data.timing.eventStart), data.venue.timezone);
   // From when the shared checks are, on the venue's clock, while they cannot be read again.
@@ -1641,7 +1644,11 @@ export function HallkeeperPage(): React.ReactElement {
       <HallkeeperStatusBanner key={data.config.id} configId={data.config.id} approved={approval !== null} timeZone={data.venue.timezone} />
       {approval !== null && <ApprovalStampBanner approval={approval} timezone={data.venue.timezone} />}
       <p>{progressUnavailable ? "Shared checks unavailable" : `${String(counts.checkedRows)} of ${String(counts.totalRows)} setup rows checked${checksReadAt === null ? "" : `; other people's checks as read at ${checksReadAt}`}`}</p>
-      <InteractiveFloorPlan floorPlan={data.floorPlan} room={data.space} phases={data.phases} highlightedRowKey={null} onMarkerClick={() => undefined} />
+      <InteractiveFloorPlan floorPlan={data.floorPlan} room={data.space} phases={data.phases} highlightedRowKey={null} onMarkerClick={() => undefined} chairNotes={chairNotes} />
+      {chairNotes.length > 0 && <section className="hk-chair-notes">
+        <h3>{CHAIR_NOTES_HEADING}</h3>
+        <ul>{chairNotes.map(({ number, note, chairs }) => <li key={note}><strong>{number}</strong><span>{note} ({chairsCounted(chairs.length)})</span></li>)}</ul>
+      </section>}
       {data.phases.map((phase) => <PhaseBlock key={phase.phase} phase={phase} checks={checks} onToggle={handleToggle}
         highlightedRowKey={null} onHighlightRow={() => undefined} isCollapsed={false} onToggleCollapse={() => undefined} disabled={progressUnavailable || checksReadOnly} />)}
       {instructions !== null && <InstructionsBanner instructions={instructions} timezone={data.venue.timezone} eventDay={eventDay} />}

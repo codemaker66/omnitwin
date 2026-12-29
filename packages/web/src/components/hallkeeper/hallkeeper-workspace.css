@@ -736,6 +736,75 @@
   color: #7b8972;
   padding: 10px 0 10px 9px;
 }
+/* The planner's notes on single chairs at the tables, which have no line in the list under them. */
+.hkf-chair-notes {
+  margin: 0 19px 14px;
+  padding: 11px 4px 5px 12px;
+  border: 1px solid #ecd9c3;
+  border-radius: 8px;
+  background: #fbf4ea;
+}
+.hkf-chair-notes ul {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+.hkf-chair-notes li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-block: 4px;
+  border-radius: 6px;
+}
+.hkf-chair-notes li + li {
+  border-top: 1px solid #ecd9c3;
+}
+.hkf-chair-notes li.hkf-highlighted {
+  background: #f3e2c8;
+}
+.hkf-chair-notes .hkf-locate {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  color: #6d5640;
+}
+.hkf-chair-note {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.hkf-chair-note small {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+}
+.hkf-note-number {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 5px;
+  border-radius: 12px;
+  background: #986246;
+  color: #fffdf7;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+/* The plan is drawn a thousand units wide on every screen: its numbers are drawn larger where it is shown smaller. */
+.hkf-app .hkf-note-mark {
+  transform: scale(1.4);
+}
+.hkf-app [data-chair-note]:focus-visible {
+  outline: var(--vv-focus-ring);
+  outline-offset: 2px;
+}
 .hkf-pagination {
   display: flex;
   align-items: center;
@@ -1266,6 +1335,22 @@ a.hkf-keep-action {
   .hkf-plan-footer > span {
     width: auto;
     font-size: 12px;
+  }
+  /* A note has the width of the phone, and the buttons stand under it. */
+  .hkf-plan-footer:has(> .hkf-chair-note) {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .hkf-plan-footer > .hkf-chair-note {
+    flex-basis: 100%;
+    font-size: 16px;
+  }
+  .hkf-plan-footer > .hkf-chair-note ~ button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .hkf-app .hkf-note-mark {
+    transform: scale(2.3);
   }
   .hkf-phone-switch {
     display: flex;
