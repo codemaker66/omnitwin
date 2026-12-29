@@ -21,6 +21,5 @@ describe("decisionAge", () => {
   it("says nothing more than a week out, or without a decision date", () => {
     expect(decisionAge("2026-09-24T11:00:00.000Z", NOW)).toBeNull();
     expect(decisionAge(null, NOW)).toBeNull();
-    expect(decisionAge("not a date", NOW)).toBeNull();
   });
 });

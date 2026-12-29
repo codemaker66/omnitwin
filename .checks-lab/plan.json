@@ -1,0 +1,148 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "check-sh",
+     "dir": ".",
+     "run": "env -u CI -u GITHUB_ACTIONS -u LAB_PG $(env | grep -o '^VENVIEWER_[A-Z0-9_]*' | sed 's/^/-u /' | tr '\\n' ' ') CHECK_SECONDS=2000 bash scripts/check.sh"
+    },
+    {
+     "name": "every-type",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "site-built-now",
+     "dir": ".",
+     "run": "test ! -e packages/web/src/stores/rail-drop-store.ts && pnpm --filter @omnitwin/types build && cd packages/web && rm -rf dist && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && rm -rf /tmp/site-now && cp -r dist /tmp/site-now && echo \"the site's files: $(find /tmp/site-now -type f | wc -l)\""
+    },
+    {
+     "name": "built-site-tests",
+     "dir": "packages/web",
+     "run": "REQUIRE_WEB_DIST=1 node node_modules/vitest/vitest.mjs run src/__tests__/twin-chunk-budget.test.ts src/__tests__/public-copy-sweep.test.ts src/__tests__/hud-chunk-isolation.test.ts src/__tests__/bundle-splitting.test.ts"
+    },
+    {
+     "name": "site-built-with-the-first-commit",
+     "dir": ".",
+     "run": "test -e packages/web/src/stores/rail-drop-store.ts && ! grep -q AUTO_2_EDGES packages/web/src/stores/visibility-store.ts && pnpm --filter @omnitwin/types build && cd packages/web && rm -rf dist && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && rm -rf /tmp/site-first && cp -r dist /tmp/site-first && echo \"the site's files: $(find /tmp/site-first -type f | wc -l)\"",
+     "old": [
+      {
+       "commit": "0e673c0af27c005383ecb3abd6c4ff4eaa21e67b",
+       "paths": [
+        "packages/web/src/App.css",
+        "packages/web/src/App.tsx",
+        "packages/web/src/__tests__/App.test.tsx",
+        "packages/web/src/components/MarkupPersistence.tsx",
+        "packages/web/src/components/PlacementHint.tsx",
+        "packages/web/src/components/__tests__/TapeMeasure.test.ts",
+        "packages/web/src/components/__tests__/Toolbar.test.ts",
+        "packages/web/src/components/ai/AIDraftPanel.tsx",
+        "packages/web/src/components/dashboard/OnboardingView.css",
+        "packages/web/src/components/dashboard/inventory/InventoryPanel.css",
+        "packages/web/src/components/editor/MobilePlannerChrome.css",
+        "packages/web/src/components/editor/__tests__/PlannerCommandDeck.test.tsx",
+        "packages/web/src/components/editor/__tests__/TimelinePreviewFurniture.test.ts",
+        "packages/web/src/components/editor/cockpit/CockpitBottom.css",
+        "packages/web/src/components/editor/cockpit/CockpitMinimap.css",
+        "packages/web/src/components/editor/cockpit/CockpitMinimap.tsx",
+        "packages/web/src/components/editor/cockpit/CockpitRightDock.tsx",
+        "packages/web/src/components/editor/cockpit/FurnitureInspectionDock.css",
+        "packages/web/src/components/editor/cockpit/FurnitureInspectionDock.tsx",
+        "packages/web/src/components/editor/cockpit/PhaseLayoutSnapshotAction.css",
+        "packages/web/src/components/editor/cockpit/PlannerCockpit.css",
+        "packages/web/src/components/editor/cockpit/PlannerCockpit.tsx",
+        "packages/web/src/components/editor/cockpit/ReferenceViewer.css",
+        "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+        "packages/web/src/components/editor/cockpit/RoomResolveCaption.css",
+        "packages/web/src/components/editor/cockpit/__tests__/CockpitRightDock.test.tsx",
+        "packages/web/src/components/editor/cockpit/__tests__/FurnitureInspectionDock.test.tsx",
+        "packages/web/src/components/editor/cockpit/when-ribbon-entry.ts",
+        "packages/web/src/components/editor/cockpit/when-ribbon.css",
+        "packages/web/src/components/event-architect/EventBriefReader.css",
+        "packages/web/src/components/planner-chrome/Controls.tsx",
+        "packages/web/src/components/planner-chrome/Keys.tsx",
+        "packages/web/src/components/planner-chrome/Rail.tsx",
+        "packages/web/src/components/planner-chrome/__tests__/rail.test.tsx",
+        "packages/web/src/components/planner-chrome/caption.css",
+        "packages/web/src/components/planner-chrome/catalogue.css",
+        "packages/web/src/components/planner-chrome/chrome.css",
+        "packages/web/src/components/planner-chrome/slate.css",
+        "packages/web/src/components/requests/ChimeToggle.tsx",
+        "packages/web/src/components/shared/RouteArrival.css",
+        "packages/web/src/components/truth/TruthModeIndicator.tsx",
+        "packages/web/src/components/truth/__tests__/TruthModeIndicator.test.tsx",
+        "packages/web/src/features/trades-house/convener/convener-state.ts",
+        "packages/web/src/features/trades-house/craft-quiz-model.ts",
+        "packages/web/src/lib/__tests__/layout-capacity.test.ts",
+        "packages/web/src/pages/AuthPage.css",
+        "packages/web/src/pages/GuestListPage.css",
+        "packages/web/src/pages/GuestPaperPage.css",
+        "packages/web/src/pages/RememberedNotesPage.css",
+        "packages/web/src/pages/RoomWalkPage.css",
+        "packages/web/src/pages/TradesHouseLeafletPage.css",
+        "packages/web/src/pages/diary/lib/__tests__/decision-age.test.ts",
+        "packages/web/src/pages/diary/lib/decision-age.ts",
+        "packages/web/src/pages/diary/lib/touch-scroll.ts",
+        "packages/web/src/pages/diary/lib/undo-stack.ts",
+        "packages/web/src/pages/hallkeeper/HallkeeperRoomPlansPage.tsx",
+        "packages/web/src/pages/hallkeeper/hallkeeper-walkthrough.css",
+        "packages/web/src/pages/hallkeeper/hallkeeper-walkthrough.html",
+        "packages/web/src/stores/__tests__/catalogue-store.test.ts",
+        "packages/web/src/stores/__tests__/cockpit-store.test.ts",
+        "packages/web/src/stores/__tests__/measurement-store.test.ts",
+        "packages/web/src/stores/__tests__/rail-drop-store.test.ts",
+        "packages/web/src/stores/catalogue-store.ts",
+        "packages/web/src/stores/cockpit-store.ts",
+        "packages/web/src/stores/layout-timeline-preview-store.ts",
+        "packages/web/src/stores/rail-drop-store.ts",
+        "packages/web/src/styles/hallkeeper-register.css"
+       ]
+      },
+      {
+       "kept": {
+        "packages/web/src/components/editor/cockpit/CanvasLayerControls.tsx": "kept-01-CanvasLayerControls.tsx.txt",
+        "packages/web/src/features/trades-house/convener/convener-voice.ts": "kept-02-convener-voice.ts.txt",
+        "packages/web/src/stores/__tests__/guideline-store.test.ts": "kept-03-guideline-store.test.ts.txt",
+        "packages/web/src/stores/__tests__/selection-store.test.ts": "kept-04-selection-store.test.ts.txt",
+        "packages/web/src/stores/guideline-store.ts": "kept-05-guideline-store.ts.txt",
+        "packages/web/src/stores/measurement-store.ts": "kept-06-measurement-store.ts.txt",
+        "packages/web/src/stores/selection-store.ts": "kept-07-selection-store.ts.txt"
+       }
+      }
+     ]
+    },
+    {
+     "name": "site-built-before",
+     "dir": ".",
+     "run": "grep -q AUTO_2_EDGES packages/web/src/stores/visibility-store.ts && pnpm --filter @omnitwin/types build && cd packages/web && rm -rf dist && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm build && rm -rf /tmp/site-before && cp -r dist /tmp/site-before && echo \"the site's files: $(find /tmp/site-before -type f | wc -l)\"",
+     "old": {
+      "commit": "0e673c0af27c005383ecb3abd6c4ff4eaa21e67b",
+      "paths": [
+       "packages/web/src"
+      ]
+     }
+    },
+    {
+     "name": "first-commit-changes-no-byte",
+     "dir": ".",
+     "run": "node .checks-lab/compare.mjs /tmp/site-before /tmp/site-first same"
+    },
+    {
+     "name": "what-the-second-changes",
+     "dir": ".",
+     "run": "node .checks-lab/compare.mjs /tmp/site-before /tmp/site-now"
+    },
+    {
+     "name": "keep-the-sheets",
+     "dir": ".",
+     "run": "for s in before now; do mkdir -p \"$LAB_OUT/css-$s\"; find /tmp/site-$s -name '*.css' -exec cp {} \"$LAB_OUT/css-$s/\" \\; ; done; ls \"$LAB_OUT/css-now\" | wc -l"
+    }
+   ]
+  }
+ }
+}

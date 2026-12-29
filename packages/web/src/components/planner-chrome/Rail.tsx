@@ -1,6 +1,5 @@
 import {
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -17,7 +16,6 @@ import { useCatalogueStore } from "../../stores/catalogue-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
 import { useEditorStore } from "../../stores/editor-store.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
-import { useRailDropStore } from "../../stores/rail-drop-store.js";
 import { useSelectionStore } from "../../stores/selection-store.js";
 import { focusOwnsArrows, useEscapeLayer } from "../../lib/planner-keys.js";
 import { placedCount, roomCounts } from "./card-counts.js";
@@ -133,25 +131,6 @@ export function Rail(): ReactElement | null {
     const timer = window.setTimeout(() => { useCardsStore.getState().setRefusal(null); }, REFUSAL_MS);
     return () => { window.clearTimeout(timer); };
   }, [refusal]);
-
-  // Where the rail stands, for putting a piece back (C0).
-  useLayoutEffect(() => {
-    const rail = railRef.current;
-    if (hidden || rail === null) return;
-    const publish = (): void => {
-      const box = rail.getBoundingClientRect();
-      useRailDropStore.getState().setRect({ left: box.left, top: box.top, right: box.right, bottom: box.bottom });
-    };
-    publish();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(publish);
-    observer?.observe(rail);
-    window.addEventListener("resize", publish);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener("resize", publish);
-      useRailDropStore.getState().setRect(null);
-    };
-  }, [hidden]);
 
   // A card lifted off the rail follows the pointer over the rail as a token; over the floor the ghost takes it.
   useEffect(() => {
