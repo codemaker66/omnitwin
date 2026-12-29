@@ -261,12 +261,12 @@ describe.skipIf(PLATFORM_TARGET === undefined)("calls and notes, on migrated Pos
     await keep("staff", "on all of it", t);
     for (const kind of NOTE_LINK_KINDS) await keep("staff", `another's ${kind}`, { [kind]: another[kind] });
 
-    // The organisation's own note is the organisation's: other people belong to it.
+    // A note on their organisation is read with each of its people.
     expect(wordsOf(await page("staff", `contact=${t.contact}`))).toEqual([
-      "on all of it", "on the booking", "on the event", "on the deal", "on the enquiry", "on the contact",
+      "on all of it", "on the booking", "on the event", "on the deal", "on the enquiry", "on the organisation", "on the contact",
     ]);
     // Sales reads her through what sales works: not what is on the event or the booking alone.
-    expect(wordsOf(await page("sales", `contact=${t.contact}`))).toEqual(["on all of it", "on the deal", "on the enquiry", "on the contact"]);
+    expect(wordsOf(await page("sales", `contact=${t.contact}`))).toEqual(["on all of it", "on the deal", "on the enquiry", "on the organisation", "on the contact"]);
     // One thing's notes are the notes on it, not on its neighbours.
     expect(wordsOf(await page("staff", `event=${t.event}`))).toEqual(["on all of it", "on the event"]);
 
@@ -452,9 +452,12 @@ describe.skipIf(PLATFORM_TARGET === undefined)("calls and notes, on migrated Pos
       expect((at ?? "") > last, JSON.stringify(links)).toBe(true);
       last = at ?? "";
     }
-    // A call that names who it was with is theirs, not the deal's person's.
+    // A call with somebody else is on their own record: her deal would show it as hers.
     const colleague = await f.addPerson({ name: "Ross Murray" });
-    await keep("staff", "Ross rang about her deal", { contact: colleague, deal: t.deal }, "in");
+    const onBoth = await write("staff", { kind: "call", direction: "in", words: "Ross rang about her deal", links: { contact: colleague, deal: t.deal } });
+    expect([onBoth.statusCode, onBoth.json<{ code: string }>().code]).toEqual([409, "NOT_THEIRS_NOW"]);
+    expect(await lastContact(colleague)).toBeNull();
+    await keep("staff", "Ross rang about her deal", { contact: colleague }, "in");
     expect(await lastContact(t.contact)).toBe(last);
     expect(await lastContact(colleague)).not.toBeNull();
   });
@@ -547,11 +550,12 @@ describe.skipIf(PLATFORM_TARGET === undefined)("calls and notes, on migrated Pos
     expect(call.statusCode, call.body).toBe(201);
     expect(await lastContact(t.contact)).not.toBeNull();
 
-    // The deal reads them as before, and they are her notes and the venue's.
+    // The deal reads them with whose they are, and they are her notes and the venue's.
     const deal = await f.server.inject({ method: "GET", url: `/opportunities/${t.deal}`, headers: f.bearer("sales") });
     expect(deal.statusCode, deal.body).toBe(200);
     const activities = deal.json<{ data: { activities: Record<string, unknown>[] } }>().data.activities;
-    expect(activities).toEqual([data, call.json<{ data: Record<string, unknown> }>().data]);
+    const written = { direction: null, createdByName: "People Book sales" };
+    expect(activities).toEqual([{ ...data, ...written }, { ...call.json<{ data: Record<string, unknown> }>().data, ...written }]);
     const shown = await page("sales", `contact=${t.contact}`);
     expect(shown.notes.map((note) => [note.kind, note.direction, note.words])).toEqual([
       ["call", null, "Rang about the menus"], ["email", null, "Sent the menus"],

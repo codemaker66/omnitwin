@@ -28,7 +28,7 @@ import {
   users,
 } from "../db/schema.js";
 import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
-import { canAccessInternalEvent, roleReadsInternalEvents } from "../utils/query.js";
+import { canAccessInternalEvent, canEverAccessInternalEvent, roleReadsInternalEvents } from "../utils/query.js";
 import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
 import {
   serializeAcknowledgement,
@@ -37,6 +37,7 @@ import {
   serializeNotification,
 } from "../services/event-plan-lifecycle.js";
 import { pgErrorCode } from "../services/booking-mutations.js";
+import { isLineSource } from "../services/change-sheet-line.js";
 import { outsideTestVenues } from "../services/test-venue.js";
 import { outerColumn } from "../utils/outer-column.js";
 
@@ -75,6 +76,10 @@ async function requireEventAccess(
   reply: FastifyReply,
   eventId: string,
 ): Promise<EventRow | null> {
+  if (!canEverAccessInternalEvent(request.user)) {
+    void reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    return null;
+  }
   const eventRow = await loadEvent(db, eventId);
   if (eventRow === null) {
     void reply.status(404).send({ error: "Event not found", code: "NOT_FOUND" });
@@ -537,16 +542,18 @@ export async function eventPlanLifecycleRoutes(server: FastifyInstance, opts: { 
         .for("update");
       if (change === undefined) return { kind: "missing" } as const;
       if (!change.requiresHallkeeperAcknowledgement) {
-        if (change.moveChainId === null) return { kind: "not-required" } as const;
-        // A Diary move replaced by a newer one (folded in, or taken back):
-        // the floor reads the newer change instead, if one still waits.
+        const ofLine = isLineSource(change.sourceId);
+        if (change.moveChainId === null && !ofLine) return { kind: "not-required" } as const;
+        // A Diary move replaced by a newer one (folded in, or taken back), or
+        // a sheet's line that was changed again: the floor reads the newer
+        // change instead, if one still waits.
         const [newer] = await tx
           .select({ id: eventPlanChanges.id })
           .from(eventPlanChanges)
           .where(and(
             eq(eventPlanChanges.venueId, change.venueId),
             eq(eventPlanChanges.sourceId, change.sourceId),
-            eq(eventPlanChanges.moveChainId, change.moveChainId),
+            change.moveChainId === null ? eq(eventPlanChanges.eventId, change.eventId) : eq(eventPlanChanges.moveChainId, change.moveChainId),
             eq(eventPlanChanges.requiresHallkeeperAcknowledgement, true),
             notExists(tx.select({ id: eventPlanChangeAcknowledgements.id })
               .from(eventPlanChangeAcknowledgements)
