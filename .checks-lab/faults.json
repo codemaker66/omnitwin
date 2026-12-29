@@ -1,0 +1,17 @@
+{
+ "a-plan-that-was-put-back-is-read-as-a-document": {
+  "file": "packages/api/src/services/plan-earlier.ts",
+  "from": "  if (plan.planFormat === 1) return",
+  "to": "  if (plan.planFormat === 3) return"
+ },
+ "a-version-brought-back-forgets-the-guests-of-the-older-planner": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "    ...(adopted === undefined ? {} : { guestCount: plan.guestCount }),",
+  "to": "    ...(adopted === undefined || back !== undefined ? {} : { guestCount: plan.guestCount }),"
+ },
+ "what-was-kept-for-a-piece-stays-behind": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "[...(back === undefined ? [] : everyPiece(back.document)), ...everyPiece(before.stored)]",
+  "to": "[...everyPiece(before.stored)]"
+ }
+}
