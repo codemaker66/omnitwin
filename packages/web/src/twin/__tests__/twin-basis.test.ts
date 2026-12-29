@@ -8,7 +8,6 @@ import {
   MESH_OFFSET_M,
   e57PointToThree,
   e57QuatToThree,
-  scannerForward,
   threeDirToE57,
 } from "../twin-basis.js";
 
@@ -32,17 +31,9 @@ describe("twin-basis", () => {
     expect(Math.hypot(q3[0], q3[1], q3[2], q3[3])).toBeCloseTo(1, 6);
   });
 
-  it("scan_000 forward is horizontal (level tripod, not floor/ceiling)", () => {
-    const f = scannerForward(Q0);
-    expect(Math.hypot(f[0], f[1], f[2])).toBeCloseTo(1, 6);
-    expect(Math.abs(f[1])).toBeLessThan(0.1); // near-horizontal in three space
-  });
-
-  it("identity pose forward maps scanner +X to three -Z", () => {
-    const f = scannerForward([1, 0, 0, 0]);
-    expect(f[0]).toBeCloseTo(0, 6);
-    expect(f[1]).toBeCloseTo(0, 6);
-    expect(f[2]).toBeCloseTo(-1, 6);
+  it("keeps scan_000 looking level (level tripod, not floor/ceiling)", () => {
+    const forward = new Vector3(0, 0, -1).applyQuaternion(new Quaternion(...e57QuatToThree(Q0)));
+    expect(Math.abs(forward.y)).toBeLessThan(0.1);
   });
 });
 

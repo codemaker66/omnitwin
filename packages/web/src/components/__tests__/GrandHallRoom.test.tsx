@@ -29,8 +29,6 @@ import {
   WALL_ORNAMENT_SECTION_HIDE_BELOW_M,
   WAINSCOT_PANEL_TOP_Y,
   WINDOW_SILL_Y,
-} from "../GrandHallOrnaments.js";
-import {
   describeGrandHallOrnaments,
   fitWindowHeight,
   WINDOW_ARCH_RADIUS,

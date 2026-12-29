@@ -551,9 +551,6 @@ export function createDanceFloorPanelProxy(
   root.userData.provenance = "generated";
   root.userData.authority = "presentation-only";
   root.userData.measuredGeometry = false;
-  root.userData.sourceKind = "procedural-code-no-retained-source";
-  root.userData.generator = "Venviewer procedural TypeScript factory";
-  root.userData.geometryKind = "procedural-generated-stand-in";
   root.userData.limitations = [
     "No retained source image or measurement evidence exists for this legacy proxy.",
     "Appearance, parquet pattern, subframe, locks, and hidden construction are procedural planning approximations.",

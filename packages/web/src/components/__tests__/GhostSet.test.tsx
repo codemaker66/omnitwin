@@ -123,7 +123,9 @@ describe("the truthful ghost's set", () => {
     expect(screen.getByRole("alert").textContent).toBe("");
     expect(screen.queryByTestId("ghost-set-chip")).toBeNull();
     expect(canvas.element?.style.cursor).toBe("not-allowed");
-    act(() => { vi.advanceTimersByTime(80); });
+    act(() => { vi.advanceTimersByTime(79); });
+    expect(screen.getByRole("alert").textContent).toBe("");
+    act(() => { vi.advanceTimersByTime(1); });
     const chip = screen.getByRole("alert");
     expect(chip.textContent).toMatch(/^Won't fit · would overlap the round/u);
     expect(chip.textContent).toContain("Move it clear to set it down");
