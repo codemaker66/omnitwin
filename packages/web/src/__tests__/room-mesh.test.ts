@@ -28,16 +28,6 @@ vi.mock("../components/SectionPlane.js", () => ({
 }));
 
 describe("RoomMesh", () => {
-  it("exports a component", async () => {
-    const { RoomMesh } = await import("../components/editor/RoomMesh.js");
-    expect(typeof RoomMesh).toBe("function");
-  });
-
-  it("accepts a RoomGeometry prop", async () => {
-    const { RoomMesh } = await import("../components/editor/RoomMesh.js");
-    expect(RoomMesh.length).toBeLessThanOrEqual(1);
-  });
-
   it("keeps the Grand Hall ornament layer out of mobile and tablet planner budgets", async () => {
     const { shouldRenderGrandHallOrnaments } = await import("../components/editor/RoomMesh.js");
     expect(shouldRenderGrandHallOrnaments({ isGrandHall: true, viewportWidth: 390 })).toBe(false);

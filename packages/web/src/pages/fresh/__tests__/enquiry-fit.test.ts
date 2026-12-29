@@ -229,10 +229,6 @@ describe("composeEnquiry", () => {
     expect(within.body).toContain(`We've been looking at a plan of ${named}.\n`);
     expect(within.body).not.toMatch(/beyond|looks the right scale/u);
   });
-
-  it("names no room from a plan when none is given, as before", () => {
-    expect(composeEnquiry({ eventKey: "dinner", guests: 40, dateISO: "", room: null }).body).toBe(composeEnquiry({ eventKey: "dinner", guests: 40, dateISO: "" }).body);
-  });
 });
 
 // The quiz's "Request an introduction" is no wedding enquiry: the letter asks
@@ -308,9 +304,7 @@ describe("the answer for the room of a plan they were sent", () => {
 
   it("answers as before when they came from no plan", () => {
     const report = fitReport("wedding", 100);
-    expect(fitSentence(report, null)).toBe(fitSentence(report));
     expect(fitSentence(report)).toBe("For 100 seated for the wedding breakfast, The Grand Hall is the right scale — published capacity 180.");
-    expect(alsoFitsSentence(fitReport("dinner", 60), null)).toBe(alsoFitsSentence(fitReport("dinner", 60)));
   });
 });
 

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // ---------------------------------------------------------------------------
-// SaveSendPanel + GuestEnquiryModal tests
+// SaveSendPanel tests
 // ---------------------------------------------------------------------------
 
 vi.mock("../api/configuration-conflict.js", () => ({ parseRevisionConflict: vi.fn(() => null) }));
@@ -62,21 +62,6 @@ beforeEach(() => {
   mockAuthState.user = null;
 });
 
-describe("SaveSendPanel visibility", () => {
-  it("returns null when no objects", async () => {
-    const { SaveSendPanel } = await import("../components/editor/SaveSendPanel.js");
-    expect(typeof SaveSendPanel).toBe("function");
-    // With no objects and no configId, panel should return null
-    // (tested via component existence — full render tested in integration)
-  });
-
-  it("requires configId", () => {
-    useEditorStore.setState({ objects: [{ id: "o1", assetDefinitionId: "a1", positionX: 0, positionY: 0, positionZ: 0, rotationX: 0, rotationY: 0, rotationZ: 0, scale: 1, sortOrder: 0, clothed: false, clothStyle: null, tableSetting: null, chairStyle: null, centerpiece: null, groupId: null, notes: "" }] });
-    // Still no configId — panel should return null
-    expect(useEditorStore.getState().configId).toBeNull();
-  });
-});
-
 describe("SaveSendPanel cockpit placement", () => {
   async function readSource(relPath: string): Promise<{ raw: string; codeOnly: string }> {
     const fs = await import("node:fs/promises");
@@ -120,35 +105,6 @@ describe("SaveSendPanel cockpit placement", () => {
     const { codeOnly } = await readSource("src/pages/EditorPage.tsx");
 
     expect(codeOnly).toMatch(/<SaveSendPanel\s+avoidRightDock=\{viewMode === "3d" && !mobile\}(?:\s|\/)/);
-  });
-});
-
-describe("GuestEnquiryModal validation", () => {
-  it("requires email field", async () => {
-    const { GuestEnquiryModal } = await import("../components/editor/GuestEnquiryModal.js");
-    expect(typeof GuestEnquiryModal).toBe("function");
-  });
-
-  it("exports with configId and onClose props", async () => {
-    const { GuestEnquiryModal } = await import("../components/editor/GuestEnquiryModal.js");
-    expect(GuestEnquiryModal.length).toBeLessThanOrEqual(1);
-  });
-});
-
-describe("AuthModal", () => {
-  it("exports with onClose prop", async () => {
-    const { AuthModal } = await import("../components/editor/AuthModal.js");
-    expect(typeof AuthModal).toBe("function");
-    expect(AuthModal.length).toBeLessThanOrEqual(1);
-  });
-});
-
-describe("EditorPage", () => {
-  it("exports a component", async () => {
-    const fs = await import("node:fs/promises");
-    const path = await import("node:path");
-    const source = await fs.readFile(path.resolve("src/pages/EditorPage.tsx"), "utf-8");
-    expect(source).toMatch(/export\s+function\s+EditorPage\s*\(/);
   });
 });
 

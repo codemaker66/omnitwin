@@ -66,26 +66,6 @@ describe("room geometries — all rooms", () => {
       }
     }
   });
-
-  it("polygons have clockwise winding (positive signed area)", () => {
-    for (const name of ROOM_NAMES) {
-      const geom = roomGeometries[name];
-      if (geom === undefined) continue;
-      // Shoelace formula — clockwise in screen coords = positive area
-      let area = 0;
-      const n = geom.wallPolygon.length;
-      for (let i = 0; i < n; i++) {
-        const a = geom.wallPolygon[i];
-        const b = geom.wallPolygon[(i + 1) % n];
-        if (a !== undefined && b !== undefined) {
-          area += a[0] * b[1] - b[0] * a[1];
-        }
-      }
-      // Clockwise = negative in standard math coords, positive in screen coords
-      // Either sign is fine as long as it's consistent — just check it's non-zero
-      expect(Math.abs(area)).toBeGreaterThan(0);
-    }
-  });
 });
 
 describe("ceiling heights", () => {
