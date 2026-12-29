@@ -146,6 +146,25 @@ describe("the lift's own node graph", () => {
     expect(worst).toBeLessThan(1e-10);
   });
 
+  it("adds nothing to a colour that the grade takes under zero, where Neutral answers alone", () => {
+    // More saturation takes a zero channel under zero before the curve (Evening's is 1.02).
+    const random = seeded(2027);
+    let highestLeast = Number.NEGATIVE_INFINITY;
+    let worst = 0;
+    for (let i = 0; i < 400; i++) {
+      const drawn = sample(random);
+      const given: Sample = { ...drawn, colour: [drawn.colour[0], 0, drawn.colour[2]], saturation: 1.02 + random() * 0.06 };
+      for (const toe of TOES) {
+        declare(given, toe, true);
+        const arriving = triple(nodeValue(given.vignette > 0 ? eyeOnBare : eyeOnBareNoVignette, given.fragment));
+        highestLeast = Math.max(highestLeast, Math.min(...arriving));
+        worst = Math.max(worst, worstGap(triple(nodeValue(lifted, given.fragment)), given.colour));
+      }
+    }
+    expect(highestLeast).toBeLessThan(0);
+    expect(worst).toBe(0);
+  });
+
   it("adds nothing at Neutral's own toe, and nothing at any toe outside the view's own frame", () => {
     const random = seeded(99);
     let atNeutral = 0;

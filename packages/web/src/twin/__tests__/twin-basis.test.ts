@@ -30,6 +30,11 @@ describe("twin-basis", () => {
     const q3 = e57QuatToThree(Q0);
     expect(Math.hypot(q3[0], q3[1], q3[2], q3[3])).toBeCloseTo(1, 6);
   });
+
+  it("keeps scan_000 looking level (level tripod, not floor/ceiling)", () => {
+    const forward = new Vector3(0, 0, -1).applyQuaternion(new Quaternion(...e57QuatToThree(Q0)));
+    expect(Math.abs(forward.y)).toBeLessThan(0.1);
+  });
 });
 
 describe("twin-basis — dollhouse mesh frame (Phase 2, Task 4)", () => {

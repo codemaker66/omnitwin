@@ -91,6 +91,7 @@ describe("Grand Hall survey", () => {
     expect(arch).toBeDefined();
     if (arch === undefined) return;
     expect(openingHeadAt(arch, arch.centre)).toBeCloseTo(arch.head + arch.width / 2);
+    expect(openingHeadAt(arch, arch.centre + arch.width / 4)).toBeCloseTo(arch.head + (arch.width / 2) * Math.cos(Math.PI / 6));
     expect(openingHeadAt(arch, arch.centre + arch.width / 2)).toBeCloseTo(arch.head);
     expect(openingHeadAt(arch, arch.centre + arch.width)).toBeNull();
   });
