@@ -1,0 +1,287 @@
+{
+ "around-told-to-whoever-has-the-link": {
+  "file": "packages/api/src/services/plan-around.ts",
+  "from": "if (caller.user === null || reader === \"maker\" || reader === \"link\")",
+  "to": "if (caller.user === null)"
+ },
+ "around-by-a-link-that-no-longer-counts": {
+  "file": "packages/api/src/services/plan-around.ts",
+  "from": "    if (await readEventScheduleGrant(tx, userId, id, plan.id) === null) continue;\n",
+  "to": ""
+ },
+ "around-stock-told-to-a-client": {
+  "file": "packages/api/src/services/plan-around.ts",
+  "from": "const readsStock = !isClientSideRole(caller.user.role) && canReadInventory(caller.user, plan.venue.id);",
+  "to": "const readsStock = true;"
+ },
+ "around-a-time-that-was-given-up": {
+  "file": "packages/api/src/services/plan-around.ts",
+  "from": "eq(bookings.status, \"active\"), ",
+  "to": ""
+ },
+ "around-held-is-booked": {
+  "file": "packages/api/src/services/plan-around.ts",
+  "from": "isConfirmed: row.kind === \"ink\"",
+  "to": "isConfirmed: true"
+ },
+ "around-this-plan-is-another-layout": {
+  "file": "packages/api/src/services/plan-around.ts",
+  "from": "grant.links.filter((link) => link.id !== plan.id).map(",
+  "to": "grant.links.map("
+ },
+ "around-a-layout-that-was-put-away": {
+  "file": "packages/api/src/services/plan-around.ts",
+  "from": "and(inArray(configurations.id, [...ids]), ne(configurations.reviewStatus, \"archived\"))",
+  "to": "inArray(configurations.id, [...ids])"
+ },
+ "around-broken-chairs-count": {
+  "file": "packages/api/src/services/plan-around.ts",
+  "from": "stock.ownedQuantity - stock.damagedQuantity - stock.unavailableQuantity",
+  "to": "stock.ownedQuantity"
+ },
+ "around-counted-after-the-day": {
+  "file": "packages/api/src/services/plan-around.ts",
+  "from": "if (kept.some(({ startsAt }) => Date.parse(startsAt) < row.effectiveAt.getTime())) return [];",
+  "to": "if (kept.length < 0) return [];"
+ },
+ "page-told-to-a-link": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "[\"owner\", \"venue\", \"platform\"].includes(state.record.about.reader) && ",
+  "to": "",
+  "by": [
+   "protocol/diary-at-the-page"
+  ]
+ },
+ "page-told-once-they-are-gone": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": " && !isWithheld(state);",
+  "to": ";",
+  "by": [
+   "protocol/diary-at-the-page"
+  ]
+ },
+ "page-kept-for-whoever-comes": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "    if (!isToldOfIt(state)) this.diaryKnown = diaryForgotten(this.diaryKnown);\n",
+  "to": "",
+  "by": [
+   "protocol/diary-at-the-page"
+  ]
+ },
+ "page-not-asked-at-the-opening": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "    if (plan !== null) this.looksInTheDiary(",
+  "to": "    if (plan === null) this.looksInTheDiary(",
+  "by": [
+   "protocol/diary-at-the-page"
+  ]
+ },
+ "page-not-asked-on-coming-back": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "        if (page.visible()) this.looksInTheDiary({ type: \"looked\", at: clock.monotonicNow() });\n",
+  "to": "",
+  "by": [
+   "protocol/diary-at-the-page"
+  ]
+ },
+ "page-the-wait-is-not-heard": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "      else if (id === \"diary\") this.looksInTheDiary({ type: \"waited\" });\n",
+  "to": "",
+  "by": [
+   "protocol/diary-at-the-page"
+  ]
+ },
+ "page-said-again-and-again": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "    if (JSON.stringify(diary) === JSON.stringify(this.diary)) return;\n",
+  "to": "",
+  "by": [
+   "protocol/diary-at-the-page"
+  ]
+ },
+ "page-asked-at-every-look": {
+  "file": "packages/studio-bridge/src/core/protocol/diary.ts",
+  "from": "const FRESH_MS = 60_000;",
+  "to": "const FRESH_MS = 0;",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-never-asked-again": {
+  "file": "packages/studio-bridge/src/core/protocol/diary.ts",
+  "from": "const FRESH_MS = 60_000;",
+  "to": "const FRESH_MS = 600_000_000;",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-asked-once-only": {
+  "file": "packages/studio-bridge/src/core/protocol/diary.ts",
+  "from": "const WAITS_MS = [5_000, 30_000] as const;",
+  "to": "const WAITS_MS = [] as readonly number[];",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-asked-without-end": {
+  "file": "packages/studio-bridge/src/core/protocol/diary.ts",
+  "from": "const wait = WAITS_MS[ask.tries - 1];",
+  "to": "const wait = WAITS_MS[Math.min(ask.tries, 2) - 1];",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-a-new-token-every-time": {
+  "file": "packages/studio-bridge/src/core/protocol/diary.ts",
+  "from": "(ask.fresh ? still(forgotten(state)) : asks(state, ask.tries, true))",
+  "to": "asks(state, ask.tries, true)",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-an-old-answer-counts": {
+  "file": "packages/studio-bridge/src/core/protocol/diary.ts",
+  "from": "state.ask?.request === event.request ? answered(",
+  "to": "state.ask !== null ? answered(",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-lost-is-nothing-there": {
+  "file": "packages/studio-bridge/src/core/protocol/diary.ts",
+  "from": "still({ ...state, ask: null, waits: false }) : { state: { ...state, waits: true }",
+  "to": "still(forgotten(state)) : { state: { ...state, waits: true }",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-a-refusal-is-lost": {
+  "file": "packages/studio-bridge/src/core/protocol/diary.ts",
+  "from": "    case 404: return still(forgotten(state));\n",
+  "to": "    case 404: return lost();\n",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-when-it-was-read-is-forgotten": {
+  "file": "packages/studio-bridge/src/core/protocol/diary.ts",
+  "from": "known: read.data, readAt: at",
+  "to": "known: read.data, readAt: null",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-numbers-start-again": {
+  "file": "packages/studio-bridge/src/core/protocol/diary.ts",
+  "from": "({ ...NO_DIARY, requests })",
+  "to": "({ ...NO_DIARY, requests: requests * 0 })",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-a-stack-counts-as-one": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "    for (const member of stacked ?? []) add(member.assetDefinitionId);\n",
+  "to": "",
+  "by": [
+   "protocol/diary-at-the-page"
+  ]
+ },
+ "page-only-what-is-saved": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "diaryOf(known, state.copy?.brief ?? null, ",
+  "to": "diaryOf(known, null, ",
+  "by": [
+   "protocol/diary-at-the-page"
+  ]
+ },
+ "page-nothing-is-counted": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "state.copy?.counts ?? {}",
+  "to": "{}",
+  "by": [
+   "protocol/diary-at-the-page"
+  ]
+ },
+ "page-as-many-as-there-are-is-too-many": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "return has > usable ?",
+  "to": "return has >= usable ?",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-the-day-is-not-looked-at": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "if (!kept.some(({ from, to }) => from < DAY_MINUTES && to > 0)) return",
+  "to": "if (kept.length === 0) return",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-setting-up-is-forgotten": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "first = setup === \"\" ? time : setup;",
+  "to": "first = time;",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-midnight-is-a-wall": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "(minutes(last) < starts ? DAY_MINUTES : 0)",
+  "to": "0",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-any-room-will-do": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "booked.roomSlug === slug && from",
+  "to": "from",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-by-the-clock-of-the-device": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "\"en-GB\", { timeZone, year",
+  "to": "\"en-GB\", { timeZone: \"UTC\", year",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-held-is-not-said": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "held: one.isConfirmed ? null : \"Held, not confirmed yet\"",
+  "to": "held: null",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-asked-of-another-address": {
+  "file": "packages/studio-bridge/src/browser/network.ts",
+  "from": "/around`",
+  "to": "/arounds`",
+  "by": [
+   "browser/network"
+  ]
+ },
+ "page-not-in-an-account-for-good": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "(state.notice?.kind === \"not-in-account\" && state.notice.isAtWork === true)",
+  "to": "false",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-another-layout-takes-this-room-along": {
+  "file": "packages/studio-bridge/src/browser/addresses.ts",
+  "from": "export const planAddressOf = (planId: string, page: string): string => `${new URL(page).pathname}?${new URLSearchParams({ plan: planId }).toString()}`;",
+  "to": "export const planAddressOf = (planId: string, page: string): string => `${new URL(page).pathname}?${new URLSearchParams({ room: \"grand-hall\", plan: planId }).toString()}`;",
+  "by": [
+   "browser/page"
+  ]
+ }
+}

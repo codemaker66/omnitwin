@@ -1,0 +1,203 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-typecheck",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-lint",
+     "dir": "packages/types",
+     "run": "xargs -d '\\n' node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 --no-warn-ignored < ../../.checks-lab/lint-types.txt"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "xargs -d '\\n' node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 --no-warn-ignored < ../../.checks-lab/lint-api.txt"
+    },
+    {
+     "name": "web-typecheck",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "every-types-test",
+     "dir": "packages/types",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default"
+    },
+    {
+     "name": "types",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-core",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.core.json"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/studio-bridge",
+     "run": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/"
+    },
+    {
+     "name": "build",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.build.json && node -e \"import('./dist/index.js').then((made) => { if (typeof made.createBridge !== 'function') process.exit(1); })\""
+    },
+    {
+     "name": "the-one-file",
+     "dir": "packages/studio-bridge",
+     "run": "VITE_API_URL=https://api.example.test VITE_CLERK_PUBLISHABLE_KEY=\"pk_test_$(printf 'made-up.example.test$' | base64)\" node scripts/build.mjs"
+    },
+    {
+     "name": "the-kit-is-packed",
+     "dir": "packages/studio-bridge",
+     "run": "node scripts/pack-kit.mjs \"$LAB_OUT/kit\" && ls -l \"$LAB_OUT/kit\" \"$LAB_OUT/kit/fixtures\""
+    },
+    {
+     "name": "every-case",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/vitest/vitest.mjs run --reporter=default"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "suites-on-databases-of-their-own",
+     "tests": "api-own-databases.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "api-every-test-without-a-database",
+     "tests": "api-unit-all.txt",
+     "pkg": "api",
+     "workers": 2
+    },
+    {
+     "name": "integration-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-integration-postgres-tests.ts venviewer_integration_test VENVIEWER_INTEGRATION_TEST_DATABASE_URL"
+    },
+    {
+     "name": "event-access-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-event-access-postgres-tests.ts venviewer_event_access_test VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "platform-gate-1-of-3",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 1/3"
+    },
+    {
+     "name": "platform-gate-2-of-3",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 2/3"
+    },
+    {
+     "name": "platform-gate-3-of-3",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 3/3"
+    },
+    {
+     "name": "diary-links-and-history-under-load",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh diary-links-and-history-under-load 3 3 src/__tests__/plan-around-postgres.test.ts src/__tests__/plan-share-links-postgres.test.ts"
+    },
+    {
+     "name": "around-told-to-whoever-has-the-link",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh around-told-to-whoever-has-the-link same src/__tests__/plan-around-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "around-by-a-link-that-no-longer-counts",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh around-by-a-link-that-no-longer-counts same src/__tests__/plan-around-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "around-stock-told-to-a-client",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh around-stock-told-to-a-client same src/__tests__/plan-around-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "around-a-time-that-was-given-up",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh around-a-time-that-was-given-up same src/__tests__/plan-around-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "around-held-is-booked",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh around-held-is-booked same src/__tests__/plan-around-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "around-this-plan-is-another-layout",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh around-this-plan-is-another-layout same src/__tests__/plan-around-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "around-a-layout-that-was-put-away",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh around-a-layout-that-was-put-away same src/__tests__/plan-around-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "around-broken-chairs-count",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh around-broken-chairs-count same src/__tests__/plan-around-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "around-counted-after-the-day",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh around-counted-after-the-day same src/__tests__/plan-around-postgres.test.ts",
+     "expect": "fail"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "the-new-cases-under-load",
+     "tests": "load.txt",
+     "pkg": "studio-bridge",
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "planted-in-the-bridge",
+     "run": "node .checks-lab/planted.mjs 0 1 1"
+    },
+    {
+     "name": "sessions-with-a-diary",
+     "run": "node .checks-lab/many.mjs 4 with-a-diary src/__tests__/protocol/sessions.diary.test.ts 17300001 6 1000 4"
+    },
+    {
+     "name": "sessions-with-a-paper",
+     "run": "node .checks-lab/many.mjs 4 with-a-paper src/__tests__/protocol/sessions.paper.test.ts 17310001 3 1000 4"
+    },
+    {
+     "name": "sessions-about-an-account",
+     "run": "node .checks-lab/many.mjs 4 an-account src/__tests__/protocol/sessions.account.test.ts 17330001 3 1000 4"
+    },
+    {
+     "name": "sessions-about-an-account-over-the-real-records",
+     "run": "node .checks-lab/many.mjs 4 an-account-real src/__tests__/records/machine.sessions.test.ts 17340001 1 1000 4 \"an account\""
+    },
+    {
+     "name": "sessions-that-send",
+     "run": "node .checks-lab/many.mjs 4 that-send src/__tests__/protocol/sessions.send.test.ts 17320001 2 1000 4"
+    }
+   ]
+  }
+ }
+}

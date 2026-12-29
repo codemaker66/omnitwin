@@ -1,0 +1,509 @@
+import type { ActionId, OutcomeCode, OutcomeKind, ReadOnlyReason } from "../../ports/studio-surface.js";
+import type { ConfigurationReviewStatus } from "@omnitwin/types";
+import type { SetAsideWhy } from "../records/types.js";
+import type { Places, SendStop } from "./state.js";
+
+// ---------------------------------------------------------------------------
+// Every sentence the bridge says, in one table (contract 4.5, 5.1 and 5.3).
+//
+// Studio prints them as they are and writes none of its own. A sentence says
+// what is known, and what the person can do; none says that something is saved
+// or kept before the server or the device has said so.
+// ---------------------------------------------------------------------------
+
+const pieces = (count: number): string => `${count.toLocaleString("en-GB")} ${count === 1 ? "piece" : "pieces"}`;
+/** Where words stood that went, or may have gone: on pieces, in what `event` calls the event's details, or both. */
+const places = ({ pieces: count, event: inEvent }: Places, on: string, event: string): string => [...(count > 0 || !inEvent ? [`${on}${pieces(count)}`] : []), ...(inEvent ? [event] : [])].join(" and ");
+/** On one line, and of a long note as much as shows which it is. */
+function quoted(text: string): string {
+  const letters = Array.from(text.trim().replace(/\s+/gu, " "));
+  return `“${letters.length > 100 ? `${letters.slice(0, 99).join("")}…` : letters.join("")}”`;
+}
+const kilobytes = (bytes: number): string => Math.ceil(bytes / 1024).toLocaleString("en-GB");
+
+export const STATE_WORDS = {
+  opening: "Opening",
+  saved: "Saved",
+  saving: "Saving",
+  offline: "Offline: kept on this device",
+  notSaved: "Not saved: kept on this device",
+  /** For what the person can put right where they are looking. */
+  notSavedYet: "Not saved",
+  paused: "Saving is paused for a moment. Kept on this device.",
+  changed: "Changed elsewhere",
+} as const;
+
+/** The same words for work that only this tab holds. Never "on this device" then (5.1), nor that nothing is lost: it goes with the tab. */
+export function inThisTab(words: string): string {
+  return words.replaceAll("on this device", "in this tab").replace(" Nothing is lost.", "").replace(/^Not saved$/u, "Not saved: kept in this tab");
+}
+
+export const REASON_WORDS = {
+  signedOut: "Your sign-in has ended. Changes save when you sign in.",
+  signedOutChoosing: "Your sign-in has ended. Sign in to choose.",
+  noAccess: "You can no longer change this plan.",
+  gone: "This plan is no longer on Venviewer.",
+  signInOrNotFound: "This plan was not found. If it is saved to an account, sign in to save these changes.",
+  /** The same with nothing unsent. */
+  signInToOpen: "This plan was not found. If it is saved to an account, sign in to open it.",
+  savingNotOpen: "Changes stay on this device",
+  tooManyPieces: (count: number, limit: number) =>
+    `This plan has ${pieces(count)}. Venviewer keeps up to ${limit.toLocaleString("en-GB")}. Remove ${(count - limit).toLocaleString("en-GB")} to save.`,
+  tooLarge: (bytes: number, limit: number, byLink: boolean) =>
+    `This plan is too large to save from here: ${kilobytes(bytes)} KB, and Venviewer takes up to ${kilobytes(limit)} KB${byLink ? " from a plan opened by its link" : ""}.`,
+  outside: (count: number) => (count === 1
+    ? "1 piece is outside the room as Venviewer has it. Move it in to save."
+    : `${count === 0 ? "Some pieces" : pieces(count)} are outside the room as Venviewer has it. Move them in to save.`),
+  held: "A piece with a note that cannot be shown here was removed. Put it back to save.",
+  noteThere: "The other version has a note that cannot be shown here, and yours would take its place. Show the other version to go on.",
+  document: "This plan could not be saved as it is. Nothing is lost.",
+  fault: "This device’s records of the plan are missing or cannot be read. Reload to open the plan again.",
+  wordsRemoved: "Words were removed from this plan for privacy. Reload to remove them here. Your changes stay.",
+  /** Work that only this tab holds goes with a reload, and the words cannot leave it while the page is open. */
+  wordsRemovedInTab: "Words were removed from this plan for privacy, and this tab still has them. Nothing more is saved from here, and a reload loses your changes.",
+  wordsInDoubt: (where: Places, named: readonly string[], more: number) => `Words ${places(where, "on ", "in the event details")} may have been removed from this plan for privacy: ${named.map(quoted).join(", ")}${more === 0 ? "" : ` and ${more.toLocaleString("en-GB")} more`}. Do they stay?`,
+  answerFirst: "The plan can be changed again once you have answered.",
+  earlierPlanner: "This device holds changes made in the earlier planner. Once this plan is saved here, they can no longer be saved there.",
+  notFurnished: "This room opens in the earlier planner.",
+  newerDocument: "Reload to continue.",
+} as const;
+
+export const CHANGED_WORDS = {
+  /** They themselves, on another device or in another window. */
+  you: "You",
+  by: (who: string | null, when: string | null) => `${who === null ? "The plan was changed" : `${who} changed the plan`}${when === null ? " elsewhere" : ` at ${when}`}.`,
+  /** Beside the line above it, which names the newest: two changes can fall within one minute, and this tells them apart. */
+  further: (count: number) => `${count.toLocaleString("en-GB")} versions have been saved since the one you changed.`,
+  /** A version of theirs that was brought back, where no other has been saved since the one it was made from: only more of that one is shown to them by now. */
+  differs: "The saved plan differs from your version.",
+  asked: "Your changes are kept on this device. Nothing is saved until you choose.",
+  /** Opened by "Open that work", over the version it was made from. */
+  fromNobody: "This work was made here with nobody signed in. Nothing is saved until you choose.",
+  /** The same while saving is closed, and there is nothing yet to keep it with. */
+  madeByNobody: "This work was made here with nobody signed in.",
+  sent: {
+    sent: "This plan was sent to the venue, so it cannot be changed now.",
+    "in-review": "The venue is reviewing this plan, so it cannot be changed now.",
+    approved: "This plan is approved, so it cannot be changed now.",
+    archived: "This plan is archived, so it cannot be changed now.",
+    snapshot: "This is the version that was sent, so it cannot be changed.",
+  },
+  since: "Your changes since then are kept on this device.",
+  wordsFirst: "Your changes are kept on this device. Words were removed from this plan for privacy. Reload to remove them here, and then choose.",
+} as const;
+
+export const NOTICE_WORDS = {
+  restored: (when: string | null) => (when === null ? "Restored changes on this device." : `Restored changes from ${when} on this device.`),
+  notChecked: (when: string) => `Not checked against Venviewer since ${when}.`,
+  broughtIn: "The newer saved version is open.",
+  /** They brought an earlier version back from the plan's history, and the page has opened on it. */
+  broughtBack: (from: string) => `The room is as it was ${from}. What stood here before is under “${HISTORY_WORDS.button}”.`,
+  notBroughtBack: "The earlier room was not brought back. “Earlier versions” says why.",
+  broughtBackUnknown: "Nobody can say yet whether the earlier room was brought back. See “Earlier versions”.",
+  loadedAgain: "This plan was loaded again.",
+  wordsChanged: (where: Places) => `Words were removed from ${places(where, "", "the event details")} for privacy.`,
+  wordsNotRemoved: "The words could not be taken out on this device. Nothing was changed.",
+  mineNotKept: "Your version could not be kept on this device, so nothing was replaced.",
+  theirsNotKept: "The other version could not be kept on this device. Press Keep mine again to go on without it.",
+  changedMeanwhile: "Something was changed here meanwhile, so nothing was replaced.",
+  otherNotTaken: "This device could not take the other version, so nothing was replaced.",
+  tenKept: "Ten versions are kept on this device already.",
+  savedVersionUnread: "The saved version could not be read. Nothing was changed.",
+  notWithdrawn: "The plan was not withdrawn. Nothing was changed.",
+  withdrawnUnknown: "No answer came, so it is not known whether the plan was withdrawn.",
+  inAccount: "This plan is in your account now.",
+  notInAccount: "The plan was not saved to your account.",
+  venueAtWork: "The venue is working with this plan, so it was not saved to your account.",
+  inAccountUnknown: "It is not known yet whether the plan is in your account.",
+  notMade: "The new plan was not made. Your work is kept on this device.",
+  tooManyMade: (after: string) => `The new plan was not made, because too many were asked for from this network. Try again after ${after}. Your work is kept on this device.`,
+  madeUnknown: "It is not known whether the new plan was made. Your work is kept on this device.",
+  notRestored: "That version could not be brought back. Nothing was replaced.",
+  notBrought: "That work could not be opened here. It is still on this device, and nothing was replaced.",
+} as const;
+
+/** A plan that is nobody's is removed some days after its last save, and says so for as long as nothing keeps it. */
+export const NOBODYS_WORDS = { keptUntil: (when: string) => `Not in an account: kept until ${when}.`, over: "Not in an account: it can be removed at any time.", plainly: "Not in an account." } as const;
+/** Beside "Save to your account": whose that is, on a computer that others use too. */
+export const signedInAs = (name: string): string => `You are signed in as ${name}.`;
+
+export const ASIDE_WORDS: Readonly<Record<SetAsideWhy, (from: string, until: string) => string>> = {
+  mine: (from, until) => `Your version from ${from} is kept on this device until ${until}.`,
+  "open-saved-version": (from, until) => `Your version from ${from} is kept on this device until ${until}.`,
+  nobodys: (from, until) => `Work made here with nobody signed in, set aside at ${from}, is kept on this device until ${until}.`,
+  theirs: (from, until) => `The other version, set aside at ${from}, is kept on this device until ${until}.`,
+  "own-last-save": (from, until) => `Your last saved version, set aside at ${from}, is kept on this device until ${until}.`,
+  unreadable: (from, until) => `A copy that could not be read, set aside at ${from}, is kept on this device until ${until}.`,
+};
+
+export const RELOAD_WORDS = {
+  newer: "A newer version is ready. Reload to open it.",
+  opened: "This plan can be changed again. Reload to change it.",
+  held: "Reload to continue.",
+  notes: "This plan has notes that can be shown to you now. Reload to show them.",
+  /** The event is one of the things that they were not given until now. */
+  more: "More of this plan is open to you now. Reload to see it.",
+  removed: "Words were removed from this plan for privacy. Reload to open it without them.",
+} as const;
+
+/**
+ * Sending a plan to its venue, which goes by the name the load gives it (6.1). None says that a plan went, or that it did
+ * not, while nobody knows.
+ */
+export const SEND_WORDS = {
+  button: (venue: string) => `Send to ${venue}`,
+  asks: (venue: string) => `Send this plan to ${venue}?`,
+  goes: (venue: string) => `Sending to ${venue}`,
+  went: (venue: string, when: string | null) => `Sent to ${venue}${when === null ? "" : ` ${when}`}`,
+  /** Of a press that sent nothing. */
+  notSent: (venue: string) => `Not sent to ${venue}`,
+  notAgain: "Not sent again",
+  /** While nobody can say whether it has gone. */
+  whether: (venue: string) => `Did it reach ${venue}?`,
+  /** On the button while it goes and its form is shut. */
+  goesOn: (venue: string) => `Sending to ${venue}\u2026`,
+  carriesOn: "You can close this. It carries on, and this opens again when there is something to tell you.",
+  savedFirst: "Your last changes are saved first, and go with it.",
+  details: "Event details saved with the plan go too.",
+  guests: "the number of guests",
+  order: "the running order",
+  exclusive: "your question about exclusive hire",
+  date: (when: string, more: readonly string[]) => `The date, ${when},${more.length === 0 ? " goes" : ` ${more.length === 1 ? "and " : ""}${listed(more)} go`} with it.`,
+  /** The field stands in Studio's own form, under that name. */
+  noDate: (more: readonly string[]) => `${more.length === 0 ? "" : `${listed(more).replace(/^./u, (first) => first.toUpperCase())} ${more.length === 1 ? "goes" : "go"} with it. `}This plan gives no date yet. You can add one in Event details.`,
+  stays: (what: string) => `${what} stay on this device and do not go.`,
+  locks: "While they have it, you can only look at it or withdraw it.",
+  toChange: "Until then you can look at it here. To change it, withdraw it first.",
+  /** A colleague had given the plan another name meanwhile. */
+  wentAs: (name: string) => `It went under the name it has now: ${name}.`,
+  name: "The plan’s name",
+  /** Nobody has given it one yet. */
+  nameIt: "Give it a name the venue will know",
+  noName: "Give the plan a name first.",
+  longName: (limit: number) => `A name can have up to ${limit.toLocaleString("en-GB")} characters.`,
+  send: "Send it now",
+  notNow: "Not now",
+  close: "Close",
+  saving: "Saving your last changes first\u2026",
+  /** Under a title that names the venue. */
+  sending: "The plan is on its way\u2026",
+  /** Before it goes: the plan is being read once more. */
+  checking: "Checking the plan before it goes\u2026",
+  noAnswer: "No answer yet. The plan may have gone. Checking again.",
+  approved: (venue: string) => `${atStart(venue)} has approved this plan already.`,
+  archived: "This plan is archived.",
+  changedSince: "The venue has changed this plan since it was sent.",
+} as const;
+/** What comes next, for whoever sends it: the platform writes to the plan's owner when the venue answers, and to those of the venue who review plans when one comes in. */
+export const SEND_NEXT_WORDS = {
+  owner: "They look at it and answer you by email, and on this page. Sending it does not book the room.",
+  venue: "Colleagues who review plans get an email. Their answer shows on this page.",
+  other: "They look at it, and their answer shows on this page. Sending it does not book the room.",
+  ownerSent: "Their answer comes to you by email, and shows on this page.",
+  otherSent: "Their answer shows on this page.",
+} as const;
+const atStart = (name: string): string => `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+
+/** What became of a plan that went and is not with the venue any more. */
+export const CAME_BACK_WORDS: Readonly<Partial<Record<ConfigurationReviewStatus, (venue: string) => string>>> = {
+  changes_requested: (venue) => `This plan went to ${venue}, and they have asked for changes.`,
+  rejected: (venue) => `This plan went to ${venue}, and they have turned it down.`,
+  withdrawn: (venue) => `This plan went to ${venue}, and has been withdrawn since.`,
+};
+
+/** What the venue has answered, at the plan's own line for as long as it stands so. What it wrote with that follows, in its own words. */
+export const ANSWER_WORDS: Readonly<Partial<Record<ConfigurationReviewStatus, (venue: string, when: string | null) => string>>> = {
+  changes_requested: (venue, when) => `${atStart(venue)} asked for changes${when === null ? "" : ` ${when}`}.`,
+  rejected: (venue, when) => `${atStart(venue)} turned this plan down${when === null ? "" : ` ${when}`}.`,
+  approved: (venue) => `${atStart(venue)} approved this plan.`,
+};
+export const ANSWER_UNREAD = "Their note has not loaded yet. It will show here.";
+
+/** Why it has stopped, under a title that says where nothing was sent. `when` is the time of the send that this is about: theirs, or the one that stands at the venue. */
+export const SEND_STOPPED_WORDS: Readonly<Record<Exclude<SendStop, "no-name" | "long-name">, (venue: string, when: string | null) => string>> = {
+  "not-saved": () => "Your last changes were not saved in time.",
+  empty: () => "There is nothing in the room yet.",
+  moved: () => "The plan changed. Check it and send again.",
+  "words-removed": () => "Some words were taken out of this plan for privacy. Look at it and send again.",
+  "words-in-doubt": () => "Words may have been removed from this plan for privacy. Say first whether they stay.",
+  "already-there": () => "It was with them already, so it was not sent again.",
+  "not-open": () => "Sending a plan from here is not open yet.",
+  "signed-out": () => "Sign in to send this plan.",
+  "no-access": () => "You can no longer send this plan.",
+  gone: () => "This plan is no longer on Venviewer.",
+  busy: () => "Venviewer was busy. Try again.",
+  failed: () => "Try again, or come back to it later.",
+  "not-finished": (venue, when) => `This plan is not with ${venue}. A send${when === null ? "" : ` ${when}`} was not finished.`,
+  "not-known": (venue, when) => `This plan is not with ${venue} now. No answer came to a send${when === null ? "" : ` ${when}`}, so nobody knows whether it reached them.`,
+  "taken-back": (venue) => `This plan went to ${venue}, and it is not with them any more.`,
+};
+/** The same where one of its sendings had no answer, and the plan could not be read after it. */
+export const SEND_UNKNOWN_WORDS = {
+  signedOut: "Sign in to see whether this plan has gone.",
+  noAccess: "You can no longer change this plan, and it is not known whether it was sent.",
+  gone: "This plan is no longer on Venviewer, and it is not known whether it was sent.",
+  failed: "It is not known whether this plan has gone. Reload to see.",
+} as const;
+
+export const READ_ONLY_WORDS: Readonly<Record<ReadOnlyReason, string>> = {
+  sent: "View only: sent to the venue",
+  "in-review": "View only: in review",
+  approved: "View only: approved",
+  archived: "View only: archived",
+  snapshot: "View only: the version that was sent",
+  "saving-not-open": "View only: saving is not open yet",
+  "refused-layout": "View only: this plan cannot be shown exactly",
+  "newer-document": "View only",
+  "too-many-pieces": "View only: this plan has too many pieces",
+  "older-table-numbers": "View only: this plan’s tables would be numbered differently",
+  "words-in-doubt": "View only until you have answered",
+};
+export const tooManyToChange = (count: number, limit: number): string => `View only: this plan has ${pieces(count)}. Venviewer keeps up to ${limit.toLocaleString("en-GB")}.`;
+
+export const ACTION_WORDS: Readonly<Record<ActionId, string>> = {
+  mine: "Keep mine",
+  theirs: "Show the other version",
+  restore: "Restore",
+  "open-saved-version": "Open the saved version",
+  reload: "Reload",
+  retry: "Try again",
+  "sign-in": "Sign in",
+  "open-without-sign-in": "Open without signing in",
+  "keep-as-new-plan": "Keep it as a new plan",
+  "withdraw-and-keep": "Withdraw and keep my changes",
+  withdraw: "Withdraw it to change it",
+  "show-sent-plan": "Show the sent plan",
+  "words-stay": "They stay",
+  "words-go": "Take them out",
+  "open-device-draft": "Open the draft on this device",
+  "open-earlier-planner": "Open the earlier planner",
+  "continue-here": "Continue here",
+  "bring-along": "Open that work",
+  "go-home": "Go to your home page",
+  "to-account": "Save to your account",
+};
+/** The same to somebody who signs in first. */
+export const TO_AN_ACCOUNT = "Save to an account";
+/** The same to the venue's own people, to whom a plan is sent: it is a client's as a rule, and may be a colleague's or their own. */
+export const FOR_THE_VENUE = {
+  sent: "View only: sent for review",
+  went: (when: string, isAnswered: boolean) => `Sent ${when}.${isAnswered ? "" : " It stays as it is until you reply or the sender withdraws it."}`,
+  withdraw: "Withdraw it from review",
+  stopped: "This plan was sent for review, so it cannot be changed now.",
+} as const;
+
+/** Which version comes back is said on the control itself. */
+export const RESTORE_WORDS: Readonly<Record<SetAsideWhy, string>> = {
+  mine: "Restore your version", "open-saved-version": "Restore your version", theirs: "Restore the other version",
+  nobodys: "Restore that work",
+  "own-last-save": "Restore your last saved version", unreadable: "Restore",
+};
+
+/** The address names no plan at all: as a rule a link that was cut short on its way. */
+export const NO_PLAN_HERE = "There is no plan at this address. Check that you have the whole link.";
+
+/** What the page says when it opens, or cannot. `said` is the server's own sentence for a sign-in it refused. */
+export function outcomeWords(kind: OutcomeKind, code: OutcomeCode, said: string | null, count: number): string {
+  switch (kind) {
+    case "plan":
+    case "empty": return "";
+    case "refused": return count === 0 ? "This plan cannot be shown exactly." : `This plan cannot be shown exactly: ${pieces(count)}.`;
+    case "newer": return "Reload to continue";
+    case "other-planner": return REASON_WORDS.notFurnished;
+    case "no-access": return code === "sign-in" ? said ?? "Your sign-in has ended. Sign in again, or open this without signing in." : "This plan is not open to your account.";
+    case "not-found": return code === "not-found" ? "This plan was not found." : "This plan was not found. If it is saved to an account, sign in to open it.";
+    case "unreachable":
+      if (code === "device") return "This device could not keep the plan, so it was not opened.";
+      if (code === "sign-in-unchecked") return "Your sign-in could not be checked just now. Try again in a moment, or open this without signing in.";
+      if (code === "too-many") return "The plan could not be opened just now, because too many were opened from this network. Try again in a minute.";
+      return code === "offline" ? "The plan could not be opened, because there is no connection." : "The plan could not be opened, because Venviewer did not answer.";
+  }
+}
+
+export const STANDING_WORDS = {
+  earlierPlanner: "This device holds changes made in the earlier planner",
+  /** It may be the reader's own, or, on a computer that others use too, somebody else's: only they can say. */
+  signedOut: "This device holds work on this plan from when nobody was signed in",
+} as const;
+
+/** The sheet "Share this plan" (6.5). A link shows the plan and no more, and says so before it is made. */
+export const SHARE_WORDS = {
+  /** Short, for it stands beside "Send to …" on the line of a phone. */
+  button: "Share",
+  title: "Share this plan",
+  /** A plan with no name gets one as it is sent, and whoever has a link by then sees it too. */
+  shows: (name: string | null) => `Make a link and send it to whoever you like. They see the room, where each piece stands and the plan’s name${name === null ? ", once it has one" : `, ${quoted(name)}`}. They see no guests, notes, date or running order, and cannot change anything.`,
+  asSaved: "Anyone with the link sees your latest saved layout, including changes you make later.",
+  unsent: "Your last changes are not saved yet. The link shows them once they are.",
+  lasts: "A link works for 30 days. You can stop it sooner.",
+  lastsPastTheClaim: "A link works for 30 days, even after you save the plan to an account. You can stop it sooner.",
+  make: "Make a link",
+  makeAnother: "Make another link",
+  again: "Show my links again",
+  close: "Close",
+  stop: "Stop this link",
+  /** Asked before it is stopped: a link that is stopped never works again. */
+  stopAsks: "Stop this link? Whoever has it can no longer open the plan.",
+  here: (until: string) => `Works until ${until}. Copy it now: its address is only on this page, and goes once the page is closed or loaded again.`,
+  /** One of the older planner's links ends when the plan gets an account, as that planner said beside it. */
+  elsewhere: (made: string, until: string, endsAtTheClaim: boolean) => `Made ${made}, works until ${until}${endsAtTheClaim ? " or until you save the plan to an account" : ""}. Its address is not kept. If you need it again, make another link.`,
+  working: { read: "Reading your links…", make: "Making the link…", stop: "Stopping the link…" },
+  tryingAgain: "No answer yet. Asking again…",
+  done: { made: "Your link is ready.", stopped: "Stopped. Nobody can open the plan by that link any more." },
+  offline: { read: "There is no connection, so your links cannot be shown.", make: "There is no connection. Press again once there is.", stop: "There is no connection. Try again once there is." },
+  noAnswer: {
+    read: "Your links could not be read.",
+    make: "No answer came, so nobody can say yet whether the link was made. Press again: it will not be made twice.",
+    stop: "No answer came, so the link may still work. Stop it again.",
+  },
+  busy: (seconds: number | null) => `That was asked for too often in a short time. Try again in ${aWhile(seconds)}.`,
+  full: (limit: number) => `This plan has ${limit.toLocaleString("en-GB")} links, and that is the most it can have. Stop one to make another.`,
+  roomGone: "The venue is not using this room now, so a plan of it cannot be shared.",
+  roomAway: "The venue is not using this room now. Until it does, your links open nothing, and you cannot make another.",
+  notMade: "No link was made. Press again to make one.",
+  notStopped: "The link was not stopped. Press again to stop it.",
+  /** The answer to the press was lost, and the link was stopped from another page before they pressed again. */
+  taken: "That link was made and has been stopped since. Press again to make another.",
+  signedOut: "Your sign-in has ended. Sign in to share this plan.",
+  notTheirs: "This plan is not yours to share any more.",
+} as const;
+
+/** The plan on paper, in the sheet of "Share this plan". */
+export const PAPER_WORDS = {
+  title: "As a PDF",
+  holds: "The room, where each piece stands, how many there are of each, and whether the venue has approved the plan. No guests, notes, prices, date or running order. Later changes are not in it.",
+  make: "Make a PDF",
+  again: "Make it again",
+  waiting: "Saving your last changes first…",
+  working: "Making the PDF…",
+  save: "Download",
+  send: "Send it…",
+  shows: (when: string) => `It shows the plan as saved ${when}.`,
+  /** Somebody else has saved since this page read the plan. */
+  isNewer: (when: string) => `It shows a newer version than this page does, saved ${when}.`,
+  changed: "The plan has changed since the PDF was made.",
+  offline: "There is no connection. Make the PDF once there is.",
+  noAnswer: "The PDF could not be made. Try again.",
+  unsaved: "Your last changes are not saved yet, and the PDF would leave them out. Make it once they are.",
+  roomGone: "The venue is not using this room now, so there is no PDF of the plan.",
+  signedOut: "Your sign-in has ended. Sign in to make the PDF.",
+  notTheirs: "This plan is not yours to share any more.",
+  notSent: "This device did not open its own way to send it. Download it, and send it from there.",
+} as const;
+
+/** Earlier versions of the plan. What stood in the room, when, and who saved it; and nothing that somebody wrote. */
+export const HISTORY_WORDS = {
+  button: "Earlier versions",
+  title: "Earlier versions",
+  about: "What stood in the room each time somebody stopped working on it. Notes, guest lists and the running order are not shown here.",
+  /** Who saved, for a reader who is given no name. */
+  who: { you: "You", owner: "The client", someone: "Somebody with an account", "signed-out": "Not signed in", colleague: "A colleague", venue: "The venue" },
+  sitting: (day: string, from: string, to: string) => `${day}, ${from === to ? to : `${from} to ${to}`}`,
+  today: "Today",
+  empty: "An empty room",
+  tables: (n: number) => counted(n, "table", "tables"),
+  chairs: (n: number) => counted(n, "chair", "chairs"),
+  others: (n: number) => counted(n, "other piece", "other pieces"),
+  pieces: (n: number) => counted(n, "piece", "pieces"),
+  guests: (n: number) => `planned for ${counted(n, "guest", "guests")}`,
+  now: "As it is now",
+  sent: (venue: string, when: string) => `Sent to ${venue} ${when}`,
+  approved: (when: string) => `Approved ${when}`,
+  broughtBack: (from: string | null) => (from === null ? "An earlier version, brought back" : `Brought back as it was ${from}`),
+  gap: "Versions between this one and the next are not kept.",
+  saves: (n: number) => `Show each of ${n.toLocaleString("en-GB")} saves`,
+  savesAway: "Show fewer",
+  more: "Show earlier ones",
+  moreSaves: "Show earlier saves",
+  begins: {
+    "with-the-plan": "This is where the plan began.",
+    "after-the-older-planner": "Before this the plan was laid out in the earlier planner. What stood then is not in this list.",
+    "when-first-sent": "What was drawn before this is the client’s own, and is not shown.",
+  },
+  /** They may have sent it from the earlier planner: nobody says here that it was never sent. */
+  notSentYet: "The client has not sent a version from this planner yet. Versions are shown from the first one that is sent.",
+  none: "There are no earlier versions of this plan yet.",
+  back: "Back to the list",
+  isNow: "This is how the room stands now.",
+  /** Where nobody can say that no newer version was saved. */
+  isHere: "This is the version that you have open.",
+  bring: "Bring this room back",
+  /** What goes for good is said where the answer is given: on a low window the lines above it can be out of sight. */
+  bringAsks: (notes: number) => `Bring this room back? It takes the place of what stands there now, and that stays in this list.${notes === 0 ? "" : notes === 1 ? " One note will be permanently deleted." : ` ${notes.toLocaleString("en-GB")} notes will be permanently deleted.`}`,
+  /** `someGo`: at least one note stands on a piece that was not there then. */
+  stays: (someGo: boolean) => `The event, the number of guests and ${someGo ? "all other" : "the"} notes stay as they are today.`,
+  notesGo: (n: number) => (n === 1 ? "One note goes: it is on a piece that was not there then." : `${n.toLocaleString("en-GB")} notes go: they are on pieces that were not there then.`),
+  onlyLooked: "The plan can only be looked at now, so this room cannot be brought back.",
+  unsent: "Your last changes are not saved yet. Once they are, you can bring this room back.",
+  moved: "The plan has changed since you opened it. Close this to see it as it is now.",
+  choose: "The plan has a newer version, and changes of yours are not in it. Close this and choose which one to keep.",
+  onItsWay: "The plan is being sent, so this room cannot be brought back just now.",
+  notNow: "This room cannot be brought back just now.",
+  loadFirst: "This page has to be loaded again before a room can be brought back. Close this first.",
+  working: { list: "Reading the earlier versions…", more: "Reading further back…", saves: "Reading each save…", version: "Fetching this version…", "bring-back": "Bringing the room back…" },
+  tryingAgain: "No answer yet. Asking again…",
+  again: "Try again",
+  close: "Close",
+  offline: "There is no connection. Nothing was changed. Try again once there is.",
+  offlineStill: "There is no connection. Try again once there is.",
+  noConnection: "There is no connection, so earlier versions cannot be shown.",
+  notRead: "The earlier versions could not be read.",
+  versionNotRead: "This version could not be read.",
+  noAnswer: "No answer came, so nobody can say yet whether the room was brought back. Press again: it will not be done twice.",
+  busy: (seconds: number | null) => `That was asked for too often in a short time. Try again in ${aWhile(seconds)}.`,
+  changed: "The plan has changed since you opened it, so nothing was brought back. Close this to see it as it is now.",
+  locked: "The venue has the plan now, so nothing was brought back.",
+  lockedNow: "The venue has the plan now, so it can only be looked at.",
+  notOpen: "The plan cannot be saved here now, so nothing was brought back.",
+  notOpenNow: "The plan cannot be saved here now.",
+  heldNote: "A piece in the room now has a note that cannot be read, and it was not there then. So that the note is not lost, nothing was brought back.",
+  heldNoteNow: "A piece in the room now has a note that cannot be read, and it was not there then. So that the note is not lost, this room cannot be brought back.",
+  unfit: "This room cannot be laid out again: a piece in it is no longer offered, or no longer fits. Nothing was changed.",
+  unfitNow: "This room cannot be laid out again: a piece in it is no longer offered, or no longer fits.",
+  refused: "This room could not be brought back. Nothing was changed.",
+  refusedNow: "This room cannot be brought back.",
+  unreadable: "This version can no longer be read.",
+  notThere: "This version is no longer in the list.",
+  signedOut: "Your sign-in has ended. Sign in to see the earlier versions.",
+  notTheirs: "The earlier versions of this plan are not shown to you any more.",
+} as const;
+
+const counted = (n: number, one: string, many: string): string => `${n.toLocaleString("en-GB")} ${n === 1 ? one : many}`;
+
+/** How long to wait, never said shorter than it is. */
+function aWhile(seconds: number | null): string {
+  if (seconds === null) return "a few minutes";
+  const minutes = Math.ceil(seconds / 60);
+  return minutes <= 1 ? "a minute" : minutes <= 55 ? `${minutes.toLocaleString("en-GB")} minutes` : "an hour";
+}
+
+/** A moment as a person says it: a time today, a day and a time this week, and a date past that. */
+export function moment(iso: string, wallNow: number): string {
+  const then = new Date(iso);
+  const time = then.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const days = Math.abs(wallNow - then.getTime()) / 86_400_000;
+  if (days < 1 && then.getDate() === new Date(wallNow).getDate()) return time;
+  return `${dayOf(then, days, wallNow)} ${time}`;
+}
+/** A day of this week by its name, and a date past that, with its year once that is not this one. */
+const dayOf = (then: Date, days: number, wallNow: number): string => then.toLocaleDateString("en-GB",
+  days < 6 ? { weekday: "long" } : { day: "numeric", month: "long", ...(then.getFullYear() === new Date(wallNow).getFullYear() ? {} : { year: "numeric" }) });
+/** The day of a moment and its time, apart. */
+export function dayAndTime(iso: string, wallNow: number): readonly [string, string] {
+  const [then, now] = [new Date(iso), new Date(wallNow)];
+  const time = then.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const days = Math.abs(wallNow - then.getTime()) / 86_400_000;
+  if (days < 1 && then.getDate() === now.getDate()) return [HISTORY_WORDS.today, time];
+  return [dayOf(then, days, wallNow), time];
+}
+/** The same in a line about a send, which can stand there for days. */
+export function whenOf(iso: string, wallNow: number): string {
+  const said = moment(iso, wallNow);
+  const [day, time] = [said.slice(0, -"14:31".length).trim(), said.slice(-"14:31".length)];
+  return day === "" ? `at ${time}` : `on ${day} at ${time}`;
+}
+/** "One", "one and two", "one, two and three". */
+export const listed = (words: readonly string[]): string => [words.slice(0, -1).join(", "), ...words.slice(-1)].filter((part) => part !== "").join(" and ");
+/** A day of the calendar, wherever the reader is: "Saturday 2 October 2027". */
+export const wholeDay = (date: string): string => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).replace(",", "");
+export const day = (iso: string): string => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long" });

@@ -35,6 +35,7 @@ import { sharedGuestSaveBudget, type GuestSaveBudget } from "../services/guest-s
 import { placementOutOfBoundsBody, refusedPlacements } from "../lib/placement-validation.js";
 import { PLAN_FORMAT_NEWER_REFUSAL, isRowPlanFormat, planFormatOf, rowPlanAtWrite } from "../lib/plan-format.js";
 import { configurationAnswer } from "../lib/configuration-answer.js";
+import { guestsByLink } from "../services/plan-load.js";
 import {
   configurationRevisionEtag,
   loadRevisionChange,
@@ -677,7 +678,7 @@ export async function publicConfigRoutes(
     reply.header("ETag", configurationRevisionEtag(updated.revision));
     const madeHere = await presentsClaimSecret(db, params.data.configId, request);
     const answered = configurationAnswer(updated);
-    return { data: madeHere ? answered : withoutVenueNotes(answered) };
+    return { data: madeHere ? answered : { ...withoutVenueNotes(answered), guestCount: await guestsByLink(db, updated) } };
   });
 
   // GET /public/configurations/:configId — get a PUBLIC PREVIEW config with objects
@@ -725,7 +726,7 @@ export async function publicConfigRoutes(
     return {
       data: madeHere
         ? { ...answered, objects, notesIncluded: true }
-        : { ...withoutVenueNotes(answered), objects: objects.map(withoutNote), notesIncluded: false },
+        : { ...withoutVenueNotes(answered), guestCount: await guestsByLink(db, config), objects: objects.map(withoutNote), notesIncluded: false },
     };
   });
 
