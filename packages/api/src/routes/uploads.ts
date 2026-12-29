@@ -26,7 +26,6 @@ export const UPLOAD_CONTEXTS = ["venue", "space", "asset", "enquiry", "loadout",
 const UPLOAD_VISIBILITIES = ["private", "public"] as const;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
-const SHA256_HEX = /^[a-f0-9]{64}$/;
 
 export type AllowedContentType = typeof ALLOWED_CONTENT_TYPES[number];
 export type UploadContext = typeof UPLOAD_CONTEXTS[number];
@@ -39,7 +38,6 @@ const PresignedBody = z.object({
   context: z.enum(UPLOAD_CONTEXTS),
   contextId: z.uuid(),
   visibility: z.enum(UPLOAD_VISIBILITIES).default("private"),
-  sha256: z.string().regex(SHA256_HEX).optional(),
 }).superRefine((body, ctx) => {
   const maxBytes = maxBytesForContentType(body.contentType);
   if (body.contentLengthBytes > maxBytes) {
@@ -459,7 +457,6 @@ export async function uploadRoutes(
       filename: parsed.data.filename,
       contentType: parsed.data.contentType,
       contentLengthBytes: parsed.data.contentLengthBytes,
-      sha256: parsed.data.sha256 ?? null,
       context: parsed.data.context,
       contextId: parsed.data.contextId,
       visibility: scope.visibility,
