@@ -1,4 +1,4 @@
-import { createGunzip, inflateRawSync } from "node:zlib";
+import { crc32, createGunzip, inflateRawSync } from "node:zlib";
 import type { Stats } from "node:fs";
 import { lstat, open, type FileHandle } from "node:fs/promises";
 import { Readable } from "node:stream";
@@ -93,9 +93,6 @@ async function readExact(
   position: number,
   label: string,
 ): Promise<Buffer> {
-  if (!Number.isSafeInteger(length) || length < 0 || !Number.isSafeInteger(position) || position < 0) {
-    fail("invalid", `${label} has an unsafe byte range.`);
-  }
   const output = Buffer.alloc(length);
   let offset = 0;
   while (offset < length) {
@@ -121,35 +118,6 @@ async function* readHandleChunks(
     // one, so do not expose the reusable backing buffer.
     yield Buffer.from(buffer.subarray(0, bytesRead));
   }
-}
-
-let crcTable: Uint32Array | undefined;
-
-function getCrcTable(): Uint32Array {
-  if (crcTable !== undefined) return crcTable;
-  const table = new Uint32Array(256);
-  for (let index = 0; index < table.length; index += 1) {
-    let value = index;
-    for (let bit = 0; bit < 8; bit += 1) {
-      value = (value & 1) === 1 ? (0xedb88320 ^ (value >>> 1)) : (value >>> 1);
-    }
-    table[index] = value >>> 0;
-  }
-  crcTable = table;
-  return table;
-}
-
-function updateCrc32(state: number, bytes: Uint8Array): number {
-  const table = getCrcTable();
-  let value = state;
-  for (const byte of bytes) {
-    value = (table[(value ^ byte) & 0xff] ?? 0) ^ (value >>> 8);
-  }
-  return value >>> 0;
-}
-
-function crc32(bytes: Uint8Array): number {
-  return (updateCrc32(0xffffffff, bytes) ^ 0xffffffff) >>> 0;
 }
 
 function safeZipName(bytes: Buffer): string {

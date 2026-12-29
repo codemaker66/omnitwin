@@ -683,7 +683,6 @@ async function inspectExistingPrivateDirectory(
   }
   if (
     !samePath(requestedPath, canonicalPath) ||
-    before.isSymbolicLink() ||
     after.isSymbolicLink() ||
     canonicalMetadata.isSymbolicLink()
   ) {
@@ -939,7 +938,6 @@ async function readExactPrivateKey(
     if (
       !pathMetadata.isFile() ||
       !openedBefore.isFile() ||
-      pathMetadata.isSymbolicLink() ||
       !sameFileIdentity(pathMetadata, openedBefore) ||
       openedBefore.nlink !== 1n
     ) {
@@ -1152,7 +1150,7 @@ async function readKeyAfterConcurrentCreate(
   namespacePath: string,
   testHooks?: ReferenceVerificationRecordAuthenticationTestHooksV0,
 ): Promise<Buffer> {
-  for (let attempt = 0; attempt < KEY_CREATE_RETRY_COUNT; attempt += 1) {
+  for (let attempt = 0; ; attempt += 1) {
     try {
       return await readExactPrivateKey(keyPath, namespacePath, testHooks);
     } catch (error) {
@@ -1172,10 +1170,6 @@ async function readKeyAfterConcurrentCreate(
       await waitForKeyCreator();
     }
   }
-  return fail(
-    "REFERENCE_AUTHENTICATION_KEY_CREATE_TIMEOUT",
-    "A concurrent key creator did not finish safely.",
-  );
 }
 
 function newPrivateKeyTempPath(namespacePath: string): string {

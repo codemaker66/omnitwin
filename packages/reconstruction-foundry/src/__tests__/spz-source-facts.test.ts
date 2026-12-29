@@ -5,6 +5,7 @@ import { deflateRawSync, gzipSync, zstdCompressSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   FOUNDRY_SPZ_SOURCE_FACTS_FAILURE_CATEGORY_BY_CODE,
+  FOUNDRY_SPZ_EXTENSION_MAX_BYTES,
   FOUNDRY_SPZ_GZIP_HEADER_MAX_BYTES,
   inspectSpzSourceFacts,
   type FoundrySpzSourceFactsOutcome,
@@ -349,6 +350,22 @@ describe("SPZ Source Facts", () => {
     expectFailure(await inspect(bytes), "SPZ_GZIP_HEADER_SIZE_LIMIT_EXCEEDED");
   });
 
+  it("refuses a gzip header that has not ended where the file's last eight bytes begin", async () => {
+    const namedAndEndless = Buffer.concat([Buffer.from([0x1f, 0x8b, 8, 8, 0, 0, 0, 0, 0, 0xff]), Buffer.alloc(40, 0x41)]);
+    expectFailure(await inspect(namedAndEndless), "SPZ_GZIP_HEADER_INVALID");
+  });
+
+  it("takes extensions up to their size limit and not a byte more, in older files and in v4", async () => {
+    const atLimit = extensionRecord(0x12345678, Buffer.alloc(FOUNDRY_SPZ_EXTENSION_MAX_BYTES - 8));
+    const overLimit = extensionRecord(0x12345678, Buffer.alloc(FOUNDRY_SPZ_EXTENSION_MAX_BYTES - 7));
+    const older = (extensionBytes: Buffer) => legacyFixture({ flags: 0x02, extensionBytes });
+    const v4 = (extensionBytes: Buffer) => v4Fixture({ extensionBytes }).bytes;
+    for (const file of [older, v4]) {
+      expect(await inspect(file(atLimit))).toMatchObject({ state: "established" });
+      expectFailure(await inspect(file(overLimit)), "SPZ_EXTENSION_SIZE_LIMIT_EXCEEDED");
+    }
+  });
+
   it("rejects gzip-wrapped v4 and plaintext legacy headers as envelope mismatches", async () => {
     expectFailure(await inspect(legacyFixture({ version: 4 })), "SPZ_ENVELOPE_VERSION_MISMATCH");
     const plaintext = v4Fixture({ version: 3 }).bytes;
@@ -381,6 +398,18 @@ describe("SPZ Source Facts", () => {
     expectFailure(await inspect(legacyFixture({ reserved: 1 })), "SPZ_RESERVED_HEADER_UNSUPPORTED");
     expectFailure(await inspect(legacyFixture({ payloadDelta: -1 })), "SPZ_PAYLOAD_LENGTH_MISMATCH");
     expectFailure(await inspect(legacyFixture({ payloadDelta: 1 })), "SPZ_PAYLOAD_LENGTH_MISMATCH");
+  });
+
+  it("stops at the first count whose data would pass the decompressed size limit", async () => {
+    // A v3 Gaussian of degree 4 takes 92 bytes; 64 GiB is passed between these two counts.
+    for (const [count, code] of [
+      [746_950_833, "SPZ_PAYLOAD_LENGTH_MISMATCH"],
+      [746_950_834, "SPZ_DECOMPRESSED_SIZE_LIMIT_EXCEEDED"],
+    ] as const) {
+      const raw = legacyPayload({ version: 3, degree: 4 });
+      raw.writeUInt32LE(count, 8);
+      expectFailure(await inspect(gzipSync(raw)), code);
+    }
   });
 
   it("rejects undeclared and malformed legacy extension tails", async () => {

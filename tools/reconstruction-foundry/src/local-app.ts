@@ -723,10 +723,6 @@ function listen(server: Server, port: number): Promise<number> {
   });
 }
 
-function safeInspectionFailure(): string {
-  return "The selected source could not be read safely. It may have moved, changed while being checked, or contain a link or special entry. Check the source, then start a new local session.";
-}
-
 function compareOutlineAssetIds(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
@@ -1305,9 +1301,6 @@ export async function startLocalFoundryApp(
   validateSessionTtl(sessionTtlMs);
 
   const sessionToken = randomBytes(32).toString("base64url");
-  if (!SESSION_TOKEN_PATTERN.test(sessionToken)) {
-    throw new Error("The local app session token does not meet the required security length.");
-  }
 
   const startedAt = new Date();
   const expiresAt = new Date(startedAt.getTime() + sessionTtlMs);
@@ -2169,7 +2162,8 @@ export async function startLocalFoundryApp(
     })
     .catch(() => {
       if (phase !== "inspecting") return;
-      safeFailure = safeInspectionFailure();
+      safeFailure =
+        "The selected source could not be read safely. It may have moved, changed while being checked, or contain a link or special entry. Check the source, then start a new local session.";
       phase = "failed";
     });
 

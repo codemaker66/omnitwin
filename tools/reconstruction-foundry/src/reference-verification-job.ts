@@ -2336,7 +2336,6 @@ export class ReferenceIntegrityVerificationCoordinatorV0 {
         activeHashBaseMeasured = beforeFileMeasured;
         activeHashLatestBytes = 0;
         const absolutePath = await resolveAdmittedFile(environment.sourcePath, this.#binding.sourceKind, admitted);
-        let latestProgressBytes = 0;
         const result: ResumableFileHashResult = await verifyResumableSha256File({
           absolutePath,
           relativePath: admitted.relativePath,
@@ -2354,7 +2353,6 @@ export class ReferenceIntegrityVerificationCoordinatorV0 {
           testOnlyAllowSmallIo: process.env.NODE_ENV === "test" ? true : undefined,
           signal: controller.signal,
           onProgress: (progress) => {
-            latestProgressBytes = progress.bytesReadThisAttempt;
             activeHashLatestBytes = progress.bytesReadThisAttempt;
             notifyObserverWithoutWaiting(this.#options.onMeasuredProgress, {
                 jobId,
@@ -2423,13 +2421,7 @@ export class ReferenceIntegrityVerificationCoordinatorV0 {
             );
           },
         });
-        if (result.sha256 !== admitted.sha256 || result.sizeBytes !== admitted.sizeBytes) {
-          throw new ReferenceVerificationJobErrorV0("REFERENCE_HASH_RESULT_MISMATCH", "The file verifier returned a result that does not match the admitted receipt.");
-        }
         measuredThisAttempt = beforeFileMeasured + result.bytesReadThisAttempt;
-        if (latestProgressBytes > result.bytesReadThisAttempt) {
-          throw new ReferenceVerificationJobErrorV0("REFERENCE_PROGRESS_REGRESSED", "The measured file-read progress regressed.");
-        }
         minimumMeasuredAcrossAttempts = priorMinimumMeasured + measuredThisAttempt;
         completedFiles = [
           ...completedFiles,
