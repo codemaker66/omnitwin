@@ -46,9 +46,8 @@ import {
 //
 // IT COVERS NOTHING AT REST. happy-dom performs no layout, so a rendering test
 // cannot see two panels overlapping. The HUD-slot section therefore does the
-// arithmetic against the shipped stylesheets, in the idiom ViewpointPlan.test
-// established: model every rectangle from CSS, pin every declaration the model
-// used, prove disjointness.
+// arithmetic against the shipped stylesheets: model every rectangle from CSS,
+// pin every declaration the model used, prove disjointness.
 // -----------------------------------------------------------------------------
 
 function node(id: string, x: number, y: number, floor: number): TwinScanNode {
@@ -765,7 +764,7 @@ describe("RoomSelector — the HUD slot", () => {
   it("stays clear of the controls a visitor reaches for most, at every size", () => {
     // Share, Fullscreen and Enquire live in the utility rail, and a panel that
     // disables one of them is the failure this whole section exists to prevent
-    // (ViewpointPlan's first slot did exactly that, at top:150px right:18px).
+    // (a small map's first slot did exactly that, at top:150px right:18px).
     for (const viewport of RENDERS_AT) {
       const trigger = triggerRect(viewport);
       const rects = occupiedHudRects(viewport, 1);
