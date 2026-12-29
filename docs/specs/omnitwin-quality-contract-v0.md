@@ -2,7 +2,8 @@
 
 **Schema IDs:** omnitwin.foundry.quality-contract.v0 and omnitwin.foundry.quality-report.v0
 
-**Runtime validator:** packages/types/src/omnitwin-foundry.ts
+**Runtime validator:** none. The schemas and `validateFoundryQualityEvidence` had no caller outside their tests and were
+taken out (T-1136). `git show 68a0307b6897ef250fe29f77978b5adb0bf9cf80:packages/types/src/omnitwin-foundry.ts` shows them.
 
 ## Principle
 

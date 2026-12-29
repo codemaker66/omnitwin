@@ -1,0 +1,52 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "check-sh",
+     "dir": ".",
+     "run": "env -u CI -u GITHUB_ACTIONS -u LAB_PG $(env | grep -o '^VENVIEWER_[A-Z0-9_]*' | sed 's/^/-u /' | tr '\\n' ' ') CHECK_SECONDS=2000 bash scripts/check.sh"
+    },
+    {
+     "name": "every-type",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "the-files-are-gone",
+     "dir": ".",
+     "run": "for f in docs/specs/omnitwin-foundry-authenticated-result-evidence-v1.md packages/reconstruction-foundry/src/operator-evidence-checklist-v2.ts packages/reconstruction-foundry/src/operator-evidence-checklist.ts packages/reconstruction-foundry/src/source-readiness-v2.ts packages/reconstruction-foundry/src/source-readiness.ts packages/types/src/__tests__/omnitwin-foundry-derivative-execution-v1.test.ts packages/types/src/__tests__/omnitwin-foundry-derivative-rights-custody.test.ts packages/types/src/__tests__/omnitwin-foundry-derivative-rights.test.ts packages/types/src/__tests__/omnitwin-foundry-execution.test.ts packages/types/src/__tests__/omnitwin-foundry-stop-intent.test.ts packages/types/src/omnitwin-foundry-derivative-execution-v1.ts packages/types/src/omnitwin-foundry-derivative-rights-custody.ts packages/types/src/omnitwin-foundry-derivative-rights.ts packages/types/src/omnitwin-foundry-execution.ts packages/types/src/omnitwin-foundry-stop-intent.ts; do test ! -e $f || { echo still there: $f; exit 1; }; done; echo all gone"
+    },
+    {
+     "name": "builds",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build && pnpm --filter @omnitwin/reconstruction-foundry build && pnpm --filter @omnitwin/reconstruction-foundry-cli build && pnpm --filter @omnitwin/api build"
+    },
+    {
+     "name": "suites-of-types-package-and-tool",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types test && pnpm --filter @omnitwin/reconstruction-foundry test && pnpm --filter @omnitwin/reconstruction-foundry-cli test"
+    },
+    {
+     "name": "small-app-starts-and-works",
+     "dir": ".",
+     "run": "node .checks-lab/small-app.mjs /tmp/small-app-source"
+    },
+    {
+     "name": "other-commands",
+     "dir": ".",
+     "run": "node .checks-lab/other-commands.mjs"
+    },
+    {
+     "name": "ci-scripts-own-tests",
+     "dir": ".",
+     "run": "node --test .github/scripts/record-only-scope.test.mjs"
+    }
+   ]
+  }
+ }
+}
