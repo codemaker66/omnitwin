@@ -132,7 +132,7 @@ before: words taken out, and comments and two case titles put right.
   went were made by loops over that table. For an administrator the table takes its answer from the product's own list of moves; that list is written out in
   `configuration-review` in the types package, as are the eight states in their order.
 - The floor rule, tested again from here: the 10 m square, the L and their points, 10.001 m in and 10.002 m out, are in `placement-containment` in the types
-  package; the text of the refusal is in `placement-validation-saves`.
+  package; the text of the refusal is in `placement-validation-saves`. One point was missing there, the millimetre outside the first wall; T-1146 put it back.
 - In the same file or beside it: limit 25 and offset 50, and a limit below one (`pagination`); a week before is 168 hours, over the change of the clocks in October
   (`hold-hygiene`) and in March (`jobs-local-time`); one minute after a plan that fails (`escalation-scheduler`), and nothing of the request
   that woke it in its pass (`escalation-scheduler-context`); the fingerprints of the alerts (`jobs-alerts`); a
