@@ -19,11 +19,11 @@ import { targetFor } from "./support/targets.js";
 
 test("job 3: a date typed into Find is answered room by room, from the first screen", async ({ context, page }, testInfo) => {
   const stack = await journeyStack();
-  const { checkADate, people, venue } = stack;
+  const { checkADate, people, venue, whoDoes } = stack;
   await countHands(context, WEB_ORIGIN);
   // The job reads a date, so the day it is asked on is fixed.
   await context.clock.setFixedTime(new Date(checkADate.clock));
-  await signIn(context, people.sales);
+  await signIn(context, whoDoes.job3);
   await landAfterSignIn(page, "/dashboard");
 
   // Click 1: Find, in the staff header. Find opens with the cursor already in its field; a person types straight away.

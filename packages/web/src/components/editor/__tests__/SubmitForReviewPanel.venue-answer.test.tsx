@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   patchConfigMetadata: vi.fn(),
   getAvailableTransitions: vi.fn(),
   getReviewHistory: vi.fn(),
+  getReviewGangways: vi.fn(),
+  getLatestSnapshot: vi.fn(),
   submitForReview: vi.fn(),
   withdrawReview: vi.fn(),
 }));
@@ -29,12 +31,15 @@ vi.mock("../../../api/configurations.js", () => ({
   patchConfigMetadata: mocks.patchConfigMetadata,
   updatePublicThumbnail: vi.fn(),
 }));
-vi.mock("../../../api/configuration-reviews.js", () => ({
+vi.mock("../../../api/configuration-reviews.js", async (importOriginal) => ({
+  safeParseSnapshot: (await importOriginal<typeof import("../../../api/configuration-reviews.js")>()).safeParseSnapshot,
+  getLatestSnapshot: mocks.getLatestSnapshot,
   getAvailableTransitions: mocks.getAvailableTransitions,
   getReviewHistory: mocks.getReviewHistory,
   submitForReview: mocks.submitForReview,
   withdrawReview: mocks.withdrawReview,
 }));
+vi.mock("../../../api/review-gangways.js", () => ({ getReviewGangways: mocks.getReviewGangways }));
 vi.mock("../../../lib/ortho-capture.js", () => ({ captureOrthographic: vi.fn(), PLAN_THUMBNAIL: { width: 800, height: 533 } }));
 vi.mock("../../../observability/failure-reports.js", () => ({ reportFailure: vi.fn() }));
 
@@ -144,6 +149,8 @@ beforeEach(() => {
   mocks.patchConfigMetadata.mockResolvedValue({ id: MINE });
   mocks.getAvailableTransitions.mockResolvedValue(gates("draft", ["submitted"]));
   mocks.getReviewHistory.mockResolvedValue([]);
+  mocks.getReviewGangways.mockResolvedValue(null);
+  mocks.getLatestSnapshot.mockRejectedValue(new Error("not asked for here"));
   mocks.submitForReview.mockResolvedValue({ reviewStatus: "submitted", notificationPolicy: "team_requested" });
   mocks.withdrawReview.mockResolvedValue("withdrawn");
 });
@@ -185,6 +192,105 @@ describe("the venue's answer, read as the plan opens", () => {
     const answer = await screen.findByTestId("venue-answer");
     expect(answer.querySelector(".submit-review__answer-title")?.textContent).toBe(title);
     expect(answer.querySelector(".submit-review__answer-note")?.textContent).toBe(note);
+  });
+
+  it("says beside the answer how the venue left the tight gangways, and asks for them only then", async () => {
+    const place = (decision: string): unknown => ({ decision: { decision } });
+    mocks.getReviewGangways.mockResolvedValue({ places: [place("approved"), place("denied"), place("approved")] });
+    const { unmount } = render(<SubmitForReviewPanel />);
+    await summary();
+    expect(mocks.getReviewGangways).not.toHaveBeenCalled();
+    unmount();
+    mocks.getAvailableTransitions.mockResolvedValue(gates("changes_requested", ["submitted", "draft", "withdrawn"]));
+    mocks.getReviewHistory.mockResolvedValue(sentBack(MINE, "changes_requested", "See the gangways."));
+    render(<SubmitForReviewPanel />);
+    await waitFor(() => { expect(screen.getByTestId("venue-answer").textContent).toContain("See the gangways.Tight gangways: 2 accepted, 1 refused."); });
+  });
+
+  it("shows the answer without them when they cannot be read", async () => {
+    mocks.getReviewGangways.mockRejectedValue(new Error("offline"));
+    mocks.getAvailableTransitions.mockResolvedValue(gates("changes_requested", ["submitted", "draft", "withdrawn"]));
+    mocks.getReviewHistory.mockResolvedValue(sentBack(MINE, "changes_requested", "See the gangways."));
+    render(<SubmitForReviewPanel />);
+    await waitFor(() => { expect(mocks.getReviewGangways).toHaveBeenCalledWith(MINE); });
+    expect((await screen.findByTestId("venue-answer")).textContent).toBe("The venue asked for changes18 December 2026See the gangways.");
+  });
+
+  describe("the plan that was sent, under it", () => {
+    const SENT_ID = "33333333-3333-4333-8333-333333333333";
+    const place = (n: number, decision: string): unknown => ({
+      id: `gangway:zMin:g-${String(n)}+wall:zMin`, widthM: 0.6 + n / 100, guidance: { thresholdM: 1.1, source: "guidance" }, gangway: "the window wall", sides: [],
+      location: { kind: "segment", from: { x: 4 * n, z: 0 }, to: { x: 4 * n, z: 0.6 } }, decision: { decision, note: null },
+    });
+    const left = (...decisions: string[]): unknown => ({ snapshotId: SENT_ID, version: 2, measured: true, mayDecide: false, withVenue: false, places: decisions.map((decision, n) => place(n + 1, decision)) });
+    const sent = (id = SENT_ID): unknown => ({
+      id, configurationId: MINE, version: 2,
+      payload: {
+        config: { id: MINE, name: "Winter dinner", guestCount: 120, layoutStyle: "dinner-rounds" },
+        venue: { name: "Trades Hall Glasgow", address: "85 Glassford Street", logoUrl: null, timezone: "Europe/London" },
+        space: { name: "Grand Hall", widthM: 20, lengthM: 10, heightM: 7 }, timing: null, instructions: null, phases: [],
+        totals: { entries: [], totalRows: 0, totalItems: 0 }, diagramUrl: null,
+        floorPlan: { coordinateSpace: "real_m_v1", outline: [{ x: 0, z: 0 }, { x: 20, z: 0 }, { x: 20, z: 10 }, { x: 0, z: 10 }], objects: [] },
+        webViewUrl: `http://localhost:5173/hallkeeper/${MINE}`, generatedAt: "2026-12-16T09:30:00.000Z", approval: null,
+      },
+      diagramUrl: null, pdfUrl: null, sourceHash: "a".repeat(64), createdAt: "2026-12-16T09:30:00.000Z", createdBy: null, approvedAt: null, approvedBy: null,
+    });
+    const answered = (decision: "changes_requested" | "rejected" | "approved", ...decisions: string[]): void => {
+      mocks.getAvailableTransitions.mockResolvedValue(gates(decision, ["submitted"]));
+      mocks.getReviewHistory.mockResolvedValue(sentBack(MINE, decision, "1b, the window wall (0.62 m): Too tight for the trolley"));
+      mocks.getReviewGangways.mockResolvedValue(left(...decisions));
+    };
+
+    it.each(["changes_requested", "rejected"] as const)("has the marks that the message names, where the answer is %s", async (decision) => {
+      answered(decision, "approved", "denied");
+      mocks.getLatestSnapshot.mockResolvedValue(sent());
+      render(<SubmitForReviewPanel />);
+      const drawn = await screen.findByTestId("sent-plan");
+      expect(screen.getByTestId("venue-answer").contains(drawn)).toBe(true);
+      expect(mocks.getLatestSnapshot).toHaveBeenCalledExactlyOnceWith(MINE);
+      expect([...drawn.querySelectorAll(".rev-plan__plate")].map((one) => [one.textContent, one.getAttribute("data-accepted")])).toEqual([["1a", "true"], ["1b", "false"]]);
+      expect(within(drawn).getByRole("img", { name: "Plan of Winter dinner as submitted: 0 pieces in the Grand Hall, with 1 tight gangway marked" })).toBeTruthy();
+      // What has been moved in the room since is not on it.
+      expect(drawn.querySelector("figcaption")?.textContent).toBe("Version 2, as it was sent. Each mark is a tight gangway.");
+    });
+
+    it("is not asked for where the layout was approved, nor where it has no tight gangway", async () => {
+      answered("approved", "approved");
+      const { unmount } = render(<SubmitForReviewPanel />);
+      await screen.findByText("Tight gangways: 1 accepted.");
+      unmount();
+      answered("changes_requested");
+      render(<SubmitForReviewPanel />);
+      await screen.findByTestId("venue-answer");
+      await waitFor(() => { expect(mocks.getReviewGangways).toHaveBeenCalledTimes(2); });
+      expect(mocks.getLatestSnapshot).not.toHaveBeenCalled();
+    });
+
+    it("is not drawn when it is another version than the marks are of", async () => {
+      answered("changes_requested", "denied");
+      mocks.getLatestSnapshot.mockResolvedValue(sent("44444444-4444-4444-8444-444444444444"));
+      render(<SubmitForReviewPanel />);
+      await screen.findByText("Tight gangways: 1 refused.");
+      await waitFor(() => { expect(screen.queryByText("Loading the plan that was sent…")).toBeNull(); });
+      expect(screen.queryByTestId("sent-plan")).toBeNull();
+    });
+
+    it("says when it cannot be loaded, and loads it on Try again, which keeps the keyboard and then gives it to the plan", async () => {
+      answered("changes_requested", "denied");
+      mocks.getLatestSnapshot.mockRejectedValueOnce(new Error("offline"));
+      render(<SubmitForReviewPanel />);
+      await screen.findByText("The plan that was sent could not be loaded.");
+      const reading = deferred<unknown>();
+      mocks.getLatestSnapshot.mockReturnValueOnce(reading.promise);
+      const again = within(screen.getByTestId("venue-answer")).getByRole("button", { name: "Try again" });
+      again.focus();
+      fireEvent.click(again);
+      expect([again.textContent, again.getAttribute("aria-disabled"), document.activeElement === again]).toEqual(["Loading it again…", "true", true]);
+      fireEvent.click(again);
+      await act(async () => { reading.resolve(sent()); await reading.promise; });
+      await waitFor(() => { expect(document.activeElement).toBe(screen.getByTestId("sent-plan")); });
+      expect(mocks.getLatestSnapshot).toHaveBeenCalledTimes(2);
+    });
   });
 
   it("gives an approval with no note its date, and stays folded: there is nothing to read or do", async () => {

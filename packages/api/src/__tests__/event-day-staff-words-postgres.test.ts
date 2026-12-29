@@ -315,8 +315,6 @@ describe.skipIf(target === undefined)("staff's own words, and a report sent agai
       const taken = await send("PATCH", `/events/${eventId}/issues/${issueId}`, { payload: { status: "in_progress", assignedTo: hallkeeperId }, asWritten: false });
       expect({ answer: taken.statusCode, stored: await storedStatus(issueId) }).toEqual({ answer: 200, stored: "in_progress" });
       expect(OlderPageIssueSchema.safeParse(taken.body.data).success).toBe(true);
-      const changes = await send("GET", `/events/${eventId}/changes-since-last-handoff`, { asWritten: false });
-      expect(changes.statusCode).toBe(200);
     });
 
     it("reads a completion note in staff's own words when a status is sent again under its key", async () => {

@@ -1,5 +1,5 @@
 import { setImmediate } from "node:timers/promises";
-import { WORKSPACE_COLOURS, formatPaperWallClock, venueWallClock } from "@omnitwin/types";
+import { WORKSPACE_COLOURS, formatPaperWallClock, paperDay, venueWallClock } from "@omnitwin/types";
 import {
   DRAFT_SHEET,
   GUESTS_NOT_SET,
@@ -37,14 +37,12 @@ import {
   captionLines,
   captionStyle,
   clock,
-  longDay,
   numeralStyle,
   oneLine,
   panelEnd,
   panelHeading,
   panelText,
   panelUnit,
-  shortDay,
   type Fact,
 } from "./blocks.js";
 import { Flow, type Unit } from "./flow.js";
@@ -145,6 +143,9 @@ async function eachInTurn<T, R>(items: readonly T[], pause: CoverPause, read: (i
 /** The day's first instant on the venue's clock, which names its date. */
 const dayStart = (day: HallkeeperDay): string => new Date(day.window.startMs).toISOString();
 
+/** The day the cover is for, with its year when it is printed in another (paperDay). */
+const coverDay = (day: HallkeeperDay, form: "short" | "long"): string => paperDay(dayStart(day), day.venue.timeZone, day.printedAt, form);
+
 /** "Printed 24 Oct 07:42", on the venue's clock; null for an unreadable minute. */
 function printedWords(day: HallkeeperDay): string | null {
   const wall = venueWallClock(day.printedAt, day.venue.timeZone);
@@ -186,7 +187,7 @@ function cut(doc: Doc, style: TextStyle, text: string, width: number): string {
 const TIE = "\u00A0";
 
 /** A count with its unit, a duration's parts, and a day's date, each kept on one line. */
-const TIED = [/\d+ (?:h|min)\b/gu, /\bh \d/gu, /\b[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2,3}\b/gu] as const;
+const TIED = [/\d+ (?:h|min)\b/gu, /\bh \d/gu, /\b[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2,3}(?: \d{4})?\b/gu] as const;
 
 function tied(text: string): string {
   let out = text;
@@ -237,7 +238,7 @@ function header(flow: Flow, day: HallkeeperDay): void {
     drawLine(doc, COVER.printed, printed, X, top + shift, { width: W, to: "right" });
   }
   // 10 pt of paper between the kicker's baseline and the date's tallest letter.
-  const date = longDay(dayStart(day), day.venue.timeZone);
+  const date = coverDay(day, "long");
   const dateInk = inkBox(doc, COVER.date, date)?.top ?? capBand(doc, COVER.date).top;
   let y = drawBlock(doc, COVER.date, date, X, top + capBand(doc, COVER.kicker).baseline + 10 - dateInk, W);
   y = drawBlock(doc, COVER.count, countLine(dayCounts(day)), X, y + 2, W);
@@ -832,43 +833,65 @@ const CARD_W = (W - CARD_GUTTER) / 2;
 const CARD_PAD = 12;
 const CARD_INNER = CARD_W - CARD_PAD * 2;
 const CARD_ROW_GAP = 12;
-/** Space either side of the rule between two facts. */
+/** Space either side of the rule between two facts, and the least of it where the facts are wide. */
 const FACT_GAP = 7;
+const FACT_GAP_LEAST = 4.5;
+/** The facts' figures, and the least they are set at where a card's are too wide for it ("13:30", "14:30" and "1,250" in one row). */
 const FACT_NUMERAL = 22;
+const FACT_NUMERAL_LEAST = 17;
+const COMMA_HANGS = 2.5;
 const CARD_RULE_GAP = 7;
 const TICK_W = 10;
 
 const overlineOf = (fact: Fact): TextStyle => (fact.tone === "alert" ? TYPE.overlineAlert : TYPE.overline);
-const numeralOf = (fact: Fact): TextStyle => ({ ...numeralStyle(fact), size: FACT_NUMERAL });
-const GUESTS_NUMERAL: TextStyle = { ...TYPE.numeral, size: FACT_NUMERAL };
+const numeralOf = (fact: Fact, size: number): TextStyle => ({ ...numeralStyle(fact), size });
+const guestsNumeral = (size: number): TextStyle => ({ ...TYPE.numeral, size });
 
 const widest = (doc: Doc, style: TextStyle, text: string): number =>
   Math.max(0, ...text.split(/\s+/u).filter((word) => word.length > 0).map((word) => textWidth(doc, style, word)));
 
 const total = (values: readonly number[]): number => values.reduce((sum, value) => sum + value, 0);
 
+/** How a card's facts are set: each one's width, the space either side of the rules, and the size of their figures. */
+interface FactSetting { readonly widths: readonly number[]; readonly gap: number; readonly size: number }
+
 /**
- * The four facts' widths: each at least its overline, numeral or longest
- * word; a caption that wants one line takes room the others can spare, in
- * proportion to what it wants.
+ * Each fact is at least as wide as its overline, its figure and its longest
+ * word. Where the four are wider than the card, the rules' space gives way
+ * first, then the figures' size, all of them alike: a word is never broken
+ * and no figure reaches the rule beside it.
  */
-function factWidths(doc: Doc, card: DayCard): readonly number[] {
-  const { readyBy, guestsIn, guests, layout } = card;
-  const numeralW = (fact: Fact): number => textWidth(doc, numeralOf(fact), fact.value);
-  const besideW = card.readyByOf === null ? 0 : numeralW(readyBy) + 4 + textWidth(doc, captionStyle(readyBy), card.readyByOf);
-  const need = [
+function factSetting(doc: Doc, card: DayCard): FactSetting {
+  let size = FACT_NUMERAL;
+  for (; ; size -= 0.5) {
+    const gap = Math.min(FACT_GAP, (CARD_INNER - total(factNeeds(doc, card, size))) / 6);
+    if (gap >= FACT_GAP_LEAST || size <= FACT_NUMERAL_LEAST) return { widths: factWidths(doc, card, size, Math.max(gap, FACT_GAP_LEAST)), gap: Math.max(gap, FACT_GAP_LEAST), size };
+  }
+}
+
+/** The least width of each of the four facts, with their figures at `size`. */
+function factNeeds(doc: Doc, { readyBy, guestsIn, guests, layout }: DayCard, size: number): readonly number[] {
+  const numeralW = (fact: Fact): number => textWidth(doc, numeralOf(fact, size), fact.value);
+  return [
     Math.max(textWidth(doc, overlineOf(readyBy), readyBy.label), numeralW(readyBy), widest(doc, captionStyle(readyBy), readyBy.caption)),
     Math.max(textWidth(doc, overlineOf(guestsIn), guestsIn.label), numeralW(guestsIn), widest(doc, captionStyle(guestsIn), guestsIn.caption)),
-    Math.max(textWidth(doc, GUESTS_NUMERAL, guests.value), widest(doc, TYPE.label, guests.caption)),
+    Math.max(textWidth(doc, TYPE.overline, guests.label), textWidth(doc, guestsNumeral(size), guests.value), widest(doc, TYPE.label, guests.caption)),
     Math.max(textWidth(doc, TYPE.overline, LAYOUT_LABEL), widest(doc, COVER.layout, layout)),
   ];
+}
+
+/** The four facts' widths: a caption that wants one line takes room the others can spare, in proportion to what it wants. */
+function factWidths(doc: Doc, card: DayCard, size: number, gap: number): readonly number[] {
+  const { readyBy, guestsIn, guests, layout } = card;
+  const besideW = card.readyByOf === null ? 0 : textWidth(doc, numeralOf(readyBy, size), readyBy.value) + 4 + textWidth(doc, captionStyle(readyBy), card.readyByOf);
+  const need = factNeeds(doc, card, size);
   const want = [
     Math.max(need[0] ?? 0, textWidth(doc, captionStyle(readyBy), readyBy.caption), besideW),
     Math.max(need[1] ?? 0, textWidth(doc, captionStyle(guestsIn), guestsIn.caption)),
     Math.max(need[2] ?? 0, textWidth(doc, TYPE.label, guests.caption)),
     Math.max(need[3] ?? 0, textWidth(doc, COVER.layout, layout)),
   ];
-  const room = CARD_INNER - FACT_GAP * 2 * 3;
+  const room = CARD_INNER - gap * 2 * 3;
   if (total(want) <= room) return want.map((value) => value + (room - total(want)) / want.length);
   if (total(need) >= room) return need.map((value) => (value * room) / total(need));
   const extra = want.map((value, index) => value - (need[index] ?? 0));
@@ -904,26 +927,30 @@ function factCaption(doc: Doc, style: TextStyle, caption: string, width: number)
 
 /** Ready by, Guests in, the guests and the layout's words, set as the sheet's header sets its facts. */
 function factsRow(doc: Doc, card: DayCard, x: number, top: number, draw: boolean): number {
-  const widths = factWidths(doc, card);
+  const { widths, gap, size } = factSetting(doc, card);
   const cells: number[] = [];
   let left = x;
-  for (const width of widths) { cells.push(left); left += width + FACT_GAP * 2; }
+  for (const width of widths) { cells.push(left); left += width + gap * 2; }
   const overline = capBand(doc, TYPE.overline);
-  const numeral = capBand(doc, GUESTS_NUMERAL);
+  const numeral = capBand(doc, guestsNumeral(FACT_NUMERAL));
   const numeralTop = top + overline.baseline + 4.5 - numeral.top;
-  const captionTop = numeralTop + numeral.baseline + 4 - capBand(doc, TYPE.label).top;
+  // "1,250" has a comma that hangs below the line: the captions of its row stand clear of it.
+  const hangs = card.guests.value.includes(",") && card.guests.caption !== "" ? COMMA_HANGS : 0;
+  const captionTop = numeralTop + numeral.baseline + 4 + hangs - capBand(doc, TYPE.label).top;
   let bottom = numeralTop + numeral.baseline + 2;
+  // Smaller figures stand on the same line as a full-sized card's beside them.
+  const figureTop = numeralTop + numeral.baseline - capBand(doc, guestsNumeral(size)).baseline;
 
   const timeCell = (fact: Fact, index: number, beside: string | null): void => {
     const cellX = cells[index] ?? x;
     const width = widths[index] ?? 0;
     const style = captionStyle(fact);
-    const valueW = textWidth(doc, numeralOf(fact), fact.value);
+    const valueW = textWidth(doc, numeralOf(fact, size), fact.value);
     const besideFits = beside !== null && valueW + 4 + textWidth(doc, style, beside) <= width;
     const lines = [...(beside !== null && !besideFits ? captionLines(doc, style, beside, width) : []), ...(fact.caption === "" ? [] : factCaption(doc, style, fact.caption, width))];
     if (draw) {
       drawLine(doc, overlineOf(fact), fact.label, cellX, top);
-      drawLine(doc, numeralOf(fact), fact.value, cellX - 0.5, numeralTop);
+      drawLine(doc, numeralOf(fact, size), fact.value, cellX - 0.5, figureTop);
       if (besideFits) drawLine(doc, style, beside, cellX + valueW + 4, numeralTop + numeral.baseline - capBand(doc, style).baseline);
     }
     bottom = Math.max(bottom, stack(doc, style, lines, cellX, captionTop, draw));
@@ -932,7 +959,10 @@ function factsRow(doc: Doc, card: DayCard, x: number, top: number, draw: boolean
   timeCell(card.guestsIn, 1, null);
 
   const guestsX = cells[2] ?? x;
-  if (draw) drawLine(doc, GUESTS_NUMERAL, card.guests.value, guestsX - 0.5, numeralTop);
+  if (draw) {
+    drawLine(doc, TYPE.overline, card.guests.label, guestsX, top);
+    drawLine(doc, guestsNumeral(size), card.guests.value, guestsX - 0.5, figureTop);
+  }
   bottom = Math.max(bottom, stack(doc, TYPE.label, captionLines(doc, TYPE.label, card.guests.caption, widths[2] ?? 0), guestsX, captionTop, draw));
 
   // The layout's words stand beside the numerals, their capitals a little below theirs.
@@ -940,7 +970,7 @@ function factsRow(doc: Doc, card: DayCard, x: number, top: number, draw: boolean
   const layoutTop = numeralTop + numeral.top - capBand(doc, COVER.layout).top + 2;
   bottom = Math.max(bottom, stack(doc, COVER.layout, balancedLines(doc, COVER.layout, card.layout, widths[3] ?? 0), cells[3] ?? x, layoutTop, draw));
 
-  if (draw) for (const cellX of cells.slice(1)) upright(doc, cellX - FACT_GAP, top - 1, bottom - 1);
+  if (draw) for (const cellX of cells.slice(1)) upright(doc, cellX - gap, top - 1, bottom - 1);
   return bottom;
 }
 
@@ -1031,6 +1061,7 @@ function cardBody(doc: Doc, card: DayCard, x: number, top: number, headH: number
   const left = x + CARD_PAD;
   if (draw) cardHead(doc, card, x, top, true);
   let y = factsRow(doc, card, left, top + headH + 9, draw);
+  if (card.approvedWith !== null) y = stack(doc, TYPE.statusAlert, wrapLines(doc, TYPE.statusAlert, card.approvedWith, CARD_INNER), left, y + 7, draw);
   if (card.setupFrom !== null) {
     const style = card.setupFrom.tone === "alert" ? COVER.setupAlert : COVER.setup;
     y = stack(doc, style, wrapLines(doc, style, tied(card.setupFrom.text), CARD_INNER), left, y + 7, draw);
@@ -1098,28 +1129,33 @@ const NO_TIME = "—";
 
 const stateStyle = (state: DayCard["state"]): TextStyle => (state.tone === "approved" ? COVER.approved : COVER.rowAlert);
 
-/** The cover's own date as shortDay writes it, and the dates near enough for a weekday alone to name. */
+/** The cover's own date as its facts write it (paperDay), and the dates near enough for a weekday alone to name. */
 interface CoverDays { readonly own: string; readonly near: ReadonlySet<string> }
 
 function coverDays(day: HallkeeperDay): CoverDays {
-  const { timeZone } = day.venue;
   // From the middle of the day, so that a clock change moves no date.
   const noon = day.window.startMs + 8 * 60 * 60_000;
-  const near = Array.from({ length: 2 * WEEKDAY_REACH + 1 }, (_, index) => shortDay(new Date(noon + (index - WEEKDAY_REACH) * 24 * 60 * 60_000).toISOString(), timeZone));
-  return { own: shortDay(dayStart(day), timeZone), near: new Set(near) };
+  const near = Array.from({ length: 2 * WEEKDAY_REACH + 1 }, (_, index) =>
+    paperDay(new Date(noon + (index - WEEKDAY_REACH) * 24 * 60 * 60_000).toISOString(), day.venue.timeZone, day.printedAt));
+  return { own: withoutYear(coverDay(day, "short")), near: new Set(near.map(withoutYear)) };
 }
+
+/** A date with no year on it: a sheet's day says its year when it is printed in another, the times beside it do not. */
+const withoutYear = (on: string): string => on.replace(/ \d{4}$/u, "");
 
 /** What leads a time: nothing on the cover's own day, the weekday near it ("Fri "), the date further off ("17 Oct "). */
 function dayLead(on: string, days: CoverDays): string {
-  if (on === days.own) return "";
-  return `${days.near.has(on) ? on.slice(0, 3) : on.replace(/^\S+ /u, "")} `;
+  const date = withoutYear(on);
+  if (date === days.own) return "";
+  return `${days.near.has(date) ? on.slice(0, 3) : on.replace(/^\S+ /u, "")} `;
 }
 
-/** A time on the venue's clock, led by its day when that is not the cover's ("Fri 17:46"). */
-const rowClock = (iso: string, days: CoverDays, timeZone: string): string => `${dayLead(shortDay(iso, timeZone), days)}${clock(iso, timeZone)}`;
+/** A time on the venue's clock, led by its day when that is not the cover's ("Fri 17:46"); its year is said when it is not the day's own. */
+const rowClock = (iso: string, days: CoverDays, day: HallkeeperDay): string =>
+  `${dayLead(paperDay(iso, day.venue.timeZone, day.window.startMs), days)}${clock(iso, day.venue.timeZone)}`;
 
-/** A date at the head of a fact's caption, as shortDay writes it ("Fri 23 Oct"). */
-const DATE_HEAD = /^[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2,4}$/u;
+/** A date at the head of a fact's caption, as the sheets write it ("Fri 23 Oct", "Fri 23 Oct 2027"). */
+const DATE_HEAD = /^[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2,4}(?: \d{4})?$/u;
 
 /**
  * A fact's time for a row, led by its day when its caption puts it on another
@@ -1135,14 +1171,24 @@ interface Cell { readonly text: string; readonly style: TextStyle }
 interface EventRow { readonly number: string; readonly card: DayCard; readonly cells: readonly Cell[] }
 /** How a list's titles are set: their size, and a hold's words before its own. */
 interface TitleSetting { readonly style: TextStyle; readonly standing: (card: DayCard) => string }
-const ROW_HEADS = ["Set up", "Ready", "In", "Until", "Guests"] as const;
+const ROW_HEADS = ["Set up", "Ready", "In", "Until"] as const;
+/**
+ * Heads how many, after the times. Where any of the day's rooms is set for a
+ * number that is what the column gives, in figures; a number that is another
+ * thing says so in words ("126 expected", "Layout for 120").
+ */
+const guestsHead = (cards: readonly DayCard[]): string => (cards.some((card) => card.guestsSaid.source === "set_for") ? "Set for" : "Guests");
 /** Heads the states: it is the sheet that is approved, whatever the booking's own standing. */
 const STATE_HEAD = "Sheet";
 
+function guestsCell({ guestsSaid, guests }: DayCard): Cell {
+  if (guestsSaid.source === "nobody") return { text: "not set", style: COVER.rowGuestsUnset };
+  return { text: guestsSaid.source === "set_for" ? guests.value : guestsSaid.words, style: COVER.rowGuests };
+}
+
 function eventRowOf(card: DayCard, index: number, day: HallkeeperDay, days: CoverDays): EventRow {
-  const { timeZone } = day.venue;
   const setUp: Cell = {
-    text: card.setupFromAt === null ? NO_TIME : rowClock(card.setupFromAt, days, timeZone),
+    text: card.setupFromAt === null ? NO_TIME : rowClock(card.setupFromAt, days, day),
     style: card.setupFrom?.tone === "alert" ? COVER.rowAlert : COVER.rowIn,
   };
   return {
@@ -1153,8 +1199,8 @@ function eventRowOf(card: DayCard, index: number, day: HallkeeperDay, days: Cove
       { text: rowTime(card.readyBy, days), style: card.readyBy.tone === "alert" ? COVER.rowReadyAlert : COVER.rowReady },
       { text: rowTime(card.guestsIn, days), style: COVER.rowIn },
       // Half past midnight tonight is "00:30": only an end beyond the venue's own day needs its day said.
-      { text: new Date(card.endsAt).getTime() <= day.window.endMs ? clock(card.endsAt, timeZone) : rowClock(card.endsAt, days, timeZone), style: COVER.rowIn },
-      card.guests.value === NO_TIME ? { text: "not set", style: COVER.rowGuestsUnset } : { text: card.guests.value, style: COVER.rowGuests },
+      { text: new Date(card.endsAt).getTime() <= day.window.endMs ? clock(card.endsAt, day.venue.timeZone) : rowClock(card.endsAt, days, day), style: COVER.rowIn },
+      guestsCell(card),
     ],
   };
 }
@@ -1211,11 +1257,12 @@ async function eventRows(flow: Flow, day: HallkeeperDay, cards: readonly DayCard
   const days = coverDays(day);
   const rows = cards.map((card, index) => eventRowOf(card, index, day, days));
   const stateX = X + W - Math.max(textWidth(doc, TYPE.overline, STATE_HEAD), ...cards.map((card) => textWidth(doc, stateStyle(card.state), card.state.text) + (card.state.tone === "approved" ? TICK_W : 0)));
+  const heads = [...ROW_HEADS, guestsHead(cards)];
   const columns: number[] = [];
   let right = stateX;
-  for (let index = ROW_HEADS.length - 1; index >= 0; index -= 1) {
+  for (let index = heads.length - 1; index >= 0; index -= 1) {
     const widths = rows.map((row) => { const cell = row.cells[index]; return cell === undefined ? 0 : textWidth(doc, cell.style, cell.text); });
-    right -= EVENT_COL_GAP + Math.max(textWidth(doc, TYPE.overline, ROW_HEADS[index] ?? ""), ...widths);
+    right -= EVENT_COL_GAP + Math.max(textWidth(doc, TYPE.overline, heads[index] ?? ""), ...widths);
     columns.unshift(right);
   }
   const titles = titleSetting(doc, cards, (columns[0] ?? stateX) - EVENT_COL_GAP);
@@ -1227,7 +1274,7 @@ async function eventRows(flow: Flow, day: HallkeeperDay, cards: readonly DayCard
     const left = rows.length - from;
     const here = left * pitch <= room() ? left : Math.max(1, Math.floor((room() - EVENT_MORE_H) / pitch));
     drawLine(doc, TYPE.overline, from === 0 ? `${EVENTS_HEADING}, a line for each room` : continued(EVENTS_HEADING), X, flow.y);
-    for (const [index, head] of [...ROW_HEADS, STATE_HEAD].entries()) drawLine(doc, TYPE.overline, head, columns[index] ?? stateX, flow.y);
+    for (const [index, head] of [...heads, STATE_HEAD].entries()) drawLine(doc, TYPE.overline, head, columns[index] ?? stateX, flow.y);
     flow.y += EVENT_HEAD_H;
     for (const row of rows.slice(from, from + here)) {
       drawEventRow(doc, row, flow.y, pitch, columns, stateX, titles);
@@ -1436,9 +1483,9 @@ export async function drawDayCover(doc: Doc, day: HallkeeperDay, pause: CoverPau
   const days = coverDays(day);
   // The cover's own date is at its head: a card gives a date only when it is another.
   const cards = cardsOf(day).map((card) => {
-    const until = `booked until ${rowClock(card.endsAt, days, day.venue.timeZone).split(" ").join(TIE)}`;
+    const until = `booked until ${rowClock(card.endsAt, days, day).split(" ").join(TIE)}`;
     const { caption } = card.guestsIn;
-    return { ...card, guestsIn: { ...card.guestsIn, caption: caption.split(" · ")[0] === days.own ? until : `${caption} · ${until}` } };
+    return { ...card, guestsIn: { ...card.guestsIn, caption: withoutYear(caption.split(" · ")[0] ?? "") === days.own ? until : `${caption} · ${until}` } };
   });
   await pause();
   const busy = cards.length > CARDS_AT_MOST;
@@ -1463,7 +1510,7 @@ export async function drawDayCover(doc: Doc, day: HallkeeperDay, pause: CoverPau
  */
 export function dayCoverFooters(doc: Doc, day: HallkeeperDay, firstPage: number, lastPage: number, sheetsFollow: boolean): void {
   const count = lastPage - firstPage + 1;
-  const which = `The day at ${day.venue.name} · ${shortDay(dayStart(day), day.venue.timeZone)}`;
+  const which = `The day at ${day.venue.name} · ${coverDay(day, "short")}`;
   const follows = sheetsFollow ? "Each event's own sheet follows" : "No event sheets follow";
   for (let index = firstPage; index <= lastPage; index++) {
     doc.switchToPage(index);
