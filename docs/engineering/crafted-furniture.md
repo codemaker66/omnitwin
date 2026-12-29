@@ -49,10 +49,10 @@ models never change the catalogue themselves.
 | Frames in the real sky's light, frame times | `packages/web/scripts/furniture-light-frames.mjs` on `/dev/planner-lab` |
 
 `FurnitureProxy` resolves the dressings first (they draw nothing), then a
-crafted slug to the `crafted` mesh kind, so every catalogue piece draws crafted.
-Any other slug would draw nothing; `FurnitureProxy.test.ts` keeps it out.
-`standaloneFurnitureMeshUrl` returns null for crafted pieces, so the planner
-downloads no furniture GLB.
+crafted slug to the `crafted` mesh kind: every catalogue piece is one or the
+other. Any other slug would draw nothing; `FurnitureProxy.test.ts` keeps it out.
+The planner has no way left to load a furniture GLB. `standaloneFurnitureMeshUrl`
+is asked only by `/dev/furniture` and that test.
 
 ## Rules the code keeps
 

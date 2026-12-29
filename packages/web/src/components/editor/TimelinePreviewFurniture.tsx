@@ -760,7 +760,6 @@ function TimelineFurnitureLayerComponent({
         continue;
       }
       if (renderKind === "unavailable") continue;
-      if (getCatalogueItem(item.catalogueItemId) === undefined) continue;
       instanced.push(item);
     }
     return { instancedItems: instanced, fallbackItems: fallback };

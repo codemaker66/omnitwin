@@ -46,6 +46,7 @@ vi.mock("../../grand-hall/GrandHallModel.js", () => ({
 }));
 // Reflections need a native renderer; the rig's lights are what this checks.
 vi.mock("../../grand-hall/HallEnvironment.js", () => ({ HallEnvironment: () => null }));
+vi.mock("../../grand-hall/HallOpeningHour.js", () => ({ HallOpeningHour: () => null }));
 vi.mock("../../../hooks/use-trades-hall-venue.js", () => ({ useTradesHallVenue: () => true }));
 vi.mock("../../grand-hall/hall-finish.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../grand-hall/hall-finish.js")>(),
@@ -193,6 +194,24 @@ describe("planner lighting ownership", () => {
       act(() => { useCockpitStore.setState({ cameraInteractionActive: active }); });
       expectHallRig(container);
       expect(lightSignature(container)).toEqual(initialLights);
+    }
+  });
+
+  it("draws a shadow map under the open sky, over the drawn hall alone", () => {
+    window.history.replaceState({}, "", "/?sky=1");
+    useEditorStore.setState({ space: spaceNamed("Grand Hall") });
+    try {
+      const { container } = render(<PlannerScene />);
+      const shadows = () => container.querySelector('[data-testid="lighting-canvas"]')?.getAttribute("data-shadows");
+      for (const [mode, asked] of [["mesh", "percentage"], ["splat", "false"], ["hybrid", "percentage"]] as const) {
+        act(() => { useCockpitStore.getState().setLayerMode(mode); });
+        expect(shadows()).toBe(asked);
+      }
+      act(() => { useEditorStore.setState({ space: spaceNamed("Custom room") }); });
+      expect(shadows()).toBe("false");
+    } finally {
+      // The address turned the sky on for this device too (hall-sky-access.ts).
+      window.localStorage.removeItem("venviewer.hall-sky");
     }
   });
 
