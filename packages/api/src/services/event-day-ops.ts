@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, notLike, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, notLike, sql } from "drizzle-orm";
 import {
   CreateEventDayIssueInputSchema,
   EventDayChangesSinceLastHandoffSchema,
@@ -6,6 +6,7 @@ import {
   EventDayOpsBoardSchema,
   EventPhaseSchema,
   EventSchema,
+  OpenUrgentIssueSchema,
   OpsStatusUpdateSchema,
   OpsTaskSchema,
   TaskAssignmentSchema,
@@ -21,6 +22,7 @@ import {
   type EventDayOpsBoard,
   type EventDaySupplierArrival,
   type EventPhase,
+  type OpenUrgentIssue,
   type OpsStatusUpdate,
   type OpsTask,
   type OpsTaskStatus,
@@ -316,7 +318,7 @@ function buildChanges(bundle: EventDayOpsBoard["handoffPack"]): EventDayChangesS
   if (bundle === null) {
     return EventDayChangesSinceLastHandoffSchema.parse({
       handoffPackId: null,
-      summary: "No compiled handoff pack is linked to this event yet.",
+      summary: "No handoff is linked to this event yet.",
       added: [],
       removed: [],
       changed: [],
@@ -367,6 +369,32 @@ function buildEscalationNotes(
     }
   }
   return [...notes, ...lines].slice(0, ESCALATION_NOTES_ON_THE_BOARD);
+}
+
+/** More than a floor ever has open at once. */
+const OPEN_URGENT_ISSUES_LIMIT = 200;
+
+/** The urgent issues of these events that are still open or in hand, newest
+ *  first, in the words the bell was given when each was logged. The caller has
+ *  settled which events may be read. */
+export async function openUrgentIssues(db: Database, eventIds: readonly string[]): Promise<OpenUrgentIssue[]> {
+  if (eventIds.length === 0) return [];
+  const rows = await db.select({
+    id: eventDayIssues.id, eventId: eventDayIssues.eventId, title: eventDayIssues.title, detail: eventDayIssues.detail,
+    createdAt: eventDayIssues.createdAt, spaceId: eventPhases.spaceId,
+  })
+    .from(eventDayIssues)
+    .leftJoin(eventPhases, eq(eventPhases.id, eventDayIssues.phaseId))
+    .where(and(
+      inArray(eventDayIssues.eventId, [...eventIds]),
+      eq(eventDayIssues.severity, "urgent"),
+      inArray(eventDayIssues.status, ["open", "in_progress"]),
+    ))
+    .orderBy(desc(eventDayIssues.createdAt), desc(eventDayIssues.id))
+    .limit(OPEN_URGENT_ISSUES_LIMIT);
+  return rows.map(({ title, detail, createdAt, ...row }) => OpenUrgentIssueSchema.parse({
+    ...row, words: boundedLifecycleSummary(`${title}: ${detail}`), loggedAt: createdAt.toISOString(),
+  }));
 }
 
 export async function loadEventForOpsBoard(db: Database, eventId: string): Promise<EventRow | null> {

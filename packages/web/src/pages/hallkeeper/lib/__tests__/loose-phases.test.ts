@@ -153,19 +153,19 @@ describe("the day's sentence with a room wanted and not booked", () => {
     expect(nothingBooked(true, { rooms: 1, open: 1 })).toBe("Nothing is booked today. One room in use.");
     expect(nothingBooked(true, { rooms: 2, open: 1 })).toBe("Nothing is booked today. Two rooms in use.");
     expect(nothingBooked(false, { rooms: 2, open: 2 })).toBe("Nothing is booked on this day. Two rooms in use.");
-    expect(nothingBooked(true, { rooms: 2, open: 0 })).toBe("Nothing is booked today. Every room is done for the day.");
+    expect(nothingBooked(true, { rooms: 2, open: 0 })).toBe("Nothing is booked today, and no room is needed any more.");
     // Another day's rooms are not done by today's clock.
     expect(nothingBooked(false, { rooms: 1, open: 0 })).toBe("Nothing is booked on this day. One room in use.");
   });
 
-  it("never says that every room is done while one is still wanted", () => {
+  it("never says that nothing more is to come while a room is still wanted", () => {
     const breakfast = lanesOf([booking("b", "Breakfast", GRAND_HALL, iso("08:00"), iso("10:00"))]);
     const said = (loose?: { rooms: number; open: number }): string =>
       summaryText(boardSummary({ lanes: breakfast, unowned: [], today: true, nowMs: NOW, ...(loose === undefined ? {} : { loose }) }) ?? []);
-    expect(said({ rooms: 1, open: 1 })).toBe("Every booking is done for the day; one room is not.");
-    expect(said({ rooms: 3, open: 2 })).toBe("Every booking is done for the day; two rooms are not.");
-    expect(said({ rooms: 1, open: 0 })).toBe("Every room is done for the day.");
-    expect(said()).toBe("Every room is done for the day.");
+    expect(said({ rooms: 1, open: 1 })).toBe("Every booking is over for today; one room is still needed.");
+    expect(said({ rooms: 3, open: 2 })).toBe("Every booking is over for today; two rooms are still needed.");
+    expect(said({ rooms: 1, open: 0 })).toBe("Nothing more is booked today.");
+    expect(said()).toBe("Nothing more is booked today.");
   });
 
   it("says a request first on a day with nothing booked, then the room in use", () => {
@@ -190,7 +190,7 @@ describe("the words beside a pictured room that is wanted and not booked", () =>
   it("says when it is in use", () => {
     expect(pictured([from("12:00", "14:00")])).toBe("In use now");
     expect(pictured([from("18:00", "21:00")])).toBe("In use from 18:00");
-    expect(pictured([from("08:00", "10:00")])).toBe("Done for the day");
+    expect(pictured([from("08:00", "10:00")])).toBe("Nothing more booked");
     // The next that is ahead, past one that is over.
     expect(pictured([from("08:00", "10:00"), { ...from("18:00", "21:00"), id: "q" }])).toBe("In use from 18:00");
     expect(pictured([])).toBe("Free all day");
