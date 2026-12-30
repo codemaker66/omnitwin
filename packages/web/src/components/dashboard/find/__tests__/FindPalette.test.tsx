@@ -164,7 +164,7 @@ describe("Find in the staff header", () => {
     renderShell();
     const find = openFind();
     const pages = within(find).getAllByRole("option").map((option) => option.getAttribute("aria-label")?.split(",")[0]);
-    expect(pages).toEqual(["Plan", "Diary", "Hallkeeper", "Rota", "Enquiries", "Pipeline", "Pending reviews",
+    expect(pages).toEqual(["Plan", "Diary", "Hallkeeper", "Rota", "Enquiries", "Log a call", "Pipeline", "Pending reviews",
       "Executive analytics", "Proposals", "Pricing", "Clients", "Reference loadouts", "Venue settings"]);
     fireEvent.change(field(), { target: { value: "room hire" } });
     expect(activeOption()).toBe("Pricing, page, Rates, and who changed them when");
@@ -175,6 +175,20 @@ describe("Find in the staff header", () => {
     // The address follows Find's closing a moment later: the router moves in a transition.
     await waitFor(() => { expect(route()).toBe("/dashboard?view=proposals"); });
     expect(screen.queryByRole("dialog", { name: "Find" })).toBeNull();
+  });
+
+  it("starts a call from any page, by the words an office would use, for the venue's commercial team alone", async () => {
+    renderShell(undefined, { path: "/dashboard?view=pricing" });
+    openFind();
+    fireEvent.change(field(), { target: { value: "phone call" } });
+    expect(activeOption()).toBe("Log a call, page, Write down who rang and what for");
+    fireEvent.keyDown(field(), { key: "Enter" });
+    await waitFor(() => { expect(route()).toBe("/dashboard?view=enquiries&call=new"); });
+    cleanup();
+    useAuthStore.setState({ user: person("planner"), isAuthenticated: true, isLoading: false, error: null });
+    renderShell();
+    const pages = within(openFind()).getAllByRole("option").map((option) => option.getAttribute("aria-label")?.split(",")[0]);
+    expect(pages).not.toContain("Log a call");
   });
 
   it("answers a date with the Diary on that day, room by room", () => {
