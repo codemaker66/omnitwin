@@ -10,12 +10,6 @@ import {
   needsAction,
 } from "../board-layout.js";
 
-// ---------------------------------------------------------------------------
-// Board lane layout (T-493; Canon §8/§18) — pure interval packing, footprint
-// grouping (phases render inside their booking's block), and the
-// needs-action tray selection.
-// ---------------------------------------------------------------------------
-
 const SPACE = "00000000-0000-4000-8000-0000000000b1";
 
 let counter = 0;

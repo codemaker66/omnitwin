@@ -233,7 +233,6 @@ interface DollhouseDotProps {
   readonly isCurrent: boolean;
   readonly onDive: (id: string) => void;
   readonly cutawayEnabled: boolean;
-  readonly cutawayPlanes: readonly Plane[] | null;
   readonly clippingPlanes: Plane[] | null;
 }
 
@@ -242,7 +241,6 @@ function DollhouseDot({
   isCurrent,
   onDive,
   cutawayEnabled,
-  cutawayPlanes,
   clippingPlanes,
 }: DollhouseDotProps): ReactElement {
   const invalidate = useThree((state) => state.invalidate);
@@ -279,8 +277,8 @@ function DollhouseDot({
   useFrame((state, delta) => {
     const visible =
       !cutawayEnabled ||
-      cutawayPlanes === null ||
-      cutawayPlanes.every(
+      clippingPlanes === null ||
+      clippingPlanes.every(
         (plane) => plane.distanceToPoint(cutawayPoint) >= DOLLHOUSE_DOT_RADIUS_M,
       );
     const group = groupRef.current;
@@ -442,7 +440,6 @@ export function DollhouseStage({
             isCurrent={node.id === currentId}
             onDive={onDive}
             cutawayEnabled={cutaway?.enabled === true}
-            cutawayPlanes={clippingPlanes}
             clippingPlanes={clippingPlanes}
           />
         ))}

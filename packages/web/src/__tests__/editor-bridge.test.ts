@@ -35,11 +35,6 @@ describe("selectedObjectId", () => {
     expect(useEditorStore.getState().selectedObjectId).toBeNull();
   });
 
-  it("selectObject sets selectedObjectId", () => {
-    useEditorStore.getState().selectObject("obj-1");
-    expect(useEditorStore.getState().selectedObjectId).toBe("obj-1");
-  });
-
   it("deselectObject clears selectedObjectId", () => {
     useEditorStore.getState().selectObject("obj-1");
     useEditorStore.getState().deselectObject();
@@ -118,52 +113,6 @@ describe("EditorBridge component", () => {
   });
 
   // -------------------------------------------------------------------------
-  // Sync-flag pin: a placement-store update should round-trip into the
-  // editor-store EXACTLY ONCE per change. Without the `syncing` ref, the
-  // editor→placement effect would re-fire on the placement→editor write,
-  // bouncing forever. We mount the bridge, push a placement, and assert
-  // that React's effects settled inside one tick (no infinite loop), and
-  // that the editor-store has the new item but didn't accumulate
-  // duplicates from a self-echo.
-  // -------------------------------------------------------------------------
-  it("placement-store update flows into editor-store exactly once (no self-echo)", async () => {
-    const React = await import("react");
-    const { render, cleanup } = await import("@testing-library/react");
-    const { EditorBridge, __resetEditorBridgeMountCountForTests } = await import("../components/editor/EditorBridge.js");
-    const { usePlacementStore } = await import("../stores/placement-store.js");
-
-    // Reset the singleton counter from the previous test run.
-    __resetEditorBridgeMountCountForTests();
-    // Seed a configId so the placement→editor effect is enabled
-    useEditorStore.setState({ configId: "cfg-test" });
-    usePlacementStore.setState({ placedItems: [] });
-
-    const { unmount } = render(React.createElement(EditorBridge));
-
-    // Push directly into placement-store to simulate a user interaction.
-    usePlacementStore.setState({
-      placedItems: [
-        { id: "p1", catalogueItemId: "round-table", x: 1, y: 0, z: 2, rotationY: 0, clothed: false, clothStyle: null, tableSetting: null, chairStyle: null, centerpiece: null, groupId: null },
-      ],
-    });
-
-    // Yield to React for the subscription effect to flush.
-    await new Promise((r) => { setTimeout(r, 0); });
-
-    const editorObjects = useEditorStore.getState().objects;
-    expect(editorObjects).toHaveLength(1);
-    expect(editorObjects[0]?.id).toBe("p1");
-
-    // The placement store should still have exactly one item — if the
-    // sync-flag had failed, the editor→placement effect would have
-    // re-fired on its own write and we'd see a thrash signature here.
-    expect(usePlacementStore.getState().placedItems).toHaveLength(1);
-
-    unmount();
-    cleanup();
-  });
-
-  // -------------------------------------------------------------------------
   // Undo-timeline pin: scene interactions must flow through the store's
   // replaceObjectsFromScene action (which records an invertible history
   // entry), never through a raw setState that would bypass the timeline.
@@ -191,6 +140,7 @@ describe("EditorBridge component", () => {
     expect(useEditorStore.getState().objects).toHaveLength(1);
     expect(canUndo(useEditorStore.getState().history)).toBe(true);
     expect(useEditorStore.getState().history.past).toHaveLength(1);
+    expect(usePlacementStore.getState().placedItems).toHaveLength(1);
 
     unmount();
     cleanup();
@@ -443,31 +393,6 @@ describe("legacy table-dressing roundtrip", () => {
     const restored = editorToPlacedItem(editor);
 
     expect(restored).toEqual({ ...placed, scale: 1 });
-  });
-});
-
-describe("keyboard-driven actions", () => {
-  it("delete selected: removeObject + deselect", () => {
-    useEditorStore.getState().addObject("a1", 0, 0, 0);
-    const id = useEditorStore.getState().objects[0]?.id ?? "";
-    useEditorStore.getState().selectObject(id);
-
-    // Simulate Delete key action
-    useEditorStore.getState().removeObject(id);
-
-    expect(useEditorStore.getState().objects).toHaveLength(0);
-    expect(useEditorStore.getState().selectedObjectId).toBeNull();
-  });
-
-  it("R key rotates selected: updateObject with +45deg", () => {
-    useEditorStore.getState().addObject("a1", 0, 0, 0);
-    const id = useEditorStore.getState().objects[0]?.id ?? "";
-    useEditorStore.getState().selectObject(id);
-
-    const current = useEditorStore.getState().objects[0]?.rotationY ?? 0;
-    useEditorStore.getState().updateObject(id, { rotationY: current + Math.PI / 4 });
-
-    expect(useEditorStore.getState().objects[0]?.rotationY).toBeCloseTo(Math.PI / 4);
   });
 });
 

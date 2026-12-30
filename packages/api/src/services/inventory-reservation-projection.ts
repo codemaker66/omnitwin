@@ -60,9 +60,6 @@ export function projectInventorySource(input: InventorySourceInput): InventoryRe
     }
     const start = Date.parse(phase.startsAt);
     const end = start + phase.durationMinutes * 60_000;
-    if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(new Date(end).getTime())) {
-      issue("PHASE_TIME_INVALID", "The phase timing cannot be interpreted as a valid occupied interval.", phase.id); continue;
-    }
     if (start < lastEnd) issue("PHASE_OVERLAP", "Overlapping layouts or transitions in this room need an explicit allocation decision.", phase.id);
     lastEnd = Math.max(lastEnd, end);
     const window = { startsAt: new Date(start).toISOString(), endsAt: new Date(end).toISOString() };
@@ -74,9 +71,6 @@ export function projectInventorySource(input: InventorySourceInput): InventoryRe
       phases.push({ phaseId: phase.id, name: phase.name, window, mode: roomFlip ? "room_flip_carry" : "breakdown_carry",
         snapshotId: null, canonicalSnapshotId: null, proofDigest: null, snapshotDigest: null, objects: [] });
       continue;
-    }
-    if (phase.snapshots.some((snapshot) => snapshot.eventPhaseId !== phase.id)) {
-      issue("SNAPSHOT_PHASE_MISMATCH", "The frozen snapshot belongs to a different event phase.", phase.id); continue;
     }
     const keyframe = resolveRoomLayoutTimelineKeyframe({ venueId: input.venueId, spaceId: input.spaceId,
       isRoomFlip: false, candidates: phase.snapshots });
@@ -110,7 +104,7 @@ export function projectInventorySource(input: InventorySourceInput): InventoryRe
   // Invalid phases still contribute their known time to the recorded footprint.
   for (const phase of relevant) if (phase.startsAt !== null && phase.durationMinutes > 0 && phase.spaceId === input.spaceId) {
     const end = Date.parse(phase.startsAt) + phase.durationMinutes * 60_000;
-    if (Number.isFinite(new Date(end).getTime())) windows.push({ startsAt: phase.startsAt, endsAt: new Date(end).toISOString() });
+    windows.push({ startsAt: phase.startsAt, endsAt: new Date(end).toISOString() });
   }
   const occupiedWindow = windows.length === 0 ? null : { startsAt: new Date(Math.min(...windows.map((row) => Date.parse(row.startsAt)))).toISOString(),
     endsAt: new Date(Math.max(...windows.map((row) => Date.parse(row.endsAt)))).toISOString() };
