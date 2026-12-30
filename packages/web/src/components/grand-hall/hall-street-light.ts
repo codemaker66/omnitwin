@@ -223,9 +223,6 @@ export interface StreetLightField {
   /** Switching altitudes, degrees: switchMin..switchMax as 0..255. */
   readonly switchMin: number;
   readonly switchMax: number;
-  /** The door lanterns' pools against the street lamps', and every pool's stretch along the street. */
-  readonly doorPoolScale: number;
-  readonly poolStretch: number;
   readonly lampCount: number;
   /** size × size RGBA8 each, row by row from z = −extent, each row from x = −extent. */
   readonly poolTexels: Uint8Array;
@@ -267,11 +264,11 @@ export function parseStreetLight(buffer: ArrayBuffer): StreetLightField {
   // The lamps light within dusk, never by day nor after it.
   const switchMin = within(f(36), LAMP_SWITCH.lowest, LAMP_SWITCH.highest, "earliest switching");
   const switchMax = within(f(40), switchMin, LAMP_SWITCH.highest, "latest switching");
-  const doorPoolScale = within(f(44), 0.05, 1, "door pool scale");
-  const poolStretch = within(f(48), 1, 4, "pool stretch");
+  within(f(44), 0.05, 1, "door pool scale");
+  within(f(48), 1, 4, "pool stretch");
   const lampCount = within(view.getUint32(52, true), 0, 10_000, "lamp count");
   return {
-    size, warp, extent, poolRange, headRange, yMin, yMax, switchMin, switchMax, doorPoolScale, poolStretch, lampCount,
+    size, warp, extent, poolRange, headRange, yMin, yMax, switchMin, switchMax, lampCount,
     poolTexels: new Uint8Array(buffer, LIGHT_HEADER_BYTES, mapBytes),
     headTexels: new Uint8Array(buffer, LIGHT_HEADER_BYTES + mapBytes, mapBytes),
   };
@@ -320,7 +317,7 @@ export function applyStreetLightField(field: StreetLightFrame): void {
 /** The frame of the one-texel "no lamp" maps. */
 const NO_LAMP_FIELD: StreetLightFrame = {
   size: 1, warp: 60, extent: 260, poolRange: 24, headRange: 16, yMin: -6, yMax: 26, switchMin: -3.6, switchMax: -2.4,
-  doorPoolScale: 0.4, poolStretch: 1.3, lampCount: 0,
+  lampCount: 0,
 };
 
 /** Points the shader's frame back at the "no lamp" maps. */

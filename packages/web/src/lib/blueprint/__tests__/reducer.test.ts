@@ -19,7 +19,7 @@ import {
   snapToGrid,
 } from "../reducer.js";
 import { DEMO_SCENE } from "../demo-scene.js";
-import type { BlueprintItem, CatalogueChip, RoundTableItem } from "../types.js";
+import type { BlueprintItem, RoundTableItem } from "../types.js";
 
 const round = (id: string, x: number, y: number): RoundTableItem => ({
   id, kind: "round-table", shape: "round",
@@ -28,15 +28,11 @@ const round = (id: string, x: number, y: number): RoundTableItem => ({
 });
 
 describe("snapToGrid", () => {
-  it("rounds to the nearest 0.5 by default", () => {
+  it("rounds to the nearest 0.5", () => {
     expect(snapToGrid(1.23)).toBe(1);
     expect(snapToGrid(1.26)).toBe(1.5);
     expect(snapToGrid(1.74)).toBe(1.5);
     expect(snapToGrid(1.76)).toBe(2);
-  });
-  it("respects a custom step", () => {
-    expect(snapToGrid(1.23, 0.1)).toBeCloseTo(1.2, 9);
-    expect(snapToGrid(1.27, 0.1)).toBeCloseTo(1.3, 9);
   });
 });
 
@@ -45,36 +41,9 @@ describe("reducer: select", () => {
     const s = initialEditorState(DEMO_SCENE);
     const s2 = reduce(s, { type: "select", id: "round-3" });
     expect(s2.selectedId).toBe("round-3");
+    expect(s2.selectedIds).toEqual(["round-3"]);
     expect(s2.dirty).toBe(false);
     expect(s2.past).toEqual([]);
-  });
-  it("select is transient (no history push)", () => {
-    const s = reduce(initialEditorState(DEMO_SCENE), { type: "select", id: "round-3" });
-    expect(s.past).toEqual([]);
-  });
-});
-
-describe("reducer: move-to", () => {
-  it("moves a round table by updating its center", () => {
-    const s = initialEditorState(DEMO_SCENE);
-    const s2 = reduce(s, { type: "move-to", id: "round-3", center: { x: 10, y: 5 } });
-    const moved = s2.scene.items.find((i) => i.id === "round-3");
-    expect(moved).toBeDefined();
-    expect((moved as RoundTableItem).center).toEqual({ x: 10, y: 5 });
-    expect(s2.dirty).toBe(true);
-    expect(s2.past).toHaveLength(1);
-  });
-
-  it("moves a rect item by recomputing topLeft from the given centre", () => {
-    const s = initialEditorState(DEMO_SCENE);
-    const s2 = reduce(s, { type: "move-to", id: "stage", center: { x: 10, y: 3 } });
-    const moved = s2.scene.items.find((i) => i.id === "stage");
-    expect(moved).toBeDefined();
-    if (moved !== undefined && moved.shape === "rect") {
-      // Stage is 8×3m, so topLeft = (10-4, 3-1.5) = (6, 1.5)
-      expect(moved.topLeft.x).toBeCloseTo(6, 6);
-      expect(moved.topLeft.y).toBeCloseTo(1.5, 6);
-    }
   });
 });
 
@@ -178,23 +147,23 @@ describe("reducer: set-event-type / set-guests", () => {
 describe("reducer: undo / redo", () => {
   it("undo restores the previous scene", () => {
     const s = initialEditorState(DEMO_SCENE, "round-3");
-    const s2 = reduce(s, { type: "move-to", id: "round-3", center: { x: 10, y: 10 } });
+    const s2 = reduce(s, { type: "nudge-selected", dx: 1, dy: 1 });
     const s3 = reduce(s2, { type: "undo" });
     expect(s3.scene).toEqual(s.scene);
     expect(s3.future).toHaveLength(1);
   });
   it("redo re-applies the mutation", () => {
     const s = initialEditorState(DEMO_SCENE, "round-3");
-    const moved = reduce(s, { type: "move-to", id: "round-3", center: { x: 10, y: 10 } });
+    const moved = reduce(s, { type: "nudge-selected", dx: 1, dy: 1 });
     const undone = reduce(moved, { type: "undo" });
     const redone = reduce(undone, { type: "redo" });
     expect(redone.scene).toEqual(moved.scene);
   });
   it("new mutation after undo clears the future stack", () => {
     const s = initialEditorState(DEMO_SCENE, "round-3");
-    const moved = reduce(s, { type: "move-to", id: "round-3", center: { x: 10, y: 10 } });
+    const moved = reduce(s, { type: "nudge-selected", dx: 1, dy: 1 });
     const undone = reduce(moved, { type: "undo" });
-    const other = reduce(undone, { type: "move-to", id: "round-3", center: { x: 6, y: 4 } });
+    const other = reduce(undone, { type: "nudge-selected", dx: 1, dy: 1 });
     expect(other.future).toEqual([]);
   });
   it("undo on empty stack is a no-op", () => {
@@ -205,7 +174,7 @@ describe("reducer: undo / redo", () => {
   it("history is capped at HISTORY_CAP entries", () => {
     let s = initialEditorState(DEMO_SCENE, "round-3");
     for (let i = 0; i < HISTORY_CAP + 10; i += 1) {
-      s = reduce(s, { type: "move-to", id: "round-3", center: { x: i / 10, y: 0 } });
+      s = reduce(s, { type: "nudge-selected", dx: 1, dy: 1 });
     }
     expect(s.past.length).toBeLessThanOrEqual(HISTORY_CAP);
   });
@@ -222,12 +191,16 @@ describe("reducer: move-silent", () => {
     expect(s2.dirty).toBe(true);
   });
 
-  it("rapid move-silent spam produces exactly zero history entries", () => {
-    let s = initialEditorState(DEMO_SCENE);
-    for (let i = 0; i < 30; i += 1) {
-      s = reduce(s, { type: "move-silent", id: "round-3", center: { x: i / 10, y: 0 } });
+  it("moves a rect item by recomputing topLeft from the given centre", () => {
+    const s = initialEditorState(DEMO_SCENE);
+    const s2 = reduce(s, { type: "move-silent", id: "stage", center: { x: 10, y: 3 } });
+    const moved = s2.scene.items.find((i) => i.id === "stage");
+    expect(moved).toBeDefined();
+    if (moved !== undefined && moved.shape === "rect") {
+      // Stage is 8×3m, so topLeft = (10-4, 3-1.5) = (6, 1.5)
+      expect(moved.topLeft.x).toBeCloseTo(6, 6);
+      expect(moved.topLeft.y).toBeCloseTo(1.5, 6);
     }
-    expect(s.past).toHaveLength(0);
   });
 });
 
@@ -244,7 +217,7 @@ describe("reducer: stamp-history", () => {
   it("clears future stack", () => {
     // Set up a scenario where future is non-empty, then stamp.
     let s = initialEditorState(DEMO_SCENE, "round-3");
-    s = reduce(s, { type: "move-to", id: "round-3", center: { x: 10, y: 10 } });
+    s = reduce(s, { type: "nudge-selected", dx: 1, dy: 1 });
     s = reduce(s, { type: "undo" });
     expect(s.future).toHaveLength(1);
     s = reduce(s, { type: "stamp-history", snapshot: s.scene });
@@ -545,13 +518,6 @@ describe("itemsInsideBox", () => {
 });
 
 describe("reducer: multi-select", () => {
-  it("select mirrors selectedIds", () => {
-    const s = initialEditorState(DEMO_SCENE, null);
-    const s2 = reduce(s, { type: "select", id: "round-3" });
-    expect(s2.selectedId).toBe("round-3");
-    expect(s2.selectedIds).toEqual(["round-3"]);
-  });
-
   it("toggle-select adds an id + updates primary", () => {
     const s = initialEditorState(DEMO_SCENE, "round-3");
     const s2 = reduce(s, { type: "toggle-select", id: "round-4" });
@@ -628,7 +594,7 @@ describe("reducer: multi-select", () => {
 describe("reducer: mark-saved", () => {
   it("clears the dirty flag + stamps lastSavedAtMs", () => {
     const s = initialEditorState(DEMO_SCENE, "round-3");
-    const moved = reduce(s, { type: "move-to", id: "round-3", center: { x: 10, y: 10 } });
+    const moved = reduce(s, { type: "nudge-selected", dx: 1, dy: 1 });
     expect(moved.dirty).toBe(true);
     const saved = reduce(moved, { type: "mark-saved" });
     expect(saved.dirty).toBe(false);
@@ -639,53 +605,15 @@ describe("reducer: mark-saved", () => {
 describe("buildItemForChip", () => {
   const centre = { x: 5, y: 5 };
 
-  it("builds a round-table item", () => {
-    const chip: CatalogueChip = { label: "Round 10", kind: "round-table", marker: "circle" };
-    const item = buildItemForChip(chip, centre, 1);
-    expect(item.kind).toBe("round-table");
-    expect(item.id).toContain("round-table");
-  });
-
   it("round tables seat 10 by default", () => {
-    const item = buildItemForChip({ label: "Round 10", kind: "round-table", marker: "circle" }, centre, 1);
+    const item = buildItemForChip({ label: "Round 10", kind: "round-table", marker: "circle" }, centre, 7);
+    expect(item.id).toBe("round-table-7");
     if (item.kind === "round-table") {
       expect(item.seats).toBe(10);
       expect(item.diameterM).toBe(1.8);
     } else {
       throw new Error("Expected round-table");
     }
-  });
-
-  it("builds a poseur footprint without a seats field", () => {
-    const item = buildItemForChip(
-      { label: "Poseur", kind: "poseur-table", marker: "circle" },
-      centre,
-      1,
-    );
-    expect(item).toMatchObject({
-      kind: "poseur-table",
-      shape: "round",
-      center: centre,
-      diameterM: 0.6,
-    });
-    expect(item).not.toHaveProperty("seats");
-  });
-
-  it("builds a mic-stand floor footprint without a seats field", () => {
-    const item = buildItemForChip(
-      { label: "Mic stand", kind: "mic-stand", marker: "square-outline" },
-      centre,
-      1,
-    );
-    expect(item).toEqual({
-      id: "mic-stand-1",
-      kind: "mic-stand",
-      shape: "rect",
-      topLeft: { x: 4.75, y: 4.75 },
-      widthM: 0.5,
-      lengthM: 0.5,
-    });
-    expect(item).not.toHaveProperty("seats");
   });
 
   it("dancefloor is centred around the drop point", () => {

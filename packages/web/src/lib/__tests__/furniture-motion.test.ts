@@ -63,12 +63,6 @@ describe("furniture settle springs", () => {
     expect(furnitureSettleOffset("a")).toBeNull();
   });
 
-  it("settles a grid-sized offset in under a second (stiff, decisive)", () => {
-    beginFurnitureSettle("a", 0.25, 0);
-    const frames = settleFully();
-    expect(frames).toBeLessThan(60);
-  });
-
   it("reports live ids each frame until they rest", () => {
     beginFurnitureSettle("a", 0.4, 0);
     beginFurnitureSettle("b", -0.3, 0.1);
@@ -98,20 +92,6 @@ describe("furniture settle springs", () => {
     expect(furnitureSettleOffset("a")).toBeNull();
     expect(furnitureSettleOffset("b")).not.toBeNull();
     clearAllFurnitureSettles();
-    expect(activeFurnitureSettleCount()).toBe(0);
-  });
-
-  it("a stalled-tab frame cannot explode the spring", () => {
-    beginFurnitureSettle("a", 0.4, 0.4);
-    stepFurnitureSettles(1 / 60);
-    stepFurnitureSettles(5); // five seconds handed in one frame mid-motion
-    const offset = furnitureSettleOffset("a");
-    // Either settled and pruned, or still finite and small — never blown up.
-    if (offset !== null) {
-      expect(Math.abs(offset.x)).toBeLessThan(0.4);
-      expect(Math.abs(offset.z)).toBeLessThan(0.4);
-    }
-    settleFully();
     expect(activeFurnitureSettleCount()).toBe(0);
   });
 

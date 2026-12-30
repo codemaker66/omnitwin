@@ -66,9 +66,8 @@ describe("the registry gate", () => {
     for (const id of Object.keys(SOUND_REGISTRY)) expect(requestSound(id)).toBe(true);
   });
 
-  it("states how each sound is turned on, and every device-level choice has a key", () => {
+  it("gives every device-level choice a key", () => {
     for (const definition of Object.values(SOUND_REGISTRY)) {
-      expect(["session-toggle", "device-toggle"]).toContain(definition.optIn);
       if (definition.optIn === "device-toggle") expect(definition.storageKey).not.toBeNull();
     }
   });

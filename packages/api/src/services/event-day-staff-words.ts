@@ -76,23 +76,18 @@ export function heldTogether(text: string): string {
 }
 
 /** A line cut, as the board has always cut its notes and status lines, to
- *  LINE_LIMIT characters with an ellipsis. Never reworded. */
-function cut(text: string): string {
+ *  LINE_LIMIT characters with an ellipsis. Never reworded: an escalation note
+ *  is an issue's own words (escalationNotes reads staff text). */
+export function staffNote(text: string): string {
   const trimmed = text.trim();
   return trimmed.length <= LINE_LIMIT ? trimmed : `${trimmed.slice(0, LINE_LIMIT - 3).trimEnd()}...`;
-}
-
-/** An escalation note built from an issue's own words, as written: cut, never
- *  reworded (escalationNotes reads staff text). */
-export function staffNote(text: string): string {
-  return cut(text);
 }
 
 /** A status line the board stores ("Issue logged: <title>."), quoting staff's
  *  words: cut, then held together, so the API as it was before can read it
  *  after a rollback. Never reworded, never thrown. */
 export function statusLine(text: string): string {
-  return heldTogether(cut(text));
+  return heldTogether(staffNote(text));
 }
 
 /** An issue as a page from before staff's own words reads it: its detail held

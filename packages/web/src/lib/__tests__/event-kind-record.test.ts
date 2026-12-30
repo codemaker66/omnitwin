@@ -972,6 +972,7 @@ describe("trying an unsent answer again", () => {
     answerEventKind("other", { writeMetadata: write });
     await settleWrites();
     expect(question().save).toBe("this-visit");
+    expect(plannerKind()).toBe("other");
     await vi.advanceTimersByTimeAsync(EVENT_KIND_RETRY_MS.reduce((sum, wait) => sum + wait, 0));
     expect(write).toHaveBeenCalledTimes(1);
   });
@@ -1044,20 +1045,6 @@ describe("answering", () => {
     await vi.waitFor(() => { expect(write).toHaveBeenCalledTimes(2); });
     await vi.waitFor(() => { expect(question().save).toBe("kept"); });
     expect(write).toHaveBeenLastCalledWith("mine", "wedding");
-  });
-
-  it("holds a refused answer for this visit and does not try again (no permission to write)", async () => {
-    openOwn("theirs", {});
-    setOnline(false);
-    window.dispatchEvent(new Event("offline"));
-    const write = vi.fn(() => Promise.reject(new ApiError(403, "Insufficient permissions", "FORBIDDEN")));
-    answerEventKind("other", { writeMetadata: write });
-    await vi.waitFor(() => { expect(question().save).toBe("this-visit"); });
-    setOnline(true);
-    window.dispatchEvent(new Event("online"));
-    await Promise.resolve();
-    expect(write).toHaveBeenCalledTimes(1);
-    expect(plannerKind()).toBe("other");
   });
 
   it("writes one answer at a time, in the order given", async () => {

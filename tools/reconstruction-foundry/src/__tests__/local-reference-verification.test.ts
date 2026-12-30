@@ -17,7 +17,7 @@ import {
   type FoundryGuidedAdmissionDraft,
   type FoundryUniversalIntakeReceipt,
 } from "@omnitwin/reconstruction-foundry";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   LocalReferenceVerificationControllerV0,
   type LocalReferenceVerificationPublicV0,
@@ -27,8 +27,8 @@ import {
   type ReferenceVerificationSourceIdentityV0,
 } from "../reference-verification-bridge.js";
 import { REFERENCE_INTEGRITY_VERIFY_JOB_KIND_V0 } from "../reference-verification-job.js";
-import { LOCAL_OFFLINE_NORMALIZATION_PREVIEW_INITIAL_DTO } from "../local-offline-normalization-preview.js";
 import {
+  LOCAL_FOUNDRY_DEFAULT_SESSION_TTL_MS,
   startLocalFoundryApp,
   type LocalFoundryAppHandle,
   type LocalFoundryPublicState,
@@ -265,8 +265,6 @@ function expectNothingPrivateWhileStopping(
     planPreview: "not_built",
     planPreviewSha256: null,
   });
-  expect(current.state.offlineNormalizationPreview)
-    .toEqual(LOCAL_OFFLINE_NORMALIZATION_PREVIEW_INITIAL_DTO);
   expect(current.text).not.toContain("capture.obj");
   expect(current.text).not.toContain(receipt.receiptSha256);
 }
@@ -424,11 +422,9 @@ describe("local reference verification controller", () => {
   it("stops, restarts from byte zero, and rejects a delayed cancel from the older run", async () => {
     const fixture = await makeVerificationFixture({ singleFileSource: true, bytes: 8 * 1024 * 1024 });
     const firstRead = new Map<number, Deferred>();
-    const releaseRead = new Map<number, Deferred>();
     const firstOffsets = new Map<number, number>();
     for (const attempt of [1, 2]) {
       firstRead.set(attempt, deferred());
-      releaseRead.set(attempt, deferred());
     }
     const controller = await LocalReferenceVerificationControllerV0.create({
       source: fixture.source,
@@ -439,11 +435,10 @@ describe("local reference verification controller", () => {
       testHooks: {
         checkpointIntervalBytes: 64 * 1024,
         readBufferBytes: 64 * 1024,
-        onMeasuredProgress: async (event) => {
+        onMeasuredProgress: (event) => {
           if (event.currentOffsetBytes > 0 && !firstOffsets.has(event.attempt)) {
             firstOffsets.set(event.attempt, event.currentOffsetBytes);
             firstRead.get(event.attempt)?.resolve();
-            await releaseRead.get(event.attempt)?.promise;
           }
         },
       },
@@ -456,9 +451,7 @@ describe("local reference verification controller", () => {
     );
     expect(started).toMatchObject({ phase: "checking", run: 1, resumeBehavior: "restarts_from_beginning" });
     await firstRead.get(1)?.promise;
-    const cancelOne = controller.cancel(started.jobId, started.revision, started.run);
-    releaseRead.get(1)?.resolve();
-    const paused = await cancelOne;
+    const paused = await controller.cancel(started.jobId, started.revision, started.run);
     expect(paused).toMatchObject({ phase: "stopped_for_now", run: 1 });
 
     const resumed = await controller.resume(
@@ -474,9 +467,8 @@ describe("local reference verification controller", () => {
       .rejects.toMatchObject({ code: "LOCAL_REFERENCE_RUN_STALE" });
     const stillRunning = await controller.status(resumed.jobId, resumed.revision, resumed.run);
     expect(stillRunning).toMatchObject({ phase: "checking", run: 2 });
-    const cancelTwo = controller.cancel(stillRunning.jobId, stillRunning.revision, stillRunning.run);
-    releaseRead.get(2)?.resolve();
-    expect((await cancelTwo).phase).toBe("stopped_for_now");
+    expect((await controller.cancel(stillRunning.jobId, stillRunning.revision, stillRunning.run)).phase)
+      .toBe("stopped_for_now");
 
     expect(firstOffsets.get(1)).toBe(64 * 1024);
     expect(firstOffsets.get(2)).toBe(64 * 1024);
@@ -540,7 +532,6 @@ describe("local reference verification controller", () => {
   it.skipIf(process.platform === "win32")("can be stopped after the scans are gone while they are being read", async () => {
     const fixture = await makeVerificationFixture({ bytes: 8 * 1024 * 1024 });
     const firstRead = deferred();
-    const releaseRead = deferred();
     const controller = await LocalReferenceVerificationControllerV0.create({
       source: fixture.source,
       trustedStartupSourceIdentity: fixture.startupIdentity,
@@ -550,11 +541,8 @@ describe("local reference verification controller", () => {
       testHooks: {
         checkpointIntervalBytes: 64 * 1024,
         readBufferBytes: 64 * 1024,
-        onMeasuredProgress: async (event) => {
-          if (event.currentOffsetBytes > 0) {
-            firstRead.resolve();
-            await releaseRead.promise;
-          }
+        onMeasuredProgress: (event) => {
+          if (event.currentOffsetBytes > 0) firstRead.resolve();
         },
       },
     });
@@ -564,9 +552,7 @@ describe("local reference verification controller", () => {
 
     await rename(fixture.source, `${fixture.source}-unplugged`);
     expect(controller.isActive()).toBe(true);
-    const stopped = controller.shutdown();
-    releaseRead.resolve();
-    await expect(stopped).resolves.toBeUndefined();
+    await expect(controller.shutdown()).resolves.toBeUndefined();
     expect(controller.isActive()).toBe(false);
   }, 20_000);
 
@@ -706,7 +692,6 @@ describe("local reference verification HTTP boundary", () => {
     expect(parseJson(stop)).toEqual({
       stopping: true,
       verificationStopped: true,
-      offlinePreviewStopped: true,
     });
   }, 20_000);
 
@@ -788,7 +773,6 @@ describe("local reference verification HTTP boundary", () => {
     expect(parseJson(stopped)).toEqual({
       stopping: true,
       verificationStopped: true,
-      offlinePreviewStopped: true,
     });
 
     const privateText = `${startedResponse.body}\n${queuedStart.body}\n${stopped.body}`;
@@ -1003,6 +987,35 @@ describe("local reference verification HTTP boundary", () => {
 
     expectNothingPrivateWhileStopping(during, receipt);
     await expect(app.closed).resolves.toEqual({ reason: "programmatic" });
+  });
+
+  it("keeps trying by itself after its time is up, until the stop is confirmed", async () => {
+    // The clock follows real time until the test moves it past the session's end.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    try {
+      const fixture = await makeVerificationFixture();
+      let confirmations = 0;
+      const app = await startLocalFoundryApp({
+        source: fixture.source,
+        privateStateRoot: fixture.privateStateRoot,
+        referenceVerificationTestHooks: {
+          beforeShutdownConfirmation: () => {
+            confirmations += 1;
+            if (confirmations <= 2) throw new Error("injected confirmation failure");
+          },
+        },
+      });
+      openApps.push(app);
+      await finishCheckThroughApp(app, await waitForReady(app));
+
+      await vi.advanceTimersByTimeAsync(LOCAL_FOUNDRY_DEFAULT_SESSION_TTL_MS);
+
+      await expect(app.closed).resolves.toEqual({ reason: "session_expired" });
+      expect(confirmations).toBe(3);
+      expect(app.getPhase()).toBe("stopped");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("fails closed with path-free copy when the startup source object or admission digest is stale", async () => {

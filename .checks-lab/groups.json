@@ -1,0 +1,1016 @@
+{
+ "1": [
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-app-offline-normalization-preview.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "mod": [
+     0,
+     9
+    ],
+    "lFrom": 0,
+    "most": 58,
+    "wMinutes": 9,
+    "gMinutes": 14,
+    "lMinutes": 10
+   },
+   "carried": "carried-1-1.json"
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-app-offline-normalization-preview.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "mod": [
+     4,
+     9
+    ],
+    "lFrom": 230,
+    "most": 288,
+    "wMinutes": 9,
+    "gMinutes": 14,
+    "lMinutes": 10
+   },
+   "carried": "carried-2-1.json"
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-app-offline-normalization-preview.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "mod": [
+     8,
+     9
+    ],
+    "lFrom": 460,
+    "most": 100000,
+    "wMinutes": 9,
+    "gMinutes": 14,
+    "lMinutes": 10
+   },
+   "carried": "carried-3-1.json"
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-reference-verification.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "mod": [
+     1,
+     7
+    ],
+    "lFrom": 97,
+    "most": 194,
+    "wMinutes": 9,
+    "gMinutes": 14,
+    "lMinutes": 10
+   },
+   "carried": "carried-3-2.json"
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/plan-preview.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "mod": [
+     3,
+     4
+    ],
+    "lFrom": 709,
+    "most": 100000,
+    "wMinutes": 9,
+    "gMinutes": 14,
+    "lMinutes": 10
+   },
+   "carried": "carried-1-4.json"
+  },
+  {
+   "files": [
+    "packages/types/src/__tests__/omnitwin-foundry.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "wMinutes": 9,
+    "gMinutes": 14,
+    "lMinutes": 10
+   },
+   "carried": "carried-1-5.json"
+  },
+  {
+   "files": [
+    "packages/types/src/__tests__/omnitwin-foundry-derivative-execution-v1.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     0,
+     6
+    ],
+    "lFrom": 0,
+    "most": 1
+   }
+  },
+  {
+   "files": [
+    "packages/types/src/__tests__/omnitwin-foundry-derivative-execution-v1.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     2,
+     6
+    ],
+    "lFrom": 2,
+    "most": 4
+   }
+  }
+ ],
+ "2": [
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-app-offline-normalization-preview.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "mod": [
+     3,
+     9
+    ],
+    "lFrom": 58,
+    "most": 116,
+    "wMinutes": 9,
+    "gMinutes": 14,
+    "lMinutes": 10
+   },
+   "carried": "carried-1-1.json"
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-app-offline-normalization-preview.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "mod": [
+     7,
+     9
+    ],
+    "lFrom": 288,
+    "most": 344,
+    "wMinutes": 9,
+    "gMinutes": 14,
+    "lMinutes": 10
+   },
+   "carried": "carried-2-1.json"
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-reference-verification.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "mod": [
+     6,
+     7
+    ],
+    "lFrom": 584,
+    "most": 100000,
+    "wMinutes": 9,
+    "gMinutes": 14,
+    "lMinutes": 10
+   },
+   "carried": "carried-1-3.json"
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-reference-verification.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "mod": [
+     4,
+     7
+    ],
+    "lFrom": 389,
+    "most": 487,
+    "wMinutes": 9,
+    "gMinutes": 14,
+    "lMinutes": 10
+   },
+   "carried": "carried-3-3.json"
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/plan-preview.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "mod": [
+     0,
+     4
+    ],
+    "lFrom": 0,
+    "most": 236,
+    "wMinutes": 9,
+    "gMinutes": 14,
+    "lMinutes": 10
+   },
+   "carried": "carried-2-4.json"
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/plan-only.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "wMinutes": 9,
+    "gMinutes": 14,
+    "lMinutes": 10
+   },
+   "carried": "carried-2-5.json"
+  },
+  {
+   "files": [
+    "packages/types/src/__tests__/omnitwin-foundry-derivative-execution-v1.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     4,
+     6
+    ],
+    "lFrom": 5,
+    "most": 6
+   }
+  },
+  {
+   "files": [
+    "packages/types/src/__tests__/omnitwin-foundry-derivative-execution-v1.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     3,
+     6
+    ],
+    "lFrom": 4,
+    "most": 5
+   }
+  }
+ ],
+ "3": [
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-app-offline-normalization-preview.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "mod": [
+     6,
+     9
+    ],
+    "lFrom": 116,
+    "most": 172,
+    "wMinutes": 9,
+    "gMinutes": 14,
+    "lMinutes": 10
+   },
+   "carried": "carried-1-1.json"
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-app-offline-normalization-preview.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "mod": [
+     2,
+     9
+    ],
+    "lFrom": 344,
+    "most": 402,
+    "wMinutes": 9,
+    "gMinutes": 14,
+    "lMinutes": 10
+   },
+   "carried": "carried-3-1.json"
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-reference-verification.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "mod": [
+     0,
+     7
+    ],
+    "lFrom": 0,
+    "most": 97,
+    "wMinutes": 9,
+    "gMinutes": 14,
+    "lMinutes": 10
+   },
+   "carried": "carried-2-2.json"
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-reference-verification.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "mod": [
+     2,
+     7
+    ],
+    "lFrom": 194,
+    "most": 292,
+    "wMinutes": 9,
+    "gMinutes": 14,
+    "lMinutes": 10
+   },
+   "carried": "carried-4-2.json"
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/plan-preview.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "mod": [
+     1,
+     4
+    ],
+    "lFrom": 236,
+    "most": 473,
+    "wMinutes": 9,
+    "gMinutes": 14,
+    "lMinutes": 10
+   },
+   "carried": "carried-3-4.json"
+  },
+  {
+   "files": [
+    "packages/types/src/__tests__/omnitwin-foundry-derivative-rights.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 365,
+    "wMinutes": 9,
+    "gMinutes": 14,
+    "lMinutes": 10
+   },
+   "carried": "carried-3-5.json"
+  },
+  {
+   "files": [
+    "packages/types/src/__tests__/omnitwin-foundry-derivative-execution-v1.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     1,
+     6
+    ],
+    "lFrom": 1,
+    "most": 2
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/gaussian-ply-readiness-checklist-v3.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 606,
+    "most": 100000,
+    "wMinutes": 9,
+    "gMinutes": 14,
+    "lMinutes": 10
+   },
+   "carried": "carried-1-2.json"
+  }
+ ],
+ "4": [
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-app-offline-normalization-preview.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "mod": [
+     1,
+     9
+    ],
+    "lFrom": 172,
+    "most": 230,
+    "wMinutes": 9,
+    "gMinutes": 14,
+    "lMinutes": 10
+   },
+   "carried": "carried-2-1.json"
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-app-offline-normalization-preview.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "mod": [
+     5,
+     9
+    ],
+    "lFrom": 402,
+    "most": 460,
+    "wMinutes": 9,
+    "gMinutes": 14,
+    "lMinutes": 10
+   },
+   "carried": "carried-3-1.json"
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-reference-verification.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "mod": [
+     3,
+     7
+    ],
+    "lFrom": 292,
+    "most": 389,
+    "wMinutes": 9,
+    "gMinutes": 14,
+    "lMinutes": 10
+   },
+   "carried": "carried-2-3.json"
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-reference-verification.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "mod": [
+     5,
+     7
+    ],
+    "lFrom": 487,
+    "most": 584,
+    "wMinutes": 9,
+    "gMinutes": 14,
+    "lMinutes": 10
+   },
+   "carried": "carried-4-3.json"
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/plan-preview.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "mod": [
+     2,
+     4
+    ],
+    "lFrom": 473,
+    "most": 709,
+    "wMinutes": 9,
+    "gMinutes": 14,
+    "lMinutes": 10
+   },
+   "carried": "carried-4-4.json"
+  },
+  {
+   "files": [
+    "packages/types/src/__tests__/omnitwin-foundry-derivative-rights.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 365,
+    "most": 100000,
+    "wMinutes": 9,
+    "gMinutes": 14,
+    "lMinutes": 10
+   },
+   "carried": "carried-4-5.json"
+  },
+  {
+   "files": [
+    "packages/types/src/__tests__/omnitwin-foundry-derivative-execution-v1.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     5,
+     6
+    ],
+    "lFrom": 6,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/gaussian-ply-readiness-checklist-v3.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 606,
+    "wMinutes": 9,
+    "gMinutes": 14,
+    "lMinutes": 10
+   },
+   "carried": "carried-4-1.json"
+  }
+ ]
+}

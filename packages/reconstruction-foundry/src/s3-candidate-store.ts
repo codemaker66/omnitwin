@@ -13,7 +13,7 @@ import type {
   ImmutableObjectKeyScope,
   ImmutableObjectStore,
 } from "./object-store.js";
-import { assertSafeCandidateKey, assertSafeImmutableObjectKey } from "./object-store.js";
+import { assertSafeImmutableObjectKey } from "./object-store.js";
 import { FoundryIntegrityError } from "./errors.js";
 
 export interface S3CandidateStoreConfig {
@@ -69,25 +69,6 @@ function configured(value: string, label: string): string {
   const trimmed = value.trim();
   if (trimmed.length === 0) throw new FoundryIntegrityError("R2_CONFIG_MISSING", `${label} is required.`);
   return trimmed;
-}
-
-export function buildCandidatePutRequest(
-  bucketName: string,
-  input: CandidatePutInput,
-): PutObjectCommandInput {
-  assertSafeCandidateKey(input.key);
-  if (!Number.isSafeInteger(input.contentLength) || input.contentLength <= 0) {
-    throw new FoundryIntegrityError("INVALID_CANDIDATE_LENGTH", `Candidate content length is invalid for ${input.key}.`);
-  }
-  return {
-    Bucket: bucketName,
-    Key: input.key,
-    Body: input.body,
-    ContentType: input.contentType,
-    ContentLength: input.contentLength,
-    CacheControl: "private, no-store",
-    IfNoneMatch: "*",
-  };
 }
 
 export function buildScopedImmutablePutRequest(
