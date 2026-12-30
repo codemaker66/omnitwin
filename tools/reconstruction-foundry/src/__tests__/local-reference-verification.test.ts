@@ -707,6 +707,61 @@ describe("local reference verification HTTP boundary", () => {
     });
   }, 20_000);
 
+  it("stops a check for now and starts it again from the beginning, with the fields in any order", async () => {
+    const fixture = await makeVerificationFixture({ bytes: 8 * 1024 * 1024 });
+    const reading = [deferred(), deferred()];
+    const app = await startLocalFoundryApp({
+      source: fixture.source,
+      privateStateRoot: fixture.privateStateRoot,
+      referenceVerificationTestHooks: {
+        checkpointIntervalBytes: 64 * 1024,
+        readBufferBytes: 64 * 1024,
+        onMeasuredProgress: (event) => {
+          if (event.currentOffsetBytes > 0) reading[event.attempt - 1]?.resolve();
+        },
+      },
+    });
+    openApps.push(app);
+    const receipt = await waitForReady(app);
+    const admissionResponse = await postJson(app, "/api/admission-draft", admissionBody(receipt));
+    expect(admissionResponse.status, admissionResponse.body).toBe(201);
+    const { resultSha256 } = parseJson(admissionResponse) as { readonly resultSha256: string };
+    const startedResponse = await postJson(app, "/api/reference-verification/start", {
+      requestId: "a".repeat(32),
+      admissionResultSha256: resultSha256,
+    });
+    expect(startedResponse.status, startedResponse.body).toBe(202);
+    const started = parseJson(startedResponse) as LocalReferenceVerificationPublicV0;
+    await reading[0]?.promise;
+
+    const pausedResponse = await postJson(app, "/api/reference-verification/cancel", {
+      run: started.run,
+      revision: started.revision,
+      jobId: started.jobId,
+    });
+    expect(pausedResponse.status, pausedResponse.body).toBe(200);
+    const paused = parseJson(pausedResponse) as LocalReferenceVerificationPublicV0;
+    expect(paused).toMatchObject({ jobId: started.jobId, phase: "stopped_for_now", run: 1 });
+
+    // In the order in which the app's own page sends them.
+    const resumedResponse = await postJson(app, "/api/reference-verification/resume", {
+      jobId: paused.jobId,
+      revision: paused.revision,
+      run: paused.run,
+      admissionResultSha256: resultSha256,
+      requestId: "b".repeat(32),
+    });
+    expect(resumedResponse.status, resumedResponse.body).toBe(202);
+    expect(parseJson(resumedResponse)).toMatchObject({
+      jobId: started.jobId,
+      phase: "checking",
+      run: 2,
+      filesChecked: 0,
+      bytesChecked: 0,
+    });
+    await reading[1]?.promise;
+  }, 20_000);
+
   it("waits for an active read to stop durably and rejects work queued behind the stop barrier", async () => {
     const fixture = await makeVerificationFixture({ bytes: 8 * 1024 * 1024 });
     const firstRead = deferred();
@@ -836,23 +891,47 @@ describe("local reference verification HTTP boundary", () => {
     openApps.push(app);
     const receipt = await waitForReady(app);
     await finishCheckThroughApp(app, receipt);
+    const planRequest = {
+      ...PLAN_CHOICES,
+      admissionResultSha256: (await readPublicState(app)).state.guidedWorkflow.admissionResultSha256,
+    };
+    const planMade = await postJson(app, "/api/plan-preview", planRequest);
+    expect(planMade.status, planMade.body).toBe(201);
     const before = await readPublicState(app);
     expect(before.text).toContain("capture.obj");
-    expect(before.state.guidedWorkflow.admissionResultSha256).not.toBeNull();
-    const plan = await openHeldPost(app, "/api/plan-preview", {
-      ...PLAN_CHOICES,
-      admissionResultSha256: before.state.guidedWorkflow.admissionResultSha256,
-    });
+    const downloads = [
+      ["/api/receipt", undefined],
+      ["/api/source-facts", before.state.sourceFacts?.factsSha256],
+      ["/api/source-readiness", before.state.sourceReadiness?.readinessSha256],
+      ["/api/operator-evidence-checklist", before.state.operatorEvidenceChecklist?.checklistSha256],
+      ["/api/admission-review", before.state.guidedWorkflow.admissionReviewSha256],
+      ["/api/admission-result", before.state.guidedWorkflow.admissionResultSha256],
+      ["/api/plan-dossier", before.state.guidedWorkflow.planPreviewSha256],
+    ] as const;
+    const askForEachDownload = async (): Promise<string[]> => {
+      const answers: string[] = [];
+      for (const [path, digest] of downloads) {
+        const query = new URLSearchParams({ token: tokenFor(app) });
+        if (digest !== undefined) query.set("digest", String(digest));
+        const answer = await sendRequest(app, { path: `${path}?${query.toString()}` });
+        answers.push(`${path} ${String(answer.status)}`);
+      }
+      return answers;
+    };
+    expect(await askForEachDownload()).toEqual(downloads.map(([path]) => `${path} 200`));
+    const plan = await openHeldPost(app, "/api/plan-preview", planRequest);
 
     const stopped = reason === "operator" ? postJson(app, "/api/stop", {}) : app.stop();
     await confirming.promise;
     const during = await readPublicState(app);
+    const downloadsDuring = await askForEachDownload();
     // A plan names the files too, and the draft it was asked for is still there under the button's stop.
     const planAnswer = await plan.finish();
     releaseConfirmation.resolve();
     await stopped;
 
     expectNothingPrivateWhileStopping(during, receipt);
+    expect(downloadsDuring).toEqual(downloads.map(([path]) => `${path} 409`));
     expect(planAnswer.status, planAnswer.body).toBe(409);
     await expect(app.closed).resolves.toEqual({ reason });
   });

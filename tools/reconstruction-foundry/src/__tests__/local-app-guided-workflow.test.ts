@@ -528,6 +528,7 @@ describe("Foundry local guided review HTTP contract", () => {
       returnedPreview.previewSha256,
     );
     expect(dossierResponse.status).toBe(200);
+    expect(dossierResponse.headers["content-type"]).toBe("application/json; charset=utf-8");
     expect(dossierResponse.headers["content-disposition"]).toBe(
       "attachment; filename=\"foundry-plan-preview.json\"",
     );
@@ -751,6 +752,22 @@ describe("Foundry local guided review HTTP contract", () => {
     expect((await getArtifact(app, "/api/admission-review", MISSING_ARTIFACT_DIGEST)).status).toBe(409);
 
     const compiled = await compileAdmission(app, receipt);
+    const planBody = { ...safePlanOptions(), admissionResultSha256: compiled.resultSha256 };
+    const planWithoutToken = await sendRequest(app, {
+      method: "POST",
+      path: "/api/plan-preview",
+      headers: { Origin: app.origin, "Content-Type": "application/json" },
+      body: JSON.stringify(planBody),
+    });
+    expect(planWithoutToken.status).toBe(401);
+    expect((await postJson(app, "/api/plan-preview", planBody, { token: "wrong" })).status).toBe(401);
+    const planWithoutOrigin = await sendRequest(app, {
+      method: "POST",
+      path: `/api/plan-preview?token=${encodeURIComponent(tokenFor(app))}`,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(planBody),
+    });
+    expect(planWithoutOrigin.status).toBe(403);
     const maliciousPlan = await postJson(app, "/api/plan-preview", {
       ...safePlanOptions(),
       admissionResultSha256: compiled.resultSha256,
