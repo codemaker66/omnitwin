@@ -99,6 +99,12 @@ describe("layout timeline model", () => {
     expect(buildTimelineItemTransitionPlan(from, to).pairs[0]?.to.id).toBe("a-target");
   });
 
+  it("gives each place to one object only, also when it is the nearest for two", () => {
+    const from = [placed("first", "chair", 0, 0), placed("second", "chair", 1, 0)];
+    const to = [placed("near", "chair", 1, 0), placed("far", "chair", 5, 0)];
+    expect(buildTimelineItemTransitionPlan(from, to).pairs.map((pair) => pair.to.id)).toEqual(["near", "far"]);
+  });
+
   it("strikes and materializes unmatched objects at the midpoint", () => {
     const before = interpolateTimelineItems(
       [placed("old", "table", 0, 0)],
