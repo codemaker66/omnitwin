@@ -22,6 +22,14 @@ const ARCHITECT = css("src/pages/EventArchitectPage.css");
 const LAB = css("src/pages/TradesHallVisualPage.css");
 const PRICING = css("src/components/dashboard/pricing/PricingDesk.css");
 const TOKENS = css("src/styles/house-tokens.css");
+/** The ivory sheet's names come first in it, before the forest's. */
+const IVORY_SHEET = `${css("src/styles/workspace.css")}\n${TOKENS}`;
+const TERMS = css("src/components/dashboard/contract-terms/ContractTermsSettings.css");
+const BILLING = css("src/components/dashboard/billing-details/BillingDetailsSettings.css");
+const DESK = css("src/components/dashboard/enquiries/EnquiriesDesk.css");
+/** The forest panel's names, from where they begin. */
+const FOREST_PANEL = IVORY_SHEET.slice(IVORY_SHEET.indexOf('[data-register="forest"] {'));
+const WAITS = '.agreement-terms .venue-settings__actions button:is(:disabled, [aria-disabled="true"])';
 const DECK = css("src/pages/demo/demo-showcase.css");
 
 /** The value a rule gives a property: the rule whose selector is exactly this one. */
@@ -85,6 +93,14 @@ const ROWS: readonly (readonly [string, string, readonly string[], number])[] = 
   ["the showcase deck's foot", packed(DECK, ".demo-opportunity-foot"), ["#f5f2e9", "#e4e8dc"], 4.5],
   // Not words: the edge an empty field is known by, 3:1 against the panel around it and the well inside.
   ["the edge of a pricing field", colour("var(--house-forest-edge)", TOKENS), [colour("var(--house-forest)", TOKENS), colour("var(--house-forest-deep)", TOKENS)], 3],
+  ["the venue's terms: a button with nothing to save yet, or a save on its way", colour(declared(TERMS, WAITS, "color"), IVORY_SHEET),
+    [colour("var(--reg-surface)", IVORY_SHEET), colour(declared(TERMS, '.agreement-terms .venue-settings__actions .venue-settings__primary[aria-disabled="true"]', "background"), IVORY_SHEET)], 4.5],
+  ["the sums that a save of the billing details comes to", colour(declared(BILLING, ".billing-details__does b", "color"), FOREST_PANEL), [colour("var(--reg-surface)", FOREST_PANEL)], 4.5],
+  ["why the billing details were not saved", colour(declared(BILLING, ".venue-rule p.billing-details__mistake", "color"), FOREST_PANEL), [colour("var(--reg-surface)", FOREST_PANEL)], 4.5],
+  ["a mistake at a field of the billing details", colour(declared(BILLING, ".venue-rule p.billing-details__mistake", "color"), IVORY_SHEET), [colour("var(--reg-surface)", IVORY_SHEET)], 4.5],
+  ["the billing details' button with nothing to save yet", colour(declared(BILLING, '.billing-details .venue-rule__primary[aria-disabled="true"]', "color"), FOREST_PANEL), [colour("var(--reg-surface)", FOREST_PANEL)], 4.5],
+  ["a mistake in one of the usual payments", declared(DESK, ".enq-confirm__error", "color"), [colour("var(--reg-surface)", FOREST_PANEL)], 4.5],
+  ["the edge of a field of the usual payments", colour("var(--reg-edge)", FOREST_PANEL), [colour("var(--reg-surface)", FOREST_PANEL), colour("var(--reg-raised)", FOREST_PANEL)], 3],
   ["the room plans' eyebrow", colour(declared(PLANS, ".hk-room-plans-eyebrow", "color"), REGISTER), [IVORY], 4.5],
   ["the room plans' introduction", colour(declared(PLANS, ".hk-room-plans-intro", "color"), REGISTER), [IVORY], 4.5],
   ["the room plans' list note", colour(declared(PLANS, ".hk-room-plans-rail-heading span", "color"), REGISTER), [declared(PLANS, ".hk-room-plans-rail", "background")], 4.5],
@@ -103,6 +119,10 @@ const ROWS: readonly (readonly [string, string, readonly string[], number])[] = 
 describe("words on pages stand out from what is behind them", () => {
   it.each(ROWS)("%s", (_, ink, grounds, least) => {
     for (const ground of grounds) expect({ ground, enough: ratio(ink, ground) >= least, ratio: ratio(ink, ground).toFixed(2) }).toMatchObject({ enough: true });
+  });
+
+  it("and the waiting button's words are not seen through, as the rest of Venue settings' are", () => {
+    expect(declared(TERMS, WAITS, "opacity")).toBe("1");
   });
 
   it("a layout's button under the pointer, whose ground turns light", () => {

@@ -5,7 +5,7 @@ import { ApiError } from "../../../api/client.js";
 import { resetTradesHallVenueReads } from "../../../hooks/use-trades-hall-venue.js";
 import { noticesBelongTo, useToastStore } from "../../../stores/toast-store.js";
 import { ProposalsDesk } from "../ProposalsDesk.js";
-import { forgetProposalMemory } from "../proposals/proposal-memory.js";
+import { acceptanceMemory, forgetProposalMemory } from "../proposals/proposal-memory.js";
 
 // ---------------------------------------------------------------------------
 // The Proposals desk when a step does not end as it should: an answer that
@@ -19,7 +19,8 @@ const mocks = vi.hoisted(() => ({
   getProposalHistory: vi.fn(), getProposalComments: vi.fn(), postProposalComment: vi.fn(), createProposal: vi.fn(),
   createProposalShareToken: vi.fn(), createProposalVersion: vi.fn(), createQuote: vi.fn(), deleteQuote: vi.fn(),
   transitionProposal: vi.fn(), updateProposalTitle: vi.fn(), listSpaces: vi.fn(), getVenue: vi.fn(), listPricingRules: vi.fn(),
-  getProposalEvent: vi.fn(), listProposalTemplates: vi.fn(), getProposalDeposit: vi.fn(), getProposalContract: vi.fn(),
+  getProposalEvent: vi.fn(), listProposalTemplates: vi.fn(), getProposalDeposit: vi.fn(), getProposalContract: vi.fn(), recordProposalAcceptance: vi.fn(),
+  getBillingDetails: vi.fn(),
 }));
 
 vi.mock("../../../api/proposals.js", async (importOriginal) => ({
@@ -28,11 +29,22 @@ vi.mock("../../../api/proposals.js", async (importOriginal) => ({
   getProposalNextVersion: mocks.getProposalNextVersion, getProposalHistory: mocks.getProposalHistory, getProposalComments: mocks.getProposalComments,
   postProposalComment: mocks.postProposalComment, createProposal: mocks.createProposal, createProposalShareToken: mocks.createProposalShareToken,
   createProposalVersion: mocks.createProposalVersion, createQuote: mocks.createQuote, deleteQuote: mocks.deleteQuote,
-  transitionProposal: mocks.transitionProposal, updateProposalTitle: mocks.updateProposalTitle,
+  transitionProposal: mocks.transitionProposal, updateProposalTitle: mocks.updateProposalTitle, recordProposalAcceptance: mocks.recordProposalAcceptance,
 }));
 vi.mock("../../../api/spaces.js", () => ({ listSpaces: mocks.listSpaces, getVenue: mocks.getVenue }));
+vi.mock("../../../api/billing-details.js", () => ({ getBillingDetails: mocks.getBillingDetails }));
+vi.mock("../../../api/payment-plan.js", () => ({ getPaymentPlan: () => Promise.resolve({ parts: null, revision: 0, updatedAt: null, updatedBy: null }) }));
 vi.mock("../../../api/deposits.js", () => ({ getProposalDeposit: mocks.getProposalDeposit, requestProposalDeposit: vi.fn(), cancelProposalDeposit: vi.fn() }));
+vi.mock("../../../api/payments.js", () => ({
+  getProposalPayments: vi.fn(() => Promise.resolve({
+    today: "2026-10-28", open: true, acceptedTotalMinor: 250_000, currency: "GBP", receivedMinor: 0, givenBackMinor: 0, heldMinor: 0, payments: [],
+  })), recordProposalPayment: vi.fn(), reverseProposalPayment: vi.fn(),
+}));
 vi.mock("../../../api/contracts.js", () => ({ getProposalContract: mocks.getProposalContract, prepareProposalContract: vi.fn() }));
+vi.mock("../../../api/agreements.js", () => ({
+  getProposalAgreement: vi.fn(() => Promise.resolve({ today: "2026-10-28", agreement: null, toRecord: null, venueTerms: null, recorded: [] })),
+  recordProposalSignature: vi.fn(), withdrawProposalSignature: vi.fn(),
+}));
 vi.mock("../../../hooks/use-ai-drafts-available.js", () => ({ useAIDraftsAvailable: (): boolean => false, markAIDraftsUnavailable: vi.fn() }));
 vi.mock("../../../api/pricing.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../../api/pricing.js")>(), listPricingRules: mocks.listPricingRules,
@@ -60,6 +72,8 @@ const NOW = "2026-10-02T10:00:00.000Z";
 const LATER = "2026-10-02T10:05:00.000Z";
 /** No answer came back: the request may have been done. */
 const lost = (): Error => new TypeError("Failed to fetch");
+/** As an API from before the acceptance's own route answers it. */
+const NO_SUCH_ROUTE = new ApiError(404, "Route POST /proposals/p1/acceptance not found.", "NOT_FOUND");
 
 function proposal(overrides: Row = {}): Row {
   return {
@@ -140,6 +154,7 @@ beforeEach(() => {
   mocks.getProposalHistory.mockResolvedValue([]);
   mocks.getProposalComments.mockResolvedValue([]);
   mocks.listSpaces.mockResolvedValue([]);
+  mocks.getBillingDetails.mockResolvedValue({ vat: null });
   mocks.listPricingRules.mockResolvedValue([]);
   mocks.listProposalTemplates.mockResolvedValue([]);
   mocks.deleteQuote.mockResolvedValue(undefined);
@@ -420,6 +435,7 @@ describe("a proposal, or the desk, left before a step has its answer", () => {
     fireEvent.click(panel.getByTestId("answer-open"));
     const form = within(await panel.findByTestId("answer-form"));
     fireEvent.click(form.getByLabelText("They accept it"));
+    fireEvent.click(form.getByLabelText("By phone"));
     fireEvent.change(form.getByTestId("answer-note"), { target: { value: "Rang on Friday morning." } });
     fireEvent.click(form.getByTestId("answer-save"));
   };
@@ -467,7 +483,7 @@ describe("a proposal, or the desk, left before a step has its answer", () => {
   it("shows an answer still being recorded, and keeps it with its note when it is then refused", async () => {
     existing = [sent(), proposal({ id: "p2", title: "Winter dinner" })];
     const slow = deferred<Row>();
-    mocks.transitionProposal.mockReturnValue(slow.promise);
+    mocks.recordProposalAcceptance.mockReturnValue(slow.promise);
     render(<ProposalsDesk />);
     await answer(await open());
     await open("p2", "Winter dinner");
@@ -477,6 +493,9 @@ describe("a proposal, or the desk, left before a step has its answer", () => {
     expect(words(await back.findByRole("alert"))).toBe("That did not go through. The proposal is as it was.");
     expect(back.getByTestId<HTMLTextAreaElement>("answer-note").value).toBe("Rang on Friday morning.");
     expect(back.getByLabelText<HTMLInputElement>("They accept it").checked).toBe(true);
+    // What the button says it writes down is what was typed, ready to press again.
+    expect(back.getByLabelText<HTMLInputElement>("By phone").checked).toBe(true);
+    expect(words(back.getByTestId("answer-save"))).toBe("Record that Elaine Crawford accepted version 2 by phone on 2 October");
     await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2, name: "Autumn gala" })); });
   });
 
@@ -502,7 +521,7 @@ describe("a proposal, or the desk, left before a step has its answer", () => {
   it("says it wherever the person has gone in the dashboard, until they put it away, and in its place when the desk is opened again", async () => {
     existing = [sent()];
     const slow = deferred<Row>();
-    mocks.transitionProposal.mockReturnValue(slow.promise);
+    mocks.recordProposalAcceptance.mockReturnValue(slow.promise);
     const view = render(<ProposalsDesk />);
     await answer(await open());
     view.unmount();
@@ -517,7 +536,7 @@ describe("a proposal, or the desk, left before a step has its answer", () => {
   // Opened by its address the desk moves the focus nowhere, and what was kept does not take it either.
   it.each([
     { what: "a name", mock: mocks.updateProposalTitle, leave: async (panel: Panel) => { await rename(panel, "Spring gala"); }, kept: "rename-input", value: "Spring gala" },
-    { what: "an answer", mock: mocks.transitionProposal, leave: answer, kept: "answer-note", value: "Rang on Friday morning." },
+    { what: "an answer", mock: mocks.recordProposalAcceptance, leave: answer, kept: "answer-note", value: "Rang on Friday morning." },
   ])("leaves the keyboard where it is when the desk is opened at that proposal with $what kept for it", async ({ what, mock, leave, kept, value }) => {
     existing = [what === "a name" ? proposal() : sent()];
     const slow = deferred<Row>();
@@ -535,7 +554,7 @@ describe("a proposal, or the desk, left before a step has its answer", () => {
   it("offers no second press when the desk is opened again meanwhile, and shows what the first one did", async () => {
     existing = [sent()];
     const slow = deferred<Row>();
-    mocks.transitionProposal.mockReturnValue(slow.promise);
+    mocks.recordProposalAcceptance.mockReturnValue(slow.promise);
     const view = render(<ProposalsDesk />);
     await answer(await open());
     view.unmount();
@@ -545,7 +564,7 @@ describe("a proposal, or the desk, left before a step has its answer", () => {
     expect(again.getByTestId<HTMLButtonElement>("withdraw-button").disabled).toBe(true);
     await act(async () => { slow.resolve(change("p1", { status: "accepted" })); await slow.promise; });
     expect(await chip(again, "Accepted")).toBeDefined();
-    expect(mocks.transitionProposal).toHaveBeenCalledTimes(1);
+    expect(mocks.recordProposalAcceptance).toHaveBeenCalledTimes(1);
     expect(notices()).toEqual([]);
   });
 
@@ -589,9 +608,9 @@ describe("an answer the client gave away from their link", () => {
     fireEvent.click(form.getByTestId("answer-save"));
   };
 
-  it("is recorded against the version they were sent, with how they told the venue, after saying what it does", async () => {
+  it("is recorded against the version they were sent, with who accepted it, how and when, after saying what it does", async () => {
     existing = [sent({ currentVersion: 3, sentVersion: 2, opportunityId: "deal-1" })];
-    mocks.transitionProposal.mockImplementation(() => Promise.resolve(change("p1", { status: "accepted" })));
+    mocks.recordProposalAcceptance.mockImplementation(() => Promise.resolve(change("p1", { status: "accepted" })));
     render(<ProposalsDesk />);
     const panel = await open();
     fireEvent.click(panel.getByTestId("answer-open"));
@@ -601,17 +620,171 @@ describe("an answer the client gave away from their link", () => {
     expect(form.getByTestId<HTMLButtonElement>("answer-save").disabled).toBe(true);
     fireEvent.click(form.getByLabelText("They accept it"));
     expect(words(form.getByTestId("answer-consequence"))).toBe(
-      "Version 2 is marked accepted, with no name against it, and their link shows it as accepted. Its deal, if still open, is marked won. "
-      + "You can then prepare the contract and ask for the deposit here.");
+      "Version 2 is marked accepted, and their link says that the venue recorded it, with this name, way and day. Its deal, if still open, is marked won. "
+      + "The contract is prepared from the venue's own terms, or here by you while it keeps none, and you can ask for the deposit. It cannot be taken back here.");
+    // The name and the day are filled in; how they told the venue is not guessed.
+    expect(form.getByTestId<HTMLInputElement>("acceptance-name").value).toBe("Elaine Crawford");
+    expect(form.getByTestId<HTMLInputElement>("acceptance-day").value).toBe("2026-10-02");
+    fireEvent.click(form.getByLabelText("By phone"));
+    expect(words(form.getByTestId("answer-save"))).toBe("Record that Elaine Crawford accepted version 2 by phone on 2 October");
+    fireEvent.change(form.getByTestId("acceptance-name"), { target: { value: " Fergus Crawford " } });
+    fireEvent.change(form.getByTestId("acceptance-day"), { target: { value: "2026-10-01" } });
     fireEvent.change(form.getByTestId("answer-note"), { target: { value: "  Rang on Friday morning.  " } });
-    expect(mocks.transitionProposal).not.toHaveBeenCalled();
+    expect(words(form.getByTestId("answer-save"))).toBe("Record that Fergus Crawford accepted version 2 by phone on 1 October");
+    expect(mocks.recordProposalAcceptance).not.toHaveBeenCalled();
     fireEvent.click(form.getByTestId("answer-save"));
-    await waitFor(() => { expect(mocks.transitionProposal).toHaveBeenCalledWith("p1", "accepted", { note: "Rang on Friday morning.", version: 2 }); });
+    await waitFor(() => {
+      expect(mocks.recordProposalAcceptance).toHaveBeenCalledWith("p1", {
+        version: 2, acceptedBy: "Fergus Crawford", how: "phone", acceptedOn: "2026-10-01", note: "Rang on Friday morning.",
+      });
+    });
+    // Never by the step that would leave out who said it.
+    expect(mocks.transitionProposal).not.toHaveBeenCalled();
     expect(await chip(panel, "Accepted")).toBeDefined();
     expect(screen.getByText("The proposal is marked accepted.")).toBeDefined();
     // The question goes with its button; the focus goes to the proposal's name.
     expect(panel.queryByTestId("answer-form")).toBeNull();
     await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2, name: "Autumn gala" })); });
+  });
+
+  it("opens on the yes itself when that is what is pressed, and either button puts its own question away", async () => {
+    existing = [sent()];
+    render(<ProposalsDesk />);
+    const panel = await open();
+    const opener = panel.getByTestId("accept-open");
+    fireEvent.click(opener);
+    expect(panel.getByLabelText<HTMLInputElement>("They accept it").checked).toBe(true);
+    expect(opener.getAttribute("aria-expanded")).toBe("true");
+    expect(panel.getByTestId("answer-open").getAttribute("aria-expanded")).toBe("false");
+    // The other button asks which answer it was.
+    fireEvent.click(panel.getByTestId("answer-open"));
+    expect(panel.getByLabelText<HTMLInputElement>("They accept it").checked).toBe(false);
+    expect(panel.getByTestId<HTMLButtonElement>("answer-save").disabled).toBe(true);
+    fireEvent.click(opener);
+    fireEvent.keyDown(panel.getByTestId("answer-form"), { key: "Escape" });
+    expect(panel.queryByTestId("answer-form")).toBeNull();
+    await waitFor(() => { expect(document.activeElement).toBe(opener); });
+  });
+
+  it("is not sent without a name, a way or a day that has come, and says which at its field", async () => {
+    existing = [sent()];
+    render(<ProposalsDesk />);
+    const panel = await open();
+    fireEvent.click(panel.getByTestId("accept-open"));
+    fireEvent.click(panel.getByTestId("answer-save"));
+    expect(words(panel.getByTestId("acceptance-fault"))).toBe("Choose how they told you.");
+    fireEvent.click(panel.getByLabelText("In person"));
+    expect(panel.queryByTestId("acceptance-fault")).toBeNull();
+    const name = panel.getByTestId<HTMLInputElement>("acceptance-name");
+    fireEvent.change(name, { target: { value: "  " } });
+    fireEvent.click(panel.getByTestId("answer-save"));
+    expect(words(panel.getByTestId("acceptance-fault"))).toBe("Write the name of whoever accepted it.");
+    expect(document.activeElement).toBe(name);
+    expect(name.getAttribute("aria-invalid")).toBe("true");
+    fireEvent.change(name, { target: { value: "Elaine Crawford" } });
+    fireEvent.change(panel.getByTestId("acceptance-day"), { target: { value: "2026-10-03" } });
+    fireEvent.click(panel.getByTestId("answer-save"));
+    expect(words(panel.getByTestId("acceptance-fault"))).toBe("That day is still to come. Choose the day they accepted.");
+    expect(mocks.recordProposalAcceptance).not.toHaveBeenCalled();
+  });
+
+  const accept = async (panel: Panel): Promise<void> => {
+    fireEvent.click(panel.getByTestId("accept-open"));
+    fireEvent.click(await panel.findByLabelText("By phone"));
+    fireEvent.click(panel.getByTestId("answer-save"));
+  };
+
+  it("is asked for again when its answer was lost, and is this person's own when the server says so", async () => {
+    existing = [sent()];
+    mocks.recordProposalAcceptance
+      .mockImplementationOnce(() => { change("p1", { status: "accepted" }); return Promise.reject(lost()); })
+      .mockImplementationOnce(() => Promise.resolve(existing[0]));
+    render(<ProposalsDesk />);
+    const panel = await open();
+    await accept(panel);
+    expect(await screen.findByText("The proposal is marked accepted.")).toBeDefined();
+    expect(panel.queryByRole("alert")).toBeNull();
+    expect(mocks.recordProposalAcceptance).toHaveBeenCalledTimes(2);
+    expect(mocks.recordProposalAcceptance.mock.calls[1]).toEqual(mocks.recordProposalAcceptance.mock.calls[0]);
+  });
+
+  it("is never said to be recorded when the client had accepted on their link in the same moment", async () => {
+    existing = [sent()];
+    mocks.recordProposalAcceptance
+      .mockImplementationOnce(() => { change("p1", { status: "accepted" }); return Promise.reject(lost()); })
+      .mockRejectedValueOnce(new ApiError(409, "The proposal has changed", "PROPOSAL_STATUS_CHANGED"));
+    render(<ProposalsDesk />);
+    const panel = await open();
+    await accept(panel);
+    expect(words(await panel.findByRole("alert"))).toBe("It changed before that arrived, so nothing was done. It now shows where it stands.");
+    expect(screen.queryByText("The proposal is marked accepted.")).toBeNull();
+    expect(await chip(panel, "Accepted")).toBeDefined();
+  });
+
+  it.each([
+    { why: "an API that has no such step", error: NO_SUCH_ROUTE },
+    { why: "a proposal gone since", error: new ApiError(404, "Proposal not found", "PROPOSAL_NOT_FOUND") },
+  ])("claims neither when its answer was lost and it is asked for again of $why", async ({ error }) => {
+    existing = [sent()];
+    mocks.recordProposalAcceptance
+      .mockImplementationOnce(() => { change("p1", { status: "accepted" }); return Promise.reject(lost()); })
+      .mockRejectedValueOnce(error);
+    render(<ProposalsDesk />);
+    const panel = await open();
+    await accept(panel);
+    expect(words(await panel.findByRole("alert"))).toBe(
+      "We could not confirm whether that went through. The proposal has moved since, and now shows where it stands.");
+    expect(await chip(panel, "Accepted")).toBeDefined();
+  });
+
+  it("is not pressed twice for the person when it was lost and the proposal has not moved", async () => {
+    existing = [sent()];
+    mocks.recordProposalAcceptance.mockRejectedValue(lost());
+    render(<ProposalsDesk />);
+    const panel = await open();
+    await accept(panel);
+    expect(words(await panel.findByRole("alert"))).toBe(
+      "We could not confirm whether that went through. The proposal, read again just now, has not moved, so you can press it again.");
+    expect(mocks.recordProposalAcceptance).toHaveBeenCalledTimes(1);
+    expect(panel.getByLabelText<HTMLInputElement>("By phone").checked).toBe(true);
+  });
+
+  it.each([
+    { why: "an API that cannot write one down yet", error: NO_SUCH_ROUTE,
+      said: "It cannot be recorded just yet, because Venviewer is being updated. Nothing was recorded, and what you wrote is still here. Try again in a few minutes." },
+    { why: "a day the server knows is still to come", error: new ApiError(422, "That day is still to come. Nothing was recorded.", "ACCEPTED_ON_AHEAD"),
+      said: "That day is still to come. Nothing was recorded." },
+    { why: "a proposal that is gone", error: new ApiError(404, "Proposal not found", "PROPOSAL_NOT_FOUND"),
+      said: "This proposal is not there any more, so nothing was recorded. What you wrote is still here to copy." },
+  ])("is refused in words by $why, never marked without its name", async ({ error, said }) => {
+    existing = [sent()];
+    mocks.recordProposalAcceptance.mockRejectedValue(error);
+    render(<ProposalsDesk />);
+    const panel = await open();
+    await accept(panel);
+    expect(words(await panel.findByRole("alert"))).toBe(said);
+    expect(mocks.recordProposalAcceptance).toHaveBeenCalledTimes(1);
+    expect(mocks.transitionProposal).not.toHaveBeenCalled();
+    expect(await chip(panel, "With the client")).toBeDefined();
+  });
+
+  it("asks again, with the name kept, when another version has gone to them since", async () => {
+    existing = [sent()];
+    mocks.recordProposalAcceptance.mockImplementation(() => {
+      change("p1", { currentVersion: 3, sentVersion: 3 });
+      return Promise.reject(new ApiError(409, "Another version has been sent since", "PROPOSAL_VERSION_CHANGED"));
+    });
+    render(<ProposalsDesk />);
+    const panel = await open();
+    fireEvent.click(panel.getByTestId("accept-open"));
+    fireEvent.change(panel.getByTestId("acceptance-name"), { target: { value: "Fergus Crawford" } });
+    fireEvent.click(panel.getByLabelText("On paper"));
+    fireEvent.click(panel.getByTestId("answer-save"));
+    expect(await panel.findByText("What did Elaine Crawford say to version 3?")).toBeDefined();
+    expect(panel.getByLabelText<HTMLInputElement>("They accept it").checked).toBe(false);
+    fireEvent.click(panel.getByLabelText("They accept it"));
+    expect(panel.getByTestId<HTMLInputElement>("acceptance-name").value).toBe("Fergus Crawford");
+    expect(panel.getByLabelText<HTMLInputElement>("On paper").checked).toBe(false);
   });
 
   it("opens the composer again when they want changes", async () => {
@@ -646,7 +819,9 @@ describe("an answer the client gave away from their link", () => {
     for (const status of ["draft", "changes_requested", "accepted", "declined", "withdrawn", "expired"]) {
       existing = [proposal({ status, currentVersion: 1, sentVersion: 1 })];
       const view = render(<ProposalsDesk />);
-      expect((await open()).queryByTestId("answer-open")).toBeNull();
+      const panel = await open();
+      expect(panel.queryByTestId("answer-open")).toBeNull();
+      expect(panel.queryByTestId("accept-open")).toBeNull();
       view.unmount();
     }
   });
@@ -818,13 +993,40 @@ describe("how they told you, and a new name, while they are typed", () => {
     expect(again.queryByTestId("note-left")).toBeNull();
   });
 
+  it("keeps who accepted it, how and when, until it is recorded, another answer is chosen or the client has answered", async () => {
+    both(sent());
+    render(<ProposalsDesk />);
+    const panel = await open();
+    fireEvent.click(panel.getByTestId("accept-open"));
+    fireEvent.change(panel.getByTestId("acceptance-name"), { target: { value: "Fergus Crawford" } });
+    fireEvent.click(panel.getByLabelText("By email"));
+    await open("p2", "Winter dinner");
+    const back = await open();
+    expect(back.getByLabelText<HTMLInputElement>("They accept it").checked).toBe(true);
+    expect(words(back.getByTestId("answer-save"))).toBe("Record that Fergus Crawford accepted version 2 by email on 2 October");
+    // Another answer chosen: opened again, nothing says that they accepted.
+    fireEvent.click(back.getByLabelText("They want changes"));
+    await open("p2", "Winter dinner");
+    const third = await open();
+    expect(third.queryByTestId("answer-form")).toBeNull();
+    fireEvent.click(third.getByTestId("accept-open"));
+    fireEvent.click(third.getByLabelText("By email"));
+    change("p1", { status: "accepted" });
+    comeBack();
+    expect(await chip(third, "Accepted")).toBeDefined();
+    expect(third.queryByTestId("answer-form")).toBeNull();
+    // Of a proposal the client has answered, nothing half written is kept: it goes once the answer has been drawn.
+    await waitFor(() => { expect(acceptanceMemory("u1", "p1").recall()).toBeNull(); });
+  });
+
   it("keeps the note after a refusal was read and the proposal left", async () => {
     both(sent());
-    mocks.transitionProposal.mockRejectedValue(new ApiError(403, "Insufficient permissions", "FORBIDDEN"));
+    mocks.recordProposalAcceptance.mockRejectedValue(new ApiError(403, "Insufficient permissions", "FORBIDDEN"));
     render(<ProposalsDesk />);
     const panel = await open();
     await typeNote(panel);
     fireEvent.click(panel.getByLabelText("They accept it"));
+    fireEvent.click(panel.getByLabelText("By phone"));
     fireEvent.click(panel.getByTestId("answer-save"));
     await panel.findByRole("alert");
     await open("p2", "Winter dinner");

@@ -490,6 +490,11 @@ interface EditorActions {
    * signed-in state is read from the auth store when not given.
    */
   readonly showTheirVersion: (isAuthenticated?: boolean) => Promise<boolean>;
+  /**
+   * A read of the open layout has found a revision this document has not seen, with nothing here that a save would
+   * have met it with: the person is asked to choose as after such a save, and nothing is saved until they do.
+   */
+  readonly meetNewerVersion: (configId: string, revision: number) => void;
   /** Put the choice between versions away for now: its notice goes, and the choice stays to be made. */
   readonly putConflictAway: () => void;
   /** Bring that choice back. */
@@ -2652,6 +2657,16 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     } finally {
       settlingConflict = false;
     }
+  },
+
+  meetNewerVersion: (configId, revision) => {
+    const s = get();
+    if (s.configId !== configId || s.configRevision === null || s.configRevision === revision || s.isSaving || s.saveConflict !== null) return;
+    set({
+      saveError: CONFLICT_SAVE_ERROR,
+      saveErrorCode: "REVISION_CONFLICT",
+      saveConflict: { expectedRevision: s.configRevision, currentRevision: revision, message: CONFLICT_SAVE_ERROR, changedBy: null, changedAt: null, byYou: false, theirChange: null },
+    });
   },
 
   putConflictAway: () => { set({ putAwayConflict: get().saveConflict }); },
