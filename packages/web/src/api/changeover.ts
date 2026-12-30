@@ -5,14 +5,28 @@ import { ApiError, api } from "./client.js";
 /**
  * What moves when a room goes from one booking's layout to the next one's:
  * the two layouts' configuration ids, the same one twice when the next
- * booking keeps the layout.
+ * booking keeps the layout. With the two bookings' events, the lines that the
+ * venue has changed for them since are counted as they stand. An API from
+ * before that refuses the events (400), and is asked again without them.
  */
 export async function getChangeover(
-  input: { readonly from: string; readonly to: string },
+  input: { readonly from: string; readonly to: string; readonly fromEvent?: string | null; readonly toEvent?: string | null },
   signal?: AbortSignal,
 ): Promise<Changeover> {
-  const params = new URLSearchParams({ from: input.from, to: input.to });
-  return api.get(`/hallkeeper/changeover?${params.toString()}`, ChangeoverSchema, signal);
+  const ask = (events: Readonly<Record<string, string>>): Promise<Changeover> => {
+    const params = new URLSearchParams({ from: input.from, to: input.to, ...events });
+    return api.get(`/hallkeeper/changeover?${params.toString()}`, ChangeoverSchema, signal);
+  };
+  const events = {
+    ...(typeof input.fromEvent === "string" ? { fromEvent: input.fromEvent } : {}),
+    ...(typeof input.toEvent === "string" ? { toEvent: input.toEvent } : {}),
+  };
+  try {
+    return await ask(events);
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 400 || Object.keys(events).length === 0) throw error;
+    return ask({});
+  }
 }
 
 /**

@@ -2,30 +2,33 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TRADES_HALL_ROOMS } from "@omnitwin/types";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Space, Venue } from "../../api/spaces.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Space, Venue, VenueDetail } from "../../api/spaces.js";
 import type { GpuReading } from "../gpu-class.js";
+import { usePlannerArrivalStore } from "../../stores/planner-arrival-store.js";
 
 // T-685: the router starts the planner bootstrap's two public reads from the
 // address as the route matches and, when the room it will open is Trades
 // Hall's drawn Grand Hall, that hall's first files; the bootstrap and the
 // hall then take them.
 
-vi.mock("../../api/spaces.js", () => ({ listVenues: vi.fn(), listSpaces: vi.fn() }));
+vi.mock("../../api/spaces.js", () => ({ listVenues: vi.fn(), listSpaces: vi.fn(), getVenue: vi.fn() }));
 vi.mock("../gpu-class.js", () => ({ probeGpu: vi.fn() }));
 vi.mock("../device-tier.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../device-tier.js")>(),
   currentDeviceContext: vi.fn(),
 }));
-vi.mock("../../components/grand-hall/hall-survey-early.js", () => ({ startHallSurveyFiles: vi.fn() }));
+vi.mock("../../components/grand-hall/hall-survey-early.js", () => ({ startHallSurveyFiles: vi.fn(() => Promise.resolve(true)) }));
 
 const spaces = vi.mocked(await import("../../api/spaces.js"));
 const { probeGpu } = vi.mocked(await import("../gpu-class.js"));
 const { currentDeviceContext } = vi.mocked(await import("../device-tier.js"));
 const { startHallSurveyFiles } = vi.mocked(await import("../../components/grand-hall/hall-survey-early.js"));
 const { hallSurveyStartFiles } = await import("../../components/grand-hall/hall-survey-files.js");
+const { openingPicture, resolveArrivalMedia } = await import("../../components/shared/arrival-media.js");
+const { readTradesHall, resetTradesHallVenueReads } = await import("../../hooks/use-trades-hall-venue.js");
 const { choosePlannerRoom } = await import("../planner-default-room.js");
-const { plannerBootstrapAddress, startPlannerRoute } = await import("../planner-route-start.js");
+const { plannerBootstrapAddress, startHallOf, startPlannerRoute: startRoute } = await import("../planner-route-start.js");
 
 const trades: Venue = { id: "venue-trades", name: "Trades Hall", slug: "trades-hall-glasgow", address: "85 Glassford Street", logoUrl: null, brandColour: null };
 const city: Venue = { id: "venue-city", name: "City Rooms", slug: "city-rooms", address: "1 George Square", logoUrl: null, brandColour: null };
@@ -49,11 +52,17 @@ function plan(search = "", venueSlug?: string): { code: undefined; venueSlug: st
   return { code: undefined, venueSlug, search };
 }
 
+/** As the router calls it. The planner's own code is here already, unless a test says otherwise. */
+function startPlannerRoute(address: Parameters<typeof startRoute>[0], codeHere: () => Promise<void> = () => Promise.resolve()): void {
+  startRoute(address, codeHere);
+}
+
 /** Lets the started reads run their course. */
 const settle = (): Promise<void> => new Promise((done) => { setTimeout(done, 0); });
 
 beforeEach(() => {
   vi.clearAllMocks();
+  usePlannerArrivalStore.getState().reset();
   spaces.listVenues.mockResolvedValue([trades, city]);
   spaces.listSpaces.mockImplementation((venueId) => Promise.resolve(venueId === city.id ? [cityGrandHall] : [grandHall, reception]));
   probeGpu.mockResolvedValue({ api: "unknown" });
@@ -105,12 +114,14 @@ describe("startPlannerRoute's reads", () => {
     expect(spaces.listSpaces).not.toHaveBeenCalled();
   });
 
-  it("starts nothing for a saved layout or an event", async () => {
-    startPlannerRoute({ code: "k7m2q", venueSlug: undefined, search: "" });
-    startPlannerRoute(plan("?eventId=event-1"));
+  it.each([
+    ["a saved layout", { code: "k7m2q", venueSlug: undefined, search: "" }],
+    ["an event", plan("?eventId=event-1")],
+  ] as const)("reads nothing for %s, and asks only which graphics adapter will draw its room", async (_case, address) => {
+    startPlannerRoute(address);
     await settle();
     expect(spaces.listVenues).not.toHaveBeenCalled();
-    expect(probeGpu).not.toHaveBeenCalled();
+    expect(probeGpu).toHaveBeenCalledTimes(1);
   });
 
   it("keeps a failed venue read to itself and reads no rooms", async () => {
@@ -130,10 +141,24 @@ describe("startPlannerRoute's reads", () => {
 });
 
 describe("the Grand Hall's first files", () => {
-  it("start in the half-size set on a phone when the address names the hall", async () => {
+  it("start in the half-size set on a phone when the address names the hall, and the curtain is told once they are here", async () => {
+    let arrive: (all: boolean) => void = () => undefined;
+    startHallSurveyFiles.mockReturnValueOnce(new Promise((resolve) => { arrive = resolve; }));
     startPlannerRoute(plan("?space=grand-hall"));
     await settle();
     expect(startHallSurveyFiles).toHaveBeenCalledWith(hallSurveyStartFiles(0.5));
+    expect(usePlannerArrivalStore.getState().photographsHere).toBe(false);
+    arrive(true);
+    await settle();
+    expect(usePlannerArrivalStore.getState().photographsHere).toBe(true);
+  });
+
+  it("leave it to the hall to tell the curtain, where it has had to fetch one of them itself", async () => {
+    startHallSurveyFiles.mockResolvedValueOnce(false);
+    startPlannerRoute(plan("?space=grand-hall"));
+    await settle();
+    expect(startHallSurveyFiles).toHaveBeenCalledTimes(1);
+    expect(usePlannerArrivalStore.getState().photographsHere).toBe(false);
   });
 
   it("are left to the hall when Data Saver is on, as the front door's background fetch is", async () => {
@@ -147,6 +172,20 @@ describe("the Grand Hall's first files", () => {
     } finally {
       delete (navigator as { connection?: unknown }).connection;
     }
+  });
+
+  // The site's host mixes what is on its way together, so they kept back the code that draws the hall they light.
+  it("wait until the planner's own code is here or cannot be had", async () => {
+    let here: () => void = () => undefined;
+    const code = new Promise<void>((resolve) => { here = resolve; });
+    startPlannerRoute(plan("?space=grand-hall"), () => code);
+    await settle();
+    expect(spaces.listSpaces).toHaveBeenCalled();
+    expect(startHallSurveyFiles).not.toHaveBeenCalled();
+    expect(usePlannerArrivalStore.getState().photographsHere).toBe(false);
+    here();
+    await settle();
+    expect(startHallSurveyFiles).toHaveBeenCalledWith(hallSurveyStartFiles(0.5));
   });
 
   it("start for plain /plan, which opens the Grand Hall by default", async () => {
@@ -175,6 +214,7 @@ describe("the Grand Hall's first files", () => {
     startPlannerRoute(plan("?space=grand-hall"));
     await settle();
     expect(startHallSurveyFiles).not.toHaveBeenCalled();
+    expect(usePlannerArrivalStore.getState().photographsHere).toBe(false);
   });
 
   it.each([
@@ -186,6 +226,7 @@ describe("the Grand Hall's first files", () => {
     startPlannerRoute(address);
     await settle();
     expect(startHallSurveyFiles).not.toHaveBeenCalled();
+    expect(usePlannerArrivalStore.getState().photographsHere).toBe(false);
   });
 
   it.each([
@@ -198,6 +239,179 @@ describe("the Grand Hall's first files", () => {
     await settle();
     expect(spaces.listSpaces).toHaveBeenCalledTimes(1);
     expect(startHallSurveyFiles).not.toHaveBeenCalled();
+  });
+});
+
+/** Nobody leaves meanwhile. */
+const staying = new AbortController().signal;
+
+// T-1080: a saved plan's address does not name its room. The hall asked for its photographs only once its 3D scene had
+// been built, and on a hall's shared Wi-Fi the curtain waited five seconds longer for them than a new plan's does.
+describe("the files of the hall that a saved plan turns out to be in", () => {
+  it("start in the half-size set on a phone as the plan's room is read, and the curtain is told", async () => {
+    startHallOf(grandHall, staying);
+    await settle();
+    expect(startHallSurveyFiles).toHaveBeenCalledWith(hallSurveyStartFiles(0.5));
+    expect(usePlannerArrivalStore.getState().photographsHere).toBe(true);
+    expect(spaces.listVenues).not.toHaveBeenCalled();
+  });
+
+  it("start in the full set on a computer whose browser draws through WebGPU, once its adapter is known", async () => {
+    currentDeviceContext.mockReturnValue(DESKTOP);
+    let answer: (reading: GpuReading) => void = () => undefined;
+    probeGpu.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    startHallOf(grandHall, staying);
+    await settle();
+    expect(startHallSurveyFiles).not.toHaveBeenCalled();
+    answer(WEBGPU);
+    await settle();
+    expect(startHallSurveyFiles).toHaveBeenCalledWith(hallSurveyStartFiles(1));
+  });
+
+  it.each([
+    ["no room yet", null],
+    ["another room", reception],
+    ["a Grand Hall stored otherwise", room(trades, "grand-hall", "Grand Hall", recordedOutline.map((point) => ({ x: point.x + 1, y: point.y })))],
+  ] as const)("do not start for %s", async (_case, read) => {
+    startHallOf(read, staying);
+    await settle();
+    expect(startHallSurveyFiles).not.toHaveBeenCalled();
+    expect(usePlannerArrivalStore.getState().photographsHere).toBe(false);
+  });
+
+  it("are left to the hall when Data Saver is on", async () => {
+    Object.defineProperty(navigator, "connection", { configurable: true, value: { saveData: true } });
+    try {
+      startHallOf(grandHall, staying);
+      await settle();
+      expect(startHallSurveyFiles).not.toHaveBeenCalled();
+    } finally {
+      delete (navigator as { connection?: unknown }).connection;
+    }
+  });
+});
+
+// T-1080: the photographs, 2.8 MB on a computer, went down the line in front of the venue's answer and of the curtain's
+// own picture, which waits for that answer. On slow shared Wi-Fi a saved plan's curtain stood dark until it lifted.
+describe("what a saved plan's curtain shows of the hall", () => {
+  /** A picture that somebody has asked for, which comes or fails when the test says so. */
+  class AskedFor {
+    static readonly all: AskedFor[] = [];
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    srcset = "";
+    sizes = "";
+    readonly attributes = new Map<string, string>();
+    constructor() { AskedFor.all.push(this); }
+    setAttribute(name: string, value: string): void { this.attributes.set(name, value); }
+  }
+  let venueAnswers: (venue: Venue) => void = () => undefined;
+  let venueFails: (error: Error) => void = () => undefined;
+
+  function asked(): AskedFor {
+    const [picture] = AskedFor.all;
+    if (picture === undefined) throw new Error("no picture has been asked for");
+    return picture;
+  }
+
+  beforeEach(() => {
+    AskedFor.all.length = 0;
+    vi.stubGlobal("Image", AskedFor);
+    resetTradesHallVenueReads();
+    spaces.getVenue.mockReturnValue(new Promise<VenueDetail>((yes, no) => { venueAnswers = (venue) => { yes({ ...venue, spaces: [] }); }; venueFails = no; }));
+    usePlannerArrivalStore.getState().beginArrival({ stage: "layout" });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("is on the line before the photographs: the venue's answer and the picture, at once, and they once both are there", async () => {
+    startHallOf(grandHall, staying);
+    const plate = resolveArrivalMedia({ pathname: "/room/grand-hall", search: "" });
+    expect(plate?.id).toBe("grand-hall");
+    if (plate === null) return;
+    expect(AskedFor.all).toHaveLength(1);
+    expect(asked()).toMatchObject({ srcset: openingPicture(plate, { reducedMotion: false, upright: false }).srcSet, sizes: "100vw" });
+    expect(asked().srcset).toContain("grand-hall-start-1280.webp");
+    expect(asked().attributes.get("fetchpriority")).toBe("high");
+    expect(spaces.getVenue).toHaveBeenCalledWith(trades.id);
+    await settle();
+    expect(startHallSurveyFiles).not.toHaveBeenCalled();
+
+    venueAnswers(trades);
+    await settle();
+    expect(startHallSurveyFiles).not.toHaveBeenCalled();
+    // The film follows the photographs, so it is not told yet either.
+    expect(usePlannerArrivalStore.getState().photographsHere).toBe(false);
+
+    asked().onload?.();
+    await settle();
+    expect(startHallSurveyFiles).toHaveBeenCalledWith(hallSurveyStartFiles(0.5));
+    expect(usePlannerArrivalStore.getState().photographsHere).toBe(true);
+    // The curtain and the hall go by the same answer: the venue is not asked for them again.
+    expect(await readTradesHall(trades.id)).toBe(true);
+    expect(spaces.getVenue).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for the venue's answer too, when the browser has the picture already", async () => {
+    startHallOf(grandHall, staying);
+    asked().onload?.();
+    await settle();
+    expect(startHallSurveyFiles).not.toHaveBeenCalled();
+    venueAnswers(trades);
+    await settle();
+    expect(startHallSurveyFiles).toHaveBeenCalledTimes(1);
+  });
+
+  it("is the lit hall under reduced motion, as the curtain's own picture is", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce"), addEventListener: () => undefined, removeEventListener: () => undefined }));
+    startHallOf(grandHall, staying);
+    expect(asked().srcset).toContain("grand-hall-end-1280.webp");
+  });
+
+  it("holds nothing up when neither comes: the hall is drawn all the same", async () => {
+    startHallOf(grandHall, staying);
+    asked().onerror?.();
+    venueFails(new Error("offline"));
+    await settle();
+    expect(startHallSurveyFiles).toHaveBeenCalledWith(hallSurveyStartFiles(0.5));
+  });
+
+  it("fetches no photograph for another venue's room, once its venue is known", async () => {
+    startHallOf(cityGrandHall, staying);
+    asked().onload?.();
+    venueAnswers(city);
+    await settle();
+    expect(startHallSurveyFiles).not.toHaveBeenCalled();
+    expect(usePlannerArrivalStore.getState().photographsHere).toBe(false);
+  });
+
+  it("fetches no photograph for somebody who has left meanwhile", async () => {
+    const left = new AbortController();
+    startHallOf(grandHall, left.signal);
+    left.abort();
+    asked().onload?.();
+    venueAnswers(trades);
+    await settle();
+    expect(startHallSurveyFiles).not.toHaveBeenCalled();
+    expect(usePlannerArrivalStore.getState().photographsHere).toBe(false);
+  });
+
+  it("is not asked for once the curtain has gone: a room that is read only then starts its photographs at once", async () => {
+    usePlannerArrivalStore.getState().reset();
+    startHallOf(grandHall, staying);
+    await settle();
+    expect(AskedFor.all).toHaveLength(0);
+    expect(startHallSurveyFiles).toHaveBeenCalledTimes(1);
+  });
+
+  it("is left to the curtain with Data Saver on, as the photographs are to the hall", async () => {
+    Object.defineProperty(navigator, "connection", { configurable: true, value: { saveData: true } });
+    try {
+      startHallOf(grandHall, staying);
+      await settle();
+      expect(AskedFor.all).toHaveLength(0);
+    } finally {
+      delete (navigator as { connection?: unknown }).connection;
+    }
   });
 });
 

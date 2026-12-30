@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { IssuedPlanViewLink, PlanViewLink } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
 import { useEditorStore, type EditorSaveConflict } from "../../../stores/editor-store.js";
@@ -7,6 +7,7 @@ import { setLayoutTimelineMutationLock } from "../../../lib/layout-timeline-prev
 import { formatLinkUntil, useVisitorPlanLinks } from "../../../hooks/use-visitor-plan-links.js";
 import { formatDateInVenueClock } from "../../../lib/plan-view-drawing.js";
 import { keyboardAsDrawn } from "../../../test/each-drawing.js";
+import { turnsAsInABrowser } from "../../../test/react-turns.js";
 import { VisitorPlanLinkActions } from "../VisitorPlanLinkActions.js";
 import { VisitorPlanPdfSheet } from "../VisitorPlanPdfSheet.js";
 
@@ -226,6 +227,7 @@ describe("view-only link", () => {
     it("never shows the sentence for an unselected link while the link is being selected, on a slow device", async () => {
       // A render longer than React's slice of time lets the page be seen between drawing the sentence and the work
       // that follows it, as a slow phone does.
+      onTestFinished(turnsAsInABrowser());
       function SlowHarness(): React.ReactElement {
         const links = useVisitorPlanLinks(CONFIG_ID);
         const until = performance.now() + 8;

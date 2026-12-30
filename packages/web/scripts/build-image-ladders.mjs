@@ -1,6 +1,6 @@
 /**
- * WebP copies for pages to draw: most far smaller than their sources, the room
- * plans at their own size.
+ * WebP and AVIF copies for pages to draw: most far smaller than their sources, the
+ * room plans at their own size.
  *
  *   node scripts/build-image-ladders.mjs <repository> [set directory]
  *
@@ -14,7 +14,8 @@
  * Widths come from the largest box each page draws the image at, measured in
  * Chromium across viewports: 1x, 2x and 3x of that box, never above the
  * source width. `source` keeps the source width for surfaces that need all of
- * it (re-encoded only).
+ * it (re-encoded only). `middle` cuts so many source pixels out of the middle of
+ * the width first, for a surface that shows no more of the picture than that.
  */
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -37,6 +38,8 @@ const ENCODINGS = {
   'near-lossless': { options: { nearLossless: true, quality: 60, effort: 6 }, label: 'WebP near-lossless (libwebp near_lossless 60), effort 6' },
   // Colour is stored at half the size, so the colour of a line's edge is what moves most.
   'quality-96': { options: { quality: 96, smartSubsample: true, effort: 6 }, label: 'WebP quality 96, smart chroma subsampling, effort 6' },
+  // Nearer to its source than the WebP copies of quality 80 beside it, at two thirds of their weight.
+  'avif-65': { format: 'avif', options: { quality: 65, effort: 6, chromaSubsampling: '4:2:0' }, label: 'AVIF quality 65, chroma at half the size, effort 6' },
 };
 
 const SETS = [
@@ -89,6 +92,15 @@ const SETS = [
     widths: ['source'],
     encoding: 'quality-96',
     repeatsOrigin: true,
+  },
+  {
+    directory: 'public/images/venue/front-door',
+    purpose: "The front door's photograph of the Grand Hall, for browsers that read AVIF; the others take the WebP copies in ../ladder. On an upright phone the page draws it at least 62 % of the screen tall, so of its 1535 pixels in width at most the middle 1239 are ever on the screen: the upright copies hold those alone.",
+    sources: [
+      { path: 'public/images/rooms/supplied/grand-hall.jpeg', widths: [768, 1120, 'source'] },
+      { path: 'public/images/rooms/supplied/grand-hall.jpeg', as: 'grand-hall-upright', middle: 1239, widths: [929, 'source'] },
+    ],
+    encoding: 'avif-65',
   },
 ];
 if (only !== undefined && !SETS.some((set) => set.directory === only)) throw new Error(`No set is written to ${only}.`);
@@ -143,25 +155,29 @@ for (const set of SETS) {
     if (!metadata.width || !metadata.height) throw new Error(`${source} has no dimensions.`);
     const sitePath = `/${source.replace(/^public\//u, '')}`;
     const sourceType = set.repeatsOrigin === true ? digitalSourceType(input, source) : undefined;
-    const base = path.basename(source, path.extname(source));
+    const base = entry.as ?? path.basename(source, path.extname(source));
     const variants = [];
     // Every pixel of the source first. Asked to resize a JPEG, sharp lets the JPEG decoder shrink it by 2, 4 or 8 before
     // the resample; its fastShrinkOnLoad option only makes that rarer.
-    const pixels = await sharp(input).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const taken = entry.middle ?? metadata.width;
+    if (taken > metadata.width || (metadata.width - taken) % 2 !== 0) throw new Error(`The middle ${taken} px of ${source}, ${metadata.width} px wide, are not a whole number of pixels from both its sides.`);
+    const cut = { left: (metadata.width - taken) / 2, top: 0, width: taken, height: metadata.height };
+    const pixels = await sharp(input).ensureAlpha().extract(cut).raw().toBuffer({ resolveWithObject: true });
     for (const requested of widths) {
-      const width = requested === 'source' ? metadata.width : requested;
-      if (width > metadata.width) throw new Error(`${source} is ${metadata.width} px wide; a ${width} px copy would upscale it.`);
+      const width = requested === 'source' ? taken : requested;
+      if (width > taken) throw new Error(`${source} gives ${taken} px in width; a ${width} px copy would upscale it.`);
       const pipeline = sharp(pixels.data, { raw: pixels.info });
-      const resampled = width === metadata.width ? pipeline : pipeline.resize({ width, kernel: 'lanczos3' });
+      const resampled = width === taken ? pipeline : pipeline.resize({ width, kernel: 'lanczos3' });
       const reference = await resampled.raw().toBuffer({ resolveWithObject: true });
       const { width: outWidth, height: outHeight } = reference.info;
       const raw = { width: outWidth, height: outHeight, channels: 4 };
       const hasAlpha = metadata.hasAlpha === true;
       const encoder = hasAlpha ? sharp(reference.data, { raw }) : sharp(reference.data, { raw }).removeAlpha();
       if (sourceType !== undefined) encoder.withXmp(originPacket(sourceType, sitePath));
-      const bytes = await encoder.webp(encoding.options).toBuffer();
+      const format = encoding.format ?? 'webp';
+      const bytes = await encoder.toFormat(format, encoding.options).toBuffer();
       const decoded = await sharp(bytes).ensureAlpha().raw().toBuffer();
-      const name = `${base}-${outWidth}.webp`;
+      const name = `${base}-${outWidth}.${format}`;
       await fs.writeFile(path.join(directory, name), bytes);
       variants.push({
         path: `/${path.posix.join(set.directory.replace(/^public\//u, ''), name)}`,
@@ -171,6 +187,7 @@ for (const set of SETS) {
     }
     images.push({
       source: { path: sitePath, width: metadata.width, height: metadata.height, bytes: input.length, sha256: sha256(input), ...(sourceType === undefined ? {} : { digitalSourceType: sourceType }) },
+      ...(entry.middle === undefined ? {} : { crop: cut }),
       variants,
     });
   }
@@ -179,8 +196,8 @@ for (const set of SETS) {
     generator: 'packages/web/scripts/build-image-ladders.mjs',
     purpose: set.purpose,
     transformation: {
-      tool: `sharp ${sharp.versions.sharp} (libvips ${sharp.versions.vips}, libwebp ${sharp.versions.webp})`,
-      resize: 'Lanczos3 with premultiplied alpha; aspect ratio kept; no crop; source-width copies are not resampled',
+      tool: `sharp ${sharp.versions.sharp} (libvips ${sharp.versions.vips}, ${encoding.format === 'avif' ? `libheif ${sharp.versions.heif}, libaom ${sharp.versions.aom}` : `libwebp ${sharp.versions.webp}`})`,
+      resize: `Lanczos3 with premultiplied alpha; aspect ratio kept; ${images.some((image) => image.crop !== undefined) ? 'cut first where an image names its crop, in pixels of the source' : 'no crop'}; source-width copies are not resampled`,
       encoding: encoding.label,
       ...(set.repeatsOrigin === true ? { origin: "each copy repeats the digital source type that its source's C2PA manifest states, as XMP (Iptc4xmpExt:DigitalSourceType), and names that source; the signed manifest stays with the source" } : {}),
       error: 'psnrDb and maxChannelError compare each decoded copy with the exact resample of its source (premultiplied RGBA; psnrDb is null when identical)',

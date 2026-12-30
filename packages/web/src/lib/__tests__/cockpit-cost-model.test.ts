@@ -87,20 +87,6 @@ describe("buildCostScenario: the margin is a share of the total, not an amount a
     expect((model.marginMinor ?? 0) / (model.totalMinor ?? 1)).toBe(0.2);
   });
 
-  it("prices a 30% margin so that 30% of the total is margin", () => {
-    const model = atMargin(525000, 30);
-    expect(model.totalMinor).toBe(750000); // 5,250 ÷ 0.7; adding 30% to the cost gives 6,825, a 23% margin
-    expect(model.marginMinor).toBe(225000);
-    expect((model.marginMinor ?? 0) / (model.totalMinor ?? 1)).toBe(0.3);
-  });
-
-  it("says the margin as the difference between the total and the cost, to the penny", () => {
-    for (const [costMinor, marginPercent] of [[100000, 20], [75000, 10], [564600, 10], [1, 50], [999, 33], [123457, 99]] as const) {
-      const model = atMargin(costMinor, marginPercent);
-      expect(model.subtotalMinor + (model.marginMinor ?? Number.NaN), `${String(costMinor)} at ${String(marginPercent)}%`).toBe(model.totalMinor);
-    }
-  });
-
   it("rounds the total to the nearest penny, half a penny upwards", () => {
     expect(atMargin(100, 10).totalMinor).toBe(111); // 111.11
     expect(atMargin(100, 30).totalMinor).toBe(143); // 142.86

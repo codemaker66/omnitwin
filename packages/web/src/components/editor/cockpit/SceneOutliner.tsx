@@ -7,14 +7,14 @@ import { useCockpitStore } from "../../../stores/cockpit-store.js";
 import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-preview-store.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { canReadInternalEventData } from "../../../lib/event-access.js";
-import { floorCategoryLabel, floorNames, floorSummaryLine, inFloorNameOrder, withFloorNames } from "../../../lib/floor-names.js";
+import { floorNames, floorSummaryLine, inFloorNameOrder, withFloorNames } from "../../../lib/floor-names.js";
 import { gaussianSplatsAvailable } from "../../../lib/splat-access.js";
 import { CAPTURED_LAYER_FALLBACK_STATUS } from "../../../lib/runtime-package-resolution.js";
 import { currentSearch, deviceDayBundleForRoom } from "../../../data/device-day-splat-bundles.js";
 import { usePlannerCaptureRoom } from "../../../hooks/use-room-runtime-splat.js";
 import { getGroupMemberIds, type PlacedItem } from "../../../lib/placement.js";
 import { dispatchPlannerToolbarCommand } from "../../../lib/planner-toolbar-events.js";
-import { referenceEntryMatches, referenceSceneEntries, referenceSceneSummary, type ReferenceSceneEntry } from "../../../lib/reference-scene-model.js";
+import { referenceCategoryLabel, referenceEntryMatches, referenceSceneEntries, referenceSceneSummary, type ReferenceSceneEntry } from "../../../lib/reference-scene-model.js";
 import { countLabel } from "../../../lib/count-label.js";
 import "./ReferencePanels.css";
 
@@ -36,7 +36,7 @@ function OutlinerCategory({ category, entries, selectedIds, locked, searching }:
   const Icon = category === "chair" ? Armchair : category === "table" ? Circle : Box;
   return (
     <details className="reference-tree-category" key={`${category}-${String(searching)}`} open={searching || category === "table"}>
-      <summary><ChevronDown size={13} /><Icon size={14} /><span>{floorCategoryLabel(category)}</span><span className="reference-count">{entries.length}</span></summary>
+      <summary><ChevronDown size={13} /><Icon size={14} /><span>{referenceCategoryLabel(category)}</span><span className="reference-count">{entries.length}</span></summary>
       <ul className="reference-tree-items">
         {entries.map((entry) => (
           <li key={entry.item.id}>

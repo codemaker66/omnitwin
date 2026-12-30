@@ -121,6 +121,12 @@
   width: 100%;
 }
 
+/* As on the sign-in page (AuthPage.css): never wider than the panel, and in its middle. */
+.oauth-consent-page .cl-cardBox {
+  max-width: 100%;
+  margin-inline: auto;
+}
+
 .oauth-consent-page .cl-card {
   border-radius: 8px;
   background: rgba(255, 253, 248, 0.98);

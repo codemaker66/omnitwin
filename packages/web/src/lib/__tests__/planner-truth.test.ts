@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import { CATALOGUE_ITEMS, type CatalogueItem } from "../catalogue.js";
 import type { PlacedItem } from "../placement.js";
 import {
-  GENERIC_ESTIMATE_LABEL,
-  PUBLISHED_CAPACITY_LABEL,
   guestsAbovePublished,
   plannerLayoutStyle,
   plannerViewerIsVenueStaff,
@@ -58,7 +56,6 @@ describe("publishedCapacityFor — only Trades Hall's own rooms carry its figure
       capacity: { theatre: 250, classroom: 80, dinner: 180, reception: 250 },
       source: "Published guide · Trades Hall · 9 Jul 2026",
     });
-    expect(PUBLISHED_CAPACITY_LABEL).toBe("Published guide · Trades Hall · 9 Jul 2026");
   });
 
   it("is still reading while the venue is unknown, and has nothing without a room", () => {
@@ -100,10 +97,6 @@ describe("guestsAbovePublished — the one thing worth saying about a count", ()
     expect(guestsAbovePublished(400, grandHall, null)).toBeNull();
     expect(guestsAbovePublished(Number.NaN, grandHall, "dinner")).toBeNull();
     expect(guestsAbovePublished(0, grandHall, "dinner")).toBeNull();
-  });
-
-  it("labels any computed count as an estimate, never as the room's capacity", () => {
-    expect(GENERIC_ESTIMATE_LABEL).toBe("Estimate at generic spacing");
   });
 });
 

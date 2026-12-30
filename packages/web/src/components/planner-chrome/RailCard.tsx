@@ -7,6 +7,7 @@ import { useCardsStore } from "../../stores/cards-store.js";
 import { useCatalogueStore } from "../../stores/catalogue-store.js";
 import type { StoreFace } from "./store-figures.js";
 import { useTooltip } from "./Tooltip.js";
+import { SiteImage } from "../shared/SiteImage.js";
 
 // ---------------------------------------------------------------------------
 // A mini-card on the rail (card-dock spec §4.1–4.2): a paper mat with the
@@ -80,7 +81,7 @@ export function RailCard({ card, slot, armed, inFlight, placed, store, tabIndex,
     >
       <span className="pc-railcard__art" aria-hidden="true">
         <span className="pc-railcard__mat">
-          {art !== null ? <img src={art} alt="" draggable={false} /> : null}
+          {art !== null ? <SiteImage src={art} alt="" draggable={false} /> : null}
         </span>
         {placed > 0 ? <span className="pc-railcard__pip">×{placed}</span> : null}
       </span>

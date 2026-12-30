@@ -126,27 +126,6 @@ export function getAvailableProposalTransitions(
   return result;
 }
 
-/** All quote statuses `role` can reach from `currentState`. */
-export function getAvailableQuoteTransitions(
-  currentState: string,
-  role: string,
-  platformAdmin: boolean,
-): readonly QuoteStatus[] {
-  if (role === "admin") {
-    return QUOTE_STATES.filter((s) => s !== currentState && canTransitionQuote(currentState, s, role, platformAdmin));
-  }
-  const result: QuoteStatus[] = [];
-  for (const key of Object.keys(QUOTE_TRANSITION_ROLES)) {
-    const [from, to] = key.split("→");
-    if (from !== currentState || to === undefined) continue;
-    const allowed = QUOTE_TRANSITION_ROLES[key];
-    if (allowed !== undefined && allowed.includes(role as TransitionRole)) {
-      result.push(to as QuoteStatus);
-    }
-  }
-  return result;
-}
-
 /** Structural validity re-exported for handlers that need both layers. */
 export function isStructuralProposalTransition(from: ProposalStatus, to: ProposalStatus): boolean {
   return VALID_PROPOSAL_TRANSITIONS[from].includes(to);

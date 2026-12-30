@@ -226,13 +226,14 @@ async function recordFrameAndVisualState(
 
 /** The venue's own photographs, each from its display-sized WebP ladder. */
 async function expectUpdatedPublicPhotoSet(page: Page): Promise<void> {
-  const imageSources = await page.evaluate(() => Array.from(document.querySelectorAll("img"))
-    .map((image) => image.getAttribute("src") ?? ""));
-
-  expect(imageSources).toContain("/images/venue/ladder/grand-hall-room-1535.webp");
-  expect(imageSources).toContain("/images/venue/ladder/reception-room-1536.webp");
-  expect(imageSources).toContain("/images/venue/ladder/saloon-room-1535.webp");
-  expect(imageSources).toContain("/images/rooms/supplied/ladder/robert-adam-room-1120.webp");
+  // The hall and its name stand in the document before the rest of the page is there.
+  await expect.poll(() => page.evaluate(() => Array.from(document.querySelectorAll("img"))
+    .map((image) => image.getAttribute("src") ?? ""))).toEqual(expect.arrayContaining([
+    "/images/venue/ladder/grand-hall-room-1535.webp",
+    "/images/venue/ladder/reception-room-1536.webp",
+    "/images/venue/ladder/saloon-room-1535.webp",
+    "/images/rooms/supplied/ladder/robert-adam-room-1120.webp",
+  ]));
 }
 
 async function expectFrontDoorActionsInsideViewport(page: Page): Promise<void> {

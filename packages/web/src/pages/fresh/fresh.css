@@ -368,18 +368,53 @@
   text-wrap: balance;
 }
 /* The one bold move: "lit" breathes like a candle on Fraunces' axes.
-   Time-based, hero-only, and removed entirely under reduced motion. */
+   Time-based, hero-only, and removed entirely under reduced motion.
+   In forty steps a breath, none of them wider than a third of a pixel. The
+   browser cuts the typeface anew for every weight it has not drawn yet, and
+   a breath without steps never came to the same one twice: it kept a slowed
+   phone busy for as long as the page was open, wherever on it people were. */
 .fr-kinetic {
+  /* Above itself at its heaviest, unseen, so that it takes the same room all the time. The room used to go with the weight, and
+     where that decides whether the headline has one line or two, as on a tablet of 820 pixels held upright, the whole page
+     below it went up and down by a line every 3.4 seconds. */
+  display: inline-flex;
+  flex-direction: column;
   font-style: italic;
   color: var(--fr-ochre-ink);
-  animation: fr-breathe 3.4s ease-in-out infinite alternate;
+  animation: fr-breathe 3.4s steps(10) infinite alternate;
 }
+.fr-kinetic::after {
+  content: attr(data-word);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-variation-settings: "opsz" 144, "SOFT" 100, "WONK" 1;
+  font-weight: 580;
+}
+/* While another page is on its way it held that page up on a phone (lib/route-ahead.ts), and out of sight nobody has it. */
+[data-pressed] .fr-kinetic,
+.fr-kinetic[data-rests] {
+  animation-play-state: paused;
+}
+/* The ends and three points of an ease in and out between them, each ten steps from the next. */
 @keyframes fr-breathe {
-  from {
+  0% {
     font-variation-settings: "opsz" 144, "SOFT" 0, "WONK" 0;
     font-weight: 380;
   }
-  to {
+  25% {
+    font-variation-settings: "opsz" 144, "SOFT" 13, "WONK" 0.13;
+    font-weight: 406;
+  }
+  50% {
+    font-variation-settings: "opsz" 144, "SOFT" 50, "WONK" 0.5;
+    font-weight: 480;
+  }
+  75% {
+    font-variation-settings: "opsz" 144, "SOFT" 87, "WONK" 0.87;
+    font-weight: 554;
+  }
+  100% {
     font-variation-settings: "opsz" 144, "SOFT" 100, "WONK" 1;
     font-weight: 580;
   }
@@ -1090,6 +1125,9 @@
     animation: none;
     font-variation-settings: "opsz" 144, "SOFT" 60, "WONK" 0;
     font-weight: 480;
+  }
+  .fr-kinetic::after {
+    content: none;
   }
   .fr-will-reveal {
     opacity: 1;

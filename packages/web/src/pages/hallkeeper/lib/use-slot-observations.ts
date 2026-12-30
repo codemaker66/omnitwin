@@ -53,6 +53,13 @@ export const QUEUE_RETRY_MS = 30_000;
 export const OBSERVATIONS_READ_TIMEOUT_MS = 25_000;
 const QUEUED_ID_PREFIX = "queued:";
 const NO_COUNTS: ReadonlyMap<string, number> = new Map();
+const NO_FACTS: readonly SlotObservation[] = [];
+
+/** What was read, or what stands already where both are empty: another empty
+ *  list would have the whole board drawn anew. */
+function unlessBothEmpty<T>(read: readonly T[]): (current: readonly T[]) => readonly T[] {
+  return (current) => (current.length === 0 && read.length === 0 ? current : read);
+}
 
 /** A fact about a room as the queue keeps it. */
 export type QueuedFact = Extract<QueuedEventDayOp, { readonly kind: "observation_record" }>;
@@ -185,7 +192,7 @@ export function useSlotObservations(
   // The range by its values: the page rebuilds its object on every clock tick.
   const { fromMs, toMs } = range;
   const stableRange = useMemo(() => ({ fromMs, toMs }), [fromMs, toMs]);
-  const [serverRows, setServerRows] = useState<readonly SlotObservation[]>([]);
+  const [serverRows, setServerRows] = useState<readonly SlotObservation[]>(NO_FACTS);
   // Taps recorded from this screen that the server has not listed yet.
   const [sentRows, setSentRows] = useState<readonly SlotObservation[]>([]);
   // The queue's taps for this venue, as the queue holds them.
@@ -198,9 +205,10 @@ export function useSlotObservations(
   const [refusedStore] = useState(() => openRefusedWork<QueuedFact>(REFUSED_WORK_DBS.dayBoard));
   const [refusedRows, setRefusedRows] = useState<readonly RefusedWork<QueuedFact>[]>([]);
   const readRefused = useCallback((): Promise<void> => (active
-    ? refusedStore.list().then(setRefusedRows, () => undefined)
+    ? refusedStore.list().then((rows) => { setRefusedRows(unlessBothEmpty(rows)); }, () => undefined)
     : Promise.resolve()), [active, refusedStore]);
-  const [status, setStatus] = useState<SlotObservationsApi["status"]>("idle");
+  // Loading from the first: the day's facts are asked for as the board opens.
+  const [status, setStatus] = useState<SlotObservationsApi["status"]>(active ? "loading" : "idle");
   const [asReadAtMs, setAsReadAtMs] = useState<number | null>(null);
   // Monotonic: a slow answer to an old question never lands on a newer one.
   const sequenceRef = useRef(0);
@@ -281,8 +289,8 @@ export function useSlotObservations(
           rows.push(provisional(venueId, actorName, op.input));
         }
         setPendingByBooking(counts.size === 0 ? NO_COUNTS : counts);
-        setQueuedRows(rows);
-        setWaiting((current) => (current.length === 0 && others.length === 0 ? current : others));
+        setQueuedRows(unlessBothEmpty(rows));
+        setWaiting(unlessBothEmpty(others));
       })
       .catch(() => undefined);
   }, [active, venueId, actorName, personId]);
@@ -303,10 +311,10 @@ export function useSlotObservations(
   useEffect(() => {
     sequenceRef.current += 1;
     landedAskedAtRef.current = null;
-    setServerRows([]);
+    setServerRows(NO_FACTS);
     setAsReadAtMs(null);
-    setStatus("idle");
-  }, [venueId, fromMs, toMs]);
+    setStatus(active ? "loading" : "idle");
+  }, [active, venueId, fromMs, toMs]);
 
   // No question's 25 seconds outlive the day it was about, or the page.
   useEffect(() => {

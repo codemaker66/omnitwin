@@ -89,7 +89,8 @@ export function useRotaDay(
     // the rota could not be read, and when it last was, instead of asserting
     // the last crew in silence.
     const bound = setTimeout(() => { reading.abort(); failed(); }, ROTA_READ_TIMEOUT_MS);
-    setHeld((current) => (current?.key === key ? { ...current, reading: true } : { key, status: "loading", ...NOTHING, reading: true }));
+    // With nothing held it is loading (below), so a board that opens is not drawn again to say so.
+    setHeld((current) => (current?.key === key ? { ...current, reading: true } : null));
     const startedAtMs = Date.now();
     Promise.all(weeks.split(",").map((start) => getRotaFloorWeek(venueId, start, reading.signal)))
       .then((read) => {

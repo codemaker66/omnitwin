@@ -84,6 +84,7 @@ function polled(ms: number): number {
   return ms + QUERY_MS;
 }
 
+type Alert = readonly [name: string, facts: Record<string, unknown>];
 const alertMessage = z.object({ alert: z.tuple([z.string(), z.record(z.string(), z.unknown())]) }).strict();
 
 // The kinds as the parent writes them. Each matches the child's (name, version,
@@ -230,11 +231,23 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: two servers on one list", () =
     expect(await exited(child)).toBe(0);
   }
 
-  function alertsFrom(child: ChildProcess): readonly (readonly [string, Record<string, unknown>])[] {
+  function alertsFrom(child: ChildProcess): readonly Alert[] {
     return recordOf(child).messages.flatMap((message) => {
       const parsed = alertMessage.safeParse(message);
       return parsed.success ? [parsed.data.alert] : [];
     });
+  }
+
+  /**
+   * Once `child` has raised the last of these alerts, it has raised these and no
+   * others. A server keeps what it did to a job in the database and says so to
+   * this test over a line of its own, so whoever has seen the job there still
+   * waits here for the word.
+   */
+  async function expectAlerts(child: ChildProcess, ...expected: readonly Alert[]): Promise<void> {
+    const last = expected.at(-1);
+    if (last !== undefined) await messageFrom(child, { alert: last });
+    expect(alertsFrom(child)).toEqual(expected);
   }
 
   /** Polls the list until `check` holds. */
@@ -343,11 +356,11 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: two servers on one list", () =
     await waitUntil(async () => (await stateOfKey("w")) === "done", 20_000);
     expect(await effectsFor("w")).toEqual([{ key: "w", server: "b" }]);
     expect(await rowOfKey("w")).toMatchObject({ lost_claims: 1, attempts: 2 });
-    expect(alertsFrom(b)).toEqual([["claimLost", { id: (await rowOfKey("w")).id, kind: "test.waits", venueId: null, lostClaims: 1 }]]);
+    await expectAlerts(b, ["claimLost", { id: (await rowOfKey("w")).id, kind: "test.waits", venueId: null, lostClaims: 1 }]);
     await stopChild(b);
   }, budget(
     QUERY_MS, CHILD_READY_MS, MESSAGE_MS, EXIT_MS, QUERY_MS,
-    CHILD_READY_MS, MESSAGE_MS, polled(20_000), 3 * QUERY_MS, EXIT_MS,
+    CHILD_READY_MS, MESSAGE_MS, polled(20_000), 3 * QUERY_MS, MESSAGE_MS, EXIT_MS,
   ));
 
   serverTest("a job that takes its server down does so twice and is then dead, never a third time", async (startChild) => {
@@ -360,15 +373,15 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: two servers on one list", () =
     const c = await startChild("c");
     await waitUntil(async () => (await stateOfKey("d")) === "dead", 20_000);
     expect(await rowOfKey("d")).toMatchObject({ lost_claims: 2, attempts: 2 });
+    await expectAlerts(c, ["jobDead", {
+      id: (await rowOfKey("d")).id, kind: "test.dies", venueId: null, reason: "The server that took this job never answered.",
+    }]);
     expect(c.exitCode).toBeNull();                    // the third server is still alive
     expect(recordOf(c).messages).not.toContainEqual({ dying: "d" });
-    expect(alertsFrom(c)).toEqual([["jobDead", {
-      id: (await rowOfKey("d")).id, kind: "test.dies", venueId: null, reason: "The server that took this job never answered.",
-    }]]);
     await stopChild(c);
   }, budget(
     QUERY_MS, 2 * (CHILD_READY_MS + MESSAGE_MS + EXIT_MS + QUERY_MS),
-    CHILD_READY_MS, polled(20_000), 2 * QUERY_MS, EXIT_MS,
+    CHILD_READY_MS, polled(20_000), 2 * QUERY_MS, MESSAGE_MS, EXIT_MS,
   ));
 
   serverTest("a deploy: a server told to stop mid-job hands it back without counting the try, and exits in time", async (startChild) => {

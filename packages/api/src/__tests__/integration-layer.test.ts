@@ -4,9 +4,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { FastifyInstance } from "fastify";
 import type { IntegrationConnectionRecord, WebsiteEmbedConfig } from "@omnitwin/types";
 import {
-  MANAGED_EMAIL_TEMPLATE_SEEDS,
   createWebhookSignatureStub,
-  managedTemplateSeedToEmailTemplate,
   publicIntegrationConnection,
   safeEmbedConfig,
 } from "../services/integration-layer.js";
@@ -167,18 +165,4 @@ describe("integration layer services", () => {
     expect(JSON.stringify(result)).not.toContain("WEBHOOK_SECRET_REF");
   });
 
-  it("exposes managed email template seeds as metadata only", () => {
-    const first = MANAGED_EMAIL_TEMPLATE_SEEDS[0];
-    expect(first).toBeDefined();
-    if (first === undefined) return;
-    const template = managedTemplateSeedToEmailTemplate(first, {
-      id: "00000000-0000-4000-8000-000000007030",
-      venueId: null,
-      createdAt: NOW,
-      updatedAt: NOW,
-    });
-    expect(template.managedByCode).toBe(true);
-    expect(template.status).toBe("active");
-    expect(template.bodyTemplate).not.toContain("<html");
-  });
 });

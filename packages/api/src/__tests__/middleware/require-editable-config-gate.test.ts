@@ -17,8 +17,7 @@ import { editableAtWrite, lockHolds, requireEditableConfig } from "../../middlew
 //
 // The database is a stand-in that gives the row a case has set, so this proves
 // nothing about a review begun during a write: placed-object-batch-postgres
-// does, on a real one. The form of the check that a route calls after its own
-// validation (checkConfigEditable) is in require-editable-config.test.ts.
+// does, on a real one.
 // ---------------------------------------------------------------------------
 
 const LAYOUT = "abcdef12-3456-4789-8abc-def012345678";

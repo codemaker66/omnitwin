@@ -4,38 +4,46 @@ import {
 } from "react";
 import {
   ACCEPTED_DUE_CODE, AcceptedDueDetailsSchema, AcceptedDueSchema, findUnsupportedProposalClaim, MAX_PROPOSAL_TITLE_LENGTH, PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION, ProposalVersionPayloadSchema,
-  type AcceptedDue, type ProposalNextVersion, type ProposalVersionPayload,
+  type AcceptedDue, type ProposalNextVersion, type ProposalVersionPayload, type RecordAcceptance, type Schedule, type VenuePaymentPlan,
 } from "@omnitwin/types";
 import { Plus, X } from "lucide-react";
+import { getBillingDetails } from "../../api/billing-details.js";
+import { getPaymentPlan } from "../../api/payment-plan.js";
 import { ApiError } from "../../api/client.js";
 import {
   archiveProposalUnsigned, changeProposalLayout, createProposal, createProposalShareToken, createProposalVersion, createQuote, deleteQuote, getDeskProposal,
   getLatestProposalVersion, getProposalComments, getProposalHistory, getProposalNextVersion, listProposalDesk, postProposalComment,
-  transitionProposal, updateProposalTitle, type DeskProposal, type ProposalCommentRow, type ProposalDeskGroup, type ProposalDeskPage, type ProposalHistoryEntry,
+  recordProposalAcceptance, transitionProposal, updateProposalTitle, type DeskProposal, type ProposalCommentRow, type ProposalDeskPage, type ProposalHistoryEntry,
   type StaffProposalVersion, type StaffQuoteWithItems,
 } from "../../api/proposals.js";
 import { listSpaces, type Space } from "../../api/spaces.js";
 import { useMediaQuery } from "../../hooks/use-media-query.js";
 import { useLatestRequest } from "../../hooks/use-latest-request.js";
+import { READ_AGAIN_LIMIT_MS } from "../../hooks/use-read-on-return.js";
+import { answeredWithin } from "../../lib/device-answer.js";
+import { UPDATING_WORDS, routeNotThere } from "../../lib/older-api.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useToastStore } from "../../stores/toast-store.js";
 import { useBoardClock } from "../../pages/hallkeeper/lib/use-board-clock.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
-import { deskGreeting, venueYear, type SummaryPart } from "./enquiries/enquiry-desk-format.js";
+import { deskGreeting, venueCalendarDate, venueYear, type SummaryPart } from "./enquiries/enquiry-desk-format.js";
 import {
   COMPOSABLE, ProposalPanel, type DraftMemory, type GivenAnswer, type ReplyMemory, type PartRead, type ProposalFailure, type ProposalPanelProps, type ProposalPending, type Said,
 } from "./proposals/ProposalPanel.js";
 import {
-  markReplySending, markStep, openOnDesk, recallDraft, recallEndedAway, recallFailures, recallKept, recallLinks, recallReply, recallSteps, rememberDraft, rememberFailure,
+  acceptanceMemory, markReplySending, markStep, openOnDesk, recallDraft, recallEndedAway, recallFailures, recallKept, recallLinks, recallReply, recallSteps, rememberDraft, rememberFailure,
   rememberLink, rememberReply, replyPosted, replySending, showsOnDesk, stepEndedAway, subscribeKept, typedMemory, updateKept,
   type KeptCopies,
 } from "./proposals/proposal-memory.js";
-import { quoteName, readQuoteLines, type QuoteLineRead } from "./proposals/quote-lines.js";
+import { vatRefusalOf, type ComposedQuote, type ComposerVat, type QuoteReading, type VatRefusal } from "./proposals/composer-vat.js";
+import { NO_PLAN, PAYMENTS_CHANGED, PAYMENTS_REFUSED, SAVED_WITHOUT_PAYMENTS, paymentsRefusalOf, type PaymentsRefusal } from "./proposals/payments-draft.js";
+import { quoteName, type QuoteLineRead } from "./proposals/quote-lines.js";
+import { notReadWords, useAfterLimit, type ReadFailure } from "./proposals/use-after-limit.js";
 import { ProposalsLedger } from "./proposals/ProposalsLedger.js";
 import { ProposalsStages } from "./proposals/ProposalsStages.js";
 import {
-  dueSentences, elsewhereWords, groupRows, groupWords, layoutChoice, proposalsSummary, sameWords, proposalStatusWords, startedAgainWords, versionSays, type ClientAnswer, type ComposerDraft, type KeptVersion,
-  type LayoutChoice, type ProposalFilter,
+  awaitsRecord, awaitsSignature, dueSentences, elsewhereWords, emptyFilterWords, filterQuery, groupRows, isMissingFilter, layoutChoice, proposalsSummary, sameWords, proposalStatusWords, startedAgainWords, versionSays, type ClientAnswer, type ComposerDraft, type KeptVersion,
+  type LayoutChoice, type MissingFilter, type OtherAnswer, type ProposalFilter,
 } from "./proposals/proposals-desk-format.js";
 import "./enquiries/EnquiriesDesk.css";
 import "./pipeline/PipelineDesk.css";
@@ -51,12 +59,24 @@ import "./proposals/ProposalsDesk.css";
 // first), the next version starting from the last one, the conversation and
 // the history. The open proposal is in the address (?proposal=), so the
 // Clients desk and the pipeline land on it.
+//
+// The API answers a hundred questions a minute for each member of staff, and
+// an accepted proposal is shown with six besides its own. So one stepped to
+// with Previous or Next is asked for alone, and what stands with it only once
+// the person has stopped at it (STEP_SETTLE_MS); the rooms are asked for once
+// a visit; and a read refused all the same says so, and is made again by
+// itself (use-after-limit.ts).
 // ---------------------------------------------------------------------------
 
 const WIDE_DESK = "(min-width: 1180px)";
 const PAGE = 50;
 /** The most rows the API gives in one answer. */
 const MOST_AT_ONCE = 100;
+
+/** How long a proposal stepped to is shown before what stands with it is asked
+ *  for. Somebody looking for one by its name presses again two or three times
+ *  a second, which includes the proposal's own answer coming back. */
+export const STEP_SETTLE_MS = 400;
 
 /** What a move says once it is made. */
 const MOVED_TO: Readonly<Record<"withdrawn" | "archived" | ClientAnswer, string>> = {
@@ -74,6 +94,15 @@ export interface ProposalsDeskProps {
   readonly onProposalShown?: (proposalId: string | null) => void;
   /** Opens the proposal's deal in the pipeline. */
   readonly onOpenDeal?: (opportunityId: string) => void;
+  /** The address asks for the accepted ones whose deposit is still to come (?deposit=to_come). */
+  readonly depositsAsked?: boolean;
+  /** Told whether that is the list shown, so the address follows it. */
+  readonly onDepositsShown?: (shown: boolean) => void;
+  /** The address asks for the accepted ones whose agreement nobody has signed (?agreement=unsigned). */
+  readonly agreementsAsked?: boolean;
+  /** Told whether that is the list shown. One list is shown at a time, so a
+   *  press that goes from one of the two to the other tells only the new one. */
+  readonly onAgreementsShown?: (shown: boolean) => void;
 }
 
 type ListState =
@@ -86,7 +115,7 @@ type DetailState =
   | { readonly status: "loading"; readonly id: string }
   | { readonly status: "ready"; readonly proposal: DeskProposal }
   | { readonly status: "missing"; readonly id: string }
-  | { readonly status: "error"; readonly id: string };
+  | { readonly status: "error"; readonly id: string; readonly failure: ReadFailure };
 
 /** A part of the open proposal, remembered with the proposal it belongs to,
  *  so another proposal's answer is never shown under this one. */
@@ -116,6 +145,9 @@ function mayHaveLanded(error: unknown): boolean {
 const STEP_ABSENT = "We could not confirm whether that went through. The proposal, read again just now, has not moved, so you can press it again.";
 const STEP_ELSEWHERE = "We could not confirm whether that went through. The proposal has moved since, and now shows where it stands.";
 const STEP_UNREAD = "We could not confirm whether that went through, and the proposal could not be read again. Look at where it stands before pressing it again.";
+/** The API from before a yes could be written down has no such step, and says so: nothing was done. */
+const ACCEPTANCE_NOT_YET = "It cannot be recorded just yet, because Venviewer is being updated. Nothing was recorded, and what you wrote is still here. Try again in a few minutes.";
+const ACCEPTANCE_GONE = "This proposal is not there any more, so nothing was recorded. What you wrote is still here to copy.";
 const LINK_ABSENT = "We could not confirm whether the link was made. The proposal, read again just now, has not moved, so you can press it again.";
 const LINK_NOT_SHOWN = "The proposal is marked Sent, but its link did not come back and cannot be shown. Issue a new link to send to the client.";
 const LINK_LOST = "The new link did not come back, so it cannot be shown. Issue another to send to the client: links they already have keep working.";
@@ -185,7 +217,8 @@ function SummarySentence({ parts }: { readonly parts: readonly SummaryPart[] }):
 /** Reads a part of the open proposal whenever it opens or `read` changes,
  *  and lets a value the desk already holds (a version just saved) stand in
  *  for a read. Each change of `quietly` reads it again without a word:
- *  what is on screen stays until the answer, and stays if there is none. */
+ *  what is on screen stays until the answer, and stays if there is none.
+ *  With no `id` nothing is asked. */
 function usePart<T>(id: string | null, read: string, load: (id: string) => Promise<T>, quietly = 0): readonly [Part<T>, (id: string, value: T) => void] {
   const [part, setPart] = useState<Part<T>>(NOTHING);
   // Reads are numbered as they start, so one that started before the last
@@ -193,8 +226,15 @@ function usePart<T>(id: string | null, read: string, load: (id: string) => Promi
   // its way as a reply posts never puts back the conversation without it.
   const startedRef = useRef(0);
   const shownRef = useRef(0);
+  const [again, setAgain] = useState(0);
+  const limit = useAfterLimit(() => { setAgain((count) => count + 1); });
+  useEffect(() => { if (part.status !== "error") limit.letGo(); }, [part.status, limit]);
   useEffect(() => {
-    if (id === null) return;
+    if (id === null) {
+      limit.letGo();
+      return;
+    }
+    limit.setsOut();
     let current = true;
     startedRef.current += 1;
     const mine = startedRef.current;
@@ -207,9 +247,13 @@ function usePart<T>(id: string | null, read: string, load: (id: string) => Promi
         shownRef.current = mine;
         setPart({ id, status: "ready", value });
       })
-      .catch(() => { if (stands()) setPart((previous) => ({ id, status: "error", value: previous.id === id ? previous.value : null })); });
+      .catch((error: unknown) => {
+        if (!stands()) return;
+        const failure = limit.failed(error);
+        setPart((previous) => ({ id, status: "error", value: previous.id === id ? previous.value : null, failure }));
+      });
     return () => { current = false; };
-  }, [id, read, load]);
+  }, [id, read, load, again, limit]);
   const askedRef = useRef(quietly);
   useEffect(() => {
     if (askedRef.current === quietly) return;
@@ -248,23 +292,28 @@ interface CheckRead extends PartRead<ProposalNextVersion> {
 function useCheck(id: string | null, identity: string, again: number, load: (id: string) => Promise<ProposalNextVersion>): CheckRead {
   const key = id === null ? null : `${id}:${identity}`;
   const [check, setCheck] = useState<{ readonly key: string | null } & CheckRead>({ key: null, status: "loading", value: null, failed: false });
+  const [byItself, setByItself] = useState(0);
+  const limit = useAfterLimit(() => { setByItself((count) => count + 1); });
   useEffect(() => {
     if (id === null || key === null) {
+      limit.letGo();
       setCheck({ key: null, status: "loading", value: null, failed: false });
       return;
     }
+    limit.setsOut();
     let current = true;
     setCheck((previous) => previous.key === key ? { ...previous, status: "loading" } : { key, status: "loading", value: null, failed: false });
     load(id)
       .then((value) => { if (current) setCheck({ key, status: "ready", value, failed: false }); })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (!current) return;
+        limit.failed(error);
         setCheck((previous) => previous.key === key
           ? { ...previous, status: "error", failed: true }
           : { key, status: "error", value: null, failed: true });
       });
     return () => { current = false; };
-  }, [id, key, again, load]);
+  }, [id, key, again, byItself, load, limit]);
   return key !== null && check.key === key
     ? { status: check.status, value: check.value, failed: check.failed }
     : { status: "loading", value: null, failed: false };
@@ -301,16 +350,33 @@ export function ProposalsDesk(props: ProposalsDeskProps = {}): ReactElement {
   return <PersonalDesk key={person} {...props} person={person} />;
 }
 
-function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }: ProposalsDeskProps & { readonly person: string }): ReactElement {
+function PersonalDesk({
+  proposalId = null, onProposalShown, onOpenDeal, depositsAsked = false, onDepositsShown, agreementsAsked = false, onAgreementsShown, person,
+}: ProposalsDeskProps & { readonly person: string }): ReactElement {
   const wide = useMediaQuery(WIDE_DESK);
   const titleId = useId();
   const user = useAuthStore((state) => state.user);
   // The product's one clock, redrawn each whole minute, so "sent 2 days ago"
   // and the date above stay true on a desk left open overnight.
   const nowMs = useBoardClock(null);
-  const [filter, setFilter] = useState<ProposalFilter>("all");
+  const asked: MissingFilter | null = agreementsAsked ? "agreement_unsigned" : depositsAsked ? "deposit_to_come" : null;
+  const [filter, setFilter] = useState<ProposalFilter>(asked ?? "all");
+  useEffect(() => {
+    setFilter((current) => asked ?? (isMissingFilter(current) ? "all" : current));
+  }, [asked]);
+  const showOnly = (next: ProposalFilter): void => {
+    setFilter(next);
+    const told = isMissingFilter(next) ? next : filter;
+    if (told === "agreement_unsigned") onAgreementsShown?.(next === "agreement_unsigned");
+    else onDepositsShown?.(next === "deposit_to_come");
+  };
+  // Opened from the agreements not signed, or the deposits still to come: the
+  // form to record the one missing is what the row was pressed for, so it
+  // opens with the proposal.
+  const [recordOn, setRecordOn] = useState<{ readonly id: string; readonly what: MissingFilter } | null>(null);
   const [list, setList] = useState<ListState>({ status: "loading" });
-  const [listReading, setListReading] = useState(false);
+  // "quietly": over what is on screen, and said only where it fails.
+  const [listReading, setListReading] = useState<"said" | "quietly" | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreFailed, setMoreFailed] = useState(false);
   const [detail, setDetail] = useState<DetailState>({ status: "idle" });
@@ -346,7 +412,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   const keptDrafts = useSyncExternalStore(subscribeKept, () => recallKept(person));
   const setKeptDrafts = useCallback((update: (current: KeptCopies) => KeptCopies): void => { updateKept(person, update); }, [person]);
   const [creating, setCreating] = useState(false);
-  const [reads, setReads] = useState({ latest: 0, history: 0, comments: 0, next: 0, records: 0, back: 0 });
+  const [reads, setReads] = useState({ latest: 0, history: 0, comments: 0, next: 0, records: 0, back: 0, vat: 0, vatBack: 0, usual: 0 });
   const listRequest = useLatestRequest();
   // The proposal that should be open, and each time it should be read again.
   // The read is an effect keyed on it, so a read cut short (a newer proposal,
@@ -355,6 +421,8 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   // A quiet read keeps the proposal on screen while it is read; a silent one
   // (someone coming back to the page) does not say it is reading either.
   const [target, setTarget] = useState<{ readonly id: string; readonly read: number; readonly quietly: boolean; readonly silent?: boolean } | null>(null);
+  // Stepped to, and not stopped at yet: only the proposal itself is asked for.
+  const [passing, setPassing] = useState<string | null>(null);
   /** The proposal open now, for work that answers later. */
   const openIdRef = useRef<string | null>(null);
   useEffect(() => {
@@ -411,24 +479,28 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   // How the client gave their answer, and a new name, while they are typed.
   const noteMemory = useMemo(() => typedMemory("answer-note", person, openId ?? ""), [person, openId]);
   const nameMemory = useMemo(() => typedMemory("name", person, openId ?? ""), [person, openId]);
+  const acceptanceKept = useMemo(() => acceptanceMemory(person, openId ?? ""), [person, openId]);
 
   /** Reads the list from its start; `keep` rows keeps as many as are shown.
-   *  A read started later wins, and drops a next page still on its way. */
-  const readList = useCallback((keep = PAGE): void => {
+   *  A read started later wins, and drops a next page still on its way. One
+   *  that has not come within fifteen seconds is a missed one until it does. */
+  const readList = useCallback((keep = PAGE, quietly = false): void => {
     const owns = listRequest.begin();
-    setListReading(true);
+    setListReading(quietly ? "quietly" : "said");
     setLoadingMore(false);
     setMoreFailed(false);
-    readRows(filter === "all" ? undefined : filter, keep, owns)
-      .then((read) => { if (owns()) setList({ status: "ready", ...read }); })
-      .catch(() => {
-        if (!owns()) return;
-        setList((current) => ({
-          status: "error",
-          previous: current.status === "ready" ? { page: current.page, rows: current.rows } : current.status === "error" ? current.previous : null,
-        }));
-      })
-      .finally(() => { if (owns()) setListReading(false); });
+    const missed = (): void => {
+      if (!owns()) return;
+      setList((current) => ({
+        status: "error",
+        previous: current.status === "ready" ? { page: current.page, rows: current.rows } : current.status === "error" ? current.previous : null,
+      }));
+    };
+    const asked = readRows(filterQuery(filter), keep, owns).then((read) => { if (owns()) setList({ status: "ready", ...read }); }, missed);
+    void answeredWithin(asked, READ_AGAIN_LIMIT_MS).then(({ answered }) => {
+      if (!answered) missed();
+      if (owns()) setListReading(null);
+    });
   }, [filter, listRequest]);
 
   useEffect(() => {
@@ -437,13 +509,13 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   }, [readList]);
 
   const loadMore = (): void => {
-    if (list.status !== "ready" || loadingMore || listReading) return;
+    if (list.status !== "ready" || loadingMore || listReading === "said") return;
     const current = list;
     const owns = listRequest.begin();
-    const group = filter === "all" ? undefined : filter;
+    setListReading(null);
     setLoadingMore(true);
     setMoreFailed(false);
-    listProposalDesk({ limit: PAGE, offset: current.rows.length, ...(group === undefined ? {} : { group }) })
+    listProposalDesk({ limit: PAGE, offset: current.rows.length, ...filterQuery(filter) })
       .then((next) => {
         if (!owns()) return;
         setList({ status: "ready", page: next, rows: [...current.rows, ...next.rows.filter((row) => !current.rows.some((shown) => shown.id === row.id))] });
@@ -464,7 +536,15 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   const shownRef = useRef<DeskProposal | null>(null);
   const rereading = target !== null && target.quietly && (answered?.id !== target.id || answered.read !== target.read);
   const refreshing = rereading && target.silent !== true;
+  const openLimit = useAfterLimit(() => {
+    // Whoever has gone on to something else meanwhile keeps the keyboard.
+    const active = document.activeElement;
+    const waits = active === null || active === document.body || active.closest(".pr-panel") !== null || active.getAttribute("data-proposal-id") === openIdRef.current;
+    if (!waits) focusPanelRef.current = null;
+    setTarget((current) => current === null ? null : { ...current, read: current.read + 1, quietly: false });
+  });
   useEffect(() => {
+    openLimit.setsOut();
     if (target === null) {
       setDetail({ status: "idle" });
       return;
@@ -489,41 +569,91 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
         setAnswered({ id, read });
         // A quiet re-read that fails keeps the proposal as it was last read.
         if (quietly) return;
-        setDetail(error instanceof ApiError && error.status === 404 ? { status: "missing", id } : { status: "error", id });
+        setDetail(error instanceof ApiError && error.status === 404 ? { status: "missing", id } : { status: "error", id, failure: openLimit.failed(error) });
       });
     return () => { current = false; };
-  }, [target]);
+  }, [target, openLimit]);
 
   const proposal = detail.status === "ready" && detail.proposal.id === openId ? detail.proposal : null;
   useLayoutEffect(() => { shownRef.current = proposal; }, [proposal]);
   const openVersion = proposal?.currentVersion ?? null;
+  // One stepped to has been stopped at once it has been on screen a moment.
+  const shownId = proposal?.id ?? null;
+  useEffect(() => {
+    if (passing === null || shownId !== passing) return;
+    const timer = window.setTimeout(() => { setPassing(null); }, STEP_SETTLE_MS);
+    return () => { window.clearTimeout(timer); };
+  }, [passing, shownId]);
+  const waits = passing !== null && passing === openId;
+  const partsId = waits ? null : openId;
   const loadLatest = useCallback((id: string): Promise<StaffProposalVersion> => getLatestProposalVersion(id), []);
   const loadHistory = useCallback((id: string): Promise<readonly ProposalHistoryEntry[]> => getProposalHistory(id), []);
   const loadComments = useCallback((id: string): Promise<readonly ProposalCommentRow[]> => getProposalComments(id), []);
   // The latest version is read once the proposal says there is one, and again
   // whenever its number changes.
-  const [latest, seedLatest] = usePart(openVersion !== null && openVersion > 0 ? openId : null,
+  const [latest, seedLatest] = usePart(openVersion !== null && openVersion > 0 ? partsId : null,
     `${String(openVersion)}:${String(reads.latest)}`, loadLatest);
-  const [history] = usePart(openId, String(reads.history), loadHistory, reads.back);
-  const [comments] = usePart(openId, String(reads.comments), loadComments, reads.back);
+  const [history] = usePart(partsId, String(reads.history), loadHistory, reads.back);
+  const [comments] = usePart(partsId, String(reads.comments), loadComments, reads.back);
 
   // The rooms of the venue whose proposal is open power the capacity
   // guidance (not the signed-in person's own venue, which a platform
   // administrator's may not be); without them the note is written by hand.
-  // Rooms read for another venue are never shown for this one.
-  const roomsVenueId = proposal?.venueId ?? null;
-  const [roomsRead, setRoomsRead] = useState<{ readonly venueId: string; readonly read: PartRead<readonly Space[]> } | null>(null);
+  // Each venue's are asked for once a visit, by the first proposal whose next
+  // version can be written; where they could not be read, by the next one opened.
+  const venueId = proposal?.venueId ?? null;
+  const roomsVenueId = proposal !== null && !waits && COMPOSABLE.includes(proposal.status) ? venueId : null;
+  const [roomsRead, setRoomsRead] = useState<Readonly<Record<string, PartRead<readonly Space[]>>>>({});
+  const roomsAskedRef = useRef(new Set<string>());
+  const [roomsAgain, setRoomsAgain] = useState(0);
+  const roomsLimit = useAfterLimit(() => { setRoomsAgain((count) => count + 1); });
+  useEffect(() => {
+    const asked = roomsAskedRef.current;
+    if (roomsVenueId === null || asked.has(roomsVenueId)) return;
+    asked.add(roomsVenueId);
+    roomsLimit.setsOut();
+    const keep = (read: PartRead<readonly Space[]>): void => { setRoomsRead((known) => ({ ...known, [roomsVenueId]: read })); };
+    listSpaces(roomsVenueId)
+      .then((rows) => { keep({ status: "ready", value: rows }); })
+      .catch((error: unknown) => {
+        asked.delete(roomsVenueId);
+        roomsLimit.failed(error);
+        keep({ status: "error", value: [] });
+      });
+  }, [roomsVenueId, roomsAgain, roomsLimit]);
+  const spaces = useMemo((): PartRead<readonly Space[]> => (venueId === null ? undefined : roomsRead[venueId]) ?? { status: "loading", value: null }, [roomsRead, venueId]);
+
+  // How that venue's prices stand with VAT, which every total in the composer
+  // rests on: asked for once a visit too, and again without a word when
+  // somebody comes back to a composer.
+  const composing = roomsVenueId !== null;
+  const [vatVenueId, setVatVenueId] = useState<string | null>(null);
+  const vatVenueRef = useRef<string | null>(null);
   useEffect(() => {
     if (roomsVenueId === null) return;
-    let current = true;
-    listSpaces(roomsVenueId)
-      .then((rows) => { if (current) setRoomsRead({ venueId: roomsVenueId, read: { status: "ready", value: rows } }); })
-      .catch(() => { if (current) setRoomsRead({ venueId: roomsVenueId, read: { status: "error", value: [] } }); });
-    return () => { current = false; };
+    vatVenueRef.current = roomsVenueId;
+    setVatVenueId(roomsVenueId);
   }, [roomsVenueId]);
-  const spaces = useMemo((): PartRead<readonly Space[]> =>
-    roomsRead !== null && roomsRead.venueId === roomsVenueId ? roomsRead.read : { status: "loading", value: null },
-  [roomsRead, roomsVenueId]);
+  const loadVat = useCallback((id: string): Promise<ComposerVat> => getBillingDetails(id).then(({ vat }): ComposerVat => ({ vat, since: null })).catch((error: unknown): ComposerVat => {
+    if (routeNotThere(error)) return "absent";
+    throw error;
+  }), []);
+  const [vatRead, seedVat] = usePart(vatVenueId, String(reads.vat), loadVat, reads.vatBack);
+  const venueVat: PartRead<ComposerVat> = vatVenueId === venueId ? vatRead : { status: "loading", value: null };
+  // When its clients usually pay, which a first version starts with: asked for
+  // with each proposal that is opened, and again without a word when somebody
+  // comes back to a composer. What that makes of payments that somebody has
+  // read by then is the composer's to say.
+  const loadUsual = useCallback((): Promise<VenuePaymentPlan> => getPaymentPlan(String(roomsVenueId)).catch((error: unknown): VenuePaymentPlan => {
+    if (routeNotThere(error)) return NO_PLAN;
+    throw error;
+  }), [roomsVenueId]);
+  // Each opening asks for itself: what an earlier one read, also of the same
+  // proposal, says nothing of how they stand now.
+  const usualFor = composing ? partsId : null;
+  const [opening, setOpening] = useState({ of: usualFor, count: 0 });
+  if (opening.of !== usualFor) setOpening({ of: usualFor, count: opening.count + 1 });
+  const [usualPayments] = usePart(usualFor === null ? null : `${usualFor}:${String(opening.count)}`, String(reads.usual), loadUsual, reads.vatBack);
 
   // The address follows the proposal that is open.
   const targetId = target?.id ?? null;
@@ -540,6 +670,8 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     const leaving = openIdRef.current;
     if (leaving !== null && leaving !== id) setFailure(leaving, null);
     setElsewhere((current) => current.some((one) => one.id === id) ? current.filter((one) => one.id !== id) : current);
+    // The address only follows the one stepped to: it opens nothing of its own.
+    setPassing((current) => byReader || current !== id ? null : current);
     setAnnouncement(null);
     setKeptNote(null);
     setStampKey(null);
@@ -565,7 +697,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   // refused. A proposal sent meanwhile is read again, to say where it stands.
   // The first version is checked too: it is held to the event its quote was
   // written for.
-  const nextFor = proposal !== null && openVersion !== null && COMPOSABLE.includes(proposal.status) ? openId : null;
+  const nextFor = proposal !== null && openVersion !== null && COMPOSABLE.includes(proposal.status) ? partsId : null;
   const loadNext = useCallback((id: string): Promise<ProposalNextVersion> => getProposalNextVersion(id).catch((error: unknown) => {
     if (error instanceof ApiError && error.code === "NOT_EDITABLE") readAgain(id, true);
     throw error;
@@ -583,7 +715,6 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   // a version in hand its check is made again too (a layout changed in
   // another tab). All of it over what is on screen, and said only where
   // something has changed or can no longer be read.
-  const shownId = proposal === null ? null : openId;
   useEffect(() => {
     if (shownId === null) return;
     let last = -Infinity;
@@ -591,7 +722,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
       // Coming back fires both; one read answers both.
       if (document.visibilityState !== "visible" || performance.now() - last < 1000) return;
       last = performance.now();
-      setReads((current) => ({ ...current, next: current.next + 1, records: current.records + 1, back: current.back + 1 }));
+      setReads((current) => ({ ...current, next: current.next + 1, records: current.records + 1, back: current.back + 1, vatBack: current.vatBack + Number(composing) }));
       readAgain(shownId, true);
     };
     window.addEventListener("focus", checkAgain);
@@ -600,7 +731,41 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
       window.removeEventListener("focus", checkAgain);
       document.removeEventListener("visibilitychange", checkAgain);
     };
-  }, [shownId, readAgain]);
+  }, [shownId, composing, readAgain]);
+
+  // A row says what is due of the agreed payments, and since when, as of the
+  // list's own read: the list is read again too as somebody comes back while a
+  // row says so, or that its deposit is still to come, and as the day turns,
+  // when another payment may have come due; then so is the open proposal's
+  // money. More rows on their way are let come.
+  const readBackRef = useRef<((dayTurned: boolean) => void) | null>(null);
+  useEffect(() => {
+    readBackRef.current = (dayTurned) => {
+      if (!loadingMore && (dayTurned || rows.some(({ deposit }) => deposit?.dueSince !== undefined || deposit?.toCome === true))) readList(Math.max(PAGE, rows.length), true);
+    };
+  });
+  useEffect(() => {
+    let last = -Infinity;
+    const back = (): void => {
+      if (document.visibilityState !== "visible" || performance.now() - last < 1000) return;
+      last = performance.now();
+      readBackRef.current?.(false);
+    };
+    window.addEventListener("focus", back);
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      window.removeEventListener("focus", back);
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, []);
+  const day = venueCalendarDate(new Date(nowMs).toISOString());
+  const readOnDayRef = useRef(day);
+  useEffect(() => {
+    if (readOnDayRef.current === day) return;
+    readOnDayRef.current = day;
+    readBackRef.current?.(true);
+    setReads((current) => ({ ...current, records: current.records + 1 }));
+  }, [day]);
 
   // The open proposal and its ledger row are made to agree when either has
   // moved on without the other (a proposal read again on coming back, a list
@@ -609,7 +774,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   // is on its way or more rows are coming.
   const ledgerSyncedRef = useRef<string | null>(null);
   useEffect(() => {
-    if (proposal === null || listReading || loadingMore || rereading) return;
+    if (proposal === null || listReading !== null || loadingMore || rereading) return;
     const row = rows.find((candidate) => candidate.id === proposal.id);
     if (row === undefined || (row.status === proposal.status && row.currentVersion === proposal.currentVersion)) return;
     const pair = [proposal.id, proposal.status, proposal.currentVersion, row.status, row.currentVersion].map(String).join(":");
@@ -655,7 +820,8 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     if (detail.status === "idle" && returnFocusRef.current !== null) {
       const id = returnFocusRef.current;
       returnFocusRef.current = null;
-      document.querySelector<HTMLElement>(`button[data-proposal-id="${CSS.escape(id)}"]`)?.focus();
+      // Its row may have left the list shown (a deposit recorded, a step made).
+      (document.querySelector<HTMLElement>(`button[data-proposal-id="${CSS.escape(id)}"]`) ?? deskHeadingRef.current)?.focus();
     }
   }, [detail]);
 
@@ -663,7 +829,9 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   const openIndex = ordered.findIndex((row) => row.id === openId);
   const stepTo = (direction: 1 | -1): void => {
     const next = ordered[openIndex + direction];
-    if (openIndex >= 0 && next !== undefined) openProposal(next.id, true);
+    if (openIndex < 0 || next === undefined) return;
+    openProposal(next.id, true);
+    setPassing(next.id);
   };
 
   // ---------------------------------------------------------------------------
@@ -678,10 +846,11 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   };
 
   /** `composer` names the composer a version's failure belongs to, `unsigned`
-   *  the contract version a press to archive without it named, and `given` the
-   *  answer recorded, there again should the proposal have been left. */
+   *  the contract version a press to archive without it named, `given` the
+   *  answer recorded, there again should the proposal have been left, and
+   *  `vatOf` and `paymentsOf` read from a refusal what is wrong with those. */
   const attempt = async (where: ProposalFailure["where"], work: ProposalPending["work"], action: (id: string) => Promise<string | null>,
-    about: { readonly composer?: number; readonly unsigned?: string; readonly given?: GivenAnswer } = {}): Promise<boolean> => {
+    about: { readonly composer?: number; readonly unsigned?: string; readonly given?: GivenAnswer; readonly vatOf?: (error: unknown) => VatRefusal | null; readonly paymentsOf?: (error: unknown) => PaymentsRefusal | null } = {}): Promise<boolean> => {
     if (proposal === null || working !== null || recallSteps(person)[proposal.id] !== undefined) return false;
     const { id, title } = proposal;
     const { composer } = about;
@@ -704,17 +873,22 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
       // Its plain words stand once each reason has gone with a change below.
       const due = dueIn(error);
       const unsigned = due === null ? null : unsignedIn(error);
+      const vat = about.vatOf?.(error) ?? null;
+      const payments = about.paymentsOf?.(error) ?? null;
+      if (vat !== null && vatVenueRef.current === proposal.venueId) seedVat(proposal.venueId, vat.stands);
       // The second step refused for a version prepared since it was
       // offered: said, with its number, before it is offered again.
       const preparedSince = work === "archive-unsigned" && unsigned !== null && unsigned.id !== about.unsigned ? unsigned.version : null;
       const next: ProposalFailure = {
         where,
-        message: here !== null ? here.message : taken ? TAKEN_CHANGED_WORDS : moved ? MOVED_WORDS[where] : FAILURE_WORDS[where],
+        message: here !== null ? here.message : payments !== null ? (payments.refused === null ? PAYMENTS_CHANGED : PAYMENTS_REFUSED) : taken ? TAKEN_CHANGED_WORDS : moved ? MOVED_WORDS[where] : FAILURE_WORDS[where],
         ...(composer === undefined ? {} : { composer }), moved,
         ...given,
         ...(due === null ? {} : { due }),
         ...(unsigned === null ? {} : { unsignedVersion: unsigned.id, unsignedNumber: unsigned.version }),
         ...(preparedSince === null ? {} : { preparedSince }),
+        ...(vat === null ? {} : { vat }),
+        ...(payments === null ? {} : { payments }),
       };
       setFailure(id, next);
       if (!hereRef.current) {
@@ -756,7 +930,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     if (openIdRef.current === endedAway.id) {
       readAgain(endedAway.id);
       setReads((current) => ({
-        latest: current.latest + 1, history: current.history + 1, comments: current.comments + 1, next: current.next + 1, records: current.records + 1, back: current.back,
+        ...current, latest: current.latest + 1, history: current.history + 1, comments: current.comments + 1, next: current.next + 1, records: current.records + 1,
       }));
     }
     readList(Math.max(PAGE, rows.length));
@@ -771,16 +945,17 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
 
   /** A move of the proposal, looked for when its answer is lost: the
    *  proposal is read again and, where it stands at the move's end, the move
-   *  is made. Otherwise what is known is said. */
-  const settled = async (id: string, to: string, move: () => Promise<DeskProposal>): Promise<DeskProposal> => {
+   *  is made. Otherwise what is known is said. `whose` asks whether it was
+   *  this press that moved it, for a move that somebody else can make too. */
+  const settled = async (id: string, to: string, move: () => Promise<DeskProposal>, whose?: () => Promise<DeskProposal>): Promise<DeskProposal> => {
     const from = proposal?.status;
     try {
       return await move();
     } catch (error: unknown) {
-      if (!mayHaveLanded(error)) throw error;
+      if (error instanceof RefusedHere || !mayHaveLanded(error)) throw error;
       const now = await getDeskProposal(id).catch(() => null);
       if (now === null) throw new RefusedHere(STEP_UNREAD, "unread");
-      if (now.status === to) return now;
+      if (now.status === to) return whose === undefined ? now : await whose();
       if (now.status !== from) throw new RefusedHere(STEP_ELSEWHERE, "moved");
       throw new RefusedHere(STEP_ABSENT, "absent");
     }
@@ -838,7 +1013,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
 
   // The client's answer, given by phone or in a message, recorded against the
   // version they were sent: refused if another has gone to them since.
-  const onAnswer = (answer: ClientAnswer, note: string): Promise<boolean> => attempt("step", "answer", async (id) => {
+  const onAnswer = (answer: OtherAnswer, note: string): Promise<boolean> => attempt("step", "answer", async (id) => {
     if (proposal === null) return null;
     const version = proposal.sentVersion ?? proposal.currentVersion;
     const words = note.trim();
@@ -846,6 +1021,33 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     noteMemory.saved(note);
     return madeMove(id, moved, answer);
   }, proposal === null ? {} : { given: { answer, version: proposal.sentVersion ?? proposal.currentVersion } });
+
+  // A yes given away from their link, written down with who, how and when.
+  const onAcceptance = (acceptance: RecordAcceptance, note: string): Promise<boolean> => attempt("step", "answer", async (id) => {
+    const press = (): Promise<DeskProposal> => recordProposalAcceptance(id, acceptance).catch((error: unknown) => {
+      if (!(error instanceof ApiError)) throw error;
+      if (error.code === "ACCEPTED_ON_AHEAD") throw new RefusedHere(error.message);
+      throw error;
+    });
+    const gone = (error: unknown): boolean => error instanceof ApiError && error.code === "PROPOSAL_NOT_FOUND";
+    // Only of the first press do these say that nothing was recorded.
+    const first = (): Promise<DeskProposal> => press().catch((error: unknown) => {
+      throw routeNotThere(error) ? new RefusedHere(ACCEPTANCE_NOT_YET) : gone(error) ? new RefusedHere(ACCEPTANCE_GONE) : error;
+    });
+    // Its answer lost, and the proposal now accepted: by this press, or by
+    // the client on their link in the same moment. Pressed again it writes
+    // nothing more: the API answers its own press as it did the first time,
+    // and refuses when another acceptance stands. No answer again, an API that
+    // has no such step and a proposal gone since cannot say whose it is.
+    const mine = (): Promise<DeskProposal> => press().catch((error: unknown) => {
+      if (error instanceof RefusedHere || !(mayHaveLanded(error) || routeNotThere(error) || gone(error))) throw error;
+      throw new RefusedHere(STEP_ELSEWHERE, "moved");
+    });
+    const moved = await settled(id, "accepted", first, mine);
+    noteMemory.saved(note);
+    acceptanceKept.remember(null);
+    return madeMove(id, moved, "accepted");
+  }, { given: { answer: "accepted", version: acceptance.version } });
 
   // Its name, while it is in hand: the desk's, and the client's page from the
   // next version saved.
@@ -879,9 +1081,8 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     return madeMove(id, moved, "archived");
   }, { unsigned: contractVersionId });
 
-  const saveVersion = (draft: ComposerDraft, composer: number, basedOn: number, basis: string | undefined): Promise<boolean> => attempt("version", "version", async (id) => {
+  const saveVersion = (draft: ComposerDraft, composer: number, basedOn: number, basis: string | undefined, read: QuoteReading, schedule: Schedule | null): Promise<boolean> => attempt("version", "version", async (id) => {
     if (proposal === null) return null;
-    const read = readQuoteLines(draft.lines);
     if (!read.ok) throw new RefusedHere(read.problem);
     const { lines } = read;
     const candidate = {
@@ -908,21 +1109,30 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     if (lines.length > 0) {
       // Totals come back from the server's exact money engine; the snapshot
       // uses them as they are, never adding them up here.
-      const made = await quoteFor(proposal, lines);
+      const made = await quoteFor(proposal, read);
       madeQuoteId = made.id;
+      const vatBasis = made.vatBasis ?? null;
+      if (read.vat !== undefined && vatBasis === null) {
+        // An API from before a quote could say its VAT has made one without it: not the one that was read.
+        await deleteQuote(made.id).catch(() => undefined);
+        throw new RefusedHere(`${UPDATING_WORDS} Your changes are still here.`);
+      }
       quote = {
         quoteId: made.id,
         currency: "GBP",
-        lineItems: made.lineItems.map((item) => ({
-          description: item.description, quantity: item.quantity, unitAmountMinor: item.unitAmountMinor, lineTotalMinor: item.lineTotalMinor,
+        lineItems: made.lineItems.map(({ description, quantity, unitAmountMinor, lineTotalMinor, vatTreatment, vatRateBp, vatMinor }) => ({
+          description, quantity, unitAmountMinor, lineTotalMinor,
+          ...(vatTreatment === undefined || vatTreatment === null ? {} : { vat: { treatment: vatTreatment, rateBasisPoints: vatRateBp ?? 0, vatMinor: vatMinor ?? 0 } }),
         })),
         subtotalMinor: made.subtotalMinor,
         totalMinor: made.totalMinor,
+        ...(vatBasis === null ? {} : { vat: { basis: vatBasis, vatMinor: made.vatMinor ?? 0 } }),
       };
     }
+    const sent: ProposalVersionPayload = { ...checked.data, quote, ...(schedule === null ? {} : { schedule }) };
     let saved: StaffProposalVersion;
     try {
-      saved = await createProposalVersion(id, { ...checked.data, quote }, basedOn, basis);
+      saved = await createProposalVersion(id, sent, basedOn, basis);
     } catch (error) {
       if (basis !== undefined && error instanceof ApiError && MOVED_CODES.includes(error.code)) setRefusedBasis(basis);
       const lost = mayHaveLanded(error);
@@ -934,9 +1144,11 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
       // So it is when a save is refused for a version saved since: that may
       // be this one, saved by a press whose answer was lost.
       const since = error instanceof ApiError && error.code === "PROPOSAL_VERSION_CHANGED";
+      // An API from before a version could keep its payments refuses it whole.
+      if (error instanceof ApiError && error.code === "SCHEDULE_NOT_TAKEN") throw new RefusedHere(`${UPDATING_WORDS} Your changes are still here.`);
       if (!lost && !since) throw error;
       const last = await getLatestProposalVersion(id).catch((unread: unknown) => unread instanceof ApiError && unread.status === 404 ? "none" as const : null);
-      if (last !== null && last !== "none" && last.version > basedOn && versionSays(last.payload, checked.data, lines)) {
+      if (last !== null && last !== "none" && last.version > basedOn && versionSays(last.payload, sent)) {
         saved = last;
         quote = last.payload.quote;
       } else if (!lost) throw error;
@@ -953,11 +1165,11 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     // The next version starts from this one at once, if it is still open; the
     // proposal is then read again for what the server made of it.
     if (openIdRef.current === id) seedLatest(id, saved);
-    applyProposal({ id, currentVersion: saved.version, latestTotalMinor: quote?.totalMinor ?? null, latestCurrency: quote === null ? null : "GBP" });
+    applyProposal({ id, currentVersion: saved.version, latestTotalMinor: quote?.totalMinor ?? null, latestCurrency: quote === null ? null : "GBP", latestVatUnstated: null });
     readAgain(id);
     readList(Math.max(PAGE, rows.length));
-    return `Version ${String(saved.version)} is saved.`;
-  }, { composer });
+    return schedule !== null && saved.payload.schedule === undefined ? SAVED_WITHOUT_PAYMENTS : `Version ${String(saved.version)} is saved.`;
+  }, { composer, vatOf: (error) => read.ok ? vatRefusalOf(error, read, draft) : null, paymentsOf: (error) => schedule === null ? null : paymentsRefusalOf(error, schedule) });
 
   /** Forgets those of the proposal's kept versions that `which` picks. */
   const forgetKept = (id: string, which: (entry: KeptVersion) => boolean): void => {
@@ -984,11 +1196,11 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   // them itself. A version that saves puts away the copies there were when
   // it began, and any since of the very words it saved (a desk opened while
   // it was on its way kept them), but no other words written since.
-  const onSaveVersion = async (draft: ComposerDraft, composer: number, basedOn: number, basis?: string): Promise<boolean> => {
+  const onSaveVersion = async (draft: ComposerDraft, composer: number, basedOn: number, basis: string | undefined, quote: QuoteReading, schedule: Schedule | null): Promise<boolean> => {
     const id = proposal?.id ?? null;
     const before = id === null ? [] : recallKept(person)[id] ?? [];
     savingRef.current.add(composer);
-    const saved = await saveVersion(draft, composer, basedOn, basis);
+    const saved = await saveVersion(draft, composer, basedOn, basis, quote, schedule);
     const gone = goneWhileSavingRef.current.delete(composer);
     if (!saved) savingRef.current.delete(composer);
     if (id !== null) {
@@ -1122,6 +1334,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
 
   const panelProps: Omit<ProposalPanelProps, "proposal"> = {
     refreshing,
+    waits,
     nowMs,
     navigation: {
       layout: wide ? "wide" : "single",
@@ -1146,10 +1359,15 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     replyMemory,
     noteMemory,
     nameMemory,
+    acceptanceMemory: acceptanceKept,
     keptNote,
     history,
     comments,
     spaces,
+    venueVat,
+    onRetryVat: () => { setReads((current) => ({ ...current, vat: current.vat + 1 })); },
+    usualPayments,
+    onRetryUsual: () => { setReads((current) => ({ ...current, usual: current.usual + 1 })); },
     shareUrl: openId === null ? null : links[openId] ?? null,
     keptDrafts: openId === null ? [] : keptDrafts[openId] ?? [],
     working,
@@ -1159,6 +1377,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     onTransition,
     onArchiveUnsigned,
     onAnswer,
+    onAcceptance,
     onRename,
     onSaveVersion,
     onComposerGone,
@@ -1171,6 +1390,14 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     onRetryComments: () => { setReads((current) => ({ ...current, comments: current.comments + 1 })); },
     onOpenDeal: onOpenDeal ?? null,
     recordsRead: reads.records,
+    recordPayment: recordOn !== null && recordOn.id === openId && recordOn.what === "deposit_to_come",
+    onRecordPaymentOpened: () => { setRecordOn(null); },
+    // Its row says where the deposit stands, and the count above how many are still to come.
+    onPaymentsChanged: () => { readList(Math.max(PAGE, rows.length)); },
+    recordSignature: recordOn !== null && recordOn.id === openId && recordOn.what === "agreement_unsigned",
+    onRecordSignatureOpened: () => { setRecordOn(null); },
+    // Its row says where the agreement stands, and the count above how many nobody has signed.
+    onAgreementChanged: () => { readList(Math.max(PAGE, rows.length)); },
   };
 
   return (
@@ -1212,29 +1439,34 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
                 onCreated={(id) => { setCreating(false); readList(Math.max(PAGE, rows.length + 1)); openProposal(id, true); }} />
             )}
 
-            <ProposalsStages filter={filter} counts={page?.statusCounts ?? null} onFilter={(next) => { setFilter(next); }} />
+            <ProposalsStages filter={filter} counts={page?.statusCounts ?? null} depositsToCome={page?.depositsToCome ?? null}
+              agreementsUnsigned={page?.agreementsUnsigned ?? null} onFilter={showOnly} />
 
             {list.status === "loading" && <ActivityStatus className="enq-sheet__activity">Reading the proposals…</ActivityStatus>}
-            {list.status === "ready" && listReading && <ActivityStatus className="enq-sheet__activity">Reading the proposals again…</ActivityStatus>}
+            {list.status === "ready" && listReading === "said" && <ActivityStatus className="enq-sheet__activity">Reading the proposals again…</ActivityStatus>}
             {list.status === "error" && (
               <div className="enq-notice enq-notice--alert" role="alert" data-testid="proposal-list-error">
                 <p>{list.previous === null ? "The proposals could not be read." : "The proposals could not be read again. This is how they last stood."}</p>
-                <button type="button" className="enq-button" disabled={listReading} onClick={() => { readList(Math.max(PAGE, rows.length)); }}>Try again</button>
+                <button type="button" className="enq-button" disabled={listReading === "said"} onClick={() => { readList(Math.max(PAGE, rows.length)); }}>Try again</button>
               </div>
             )}
             {list.status === "ready" && rows.length === 0 && (
               <div className="enq-empty">
-                <h2>{filter === "all" ? "No proposals yet" : `Nothing under ${groupWords(filter)}`}</h2>
-                <p>{filter === "all" ? "A proposal is drafted from a deal in the pipeline, or with New proposal." : "Choose All to see every proposal."}</p>
+                <h2>{emptyFilterWords(filter).title}</h2>
+                <p>{emptyFilterWords(filter).hint}</p>
               </div>
             )}
 
-            <ProposalsLedger rows={rows} selectedId={openId} nowMs={nowMs} year={year} onOpen={(row) => { openProposal(row.id, true); }} />
+            <ProposalsLedger rows={rows} selectedId={openId} nowMs={nowMs} year={year} onOpen={(row) => {
+              const opens = filter === "agreement_unsigned" ? awaitsSignature(row) : filter === "deposit_to_come" && awaitsRecord(row);
+              setRecordOn(opens && isMissingFilter(filter) ? { id: row.id, what: filter } : null);
+              openProposal(row.id, true);
+            }} />
 
             {total !== null && total > rows.length && list.status === "ready" && (
               <div className="enq-more" data-testid="proposals-more">
                 <p className="enq-next__hint">Showing {rows.length.toLocaleString("en-GB")} of {total.toLocaleString("en-GB")}.</p>
-                <button type="button" className="enq-button" onClick={loadMore} disabled={loadingMore || listReading} aria-busy={loadingMore}>
+                <button type="button" className="enq-button" onClick={loadMore} disabled={loadingMore || listReading === "said"} aria-busy={loadingMore}>
                   {loadingMore && <ActivityIndicator size={18} />}
                   {loadingMore ? "Reading more…" : `Show more (${(total - rows.length).toLocaleString("en-GB")} more)`}
                 </button>
@@ -1259,7 +1491,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
               )}
               {detail.status === "error" && (
                 <>
-                  <p className="enq-next__hint" role="alert" data-testid="proposal-link-failure">The proposal could not be opened.</p>
+                  <p className="enq-next__hint" role="alert" data-testid="proposal-link-failure">{notReadWords(detail.failure, "The proposal could not be opened.")}</p>
                   <div className="enq-actions">
                     <button type="button" className="enq-quiet" onClick={() => { setTarget((current) => current === null ? null : { ...current, read: current.read + 1, quietly: false }); }}>
                       Try again
@@ -1300,10 +1532,12 @@ function without<T>(record: Readonly<Record<string, T>>, id: string): Readonly<R
 
 /** The list from its start, with as many rows as were on screen: the API
  *  gives a hundred at a time, so a longer list is read a hundred at a time. */
-async function readRows(group: ProposalDeskGroup | undefined, keep: number, wanted: () => boolean):
+async function readRows(about: ReturnType<typeof filterQuery>, keep: number, wanted: () => boolean):
   Promise<{ readonly page: ProposalDeskPage; readonly rows: readonly DeskProposal[] }> {
-  const about = group === undefined ? {} : { group };
   const page = await listProposalDesk({ limit: Math.min(MOST_AT_ONCE, Math.max(PAGE, keep)), offset: 0, ...about });
+  // An API that does not count the agreements does not list them by themselves
+  // either: every proposal it answers with is not a list of those unsigned.
+  if (about.agreement !== undefined && page.agreementsUnsigned === null) throw new Error("the agreements not signed are not listed by this API");
   const rows = [...page.rows];
   let last = page;
   let read = page.rows.length;
@@ -1319,15 +1553,15 @@ async function readRows(group: ProposalDeskGroup | undefined, keep: number, want
 /** The version's quote, made on the API for its exact totals. A price-list
  *  entry removed since a line was added from it is no reason to refuse the
  *  line: it goes as typed. */
-async function quoteFor(proposal: DeskProposal, lines: readonly QuoteLineRead[]): Promise<StaffQuoteWithItems> {
+async function quoteFor(proposal: DeskProposal, { lines, vat }: Pick<ComposedQuote, "lines" | "vat">): Promise<StaffQuoteWithItems> {
   const make = (lineItems: readonly QuoteLineRead[]): Promise<StaffQuoteWithItems> => createQuote({
     venueId: proposal.venueId, opportunityId: proposal.opportunityId, proposalId: proposal.id,
-    name: quoteName(proposal.title), currency: "GBP", lineItems: [...lineItems],
+    name: quoteName(proposal.title), currency: "GBP", lineItems: [...lineItems], ...(vat === undefined ? {} : { vat }),
   });
   return make(lines).catch((error: unknown) => {
     const listed = lines.some((line) => line.pricingRuleId !== undefined);
     if (!listed || !(error instanceof ApiError) || error.status !== 404) throw error;
-    return make(lines.map(({ description, quantity, unitAmountMinor }) => ({ description, quantity, unitAmountMinor })));
+    return make(lines.map(({ pricingRuleId: _gone, ...line }) => line));
   });
 }
 

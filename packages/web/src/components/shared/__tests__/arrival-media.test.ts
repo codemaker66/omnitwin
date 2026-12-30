@@ -1,10 +1,15 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   arrivalSeed,
   clearRememberedArrivalRoomsForTests,
   isPlannerArrivalPath,
+  openingPicture,
   rememberArrivalRoom,
   resolveArrivalMedia,
+  UPRIGHT_SCREEN,
+  type ArrivalMediaPlate,
+  type PlatePicture,
 } from "../arrival-media.js";
 
 afterEach(() => {
@@ -16,9 +21,9 @@ describe("arrival media resolver", () => {
     const grand = resolveArrivalMedia({ pathname: "/plan", search: "?space=grand-hall" });
     expect(grand).not.toBeNull();
     expect(grand?.id).toBe("grand-hall");
-    expect(grand?.startSrcSet).toContain("grand-hall-start-2560.webp 2560w");
-    expect(grand?.endSrc).toContain("grand-hall-end");
-    expect(grand?.endSrcSet).toContain("grand-hall-end-2560.webp 2560w");
+    expect(grand?.start.whole.srcSet).toContain("grand-hall-start-2560.webp 2560w");
+    expect(grand?.end?.whole.src).toContain("grand-hall-end");
+    expect(grand?.end?.whole.srcSet).toContain("grand-hall-end-2560.webp 2560w");
     expect(grand?.videoUhdSrc).toBe("/media/arrival/grand-hall-awaken-4k.mp4");
     expect(grand?.videoDesktopSrc).toBe("/media/arrival/grand-hall-awaken-1080p.mp4");
     expect(grand?.videoMobileSrc).toBe("/media/arrival/grand-hall-awaken-720p.mp4");
@@ -27,15 +32,15 @@ describe("arrival media resolver", () => {
 
     const saloon = resolveArrivalMedia({ pathname: "/plan", search: "?space=saloon" });
     expect(saloon?.id).toBe("saloon");
-    expect(saloon?.startSrcSet).toContain("plate-saloon-2560.webp 2560w");
+    expect(saloon?.start.whole.srcSet).toContain("plate-saloon-2560.webp 2560w");
 
     const reception = resolveArrivalMedia({ pathname: "/plan", search: "?space=reception-room" });
     expect(reception?.id).toBe("reception-room");
-    expect(reception?.startSrcSet).toContain("plate-reception-2560.webp 2560w");
+    expect(reception?.start.whole.srcSet).toContain("plate-reception-2560.webp 2560w");
 
     const robertAdam = resolveArrivalMedia({ pathname: "/plan", search: "?space=robert-adam-room" });
     expect(robertAdam?.id).toBe("robert-adam-room");
-    expect(robertAdam?.startSrcSet).toContain("plate-robert-adam-2560.webp 2560w");
+    expect(robertAdam?.start.whole.srcSet).toContain("plate-robert-adam-2560.webp 2560w");
   });
 
   it("shows the Grand Hall dusk atmosphere on bare /plan without claiming confirmed identity", () => {
@@ -148,5 +153,57 @@ describe("a saved layout's address names no venue's room (T-866)", () => {
   it("remembers only its own entries: a layout code that is an object's member is nothing remembered", () => {
     expect(arrivalSeed("/plan/constructor", "?space=saloon")).toMatchObject({ roomSlug: "saloon", roomName: null, isTradesHall: null });
     expect(arrivalSeed("/plan/__proto__", "")).toMatchObject({ roomSlug: null, isTradesHall: null });
+  });
+});
+
+describe("the picture that a plate opens on", () => {
+  function plateOf(room: string): ArrivalMediaPlate {
+    const plate = resolveArrivalMedia({ pathname: "/plan", search: `?space=${room}` });
+    if (plate === null) throw new Error(`no plate for ${room}`);
+    return plate;
+  }
+
+  it("is the whole of it, or its middle alone on a screen held upright, and the lit one for somebody who sees no film", () => {
+    const hall = plateOf("grand-hall");
+    expect(openingPicture(hall, { reducedMotion: false, upright: false })).toEqual({
+      sizes: "100vw",
+      srcSet: "/images/arrival/grand-hall-start-768.webp 768w, /images/arrival/grand-hall-start-1280.webp 1280w, /images/arrival/grand-hall-start-1920.webp 1920w, /images/arrival/grand-hall-start-2560.webp 2560w",
+      src: "/images/arrival/grand-hall-start-1280.webp",
+    });
+    expect(openingPicture(hall, { reducedMotion: false, upright: true })).toEqual({
+      sizes: "45vw",
+      srcSet: "/images/arrival/grand-hall-start-upright-346.webp 346w, /images/arrival/grand-hall-start-upright-576.webp 576w, /images/arrival/grand-hall-start-upright-864.webp 864w, /images/arrival/grand-hall-start-upright-1152.webp 1152w",
+      src: "/images/arrival/grand-hall-start-upright-576.webp",
+    });
+    expect(openingPicture(hall, { reducedMotion: true, upright: false }).src).toBe("/images/arrival/grand-hall-end-1280.webp");
+    expect(openingPicture(hall, { reducedMotion: true, upright: true }).src).toBe("/images/arrival/grand-hall-end-upright-576.webp");
+    // A room without a lit end has its one still for both.
+    expect(openingPicture(plateOf("saloon"), { reducedMotion: true, upright: true }).src).toBe("/images/arrival/plate-saloon-upright-576.webp");
+  });
+
+  /** Each file that a picture names: how wide it is said to be, and how large it is. */
+  function filesOf({ srcSet }: PlatePicture): { readonly said: number; readonly width: number; readonly height: number }[] {
+    return srcSet.split(", ").map((candidate) => {
+      const [path = "", said = ""] = candidate.split(" ");
+      const head = readFileSync(`public${path}`).subarray(0, 30);
+      expect(head.toString("latin1", 8, 16), path).toBe("WEBPVP8 ");
+      return { said: Number.parseInt(said, 10), width: head.readUInt16LE(26) & 0x3fff, height: head.readUInt16LE(28) & 0x3fff };
+    });
+  }
+
+  it.each(["grand-hall", "saloon", "reception-room", "robert-adam-room"])("names files of %s that are as large as it says, the middle as tall as the whole", (room) => {
+    for (const reducedMotion of [false, true]) {
+      const whole = filesOf(openingPicture(plateOf(room), { reducedMotion, upright: false }));
+      const middle = filesOf(openingPicture(plateOf(room), { reducedMotion, upright: true }));
+      for (const { said, width } of [...whole, ...middle]) expect(width).toBe(said);
+      expect(middle.map(({ height }) => height)).toEqual(whole.map(({ height }) => height));
+      for (const { width, height } of whole) expect(width / height).toBeCloseTo(16 / 9, 2);
+      for (const { width, height } of middle) expect(width / height).toBeCloseTo(4 / 5, 2);
+    }
+  });
+
+  it("gives the middle alone only to a screen that it fills", () => {
+    const [, across, down] = /^\(max-aspect-ratio: (\d+)\/(\d+)\)$/u.exec(UPRIGHT_SCREEN) ?? [];
+    expect(Number(across) / Number(down)).toBeLessThan(4 / 5);
   });
 });

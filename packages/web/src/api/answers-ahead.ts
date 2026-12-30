@@ -5,7 +5,7 @@
 // quarter of a second after the press, and the answer takes as long again.
 // These are the page's own first questions, asked in that quarter of a second
 // (lib/staff-questions-ahead.ts says which) and handed to the page as it asks
-// the same thing (api/client.ts).
+// the same thing (api/client.ts; an event's sheet asks by itself, with aheadOr).
 //
 // Nothing here is a cache. An answer is handed over once, to the same signed-in
 // person, within ANSWER_KEEPS_MS of its coming: long enough for the page's code
@@ -38,6 +38,9 @@ export type AskMore = (paths: readonly string[]) => void;
 
 const isAnAnswer = ({ ok, status }: Response): boolean => ok || status === 429;
 
+/** When each answer kept here came, for whoever reads the server's time in it. */
+const came = new WeakMap<Response, number>();
+
 let ahead = new Map<string, Promise<Kept | null>>();
 let lettingGo: ReturnType<typeof setTimeout> | undefined;
 
@@ -55,7 +58,11 @@ export function askAhead(paths: readonly string[], send: (path: string) => Promi
   const ask: AskMore = (more) => {
     if (ahead !== forThisPress) return;
     for (const path of more) {
-      forThisPress.set(path, send(path).then((answered) => (isAnAnswer(answered.response) ? { ...answered, cameAtMs: Date.now() } : null), () => null));
+      forThisPress.set(path, send(path).then((answered) => {
+        const cameAtMs = Date.now();
+        came.set(answered.response, cameAtMs);
+        return isAnAnswer(answered.response) ? { ...answered, cameAtMs } : null;
+      }, () => null));
     }
   };
   ask(paths);
@@ -87,4 +94,17 @@ export async function takeAhead(path: string, askingWith: string | null, signal?
   ahead.delete(path);
   const answered = await untilStopped(asked, signal);
   return answered !== null && answered.askedWith === askingWith && isNew(answered) ? answered.response : null;
+}
+
+/** The same for a page that asks by itself and not through the client: the
+ *  answer that came ahead, or what `ask` brings, asked at once where nothing
+ *  was asked ahead. */
+export async function aheadOr(path: string, askingWith: string | null, signal: AbortSignal | undefined, ask: () => Promise<Response>): Promise<Response> {
+  if (!ahead.has(path)) return ask();
+  return await takeAhead(path, askingWith, signal) ?? ask();
+}
+
+/** When this answer came. One that nobody asked for ahead has only just come. */
+export function answerCameAt(response: Response): number {
+  return came.get(response) ?? Date.now();
 }

@@ -657,8 +657,8 @@ describe.skipIf(target === undefined)("sending a plan kept as one document, on t
       given.set("the pack", pack.body);
       given.set("the event on the bus", JSON.stringify(heard));
 
-      // Everything was answered, but for the version itself, which is for whoever reviews it until it is approved.
-      expect(closed).toEqual(["the owner", "the hallkeeper"].map((who) => `sent, ${who}: 404 /configurations/${plan.id}/snapshot/latest`));
+      // Everything was answered, but for the version itself, which the hallkeeper reads once it is approved. The owner reads what they sent.
+      expect(closed).toEqual([`sent, the hallkeeper: 404 /configurations/${plan.id}/snapshot/latest`]);
       expect(heard).toHaveLength(1);
       for (const [where, body] of given) for (const word of [canary, "plan-snapshot.v1", "frozenBy"]) expect(body.includes(word), `${word} in ${where}`).toBe(false);
       // It is there to be read.
@@ -710,14 +710,14 @@ describe.skipIf(target === undefined)("sending a plan kept as one document, on t
   it("a version that lost words to an erasure is the plan that lost them too, and not the plan they are written into again", async () => whileSending(bench, async () => {
     const name = "Morven Achilty";
     const table = storedPlan("rigid-groups");
-    // Words that the document holds and the sheet does not, so by the sheet's own hash nothing below changes.
-    const dressed = <P extends object>(pieces: readonly P[]): P[] => pieces.map((piece, n) => (n === 0 ? { ...piece, centerpiece: `${name}'s candles` } : piece));
+    // Words that the document holds and the sheet does not, a centrepiece on a chair, so by the sheet's own hash nothing below changes.
+    const dressed = <P extends object>(pieces: readonly P[]): P[] => pieces.map((piece, n) => (n === 1 ? { ...piece, centerpiece: `${name}'s candles` } : piece));
     const plan = await ofTheOwner({ ...table, stored: { ...table.stored, room: { ...table.stored.room, pieces: dressed(table.stored.room.pieces) } } });
     const { personId } = await askedAbout(bench, plan.id, name);
     await sentNow(plan);
     await review(plan, OWNER, "withdraw");
     well(await ask("POST", `/people/${personId ?? ""}/erase`, ADMIN, {}));
-    expect((await seenBy(plan)).document.room.pieces[0]?.centerpiece).toBe("Erased's candles");
+    expect((await seenBy(plan)).document.room.pieces[1]?.centerpiece).toBe("Erased's candles");
     // The version's digest is still of the words it had.
     expect((await sentNow(plan)).data.snapshot).toMatchObject({ version: 1, created: false });
     await review(plan, OWNER, "withdraw");
@@ -725,6 +725,25 @@ describe.skipIf(target === undefined)("sending a plan kept as one document, on t
     expect((await sentNow(plan)).data.snapshot).toMatchObject({ version: 2, created: true });
     const [first, second] = await versionsOf(bench.pool, plan.id);
     expect(second?.source_hash).toBe(first?.source_hash);
+  }));
+
+  it("what a table is dressed with is on the sheet: an erasure takes the name out of that line too, and the plan that goes next is a new version", async () => whileSending(bench, async () => {
+    const name = "Morven Achilty";
+    const table = storedPlan("rigid-groups");
+    const pieces = table.stored.room.pieces.map((piece, n) => (n === 0 ? { ...piece, centerpiece: `${name}'s candles` } : piece));
+    const plan = await ofTheOwner({ ...table, stored: { ...table.stored, room: { ...table.stored.room, pieces } } });
+    const { personId } = await askedAbout(bench, plan.id, name);
+    await sentNow(plan);
+    const said = async (): Promise<string[]> => (await versionsOf(bench.pool, plan.id))
+      .map(({ payload }) => JSON.stringify((payload as { readonly phases?: unknown }).phases));
+    expect((await said())[0]).toContain(`Centrepiece: ${name}'s candles`);
+    await review(plan, OWNER, "withdraw");
+    well(await ask("POST", `/people/${personId ?? ""}/erase`, ADMIN, {}));
+    expect((await sentNow(plan)).data.snapshot).toMatchObject({ version: 2, created: true });
+    for (const words of await said()) {
+      expect(words).toContain("Centrepiece: Erased's candles");
+      expect(words).not.toContain("Achilty");
+    }
   }));
 
   it.each([

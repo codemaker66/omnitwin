@@ -67,6 +67,25 @@ export function paragraphs(text: string, draw: (part: string, from: number) => R
   });
 }
 
+/** Whether these words have changed since the page opened with them. */
+export function useRewritten(words: string): boolean {
+  const [first, forget] = useState<string | null>(words);
+  // Taken up while rendering, so the new words are never drawn once without their ink.
+  if (first !== null && first !== words) forget(null);
+  return first !== words;
+}
+
+/** Words that are written in as they come. Those that the page opens with stand there: nobody is at its foot to see them
+ *  written, and Chrome, which leaves that part undrawn until somebody comes near (fresh.css), asked for frame after frame
+ *  for as long as an ink that had dried there lay unseen. */
+export function Inked({ rewritten, children }: {
+  readonly rewritten: boolean;
+  readonly children: ReactNode;
+}): ReactElement {
+  const [fresh] = useState(rewritten);
+  return <span className={fresh ? "fr-enq-ink" : undefined}>{children}</span>;
+}
+
 export function LetterInk({ text, letter = false }: {
   readonly text: string;
   /** Whether it is the letter itself, set in paragraphs, and not one line. */

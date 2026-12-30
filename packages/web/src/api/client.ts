@@ -1,5 +1,6 @@
 import type { ZodType } from "zod";
 import { API_URL } from "../config/env.js";
+import { CHECKED_AS_IT_IS } from "./answer-check.js";
 import { askAhead, forgetAnswersAhead, takeAhead, type Answered, type AskMore } from "./answers-ahead.js";
 import { getTokenGetter } from "./auth-bridge.js";
 import { changeWithoutKey, limitReading, readJson, untilStopped } from "./reading-limit.js";
@@ -366,7 +367,7 @@ async function exchange<T>(opts: RequestOptions, schema?: ResponseSchema<T>, hea
   const payload = opts.keepEnvelope !== true && json.data !== undefined ? json.data : json;
 
   if (schema !== undefined) {
-    const result = schema.safeParse(payload);
+    const result = schema.safeParse(payload, CHECKED_AS_IT_IS);
     if (!result.success) {
       throw new ApiError(
         0,
@@ -444,10 +445,10 @@ export const api = {
     path: string,
     body: unknown,
     schema?: ResponseSchema<T>,
-    options?: { idempotencyKey?: string; signal?: AbortSignal },
+    options?: { idempotencyKey?: string; signal?: AbortSignal; keepEnvelope?: boolean },
   ): Promise<T> =>
     request<T>({ method: "PATCH", path, body, ...options }, schema),
 
-  delete: <T = void>(path: string, schema?: ResponseSchema<T>): Promise<T> =>
-    request<T>({ method: "DELETE", path }, schema),
+  delete: <T = void>(path: string, schema?: ResponseSchema<T>, options?: { signal?: AbortSignal }): Promise<T> =>
+    request<T>({ method: "DELETE", path, ...options }, schema),
 } as const;
