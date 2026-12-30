@@ -1,10 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, onTestFinished } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within, type BoundFunctions, type queries } from "@testing-library/react";
 import { StrictMode } from "react";
+import type { ProposalPayments } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
 import { ProposalsDesk } from "../ProposalsDesk.js";
 import { forgetProposalMemory, recallDraft, rememberDraft } from "../proposals/proposal-memory.js";
 import { resetTradesHallVenueReads } from "../../../hooks/use-trades-hall-venue.js";
+import { getProposalPayments } from "../../../api/payments.js";
+import { PRICE, THREE_PAYMENTS, THREE_UNDATED, standing } from "../../../test/agreed-payments.js";
+import { VAT_ADDED } from "../../../test/quote-with-vat.js";
 
 // ---------------------------------------------------------------------------
 // The Proposals desk (roadmap X1): proposals grouped as a booker works them,
@@ -46,6 +50,7 @@ const mocks = vi.hoisted(() => ({
   cancelProposalDeposit: vi.fn(),
   getProposalContract: vi.fn(),
   archiveProposalUnsigned: vi.fn(),
+  getBillingDetails: vi.fn(),
 }));
 
 /** Whether an AI drafting provider is configured; by default, as where none is. */
@@ -71,16 +76,30 @@ vi.mock("../../../api/proposals.js", async (importOriginal) => ({
   changeProposalLayout: mocks.changeProposalLayout,
 }));
 vi.mock("../../../api/spaces.js", () => ({ listSpaces: mocks.listSpaces, getVenue: mocks.getVenue }));
+// The venue has said nothing of VAT (ProposalsDesk.vat.test.tsx has those that have).
+vi.mock("../../../api/billing-details.js", () => ({ getBillingDetails: mocks.getBillingDetails }));
+vi.mock("../../../api/payment-plan.js", () => ({ getPaymentPlan: () => Promise.resolve({ parts: null, revision: 0, updatedAt: null, updatedBy: null }) }));
 // An accepted proposal reads its contract and deposit (Plan 19 L5): none
 // here unless a test says otherwise.
+vi.mock("../../../api/bill-to.js", async () => (await import("../../../test/whom-to-invoice.js")).NOT_ABOUT_IT);
 vi.mock("../../../api/deposits.js", () => ({
   getProposalDeposit: mocks.getProposalDeposit,
   requestProposalDeposit: vi.fn(),
   cancelProposalDeposit: mocks.cancelProposalDeposit,
 }));
+vi.mock("../../../api/payments.js", () => ({
+  getProposalPayments: vi.fn(() => Promise.resolve({
+    today: "2026-10-28", open: true, acceptedTotalMinor: 250_000, currency: "GBP", receivedMinor: 0, givenBackMinor: 0, heldMinor: 0, payments: [],
+  })), recordProposalPayment: vi.fn(), reverseProposalPayment: vi.fn(),
+}));
 vi.mock("../../../api/contracts.js", () => ({
   getProposalContract: mocks.getProposalContract,
   prepareProposalContract: vi.fn(),
+}));
+// Nothing signed away from the client's link, and no terms of the venue's own.
+vi.mock("../../../api/agreements.js", () => ({
+  getProposalAgreement: vi.fn(() => Promise.resolve({ today: "2026-10-28", agreement: null, toRecord: null, venueTerms: null, recorded: [] })),
+  recordProposalSignature: vi.fn(), withdrawProposalSignature: vi.fn(),
 }));
 vi.mock("../../../api/ai-assistant.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../../api/ai-assistant.js")>(),
@@ -246,6 +265,7 @@ beforeEach(() => {
   mocks.getProposalHistory.mockResolvedValue([]);
   mocks.getProposalComments.mockResolvedValue([]);
   mocks.listSpaces.mockResolvedValue([]);
+  mocks.getBillingDetails.mockResolvedValue({ vat: null });
   mocks.listPricingRules.mockResolvedValue([]);
   // Before a first version the composer reads the event at once.
   mocks.getProposalEvent.mockRejectedValue(new ApiError(404, "Not found", "NOT_FOUND"));
@@ -309,6 +329,15 @@ describe("the ledger", () => {
     expect(row("p3").getAttribute("aria-label")).toContain("Changes asked for, event Friday 20 November 2026");
     expect(row("p3").getAttribute("aria-label")).toContain("version 1, changed yesterday");
     expect(row("p2").getAttribute("aria-label")).toBe("Draft lunch, Draft, no event date, Wedding, 120 guests, version 1, changed 2 days ago");
+  });
+
+  it("draws no 0 for a number of guests that nobody has given, on the row or in the panel", async () => {
+    existing = [proposal({ guestCount: 0 })];
+    render(<ProposalsDesk />);
+    await screen.findByTestId("proposal-row-p1");
+    expect(row("p1").getAttribute("aria-label")).not.toMatch(/guest/u);
+    const panel = await openProposal();
+    expect(within(panel).getByText("guests", { selector: "dt" }).nextElementSibling?.textContent).toBe("To come");
   });
 
   it("says what is waiting on the booker and what is with clients, from the whole list's counts", async () => {
@@ -502,6 +531,109 @@ describe("the open proposal", () => {
     expect(panel.getByRole("heading", { name: "Version 2's quote" })).toBeDefined();
     fireEvent.click(panel.getByRole("button", { name: "Open the deal in the pipeline" }));
     expect(openDeal).toHaveBeenCalledWith("o1");
+  });
+
+  it("says of a version's quote what of it is VAT, each line as the client pays it", async () => {
+    existing = [proposal({ status: "sent", currentVersion: 2, sentVersion: 2, sentAt: "2026-09-29T10:00:00.000Z" })];
+    mocks.getLatestProposalVersion.mockResolvedValue(version(2, { quote: VAT_ADDED }));
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    expect((await panel.findByTestId("latest-quote-total")).closest("section")?.textContent).toBe(
+      "Version 2's quoteMeeting room no VAT1×£450.00Lunch40×£888.00Technician4×£168.00Total£1,506.00"
+      + "VAT is included: £176.00 at 20%. Items marked “no\u00a0VAT” carry none.");
+  });
+
+  it("says under a version's quote when it is to be paid, and what a day that has passed means", async () => {
+    vi.setSystemTime("2027-04-10T10:00:00.000Z");
+    const held = { currentVersion: 2, sentVersion: 2, sentAt: "2027-04-01T10:00:00.000Z" };
+    existing = [proposal({ ...held, status: "sent" })];
+    mocks.getLatestProposalVersion.mockResolvedValue(version(2, { quote: PRICE, schedule: THREE_PAYMENTS }));
+    render(<ProposalsDesk />);
+    let panel = within(await openProposal());
+    const payments = "PaymentsDeposit, on acceptance £3,222.45Second payment, by 6 April 2027 £6,444.90Balance, by 22 May 2027 £3,222.45";
+    expect((await panel.findByTestId("schedule-payments")).textContent).toBe(`${payments}One of these days has passed. If the client accepts now, that payment is due on acceptance.`);
+    expect(panel.getByTestId("latest-quote-total").closest("section")?.contains(panel.getByTestId("schedule-payments"))).toBe(true);
+
+    // Accepted the day before that day: nothing had passed, whatever the day is now.
+    cleanup();
+    existing = [proposal({ ...held, status: "accepted" })];
+    mocks.getProposalHistory.mockResolvedValue([historyEntry({ fromStatus: "sent", toStatus: "accepted", createdAt: "2027-04-05T09:00:00.000Z" })]);
+    render(<ProposalsDesk />);
+    panel = within(await openProposal());
+    expect((await panel.findByTestId("schedule-payments")).textContent).toBe(payments);
+  });
+
+  it("says nothing of a yes under a quote that changes were asked for on, which nobody can accept", async () => {
+    vi.setSystemTime("2027-04-10T10:00:00.000Z");
+    existing = [proposal({ currentVersion: 2, sentVersion: 2, sentAt: "2027-04-01T10:00:00.000Z", status: "changes_requested" })];
+    mocks.getLatestProposalVersion.mockResolvedValue(version(2, { quote: PRICE, schedule: THREE_PAYMENTS }));
+    render(<ProposalsDesk />);
+    const payments = (await within(await openProposal()).findByTestId("schedule-payments")).textContent ?? "";
+    expect(payments.endsWith("Balance, by 22 May 2027 £3,222.45")).toBe(true);
+  });
+
+  it("says the days of payments kept without one once the event has its own, and in the agreement as under the quote", async () => {
+    vi.setSystemTime("2027-04-20T10:00:00.000Z");
+    mocks.getLatestProposalVersion.mockResolvedValue(version(2, { quote: PRICE, schedule: THREE_UNDATED }));
+    mocks.getProposalHistory.mockResolvedValue([historyEntry({ fromStatus: "sent", toStatus: "accepted", createdAt: "2027-04-09T09:00:00.000Z", acceptedHow: "phone", acceptedOn: "2027-04-02" })]);
+    const read = async (eventDate: string | null): Promise<readonly string[]> => {
+      cleanup();
+      existing = [proposal({ currentVersion: 2, sentVersion: 2, sentAt: "2027-04-01T10:00:00.000Z", status: "accepted", eventDate })];
+      render(<ProposalsDesk />);
+      const panel = within(await openProposal());
+      return Promise.all(["schedule-payments", "agreed-payments"].map(async (id) => (await panel.findByTestId(id)).textContent ?? ""));
+    };
+    // Prepared again ten days after the yes was written down.
+    const agreement = {
+      id: "9d1c0b2a-3e4f-4a5b-8c6d-7e8f9a0b1c2d", version: 1, proposalVersion: 2, documentHash: "c".repeat(64),
+      createdAt: "2027-04-19T10:00:00.000Z", createdByLabel: null, signature: null,
+      document: {
+        schemaVersion: "venviewer.contract.v1", contractVersion: 1, preparedAt: "2027-04-19T10:00:00.000Z",
+        venue: { name: "Trades Hall Glasgow", address: "" }, client: { name: "Ada Client", email: null },
+        proposal: { title: "Autumn gala", version: 2, versionHash: "b".repeat(64) },
+        event: { eventDate: null, guestCount: null, occasion: null, roomName: null, roomSlug: null },
+        quote: PRICE, schedule: THREE_UNDATED, terms: "1. The date is held once the deposit is paid.",
+      },
+    };
+    mocks.getProposalContract.mockResolvedValue({ acceptedVersion: 2, clientEmail: null, versions: [agreement] });
+    // No day stood there when they said yes, so none had passed.
+    expect(await read("2027-06-05")).toEqual([
+      "PaymentsDeposit, on acceptance £3,222.45Second payment, by 6 April 2027 £6,444.90Balance, by 22 May 2027 £3,222.45",
+      "PaymentsDeposit, on acceptance: £3,222.45Second payment, by 6 April 2027: £6,444.90Balance, by 22 May 2027: £3,222.45",
+    ]);
+    for (const words of await read(null)) expect(words.endsWith("These days are counted once the event has a date.")).toBe(true);
+  });
+
+  it("says of a quote the client holds how many each line is for, and when the number guaranteed has changed since, leaving it as it was sent", async () => {
+    const facts = { eventDate: "2026-11-20", guestCount: 120, occasion: "wedding", roomName: "Grand Hall", roomSlug: "grand-hall" };
+    const dinner = (quantity: number) => quoteSnapshot([{ description: "Dinner", quantity, unitAmountMinor: 12_000 }]);
+    const sent = { status: "sent", currentVersion: 2, sentVersion: 2, sentAt: "2026-09-30T10:00:00.000Z", guestCount: 120 };
+    existing = [proposal({ ...sent, guestsGuaranteed: 110 })];
+    mocks.getLatestProposalVersion.mockResolvedValue(version(2, { facts: { ...facts, guestsGuaranteed: 110 }, quote: dinner(110) }));
+    render(<ProposalsDesk />);
+    let panel = within(await openProposal());
+    const quoteOf = (): string | null | undefined => panel.getByTestId("latest-quote-total").closest("section")?.textContent;
+    await panel.findByTestId("latest-quote-total");
+    expect(quoteOf()).toBe("Version 2's quoteDinner110×£13,200.00Total£13,200.00");
+    expect(panel.getByText("120 expected, 110 guaranteed", { selector: "dd" })).toBeDefined();
+    expect(panel.queryByTestId("guaranteed-since")).toBeNull();
+
+    // The number goes up after the send: the sum and the lines stay, and the desk says so.
+    cleanup();
+    existing = [proposal({ ...sent, guestsGuaranteed: 118 })];
+    render(<ProposalsDesk />);
+    panel = within(await openProposal());
+    expect((await panel.findByTestId("guaranteed-since")).textContent)
+      .toBe("118 guests are guaranteed now. This version was saved with 110, and stays as it was sent.");
+    expect(quoteOf()).toContain("Version 2's quoteDinner110×£13,200.00Total£13,200.00");
+
+    // A draft is told by the composer, which writes the next version.
+    cleanup();
+    existing = [proposal({ ...sent, status: "changes_requested", guestsGuaranteed: 118 })];
+    render(<ProposalsDesk />);
+    panel = within(await openProposal());
+    await panel.findByTestId("latest-quote-total");
+    expect(panel.queryByTestId("guaranteed-since")).toBeNull();
   });
 
   it("closes with Escape and returns the reader to the proposal's row, and steps with j and k", async () => {
@@ -3553,6 +3685,155 @@ describe("Add from price list", () => {
     await act(async () => { saved(version(2)); await Promise.resolve(); });
   });
 
+  it("goes by the event's occasion as it stands now, where the venue has everything at one rate for that occasion", async () => {
+    const vat = { basis: "included", usualTreatment: "standard", wholeBookingOccasions: ["wedding"] };
+    mocks.listPricingRules.mockResolvedValue(Object.assign([price("gh-evening", { otherVat: "exempt" })], { vat }));
+    const listFor = async (): Promise<string | null> => {
+      render(<ProposalsDesk />);
+      const panel = within(await openProposal());
+      await waitFor(() => { expect(panel.getByTestId("composer-start").textContent).toMatch(/Starts from version 1/u); });
+      fireEvent.click(await panel.findByTestId("price-list-toggle"));
+      await panel.findByTestId("price-gh-evening");
+      return panel.getByTestId("price-list").textContent;
+    };
+    const wedding = await listFor();
+    expect(wedding).toContain("For a wedding everything is at 20% VAT.");
+    expect(wedding).not.toContain("Exempt from VAT");
+    // The enquiry says a dinner by now, and the proposal's row still says a wedding.
+    cleanup();
+    mocks.getProposalNextVersion.mockResolvedValue({ basedOn: 1, layout: "none", facts: { saved: FACTS, now: { ...FACTS, occasion: "dinner" } }, basis: "b".repeat(64) });
+    const dinner = await listFor();
+    expect(dinner).not.toContain("everything is");
+    expect(dinner).toContain("Exempt from VAT");
+  });
+
+  it("prices a head for the guests the client guarantees, says that the list goes by them, and keeps the room's check on those expected", async () => {
+    const now = { ...FACTS, guestsGuaranteed: 110 };
+    mocks.listPricingRules.mockResolvedValue([
+      price("dinner", { spaceId: null, name: "Dinner", type: "per_head", amount: "65.00", minGuests: 100 }),
+      price("service", { spaceId: null, name: "Service", type: "tiered", tiers: [{ upTo: 110, amount: 2100 }, { upTo: 150, amount: 2600 }] }),
+    ]);
+    mocks.getProposalNextVersion.mockResolvedValue({ basedOn: 1, layout: "none", facts: { saved: FACTS, now }, basis: "b".repeat(64) });
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    // It speaks of the list alone, before a line is added and whatever the lines are for.
+    const goesBy = "The price list goes by the 110 guests guaranteed; 120 are expected.";
+    await waitFor(() => { expect(panel.getByTestId("priced-for").textContent).toBe(goesBy); });
+    expect(panel.getByTestId("composer-start").textContent).toContain("the guest count from 120 to 120 expected, 110 guaranteed");
+    fireEvent.click(panel.getByTestId("price-list-toggle"));
+    fireEvent.click(await panel.findByTestId("price-dinner"));
+    expect(panel.getByTestId<HTMLInputElement>("quote-qty-0").value).toBe("110");
+    expect(said(panel, "Added Dinner at £65 a head for 110 guests as line 1.")).toBeDefined();
+    expect(panel.getByTestId("priced-for").textContent).toBe(goesBy);
+    // A price by the number of guests takes the step of the 110, not of the 120.
+    fireEvent.click(panel.getByTestId("price-service"));
+    expect(panel.getByTestId<HTMLInputElement>("quote-price-1").value).toBe("2100");
+    // Whether the room holds them is asked of all who are expected.
+    expect(panel.getByTestId<HTMLInputElement>("capacity-guests").value).toBe("120");
+    expect(panel.queryByTestId("other-numbers")).toBeNull();
+    fireEvent.change(panel.getByTestId("quote-qty-0"), { target: { value: "120" } });
+    expect(panel.getByTestId("priced-for").textContent).toBe(goesBy);
+    expect(panel.getByTestId("other-numbers").textContent).toBe("Not every line from the price list is for the 110 guaranteed: Dinner for 120.");
+  });
+
+  it("names no number for a quote in which a price stands at its own least number, and says which one the list goes by", async () => {
+    const now = { ...FACTS, guestsGuaranteed: 80 };
+    mocks.listPricingRules.mockResolvedValue([
+      price("dinner", { spaceId: null, name: "Dinner", type: "per_head", amount: "65.00", minGuests: 100 }),
+      price("drinks", { spaceId: null, name: "Arrival drinks", type: "per_head", amount: "8.00" }),
+    ]);
+    mocks.getProposalNextVersion.mockResolvedValue({ basedOn: 1, layout: "none", facts: { saved: FACTS, now }, basis: "b".repeat(64) });
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    const goesBy = "The price list goes by the 80 guests guaranteed; 120 are expected.";
+    await waitFor(() => { expect(panel.getByTestId("priced-for").textContent).toBe(goesBy); });
+    fireEvent.click(panel.getByTestId("price-list-toggle"));
+    fireEvent.click(await panel.findByTestId("price-dinner"));
+    fireEvent.click(panel.getByTestId("price-drinks"));
+    expect(panel.getByTestId<HTMLInputElement>("quote-qty-0").value).toBe("100");
+    expect(panel.getByTestId<HTMLInputElement>("quote-qty-1").value).toBe("80");
+    expect(panel.getByTestId("priced-for").textContent).toBe(goesBy);
+    expect(panel.getByTestId("other-numbers").textContent).toBe("Not every line from the price list is for the 80 guaranteed: Dinner for the minimum of 100.");
+    // Drinks for everybody expected do not make it a price for them all: dinner is for 100.
+    fireEvent.change(panel.getByTestId("quote-qty-1"), { target: { value: "120" } });
+    expect(panel.getByTestId("priced-for").textContent).toBe(goesBy);
+    // Nor does dinner for them all too: the list goes by the 80 still.
+    fireEvent.change(panel.getByTestId("quote-qty-0"), { target: { value: "120" } });
+    expect(panel.getByTestId("priced-for").textContent).toBe(goesBy);
+  });
+
+  describe("over the lines of the version before, once the number guaranteed has gone up", () => {
+    const now = { ...FACTS, guestsGuaranteed: 110 };
+    const others = (words: string): string => `Not every line from the price list is for the 110 guaranteed: ${words}.`;
+    const perHead = (id: string, name: string): Record<string, unknown> => price(id, { spaceId: null, name, type: "per_head", amount: "65.00" });
+
+    beforeEach(() => {
+      mocks.getLatestProposalVersion.mockResolvedValue(version(1, { facts: { ...FACTS, guestsGuaranteed: 100 }, quote: quoteSnapshot([
+        { description: "Dinner", quantity: 100, unitAmountMinor: 6_500 }, { description: "Children's menu", quantity: 26, unitAmountMinor: 6_500 },
+        { description: "Taxis", quantity: 3, unitAmountMinor: 3_000 },
+      ]) }));
+      mocks.listPricingRules.mockResolvedValue([...PRICES, perHead("dinner", "Dinner"), perHead("children", "Children's menu"), perHead("rolls", "Evening rolls")]);
+      mocks.getProposalNextVersion.mockResolvedValue({ basedOn: 1, layout: "none", facts: { saved: { ...FACTS, guestsGuaranteed: 100 }, now }, basis: "b".repeat(64) });
+    });
+
+    it("names those from the price list that are for another, each with its own, and no more once they are for that number", async () => {
+      render(<ProposalsDesk />);
+      const panel = within(await openProposal());
+      expect((await panel.findByTestId("other-numbers")).textContent).toBe(others("Dinner for 100 and Children's menu for 26"));
+      // A line added now is for the 110, and changes nothing of what is said of the others.
+      fireEvent.click(panel.getByTestId("price-list-toggle"));
+      expect(panel.getByTestId("other-numbers").textContent).toBe(others("Dinner for 100 and Children's menu for 26"));
+      fireEvent.click(await panel.findByTestId("price-rolls"));
+      expect(panel.getByTestId<HTMLInputElement>("quote-qty-3").value).toBe("110");
+      expect(panel.getByTestId("other-numbers").textContent).toBe(others("Dinner for 100 and Children's menu for 26"));
+      fireEvent.change(panel.getByTestId("quote-qty-0"), { target: { value: "110" } });
+      expect(panel.getByTestId("other-numbers").textContent).toBe(others("Children's menu for 26"));
+      fireEvent.click(panel.getByRole("button", { name: "Remove quote line 2" }));
+      expect(panel.queryByTestId("other-numbers")).toBeNull();
+    });
+
+    it("names them too where as many are guaranteed as are expected", async () => {
+      mocks.getProposalNextVersion.mockResolvedValue({ basedOn: 1, layout: "none", facts: { saved: FACTS, now: { ...now, guestCount: 110 } }, basis: "b".repeat(64) });
+      render(<ProposalsDesk />);
+      const panel = within(await openProposal());
+      expect((await panel.findByTestId("other-numbers")).textContent).toBe(others("Dinner for 100 and Children's menu for 26"));
+      expect(panel.queryByTestId("priced-for")).toBeNull();
+    });
+
+    it("says that it is reading the price list, and that it could not check them when the list cannot be read, until it is read again", async () => {
+      let answer: (failed: Error) => void = () => undefined;
+      mocks.listPricingRules.mockReturnValueOnce(new Promise((_, reject) => { answer = reject; }));
+      render(<ProposalsDesk />);
+      const panel = within(await openProposal());
+      await waitFor(() => { expect(said(panel, "Reading the price list for these lines…")).toBeDefined(); });
+      expect(panel.queryByTestId("other-numbers")).toBeNull();
+      await act(async () => { answer(new Error("offline")); await Promise.resolve(); });
+      expect(panel.getByTestId("other-numbers").textContent)
+        .toBe("The price list could not be read, so whether every line from it is for the 110 guaranteed could not be checked. Add from price list reads it again.");
+      expect(mocks.listPricingRules).toHaveBeenCalledTimes(1);
+      fireEvent.click(panel.getByTestId("price-list-toggle"));
+      await waitFor(() => { expect(panel.getByTestId("other-numbers").textContent).toBe(others("Dinner for 100 and Children's menu for 26")); });
+      // Read once, it goes on standing by that when a later opening cannot read it.
+      fireEvent.click(panel.getByTestId("price-list-done"));
+      mocks.listPricingRules.mockRejectedValueOnce(new Error("offline"));
+      fireEvent.click(panel.getByTestId("price-list-toggle"));
+      await panel.findByTestId("price-list-error");
+      expect(panel.getByTestId("other-numbers").textContent).toBe(others("Dinner for 100 and Children's menu for 26"));
+    });
+  });
+
+  it("goes by the number expected, and says nothing of it, while none is guaranteed", async () => {
+    mocks.listPricingRules.mockResolvedValue([price("dinner", { spaceId: null, name: "Dinner", type: "per_head", amount: "65.00" })]);
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    fireEvent.click(await panel.findByTestId("price-list-toggle"));
+    fireEvent.click(await panel.findByTestId("price-dinner"));
+    await waitFor(() => { expect(panel.getByTestId<HTMLInputElement>("quote-qty-0").value).toBe("120"); });
+    fireEvent.change(panel.getByTestId("quote-qty-0"), { target: { value: "100" } });
+    expect(panel.queryByTestId("priced-for")).toBeNull();
+    expect(panel.queryByTestId("other-numbers")).toBeNull();
+  });
+
   it("hands focus to the hours of a price an hour, which the proposal does not hold", async () => {
     render(<ProposalsDesk />);
     const panel = within(await openProposal());
@@ -3920,6 +4201,17 @@ describe("proposal templates", () => {
       expect(toggle.getAttribute("aria-expanded")).toBe("false");
       // Nothing was put aside: there was nothing to keep.
       expect(panel.queryByTestId("kept-version")).toBeNull();
+    });
+
+    it("prices its lines a head for the guests the client guarantees, once they have said a number", async () => {
+      mocks.getProposalEvent.mockResolvedValue({ facts: { ...FACTS, guestsGuaranteed: 110 }, spaceId: GH });
+      render(<ProposalsDesk />);
+      const element = await openProposal();
+      const panel = within(element);
+      fireEvent.click(await panel.findByTestId("template-toggle"));
+      fireEvent.click(await panel.findByRole("button", { name: "Use Grand Hall wedding" }));
+      await waitFor(() => { expect(quoteLines(element)[1]).toEqual(["Dinner", "110", "65"]); });
+      expect(panel.getByTestId("priced-for").textContent).toBe("The price list goes by the 110 guests guaranteed; 120 are expected.");
     });
 
     it("asks before changing words already in the composer: Replace them, Add its lines, or Cancel", async () => {
@@ -5494,7 +5786,7 @@ describe("Draft the message with AI", () => {
     fireEvent.click(panel.getByTestId("ai-draft-ask"));
     const nothing = await panel.findByTestId("ai-draft-nothing");
     expect(nothing.textContent).toBe(
-      "There is nothing for AI to draft from yet: this proposal has no event details, enquiry or message from the client. The message is unchanged.");
+      "There is nothing for AI to draft from yet: this proposal has no event details, and nothing the client wrote. The message is unchanged.");
     expect(panel.queryByTestId("ai-draft-ask")).toBeNull();
     expect(messageOf(element)).toBe("My own words.");
     expect(mocks.markAIDraftsUnavailable).not.toHaveBeenCalled();
@@ -5668,7 +5960,7 @@ describe("Draft the message with AI", () => {
     for (const [error, words] of [
       [new ApiError(503, "Off", "AI_ASSISTANT_DISABLED"), "AI drafts are not available now. The message is unchanged."],
       [new ApiError(422, "Nothing", "NOTHING_TO_DRAFT_FROM"),
-        "There is nothing for AI to draft from yet: this proposal has no event details, enquiry or message from the client. The message is unchanged."],
+        "There is nothing for AI to draft from yet: this proposal has no event details, and nothing the client wrote. The message is unchanged."],
     ] as const) {
       let refuse: (reason: unknown) => void = () => undefined;
       mocks.draftProposalMessage.mockReturnValueOnce(new Promise((_, no) => { refuse = no; }));
@@ -5784,6 +6076,139 @@ describe("an accepted proposal is not archived while a deposit or a signature is
     // The way on that is already there: the deposit's own Withdraw.
     fireEvent.click(panel.getByTestId("show-deposit"));
     expect(document.activeElement).toBe(panel.getByTestId("deposit-withdraw"));
+  });
+
+  it("says beside Archive what of the agreed payments is not on record, and nothing once all of it is", async () => {
+    existing = [proposal({ ...ACCEPTED, deposit: { state: "paid", amountMinor: 322_245, heldMinor: 322_245, currency: "GBP", toCome: false, dueSince: { minor: 466_735, day: "2026-04-06", sinceMinor: 466_735, today: "2026-10-28" } } })];
+    const held = (heldMinor: number): ProposalPayments => ({
+      today: "2026-10-28", open: true, acceptedTotalMinor: 1_288_980, currency: "GBP", receivedMinor: heldMinor, givenBackMinor: 0, heldMinor, payments: [], schedule: standing({ heldMinor }),
+    });
+    vi.mocked(getProposalPayments).mockResolvedValueOnce(held(500_000));
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    const beside = await panel.findByTestId("archive-not-on-record");
+    expect(beside.textContent).toBe("£7,889.80 of the agreed payments is not on record here.");
+    expect(panel.getByTestId("archive-button").getAttribute("aria-describedby")).toBe(beside.id);
+    expect(screen.getByTestId("proposal-row-p1").getAttribute("aria-label")).toMatch(/, £3,222\.45 deposit paid, £4,667\.35 due since 6 April/u);
+    cleanup();
+    vi.mocked(getProposalPayments).mockResolvedValueOnce(held(1_288_980));
+    render(<ProposalsDesk />);
+    const later = within(await openProposal());
+    expect(await later.findByTestId("agreed-standing")).toBeDefined();
+    expect(later.queryByTestId("archive-not-on-record")).toBeNull();
+  });
+
+  it("reads what is due again on the row and beside it, as somebody comes back and as the venue's day turns", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "performance"] });
+    const answers = vi.mocked(getProposalPayments).getMockImplementation();
+    onTestFinished(() => { if (answers !== undefined) vi.mocked(getProposalPayments).mockImplementation(answers); });
+    // 23:58:30 in Glasgow on Monday 5 April 2027, 22:58 in UTC: half of the wedding is due the day after.
+    vi.setSystemTime("2027-04-05T22:58:30.000Z");
+    const paid = { state: "paid", amountMinor: 322_245, heldMinor: 322_245, currency: "GBP", toCome: false };
+    const due = (minor: number): Record<string, unknown> => proposal({ ...ACCEPTED, deposit: { ...paid, dueSince: { minor, day: "2027-04-06", sinceMinor: minor, today: "2027-04-06" } } });
+    const read = (heldMinor: number, today: string): ProposalPayments => ({
+      today, open: true, acceptedTotalMinor: 1_288_980, currency: "GBP", receivedMinor: heldMinor, givenBackMinor: 0, heldMinor, payments: [], schedule: standing({ heldMinor, today }),
+    });
+    const settle = async (ms = 0): Promise<void> => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+    const second = (): string | null | undefined => screen.getByTestId("agreed-standing").querySelectorAll("li")[1]?.textContent;
+    const said = (): string => row("p1").getAttribute("aria-label") ?? "";
+    existing = [proposal({ ...ACCEPTED, deposit: paid })];
+    vi.mocked(getProposalPayments).mockResolvedValue(read(322_245, "2027-04-05"));
+    render(<ProposalsDesk proposalId="p1" />);
+    await settle();
+    await settle();
+    expect(said()).toMatch(/£3,222\.45 deposit paid/u);
+    expect(said()).not.toContain(" due");
+    expect(second()).toBe("Second payment · £6,444.90 by 6 April 2027");
+    // A row that says nothing is due is not read again for a mere return.
+    const lists = mocks.listProposalDesk.mock.calls.length;
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await settle();
+    expect(mocks.listProposalDesk.mock.calls.length).toBe(lists);
+
+    // Part of it came in that evening, written down by a colleague. At midnight both say so.
+    existing = [due(466_735)];
+    vi.mocked(getProposalPayments).mockResolvedValue(read(500_000, "2027-04-06"));
+    await settle(120_000);
+    expect(said()).toContain("£4,667.35 due today");
+    expect(second()).toBe("Second payment · £6,444.90 £4,667.35 due today, 6 April 2027, £1,777.55 on record");
+
+    // And more of it while the page was out of sight.
+    existing = [due(100_000)];
+    vi.mocked(getProposalPayments).mockResolvedValue(read(866_735, "2027-04-06"));
+    let land: () => void = () => undefined;
+    mocks.listProposalDesk.mockImplementationOnce(() => new Promise((resolve) => { land = () => { resolve({ rows: existing, total: 1, statusCounts: counts(existing) }); }; }));
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await settle();
+    // Quietly, over what is on screen.
+    expect(screen.queryByText("Reading the proposals again…")).toBeNull();
+    land();
+    await settle();
+    expect(said()).toContain("£1,000 due today");
+    expect(second()).toBe("Second payment · £6,444.90 £1,000.00 due today, 6 April 2027, £5,444.90 on record");
+    // Where it fails, the rows are said to be old.
+    mocks.listProposalDesk.mockRejectedValueOnce(new Error("offline"));
+    await settle(1_500);
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await settle();
+    expect(screen.getByTestId("proposal-list-error").textContent).toContain("The proposals could not be read again. This is how they last stood.");
+  });
+
+  it("keeps the row at what was true at its reading until the new one is there, says after fifteen seconds that it is late, and takes it all the same", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "performance"] });
+    vi.setSystemTime("2027-04-06T22:58:30.000Z");
+    const deposit = { state: "paid", amountMinor: 322_245, heldMinor: 322_245, currency: "GBP", toCome: false };
+    const due = (today: string): Record<string, unknown> => proposal({ ...ACCEPTED, deposit: { ...deposit, dueSince: { minor: 644_490, day: "2027-04-06", sinceMinor: 644_490, today } } });
+    const settle = async (ms = 0): Promise<void> => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+    const money = (): string | null | undefined => row("p1").querySelector(".pr-row__money")?.textContent;
+    existing = [due("2027-04-06")];
+    render(<ProposalsDesk />);
+    await settle();
+    expect(money()).toBe("£3,222.45 deposit paid · £6,444.90 due today");
+    const late = [due("2027-04-07")];
+    mocks.listProposalDesk.mockImplementationOnce(() => new Promise((resolve) => { setTimeout(() => { resolve({ rows: late, total: 1, statusCounts: counts(late) }); }, 60_000); }));
+    // Midnight comes after a minute and a half, and the answer a minute after the desk has asked.
+    await settle(120_000);
+    await settle(14_000);
+    expect([money(), screen.queryByTestId("proposal-list-error")]).toEqual(["£3,222.45 deposit paid · £6,444.90 due today", null]);
+    await settle(2_000);
+    expect(money()).toBe("£3,222.45 deposit paid · £6,444.90 due today");
+    expect(screen.getByTestId("proposal-list-error").textContent).toContain("The proposals could not be read again. This is how they last stood.");
+    await settle(50_000);
+    expect([money(), screen.queryByTestId("proposal-list-error")]).toEqual(["£3,222.45 deposit paid · £6,444.90 due since 6 April", null]);
+  });
+
+  it("says that the list could not be read where its first answer never comes", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "performance"] });
+    mocks.listProposalDesk.mockImplementationOnce(() => new Promise(() => undefined));
+    existing = [proposal(ACCEPTED)];
+    render(<ProposalsDesk />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(screen.getByTestId("proposal-list-error").textContent).toContain("The proposals could not be read.");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(row("p1")).toBeDefined();
+  });
+
+  it("reads the rows again as somebody comes back while one of them waits for its deposit", async () => {
+    existing = [proposal({ ...ACCEPTED, deposit: { state: "requested", amountMinor: 322_245, heldMinor: 0, currency: "GBP", toCome: true } })];
+    render(<ProposalsDesk />);
+    expect((await screen.findByTestId("proposal-row-p1")).querySelector(".pr-row__money")?.textContent).toBe("£3,222.45 deposit due");
+    existing = [proposal({ ...ACCEPTED, deposit: { state: "paid", amountMinor: 322_245, heldMinor: 322_245, currency: "GBP", toCome: false } })];
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await waitFor(() => { expect(row("p1").querySelector(".pr-row__money")?.textContent).toBe("£3,222.45 deposit paid"); });
+  });
+
+  it("keeps the money off the facts' line, and says all of it in one sentence to a screen reader", async () => {
+    existing = [proposal({
+      ...ACCEPTED, clientName: "Elaine Crawford", eventType: "gala", guestCount: 180, latestTotalMinor: 1_288_980, latestCurrency: "GBP",
+      deposit: { state: "paid", amountMinor: 322_245, heldMinor: 322_245, currency: "GBP", toCome: false, dueSince: { minor: 788_980, day: "2026-04-06", sinceMinor: 466_735, today: "2026-10-28" } },
+    })];
+    render(<ProposalsDesk />);
+    const shown = await screen.findByTestId("proposal-row-p1");
+    expect(shown.querySelector(".enq-row__meta")?.textContent).toMatch(/^Elaine Crawford · .*180 guests · £12,889\.80$/u);
+    expect(shown.querySelector(".pr-row__money")?.textContent).toBe("£3,222.45 deposit paid · £7,889.80 due, £4,667.35 of it since 6 April");
+    expect(shown.getAttribute("aria-label")).toMatch(/, Elaine Crawford, .*180 guests, £12,889\.80, £3,222\.45 deposit paid, £7,889\.80 due, £4,667\.35 of it since 6 April, /u);
   });
 
   it("says only the contract when only the contract is due, with no way to the deposit", async () => {
