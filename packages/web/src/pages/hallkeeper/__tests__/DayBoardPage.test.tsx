@@ -15,8 +15,10 @@ import { CALENDAR_REUSE_MS, NEIGHBOUR_CALM_MS } from "../../diary/hooks/useCalen
 import { SLOT_REQUESTS_UNAVAILABLE, SlotRequestsContext, type SlotRequestsApi, type WaitingStep } from "../../../components/requests/requests-context.js";
 import { ApiError } from "../../../api/client.js";
 import { ackEventDayOp, listPendingEventDayOps } from "../../../lib/event-day-offline-queue.js";
-import { BOUNDARY_RETRY_MS } from "../lib/board-day.js";
+import { BOUNDARY_RETRY_MS, BOUNDARY_WAIT_MS } from "../lib/board-day.js";
+import { forgetBoundaryHours, noteBoundaryHour } from "../lib/boundary-hours.js";
 import { formatInlineDay } from "../../diary/lib/board-time.js";
+import { turnsAsInABrowser } from "../../../test/react-turns.js";
 
 // ---------------------------------------------------------------------------
 // Render contract for the Day Board page (goal 19 S3; the sentence first,
@@ -377,7 +379,8 @@ function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value
 
 /**
  * Has React's scheduler yield to the host after every task, as it does on a
- * busy machine when a task overruns its 5 ms slice: each read of its clock,
+ * busy machine when a task overruns its 5 ms slice: its slice is a browser's
+ * again (test/react-turns.ts), and each read of its clock,
  * performance.now, runs 6 ms on. A passive effect then waits for a later
  * macrotask, so whatever looks at the page as soon as a commit lands sees only
  * what the commit itself did. The clock counts on from one reading and never
@@ -386,8 +389,9 @@ function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value
  */
 function schedulerYieldingEveryTask(): () => void {
   let now = performance.now();
+  const turnsAsBefore = turnsAsInABrowser();
   const clock = vi.spyOn(performance, "now").mockImplementation(() => (now += 6));
-  return () => { clock.mockRestore(); };
+  return () => { clock.mockRestore(); turnsAsBefore(); };
 }
 
 beforeEach(() => {
@@ -434,6 +438,8 @@ beforeEach(() => {
     venueId: VENUE,
     name: "Elaine",
   });
+  // These cases' venue keeps midnight, and their boards begin with that, as one does whose link has been pressed before.
+  noteBoundaryHour(VENUE, 0);
 });
 
 afterEach(async () => {
@@ -2167,6 +2173,59 @@ describe("DayBoardPage", () => {
     fireEvent.click(retry);
     await waitFor(() => {
       expect(screen.getByText("Chamber dinner")).toBeTruthy();
+    });
+  });
+
+  // It drew a day, took the rooms away as the venue's hour came in, and drew them again (T-1080).
+  describe("opened by its address, the hour its day ends at not read yet", () => {
+    const OPENED = Date.parse("2026-01-21T01:30:00.000Z");
+    let hourIs: (settings: { readonly dayBoundaryHour: number } | null) => Promise<void>;
+    const settle = async (): Promise<void> => { for (let round = 0; round < 8; round += 1) await act(async () => { await Promise.resolve(); }); };
+    const rangesAsked = (): ReadonlySet<string> => new Set(getCalendarMock.mock.calls.map(([, from, to]) => `${from.slice(0, 13)} to ${to.slice(0, 13)}`));
+
+    /** Half past one on Wednesday morning, with a dinner on each of the two days that the board may be for. */
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: OPENED });
+      forgetBoundaryHours();
+      const settings = deferred<unknown>();
+      settingsMock.get.mockReturnValue(settings.promise);
+      hourIs = async (own) => { settings.resolve(own); await settle(); };
+      const dinner = (day: string, id: string, title: string): CalendarResponse["entries"][number] => ({
+        ...liveBooking(), id: `00000000-0000-4000-8000-0000000000${id}`, title, startsAt: `2026-01-${day}T19:00:00.000Z`, endsAt: `2026-01-${day}T23:00:00.000Z`,
+      } as CalendarResponse["entries"][number]);
+      const booked = [dinner("20", "d1", "Tuesday's dinner"), dinner("21", "d2", "Wednesday's dinner")];
+      getCalendarMock.mockImplementation((_venueId, from, to) => Promise.resolve(calendarFixture(booked.filter((entry) => entry.endsAt > from && entry.startsAt < to))));
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("asks for the day that ends at the standard hour at once, and shows it when the venue says the same", async () => {
+      renderBoard();
+      await settle();
+      expect(rangesAsked()).toEqual(new Set(["2026-01-20T00 to 2026-01-21T04"]));
+      expect(screen.queryByText("Tuesday's dinner")).toBeNull();
+      expect(screen.getByText("Loading the day’s bookings…")).toBeTruthy();
+      await hourIs({ dayBoundaryHour: 4 });
+      expect(screen.getByText("Tuesday's dinner")).toBeTruthy();
+      expect(rangesAsked().size).toBe(1);
+    });
+
+    it("shows nothing of that day to a venue whose own ends at midnight", async () => {
+      renderBoard();
+      await settle();
+      expect(screen.queryByText("Tuesday's dinner")).toBeNull();
+      await hourIs(null);
+      expect(rangesAsked()).toEqual(new Set(["2026-01-20T00 to 2026-01-21T04", "2026-01-21T00 to 2026-01-22T00"]));
+      expect(screen.getByText("Wednesday's dinner")).toBeTruthy();
+      expect(screen.queryByText("Tuesday's dinner")).toBeNull();
+    });
+
+    it("shows the day after three seconds when the venue's hour does not come", async () => {
+      renderBoard();
+      await settle();
+      await act(async () => { await vi.advanceTimersByTimeAsync(BOUNDARY_WAIT_MS - 1); });
+      expect(screen.queryByText("Tuesday's dinner")).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(screen.getByText("Tuesday's dinner")).toBeTruthy();
     });
   });
 
@@ -4205,9 +4264,11 @@ describe("DayBoardPage: who comes to the building", () => {
       await settle();
       return screen.getByRole("region", { name: "Suppliers" });
     };
-    /** The board left, and opened again on a line where the venue's settings cannot be read at first. */
+    /** The board left, and opened again on a line where the venue's settings cannot be read at first. As this tab last
+     *  read them, the day ended at midnight: the hour has been chosen since. */
     const comeBack = async (): Promise<void> => {
       cleanup();
+      noteBoundaryHour(VENUE, 0);
       settingsMock.get.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
       renderBoard();
       await settle();
@@ -4313,6 +4374,10 @@ describe("DayBoardPage: who comes to the building", () => {
       return Promise.resolve(undone);
     });
     renderBoard();
+    // The day is read once more when the venue's own hour is in, and its slots are drawn anew: a button
+    // found before that is off the page by the time it is pressed.
+    const midnights = dayRange(0);
+    await waitFor(() => { expect(getCalendarMock.mock.calls.some(([, from, to]) => from === midnights.from && to > midnights.to)).toBe(true); });
     fireEvent.click(await screen.findByRole("button", { name: /^Dinner,/u }));
     const section = await screen.findByRole("region", { name: "Suppliers" });
     // The floor takes their arrival back by mistake: not in, not late, not gone today, and still listed.

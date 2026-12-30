@@ -14,7 +14,7 @@ This file is written so a non-engineer can follow it. Every step says exactly wh
 - **🤖 Claude does** — I execute via MCPs, CLI, or code. You don't need to do anything beyond telling me "go".
 
 
-**A secret never goes through a chat.** Set each key and password yourself, on the site of the service that needs it: Railway for the API, Vercel for the web app, GitHub for the workflows. On GitHub it goes in the environment that the job names (**Settings** → **Environments**), never among the repository's own secrets: `scheduled-jobs` for the jobs that run on a schedule, `Production` for the Deploy workflow. This guide is from April 2026, before the first launch. Where a step below still says to paste or send one to Claude, or has Claude hand one back, do this instead.
+**A secret never goes through a chat.** Set each key and password yourself, on the site of the service that needs it: Railway for the API, Vercel for the web app, GitHub for the workflows. On GitHub it goes in the environment that the job names (**Settings** → **Environments**), never among the repository's own secrets: `scheduled-jobs` for the jobs that run on a schedule, `Production` for the Deploy workflow. This guide is from April 2026, before the first launch.
 
 
 ---
@@ -68,7 +68,7 @@ Tick each box when done. After each one, set the credential(s) on the site that 
 1. If you bought the domain at Cloudflare, you already have an account — skip to step 3.
 2. Otherwise: sign up at https://dash.cloudflare.com/sign-up → add your domain → follow the wizard to change your nameservers to Cloudflare's.
 3. Once your domain is managed at Cloudflare, DNS changes happen inside the Cloudflare dashboard.
-4. ✅ Send Claude: **"Cloudflare is set up"**. No token needed yet — I'll ask later if I need to automate DNS.
+4. ✅ Send Claude: **"Cloudflare is set up"**. No token is needed, and one is never asked for in a chat.
 
 
 ### 1.3 🧑 Railway account — `[BLAKE]`
@@ -113,12 +113,12 @@ Tick each box when done. After each one, set the credential(s) on the site that 
    - Endpoint URL: `https://api.<your-domain>/webhooks/clerk` (you won't have this URL yet — come back to this step after Phase 3).
    - Events: `user.created`, `user.updated`, `user.deleted`.
    - Save. Then click the newly-created endpoint and copy its **Signing Secret** (starts `whsec_...`).
-7. ✅ Send Claude:
+7. ✅ Set these yourself in Railway (`@omnitwin/api`, production), never in a chat:
    ```
-   CLERK_PUBLISHABLE_KEY=pk_live_...
    CLERK_SECRET_KEY=sk_live_...
    CLERK_WEBHOOK_SECRET=whsec_...   # once you've set the endpoint URL
    ```
+   The publishable key goes to the web app: `VITE_CLERK_PUBLISHABLE_KEY` in Vercel.
 
 
 ### 1.6 🧑 Resend verified domain — `[BLAKE]`
@@ -149,7 +149,7 @@ Tick each box when done. After each one, set the credential(s) on the site that 
    - Access Key ID
    - Secret Access Key
    - Account ID (visible on the R2 overview page, top right)
-5. ✅ Send Claude:
+5. ✅ Set these yourself in Railway (`@omnitwin/api`, production), never in a chat:
    ```
    R2_ACCOUNT_ID=...
    R2_ACCESS_KEY_ID=...
@@ -173,7 +173,7 @@ Tick each box when done. After each one, set the credential(s) on the site that 
 **Goal:** a separate database for production (isolated from dev so you can't accidentally break prod data while developing).
 
 
-**Option A — let Claude do it (faster):** just send me the message **"Create the Neon production branch"**. I'll use the Neon MCP to create a branch called `production` off the current main, and hand you back its connection string.
+**Option A — let Claude do it (faster):** just send me the message **"Create the Neon production branch"**. I'll use the Neon MCP to create a branch called `production` off the current main, and you copy its connection string yourself, as in the last two steps below.
 
 
 **Option B — DIY:**
@@ -181,7 +181,7 @@ Tick each box when done. After each one, set the credential(s) on the site that 
 2. Click your project (the one with `ep-dawn-glitter`...).
 3. Left sidebar → **Branches** → **Create Branch**. Name: `production`. Parent: `main`.
 4. Click the new branch → copy the **pooled connection string** (the one that says `-pooler` in the hostname).
-5. ✅ Send Claude: `DATABASE_URL=postgresql://...neon.tech/neondb?sslmode=require&channel_binding=require`
+5. ✅ Set it yourself as `DATABASE_URL`, never in a chat: in Railway (`@omnitwin/api`, production), and in GitHub's environment `Production` for the Deploy workflow. It looks like `postgresql://...neon.tech/neondb?sslmode=require&channel_binding=require`.
 
 
 ### 1.9 🧑 Sentry project — `[BLAKE]`
@@ -194,7 +194,7 @@ Tick each box when done. After each one, set the credential(s) on the site that 
 2. Create project → Platform: **Node.js**. Name: `omnitwin-api`.
 3. On the "Install the SDK" screen you're shown a DSN — copy it (format: `https://abc123@o123.ingest.sentry.io/456`).
 4. Create a second project for the frontend: Platform **React**. Name: `omnitwin-web`. Copy its DSN too.
-5. ✅ Send Claude:
+5. ✅ Set these yourself, the first in Railway (`@omnitwin/api`, production), the second in Vercel:
    ```
    SENTRY_DSN=https://...@o....ingest.sentry.io/...    # API
    VITE_SENTRY_DSN=https://...@o....ingest.sentry.io/...  # web
@@ -213,18 +213,21 @@ Tick each box when done. After each one, set the credential(s) on the site that 
 4. Settings → Developers → API Keys. Copy:
    - Publishable key (`pk_live_...` or `pk_test_...` — use test while building)
    - Secret key (`sk_...`)
-5. Settings → Developers → Webhooks → **+ Add endpoint**. URL: `https://api.your-domain.com/webhooks/stripe` (you'll set this up after Phase 3). Events: `customer.subscription.*`, `invoice.*`. Copy the signing secret (`whsec_...`).
-6. ✅ Send Claude:
+5. Settings → Developers → Webhooks → **+ Add endpoint**. URL: `https://api.your-domain.com/webhooks/stripe` (you'll set this up after Phase 3). Events: the seven that the API reads (`checkout.session.completed`, `.async_payment_succeeded`, `.async_payment_failed` and `.expired`, `payment_intent.succeeded` and `.payment_failed`, `charge.refunded`). Copy the signing secret (`whsec_...`).
+6. ✅ Set these yourself in Railway (`@omnitwin/api`, production), never in a chat:
    ```
-   STRIPE_SECRET_KEY=sk_live_...
-   STRIPE_PUBLISHABLE_KEY=pk_live_...
+   STRIPE_SECRET_KEY=sk_test_...
    STRIPE_WEBHOOK_SECRET=whsec_...
+   STRIPE_DEPOSIT_VENUE_SLUG=...   # the one venue whose Stripe account this is
    ```
+   Use the **test** key. The API does not start with a live one until payments go live, and that is a change of its own ([deposits](engineering/deposits-and-signatures.md)).
 7. **Decision I need from you:** your pricing model. Options:
-   - **Per-venue flat fee**, e.g. £199/mo per venue with unlimited events
-   - **Per-event**, e.g. £30/event hosted
+   - **Per-venue flat fee**, with unlimited events
+   - **Per-event**, for each event hosted
    - **Per-seat** (staff users)
    - **Hybrid** (base fee + overage)
+
+   Set the prices themselves in Stripe. They are not kept in this repository, which anybody can read.
 
 
 ### 1.11 🧑 Better Stack account — `[BLAKE]`
@@ -249,7 +252,7 @@ Tick each box when done. After each one, set the credential(s) on the site that 
 
 1. Go to https://grafana.com/products/cloud/ → sign up for **Free tier**.
 2. Create a stack. In **Prometheus** → **Send Metrics** → **Remote Write** or **Scrape URL** settings.
-3. ✅ Send Claude: your Grafana Cloud Prometheus URL + API key.
+3. ✅ Send Claude: your Grafana Cloud Prometheus URL. The API key stays with you.
 4. (Alternative if you'd rather not: skip this for now. Railway's built-in metrics view is enough for month-1 ops.)
 
 
@@ -273,7 +276,7 @@ Tick each box when done. After each one, set the credential(s) on the site that 
 1. Go to https://posthog.com/ → Cloud sign-up (free up to 1M events/month).
 2. Create project: `OMNITWIN`.
 3. Copy **Project API Key** and **host URL**.
-4. ✅ Send Claude:
+4. ✅ Set these yourself in Vercel:
    ```
    VITE_POSTHOG_KEY=phc_...
    VITE_POSTHOG_HOST=https://eu.i.posthog.com
@@ -340,7 +343,7 @@ After you own the domain and have Cloudflare set up, you'll need these DNS recor
 ## Phase 3 — Infrastructure I provision for you
 
 
-Once you've done Phase 1 and sent me the credentials, **tell me "go"** and I'll execute:
+Once you've done Phase 1 and set the keys yourself, **tell me "go"** and I'll execute:
 
 
 ### 3.1 🤖 Railway project
@@ -363,7 +366,7 @@ Once you've done Phase 1 and sent me the credentials, **tell me "go"** and I'll 
 - Via Neon MCP, create branch `production` off current main.
 - Apply migrations `0012` → `0016` (currently un-applied per memory).
 - Verify schema via `describe_table_schema`.
-- Hand you the connection string → I also paste it into Railway.
+- You set its connection string yourself, in Railway and on GitHub (Phase 1.8).
 
 
 ### 3.4 🤖 GitHub Actions CI
@@ -616,109 +619,6 @@ Keep this list current; publish at `https://your-domain.com/trust/sub-processors
 
 ---
 
-## Phase 8 — Billing & pricing (how much you charge customers)
-
-This is how we turn "people use the app" into "money in the bank account." Everything below is a DRAFT — you need to sign off each number before I wire it into Stripe.
-
-### 8.1 The public pricing ladder (for anyone who finds us)
-
-Four levels, each a clear step up. Chosen to undercut Cvent (the enemy — they start at ~$5k/year with mandatory sales calls) while still being a real business.
-
-| Tier | Price | What you get | Who it's for |
-|---|---|---|---|
-| **Free trial** | £0 for 14 days, no credit card | 1 venue, 3 staff, 20 events, all features | Anyone who wants to try it |
-| **Starter** | **£99 / month** | 1 venue, 3 staff, 24 events per year, email support (reply within 24h) | Single community halls, small independent venues |
-| **Pro** | **£299 / month** | 1 venue, 10 staff, unlimited events, API access, priority email support (reply within 4h), private Slack channel | Busy wedding venues, commercial halls |
-| **Enterprise** | **From £999 / month** (custom quote) | Multiple venues, SSO with your company login, signed DPA, SOC 2 report, dedicated customer-success person, 99.9% uptime SLA, custom onboarding | Hotel groups, universities, event-management chains |
-
-**How we bill it:** Stripe subscriptions, monthly or annual (10% off annual). VAT automatic via Stripe Tax. Customers can upgrade / downgrade / cancel themselves from their billing portal.
-
-**Why these numbers work:**
-
-- **£99 Starter** is small enough that a single community-hall manager can say yes without board approval (£1,188/year is below most "ask my line manager" thresholds in the UK).
-- **£299 Pro** is where most venues naturally fit. It's £3,588/year — still comfortably in "director's signing authority" territory.
-- **Enterprise** is custom because big companies expect it to be; they also want to negotiate. The £999/mo floor prevents you accidentally selling your most demanding customers too cheap.
-
-**What we could add later (not at launch):**
-
-- Annual pricing discount (10% off for 12 months up-front)
-- £49/mo "Solo" tier for freelance event planners (not venues) — only if demand materialises
-- Add-ons: extra venues (£79/mo each in Pro, bundled in Enterprise), extra staff seats (£15/mo each over the cap), white-label branding (£199/mo)
-
-### 8.2 Trades Hall Glasgow — the at-cost rate
-
-Trades Hall is Customer 0 and contributed to development. Their rate should reflect that — it should cover our actual cost of serving them, not our public price.
-
-**Our actual cost to serve them alone (per month):**
-
-| Line item | Why | Cost |
-|---|---|---|
-| Railway (API hosting) | One small API, low traffic | ~£7 |
-| Neon (database) | Under 500 MB for a while; £0 while under, £15 once over | £0 → £15 |
-| Vercel (web hosting) | Free hobby tier covers 1 venue easily | £0 |
-| Cloudflare (DNS + CDN + R2) | Pennies for uploaded photos/PDFs | ~£1 |
-| Clerk (auth) | Well under 10k MAU free tier | £0 |
-| Resend (email) | Under 3k emails/mo free tier | £0 |
-| Sentry (errors) | Free dev tier | £0 |
-| Better Stack (uptime) | Free tier | £0 |
-| Termly (legal pages) | £8/mo split across all customers → £8 while they're only customer | £0 → £8 |
-| Stripe fees | 1.4% + 20p on £29 = 60p | ~£1 |
-| **TOTAL marginal cost** | | **~£10–£30/mo** |
-
-**Three offers to choose from:**
-
-| Option | Offer | Why choose this |
-|---|---|---|
-| **A — Partner rate** | **£29/month, locked in for 3 years** | Simple. Covers our cost with a small buffer. Blake's bank balance doesn't take a hit. Trades Hall feels respected, not patronised. |
-| **B — Gratitude year** | **Free for 12 months, then £29/mo** | Most generous. Perfect if you want to say "thank you for trusting us" loudly. Downside: gets awkward if they start asking for Enterprise-grade features during the free period. |
-| **C — Case study trade** | **£19/month forever** in exchange for a public written case study + 2-minute video testimonial | Lowest recurring cost to them. Biggest marketing payoff for us — that testimonial is worth 3 new customers over the next year. Best if you're comfortable asking them. |
-
-**My pick:** **Option C** if you're comfortable asking — the testimonial pays for itself ~10x over the first year. **Option A** if you'd rather not ask for a favour. **Option B** is the "friendliest" but leaves the most money on the table.
-
-**What you need to decide:** which letter (A, B, or C)?
-
-✅ Send Claude: **"Trades Hall rate: A / B / C"** and I'll wire it into Stripe as a coupon or custom price.
-
-### 8.3 Free trial mechanics
-
-Here's how the 14-day free trial works in practice:
-
-1. New customer goes to `https://omnitwin.com/pricing` → clicks "Start free trial" on any paid tier.
-2. They sign up with Clerk — email + password, or Google. **No credit card asked.**
-3. They get full access to whichever tier they picked. No feature gating.
-4. On day 10, we email them: "Your trial ends in 4 days. Add a card to keep going."
-5. On day 14, if no card added, their workspace goes **read-only** — they can still see their data but can't create new events. This is kinder than deleting and recovers ~20% of expired trials.
-6. If card added → seamless conversion to paid; no interruption.
-
-**Why no credit card up front:** it roughly doubles trial conversion rates. The downside (tyre-kickers / bot signups) is manageable because our unit economics don't suffer much from idle accounts — they cost us pennies.
-
-**Abuse protection:** rate-limit trial creation to 1 per IP per 24h. Abuse-flagged accounts auto-suspend.
-
-### 8.4 What I'll build once you sign off
-
-- Pricing page at `https://omnitwin.com/pricing`
-- Stripe products + prices matching the tiers above
-- Free-trial logic in the API (Clerk webhook → start 14-day trial → expiry job)
-- Customer-billing portal (`/billing` in-app, wraps Stripe Portal)
-- Admin override: you can set any customer's price manually (for Trades Hall + future sweetheart deals)
-- Invoice footer: VAT number, company name + address from Phase 1.17, ToS/Privacy links
-
-### 8.5 Revenue math (back of envelope)
-
-If you hit these customer counts, here's the monthly recurring revenue (MRR):
-
-| Customers | Breakdown | MRR | Annual |
-|---|---|---|---|
-| 1 (Trades Hall only) | 1 × Option A £29 | £29 | £348 |
-| 10 | 1 × TH + 6 × Starter + 3 × Pro | £1,520 | £18,240 |
-| 50 | 1 × TH + 25 × Starter + 20 × Pro + 4 × Enterprise | £12,520 | £150,240 |
-| 200 | 1 × TH + 60 × Starter + 100 × Pro + 39 × Enterprise | £74,520 | £894,240 |
-
-Your infrastructure cost at 200 customers is ~£2–3k/mo. Gross margin: ~95%. Enterprise customers are the lever — one signed £2k/mo enterprise deal equals twenty Starter customers.
-
----
-
-
 ## Appendix A — Every service with pricing
 
 
@@ -845,6 +745,6 @@ Sorted by "need it at launch" → "need it at enterprise".
 ---
 
 
-**Last updated:** 2026-04-19; the lines on secrets on 22 December 2026 · Living doc — keep it current as we go.
+**Last updated:** 2026-04-19; the lines on secrets and on prices on 29 December 2026 · Living doc — keep it current as we go.
 
 

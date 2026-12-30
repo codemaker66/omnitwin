@@ -10,6 +10,7 @@ import { decisionAge } from "../lib/decision-age.js";
 import { NAV_KEYS, overviewMove, type NavPlace } from "../lib/overview-nav.js";
 import { BookingState } from "./BookingState.js";
 import { BOARD_COPY } from "../board-copy.js";
+import { SiteImage } from "../../../components/shared/SiteImage.js";
 
 export interface BoardOverviewProps {
   readonly rooms: readonly CalendarRoom[];
@@ -116,7 +117,7 @@ export const BoardOverview = memo(function BoardOverview({ venueSlug, rooms, ent
           const roomCells = index.cells.get(room.id);
           return <div key={room.id} className="diary-overview-row" data-diary-room={room.id}>
             <div className="diary-overview-room">
-              {photo === null ? null : <img src={photo.src} srcSet={photo.srcSet} sizes={DIARY_ROOM_PHOTO_SIZES} alt=""
+              {photo === null ? null : <SiteImage src={photo.src} srcSet={photo.srcSet} sizes={DIARY_ROOM_PHOTO_SIZES} alt=""
                 width={photo.width} height={photo.height} style={{ objectPosition: photo.objectPosition }} loading="lazy" decoding="async"
                 onError={(event) => { event.currentTarget.hidden = true; }} />}
               <div><h2>{room.name}</h2>{reception !== null ? <span>{reception} reception</span> : null}

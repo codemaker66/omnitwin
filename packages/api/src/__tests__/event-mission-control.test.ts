@@ -1,18 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import Fastify, { type FastifyInstance } from "fastify";
-import { DrizzleQueryError, getTableColumns, getTableName } from "drizzle-orm";
+import { DrizzleQueryError } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDb, type Database } from "../db/client.js";
-import {
-  eventMissionAcknowledgements,
-  eventMissionEvents,
-  eventMissionIncidents,
-  eventMissionPhases,
-  eventMissionSessions,
-  eventMissionTasks,
-  eventMissions,
-} from "../db/schema.js";
 import { eventMissionEventRoutes, eventMissionRoutes } from "../routes/event-mission-control.js";
 import {
   canTransitionEventMission,
@@ -90,46 +81,8 @@ describe("event mission state machines", () => {
 });
 
 describe("event mission persistence contract", () => {
-  it("exports every mission projection, event, acknowledgement, and presence table", () => {
-    expect([
-      eventMissions,
-      eventMissionPhases,
-      eventMissionTasks,
-      eventMissionIncidents,
-      eventMissionEvents,
-      eventMissionAcknowledgements,
-      eventMissionSessions,
-    ].map(getTableName)).toEqual([
-      "event_missions",
-      "event_mission_phases",
-      "event_mission_tasks",
-      "event_mission_incidents",
-      "event_mission_events",
-      "event_mission_acknowledgements",
-      "event_mission_sessions",
-    ]);
-    expect(getTableColumns(eventMissions).baseline).toBeDefined();
-    expect(getTableColumns(eventMissionTasks).revision).toBeDefined();
-    expect(getTableColumns(eventMissionTasks).spatialAnchors).toBeDefined();
-    expect(getTableColumns(eventMissionEvents).sequence).toBeDefined();
-    expect(getTableColumns(eventMissionEvents).idempotencyKey).toBeDefined();
-  });
-
-  it("pins event scope, CAS, idempotency, append-only sequence, and active-state constraints in migration 0046", async () => {
-    const [migration, journal, service] = await Promise.all([
-      readFile(resolve("drizzle/0046_event_mission_control.sql"), "utf-8"),
-      readFile(resolve("drizzle/meta/_journal.json"), "utf-8"),
-      readFile(resolve("src/services/event-mission-control.ts"), "utf-8"),
-    ]);
-    expect(journal).toContain('"tag": "0046_event_mission_control"');
-    expect(migration).toContain('CONSTRAINT "event_missions_event_handoff_fk"');
-    expect(migration).toContain('CONSTRAINT "event_mission_phases_event_phase_fk"');
-    expect(migration).toContain('CONSTRAINT "event_mission_tasks_handoff_task_fk"');
-    expect(migration).toContain('"event_mission_events_idempotency_unique"');
-    expect(migration).toContain('"event_mission_events_mission_sequence_unique"');
-    expect(migration).toContain('"payload" ->> \'kind\' = "kind"');
-    expect(migration).toContain('"event_mission_phases_one_active"');
-    expect(migration).toContain('"event_missions_one_live_per_event"');
+  it("pins event scope, CAS and idempotency in the service", async () => {
+    const service = await readFile(resolve("src/services/event-mission-control.ts"), "utf-8");
     expect(service).toContain("eq(eventMissionPhases.revision, parsed.expectedRevision)");
     expect(service).toContain("eq(eventMissionTasks.revision, parsed.expectedRevision)");
     expect(service).toContain("eq(eventMissionIncidents.revision, parsed.expectedRevision)");

@@ -27,7 +27,8 @@
   max-width: 18ch; margin: 0; overflow: hidden; color: inherit; font-size: 1rem;
   font-weight: 550; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap;
 }
-.dashboard-layout-venue .vv-activity-status { color: var(--workspace-ink); font-size: 0.75rem; }
+/* As tall as the name that takes its place; its particles stand a little over that line. */
+.dashboard-layout-venue .vv-activity-status { height: 1.5rem; color: var(--workspace-ink); font-size: 0.75rem; white-space: nowrap; }
 .dashboard-layout-navigation { display: flex; align-items: center; gap: clamp(8px, 1.3vw, 24px); min-width: 0; }
 .dashboard-layout-nav-item {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
@@ -162,6 +163,7 @@
   .dashboard-layout-brand-name { font-size: 1.35rem; }
   .dashboard-layout-venue { border-left: 0; padding: 0; }
   .dashboard-layout-title { max-width: 24ch; font-size: 0.8rem; }
+  .dashboard-layout-venue .vv-activity-status { height: 1.2rem; }
   .dashboard-layout-tools { grid-area: account; align-self: start; gap: 8px; }
   /* On a phone Find is its magnifier alone, a 44 px target beside the account. */
   .dashboard-layout-find { justify-content: center; width: 44px; padding: 0; }

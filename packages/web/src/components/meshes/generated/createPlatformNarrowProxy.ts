@@ -580,9 +580,6 @@ export function createPlatformNarrowProxy(
   root.userData.provenance = "generated";
   root.userData.authority = "presentation-only";
   root.userData.measuredGeometry = false;
-  root.userData.operational = false;
-  root.userData.colliderAuthority = "metadata-only";
-  root.userData.rootScalePolicy = "unit-root";
   root.userData.approximationNotes =
     "Single-view generated reference; rear linkage, folding mechanics, and load rating are not measured.";
   const registry = createRuntimeRegistry(root);
@@ -608,7 +605,6 @@ export function createPlatformNarrowProxy(
   root.userData.canonicalDimensionsMetres = [
     PLATFORM_WIDTH_METRES, PLATFORM_HEIGHT_METRES, PLATFORM_DEPTH_METRES,
   ];
-  root.userData.operationalSupportPlaneY = PLATFORM_HEIGHT_METRES;
   root.userData.evidenceSource =
     "packages/web/src/assets/generated-furniture/provenance-manifest-v1.json#platform-narrow";
   root.userData.evidenceImage =

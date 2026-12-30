@@ -235,7 +235,8 @@ export function useSupplierArrivals(
     if (venueId === null || key === "") return;
     const reading = new AbortController();
     const landedBefore = landed.current;
-    setHeld((current) => (current?.key === key ? { ...current, reading: true } : { key, status: "loading", arrivals: NONE, reading: true }));
+    // With nothing held it is loading (below), so a board that opens is not drawn again to say so.
+    setHeld((current) => (current?.key === key ? { ...current, reading: true } : null));
     listSupplierArrivals(venueId, readFromMs, range.toMs, reading.signal)
       .then((arrivals) => {
         if (reading.signal.aborted) return;
@@ -287,11 +288,13 @@ export function useSupplierArrivals(
   /** Put an arrival as it now stands into the day, or off the day if it is not due on it; and into its booking's read. */
   const settle = useCallback((forKey: string, arrival: SupplierArrival | null, goneId?: string) => {
     setHeld((current) => {
-      if (current?.key !== forKey) return current;
-      const others = current.arrivals.filter((item) => item.id !== (arrival?.id ?? goneId));
+      // Nothing is held until the day's first read lands. A supplier saved before that stands at once all the same.
+      const day = current ?? { key: forKey, status: "loading" as const, arrivals: NONE, reading: true };
+      if (day.key !== forKey) return current;
+      const others = day.arrivals.filter((item) => item.id !== (arrival?.id ?? goneId));
       const dueMs = arrival === null ? Number.NaN : Date.parse(arrival.arrivesAt);
       const read = arrival !== null && dueMs >= readFromMs && dueMs < range.toMs;
-      return { ...current, arrivals: read ? [...others, arrival].sort(byStart) : others };
+      return { ...day, arrivals: read ? [...others, arrival].sort(byStart) : others };
     });
     setOfBookingHeld((current) => {
       if (current === null) return current;
@@ -450,7 +453,7 @@ export function useSupplierArrivals(
   }, [bookingKey, bookingId, ofBookingHeld]);
   return {
     status: key === "" ? "idle" : mine?.status ?? "loading",
-    reading: mine?.reading ?? false,
+    reading: mine?.reading ?? key !== "",
     arrivals,
     earlier,
     byBooking,

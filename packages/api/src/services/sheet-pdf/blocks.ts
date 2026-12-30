@@ -344,7 +344,7 @@ export function facts(flow: Flow, sheet: HallkeeperSheetV2, eventNotGoingAhead =
 
 type DayContact = NonNullable<NonNullable<HallkeeperSheetV2["instructions"]>["dayOfContact"]>;
 
-/** One care fact: its place set apart from its words when the planner wrote "place: words". */
+/** One care fact: its place set apart from its words when the planner wrote "place: words". On the setup sheet a place may stand alone, above the lines below it. */
 export interface CareLine { readonly place: string | null; readonly words: string }
 
 /** A note's sentences: a break after ".", "!" or "?" where a capital or a digit follows. */
@@ -369,8 +369,21 @@ function typedCareLines(text: string): CareLine[] {
   return text.split(/[\r\n]+/u).flatMap((line) => sentences(line)).map((sentence) => careLine(sentence));
 }
 
+/**
+ * A note as the setup sheet lists it: the same, but a short line that ends in a colon ("Table 5:") is the place of what is typed below it.
+ * Above another place it keeps its colon: a table left empty in a list never looks as if it shared the next one's allergy.
+ */
+function sheetCareLines(text: string): CareLine[] {
+  return typedCareLines(text).map((line, index, all) => {
+    const next = all[index + 1];
+    const place = line.place === null && next !== undefined ? /^(.{1,40}?)\s*:$/u.exec(line.words)?.[1] : undefined;
+    if (place === undefined || next === undefined) return line;
+    return { place: next.place !== null || next.words.endsWith(":") ? `${place}:` : place, words: "" };
+  });
+}
+
 export interface CareFacts {
-  /** The allergy notes, then the access needs: one fact a line, in the words Keep in view uses on screen. */
+  /** The allergy notes, then the access needs: one fact a line, in the words Keep in view uses on screen; a second table never under the first one's place. */
   readonly lines: readonly CareLine[];
   /** For the day's cover: the allergy notes alone, a typed line never run on into the next. */
   readonly allergies: readonly CareLine[];
@@ -394,8 +407,8 @@ export function careFacts(sheet: HallkeeperSheetV2): CareFacts {
   const needs = accessNeeds(instructions?.accessibility ?? null);
   return {
     lines: [
-      ...sentences(allergies?.notes ?? "").map((sentence) => careLine(sentence)),
-      ...needs.flatMap((need) => sentences(need)).map((sentence) => careLine(sentence)),
+      ...sheetCareLines(allergies?.notes ?? ""),
+      ...needs.flatMap((need) => sheetCareLines(need)),
     ],
     allergies: typedCareLines(allergies?.notes ?? ""),
     access: needs.flatMap((need) => typedCareLines(need)),
@@ -457,15 +470,32 @@ const NONE_RECORDED = "None recorded on this sheet";
 /** Space below each care fact. */
 const CARE_GAP = 3;
 
+/** The most room a place asks for: enough for a few headings one below the other, never a page of them. */
+const CARE_KEPT = 120;
+
+/** The care facts as slices. A place asks room for what it leads to, down to the first line of words, so no page ends with a table whose allergy is overleaf. */
+function careLineUnits(doc: Doc, lines: readonly CareLine[], look: PanelLook, x: number, width: number): Unit[] {
+  const units: Unit[] = [];
+  let below = 0;
+  for (const line of [...lines].reverse()) {
+    const words = line.words.length > 0 ? panelText(doc, look, TYPE.careWords, line.words, x, width, CARE_GAP) : [];
+    units.unshift(...words);
+    below = words[0]?.height ?? below;
+    const place = line.place === null ? [] : panelText(doc, look, TYPE.carePlace, line.place, x, width);
+    for (const slice of place.reverse()) {
+      below = Math.min(below + slice.height, CARE_KEPT);
+      units.unshift({ ...slice, need: below });
+    }
+  }
+  return units;
+}
+
 /** Keep in view's care as slices for a lane: the allergies and access needs, one fact a line, then the meals. */
 function careUnits(doc: Doc, sheet: HallkeeperSheetV2, look: PanelLook, x: number, width: number): Unit[] {
   const care = careFacts(sheet);
   const units: Unit[] = [panelHeading(doc, look, TYPE.overlineAlert, "Keep in view", x, width, PANEL_PAD)];
   if (care.lines.length === 0 && care.counts === null) units.push(...panelText(doc, look, TYPE.bodyQuiet, NONE_RECORDED, x, width, 4));
-  for (const line of care.lines) {
-    if (line.place !== null) units.push(...panelText(doc, look, TYPE.carePlace, line.place, x, width));
-    units.push(...panelText(doc, look, TYPE.careWords, line.words, x, width, CARE_GAP));
-  }
+  units.push(...careLineUnits(doc, care.lines, look, x, width));
   if (care.counts !== null) units.push(...panelText(doc, look, TYPE.strong, care.counts, x, width, 2));
   if (care.meals !== null) units.push(...panelText(doc, look, TYPE.bodyDim, care.meals, x, width, 2));
   return units;

@@ -2,7 +2,6 @@ import Fastify, { type FastifyInstance } from "fastify";
 import rateLimit from "@fastify/rate-limit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  SheetPaperCheckQuerySchema,
   SheetPaperCheckResultSchema,
   SheetPaperQrSchema,
   parseSheetPaperLink,
@@ -78,13 +77,6 @@ describe("the paper check rule", () => {
       .toEqual({ state: "retired" });
   });
 
-  it.each(["rejected", "withdrawn"])("never calls a %s layout closed, because it can be submitted again", (reviewStatus) => {
-    expect(decideSheetPaperCheck(facts({
-      claim: { kind: "working" }, named: null,
-      config: { reviewStatus, approvedAt: null }, latestApproved: null,
-    }))).toEqual({ state: "not_approved" });
-  });
-
   it("does not retire a layout whose status it does not recognise", () => {
     expect(decideSheetPaperCheck(facts({
       claim: { kind: "working" }, named: null,
@@ -97,7 +89,8 @@ describe("the paper check rule", () => {
       .toEqual({ state: "superseded", currentVersion: 7 });
   });
 
-  it.each(["draft", "submitted", "under_review", "changes_requested"])(
+  // A rejected or withdrawn layout can be submitted again, so it is never called closed.
+  it.each(["draft", "submitted", "under_review", "changes_requested", "rejected", "withdrawn"])(
     "says a draft copy is not approved while the layout is %s",
     (reviewStatus) => {
       expect(decideSheetPaperCheck(facts({
@@ -236,10 +229,5 @@ describe("GET /public/sheet-check", () => {
     }
     expect((await app.inject({ method: "GET", url })).statusCode).toBe(429);
     expect(check).toHaveBeenCalledTimes(SHEET_CHECK_RATE_LIMIT.max);
-  });
-
-  it("accepts exactly the query shapes the printed links use", () => {
-    expect(SheetPaperCheckQuerySchema.safeParse({ s: V7, v: "7", h: "0123456789abcdef" }).success).toBe(true);
-    expect(SheetPaperCheckQuerySchema.safeParse({ c: CONFIG }).success).toBe(true);
   });
 });

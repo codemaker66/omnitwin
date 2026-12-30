@@ -6,7 +6,7 @@
 - Source: the reading of the whole code from 24 to 26 December 2026, and the owner's yes of 28 December. Of its findings on the web app's tests, 183 belong to
   this step. The planner's own tests are a later step.
 
-## What went: 1,652 lines net in 92 files
+## What went: 1,647 lines net in 92 files
 
 | What | Lines | Where |
 | --- | --- | --- |
@@ -18,7 +18,9 @@
 The helpers' tests lose 571 lines and gain 9, in 42 files; the pages' lose 1,132 and gain 17, in 49. The runner counts 917 cases before and 854 after
 in the first, 1,256 and 1,157 in the second. Each reason is a commit of its own, three for the helpers and four for the pages. Two commits bring checks:
 
-- The photographs of the About page were asked for only as a number of pictures. A case names each of them now (`fresh.test.tsx`).
+- The photographs of the About page were asked for only as a number of pictures. A case names each of them now (`fresh.test.tsx`). Since T-1080 the four rooms'
+  photographs there have no address until somebody goes down the page, so the case goes down it first and asks for the rooms' own by name: without that it would
+  have looked at none of them and stayed green.
 - A fresh reader broke what stays and found two rules that only words in a page's source had held. Both words are asked again, as they were: that the plan's
   picture shows the scene on the screen (`save-send-panel.test.ts`), and that a phone's room builds no dome (`room-mesh.test.ts`). The dome starts hidden, so the
   test that draws the room does not see it. Four notes that no longer fitted are put right.
@@ -67,6 +69,9 @@ Of the 183 findings, 71 went as the reading asked, 38 went in part, 52 stay, and
   types of the web app, the web tests that the changes touch (777 files, 17,336 cases pass, 22 skip themselves there) and the browser cases (434 pass, 54 skip
   themselves there) are green.
 - The ninth commit changes five test files and nothing else. They were run by themselves: 51 cases, all pass. Each of its two checks turns red when its rule is broken.
+- Master was taken in once, because T-1080 changes the About page's test file too. The three test files that this step and the newer master both change were run on
+  the joined code: 109 cases, all pass. The case on the photographs turns red when a room's photograph or one of its sizes is not there, when the rooms'
+  photographs come without their sizes, and when the case does not go down the page.
 - Everything runs again in the pull request's own CI.
 
 To see what a file held: `git log -p -- <path>`. Going back: a plain revert, which was tried.

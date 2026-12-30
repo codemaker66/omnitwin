@@ -127,14 +127,12 @@ export interface ConnectionState {
 
 /** Remembers when the socket went down and whether it was ever up. */
 export function useConnectionState(connected: boolean): ConnectionState {
-  const [state, setState] = useState<ConnectionState>({ droppedAtMs: null, everConnected: false });
+  // A board that opens has no socket yet: down from then on, until the first one is up.
+  const [state, setState] = useState<ConnectionState>(() => ({ droppedAtMs: connected ? null : correctedNowMs(), everConnected: connected }));
   useEffect(() => {
-    if (connected) {
-      setState({ droppedAtMs: null, everConnected: true });
-      return;
-    }
     // The instant of the drop is the one that matters; later ticks keep it.
-    setState((current) => ({ droppedAtMs: current.droppedAtMs ?? correctedNowMs(), everConnected: current.everConnected }));
+    setState((current) => ((current.droppedAtMs === null) === connected ? current
+      : { droppedAtMs: connected ? null : correctedNowMs(), everConnected: current.everConnected || connected }));
   }, [connected]);
   return state;
 }

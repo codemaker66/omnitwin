@@ -233,7 +233,6 @@ describe("Reception Room Mobile fine-frontier registration preparation", () => {
     });
     expect(payload.manifestJson.generatedAt).toBe(RECEPTION_MOBILE_FRONTIER_GENERATED_AT);
     expect(payload.runtimeStatus).toBe("internal_ready");
-    expect(payload.runtimeStatus).not.toBe("published");
     expect(payload.evidenceStatus).toBe("unverified");
     expect(JSON.stringify(payload)).not.toContain(PROTECTED_RECEPTION_RUNTIME_PACKAGE_ID);
   });
@@ -463,7 +462,5 @@ describe("Reception Room Mobile fine-frontier registration preparation", () => {
     expect(source).not.toContain("PutObjectCommand");
     expect(source).not.toMatch(/\bdb\s*\.\s*(?:insert|update|delete)\s*\(/u);
     expect(source).not.toContain(".set({");
-    expect(source).toContain("RUNTIME_PACKAGE_REVISION_ENDPOINT");
-    expect(source).toContain("create-only revision API");
   });
 });

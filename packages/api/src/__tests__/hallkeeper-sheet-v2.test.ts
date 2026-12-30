@@ -106,18 +106,6 @@ describe("GET /hallkeeper/:configId/v2 — new phase/zone sheet", () => {
   });
 });
 
-describe("GET /hallkeeper/:configId/sheet — download query param", () => {
-  it("accepts ?download=true (with auth)", async () => {
-    const res = await server.inject({
-      method: "GET",
-      url: `/hallkeeper/${FAKE_CONFIG_ID}/sheet?download=true`,
-      headers: adminAuth,
-    });
-    expect(res.statusCode).not.toBe(400);
-    expect(res.statusCode).not.toBe(401);
-  });
-});
-
 describe("GET /hallkeeper/:configId/data — retired", () => {
   it("returns 404 (route removed when the PDF ported to v2)", async () => {
     const res = await server.inject({

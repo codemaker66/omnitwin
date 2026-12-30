@@ -119,6 +119,17 @@ describe("PageOpening", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
+  // Every test that opens a page through the app's own router can meet this question: its first page takes two seconds
+  // on a machine with too much to do. None of them knows of it, and a request nobody has prepared for fails a test.
+  it("gets an answer from the set-up of all tests, so that no other has to know of the question", async () => {
+    vi.unstubAllGlobals();
+    const asked = vi.spyOn(globalThis, "fetch");
+    const router = open(heldPage("About").page);
+    await act(async () => { await router.navigate("/fresh"); });
+    await pass(2_000);
+    expect(asked.mock.settledResults).toMatchObject([{ type: "fulfilled", value: { status: 200 } }]);
+  });
+
   it("asks nothing for a page that has come, nor for one the person has turned back from", async () => {
     const next = heldPage("About");
     const router = open(next.page);

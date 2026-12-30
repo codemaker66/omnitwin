@@ -19,6 +19,7 @@ import {
   NOT_THERE, afterSave, changedFields, meetStored, openVenueDesk, pickFields, reopenVenueWords, settleField, storedValues, typedValues, venueWords,
   type VenueField, type VenueForm, type VenueWords,
 } from "./venue-settings-form.js";
+import { SiteImage } from "../shared/SiteImage.js";
 import "./VenueSettings.css";
 
 type LoadState = "loading" | "loaded" | "error";
@@ -436,7 +437,7 @@ export function VenueSettings(): ReactElement {
               <p className="venue-settings__kicker">Preview</p>
               <div className="venue-settings__mark" data-ink={markInk(markColour)} style={{ background: markColour }}>
                 {logoUrl.trim().length > 0 && logoUrlIsValid ? (
-                  <img src={logoUrl.trim()} alt="Venue logo preview" />
+                  <SiteImage src={logoUrl.trim()} alt="Venue logo preview" />
                 ) : (
                   <span aria-hidden="true">{markInitials(name || venue.name)}</span>
                 )}

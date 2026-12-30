@@ -53,6 +53,12 @@
   width: 100%;
 }
 
+/* As on the sign-in page (AuthPage.css): never wider than the panel, and in its middle. */
+.auth-modal .cl-cardBox {
+  max-width: 100%;
+  margin-inline: auto;
+}
+
 .auth-modal.auth-modal--social-disabled .cl-socialButtonsBlockButton,
 .auth-modal.auth-modal--social-disabled .cl-dividerRow {
   display: none !important;

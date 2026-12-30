@@ -87,10 +87,6 @@ function readVapid(): VapidConfig | null {
   return subject !== "" && publicKey !== "" && privateKey !== "" ? { subject, publicKey, privateKey } : null;
 }
 
-export function isPushConfigured(): boolean {
-  return readVapid() !== null;
-}
-
 /** The public half, for the browser's subscribe call; null while push is off. */
 export function vapidPublicKey(): string | null {
   return readVapid()?.publicKey ?? null;
@@ -119,7 +115,7 @@ const GONE = new Set([404, 410]);
 const TTL_SECONDS = 300;
 
 export async function sendPush(db: Database, input: PushSendInput, deps: PushDeps = {}): Promise<readonly PushSendRecord[]> {
-  if (deps.send === undefined && !isPushConfigured()) return [];
+  if (deps.send === undefined && readVapid() === null) return [];
   if (input.userIds.length === 0) return [];
   const send = deps.send ?? defaultSender;
   const now = deps.now ?? new Date();

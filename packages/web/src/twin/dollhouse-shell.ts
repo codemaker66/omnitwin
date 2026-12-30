@@ -1013,12 +1013,8 @@ export function pruneShellIslands(
 export interface ShellPruneReport extends ShellPruneOutcome {
   /** Indexed meshes visited. */
   readonly meshes: number;
-  /** Meshes for which a texture grid could be read. */
-  readonly meshesSampled: number;
   /** What the global island pass found and did. */
   readonly islands: ShellIslandOutcome;
-  /** Wall-clock cost of the whole traversal, milliseconds. */
-  readonly elapsedMs: number;
 }
 
 interface GeometryBearing extends Object3D {
@@ -1062,7 +1058,6 @@ export function pruneDollhouseShell(
   root: Object3D,
   thresholds: ShellPruneThresholds = DOLLHOUSE_SHELL_PRUNE,
 ): ShellPruneReport {
-  const startedAt = Date.now();
   // This is COSMETIC repair, and it runs inside a render-phase useMemo. If the
   // root cannot supply world matrices there is no way to do the job — but the
   // honest failure is to leave the shell untouched, not to throw. A torn window
@@ -1075,16 +1070,13 @@ export function pruneDollhouseShell(
     return {
       ...EMPTY_OUTCOME,
       meshes: 0,
-      meshesSampled: 0,
       islands: EMPTY_ISLAND_OUTCOME,
-      elapsedMs: 0,
     };
   }
   root.updateMatrixWorld(true);
   const rootInverse = new Matrix4().copy(root.matrixWorld).invert();
 
   let meshes = 0;
-  let meshesSampled = 0;
   let trianglesBefore = 0;
   let tearsRemoved = 0;
   let alreadyPruned = 0;
@@ -1110,9 +1102,6 @@ export function pruneDollhouseShell(
       return;
     }
     const grid = readTextureGrid(colorMapOf(object.material), thresholds.textureGridSize);
-    if (grid !== null) {
-      meshesSampled += 1;
-    }
     const outcome = pruneShellGeometry(geometry, toShellFrame, grid, thresholds);
     geometry.userData[PRUNED_FLAG] = true;
     trianglesBefore += outcome.trianglesBefore;
@@ -1134,11 +1123,9 @@ export function pruneDollhouseShell(
 
   return {
     meshes,
-    meshesSampled,
     trianglesBefore,
     trianglesAfter,
     tearsRemoved,
     islands,
-    elapsedMs: Date.now() - startedAt,
   };
 }

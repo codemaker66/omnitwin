@@ -1,7 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Client } from "pg";
 import { describe, expect, it } from "vitest";
 
 // ---------------------------------------------------------------------------
@@ -21,9 +20,6 @@ import { describe, expect, it } from "vitest";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const THIS_FILE = "postgres-test-target-guards.test.ts";
-
-/** Loopback to the eye, another server to the client. */
-const LOOKS_LOCAL = "postgresql://postgres@127.0.0.1:55477/venviewer_inventory_ci?host=db.example.invalid&port=5432";
 
 interface Guard {
   readonly file: string;
@@ -52,13 +48,6 @@ function guards(): readonly Guard[] {
 }
 
 describe("the guards on PostgreSQL test targets", () => {
-  it("the reason: a client takes its host and port from the query string, over the address's own", () => {
-    expect(new URL(LOOKS_LOCAL).hostname).toBe("127.0.0.1");
-    const client = new Client({ connectionString: LOOKS_LOCAL });
-    expect(client.host).toBe("db.example.invalid");
-    expect(client.port).toBe(5432);
-  });
-
   it("finds the suites it is meant to hold", () => {
     expect(new Set(guards().map((guard) => guard.file)).size).toBeGreaterThan(80);
   });

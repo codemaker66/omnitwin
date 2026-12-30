@@ -1,8 +1,7 @@
-import { PublicWorkerHealthSchema } from "@omnitwin/types";
+import { PublicWorkerHealthSchema, type JobWorkerStatus } from "@omnitwin/types";
 import Fastify from "fastify";
 import { describe, expect, it } from "vitest";
 import { registerJobWorkerHealth, workerHealth } from "../services/jobs/health.js";
-import type { JobWorkerStatus } from "../services/jobs/worker.js";
 
 // T-702: GET /health/worker, the check from outside. It answers from the
 // worker's memory only, so its rule is a pure function of a status and a
@@ -67,9 +66,6 @@ describe("jobs: the worker's health rule", () => {
     const { statusCode, body } = workerHealth(statusWithACurrentJobAndAFault, NOW);
     expect(statusCode).toBe(503);
     expect(body).toEqual({ worker: "on", started: true, well: false });
-    // Nothing of what the worker is doing, or what went wrong, reaches the public body.
-    expect(Object.keys(body).sort()).toEqual(["started", "well", "worker"]);
-    expect(JSON.stringify(body)).not.toMatch(/email\.send|1111|loop|since|nextWakeAt|lastPassAt/);
   });
 
   it("well is the same fact as a 200 answer, whatever the status holds", () => {

@@ -399,6 +399,38 @@ describe("useSupplierArrivals", () => {
     expect(result.current.ofBooking?.arrivals[0]?.note).toBe("Use the lane");
   });
 
+  it("reads nothing without a day, and says from its first drawing of a day that it is being read", async () => {
+    const read = deferred<SupplierArrival[]>();
+    api.list.mockReturnValue(read.promise);
+    const said: (readonly [string, boolean])[] = [];
+    const { result, rerender } = renderHook(({ range }: { range: typeof SAT | null }) => {
+      const suppliers = useSupplierArrivals(range === null ? null : VENUE, range ?? SAT, true);
+      said.push([suppliers.status, suppliers.reading]);
+      return suppliers;
+    }, { initialProps: { range: null } as { range: typeof SAT | null } });
+    expect([...new Set(said.map(String))]).toEqual(["idle,false"]);
+    expect(api.list).not.toHaveBeenCalled();
+    said.length = 0;
+    rerender({ range: SAT });
+    expect([...new Set(said.map(String))]).toEqual(["loading,true"]);
+    await act(async () => { read.resolve([]); await read.promise; });
+    expect([result.current.status, result.current.reading]).toEqual(["ready", false]);
+  });
+
+  it("shows a supplier saved before the day's first read has come, and still when that read fails", async () => {
+    const slow = deferred<SupplierArrival[]>();
+    api.list.mockReturnValueOnce(slow.promise).mockRejectedValue(new ApiError(502, "No clear answer came back (error 502).", "HTTP_502"));
+    api.create.mockResolvedValueOnce(arrival());
+    const { result } = renderHook(() => useSupplierArrivals(VENUE, SAT, true));
+    const body = { bookingId: BOOKING, supplierName: "The Kelvin Reelers", category: null, arrivesAt: arrival().arrivesAt, leavesBy: null, entrance: null, contact: null, note: null };
+    await act(async () => { await result.current.add(body, "00000000-0000-4000-8000-00000000ce01", TYPED); });
+    expect([result.current.status, result.current.arrivals.map((item) => item.id)]).toEqual(["loading", [BAND]]);
+    // The read from before the save lands without them: it is dropped, and the one after it fails.
+    await act(async () => { slow.resolve([]); await slow.promise; });
+    await waitFor(() => { expect(result.current.status).toBe("failed"); });
+    expect(result.current.arrivals.map((item) => item.id)).toEqual([BAND]);
+  });
+
   it("says a read is on its way, while what it last knew stands", async () => {
     api.list.mockRejectedValueOnce(new Error("offline"));
     const { result } = renderHook(() => useSupplierArrivals(VENUE, SAT, true));

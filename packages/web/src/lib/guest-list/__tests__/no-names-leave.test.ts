@@ -982,6 +982,7 @@ describe("the scans catch what they claim to", () => {
       "<a href={guest.name} />",
       "<form action={target} />",
       "<img src={`/pic/${guest.name}`} />",
+      "<SiteImage src={`/pic/${guest.name}`} />",
       "const where = `/elsewhere/${guest.name}`;",
       "const where = `?q=${guest.name}`;",
       "const where = `https://example.com/${guest.name}`;",

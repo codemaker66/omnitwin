@@ -104,6 +104,7 @@ import {
   type SlotRequestsComponent,
   type SlotRequestsProps,
 } from "./lib/slot-requests-contract.js";
+import { SiteImage } from "../../components/shared/SiteImage.js";
 import "../../styles/hallkeeper-register.css";
 import "./day-board.css";
 
@@ -461,7 +462,7 @@ function RoomPicture({ name, words = null, photo, className }: {
   return (
     <figure className={className}>
       {/* Lazy, so a panel with no space for the photograph never loads it. */}
-      <img src={photo.src} srcSet={photo.srcSet} sizes={VIEW_SIZES} alt="" loading="lazy" decoding="async" style={{ objectPosition: photo.objectPosition }} />
+      <SiteImage src={photo.src} srcSet={photo.srcSet} sizes={VIEW_SIZES} alt="" loading="lazy" decoding="async" style={{ objectPosition: photo.objectPosition }} />
       <figcaption>
         <span className="dayboard-picture-room">{name}</span>
         {words !== null && <span className="dayboard-picture-words">{words}</span>}
@@ -827,7 +828,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     () => (readingAhead ? [shiftRange(range, 1, timeZone), shiftRange(range, -1, timeZone)] : NO_DAYS),
     [readingAhead, range, timeZone],
   );
-  const { data, status, error, refetch, refetchAndWait, isRefreshing, refreshFailedAtMs, readAtMs } = useCalendar(venueId, range, neighbours);
+  const { data, status, error, refetch, refetchAndWait, isRefreshing, refreshFailedAtMs, readAtMs } = useCalendar(venueId, range, neighbours, boundary.placesTheDay);
   // The office reads which screens are on (S7): the wall says so; a narrow
   // screen is a phone in a pocket; anything else is a desk. The wall is read
   // live, so a screen made a wall display after loading says so at once and
@@ -902,8 +903,8 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   // booking's slot, whose panel can no longer say the change was not saved:
   // once the day's read stands, the page says it among the left-the-day
   // notices, until put away, and lets the form go. Not before the venue's night
-  // hours are read: the day ends at midnight until then, and a booking that
-  // begins after it has not left.
+  // hours are read: until then the day may end at another hour, and a booking
+  // that begins after it has not left.
   const [formsLeft, setFormsLeft] = useState<readonly (FormOffTheDay & { readonly id: number })[]>([]);
   const formsLeftCount = useRef(0);
   useEffect(() => {
@@ -964,7 +965,16 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   );
   const suppliers = useSupplierArrivals(venueId, range, venueId !== null && !wall, { lookBackMs: SUPPLIER_ARRIVAL_STAY_MS, bookingId: openBookingId });
   const refreshSuppliers = suppliers.refresh;
-  useEffect(() => { if (data !== null) refreshSuppliers(); }, [data, refreshSuppliers]);
+  const suppliersFailed = suppliers.status === "failed";
+  // Read again when the day is. A day's first read set out together with
+  // theirs, so that one asks for them only where theirs has failed.
+  const suppliersWith = useRef<typeof data>(null);
+  useEffect(() => {
+    if (data === null || suppliersWith.current === data) return;
+    const again = suppliersFailed || suppliersWith.current?.range.from === data.range.from;
+    suppliersWith.current = data;
+    if (again) refreshSuppliers();
+  }, [data, suppliersFailed, refreshSuppliers]);
   const plansSuppliers = !wall && administersVenue(user, venueId);
   // The door is marked as it happens: on today's board, never another day's.
   const marksDoor = browsingToday && !wall && user !== null && venueId !== null && user.venueId === venueId && hasRole(VENUE_FLOOR_ROLES, user.role);

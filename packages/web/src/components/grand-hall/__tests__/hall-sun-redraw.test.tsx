@@ -81,7 +81,6 @@ describe("a sun caster", () => {
   it("is made from three's own shadow node, whose map it draws only when asked", () => {
     // The guard once tested a flag only three's typings name, and refused every node.
     const sun = createSunCaster({ name: "test-sun", box: { min: [-1, 0, -1], max: [1, 1, 1] }, mapSize: 64, reach: 0 });
-    expect(sun.factor).toBe(sun.shadow);
     expect(sun.light.shadow.autoUpdate).toBe(false);
     sun.dispose();
   });

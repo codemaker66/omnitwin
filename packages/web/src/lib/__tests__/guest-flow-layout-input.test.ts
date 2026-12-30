@@ -1,9 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { GuestFlowReplayInputSchema, runGuestFlowReplayV0 } from "@omnitwin/types";
+import { runGuestFlowReplayV0 } from "@omnitwin/types";
 import {
   buildGuestFlowReplayInputFromLayout,
-  GUEST_FLOW_LAYOUT_INPUT_DISCLAIMER,
-  MAX_GUEST_FLOW_AGENTS,
   DEFAULT_ASSUMED_GUEST_COUNT,
   BAR_CATALOGUE_SLUG,
   type GuestFlowDoorOverride,
@@ -78,19 +76,7 @@ function centroid(polygon: readonly { readonly x: number; readonly y: number }[]
 // Render dimensions, exactly as the cockpit overlay passes them.
 const RENDER_DIMS = { width: ROOM_W * RENDER_SCALE, length: ROOM_L * RENDER_SCALE, height: 7 };
 
-describe("schema validity", () => {
-  it("produces an input the strict schema accepts", () => {
-    const result = buildGuestFlowReplayInputFromLayout({
-      roomWidthM: ROOM_W,
-      roomLengthM: ROOM_L,
-      placedItems: [place(itemByCategory("table"), 8, 4)],
-    });
-    expect(() => GuestFlowReplayInputSchema.parse(result)).not.toThrow();
-    expect(result.entrances.length).toBeGreaterThanOrEqual(1);
-    expect(result.exits.length).toBeGreaterThanOrEqual(1);
-    expect(result.destinations.length).toBeGreaterThanOrEqual(1);
-  });
-
+describe("placed objects", () => {
   it("reports the real placed-object count", () => {
     const table = itemByCategory("table");
     const result = buildGuestFlowReplayInputFromLayout({
@@ -152,17 +138,6 @@ describe("obstacle selection", () => {
     });
     // table + stage + bar = 3 obstacles; the two chairs are excluded.
     expect(result.obstacles).toHaveLength(3);
-  });
-
-  it("gives every obstacle a closed footprint polygon", () => {
-    const result = buildGuestFlowReplayInputFromLayout({
-      roomWidthM: ROOM_W,
-      roomLengthM: ROOM_L,
-      placedItems: [place(itemByCategory("table"), 0, 0)],
-    });
-    for (const obstacle of result.obstacles) {
-      expect(obstacle.polygon.length).toBeGreaterThanOrEqual(3);
-    }
   });
 
   it("scales obstacle polygons to match rendered furniture footprints", () => {
@@ -330,16 +305,6 @@ describe("guest count → agents", () => {
     expect(guest?.source).toBe("event guest count");
   });
 
-  it("clamps an over-large guest count to the simulator cap", () => {
-    const result = buildGuestFlowReplayInputFromLayout({
-      roomWidthM: ROOM_W,
-      roomLengthM: ROOM_L,
-      placedItems: [],
-      plannedGuestCount: 9999,
-    });
-    expect(result.agentCount).toBe(MAX_GUEST_FLOW_AGENTS);
-  });
-
   it("falls back to the default count, flagged as an assumption", () => {
     const result = buildGuestFlowReplayInputFromLayout({
       roomWidthM: ROOM_W,
@@ -377,13 +342,5 @@ describe("end-to-end through the real simulator", () => {
     expect(artifact.metrics.agentCount).toBe(60);
     expect(artifact.navmesh.walkableCellCount).toBeGreaterThan(0);
     expect(artifact.disclosureLabel).toBe("Simulated guest flow - planning support");
-  });
-});
-
-describe("claim safety", () => {
-  it("disclaimer keeps the output planning-grade and never asserts certification", () => {
-    expect(GUEST_FLOW_LAYOUT_INPUT_DISCLAIMER).toMatch(/simulated planning support/i);
-    expect(GUEST_FLOW_LAYOUT_INPUT_DISCLAIMER).toMatch(/not a measured or certified/i);
-    expect(GUEST_FLOW_LAYOUT_INPUT_DISCLAIMER).not.toMatch(/\bcompliant\b/i);
   });
 });

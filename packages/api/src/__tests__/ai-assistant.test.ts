@@ -308,7 +308,6 @@ describe("what a draft may not say (L6)", () => {
     ].join("\n")), { useCase: "proposal_draft", context: { clientName: "Elaine" } }, ATTRIBUTION, new Date("2026-10-27T12:00:00.000Z"));
     expect(draft.body).toBe("Dear Elaine,\n\nThank you for thinking of the Grand Hall.\n\nThe team will confirm the figures with you.\n\nThe Events Team");
     expect(draft.withheldCommitments).toEqual(["price", "availability", "capacity"]);
-    expect(draft.body).not.toMatch(/£|free|seats/u);
   });
 
   it("records nothing withheld from a draft that states none", async () => {

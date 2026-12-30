@@ -17,6 +17,7 @@ to current code and useful checks; it is not another layer of instructions.
 | Proposals, deals and enquiries and their events (the spine's links) | [The spine's links](the-spine.md), `packages/types/src/event-spine.ts`, `services/event-spine-invariant.ts`, `services/event-rules-check.ts`, `.github/workflows/event-rules.yml` | One definition of what must have an event; a link pinned to its venue, moved never emptied; the join never guesses and leaves a locked row to the next run; the event rules run every night in their own workflow, and by hand, report with the database's migration state, and block nothing |
 | The enquiry funnel (first replies, proposal visits, viewings, lost reasons, attribution, engagement) | [The enquiry funnel](enquiry-funnel.md), [12-month baseline plan](enquiry-baseline-plan.md), `services/enquiry-funnel.ts` | The first reply only moves earlier; engagement belongs to one enquiry or proposal of the venue's and never follows an anonymous visitor; browser-sent attribution and engagement stay dark until the privacy notice describes them |
 | Moving between pages (code ahead of the press, data at it, what the frame does for a new page, timing it) | [Note](moving-between-pages.md), `lib/route-ahead.ts`, `lib/lazy-with-preload.ts`, `lib/staff-questions-ahead.ts`, `api/answers-ahead.ts`, `lib/new-page.tsx`, `components/shared/PageOpening.tsx`, `scripts/page-moves/` | A page names its code on its route (`opens` in `router.tsx`); before the press only code is asked for, never data, and nothing of another company's; a staff page's first questions are asked at the press and its answers never kept; a failure ahead of the press never reloads the page in use; the planner's links have their own way |
+| The site's pictures | `components/shared/SiteImage.tsx`, `lib/image-ladder.ts`, `lib/room-posters.ts`, `scripts/build-image-ladders.mjs`, [record](../state/tasks/T-1118-a-picture-is-asked-for-once.md) | Every picture is a `SiteImage`, with `sources` where it has other files (a `<picture>`): Safari and Firefox fetch an `<img>` that React makes more than once, so ESLint refuses one. A picture drawn in several sizes has copies in several widths, and a `sizes` hint no smaller than its box |
 | Field web vitals and the two-minute phone enquiry (goal 07) | [Web vitals](web-vitals.md), `observability/web-vitals.ts`, `routes/public-web-vitals.ts`, `scripts/phone-enquiry-timing.mjs` | A report carries a route's pattern, a device class and four numbers, never an address; off until the privacy page describes it (`VITE_WEB_VITALS_SAMPLE_RATE`, `WEB_VITALS_COLLECTION`) |
 | People Book (people, organisations, merges) | [Design](../superpowers/specs/2026-10-18-people-book-design.md), `packages/api/src/routes/people.ts`, `services/people-*.ts`, `scripts/check-people-book.ts`, `packages/api/drizzle/0098_people_book.sql` | Venue-scoped, with composite keys to the venue. `contacts.email`, `phone` and `client_account_id` mirror the primary contact point or membership: change the point or membership, then `refreshContactMirror`; a blank email cannot be stored (`contacts_email_not_blank`). Locks are taken in one order: advisory locks, then contacts `FOR UPDATE` by ascending id, then the rows that point at them. A merge leaves a tombstone (`merged_into_id` with `deleted_at`), so existing readers drop it unchanged; undo is last-in, first-out per survivor, within 720 hours, and restores to the microsecond. A public enquiry links to its person in a savepoint and answers the same 201 whatever happened. |
 | Finding a client, and one person's file | `services/client-search.ts`, `services/client-file.ts`, `utils/lists-together.ts`, migration `client_search_indexes` | A search's lists are one statement, and each step along a person's links is one: every question waits for the one before it, so they are counted in `client-search-postgres.test.ts`, never timed. A word index on names keeps an erased person's pieces until it is rebuilt: read [the record](../state/tasks/T-1071-finding-a-client.md) before adding one |
@@ -95,6 +96,20 @@ CI's Test (database gates) job on a fresh database: it migrates that database to
 journal (refusing a drifted one), seeds it once (`src/db/seed.ts`, only while
 it has no Trades Hall venue), runs the suite and fails unless the report shows
 every test ran and passed. Its receipts are in `.test-results/integration-db/`.
+
+### Page tests on a slow machine
+
+React draws, does what comes after the drawing and draws again, in turns of five
+milliseconds. A slow machine ends a turn after the first piece, and a test that looked
+just then saw a page half way through: green on one machine, red on the next. In page
+tests a turn ends when its work is done (`packages/web/src/test/react-turns.ts`, which
+the set-up of every test file calls). A test of what is seen or pressed between two
+pieces has to ask for a browser's turns: `onEachDrawing` and `keyboardAsDrawn`
+(`src/test/each-drawing.ts`) do, and `turnsAsInABrowser` does nothing else. An answer
+that comes in its own time, from a server or from the device's store, is still waited
+for by the test itself. `findBy…` and `waitFor` give it five seconds
+(`src/test/page-waits.ts`); a shorter limit of a test's own is for proving that something
+comes quickly, not for saving time.
 
 ### Database concurrency regressions
 

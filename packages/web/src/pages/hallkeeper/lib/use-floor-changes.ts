@@ -104,12 +104,14 @@ export function useFloorChanges(eventIds: readonly string[], enabled: boolean, d
   const key = useMemo(() => [...new Set(eventIds)].sort().join(","), [eventIds]);
   const dayKey = day === null ? "" : `${String(day.fromMs)}-${String(day.toMs)}`;
   const [byEvent, setByEvent] = useState<ReadonlyMap<string, EventAwaitingAcknowledgement>>(NOTHING);
-  const [status, setStatus] = useState<FloorChangesApi["status"]>("idle");
+  // With no events to ask about there is nothing to read (as read() says below).
+  const [status, setStatus] = useState<FloorChangesApi["status"]>(enabled && key === "" ? "ready" : "idle");
   const [failedSinceMs, setFailedSinceMs] = useState<number | null>(null);
   const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
   const [kept, setKept] = useState<ReadonlyMap<string, Note>>(new Map());
   const generation = useRef(0);
   const latestRead = useRef<{ readonly generation: number; readonly outcome: Promise<ReadOutcome> } | null>(null);
+  const justAsked = useRef(false);
   const keyRef = useRef(key);
   keyRef.current = key;
   const dayRef = useRef(day);
@@ -165,7 +167,9 @@ export function useFloorChanges(eventIds: readonly string[], enabled: boolean, d
     return outcome;
   }, []);
 
-  const refresh = useCallback((): void => { void read(); }, [read]);
+  // The board asks for a refresh with every read of its day. Where that read
+  // brought other events, they have been asked about a moment before (below).
+  const refresh = useCallback((): void => { if (!justAsked.current) void read(); }, [read]);
 
   useEffect(() => {
     if (!enabled) {
@@ -176,6 +180,8 @@ export function useFloorChanges(eventIds: readonly string[], enabled: boolean, d
       return;
     }
     void read();
+    justAsked.current = true;
+    queueMicrotask(() => { justAsked.current = false; });
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") void read();
     }, FLOOR_CHANGES_INTERVAL_MS);

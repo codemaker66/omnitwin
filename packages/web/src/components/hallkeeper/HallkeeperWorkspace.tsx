@@ -13,6 +13,7 @@ import { KeepInView } from "./KeepInView.js";
 import { deviceZone, venueDay, zoneNote } from "./sheet-facts.js";
 import type { HallkeeperVerifiedContext, HallkeeperContextResult } from "./useHallkeeperContext.js";
 import { useSheetReviewStatus } from "./useSheetReviewStatus.js";
+import { SiteImage } from "../shared/SiteImage.js";
 import "../../styles/hallkeeper-register.css";
 import "./hallkeeper-workspace.css";
 
@@ -40,6 +41,9 @@ export interface HallkeeperWorkspaceProps {
   readonly checksReadOnly?: boolean;
   /** Said on a row, by its key: a change to it that waits on this device. */
   readonly rowNotes?: ReadonlyMap<string, string>;
+  /** A mark among the notices says that this sheet is not the one in force
+   *  (SheetStandingMark.tsx). It speaks for the review's band as well. */
+  readonly outOfForce?: boolean;
   readonly notices: ReactNode;
   readonly details: ReactNode;
   readonly downloadBusy: boolean;
@@ -48,7 +52,7 @@ export interface HallkeeperWorkspaceProps {
 }
 
 /** View selection is navigation only; operational states always come from their owning API. */
-export function HallkeeperWorkspace({ data, eventContext: result, checks, onToggle, highlightedRowKey, onHighlight, disabled, checksReadOnly = false, rowNotes, notices, details, downloadBusy, onDownload, onPrint }: HallkeeperWorkspaceProps): React.ReactElement {
+export function HallkeeperWorkspace({ data, eventContext: result, checks, onToggle, highlightedRowKey, onHighlight, disabled, checksReadOnly = false, rowNotes, outOfForce = false, notices, details, downloadBusy, onDownload, onPrint }: HallkeeperWorkspaceProps): React.ReactElement {
   const context = result.context;
   const reviewStatus = useSheetReviewStatus(data.config.id);
   const [stage, setStage] = useState<Stage>("setup");
@@ -121,13 +125,13 @@ export function HallkeeperWorkspace({ data, eventContext: result, checks, onTogg
     <div className="hkf-shell">
       <aside className="hkf-room-rail" aria-label="Rooms linked to this event">
         <span className="hkf-overline">Your room</span>
-        <div className="hkf-room-current">{roomsPictured && slug !== undefined && <img {...roomPosterSources(slug)} sizes="160px" alt="" />}<strong>{data.space.name}</strong><span>Selected layout</span></div>
-        {otherRooms.map((layout) => <Link className="hkf-room-link" key={layout.configurationId} to={roomLink(layout.configurationId)}>{roomsPictured && <img {...roomPosterSources(layout.spaceSlug)} sizes="48px" alt="" />}<span>{layout.spaceName}<small>{layout.name}</small></span></Link>)}
+        <div className="hkf-room-current">{roomsPictured && slug !== undefined && <SiteImage {...roomPosterSources(slug)} sizes="160px" alt="" />}<strong>{data.space.name}</strong><span>Selected layout</span></div>
+        {otherRooms.map((layout) => <Link className="hkf-room-link" key={layout.configurationId} to={roomLink(layout.configurationId)}>{roomsPictured && <SiteImage {...roomPosterSources(layout.spaceSlug)} sizes="48px" alt="" />}<span>{layout.spaceName}<small>{layout.name}</small></span></Link>)}
         <Link className="hkf-library-link" to="/hallkeeper/rooms"><MapPin size={16} /> Room references <ArrowRight size={14} /></Link>
         <div className="hkf-rail-bottom"><span className="hkf-overline">Layout record</span><p>{data.space.widthM} × {data.space.lengthM} m</p><p>{data.totals.totalItems} pieces to set</p><span className="hkf-muted">{data.config.layoutStyle.replace(/[-_]/g, " ")}</span></div>
       </aside>
       <div className="hkf-main">
-        <header className="hkf-heading"><div><span className="hkf-overline">Hallkeeper sheet</span><h1>{data.space.name}</h1><p className="hkf-event-name" title={data.config.name}>{data.config.name}</p>{otherRooms.length > 0 && <details className="hkf-room-switch"><summary>{otherRooms.length === 1 ? "1 other room" : `${String(otherRooms.length)} other rooms`} in this event</summary><ul>{otherRooms.map((layout) => <li key={layout.configurationId}><Link to={roomLink(layout.configurationId)}>{layout.spaceName}<small>{layout.name}</small></Link></li>)}</ul></details>}<div className="hkf-facts">{data.approval !== null && <ApprovalStamp approval={data.approval} timeZone={data.venue.timezone} />}<span><Users size={15} /> {data.config.guestCount} guests</span><span>{data.totals.totalItems} pieces to set</span><button type="button" onClick={() => { setShowDetails(true); }}>Brief & contacts</button></div></div>
+        <header className="hkf-heading"><div><span className="hkf-overline">Hallkeeper sheet</span><h1>{data.space.name}</h1><p className="hkf-event-name" title={data.config.name}>{data.config.name}</p>{otherRooms.length > 0 && <details className="hkf-room-switch"><summary>{otherRooms.length === 1 ? "1 other room" : `${String(otherRooms.length)} other rooms`} in this event</summary><ul>{otherRooms.map((layout) => <li key={layout.configurationId}><Link to={roomLink(layout.configurationId)}>{layout.spaceName}<small>{layout.name}</small></Link></li>)}</ul></details>}<div className="hkf-facts">{data.approval !== null && !outOfForce && <ApprovalStamp approval={data.approval} timeZone={data.venue.timezone} />}<span><Users size={15} /> {data.config.guestCount} guests</span><span>{data.totals.totalItems} pieces to set</span><button type="button" onClick={() => { setShowDetails(true); }}>Brief & contacts</button></div></div>
           {/* When setup starts, when the room must be ready and when guests
               come in (roadmap N4; Blake, 18 Nov 2026): the window the whole
               setup works to, as the printed sheet gives it. */}
@@ -146,7 +150,7 @@ export function HallkeeperWorkspace({ data, eventContext: result, checks, onTogg
             {data.timing === null && times.readyBy !== null && <small className="hkf-time-note hkf-time-late">{`Ready by ${clock(times.readyBy)} · ${PLANNER_TIME_NO_BOOKING}`}</small>}
           </div>
         </header>
-        {data.approval === null && <ApprovalBand status={reviewStatus} />}
+        {data.approval === null && !outOfForce && <ApprovalBand status={reviewStatus} />}
         <div className="hkf-provenance">{notices}</div>
         <KeepInView instructions={data.instructions} timeZone={data.venue.timezone} eventDay={eventDay} nowMs={nowMs} context={result} />
         <nav className="hkf-stages" aria-label="Event workflow views">{STAGES.map((item, index) => <button key={item.id} type="button" className={`hkf-stage hkf-${item.id}`} aria-pressed={stage === item.id} onClick={() => { setStage(item.id); setPhoneView("work"); if (item.id === "checks" && data.phases.some((entry) => entry.phase === "final")) { setCategory("final"); setPage(0); setSearch(""); } }}><span className="hkf-stage-index">{String(index + 1).padStart(2, "0")}</span><strong>{item.name}</strong><small>{item.caption}</small></button>)}</nav>

@@ -1,6 +1,6 @@
 import { lazy, type LazyExoticComponent } from "react";
 import { loadAhead } from "../route-error-boundary.js";
-import { pageStylesInPlace, watchPageStyles } from "./page-styles.js";
+import { pageStylesInPlace, pageStylesNamed, watchPageStyles } from "./page-styles.js";
 
 // ---------------------------------------------------------------------------
 // lazyWithPreload — React.lazy whose chunk can be requested before it renders
@@ -14,7 +14,7 @@ import { pageStylesInPlace, watchPageStyles } from "./page-styles.js";
 // A failed early request is forgotten rather than cached: the render-time
 // import then makes its own attempt and reports its own error through the
 // usual Suspense/error-boundary path, exactly as a plain lazy() page would.
-// A page is here once its code is and the stylesheets are, also those that it
+// A page is here once its code is and its stylesheets are, also those that it
 // shares with another page, which Vite does not wait for (lib/page-styles.ts).
 //
 // preloadAhead() is the same request made before anyone has opened the page:
@@ -35,10 +35,9 @@ export interface Preloadable {
 }
 
 export interface AheadLoadable extends Preloadable {
-  /** Starts the chunk download for a page nobody has opened yet, unless it has
-   *  been asked for already. `pressed` says that a link to the page is going
-   *  down, not only being reached for. Settles when the download does; never
-   *  rejects. */
+  /** Starts (or joins) the chunk download for a page nobody has opened yet.
+   *  `pressed` says that a link to the page is going down, not only being
+   *  reached for. Settles when the download does; never rejects. */
   readonly preloadAhead: (pressed?: boolean) => Promise<void>;
 }
 
@@ -57,15 +56,20 @@ function alreadyHere<M>(module: M): Promise<M> {
   return Object.assign(Promise.resolve(module), { then });
 }
 
+/** `first`: what has to be done before the page's code is asked for. */
 export function lazyWithPreload<T extends LazyComponentType>(
   load: () => Promise<{ default: T }>,
+  first?: () => Promise<void>,
 ): PreloadableLazyComponent<T> {
   watchPageStyles();
   let pending: Promise<{ default: T }> | null = null;
   let here: { default: T } | null = null;
   async function wholePage(): Promise<{ default: T }> {
-    const module = await load();
-    await pageStylesInPlace();
+    if (first !== undefined) await first();
+    const code = load();
+    const styles = pageStylesNamed();
+    const module = await code;
+    await pageStylesInPlace(styles);
     return module;
   }
   function request(): Promise<{ default: T }> {
@@ -81,9 +85,8 @@ export function lazyWithPreload<T extends LazyComponentType>(
       loadOnce().catch(() => undefined);
     },
     preloadAhead: async (): Promise<void> => {
-      if (pending !== null) return;
       try {
-        await loadAhead(request);
+        await (pending ?? loadAhead(request));
       } catch {
         // Asked for again, and reported, if the page is opened.
       }

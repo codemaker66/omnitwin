@@ -12,8 +12,6 @@ import { TRACKED_CONFIGS_KEY, isEntryFor, readTrackedEntries, trackedClaimSecret
 // /plan/<id> link is never claimed, here or on the server.
 // ---------------------------------------------------------------------------
 
-export { trackedClaimSecret };
-
 /** A spent secret proves nothing; drop it, keeping the draft's entry. */
 function forgetClaimSecret(configId: string): void {
   try {

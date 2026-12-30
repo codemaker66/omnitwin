@@ -59,5 +59,6 @@ only.
 - **GitHub's own second try has been seen to work here**, without this change, where the connection was never made: a job of 18 December
   says "Connection timed out after 300026 milliseconds", then "Waiting 16 seconds before trying again", and had the code 18 seconds
   after that. It is the longest of the eight above.
-- Not proven: that GitHub's silence, when it comes again, looks the same to git as this server's. The next silent download will show it:
-  the job's log then says "Operation too slow" and "Waiting … seconds before trying again", and the job goes on.
+- What could not be proven here, that GitHub's silence looks the same to git as this server's, came out otherwise: from 26 December on
+  downloads stood with these settings in force, for eight to 45 minutes, and git gave up none of them. They are not silent. They crawl, at a
+  few hundred KB a second, and 1 KB a second is no limit for that. [T-1106](T-1106-a-download-that-crawls-is-tried-again.md) sets one that is.

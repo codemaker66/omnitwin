@@ -4,6 +4,7 @@ import { ProposalLayoutVisual } from "./ProposalLayoutVisual.js";
 import {
   documentFacts, documentMoney, layoutCaption, preparedLine, printedDecision, roomPhotograph, standingSentence,
 } from "./proposal-document-format.js";
+import { SiteImage } from "../shared/SiteImage.js";
 import "./ProposalDocument.css";
 
 // ---------------------------------------------------------------------------
@@ -38,7 +39,7 @@ function RoomPhotograph({ proposal }: { readonly proposal: PublicProposal }): Re
   if (photo === null || failed || proposal.facts.roomName === null) return null;
   return (
     <figure className="pd-photo">
-      <img
+      <SiteImage
         src={photo.src}
         {...(photo.srcSet === undefined ? {} : { srcSet: photo.srcSet, sizes: "(max-width: 800px) 100vw, 760px" })}
         alt={`The ${proposal.facts.roomName}`}

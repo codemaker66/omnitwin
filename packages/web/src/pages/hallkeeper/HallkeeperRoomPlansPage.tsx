@@ -10,6 +10,7 @@ import { HALLKEEPER_PLAN_VENUE_SLUG, HALLKEEPER_ROOM_PLANS, getHallkeeperRoomPla
 import { awaitsVenue } from "../../lib/role-capabilities.js";
 import { roomPosterSources } from "../../lib/room-posters.js";
 import { useAuthStore } from "../../stores/auth-store.js";
+import { SiteImage } from "../../components/shared/SiteImage.js";
 import "../../styles/hallkeeper-register.css";
 import "./hallkeeper-room-plans.css";
 
@@ -23,7 +24,7 @@ function RoomPhotograph({ room }: { readonly room: HallkeeperRoomPlan }): ReactE
   const [failed, setFailed] = useState(false);
   return failed
     ? <span className="hk-room-plans-photo-fallback"><Building2 size={24} aria-hidden="true" /></span>
-    : <img {...roomPosterSources(room.slug)} sizes="66px" alt="" loading="lazy" onError={() => { setFailed(true); }} />;
+    : <SiteImage {...roomPosterSources(room.slug)} sizes="66px" alt="" loading="lazy" onError={() => { setFailed(true); }} />;
 }
 
 /** Protected by the router; the current venue is also checked before choosing references. */
