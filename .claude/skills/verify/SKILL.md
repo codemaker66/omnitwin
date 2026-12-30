@@ -45,7 +45,8 @@ what it cannot do.
 
 One command starts the web app, the real API and a throwaway PostgreSQL, with a made-up venue, its staff and its
 bookings, and clears all of it away afterwards. It needs Docker, or PostgreSQL installed (the script says where it
-looks), and takes a minute or two, longer on a slow disk.
+looks), and takes a minute or two. Where other programs keep the disk busy the first start can take ten: begin with
+`--hold` there, and look at pages once it is up.
 
 ```bash
 bash .claude/skills/verify/whole-app.sh            # does the office's everyday jobs in a browser, counts every click

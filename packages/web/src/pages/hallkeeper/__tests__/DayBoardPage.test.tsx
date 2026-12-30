@@ -17,6 +17,7 @@ import { ApiError } from "../../../api/client.js";
 import { ackEventDayOp, listPendingEventDayOps } from "../../../lib/event-day-offline-queue.js";
 import { BOUNDARY_RETRY_MS } from "../lib/board-day.js";
 import { formatInlineDay } from "../../diary/lib/board-time.js";
+import { turnsAsInABrowser } from "../../../test/react-turns.js";
 
 // ---------------------------------------------------------------------------
 // Render contract for the Day Board page (goal 19 S3; the sentence first,
@@ -377,7 +378,8 @@ function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value
 
 /**
  * Has React's scheduler yield to the host after every task, as it does on a
- * busy machine when a task overruns its 5 ms slice: each read of its clock,
+ * busy machine when a task overruns its 5 ms slice: its slice is a browser's
+ * again (test/react-turns.ts), and each read of its clock,
  * performance.now, runs 6 ms on. A passive effect then waits for a later
  * macrotask, so whatever looks at the page as soon as a commit lands sees only
  * what the commit itself did. The clock counts on from one reading and never
@@ -386,8 +388,9 @@ function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value
  */
 function schedulerYieldingEveryTask(): () => void {
   let now = performance.now();
+  const turnsAsBefore = turnsAsInABrowser();
   const clock = vi.spyOn(performance, "now").mockImplementation(() => (now += 6));
-  return () => { clock.mockRestore(); };
+  return () => { clock.mockRestore(); turnsAsBefore(); };
 }
 
 beforeEach(() => {

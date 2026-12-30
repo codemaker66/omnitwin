@@ -227,7 +227,8 @@ const PANEL_VISIBLE_TIMEOUT = 20_000;
 async function openReview(page: Page, status: "Draft" | "Changes Requested"): Promise<void> {
   const disclosure = page.getByRole("button", { name: `Review saved plan: ${status}`, exact: true });
   await expect(disclosure).toBeVisible({ timeout: PANEL_VISIBLE_TIMEOUT });
-  await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+  // Playwright's own five seconds were nearly used up here once: 3.7 on a CI machine that was drawing the room.
+  await expect(disclosure).toHaveAttribute("aria-expanded", "true", { timeout: PANEL_VISIBLE_TIMEOUT });
 }
 
 test.describe("Planner submit for review", () => {

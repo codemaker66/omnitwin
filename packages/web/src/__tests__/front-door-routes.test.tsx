@@ -12,8 +12,8 @@ import { codeForAddress } from "../lib/route-ahead.js";
 //     silently becoming the homepage.
 // ---------------------------------------------------------------------------
 
-// The first render transforms each lazy page's module graph on demand, which
-// takes longer than Testing Library's one-second default on a cold run.
+// A whole page's first drawing can take a slow machine longer than Testing
+// Library's one-second default.
 const FIRST_RENDER = { timeout: 15_000 } as const;
 
 let routes: RouteObject[];
@@ -21,7 +21,13 @@ beforeAll(async () => {
   const { router } = await import("../router.js");
   routes = router.routes;
   router.dispose();
-});
+  // The code of the pages shown here, which can take a busy disk a quarter of
+  // a minute: no case's own wait pays for it.
+  await Promise.all([
+    import("../pages/RoomsHomePage.js"), import("../pages/fresh/FreshPage.js"),
+    import("../pages/LegalPage.js"), import("../pages/NotFoundPage.js"),
+  ]);
+}, 60_000);
 afterEach(() => { cleanup(); });
 
 describe("the retired home pages", () => {

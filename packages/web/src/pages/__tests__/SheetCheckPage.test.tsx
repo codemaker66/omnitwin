@@ -1,10 +1,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import type { SheetPaperCheckResult } from "@omnitwin/types";
 import { ApiError } from "../../api/client.js";
 import { checkSheetPaper } from "../../api/sheet-paper-check.js";
 import { SheetCheckPage, describeSheetCheck } from "../SheetCheckPage.js";
+import { turnsAsInABrowser } from "../../test/react-turns.js";
 
 vi.mock("../../api/sheet-paper-check.js", () => ({ checkSheetPaper: vi.fn() }));
 
@@ -270,6 +271,7 @@ describe("SheetCheckPage without signal", () => {
     // runner that can fall between committing "no signal" and running the effects, so the page
     // must already be listening by then. This clock reads 6 ms later at every call, so the
     // scheduler yields at that point every time instead of now and then.
+    onTestFinished(turnsAsInABrowser());
     const realNow = performance.now.bind(performance);
     let skew = 0;
     const clock = vi.spyOn(performance, "now").mockImplementation(() => { skew += 6; return realNow() + skew; });

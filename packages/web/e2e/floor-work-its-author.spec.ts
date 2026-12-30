@@ -460,6 +460,8 @@ for (const [size, width, height] of SIZES) {
       await task.getByRole("button", { name: /^Send it under my name/u }).click();
       await expect.poll(() => hall.sent.map(({ by, what }) => `${what} by ${by}`)).toEqual(["task by Graham"]);
       expect(hall.sent[0]?.body).toMatchObject({ idempotencyKey: second });
+      // The hall has it; the tablet lets go of it once it hears so. Left before that, the next page sends it again, under the same key.
+      await expect(page.getByText("Synced", { exact: true })).toBeVisible();
 
       await tablet.slot();
       const fact = tablet.line("“Room set”");

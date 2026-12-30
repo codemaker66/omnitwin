@@ -47,7 +47,8 @@ why for each part. The number of machines that may run at once is private to the
 A retry hides a fault that will come back. Take the failed attempt's log, not the one that passed, and find what it waited
 for or raced. The usual causes here, most common first:
 
-- a page test that looks before the page has caught up, or presses straight after the page first shows;
+- a page test that looks before the page has caught up, or presses straight after the page first shows ([React's own
+  turns](../../../docs/engineering/README.md#page-tests-on-a-slow-machine) no longer cause it);
 - a fixed wait, or a limit in milliseconds, on a machine that was busy;
 - something left running by the test before: an e-mail, a timer, a connection;
 - a database or a browser that could not start;
