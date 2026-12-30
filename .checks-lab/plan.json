@@ -1,0 +1,112 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/pay-to-postgres.test.ts src/__tests__/pool-work-after-a-commit.test.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-m",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs m"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "payto-whoever-set-the-terms-can-change-where-the-money-goes",
+          "payto-an-administrator-of-any-venue-can-change-it",
+          "payto-the-role-is-not-asked-for-again-at-the-press",
+          "payto-the-person-s-row-is-read-and-not-held",
+          "payto-the-notice-is-written-beside-the-transaction",
+          "payto-a-notice-that-cannot-be-written-is-passed-over",
+          "payto-only-the-administrators-are-told",
+          "payto-the-notice-has-the-sort-code",
+          "payto-the-audit-row-has-the-number",
+          "payto-taking-away-is-told-to-nobody",
+          "payto-the-same-details-again-are-told-again",
+          "payto-a-colleague-s-change-is-written-over",
+          "payto-the-row-is-not-held-while-it-is-changed",
+          "payto-a-client-reads-them-once-all-of-it-is-on-record",
+          "payto-a-client-reads-them-for-an-event-that-is-off",
+          "payto-a-test-venue-s-client-reads-them",
+          "payto-a-client-reads-another-venue-s",
+          "payto-a-client-reads-an-empty-key-where-there-are-none",
+          "payto-a-client-whose-proposal-agrees-no-payments-reads-them",
+          "payto-the-answer-may-be-kept-on-the-way",
+          "payto-whoever-is-signed-in-reads-them",
+          "payto-a-refusal-says-what-was-sent",
+          "mend-3-the-open-pages-are-not-told",
+          "mend-3-the-open-pages-of-the-managers-are-not-told",
+          "mend-3-whoever-made-the-change-is-sent-no-email",
+          "mend-3-an-email-that-did-not-go-is-said-by-nobody",
+          "mend-3-a-test-venue-s-people-are-sent-an-email",
+          "mend-3-a-manager-is-told-whom-it-did-not-reach",
+          "mend-4-what-stood-is-not-kept",
+          "mend-4-details-that-were-taken-away-are-not-kept-as-that",
+          "mend-4-a-manager-reads-what-stood",
+          "mend-4-what-stands-now-is-said-to-have-ended",
+          "mend-5-a-removed-venue-tells-its-clients",
+          "mend-5-a-venue-removed-today-still-tells-its-clients",
+          "mend-8-the-notice-names-no-address"
+        ]
+      }
+    },
+    "m": {
+      "steps": [],
+      "faults": {
+        "against": "against-m.txt",
+        "pkg": "api",
+        "fresh": "venviewer_payments_test",
+        "names": [
+          "payto-the-table-takes-a-part-of-them",
+          "payto-the-table-takes-five-digits",
+          "payto-the-table-takes-a-blank-name",
+          "mend-4-a-row-of-what-stood-can-be-changed",
+          "mend-4-all-of-what-stood-can-be-emptied-out",
+          "mend-10-the-table-of-what-stood-takes-a-name-that-nobody-sees"
+        ]
+      }
+    }
+  }
+}

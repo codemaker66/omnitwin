@@ -1,0 +1,207 @@
+{
+ "payto-whoever-set-the-terms-can-change-where-the-money-goes": {
+  "file": "packages/api/src/utils/query.ts",
+  "from": "return PAY_TO_ROLE_SET.has(user.role) && user.venueId === venueId;",
+  "to": "return (PAY_TO_ROLE_SET.has(user.role) || user.role === \"manager\") && user.venueId === venueId;"
+ },
+ "payto-an-administrator-of-any-venue-can-change-it": {
+  "file": "packages/api/src/utils/query.ts",
+  "from": "return PAY_TO_ROLE_SET.has(user.role) && user.venueId === venueId;",
+  "to": "return PAY_TO_ROLE_SET.has(user.role);"
+ },
+ "payto-the-role-is-not-asked-for-again-at-the-press": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "if (person === undefined || !canSetPayTo(person, venueId)) return { kind: \"not_theirs\" };",
+  "to": "if (person === undefined) return { kind: \"not_theirs\" };"
+ },
+ "payto-the-person-s-row-is-read-and-not-held": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": ".where(eq(users.id, by)).for(\"share\");",
+  "to": ".where(eq(users.id, by));"
+ },
+ "payto-the-notice-is-written-beside-the-transaction": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "await notifyVenueRoles(tx, {",
+  "to": "await notifyVenueRoles(db, {"
+ },
+ "payto-a-notice-that-cannot-be-written-is-passed-over": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "const ids = await notifyVenueRoles(tx, {\n        venueId,\n        audienceRoles: PAY_TO_TOLD_ROLES,\n        title,\n        body: `The venue's bank details for its clients were ${became} by ${person.name ?? FORMER_COLLEAGUE} (${person.email}) at ${when}. `\n          + (became === \"taken away\" ? \"Clients read none now. Open Venue settings and see that this is right.\" : \"Open Venue settings and compare the account with a bank statement.\"),\n        severity: \"urgent\",\n        actionPath: PAY_TO_SETTINGS_PATH,\n      });",
+  "to": "const ids = await tx.transaction((inner) => notifyVenueRoles(inner, {\n        venueId,\n        audienceRoles: PAY_TO_TOLD_ROLES,\n        title,\n        body: `The venue's bank details for its clients were ${became} by ${person.name ?? FORMER_COLLEAGUE} (${person.email}) at ${when}. `\n          + (became === \"taken away\" ? \"Clients read none now. Open Venue settings and see that this is right.\" : \"Open Venue settings and compare the account with a bank statement.\"),\n        severity: \"urgent\",\n        actionPath: PAY_TO_SETTINGS_PATH,\n      })).catch(() => []);"
+ },
+ "payto-only-the-administrators-are-told": {
+  "file": "packages/api/src/services/pay-to-told.ts",
+  "from": "export const PAY_TO_TOLD_ROLES = [\"admin\", \"manager\"] as const;",
+  "to": "export const PAY_TO_TOLD_ROLES = [\"admin\"] as const;"
+ },
+ "payto-the-notice-has-the-sort-code": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "const title = `The venue's bank details were ${became}`;",
+  "to": "const title = `The venue's bank details were ${became} ${sent.sortCode ?? \"\"}`;"
+ },
+ "payto-the-audit-row-has-the-number": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "metadata: { venueId, became, revision: revision + 1, emailTo",
+  "to": "metadata: { venueId, became, accountNumber: sent.accountNumber, revision: revision + 1, emailTo"
+ },
+ "payto-taking-away-is-told-to-nobody": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "    if (storedAt !== undefined) {\n      const became",
+  "to": "    if (storedAt !== undefined && sent.sortCode !== null) {\n      const became"
+ },
+ "payto-the-same-details-again-are-told-again": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "if (!same(before, sent) && (row?.revision ?? 0) === revision) {",
+  "to": "if ((row?.revision ?? 0) === revision) {"
+ },
+ "payto-a-colleague-s-change-is-written-over": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "if (!same(before, sent) && (row?.revision ?? 0) === revision) {",
+  "to": "if (!same(before, sent)) {"
+ },
+ "payto-the-row-is-not-held-while-it-is-changed": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": ".where(eq(venuePayTo.venueId, venueId)).for(\"update\");",
+  "to": ".where(eq(venuePayTo.venueId, venueId));"
+ },
+ "payto-a-client-reads-them-once-all-of-it-is-on-record": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "|| !schedule.goingAhead || schedule.heldMinor >= schedule.totalMinor) return {};",
+  "to": "|| !schedule.goingAhead) return {};"
+ },
+ "payto-a-client-reads-them-for-an-event-that-is-off": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "|| !schedule.goingAhead || schedule",
+  "to": "|| schedule"
+ },
+ "payto-a-test-venue-s-client-reads-them": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "isNull(venues.deletedAt), isNull(venues.testMailTo), isNotNull",
+  "to": "isNull(venues.deletedAt), isNotNull"
+ },
+ "payto-a-client-reads-another-venue-s": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": ".where(and(eq(venuePayTo.venueId, venueId), isNull(",
+  "to": ".where(and(isNull("
+ },
+ "payto-a-client-reads-an-empty-key-where-there-are-none": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "return payTo === null ? {} : { payTo };",
+  "to": "return { payTo: payTo ?? undefined, ...(payTo === null ? { payTo: null as never } : {}) };"
+ },
+ "payto-a-client-whose-proposal-agrees-no-payments-reads-them": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "await payToForClient(db, proposal.venueId, schedule)",
+  "to": "await payToForClient(db, proposal.venueId, schedule ?? ({ goingAhead: true, heldMinor: 0, totalMinor: 1 } as never))"
+ },
+ "payto-the-answer-may-be-kept-on-the-way": {
+  "file": "packages/api/src/routes/pay-to.ts",
+  "from": "  server.get(\"\", { preHandler: [authenticate] }, async (request, reply) => {\n    reply.header(\"Cache-Control\", \"private, no-store\");",
+  "to": "  server.get(\"\", { preHandler: [authenticate] }, async (request, reply) => {"
+ },
+ "payto-whoever-is-signed-in-reads-them": {
+  "file": "packages/api/src/routes/pay-to.ts",
+  "from": "params.data.venueId, canManageCommercial);",
+  "to": "params.data.venueId, () => true);"
+ },
+ "payto-a-refusal-says-what-was-sent": {
+  "file": "packages/api/src/routes/pay-to.ts",
+  "from": "details: sent.error.issues });\n    const outcome",
+  "to": "details: sent.error.issues, sent: request.body });\n    const outcome"
+ },
+ "mend-3-the-open-pages-are-not-told": {
+  "file": "packages/api/src/services/pay-to-told.ts",
+  "from": "  emit(log, \"notification.created\", {\n    venueId: change.venueId,\n    audienceRoles: PAY_TO_TOLD_ROLES,\n    recipientUserIds: [],\n    notificationIds: change.notice.ids,\n    title: change.notice.title,\n    severity: \"urgent\",\n    at: new Date().toISOString(),\n  });\n",
+  "to": "  void emit;\n  void log;\n"
+ },
+ "mend-3-the-open-pages-of-the-managers-are-not-told": {
+  "file": "packages/api/src/services/pay-to-told.ts",
+  "from": "    audienceRoles: PAY_TO_TOLD_ROLES,\n    recipientUserIds: [],",
+  "to": "    audienceRoles: [\"admin\"],\n    recipientUserIds: [],"
+ },
+ "mend-3-whoever-made-the-change-is-sent-no-email": {
+  "file": "packages/api/src/services/pay-to-told.ts",
+  "from": "await Promise.all(change.to.map(",
+  "to": "await Promise.all(change.to.filter(({ id }) => id !== change.by.id).map("
+ },
+ "mend-3-an-email-that-did-not-go-is-said-by-nobody": {
+  "file": "packages/api/src/services/pay-to-told.ts",
+  "from": "return { notSent: those(\"not_sent\"),",
+  "to": "return { notSent: [],"
+ },
+ "mend-3-a-test-venue-s-people-are-sent-an-email": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "const to = venue === undefined || venue.testMailTo !== null ? []",
+  "to": "const to = venue === undefined ? []"
+ },
+ "mend-3-a-manager-is-told-whom-it-did-not-reach": {
+  "file": "packages/api/src/routes/pay-to.ts",
+  "from": "const emails = canSetPayTo(request.user, params.data.venueId) ? await",
+  "to": "const emails = canManageCommercial(request.user, params.data.venueId) ? await"
+ },
+ "mend-4-what-stood-is-not-kept": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "      await tx.insert(venuePayToRevisions).values({ venueId, revision: revision + 1, ...sent, changedBy: by });\n",
+  "to": ""
+ },
+ "mend-4-details-that-were-taken-away-are-not-kept-as-that": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "      await tx.insert(venuePayToRevisions).values(",
+  "to": "      if (became !== \"taken away\") await tx.insert(venuePayToRevisions).values("
+ },
+ "mend-4-a-manager-reads-what-stood": {
+  "file": "packages/api/src/routes/pay-to.ts",
+  "from": "params.data.venueId, canSetPayTo);",
+  "to": "params.data.venueId, canManageCommercial);"
+ },
+ "mend-4-what-stands-now-is-said-to-have-ended": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "return after === undefined ? [] : [{",
+  "to": "return after === undefined && rows.length > 1 ? [] : [{"
+ },
+ "mend-5-a-removed-venue-tells-its-clients": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "isNull(venues.deletedAt), isNull(venues.testMailTo)",
+  "to": "isNull(venues.testMailTo)"
+ },
+ "mend-5-a-venue-removed-today-still-tells-its-clients": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "isNull(venues.deletedAt), isNull(venues.testMailTo)",
+  "to": "sql`(${venues.deletedAt} is null or ${venues.deletedAt} > now() - interval '1 day')`, isNull(venues.testMailTo)"
+ },
+ "mend-8-the-notice-names-no-address": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": " (${person.email}) at ",
+  "to": " at "
+ },
+ "payto-the-table-takes-a-part-of-them": {
+  "file": "packages/api/drizzle/0140_venue_pay_to.sql",
+  "from": "CONSTRAINT \"venue_pay_to_whole_check\" CHECK (num_nonnulls(\"account_name\", \"sort_code\", \"account_number\") IN (0, 3))",
+  "to": "CONSTRAINT \"venue_pay_to_whole_check\" CHECK (num_nonnulls(\"account_name\", \"sort_code\", \"account_number\") IN (0, 2, 3))"
+ },
+ "payto-the-table-takes-five-digits": {
+  "file": "packages/api/drizzle/0140_venue_pay_to.sql",
+  "from": "CONSTRAINT \"venue_pay_to_sort_code_check\" CHECK (coalesce(\"sort_code\" ~ '^[0-9]{6}$', true))",
+  "to": "CONSTRAINT \"venue_pay_to_sort_code_check\" CHECK (coalesce(\"sort_code\" ~ '^[0-9]{5,6}$', true))"
+ },
+ "payto-the-table-takes-a-blank-name": {
+  "file": "packages/api/drizzle/0140_venue_pay_to.sql",
+  "from": "CONSTRAINT \"venue_pay_to_name_check\" CHECK (coalesce(\"account_name\" ~ ",
+  "to": "CONSTRAINT \"venue_pay_to_name_check\" CHECK (coalesce(\"account_name\" = '  ' OR \"account_name\" ~ "
+ },
+ "mend-4-a-row-of-what-stood-can-be-changed": {
+  "file": "packages/api/drizzle/0140_venue_pay_to.sql",
+  "from": "BEFORE UPDATE OR DELETE ON \"venue_pay_to_revisions\"",
+  "to": "BEFORE DELETE ON \"venue_pay_to_revisions\""
+ },
+ "mend-4-all-of-what-stood-can-be-emptied-out": {
+  "file": "packages/api/drizzle/0140_venue_pay_to.sql",
+  "from": "BEFORE TRUNCATE ON \"venue_pay_to_revisions\"",
+  "to": "BEFORE INSERT ON \"venue_pay_to_revisions\""
+ },
+ "mend-10-the-table-of-what-stood-takes-a-name-that-nobody-sees": {
+  "file": "packages/api/drizzle/0140_venue_pay_to.sql",
+  "from": "  CONSTRAINT \"venue_pay_to_revisions_name_check\" CHECK (coalesce(\"account_name\" ~ '[^\\u0001-\\u0020\\u007F-\\u00A0\\u00AD\\u034F\\u061C\\u115F-\\u1160\\u1680\\u17B4-\\u17B5\\u180B-\\u180F\\u2000-\\u200F\\u2028-\\u202F\\u205F-\\u206F\\u2800\\u3000\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFFB\\U0001BCA0-\\U0001BCA3\\U0001D173-\\U0001D17A\\U000E0000-\\U000E0FFF]', true)),",
+  "to": "  CONSTRAINT \"venue_pay_to_revisions_name_check\" CHECK (coalesce(\"account_name\" <> '', true)),"
+ }
+}

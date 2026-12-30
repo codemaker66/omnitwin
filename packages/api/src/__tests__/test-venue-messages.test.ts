@@ -33,7 +33,8 @@ function atVenue(testMailTo: string | null): RecordingDb {
   return recordingDb((statement) => isVenueRead(statement) ? [[testMailTo]] : []);
 }
 function isVenueRead(statement: Statement): boolean {
-  return statement.text.startsWith('select "venues"."test_mail_to" from');
+  // Read beside another table the column is named with its own.
+  return /^select (?:"venues"\.)?"test_mail_to" from/u.test(statement.text);
 }
 
 const root = resolve("src");
@@ -133,10 +134,13 @@ describe("the venue an email is for", () => {
   it("is read from the record its key names, held to that record alone", async () => {
     const tables: Readonly<Record<string, string>> = {
       "enquiry-approved": "enquiries", "enquiry-rejected": "enquiries", "enquiry-acknowledged": "enquiries", "enquiry-new": "enquiries",
+      "enquiry-reply": "enquiries",
       "venue-team-invitation": "user_invitations", "hold-reminder": "bookings", "request-escalation": "requests",
+      "event-invitation": "event_participants",
       "config-submitted": "configuration_sheet_snapshots", "config-approved": "configuration_sheet_snapshots",
       "hallkeeper-notified": "configuration_sheet_snapshots",
       "config-rejected": "configuration_review_history", "config-changes-requested": "configuration_review_history",
+      "venue-pay-to": "venues",
     };
     expect([...EMAIL_RECORDS.keys()].sort()).toEqual(Object.keys(tables).sort());
     for (const [kind, table] of Object.entries(tables)) {

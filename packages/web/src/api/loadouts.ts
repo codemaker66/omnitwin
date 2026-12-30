@@ -66,8 +66,12 @@ export async function getLoadout(venueId: string, spaceId: string, id: string): 
 /** A create and a change answer with the row itself, without its photos
  *  (the detail read carries those). Parsed as a detail, every successful
  *  create and rename was reported as a failure. */
-export async function createLoadout(venueId: string, spaceId: string, name: string, description?: string): Promise<ReferenceLoadoutRow> {
-  return api.post(`/venues/${venueId}/spaces/${spaceId}/loadouts`, { name, description }, undefined, ReferenceLoadoutRowSchema);
+export async function createLoadout(
+  venueId: string, spaceId: string,
+  /** `id` is made by the page: the same one sent again answers with the loadout it made. */
+  loadout: { readonly id: string; readonly name: string; readonly description?: string },
+): Promise<ReferenceLoadoutRow> {
+  return api.post(`/venues/${venueId}/spaces/${spaceId}/loadouts`, loadout, undefined, ReferenceLoadoutRowSchema);
 }
 
 export async function updateLoadout(venueId: string, spaceId: string, id: string, data: { name?: string; description?: string | null }): Promise<ReferenceLoadoutRow> {

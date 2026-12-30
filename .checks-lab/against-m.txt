@@ -1,0 +1,2 @@
+src/__tests__/pay-to-postgres.test.ts
+src/__tests__/venue-pay-to-migration.test.ts
