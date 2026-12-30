@@ -1,4 +1,5 @@
 import {
+  CANONICAL_ASSETS,
   chosenCloth,
   clothColour,
   defaultPhaseForCategory,
@@ -381,6 +382,19 @@ function labelOf(args: AddRowArgs): string | null {
   return label.length > 0 ? label : null;
 }
 
+const TABLE_KINDS: ReadonlySet<string> = new Set(CANONICAL_ASSETS.filter((asset) => asset.category === "table").map((asset) => asset.name.toLowerCase()));
+
+/**
+ * The name that tells this table from the others of its line, or null. The
+ * planner's "Name table" opens with the piece's own name filled in, and a
+ * table that is swapped for another kind keeps the name it had: one that only
+ * says what kind of piece it is would read as if it meant them all.
+ */
+function tellingName(args: AddRowArgs, label: string | null): string | null {
+  const said = label?.toLowerCase();
+  return said === undefined || said === args.source.assetName.trim().toLowerCase() || TABLE_KINDS.has(said) ? null : label;
+}
+
 function addRow(bucket: Map<string, WorkingRow>, args: AddRowArgs): void {
   const key = manifestKey(args);
   const existing = bucket.get(key);
@@ -409,7 +423,7 @@ function addRow(bucket: Map<string, WorkingRow>, args: AddRowArgs): void {
     mergeNote(row, args.source.notes);
     const label = labelOf(args);
     if (label !== null && !row.labels.includes(label)) row.labels.push(label);
-    if (!args.isAccessory) row.tables.push({ name: label, dressing: args.source.dressing ?? null });
+    if (!args.isAccessory) row.tables.push({ name: tellingName(args, label), dressing: args.source.dressing ?? null });
     bucket.set(key, row);
   } else {
     existing.qty += args.qty;
@@ -424,7 +438,7 @@ function addRow(bucket: Map<string, WorkingRow>, args: AddRowArgs): void {
     mergeNote(existing, args.source.notes);
     const label = labelOf(args);
     if (label !== null && !existing.labels.includes(label)) existing.labels.push(label);
-    if (!args.isAccessory) existing.tables.push({ name: label, dressing: args.source.dressing ?? null });
+    if (!args.isAccessory) existing.tables.push({ name: tellingName(args, label), dressing: args.source.dressing ?? null });
   }
 }
 

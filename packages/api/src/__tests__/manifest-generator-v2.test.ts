@@ -642,6 +642,24 @@ describe("generateManifestV2: what its tables are dressed with", () => {
       .toEqual([[3, "6ft Round Table", "Centrepiece: candelabra (Table 1 and 1 more)"], [3, "Black Round Table Linen"]]);
   });
 
+  // "Name table" in the planner opens with the piece's own name filled in, and saving it gives the table that name.
+  it("counts a table among the unnamed where its name is only what the planner calls such a piece", () => {
+    const head = { ...NONE, chairStyle: "gold chiavari" };
+    const rounds = (displayLabel: string) => [table("t0", head, { displayLabel }), ...Array.from({ length: 9 }, (_, index) => table(`t${String(index + 1)}`, NONE))];
+    for (const kept of ["6ft Round Table", " 6FT round table ", "6ft Trestle Table", "Poseur Table"]) {
+      expect(read(rounds(kept))[0], kept).toEqual([10, "6ft Round Table", "Chairs: gold chiavari (1 of 10 tables)"]);
+      // Its place on the line's own list of names is what it was: the hash of a plan without any dressing holds it.
+      expect(rowsOf(rounds(kept))[0]?.labels, kept).toEqual([kept.trim()]);
+    }
+    // One that somebody typed tells its table from the others, also with the piece's name in it, or with that of a piece that is no table.
+    for (const typed of ["Head table", "6ft Round Table 1", "Bar"]) expect(read(rounds(typed))[0]).toEqual([10, "6ft Round Table", `Chairs: gold chiavari (${typed})`]);
+    // Among tables that have names it is one more.
+    expect(read([table("t1", head, { displayLabel: "Table 1" }), table("t2", head, { displayLabel: "6ft Round Table" }), table("t3", NONE)])[0]).toEqual([3, "6ft Round Table", "Chairs: gold chiavari (Table 1 and 1 more)"]);
+    // A piece of the hall's own that the list here does not know is called by its own name.
+    const own = { assetName: "Craftsmen's Oval" };
+    expect(read([table("t1", head, { ...own, displayLabel: "Craftsmen's Oval" }), table("t2", NONE, own)])[0]).toEqual([2, "Craftsmen's Oval", "Chairs: gold chiavari (1 of 2 tables)"]);
+  });
+
   it("says a run of trestles in one group once, or which of them it is", () => {
     const run = (dressed: (index: number) => object) => [0, 1, 2, 3, 4].map((index) =>
       table(`t${String(index)}`, dressed(index), { assetName: "6ft Trestle Table", groupId: "top", positionX: (index - 2) * 1.83, ...(index === 2 ? { displayLabel: "Top table" } : {}) }));

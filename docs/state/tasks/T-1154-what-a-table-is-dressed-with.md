@@ -18,7 +18,8 @@ read, it is a black one for every 6ft round and every poseur table and none for 
   setting: plates, cutlery and glasses", "Chairs: Chiavari gold", "Centrepiece: low white florals". Typed words stay as they were typed, without the blanks around them.
 - **Each thing is said once for the whole line, and of which tables where only some have it**: by the names that they have of their own ("Centrepiece: candelabra
   (Tables 1, 4)", "(Tables 1, 4 and 1 more)"), else by their number ("(2 of 8 tables)"). The planner gives no table a name by itself; one that is named "8" and no more
-  is said as "Table 8", or it would read as eight of them. The paper puts tables from several parts
+  is said as "Table 8", or it would read as eight of them. "Name table" opens with the piece's own name filled in, and a table that is swapped for another kind keeps its name: one
+  that only says what kind of piece it is counts as none, or "Chairs: Chiavari gold (6ft Round Table)" would read as if it meant them all. The paper puts tables from several parts
   of the room on one line, and there it also says where those stand that have no name: "(3 of 8 tables: North wall 3)". The page and the pack have a line for each part.
 - **The cloth that was chosen is a line of its own**, to fetch, to lay and to tick, one for each such table: "White linen (6ft Round Table)", "Black linen (6ft Trestle
   Table)", and "White Poseur Table Linen", as the hall's own list calls that one. It is among what comes from the store, in the pack's pick list, its set-up tasks and
@@ -89,13 +90,13 @@ read, it is a black one for every 6ft round and every poseur table and none for 
   that are asked again; an erasure on the approved sheet and in the pack. 337 cases in fifteen suites, in Linux; and 126 more in seven other suites that send a plan or
   submit a layout, on a PC.
 - Page: the list, the search and the page's print (`HallkeeperWorkspace.test.tsx`, `HallkeeperPage.test.tsx`).
-- Mistakes put into the code by hand: 112, one at a time. All but one were caught at once. The one that was not (a table that the venue's own list does not name gets no cloth) has a check
+- Mistakes put into the code by hand: 118, one at a time. All but one were caught at once. The one that was not (a table that the venue's own list does not name gets no cloth) has a check
   now, and is caught by it.
 - Browser, in Linux with made-up answers: the sheet of four dinners at 320, 390 and 1440 pixels, the page's print, and the changeover of three pairs of bookings at 390 and
   1440; and the browser stories that open a setup sheet or the Day Board.
 - Joined with the notes of guests' chairs (T-1153), which this change stands on: all of that in one run in Linux, with 157 cases of the shared types, 593 of the API, 1,340 of
-  the site and 125 browser stories, and 175 mistakes put in by hand, those of both changes, each caught. The order of the cloths and the table named with a number came after it, with six more mistakes, on a PC:
-  141 cases of the shared types, 479 of the API and 411 of the site.
+  the site and 125 browser stories, and 175 mistakes put in by hand, those of both changes, each caught. The order of the cloths, the table named with a number and the table that
+  kept its suggested name came after it, each seen wrong first, with twelve more mistakes, on a PC: 141 cases of the shared types, 480 of the API and, before the last of the three, 411 of the site.
 - Types and lint, in Linux: clean.
 - Not tried here: a real phone and a real printer.
 

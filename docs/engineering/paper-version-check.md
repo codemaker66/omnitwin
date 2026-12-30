@@ -137,7 +137,9 @@ for a line, and `dressingWords` in `sheet-brief.ts` for a line as it is read:
 "White linen", "Centrepiece: candelabra (Tables 1, 4)", "Chairs: Chiavari gold
 (2 of 8 tables)", "(Tables 1, 4 and 1 more)". It adds up the lines that the
 paper puts on one, and says there in which part of the room the tables stand
-that have no name: "(3 of 8 tables: North wall 3)". The page, its search and its
+that have no name: "(3 of 8 tables: North wall 3)". A name that only says what kind
+of piece it is counts as none (`tellingName`): the planner fills that in when a table
+is named. The page, its search and its
 print, the PDF of a sheet and of a day, and the handoff pack's set-up tasks all
 read that one function.
 
