@@ -91,9 +91,6 @@ const STALE_AFTER_MS = 65_000; // three missed beats and the connection is gone
  *  reconnect briefly drops the person from presence and fails any command
  *  then in flight. */
 export const MAX_CONNECTION_AGE_MS = 12 * 60 * 60 * 1000;
-/** How often the request escalation sweep looks for an unanswered "now".
- *  Short against the shortest sensible venue window, cheap because the query
- *  is a partial index on exactly those rows. */
 /** How much of the conversation stream a reconnecting screen is replayed
  *  before it is told to refetch its snapshot instead. */
 const REPLAY_LIMIT = 500;

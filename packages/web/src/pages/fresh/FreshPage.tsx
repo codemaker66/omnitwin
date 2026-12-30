@@ -80,6 +80,7 @@ import {
 } from "./fresh-copy.js";
 import { scrollToTarget, useHashTarget } from "../../lib/use-hash-target.js";
 import { nextPageOnItsWay, nobodyIsLeaving } from "../../lib/new-page.js";
+import { useOneAfterAnother } from "../../lib/one-after-another.js";
 import type { OpeningPicture } from "../../lib/picture-ahead.js";
 import { bringPlannerPageNow, bringPlannerPictureNow, PUBLIC_PLAN, usePlannerIntent, usePlannerPageAhead } from "../../lib/planner-intent.js";
 import { RoomDossier } from "./RoomDossier.js";
@@ -311,12 +312,13 @@ export function FreshPage({ onHeroSettled }: FreshPageProps): ReactElement {
   const bringTheRooms = useCallback(() => { setRoomsAsked(FRESH_ROOMS.length); }, []);
   // Somebody who has pressed for another page meanwhile has the line to it.
   const bringTheOthers = useCallback(() => { if (!nextPageOnItsWay()) bringTheRooms(); }, [bringTheRooms]);
+  const oneAfterAnother = useOneAfterAnother();
   const settleHero = useCallback(() => {
     bringPlannerPageNow();
-    void Promise.resolve(onHeroSettled?.()).then(bringPlannerPictureNow).then(nobodyIsLeaving).then(() => {
+    oneAfterAnother(() => onHeroSettled?.(), bringPlannerPictureNow, nobodyIsLeaving, () => {
       setRoomsAsked((asked) => Math.max(asked, 1));
     });
-  }, [onHeroSettled]);
+  }, [onHeroSettled, oneAfterAnother]);
   useEffect(() => {
     // One that the browser had kept can be here before React listens for it.
     if (photo.current?.complete === true) settleHero();
@@ -680,5 +682,3 @@ export function FreshPage({ onHeroSettled }: FreshPageProps): ReactElement {
     </div>
   );
 }
-
-export default FreshPage;

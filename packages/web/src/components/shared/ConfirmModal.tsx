@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { ActivityIndicator, ActivityStatus } from "./Activity.js";
 import { useEscapeToClose, useFocusTrap } from "../../lib/use-focus-trap.js";
 
@@ -52,23 +51,21 @@ interface ConfirmModalProps {
   /** Something else the person can do first; the dialog stays open for it, and
    *  neither of the other two waits while it is busy. */
   readonly alternative?: { readonly label: string; readonly busy: boolean; readonly onPress: () => void };
-  readonly showNoteField?: boolean;
   readonly inFlight?: boolean;
   /** Another change is still saving: the confirm waits (disabled) and this
    *  line says why, so a press is never dropped by the caller's busy guard.
    *  Cancel stays live, because nothing of this dialog's own is in flight. */
   readonly waitingMessage?: string | null;
   readonly errorMessage?: string | null;
-  readonly onConfirm: (note?: string) => void;
+  readonly onConfirm: () => void;
   readonly onCancel: () => void;
 }
 
 export function ConfirmModal({
   title, message, confirmLabel = "Confirm", confirmColor = "var(--vv-oxblood)",
   cancelLabel = "Cancel", alternative,
-  showNoteField = false, inFlight = false, waitingMessage = null, errorMessage = null, onConfirm, onCancel,
+  inFlight = false, waitingMessage = null, errorMessage = null, onConfirm, onCancel,
 }: ConfirmModalProps): React.ReactElement {
-  const [note, setNote] = useState("");
   const waiting = waitingMessage !== null && !inFlight;
   const trapRef = useFocusTrap<HTMLDivElement>();
   useEscapeToClose(onCancel, !inFlight);
@@ -102,16 +99,6 @@ export function ConfirmModal({
             {errorMessage}
           </div>
         )}
-        {showNoteField && (
-          <textarea
-            aria-label="Confirmation note"
-            disabled={inFlight}
-            style={{ width: "100%", padding: 8, fontSize: 13, border: "1px solid var(--vv-rule)", borderRadius: 8, marginBottom: 12, boxSizing: "border-box", resize: "vertical", color: "var(--vv-forest)", background: "var(--vv-ivory)" }}
-            placeholder="Add a note (optional)"
-            value={note}
-            onChange={(e) => { setNote(e.target.value); }}
-          />
-        )}
         {waiting && (
           <div style={{ marginBottom: 12, fontSize: 13, color: "var(--vv-forest-soft)" }}>
             <ActivityStatus>{waitingMessage}</ActivityStatus>
@@ -141,7 +128,7 @@ export function ConfirmModal({
             type="button"
             style={{ ...btnBase, background: confirmColor, color: "var(--vv-ivory-3)", opacity: inFlight || waiting ? 0.7 : 1, cursor: waiting ? "default" : "pointer" }}
             disabled={inFlight || waiting}
-            onClick={() => { onConfirm(showNoteField ? note : undefined); }}
+            onClick={() => { onConfirm(); }}
             aria-busy={inFlight}
           >
             {inFlight && <ActivityIndicator size={18} />}

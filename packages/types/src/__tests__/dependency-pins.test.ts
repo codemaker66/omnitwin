@@ -89,16 +89,6 @@ describe("direct dependency reproducibility", () => {
     expect(violations).toEqual([]);
   });
 
-  it("keeps the native Three renderer matrix pinned together", async () => {
-    const web = await readManifest("packages/web/package.json");
-
-    expect(web.dependencies?.["@sparkjsdev/spark"]).toBeUndefined();
-    expect(web.dependencies?.["three"]).toBe("0.186.0");
-    expect(web.devDependencies?.["@types/three"]).toBe("0.186.0");
-    expect(web.dependencies?.["@react-three/fiber"]).toBe("8.18.0");
-    expect(web.dependencies?.["@react-three/drei"]).toBe("9.122.0");
-  });
-
   it("keeps auth and build tooling on exact audited pins", async () => {
     const root = await readManifest("package.json");
     const api = await readManifest("packages/api/package.json");

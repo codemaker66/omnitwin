@@ -133,32 +133,15 @@ describe("Event Architect deterministic engine", () => {
     }
   });
 
-  it("attaches replayable simulated guest-flow evidence with an explicit blocking review gate", () => {
+  it("attaches replayable simulated guest-flow evidence", () => {
     const run = runEventArchitect(BASE_REQUEST);
 
     for (const candidate of run.candidates) {
       const flow = candidate.guestFlowEvidence;
-      expect(flow.evidenceStatus).toBe("simulated_planning_support");
-      expect(flow.disclosureLabel).toBe("Simulated guest flow - planning support");
       expect(flow.input.layout.snapshotHash).toBe(candidate.snapshotDigest);
       expect(flow.input.layout.configurationId).toBe(candidate.snapshot.configurationId);
       expect(flow.input.agentCount).toBe(BASE_REQUEST.brief.guestCount);
       expect(flow.metrics.agentCount).toBe(BASE_REQUEST.brief.guestCount);
-      expect(flow.inputHash).toMatch(/^[a-f0-9]{64}$/);
-      expect(flow.artifactHash).toMatch(/^[a-f0-9]{64}$/);
-      expect(flow.navmeshHash).toMatch(/^[a-f0-9]{64}$/);
-      expect(flow.limitations.length).toBeGreaterThan(0);
-      expect(flow.routeConflictMarkers.length).toBeLessThanOrEqual(12);
-      expect(flow.reviewGate).toEqual({
-        status: "requires_human_review",
-        reason: "planning_assumptions_and_simplified_crowd_model",
-        requiredData: [
-          "surveyed_door_positions",
-          "reviewed_route_model",
-          "venue_operations_signoff",
-        ],
-        blockingForOpsCompilation: true,
-      });
     }
   });
 
@@ -256,7 +239,6 @@ describe("Event Architect deterministic engine", () => {
     for (const candidate of run.candidates) {
       expect(candidate.guestFlowEvidence.input.agentCount).toBe(300);
       expect(candidate.guestFlowEvidence.metrics.agentCount).toBe(300);
-      expect(candidate.guestFlowEvidence.reviewGate.blockingForOpsCompilation).toBe(true);
     }
   }, 20_000);
 

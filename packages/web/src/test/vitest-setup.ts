@@ -1,6 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import { afterEach } from "vitest";
+import { afterAll, afterEach } from "vitest";
+import { timersOfThePage } from "./page-ends.js";
 import { waitsHaveTime } from "./page-waits.js";
 import { turnsEndWithTheWork } from "./react-turns.js";
 
@@ -13,6 +14,8 @@ delete (window as ThreeDevWindow).__THREE__;
 // Green or red must not depend on how quick the machine is.
 turnsEndWithTheWork();
 waitsHaveTime();
+// Set up before any hook of the file's own, so it runs behind them all.
+afterAll(timersOfThePage());
 
 // Unit tests must not silently fall through to the local API. Tests that
 // exercise HTTP behavior install an explicit fetch stub; an unstubbed request

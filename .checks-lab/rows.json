@@ -1,0 +1,1393 @@
+{
+ "1": {
+  "clean": [
+   "src/__tests__/event-architect-ops-review-postgres.test.ts",
+   "src/__tests__/action-log-postgres.test.ts",
+   "src/__tests__/action-log-routes.test.ts",
+   "src/__tests__/enquiries-acknowledgement-postgres.test.ts",
+   "src/__tests__/untitled-event-reads-postgres.test.ts",
+   "src/__tests__/ai-usage-postgres.test.ts",
+   "src/__tests__/revenue-analytics-authority-postgres.test.ts",
+   "src/__tests__/older-routes-answers-postgres.test.ts",
+   "src/__tests__/configuration-review-loop-postgres.test.ts",
+   "src/__tests__/enquiry-funnel-postgres.test.ts"
+  ],
+  "rows": [
+   {
+    "id": "E7",
+    "name": "the state \"approved\" has another name",
+    "file": "packages/types/src/event-architect.ts",
+    "from": "export const EventArchitectOpsReviewGateSchema = z.object({\n  candidateId: z.uuid(),\n  status: z.enum([\"open\", \"approved\", \"rejected\", \"expired\"]),",
+    "to": "export const EventArchitectOpsReviewGateSchema = z.object({\n  candidateId: z.uuid(),\n  status: z.enum([\"open\", \"approved~\", \"rejected\", \"expired\"]),",
+    "tests": [
+     "src/__tests__/event-architect-ops-review-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/event-architect-ops-review-postgres.test.ts"
+     }
+    ]
+   },
+   {
+    "id": "E8",
+    "name": "the state \"approved\" is not there",
+    "file": "packages/types/src/event-architect.ts",
+    "from": "export const EventArchitectOpsReviewGateSchema = z.object({\n  candidateId: z.uuid(),\n  status: z.enum([\"open\", \"approved\", \"rejected\", \"expired\"]),",
+    "to": "export const EventArchitectOpsReviewGateSchema = z.object({\n  candidateId: z.uuid(),\n  status: z.enum([\"open\", \"rejected\", \"expired\"]),",
+    "tests": [
+     "src/__tests__/event-architect-ops-review-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/event-architect-ops-review-postgres.test.ts"
+     }
+    ]
+   },
+   {
+    "id": "E9",
+    "name": "the review's first need has another name",
+    "file": "packages/types/src/event-architect.ts",
+    "from": "  requiredData: z.tuple([\n    z.literal(\"surveyed_door_positions\"),\n    z.literal(\"reviewed_route_model\"),\n    z.literal(\"venue_operations_signoff\"),\n  ]),\n  activeArtifact: EventArchitectOpsReviewArtifactSchema.nullable(),\n  history",
+    "to": "  requiredData: z.tuple([\n    z.literal(\"surveyed_door_positions~\"),\n    z.literal(\"reviewed_route_model\"),\n    z.literal(\"venue_operations_signoff\"),\n  ]),\n  activeArtifact: EventArchitectOpsReviewArtifactSchema.nullable(),\n  history",
+    "tests": [
+     "src/__tests__/event-architect-ops-review-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/event-architect-ops-review-postgres.test.ts"
+     }
+    ]
+   },
+   {
+    "id": "E10",
+    "name": "the review's second need has another name",
+    "file": "packages/types/src/event-architect.ts",
+    "from": "  requiredData: z.tuple([\n    z.literal(\"surveyed_door_positions\"),\n    z.literal(\"reviewed_route_model\"),\n    z.literal(\"venue_operations_signoff\"),\n  ]),\n  activeArtifact: EventArchitectOpsReviewArtifactSchema.nullable(),\n  history",
+    "to": "  requiredData: z.tuple([\n    z.literal(\"surveyed_door_positions\"),\n    z.literal(\"reviewed_route_model~\"),\n    z.literal(\"venue_operations_signoff\"),\n  ]),\n  activeArtifact: EventArchitectOpsReviewArtifactSchema.nullable(),\n  history",
+    "tests": [
+     "src/__tests__/event-architect-ops-review-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/event-architect-ops-review-postgres.test.ts"
+     }
+    ]
+   },
+   {
+    "id": "E11",
+    "name": "the review's third need has another name",
+    "file": "packages/types/src/event-architect.ts",
+    "from": "  requiredData: z.tuple([\n    z.literal(\"surveyed_door_positions\"),\n    z.literal(\"reviewed_route_model\"),\n    z.literal(\"venue_operations_signoff\"),\n  ]),\n  activeArtifact: EventArchitectOpsReviewArtifactSchema.nullable(),\n  history",
+    "to": "  requiredData: z.tuple([\n    z.literal(\"surveyed_door_positions\"),\n    z.literal(\"reviewed_route_model\"),\n    z.literal(\"venue_operations_signoff~\"),\n  ]),\n  activeArtifact: EventArchitectOpsReviewArtifactSchema.nullable(),\n  history",
+    "tests": [
+     "src/__tests__/event-architect-ops-review-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/event-architect-ops-review-postgres.test.ts"
+     }
+    ]
+   },
+   {
+    "id": "A23",
+    "name": "action log: a read without the operator's time",
+    "file": "packages/api/src/routes/action-log.ts",
+    "from": "    + `\"provenance\":${row.provenance},\"recordedTs\":${text(isoOf(row.recorded_ts))},`",
+    "to": "    + `\"provenance\":${row.provenance},`",
+    "tests": [
+     "src/__tests__/action-log-postgres.test.ts",
+     "src/__tests__/action-log-routes.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/action-log-postgres.test.ts",
+      "title": "reads back every field of an entry as the web reads it"
+     }
+    ]
+   },
+   {
+    "id": "A24",
+    "name": "action log: a read without the server's time",
+    "file": "packages/api/src/routes/action-log.ts",
+    "from": "    + `\"receivedAt\":${text(isoOf(row.received_at))}}`;",
+    "to": "    + `\"receivedAt\":null}`;",
+    "tests": [
+     "src/__tests__/action-log-postgres.test.ts",
+     "src/__tests__/action-log-routes.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/action-log-postgres.test.ts",
+      "title": "reads back every field of an entry as the web reads it"
+     }
+    ]
+   },
+   {
+    "id": "A25",
+    "name": "action log: the operator's time is not the one sent",
+    "file": "packages/api/src/routes/action-log.ts",
+    "from": "      recordedTs: new Date(entry.ts),",
+    "to": "      recordedTs: new Date(0),",
+    "tests": [
+     "src/__tests__/action-log-postgres.test.ts",
+     "src/__tests__/action-log-routes.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/action-log-postgres.test.ts",
+      "title": "reads back every field of an entry as the web reads it"
+     }
+    ]
+   },
+   {
+    "id": "A29",
+    "name": "action log: the answer gives the operator's time as the server's (expected GREEN, on the base too)",
+    "file": "packages/api/src/routes/action-log.ts",
+    "from": "    + `\"receivedAt\":${text(isoOf(row.received_at))}}`;",
+    "to": "    + `\"receivedAt\":${text(isoOf(row.recorded_ts))}}`;",
+    "tests": [
+     "src/__tests__/action-log-postgres.test.ts",
+     "src/__tests__/action-log-routes.test.ts"
+    ],
+    "colour": "green",
+    "red": []
+   },
+   {
+    "id": "A15",
+    "name": "acknowledgement: the date in the US order",
+    "file": "packages/api/src/services/email-templates.tsx",
+    "from": "  return new Intl.DateTimeFormat(\"en-GB\", {\n    weekday: \"long\",\n    day: \"numeric\",\n    month: \"long\",\n    year: \"numeric\",\n    timeZone: \"UTC\",\n  }).format(parsed);",
+    "to": "  return new Intl.DateTimeFormat(\"en-US\", {\n    weekday: \"long\",\n    day: \"numeric\",\n    month: \"long\",\n    year: \"numeric\",\n    timeZone: \"UTC\",\n  }).format(parsed);",
+    "tests": [
+     "src/__tests__/enquiries-acknowledgement-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/enquiries-acknowledgement-postgres.test.ts",
+      "title": "writes the date the way a British organiser reads it"
+     }
+    ]
+   },
+   {
+    "id": "A16",
+    "name": "notice: nobody is told",
+    "file": "packages/api/src/services/commercial-notifications.ts",
+    "from": "const COMMERCIAL_AUDIENCE_ROLE_NAMES: readonly string[] = [\"staff\", \"admin\", \"sales\", \"manager\"];",
+    "to": "const COMMERCIAL_AUDIENCE_ROLE_NAMES: readonly string[] = [];",
+    "tests": [
+     "src/__tests__/enquiries-acknowledgement-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/enquiries-acknowledgement-postgres.test.ts",
+      "title": "writes a venue-scoped notification for the commercial roles"
+     }
+    ]
+   },
+   {
+    "id": "A17",
+    "name": "notice: one of the four roles is missing",
+    "file": "packages/api/src/services/commercial-notifications.ts",
+    "from": "const COMMERCIAL_AUDIENCE_ROLE_NAMES: readonly string[] = [\"staff\", \"admin\", \"sales\", \"manager\"];",
+    "to": "const COMMERCIAL_AUDIENCE_ROLE_NAMES: readonly string[] = [\"staff\", \"admin\", \"manager\"];",
+    "tests": [
+     "src/__tests__/enquiries-acknowledgement-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/enquiries-acknowledgement-postgres.test.ts",
+      "title": "writes a venue-scoped notification for the commercial roles"
+     }
+    ]
+   },
+   {
+    "id": "A18",
+    "name": "acknowledgement: none is sent",
+    "file": "packages/api/src/routes/public-enquiries.ts",
+    "from": "      if (!accessRequest && !pricingEnquiry) {\n        try {\n          const acknowledgement = await enquiryAcknowledgement({",
+    "to": "      if (accessRequest && pricingEnquiry) {\n        try {\n          const acknowledgement = await enquiryAcknowledgement({",
+    "tests": [
+     "src/__tests__/enquiries-acknowledgement-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/enquiries-acknowledgement-postgres.test.ts",
+      "title": "acknowledges the organiser by email"
+     }
+    ]
+   },
+   {
+    "id": "A19",
+    "name": "acknowledgement: kept under the venue's key, not the enquiry's",
+    "file": "packages/api/src/routes/public-enquiries.ts",
+    "from": "            idempotencyKey: `${ACKNOWLEDGEMENT_KEY}${enquiry.id}`,",
+    "to": "            idempotencyKey: `${ACKNOWLEDGEMENT_KEY}${anchor.venueId}`,",
+    "tests": [
+     "src/__tests__/enquiries-acknowledgement-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/enquiries-acknowledgement-postgres.test.ts",
+      "title": "acknowledges the organiser by email"
+     }
+    ]
+   },
+   {
+    "id": "A20",
+    "name": "handoff pack: the stored name instead of the shown one",
+    "file": "packages/api/src/services/ops-compiler.ts",
+    "from": "      name: eventDisplayName(eventRow, venueZone),",
+    "to": "      name: eventRow.name,",
+    "tests": [
+     "src/__tests__/untitled-event-reads-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/untitled-event-reads-postgres.test.ts",
+      "title": "names it in the handoff pack's document by the venue's day"
+     }
+    ]
+   },
+   {
+    "id": "A21",
+    "name": "handoff pack: the name without the occasion",
+    "file": "packages/api/src/services/ops-compiler.ts",
+    "from": "      name: eventDisplayName(eventRow, venueZone),",
+    "to": "      name: eventDisplayName({ ...eventRow, eventType: null }, venueZone),",
+    "tests": [
+     "src/__tests__/untitled-event-reads-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/untitled-event-reads-postgres.test.ts",
+      "title": "names it in the handoff pack's document by the venue's day"
+     }
+    ]
+   },
+   {
+    "id": "A22",
+    "name": "handoff pack: the event's line without its name",
+    "file": "packages/api/src/services/ops-compiler.ts",
+    "from": "    : `Event: ${input.eventGraph.event.name} (${input.eventGraph.event.status}).`;",
+    "to": "    : `Event: (${input.eventGraph.event.status}).`;",
+    "tests": [
+     "src/__tests__/untitled-event-reads-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/untitled-event-reads-postgres.test.ts",
+      "title": "names an event stored under its client's email by its occasion and day on the Diary, the room's timeline and the handoff pack"
+     }
+    ]
+   },
+   {
+    "id": "U1",
+    "name": "a call to the assistant is written down without the words it put into its memory",
+    "file": "packages/api/src/services/ai-usage.ts",
+    "from": "    cacheCreationInputTokens: result.cacheCreationInputTokens,",
+    "to": "    cacheCreationInputTokens: undefined as never,",
+    "tests": [
+     "src/__tests__/ai-usage-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/ai-usage-postgres.test.ts"
+     }
+    ]
+   },
+   {
+    "id": "U2",
+    "name": "a call to the assistant is written down without the words it read from its memory",
+    "file": "packages/api/src/services/ai-usage.ts",
+    "from": "    cacheReadInputTokens: result.cacheReadInputTokens,",
+    "to": "    cacheReadInputTokens: undefined as never,",
+    "tests": [
+     "src/__tests__/ai-usage-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/ai-usage-postgres.test.ts"
+     }
+    ]
+   },
+   {
+    "id": "U3",
+    "name": "a call to the assistant is written down without its tries",
+    "file": "packages/api/src/services/ai-usage.ts",
+    "from": "    attempts: result.attempts,\n  };\n}",
+    "to": "    attempts: undefined as never,\n  };\n}",
+    "tests": [
+     "src/__tests__/ai-usage-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/ai-usage-postgres.test.ts"
+     }
+    ]
+   },
+   {
+    "id": "F1",
+    "name": "the address for how full the rooms are is not there",
+    "file": "packages/api/src/routes/revenue-analytics.ts",
+    "from": "  server.get(\"/room-utilisation\", {",
+    "to": "  if (Date.now() < 0) server.get(\"/room-utilisation\", {",
+    "tests": [
+     "src/__tests__/revenue-analytics-authority-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/revenue-analytics-authority-postgres.test.ts"
+     }
+    ]
+   },
+   {
+    "id": "F2",
+    "name": "the address for how full the rooms are has another name",
+    "file": "packages/api/src/routes/revenue-analytics.ts",
+    "from": "\"/room-utilisation\"",
+    "to": "\"/room-utilisation~\"",
+    "tests": [
+     "src/__tests__/revenue-analytics-authority-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/revenue-analytics-authority-postgres.test.ts"
+     }
+    ]
+   },
+   {
+    "id": "B-U3",
+    "name": "a visitor's PNG asks for a sign-in",
+    "file": "packages/api/src/routes/public-configs.ts",
+    "from": "server.post(\"/configurations/:configId/thumbnail\", {",
+    "to": "server.post(\"/configurations/:configId/thumbnail\", { preValidation: [async (request, reply) => { if (request.headers.authorization === undefined) await reply.status(401).send({ error: \"Sign in\", code: \"UNAUTHORIZED\" }); }],",
+    "tests": [
+     "src/__tests__/older-routes-answers-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/older-routes-answers-postgres.test.ts",
+      "title": "without an account: a plan made, given its picture, read and then claimed is answered with the keys it had"
+     }
+    ]
+   },
+   {
+    "id": "B-K3",
+    "name": "a version keeps no true fingerprint",
+    "file": "packages/api/src/services/sheet-snapshot.ts",
+    "from": "      sourceHash: extraction.sourceHash,",
+    "to": "      sourceHash: \"0\".repeat(64),",
+    "tests": [
+     "src/__tests__/configuration-review-loop-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/configuration-review-loop-postgres.test.ts",
+      "title": "a layout sent back unchanged goes to the venue again on the version it sent back, and the venue hears of it"
+     }
+    ]
+   }
+  ]
+ },
+ "2": {
+  "clean": [
+   "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+   "src/__tests__/event-spine-writers-postgres.test.ts",
+   "src/__tests__/event-spine-bind-postgres.test.ts",
+   "src/__tests__/api-hot-paths-postgres.test.ts",
+   "src/__tests__/services/hallkeeper-sheet-v2-data.test.ts",
+   "src/__tests__/internal-demo-review-postgres.test.ts",
+   "src/__tests__/changeover-postgres.test.ts",
+   "src/__tests__/sheet-release-identity-postgres.test.ts",
+   "src/__tests__/sheet-paper-check-postgres.test.ts",
+   "src/__tests__/clerk-offboarding-postgres.test.ts",
+   "src/__tests__/pricing-rules-restore-postgres.test.ts",
+   "src/__tests__/jobs-two-process-postgres.test.ts"
+  ],
+  "rows": [
+   {
+    "id": "A1",
+    "name": "reply: the floor plan no longer disagrees with the event held",
+    "file": "packages/api/src/services/enquiry-event.ts",
+    "from": "  if (held !== undefined) return besides.some((id) => id !== held) ? SEVERAL : { kind: \"one\", eventId: held };",
+    "to": "  if (held !== undefined) return reach.proposals.some((id) => id !== held) ? SEVERAL : { kind: \"one\", eventId: held };",
+    "tests": [
+     "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+     "src/__tests__/event-spine-writers-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+      "title": "ensureEnquiryEvent | open enquiry | holds E1 by booking | plan E2 | proposals reach nothing | carrier none"
+     }
+    ]
+   },
+   {
+    "id": "A2",
+    "name": "reply: an event held always wins",
+    "file": "packages/api/src/services/enquiry-event.ts",
+    "from": "  if (held !== undefined) return besides.some((id) => id !== held) ? SEVERAL : { kind: \"one\", eventId: held };",
+    "to": "  if (held !== undefined) return { kind: \"one\", eventId: held };",
+    "tests": [
+     "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+     "src/__tests__/event-spine-writers-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+      "title": "ensureEnquiryEvent | open enquiry | holds E1 by booking | plan E2 | proposals reach nothing | carrier none"
+     }
+    ]
+   },
+   {
+    "id": "A3",
+    "name": "reply: the enquiry's floor plan is not read",
+    "file": "packages/api/src/services/enquiry-event.ts",
+    "from": "    configurationId: enquiries.configurationId,\n    fixtureSource: enquiries.fixtureSource,\n  })\n    .from(enquiries)\n    .where(eq(enquiries.id, enquiryId))",
+    "to": "    configurationId: sql<string | null>`null`,\n    fixtureSource: enquiries.fixtureSource,\n  })\n    .from(enquiries)\n    .where(eq(enquiries.id, enquiryId))",
+    "tests": [
+     "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+     "src/__tests__/event-spine-writers-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+      "title": "ensureEnquiryEvent | open enquiry | holds nothing | plan E1 | proposals reach nothing | carrier none"
+     }
+    ]
+   },
+   {
+    "id": "A4",
+    "name": "reply: two events through the floor plan are not several",
+    "file": "packages/api/src/services/enquiry-event.ts",
+    "from": "  if (besides.length > 1) return SEVERAL;",
+    "to": "  if (reach.proposals.length > 1) return SEVERAL;",
+    "tests": [
+     "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+     "src/__tests__/event-spine-writers-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+      "title": "ensureEnquiryEvent | open enquiry | holds nothing | plan E1+E2 | proposals reach nothing | carrier none"
+     }
+    ]
+   },
+   {
+    "id": "A5",
+    "name": "reply: the enquiry's link is not written",
+    "file": "packages/api/src/services/enquiry-event.ts",
+    "from": "  if (reached.kind === \"one\") {\n    await setEnquiryEvent(conn, enquiry.id, reached.eventId);\n",
+    "to": "  if (reached.kind === \"one\") {\n",
+    "tests": [
+     "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+     "src/__tests__/event-spine-writers-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+      "title": "ensureEnquiryEvent | open enquiry | holds nothing | plan E1 | proposals reach nothing | carrier none"
+     }
+    ]
+   },
+   {
+    "id": "A6",
+    "name": "opening: proposals are forgotten beside a floor plan",
+    "file": "packages/api/src/services/enquiry-event.ts",
+    "from": "  const besides = [...new Set([...reach.plan, ...reach.proposals])];",
+    "to": "  const besides = [...new Set(reach.plan.length > 0 ? reach.plan : reach.proposals)];",
+    "tests": [
+     "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+     "src/__tests__/event-spine-writers-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+      "title": "ensureEnquiryEvent | open enquiry | holds nothing | plan E1 | proposals reach E2 by its own plan | carrier none"
+     }
+    ]
+   },
+   {
+    "id": "A7",
+    "name": "opening: several events make a new one",
+    "file": "packages/api/src/services/enquiry-event.ts",
+    "from": "  if (reached.kind === \"several\") return { ok: false, code: \"ENQUIRY_REACHES_SEVERAL_EVENTS\" };",
+    "to": "  if (reached.kind === \"several\") return { ok: true, eventId: await makeEnquiryEvent(conn, enquiry, byUserId), created: true };",
+    "tests": [
+     "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+     "src/__tests__/event-spine-writers-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/event-spine-writers-postgres.test.ts",
+      "title": "opening that enquiry as an event is refused and makes nothing; the join lists it"
+     }
+    ]
+   },
+   {
+    "id": "A8",
+    "name": "deal: a sent proposal's plan linked to two events reaches neither",
+    "file": "packages/api/src/services/event-binding.ts",
+    "from": "            OR s.status IN (${sqlList(SENT_PROPOSAL_STATUSES)})\n            OR EXISTS (SELECT 1 FROM proposal_contract_versions a WHERE a.proposal_id = s.id)\n",
+    "to": "            OR EXISTS (SELECT 1 FROM proposal_contract_versions a WHERE a.proposal_id = s.id)\n",
+    "tests": [
+     "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+     "src/__tests__/event-spine-writers-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+      "title": "ensureEnquiryEvent | open enquiry | holds nothing | plan nothing | proposals reach E1+E2 by a plan reaching both, sent | carrier none"
+     }
+    ]
+   },
+   {
+    "id": "A9",
+    "name": "deal: several events make one of its own",
+    "file": "packages/api/src/services/event-links.ts",
+    "from": "  if (reached.kind === \"several\") return { ok: true, eventId: null, waitsFor: \"enquiry\" };",
+    "to": "  if (reached.kind === \"several\") return { ok: true, eventId: await eventOfItsOwn(conn, deal, enquiry) };",
+    "tests": [
+     "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+     "src/__tests__/event-spine-writers-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/event-spine-writers-postgres.test.ts",
+      "title": "a deal made from an enquiry whose bookings sit in two events is still made, with no event, and makes none; the join lists the enquiry and the deal waits"
+     }
+    ]
+   },
+   {
+    "id": "A10",
+    "name": "deal: the enquiry's floor plan is lost for the deal's writer alone",
+    "file": "packages/api/src/services/event-links.ts",
+    "from": "  const reached = eventReached(await readEnquiryReach(conn, enquiry), await readEnquiryWaits(conn, enquiry));",
+    "to": "  const reached = eventReached(await readEnquiryReach(conn, { ...enquiry, configurationId: null }), await readEnquiryWaits(conn, enquiry));",
+    "tests": [
+     "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+     "src/__tests__/event-spine-writers-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+      "title": "eventForNewDeal | open enquiry | holds nothing | plan E1 | proposals reach nothing | carrier none"
+     }
+    ]
+   },
+   {
+    "id": "A11",
+    "name": "deal: the enquiry is not taken along",
+    "file": "packages/api/src/services/event-links.ts",
+    "from": "    if (outcome.ok) await setEnquiryEvent(conn, enquiry.id, reached.eventId);\n",
+    "to": "",
+    "tests": [
+     "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+     "src/__tests__/event-spine-writers-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+      "title": "eventForNewDeal | open enquiry | holds nothing | plan E1 | proposals reach nothing | carrier none"
+     }
+    ]
+   },
+   {
+    "id": "A28",
+    "name": "the join alone lets the event held win over the floor plan",
+    "file": "packages/api/drizzle/0117_event_spine_links.sql",
+    "from": "      ELSIF cardinality(v_m) = 1 AND NOT (v_bp <@ v_m) THEN",
+    "to": "      ELSIF cardinality(v_m) = 1 AND NOT (v_p <@ v_m) THEN",
+    "tests": [
+     "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+     "src/__tests__/event-spine-bind-postgres.test.ts",
+     "src/__tests__/event-spine-writers-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/event-spine-reach-parity-postgres.test.ts"
+     },
+     {
+      "file": "src/__tests__/event-spine-bind-postgres.test.ts"
+     }
+    ]
+   },
+   {
+    "id": "B-U1",
+    "name": "a hold is refused",
+    "file": "packages/api/src/routes/bookings.ts",
+    "from": "CreateBookingSchema.safeParse(request.body)",
+    "to": "CreateBookingSchema.refine(() => false).safeParse(request.body)",
+    "tests": [
+     "src/__tests__/api-hot-paths-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/api-hot-paths-postgres.test.ts",
+      "title": "keeps a hold's owner inside its venue: create, edit and conversion refuse another venue's user or a hallkeeper"
+     }
+    ]
+   },
+   {
+    "id": "B-W5",
+    "name": "staff may not turn an enquiry into a hold",
+    "file": "packages/api/src/services/enquiry-hold.ts",
+    "from": "  if (!canWriteBookings(actor, enquiry.venueId)) {",
+    "to": "  if (actor.role === \"staff\" || !canWriteBookings(actor, enquiry.venueId)) {",
+    "tests": [
+     "src/__tests__/api-hot-paths-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/api-hot-paths-postgres.test.ts",
+      "title": "keeps a hold's owner inside its venue: create, edit and conversion refuse another venue's user or a hallkeeper"
+     },
+     {
+      "file": "src/__tests__/api-hot-paths-postgres.test.ts",
+      "title": "holds an enquiry whose guest named no room only in a room someone chose, titled in words (roadmap N6)"
+     }
+    ]
+   },
+   {
+    "id": "B-T1",
+    "name": "the enquiry's own room is not taken for the hold",
+    "file": "packages/api/src/services/enquiry-hold.ts",
+    "from": "  const spaceId = input.spaceId ?? enquiry.spaceId;",
+    "to": "  const spaceId = input.spaceId ?? \"00000000-0000-4000-8000-000000000000\";",
+    "tests": [
+     "src/__tests__/api-hot-paths-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/api-hot-paths-postgres.test.ts",
+      "title": "holds an enquiry whose guest named no room only in a room someone chose, titled in words (roadmap N6)"
+     }
+    ]
+   },
+   {
+    "id": "A30",
+    "name": "stored sheet: a stamp that does not read is filled in as none (the case came back)",
+    "file": "packages/api/src/services/layout-coordinate-space.ts",
+    "from": "  const candidate = \"approval\" in raw ? raw : { ...raw, approval: null };",
+    "to": "  const candidate = \"approval\" in raw && HallkeeperSheetV2Schema.shape.approval.safeParse(raw.approval).success ? raw : { ...raw, approval: null };",
+    "tests": [
+     "src/__tests__/services/hallkeeper-sheet-v2-data.test.ts",
+     "src/__tests__/internal-demo-review-postgres.test.ts",
+     "src/__tests__/changeover-postgres.test.ts",
+     "src/__tests__/sheet-release-identity-postgres.test.ts",
+     "src/__tests__/sheet-paper-check-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/services/hallkeeper-sheet-v2-data.test.ts",
+      "title": "returns null when the approval block is structurally invalid"
+     }
+    ],
+    "green": [
+     "src/__tests__/internal-demo-review-postgres.test.ts",
+     "src/__tests__/changeover-postgres.test.ts",
+     "src/__tests__/sheet-release-identity-postgres.test.ts",
+     "src/__tests__/sheet-paper-check-postgres.test.ts"
+    ]
+   }
+  ]
+ },
+ "3": {
+  "clean": [
+   "src/__tests__/event-spine-bind-postgres.test.ts",
+   "src/__tests__/event-spine-writers-postgres.test.ts",
+   "src/__tests__/event-spine-links-migration-postgres.test.ts",
+   "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+   "src/__tests__/event-architect-ops-review-postgres.test.ts",
+   "src/__tests__/older-routes-refuse-postgres.test.ts",
+   "src/__tests__/proposal-client-page-postgres.test.ts",
+   "src/__tests__/older-routes-held-postgres.test.ts",
+   "src/__tests__/hallkeeper-long-notes-postgres.test.ts",
+   "src/__tests__/ops-phase-postgres.test.ts",
+   "src/__tests__/proposal-links-postgres.test.ts",
+   "src/__tests__/push-postgres.test.ts"
+  ],
+  "rows": [
+   {
+    "id": "A27",
+    "name": "the join: paths that disagree are listed under the other reason",
+    "file": "packages/api/drizzle/0117_event_spine_links.sql",
+    "from": "        v_reason := 'paths_disagree';\n        v_candidates := ARRAY(SELECT DISTINCT y FROM unnest(v_m || v_bp) AS y ORDER BY y);",
+    "to": "        v_reason := 'reaches_many_events';\n        v_candidates := ARRAY(SELECT DISTINCT y FROM unnest(v_m || v_bp) AS y ORDER BY y);",
+    "tests": [
+     "src/__tests__/event-spine-bind-postgres.test.ts",
+     "src/__tests__/event-spine-writers-postgres.test.ts",
+     "src/__tests__/event-spine-links-migration-postgres.test.ts",
+     "src/__tests__/event-spine-reach-parity-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/event-spine-bind-postgres.test.ts"
+     },
+     {
+      "file": "src/__tests__/event-spine-writers-postgres.test.ts"
+     },
+     {
+      "file": "src/__tests__/event-spine-links-migration-postgres.test.ts"
+     }
+    ],
+    "green": [
+     "src/__tests__/event-spine-reach-parity-postgres.test.ts"
+    ]
+   },
+   {
+    "id": "E1",
+    "name": "the address of the manager's review is not there",
+    "file": "packages/api/src/routes/event-architect.ts",
+    "from": "  server.post(\"/candidates/:candidateId/ops-review\", {",
+    "to": "  if (Date.now() < 0) server.post(\"/candidates/:candidateId/ops-review\", {",
+    "tests": [
+     "src/__tests__/event-architect-ops-review-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/event-architect-ops-review-postgres.test.ts"
+     }
+    ]
+   },
+   {
+    "id": "E2",
+    "name": "the address of the manager's review has another name",
+    "file": "packages/api/src/routes/event-architect.ts",
+    "from": "server.post(\"/candidates/:candidateId/ops-review\"",
+    "to": "server.post(\"/candidates/:candidateId/ops-review~\"",
+    "tests": [
+     "src/__tests__/event-architect-ops-review-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/event-architect-ops-review-postgres.test.ts"
+     }
+    ]
+   },
+   {
+    "id": "E3",
+    "name": "a review that was written down has no answer",
+    "file": "packages/api/src/routes/event-architect.ts",
+    "from": "    if (result === null) return reply;\n    return reply.status(201).send({ data: EventArchitectOpsReviewGateSchema.parse(result) });",
+    "to": "    if (true) return reply;\n    return reply.status(201).send({ data: EventArchitectOpsReviewGateSchema.parse(result) });",
+    "tests": [
+     "src/__tests__/event-architect-ops-review-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/event-architect-ops-review-postgres.test.ts"
+     }
+    ]
+   },
+   {
+    "id": "E4",
+    "name": "a review that was written down has no answer, a refused one has",
+    "file": "packages/api/src/routes/event-architect.ts",
+    "from": "    if (result === null) return reply;\n    return reply.status(201).send({ data: EventArchitectOpsReviewGateSchema.parse(result) });",
+    "to": "    if (result !== null) return reply;\n    return reply.status(201).send({ data: EventArchitectOpsReviewGateSchema.parse(result) });",
+    "tests": [
+     "src/__tests__/event-architect-ops-review-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/event-architect-ops-review-postgres.test.ts"
+     }
+    ]
+   },
+   {
+    "id": "E5",
+    "name": "the answer to a review is 202",
+    "file": "packages/api/src/routes/event-architect.ts",
+    "from": "    if (result === null) return reply;\n    return reply.status(201).send({ data: EventArchitectOpsReviewGateSchema.parse(result) });",
+    "to": "    if (result === null) return reply;\n    return reply.status(202).send({ data: EventArchitectOpsReviewGateSchema.parse(result) });",
+    "tests": [
+     "src/__tests__/event-architect-ops-review-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/event-architect-ops-review-postgres.test.ts"
+     }
+    ]
+   },
+   {
+    "id": "E6",
+    "name": "the answer to a review is 200",
+    "file": "packages/api/src/routes/event-architect.ts",
+    "from": "    if (result === null) return reply;\n    return reply.status(201).send({ data: EventArchitectOpsReviewGateSchema.parse(result) });",
+    "to": "    if (result === null) return reply;\n    return reply.status(200).send({ data: EventArchitectOpsReviewGateSchema.parse(result) });",
+    "tests": [
+     "src/__tests__/event-architect-ops-review-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/event-architect-ops-review-postgres.test.ts"
+     }
+    ]
+   },
+   {
+    "id": "A12",
+    "name": "refusal: its code is left out",
+    "file": "packages/api/src/lib/plan-format.ts",
+    "from": "  code: \"PLAN_FORMAT_NEWER\",\n",
+    "to": "",
+    "tests": [
+     "src/__tests__/older-routes-refuse-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/older-routes-refuse-postgres.test.ts",
+      "title": "the refusal's sentence is the one the older planner shows"
+     }
+    ]
+   },
+   {
+    "id": "A13",
+    "name": "refusal: its sentence is blank",
+    "file": "packages/api/src/lib/plan-format.ts",
+    "from": "  error: \"This plan was last saved in the new planner. Open it there to change it.\",",
+    "to": "  error: \" \",",
+    "tests": [
+     "src/__tests__/older-routes-refuse-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/older-routes-refuse-postgres.test.ts",
+      "title": "the refusal's sentence is the one the older planner shows"
+     }
+    ]
+   },
+   {
+    "id": "A14",
+    "name": "refusal: the write itself answers without the code",
+    "file": "packages/api/src/routes/public-configs.ts",
+    "from": "    if (saveResult.status === \"format-newer\") {\n      return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);",
+    "to": "    if (saveResult.status === \"format-newer\") {\n      return reply.status(409).send({ error: PLAN_FORMAT_NEWER_REFUSAL.error });",
+    "tests": [
+     "src/__tests__/older-routes-refuse-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/older-routes-refuse-postgres.test.ts",
+      "title": "the refusal's sentence is the one the older planner shows"
+     }
+    ]
+   },
+   {
+    "id": "B-W4",
+    "name": "staff may not reply to a client",
+    "file": "packages/api/src/routes/proposals.ts",
+    "from": "    if (!canManageCommercial(request.user, proposal.venueId)) {\n      return reply.status(403).send({ error: \"Insufficient permissions\", code: \"FORBIDDEN\" });\n    }\n\n    const [comment] = await db.insert(proposalComments).values({",
+    "to": "    if (request.user.role === \"staff\" || !canManageCommercial(request.user, proposal.venueId)) {\n      return reply.status(403).send({ error: \"Insufficient permissions\", code: \"FORBIDDEN\" });\n    }\n\n    const [comment] = await db.insert(proposalComments).values({",
+    "tests": [
+     "src/__tests__/proposal-client-page-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/proposal-client-page-postgres.test.ts",
+      "title": "keeps the client's words the client's once their link is deleted"
+     },
+     {
+      "file": "src/__tests__/proposal-client-page-postgres.test.ts",
+      "title": "still keeps the venue's own replies to what the platform can back"
+     }
+    ]
+   },
+   {
+    "id": "B-T2",
+    "name": "the venue's reply is kept as the client's",
+    "file": "packages/api/src/routes/proposals.ts",
+    "from": "      isClientVisible: true,\n      authorType: \"staff\",\n    }).returning();",
+    "to": "      isClientVisible: true,\n      authorType: \"client\",\n    }).returning();",
+    "tests": [
+     "src/__tests__/proposal-client-page-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/proposal-client-page-postgres.test.ts",
+      "title": "keeps the client's words the client's once their link is deleted"
+     }
+    ]
+   },
+   {
+    "id": "B-T3",
+    "name": "the venue's reply is not shown to the client",
+    "file": "packages/api/src/routes/proposals.ts",
+    "from": "      isClientVisible: true,\n      authorType: \"staff\",\n    }).returning();",
+    "to": "      isClientVisible: false,\n      authorType: \"staff\",\n    }).returning();",
+    "tests": [
+     "src/__tests__/proposal-client-page-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/proposal-client-page-postgres.test.ts",
+      "title": "keeps the client's words the client's once their link is deleted"
+     }
+    ]
+   },
+   {
+    "id": "B-W7",
+    "name": "a venue's admin may not save a layout",
+    "file": "packages/api/src/routes/placed-objects.ts",
+    "from": "  if (!canAccessResource(user, config.userId, config.venueId)) {\n    return { error: \"Insufficient permissions\", code: \"FORBIDDEN\", status: 403 };",
+    "to": "  if (user.role === \"admin\" || !canAccessResource(user, config.userId, config.venueId)) {\n    return { error: \"Insufficient permissions\", code: \"FORBIDDEN\", status: 403 };",
+    "tests": [
+     "src/__tests__/older-routes-held-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/older-routes-held-postgres.test.ts",
+      "title": "a row plan is written, answered and announced exactly as before"
+     }
+    ]
+   },
+   {
+    "id": "B-W8",
+    "name": "the plan's owner may not save it",
+    "file": "packages/api/src/routes/placed-objects.ts",
+    "from": "  if (!canAccessResource(user, config.userId, config.venueId)) {\n    return { error: \"Insufficient permissions\", code: \"FORBIDDEN\", status: 403 };",
+    "to": "  if (config.userId === user.id || !canAccessResource(user, config.userId, config.venueId)) {\n    return { error: \"Insufficient permissions\", code: \"FORBIDDEN\", status: 403 };",
+    "tests": [
+     "src/__tests__/older-routes-held-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/older-routes-held-postgres.test.ts",
+      "title": "a row plan is written, answered and announced exactly as before"
+     },
+     {
+      "file": "src/__tests__/older-routes-held-postgres.test.ts",
+      "title": "each signed-in write of a plan's rows, and of its guest count, refuses a document plan"
+     }
+    ]
+   },
+   {
+    "id": "B-K2",
+    "name": "the event's details are not in the fingerprint",
+    "file": "packages/api/src/services/sheet-snapshot.ts",
+    "from": "    return parsed.success ? parsed.data : null;",
+    "to": "    return null;",
+    "tests": [
+     "src/__tests__/hallkeeper-long-notes-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/hallkeeper-long-notes-postgres.test.ts",
+      "title": "serves, prints and freezes the sheet of a layout whose Event details hold 'an address with its middle gone'"
+     },
+     {
+      "file": "src/__tests__/hallkeeper-long-notes-postgres.test.ts",
+      "title": "serves, prints and freezes the sheet of a layout whose Event details hold 'an allergy note a letter past its lim…'"
+     }
+    ]
+   },
+   {
+    "id": "B-K1",
+    "name": "the floor plan is not in the fingerprint",
+    "file": "packages/api/src/services/sheet-snapshot.ts",
+    "from": "  const extraction = extractEventSheet({ ...extractionInputs, floorPlan: payloadResult.payload.floorPlan });",
+    "to": "  const extraction = extractEventSheet(extractionInputs);",
+    "tests": [
+     "src/__tests__/ops-phase-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/ops-phase-postgres.test.ts",
+      "title": "persists every footprint, versions geometry changes, and serves frozen geometry after approval"
+     }
+    ]
+   }
+  ]
+ },
+ "4": {
+  "clean": [
+   "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+   "src/__tests__/event-spine-writers-postgres.test.ts",
+   "src/__tests__/event-spine-links-migration-postgres.test.ts",
+   "src/__tests__/placement-floor-postgres.test.ts",
+   "src/__tests__/supplier-pass-scope-postgres.test.ts",
+   "src/__tests__/proposal-permissions-postgres.test.ts",
+   "src/__tests__/rooms-and-venues-postgres.test.ts",
+   "src/__tests__/plan-state-postgres.test.ts",
+   "src/__tests__/pricing-public-read-postgres.test.ts",
+   "src/__tests__/proposal-send-records-postgres.test.ts",
+   "src/__tests__/reference-loadouts-postgres.test.ts"
+  ],
+  "rows": [
+   {
+    "id": "A26",
+    "name": "the join: an enquiry's floor plan is not read",
+    "file": "packages/api/drizzle/0117_event_spine_links.sql",
+    "from": "      v_bp := ARRAY(SELECT DISTINCT y FROM unnest(v_b || v_p) AS y ORDER BY y);",
+    "to": "      v_bp := v_p;",
+    "tests": [
+     "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+     "src/__tests__/event-spine-writers-postgres.test.ts",
+     "src/__tests__/event-spine-links-migration-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/event-spine-reach-parity-postgres.test.ts"
+     }
+    ]
+   },
+   {
+    "id": "B-H1",
+    "name": "the live sheet zones by the plain sizes, not the floor's frame",
+    "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+    "from": "  const roomDims = roomFrameOf(space);",
+    "to": "  const roomDims = { widthM: Number(space.widthM), lengthM: Number(space.lengthM) };",
+    "tests": [
+     "src/__tests__/placement-floor-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/placement-floor-postgres.test.ts",
+      "title": "zones a lower-section Robert Adam piece by the floor's frame, in the live sheet, and puts its place into a sent version's fingerprint"
+     }
+    ]
+   },
+   {
+    "id": "B-G1",
+    "name": "the loader reads every piece without its name",
+    "file": "packages/api/src/services/sheet-snapshot.ts",
+    "from": "      assetName: asset?.name ?? \"Unknown\",",
+    "to": "      assetName: \"Unknown\",",
+    "tests": [
+     "src/__tests__/placement-floor-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/placement-floor-postgres.test.ts",
+      "title": "zones a lower-section Robert Adam piece by the floor's frame, in the live sheet, and puts its place into a sent version's fingerprint"
+     }
+    ]
+   },
+   {
+    "id": "B-G2",
+    "name": "the loader changes x and z",
+    "file": "packages/api/src/services/sheet-snapshot.ts",
+    "from": "      positionX: Number(obj.positionX),\n      positionY: Number(obj.positionY),\n      positionZ: Number(obj.positionZ),",
+    "to": "      positionX: Number(obj.positionZ),\n      positionY: Number(obj.positionY),\n      positionZ: Number(obj.positionX),",
+    "tests": [
+     "src/__tests__/placement-floor-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/placement-floor-postgres.test.ts",
+      "title": "zones a lower-section Robert Adam piece by the floor's frame, in the live sheet, and puts its place into a sent version's fingerprint"
+     }
+    ]
+   },
+   {
+    "id": "B-G3",
+    "name": "the loader finds no piece at all",
+    "file": "packages/api/src/services/sheet-snapshot.ts",
+    "from": "  return {\n    placements,\n",
+    "to": "  return {\n    placements: [],\n",
+    "tests": [
+     "src/__tests__/placement-floor-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/placement-floor-postgres.test.ts",
+      "title": "zones a lower-section Robert Adam piece by the floor's frame, in the live sheet, and puts its place into a sent version's fingerprint"
+     }
+    ]
+   },
+   {
+    "id": "B-G4",
+    "name": "the loader exchanges the room's width and length",
+    "file": "packages/api/src/services/sheet-snapshot.ts",
+    "from": "    room: roomFrameOf(space),",
+    "to": "    room: { widthM: Number(space.lengthM), lengthM: Number(space.widthM) },",
+    "tests": [
+     "src/__tests__/placement-floor-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/placement-floor-postgres.test.ts",
+      "title": "zones a lower-section Robert Adam piece by the floor's frame, in the live sheet, and puts its place into a sent version's fingerprint"
+     }
+    ]
+   },
+   {
+    "id": "B-G5",
+    "name": "the loader reads every piece without its category",
+    "file": "packages/api/src/services/sheet-snapshot.ts",
+    "from": "      assetCategory: asset?.category ?? \"other\",",
+    "to": "      assetCategory: \"other\",",
+    "tests": [
+     "src/__tests__/placement-floor-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/placement-floor-postgres.test.ts",
+      "title": "zones a lower-section Robert Adam piece by the floor's frame, in the live sheet, and puts its place into a sent version's fingerprint"
+     }
+    ]
+   },
+   {
+    "id": "B-U4",
+    "name": "the pack keeps another hash of the layout",
+    "file": "packages/api/src/routes/supplier-coordination.ts",
+    "from": "    snapshotHash: handoffPacks.snapshotHash,\n    sourceLabel",
+    "to": "    snapshotHash: handoffPacks.sourceLabel,\n    sourceLabel",
+    "tests": [
+     "src/__tests__/supplier-pass-scope-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/supplier-pass-scope-postgres.test.ts",
+      "title": "shows each pass its own supplier's part of its own event, and nothing of anyone else's"
+     }
+    ]
+   },
+   {
+    "id": "B-U5",
+    "name": "no handed-off pack is found",
+    "file": "packages/api/src/routes/supplier-coordination.ts",
+    "from": "  return source ?? null;\n}\n\nfunction dateFromOptionalIso",
+    "to": "  return source === undefined ? null : null;\n}\n\nfunction dateFromOptionalIso",
+    "tests": [
+     "src/__tests__/supplier-pass-scope-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/supplier-pass-scope-postgres.test.ts",
+      "title": "shows each pass its own supplier's part of its own event, and nothing of anyone else's"
+     }
+    ]
+   },
+   {
+    "id": "B-S1",
+    "name": "another venue's staff may make a pack",
+    "file": "packages/api/src/routes/supplier-coordination.ts",
+    "from": "    if (!canAdministerVenue(request.user, source.venueId)) {",
+    "to": "    if (request.user === undefined) {",
+    "tests": [
+     "src/__tests__/supplier-pass-scope-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/supplier-pass-scope-postgres.test.ts",
+      "title": "refuses another venue's staff every read and every action on a pass"
+     },
+     {
+      "file": "src/__tests__/supplier-pass-scope-postgres.test.ts",
+      "title": "lets a hallkeeper read the event's passes but issue and withdraw none"
+     }
+    ]
+   },
+   {
+    "id": "B-S2",
+    "name": "a supplier of another venue is taken (the rule itself stands; no case of this suite asks for it yet, so green is awaited)",
+    "file": "packages/api/src/routes/supplier-coordination.ts",
+    "from": "  if (supplier.venueId !== null && supplier.venueId !== venueId) return \"venue_mismatch\";\n",
+    "to": "",
+    "tests": [
+     "src/__tests__/supplier-pass-scope-postgres.test.ts"
+    ],
+    "colour": "green",
+    "red": []
+   },
+   {
+    "id": "B-W1",
+    "name": "staff may not make a proposal",
+    "file": "packages/api/src/routes/proposals.ts",
+    "from": "    if (!canManageCommercial(request.user, parsed.data.venueId)) {\n      return reply.status(403).send({ error: \"Only venue staff",
+    "to": "    if (request.user.role === \"staff\" || !canManageCommercial(request.user, parsed.data.venueId)) {\n      return reply.status(403).send({ error: \"Only venue staff",
+    "tests": [
+     "src/__tests__/proposal-permissions-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/proposal-permissions-postgres.test.ts",
+      "title": "allows staff to author drafts and persist a hashed version"
+     }
+    ]
+   },
+   {
+    "id": "B-W2",
+    "name": "a proposal without a deal, an enquiry or a layout is refused",
+    "file": "packages/api/src/routes/proposals.ts",
+    "from": "    const linked = await resolveProposalLinks(db, parsed.data.venueId, parsed.data);\n    if (!linked.ok) return reply.status(linked.status).send(linkRefusalBody(linked));\n\n    // Made with its event",
+    "to": "    if (parsed.data.opportunityId === undefined && parsed.data.enquiryId === undefined && parsed.data.configurationId === undefined) return reply.status(400).send({ error: \"Validation failed\", code: \"VALIDATION_ERROR\" });\n    const linked = await resolveProposalLinks(db, parsed.data.venueId, parsed.data);\n    if (!linked.ok) return reply.status(linked.status).send(linkRefusalBody(linked));\n\n    // Made with its event",
+    "tests": [
+     "src/__tests__/proposal-permissions-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/proposal-permissions-postgres.test.ts",
+      "title": "allows admin to author drafts and persist a hashed version"
+     },
+     {
+      "file": "src/__tests__/proposal-permissions-postgres.test.ts",
+      "title": "allows staff to author drafts and persist a hashed version"
+     },
+     {
+      "file": "src/__tests__/proposal-permissions-postgres.test.ts",
+      "title": "allows platform_admin to author drafts and persist a hashed version"
+     }
+    ]
+   },
+   {
+    "id": "B-W3",
+    "name": "a venue's own admin may not save a version",
+    "file": "packages/api/src/routes/proposals.ts",
+    "from": "    if (!canManageCommercial(request.user, proposal.venueId)) {\n      return reply.status(403).send({ error: \"Insufficient permissions\", code: \"FORBIDDEN\" });\n    }\n    if (!isPlatformAdmin(request.user) && !isProposalEditable(proposal.status as ProposalStatus)) {\n      return reply.status(422).send({ error: \"Proposal content is frozen in its current status\", code: \"NOT_EDITABLE\" });\n    }\n    // A quote's total",
+    "to": "    if ((request.user.role === \"admin\" && !isPlatformAdmin(request.user)) || !canManageCommercial(request.user, proposal.venueId)) {\n      return reply.status(403).send({ error: \"Insufficient permissions\", code: \"FORBIDDEN\" });\n    }\n    if (!isPlatformAdmin(request.user) && !isProposalEditable(proposal.status as ProposalStatus)) {\n      return reply.status(422).send({ error: \"Proposal content is frozen in its current status\", code: \"NOT_EDITABLE\" });\n    }\n    // A quote's total",
+    "tests": [
+     "src/__tests__/proposal-permissions-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/proposal-permissions-postgres.test.ts",
+      "title": "allows admin to author drafts and persist a hashed version"
+     }
+    ]
+   },
+   {
+    "id": "B-U2",
+    "name": "the platform's administrator may not make a venue",
+    "file": "packages/api/src/middleware/auth.ts",
+    "from": "    if (!isPlatformAdmin(request.user)) {\n      return reply.status(403).send({\n        error: \"Venviewer platform administrator access required\"",
+    "to": "    if (request.user !== undefined) {\n      return reply.status(403).send({\n        error: \"Venviewer platform administrator access required\"",
+    "tests": [
+     "src/__tests__/rooms-and-venues-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/rooms-and-venues-postgres.test.ts",
+      "title": "answers a deleted venue's slug, and the loser of two creates at once, with 409, never 500 (admin-venues-5)"
+     }
+    ]
+   },
+   {
+    "id": "B-W6",
+    "name": "a venue's admin may not change a room",
+    "file": "packages/api/src/routes/spaces.ts",
+    "from": "    if (!canAdministerVenue(request.user, params.data.venueId)) {\n      return reply.status(403).send({ error: \"Insufficient permissions\", code: \"FORBIDDEN\" });\n    }\n\n    // Validate the request body and resolve the shape BEFORE the DB lookup.",
+    "to": "    if (request.user.role === \"admin\" || !canAdministerVenue(request.user, params.data.venueId)) {\n      return reply.status(403).send({ error: \"Insufficient permissions\", code: \"FORBIDDEN\" });\n    }\n\n    // Validate the request body and resolve the shape BEFORE the DB lookup.",
+    "tests": [
+     "src/__tests__/rooms-and-venues-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/rooms-and-venues-postgres.test.ts",
+      "title": "returns a venue's rooms in its own order, whichever row was written last (admin-venues-4)"
+     },
+     {
+      "file": "src/__tests__/rooms-and-venues-postgres.test.ts",
+      "title": "refuses a room save made over a colleague's newer height or floor plan, and tells 7 from 7.01 but not from 7.00"
+     }
+    ]
+   },
+   {
+    "id": "B-W9",
+    "name": "a visitor's save asks for a sign-in",
+    "file": "packages/api/src/routes/public-configs.ts",
+    "from": "  server.post(\"/configurations/:configId/objects/batch\", {\n",
+    "to": "  server.post(\"/configurations/:configId/objects/batch\", {\n    preValidation: [async (request, reply) => { if (request.headers.authorization === undefined) await reply.status(401).send({ error: \"Sign in\", code: \"UNAUTHORIZED\" }); }],\n",
+    "tests": [
+     "src/__tests__/plan-state-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/plan-state-postgres.test.ts",
+      "title": "removals is 1 on every plan from this release"
+     }
+    ]
+   },
+   {
+    "id": "B-G6",
+    "name": "the floor plan is not in the fingerprint, asked of the new lines",
+    "file": "packages/api/src/services/sheet-snapshot.ts",
+    "from": "extractEventSheet({ ...extractionInputs, floorPlan: payloadResult.payload.floorPlan })",
+    "to": "extractEventSheet(extractionInputs)",
+    "tests": [
+     "src/__tests__/placement-floor-postgres.test.ts"
+    ],
+    "colour": "red",
+    "red": [
+     {
+      "file": "src/__tests__/placement-floor-postgres.test.ts",
+      "title": "zones a lower-section Robert Adam piece by the floor's frame, in the live sheet, and puts its place into a sent version's fingerprint"
+     }
+    ]
+   }
+  ]
+ }
+}
