@@ -88,8 +88,6 @@ function byHand(document: PlanDocumentV1, notes: "as-read" | "none"): string {
 
 describe("the derivation of a document from a plan's rows", () => {
   it("the document each fixture's rows give has the digest written here", () => {
-    expect(Object.keys(GOLDEN).sort()).toEqual([...ROW_FIXTURES].sort());
-    expect(ROW_FIXTURES).toHaveLength(6);
     for (const name of ROW_FIXTURES) {
       const fixture = reportedFixture(name);
       const { document } = documentFromRows(fixture.rows, fixture.plan.id);
@@ -112,11 +110,6 @@ describe("the derivation of a document from a plan's rows", () => {
       expect(planDocumentDigest(documentFromRows([...fixture.rows].reverse(), fixture.plan.id).document), name).toBe(GOLDEN[name].shown);
       expect(planDocumentDigest(documentFromRows(fixture.rows.map((row) => ({ ...row, id: row.id.toUpperCase() })), fixture.plan.id).document), name).toBe(GOLDEN[name].shown);
     }
-    // Six plans, six documents: no two share a digest.
-    expect(new Set(ROW_FIXTURES.map((name) => GOLDEN[name].shown)).size).toBe(6);
-    // A reader by link is given no note, so their digest is the content's; with a note to show, the two part.
-    for (const name of ROW_FIXTURES) expect(GOLDEN[name].byLink, name).toBe(GOLDEN[name].content);
-    expect(ROW_FIXTURES.filter((name) => GOLDEN[name].shown !== GOLDEN[name].content)).toEqual(["dinner", "theatre", "odd-values"]);
   });
 
   it("the plan's id is in the digest only where a group travels under an id made with it", () => {

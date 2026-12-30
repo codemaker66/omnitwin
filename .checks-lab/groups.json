@@ -1,0 +1,407 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/web/src/stores/__tests__/chrome-presence-store.test.ts",
+    "packages/web/src/stores/__tests__/planner-hud-store.test.ts",
+    "packages/web/src/lib/guest-list/__tests__/store.test.ts",
+    "packages/web/src/components/grand-hall/__tests__/hall-space.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 60,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 27,
+    "wMinutes": 9,
+    "alone": true,
+    "fetched": true
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/stores/__tests__/chrome-presence-store.test.ts",
+    "packages/web/src/stores/__tests__/planner-hud-store.test.ts",
+    "packages/web/src/lib/guest-list/__tests__/store.test.ts",
+    "packages/web/src/components/grand-hall/__tests__/hall-space.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 60,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 27,
+    "wMinutes": 9,
+    "alone": true,
+    "fetched": true,
+    "company": 64
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/event-brief-drafts-route.test.ts",
+    "packages/api/src/__tests__/event-architect-authority.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 27,
+    "wMinutes": 9,
+    "alone": true,
+    "fetched": true
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/event-brief-drafts-route.test.ts",
+    "packages/api/src/__tests__/event-architect-authority.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 27,
+    "wMinutes": 9,
+    "alone": true,
+    "fetched": true,
+    "company": 64
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/spaces.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 27,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64
+   }
+  }
+ ],
+ "2": [
+  {
+   "files": [
+    "packages/api/src/__tests__/role-vocabulary-routes.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 27,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/phase-layout-snapshot-routes.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 27,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/normalize-mesh-glb-worker.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 27,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "notCases": [
+     "does not export the test-only transformer from the package root"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/client-search.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 27,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/onboarding-routes.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 27,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64
+   }
+  }
+ ],
+ "3": [
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/spz-source-pipeline.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 27,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/layout-socket.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 27,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/room-layout-timeline-routes.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 27,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/assets.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 27,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/GuestsLensPanel.test.tsx",
+    "packages/web/src/components/editor/__tests__/CockpitSceneOverlays.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 30,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 27,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64
+   }
+  }
+ ],
+ "4": [
+  {
+   "files": [
+    "packages/api/src/__tests__/venues.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 27,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/auth.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 27,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/admin-hold-reminders.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 27,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/email-integration.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 27,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/reference-loadouts.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 27,
+    "wMinutes": 9,
+    "alone": true,
+    "company": 64
+   }
+  }
+ ]
+}

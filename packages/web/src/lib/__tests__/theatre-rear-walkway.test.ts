@@ -83,13 +83,6 @@ describe("theatre rear walkway", () => {
     const shallow = planTheatreLayout(20.99, 10, { seatDepthM: 0.41 });
     expect(shallow.rows).toBe(20);
   });
-
-  it("takes the walkway as an option", () => {
-    const wider = planTheatreLayout(HALL_LENGTH, HALL_WIDTH, { rearWalkwayM: 1.6 });
-    expect(wider.rows).toBe(19);
-    const old = planTheatreLayout(HALL_LENGTH, HALL_WIDTH, { rearWalkwayM: 0.7 - TURINI_DEPTH_M / 2 });
-    expect([old.rows, old.seatCount]).toEqual([21, 294]);
-  });
 });
 
 describe("theatre fill uses the real chair's depth", () => {

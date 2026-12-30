@@ -17,17 +17,11 @@ export interface PlanDot {
   readonly r: number;
 }
 
-export interface PlanTable {
-  readonly x: number;
-  readonly y: number;
-  readonly r: number;
-}
-
 export interface RoomPlan {
   readonly width: number;
   readonly height: number;
   readonly dots: readonly PlanDot[];
-  readonly tables: readonly PlanTable[];
+  readonly tables: readonly PlanDot[];
   /** Always dots.length — stated for the caption. */
   readonly count: number;
 }
@@ -71,7 +65,7 @@ function dinnerRounds(count: number): RoomPlan {
   const tableR = Math.min(cellW, cellH) * 0.24;
   const seatRing = tableR * 1.5;
   const seatR = Math.max(1.4, tableR * 0.2);
-  const tables: PlanTable[] = [];
+  const tables: PlanDot[] = [];
   const dots: PlanDot[] = [];
   let seated = 0;
   for (let t = 0; t < tableCount; t += 1) {

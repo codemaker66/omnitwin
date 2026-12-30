@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { link, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readFile, readdir, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -269,6 +269,27 @@ describe("D-014 training-candidate verification", () => {
       ...manifestDrift,
       verificationSha256: verificationDigest(manifestDrift),
     }).success).toBe(false);
+
+    const withFiles = (files: typeof material.files) => {
+      const content = files.filter((file) => file.name !== "manifest.json");
+      const changed = {
+        ...material,
+        files,
+        totalContentSizeBytes: content.reduce((total, file) => total + file.sizeBytes, 0),
+        contentSetSha256: `sha256:${domainSeparatedSha256(
+          "OMNITWIN_FOUNDRY_TRAINING_CANDIDATE_CONTENT_SET_V0",
+          toCanonicalJson(content),
+        )}`,
+      };
+      return TrainingCandidateVerificationV0Schema.safeParse({
+        ...changed,
+        verificationSha256: verificationDigest(changed),
+      }).success;
+    };
+    const files = material.files;
+    expect(withFiles(files)).toBe(true);
+    expect(withFiles([...files.slice(1, 2), ...files.slice(0, 1), ...files.slice(2)])).toBe(false);
+    expect(withFiles([...files.slice(0, -1), ...files.slice(0, 1)])).toBe(false);
   });
 
   it("rejects identity drift, signed-looking producer output, and dossier tampering", async () => {
@@ -323,6 +344,31 @@ describe("D-014 training-candidate verification", () => {
       expectedVenueId: VENUE_ID,
       expectedRunId: RUN_ID,
     })).rejects.toThrow("only its exact top-level contract files");
+  });
+
+  it("takes a manifest up to its size limit and not a byte more", async () => {
+    const root = await validBundle();
+    const path = join(root, "manifest.json");
+    const verify = () => verifyTrainingCandidateBundle({
+      bundleRoot: root,
+      expectedVenueId: VENUE_ID,
+      expectedRunId: RUN_ID,
+    });
+    await writeFile(path, (await readFile(path, "utf8")).padEnd(8 * 1024 * 1024));
+    await expect(verify()).resolves.toMatchObject({ outcome: "valid_untrusted_training_candidate" });
+    await truncate(path, 8 * 1024 * 1024 + 1);
+    await expect(verify()).rejects.toMatchObject({ code: "TRAINING_CANDIDATE_FILE_TOO_LARGE" });
+  });
+
+  it("refuses a metrics file that is a byte over its own size limit", async () => {
+    const root = await validBundle();
+    await truncate(join(root, "training_metrics.jsonl"), 128 * 1024 * 1024 + 1);
+    await writeManifest(root);
+    await expect(verifyTrainingCandidateBundle({
+      bundleRoot: root,
+      expectedVenueId: VENUE_ID,
+      expectedRunId: RUN_ID,
+    })).rejects.toMatchObject({ code: "TRAINING_CANDIDATE_FILE_TOO_LARGE" });
   });
 
   it("rejects byte tampering even when the changed file keeps the same size", async () => {

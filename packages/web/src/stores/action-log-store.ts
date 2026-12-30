@@ -55,10 +55,6 @@ interface ActionLogActions {
   /** Open (or keep) the log for a configuration. Idempotent per config. */
   readonly beginLog: (configId: string) => void;
   readonly append: (action: Action) => void;
-  /** Advance the persisted cursor by index. Monotone. Synchronous callers
-   *  only — across an await the index frame can go stale (folds renumber);
-   *  async acks must use markSentThrough. */
-  readonly markSent: (count: number) => void;
   /** Advance the cursor through the entry with this action id, resolved
    *  against the CURRENT array — the only fold-safe ack for async flows. */
   readonly markSentThrough: (actionId: string) => void;
@@ -115,10 +111,6 @@ export const useActionLogStore = create<ActionLogState & ActionLogActions>()((se
           : 0;
       return { entries, sentCount };
     });
-  },
-
-  markSent: (count) => {
-    set((state) => ({ sentCount: Math.max(state.sentCount, count) }));
   },
 
   markSentThrough: (actionId) => {

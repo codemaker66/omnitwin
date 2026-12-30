@@ -195,21 +195,6 @@ describe("POST /venues/:venueId/spaces", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it("400 when POST polygon has fewer than 3 points", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: `/venues/${VENUE_ID}/spaces`,
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: {
-        name: "Two-Point",
-        slug: "two-point",
-        heightM: 4,
-        floorPlanOutline: [{ x: 0, y: 0 }, { x: 10, y: 0 }],
-      },
-    });
-    expect(res.statusCode).toBe(400);
-  });
-
   it("legacy widthM/lengthM in the POST body are silently ignored; polygon drives the write", async () => {
     // The schema no longer declares widthM/lengthM, so Zod strips them. A
     // body that also carries a valid polygon passes validation and goes

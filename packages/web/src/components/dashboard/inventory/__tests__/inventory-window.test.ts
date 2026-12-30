@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultInventoryWindow, inventoryClockTime, inventoryInstantsAt, inventoryTime, inventoryWindowInput, localInventoryInstant } from "../inventory-window.js";
+import { defaultInventoryWindow, inventoryClockTime, inventoryInstantsAt, inventoryTime, inventoryWindowInput } from "../inventory-window.js";
 
 describe("inventory assessment window", () => {
   it("distinguishes exact occupied instants during the repeated DST hour", () => {
@@ -28,7 +28,7 @@ describe("inventory assessment window", () => {
 
   it("keeps the exact instants of an earlier window", () => {
     const at = new Date("2026-10-25T01:30:00.000Z");
-    const result = inventoryWindowInput({ startsAt: localInventoryInstant(at), endsAt: localInventoryInstant(new Date(at.getTime() + 3_600_000)) });
+    const result = inventoryWindowInput({ startsAt: at.toISOString(), endsAt: new Date(at.getTime() + 3_600_000).toISOString() });
     expect(result).toEqual({ success: true, data: { startsAt: "2026-10-25T01:30:00.000Z", endsAt: "2026-10-25T02:30:00.000Z" } });
   });
 

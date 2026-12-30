@@ -10,7 +10,7 @@
  * the value it returns.
  */
 
-import { nameAndAfter } from "./after-a-name.js";
+import { nameAndAfter, wordsOf } from "./after-a-name.js";
 import { effectiveTableShape, type Guest, type GuestList, type KitTable, type TableShape } from "./model.js";
 import { guestInitials } from "./table-ring-layout.js";
 
@@ -25,10 +25,6 @@ const BASE_ORDER = new Intl.Collator(LOCALE, { sensitivity: "base" });
 const FULL_ORDER = new Intl.Collator(LOCALE);
 
 const NOT_A_LETTER = "#";
-
-function wordsOf(name: string): readonly string[] {
-  return name.split(/\s+/).filter((word) => word !== "");
-}
 
 /**
  * A name already written surname first, "Fraser, Ailsa Jean": exactly one

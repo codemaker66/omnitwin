@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it, vi } from "vitest";
-import { HttpAIGenerationAdapter, buildAIDraftInstructions } from "../services/ai-assistant.js";
+import { buildAIDraftInstructions } from "../services/ai-assistant.js";
 import {
   AnthropicAIGenerationAdapter,
   buildAnthropicDraftRequest,
@@ -19,7 +19,6 @@ import {
   meterAnthropicMessage,
   monthlyAllowanceMicroUsd,
   reserveForAnthropicRequest,
-  reserveForUnreportedRequest,
 } from "../services/ai-usage.js";
 import type { Database } from "../db/client.js";
 import { EVENT_BRIEF_ANSWER_SCHEMA, EVENT_BRIEF_SYSTEM_PROMPT } from "../services/event-brief-draft.js";
@@ -281,7 +280,6 @@ describe("the most a call can cost, reserved before it is made", () => {
     const request = buildAnthropicDraftRequest("claude-opus-5-5", {
       useCase: "proposal_draft",
       instructions: buildAIDraftInstructions({ useCase: "proposal_draft", context: {} }),
-      prompt: "",
       context: { clientName: "Morgan", clientNotes: "A ceilidh after dinner." },
     });
     const input = promptTokens(request);
@@ -315,7 +313,7 @@ describe("the most a call can cost, reserved before it is made", () => {
   });
 
   it("holds one attempt for a model with no server-side fallback, and a listed fallback's own rates and limit", () => {
-    const base = buildAnthropicDraftRequest("claude-haiku-5-5", { useCase: "enquiry_summary", instructions: "Rules.", prompt: "", context: {} });
+    const base = buildAnthropicDraftRequest("claude-haiku-5-5", { useCase: "enquiry_summary", instructions: "Rules.", context: {} });
     const input = promptTokens(base);
     expect(reserveForAnthropicRequest(ANTHROPIC_PRICE_TABLE, base)).toBe(Math.ceil((input * 200_000 + 16_000 * 500_000) / 1_000_000));
     const listed = { ...base, fallbacks: [{ model: "claude-sonnet-5-5", max_tokens: 20_000 }] };
@@ -332,7 +330,7 @@ describe("the most a call can cost, reserved before it is made", () => {
   });
 
   it("holds an unlisted model at the table's highest rates", () => {
-    const request = buildAnthropicDraftRequest("claude-opus-9", { useCase: "enquiry_summary", instructions: "Rules.", prompt: "", context: {} });
+    const request = buildAnthropicDraftRequest("claude-opus-9", { useCase: "enquiry_summary", instructions: "Rules.", context: {} });
     const input = promptTokens(request);
     expect(reserveForAnthropicRequest(ANTHROPIC_PRICE_TABLE, request)).toBe(Math.ceil((input * 20_000_000 + 16_000 * 50_000_000) / 1_000_000));
   });
@@ -353,7 +351,7 @@ describe("the allowance", () => {
     const adapter = new AnthropicAIGenerationAdapter({
       model: "claude-opus-5-5", apiKey: "test-key-not-real", usage, send: (request) => client.beta.messages.create(request),
     });
-    await expect(adapter.generateText({ useCase: "lead_qualification", instructions: "Rules.", prompt: "", context: {} }, ATTRIBUTION))
+    await expect(adapter.generateText({ useCase: "lead_qualification", instructions: "Rules.", context: {} }, ATTRIBUTION))
       .rejects.toBeInstanceOf(AIBudgetReachedError);
     expect(fetch).not.toHaveBeenCalled();
     expect(usage.entries).toEqual([{
@@ -401,7 +399,7 @@ describe("what the adapter records for each call", () => {
     });
   }
 
-  const ASK = { useCase: "proposal_draft", instructions: "Rules.", prompt: "", context: { clientName: "Morgan" } } as const;
+  const ASK = { useCase: "proposal_draft", instructions: "Rules.", context: { clientName: "Morgan" } } as const;
 
   it("records an answer, a draft another model wrote (no draft), a refusal, a cut-off and a failure, each as it ended", async () => {
     const usage = new TallyAIUsageMeter();
@@ -446,90 +444,19 @@ describe("what the adapter records for each call", () => {
     await expect(adapter.generateText(ASK, ATTRIBUTION)).rejects.toThrow("no usable draft text");
     expect(usage.entries).toEqual([expect.objectContaining({ outcome: "error", inputTokens: 10, outputTokens: 20, costMicroUsd: 10 * 4 + 20 * 20 })]);
   });
-});
 
-// The bespoke HTTP gateway (any provider but anthropic) says nothing of what
-// a call used. It must still not spend past the allowance, so each call is
-// charged its whole reservation at the table's highest rates, however it
-// ended, and its row is marked as an estimate.
-describe("a provider that reports no usage: the bespoke HTTP gateway", () => {
-  const INPUT = { useCase: "enquiry_summary", instructions: "Rules.", prompt: "Rules.\n{\"guests\":90}", context: { guests: 90 } } as const;
-
-  interface GatewayAnswer { readonly status?: number; readonly body?: unknown; readonly throws?: Error }
-
-  function gateway(usage: TallyAIUsageMeter, ...answers: GatewayAnswer[]) {
-    const sent: string[] = [];
-    const send = vi.fn((_url: string, init: RequestInit): Promise<Response> => {
-      sent.push(typeof init.body === "string" ? init.body : "");
-      const answer = answers.shift() ?? {};
-      if (answer.throws !== undefined) return Promise.reject(answer.throws);
-      return Promise.resolve(new Response(JSON.stringify(answer.body ?? { text: "Ninety guests." }), {
-        status: answer.status ?? 200, headers: { "content-type": "application/json" },
-      }));
-    });
-    const adapter = new HttpAIGenerationAdapter({
-      provider: "gateway", model: "gateway-model", baseUrl: "https://ai.example.test/draft", apiKey: "test-key-not-real", usage, send,
-    });
-    return { adapter, send, sent };
-  }
-
-  // The request's bytes and the framing at $20 a million (the table's dearest
-  // input-side rate, Fable 5.1's 1-hour cache write) and 16,000 output tokens
-  // at $50 (Fable 5.1's output).
-  const charge = (body: string): number =>
-    Math.ceil(((Buffer.byteLength(body, "utf8") + RESERVATION_FRAMING_TOKENS) * 20_000_000 + 16_000 * 50_000_000) / 1_000_000);
-
-  it("charges each call its whole reservation at the table's highest rates, marked as an estimate", async () => {
-    const usage = new TallyAIUsageMeter();
-    const { adapter, sent } = gateway(usage);
-    await expect(adapter.generateText(INPUT, ATTRIBUTION)).resolves.toBe("Ninety guests.");
-    expect(sent).toHaveLength(1);
-    const body = sent[0] ?? "";
-    const cost = charge(body);
-    expect(reserveForUnreportedRequest(ANTHROPIC_PRICE_TABLE, body)).toBe(cost);
-    // Near $0.90 for a short draft: a bound on what it could have cost, not a measurement.
-    expect(cost).toBeGreaterThan(800_000);
-    expect(cost).toBeLessThan(1_000_000);
-    expect(usage.entries).toEqual([{
-      venueId: VENUE, userId: USER, feature: "enquiry_summary", provider: "gateway",
-      requestedModel: "gateway-model", model: "gateway-model", requestId: null,
-      inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0,
-      outcome: "ok", costMicroUsd: cost, priceTableVersion: "anthropic-2026-10-13",
-      attempts: [{
-        kind: "message", model: "gateway-model", inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0,
-        cacheCreation1hInputTokens: 0, cacheReadInputTokens: 0, billed: true, priced: "estimate", costMicroUsd: cost,
-      }],
-    }]);
-    expect(JSON.stringify(usage.entries)).not.toContain("guests");
-  });
-
-  it("charges a call that failed, however it failed: the gateway may have spent before it did", async () => {
-    const usage = new TallyAIUsageMeter();
-    const { adapter, sent } = gateway(usage,
-      { status: 500, body: { error: "upstream" } },
-      { throws: new TypeError("fetch failed") },
-      { body: { words: "not the gateway's shape" } },
-    );
-    await expect(adapter.generateText(INPUT, ATTRIBUTION)).rejects.toThrow("AI adapter request failed with 500");
-    await expect(adapter.generateText(INPUT, ATTRIBUTION)).rejects.toThrow("fetch failed");
-    await expect(adapter.generateText(INPUT, ATTRIBUTION)).rejects.toThrow();
-    expect(sent).toHaveLength(3);
-    expect(usage.entries.map((entry) => [entry.outcome, entry.costMicroUsd, entry.attempts[0]?.priced]))
-      .toEqual(sent.map((body) => ["error", charge(body), "estimate"]));
-  });
-
-  it("is held to the venue's allowance like Claude: refused, sending nothing, once the month's charges leave no room", async () => {
-    // What one call is charged, learnt first; then an allowance that fits exactly two.
-    const probe = new TallyAIUsageMeter();
-    await gateway(probe).adapter.generateText(INPUT, ATTRIBUTION);
-    const cost = probe.costMicroUsd;
-    const usage = new TallyAIUsageMeter({ limitMicroUsd: 2 * cost });
-    const { adapter, send } = gateway(usage);
-    await expect(adapter.generateText(INPUT, ATTRIBUTION)).resolves.toBe("Ninety guests.");
-    await expect(adapter.generateText(INPUT, ATTRIBUTION)).resolves.toBe("Ninety guests.");
-    await expect(adapter.generateText(INPUT, ATTRIBUTION)).rejects.toBeInstanceOf(AIBudgetReachedError);
-    expect(send).toHaveBeenCalledTimes(2);
-    expect(usage.entries.map((entry) => [entry.provider, entry.outcome, entry.costMicroUsd]))
-      .toEqual([["gateway", "ok", cost], ["gateway", "ok", cost], ["gateway", "budget_blocked", 0]]);
+  it("is held to the allowance by what earlier calls cost: refused, sending nothing, once they leave no room", async () => {
+    const worst = reserveForAnthropicRequest(ANTHROPIC_PRICE_TABLE, buildAnthropicDraftRequest("claude-opus-5-5", ASK));
+    const cost = 1_000 * 4 + 500 * 20;
+    const answer = { body: reply({ usage: { input_tokens: 1_000, output_tokens: 500 } }) };
+    // Room for a worst case after one call's cost, to the micro-dollar, and none after two.
+    const usage = new TallyAIUsageMeter({ limitMicroUsd: worst + cost });
+    const fetch = provider(answer, answer, answer);
+    const adapter = adapterOver(fetch, usage);
+    await expect(adapter.generateText(ASK, ATTRIBUTION)).resolves.toBe("Dear Morgan, thank you.");
+    await expect(adapter.generateText(ASK, ATTRIBUTION)).resolves.toBe("Dear Morgan, thank you.");
+    await expect(adapter.generateText(ASK, ATTRIBUTION)).rejects.toBeInstanceOf(AIBudgetReachedError);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(usage.entries.map((entry) => [entry.outcome, entry.costMicroUsd])).toEqual([["ok", cost], ["ok", cost], ["budget_blocked", 0]]);
   });
 });

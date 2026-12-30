@@ -2,11 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { CalendarBookingEntry, CalendarPhaseEntry, CalendarRoom } from "@omnitwin/types";
 import { findPaletteResults, type PaletteEnquiry } from "../board-palette.js";
 
-// ---------------------------------------------------------------------------
-// The finding palette's matching (C1): rooms, then the loaded range's
-// bookings, then open enquiries — only what the board holds in memory.
-// ---------------------------------------------------------------------------
-
 const GRAND_HALL = "00000000-0000-4000-8000-0000000000a1";
 const SALOON = "00000000-0000-4000-8000-0000000000b2";
 const ROOMS: readonly CalendarRoom[] = [
