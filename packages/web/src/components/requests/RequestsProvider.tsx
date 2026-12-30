@@ -338,7 +338,8 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
           });
           byRequest.set(op.requestId, list);
         }
-        setWaiting(byRequest);
+        // With none before and none now it stays as it is: another empty one would have the whole board drawn anew.
+        setWaiting((current) => (current.size === 0 && byRequest.size === 0 ? current : byRequest));
       })
       .catch(() => undefined);
   }, [enabled, venueId]);

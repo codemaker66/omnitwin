@@ -2,6 +2,7 @@ import { chromium } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 
 const BASE_URL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:5173";
 const API = process.env.VITE_API_URL ?? "http://localhost:3001";
@@ -29,15 +30,11 @@ const SPACE_FIXTURE = {
   venueId: VENUE_ID,
   name: "Grand Hall",
   slug: "grand-hall",
-  widthM: "21",
-  lengthM: "10.5",
+  // The hall as it is recorded, to the point: any other floor of that name is drawn as a plain room (isRecordedGrandHall).
+  widthM: "21.14",
+  lengthM: "10.59",
   heightM: "7",
-  floorPlanOutline: [
-    { x: -10.5, y: -5.25 },
-    { x: 10.5, y: -5.25 },
-    { x: 10.5, y: 5.25 },
-    { x: -10.5, y: 5.25 },
-  ],
+  floorPlanOutline: TRADES_HALL_ROOMS.find((room) => room.slug === "grand-hall").floorPlanOutline,
   loadoutCount: 0,
 };
 
@@ -63,7 +60,8 @@ const viewports = [
 ];
 
 const routes = [
-  { name: "planner", path: "/plan/cfg-perf-grand-hall?space=grand-hall", waitFor: "canvas", seedRole: "staff" },
+  // "What are you planning?" is asked over an empty floor and would take the drag: this device is told not to ask.
+  { name: "planner", path: "/plan/cfg-perf-grand-hall?space=grand-hall&event-question=off", waitFor: "canvas", seedRole: "staff" },
   { name: "internal-visual", path: "/dev/trades-hall-visual?venue=trades-hall&room=reception-room", waitFor: "canvas", seedRole: "staff" },
   { name: "public-room", path: "/venues/trades-hall/rooms/reception-room", waitFor: "main", seedRole: null },
   { name: "dashboard", path: "/dashboard", waitFor: "#dashboard-main", seedRole: "staff" },

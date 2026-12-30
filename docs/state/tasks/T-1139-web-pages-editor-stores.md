@@ -282,6 +282,9 @@ On GitHub's machines, on one tree with every finished step of the clear-up, the 
 - `scripts/check.sh`: the lint of what changed, the types, and the web tests that the changes touch: 875 files, 19,487 cases pass, 32 skip themselves there.
 - The lint and the types of every package, the whole suite of the shared types (4,631 cases) and the browser cases: 434 pass, 54 skip themselves there.
 - The last five commits came after that run. Their six test files were run by themselves: 158 cases, all pass.
+- Master was taken in once, because T-1080 and T-1153 change four of these files too: the hallkeeper's status line, the floor plan on the hallkeeper's sheet, the sign
+  of work and the styles of a page that is arriving. The two changes meet in no line, and nothing was joined by hand. The 24 test files around the four were run on the
+  joined code: 663 cases, all pass.
 - Everything runs again in the pull request's own CI.
 
 It lands as one commit; going back is a plain revert of that one.

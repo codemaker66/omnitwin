@@ -13,7 +13,7 @@ async function sourceFiles(directory: string, extensions: readonly string[]): Pr
 describe("web startup guardrails", () => {
   it("mounts React before starting the optional Sentry chunk", async () => {
     const source = await readFile(resolve("src/main.tsx"), "utf-8");
-    const mountIndex = source.indexOf("createRoot(rootElement).render(");
+    const mountIndex = source.indexOf("root.render(");
     const sentryIndex = source.indexOf("void initBrowserSentry();");
 
     expect(mountIndex).toBeGreaterThan(-1);

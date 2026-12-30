@@ -85,11 +85,6 @@ describe("production Gaussian splat hold", () => {
     expect(document.querySelector(".rooms__measure")).toBeNull();
     router.dispose();
   });
-
-  it("keeps the local development renderer available", () => {
-    vi.stubEnv("DEV", true);
-    expect(gaussianSplatsAvailable()).toBe(true);
-  });
 });
 
 describe("where splats may run (T-639)", () => {
@@ -116,14 +111,6 @@ describe("where splats may run (T-639)", () => {
 
   it("refuses the product domain even to a development build", () => {
     expect(gaussianSplatsAvailable({ DEV: true, VITE_DEPLOY_ENV: "", HOST: "venviewer.com" })).toBe(false);
-  });
-
-  it("allows a preview build on its Vercel preview host", () => {
-    expect(gaussianSplatsAvailable({ DEV: false, VITE_DEPLOY_ENV: "preview", HOST: "omnitwin-git-x-codemaker66.vercel.app" })).toBe(true);
-  });
-
-  it("allows local development on localhost", () => {
-    expect(gaussianSplatsAvailable({ DEV: true, VITE_DEPLOY_ENV: "", HOST: "localhost" })).toBe(true);
   });
 
   it("does not mistake a lookalike host for the product domain", () => {

@@ -2663,7 +2663,7 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     });
 
     await page.goto(`/hallkeeper/${CONFIG_ID}`);
-    await expect(page.getByRole("alert")).toContainText("Failed to load");
+    await expect(page.getByRole("alert")).toHaveText("The sheet could not be opened just now.");
     allowSheetSuccess = true;
     await page.getByRole("button", { name: "Try again" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Grand Hall" })).toBeVisible();

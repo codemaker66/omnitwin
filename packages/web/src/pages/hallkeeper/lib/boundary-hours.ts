@@ -1,12 +1,16 @@
+import { OPERATING_SETTINGS_DEFAULTS } from "@omnitwin/types";
+
 // ---------------------------------------------------------------------------
-// The hour each venue's day runs to, as the last press on a Day Board link
-// read it (lib/staff-questions-ahead.ts). It places the board's day, so a
-// board that opens knowing it reads and draws one day; one that does not
-// begins with midnight and does both again a moment later.
+// The hour each venue's day runs to, for a Day Board that opens before the
+// venue's settings have said it: as they were last read in this tab, by a board
+// or by a press on a link to one (lib/staff-questions-ahead.ts), or else the
+// standard hour. It places the board's day, so a board that begins with the
+// venue's own hour asks for one day; with any other it asks for two.
 //
 // A start and no more: the board still reads the venue's settings itself and
-// goes by them. Let go whenever another person signs in, this one signs out,
-// or their venue changes.
+// goes by them. staff-questions-ahead.ts lets the hours go with its own answers,
+// when somebody else signs in, this one signs out or their venue changes. One
+// that is left does no harm: it is kept by venue, and says nothing of anybody.
 // ---------------------------------------------------------------------------
 
 const hours = new Map<string, number>();
@@ -15,9 +19,14 @@ export function noteBoundaryHour(venueId: string, hour: number): void {
   hours.set(venueId, hour);
 }
 
-/** The venue's hour as last noted, or null. */
-export function notedBoundaryHour(venueId: string | null): number | null {
-  return venueId === null ? null : hours.get(venueId) ?? null;
+/** Whether it has been read in this tab: the standard hour is only a guess. */
+export function boundaryHourNoted(venueId: string | null): boolean {
+  return venueId !== null && hours.has(venueId);
+}
+
+/** The hour to begin with. */
+export function firstBoundaryHour(venueId: string | null): number {
+  return (venueId === null ? undefined : hours.get(venueId)) ?? OPERATING_SETTINGS_DEFAULTS.dayBoundaryHour;
 }
 
 export function forgetBoundaryHours(): void {

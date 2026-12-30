@@ -592,7 +592,8 @@ describe("the day's cover", () => {
     expect(textOf(boardRuns(pdf))).toContain("Clyde Partners board meeting · 10 · Setting up from 08:30");
     expect(textOf(boardRuns(pdf))).not.toContain("…");
     expect(pageText(pdf, 0)).not.toContain("Sat 24 Oct · UK time");
-    expect(pageText(pdf, 0)).toContain("Nothing entered for Robert Adam Room");
+    expect(pageText(pdf, 0)).toContain("Access and allergy boxes left empty for Robert Adam Room");
+    expect(pageText(pdf, 0)).toContain("Read the notes on all of today's setup sheets");
     for (const words of ["No contact entered for Robert Adam Room", "Nobody entered for Robert Adam Room"]) expect(pageText(pdf, 0)).toContain(words);
   });
 

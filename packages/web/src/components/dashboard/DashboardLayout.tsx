@@ -113,7 +113,7 @@ function addressOf(view: DashboardView): string {
 
 /** Venue names already read, by venue. Every page wears its own copy of the
  *  shell, so without this each move between Enquiries, the Diary and the
- *  Hallkeeper read the name again and the header showed "Your venue" and
+ *  Hallkeeper read the name again and the header showed
  *  "Opening venue…" each time. Read once, then shown at once; each page
  *  still re-reads it quietly in case it was renamed. */
 const knownVenueNames = new Map<string, string>();
@@ -395,6 +395,7 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
     } else {
       setVenueName(known);
       setVenueKnown(true);
+      setVenueLoading(false);
     }
     void spacesApi.getVenue(venueId)
       .then((v) => {
@@ -593,8 +594,10 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
               admin's clients, everyone else's dashboard. */}
           <Link className="dashboard-layout-brand-name" to={user === null ? "/dashboard" : getDefaultRoute(user.role, user.platformRole)}>Venviewer</Link>
           <div className="dashboard-layout-venue">
-            <p className="dashboard-layout-title" title={venueName}>{venueName}</p>
-            {venueLoading && <ActivityStatus>Opening venue…</ActivityStatus>}
+            {/* In the name's own line: a second one took the page below it down, on a phone, and up again as the name came. */}
+            {venueLoading
+              ? <ActivityStatus>Opening venue…</ActivityStatus>
+              : <p className="dashboard-layout-title" title={venueName}>{venueName}</p>}
           </div>
         </div>
         <nav className="dashboard-layout-navigation" aria-label="Staff dashboard">
@@ -602,7 +605,9 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
             aria-current={isRouteActive("/plan") ? "page" : undefined}>Plan</Link>}
           {canOpenDiary && <Link className={routeLinkClass("/diary")} to="/diary"
             aria-current={isRouteActive("/diary") ? "page" : undefined}>Diary</Link>}
-          {canOpenHallkeeperDay && <Link className={routeLinkClass("/hallkeeper")} to="/hallkeeper"
+          {/* Straight to the Day Board. From one of the hallkeeper's own pages it goes by the address that forwards
+              there, which opens the board afresh, on today. */}
+          {canOpenHallkeeperDay && <Link className={routeLinkClass("/hallkeeper")} to={isRouteActive("/hallkeeper") ? "/hallkeeper" : "/hallkeeper/today"}
             aria-current={isRouteActive("/hallkeeper") ? "page" : undefined}>Hallkeeper</Link>}
           {canOpenRota && <button type="button"
             className={`dashboard-layout-nav-item${activeView === "rota" ? " dashboard-layout-nav-item--active" : ""}`}

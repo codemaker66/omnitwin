@@ -79,7 +79,9 @@ import {
   type FreshRoom,
 } from "./fresh-copy.js";
 import { scrollToTarget, useHashTarget } from "../../lib/use-hash-target.js";
+import { nextPageOnItsWay, nobodyIsLeaving } from "../../lib/new-page.js";
 import type { OpeningPicture } from "../../lib/picture-ahead.js";
+import { bringPlannerPageNow, bringPlannerPictureNow, PUBLIC_PLAN, usePlannerIntent, usePlannerPageAhead } from "../../lib/planner-intent.js";
 import { RoomDossier } from "./RoomDossier.js";
 // The composer moved to its own module in T-616 so this page and the canonical
 // home at `/` render one form rather than two copies that drift apart.
@@ -102,6 +104,10 @@ import "./fresh.css";
 
 type FreshTheme = "auto" | "light" | "dark";
 const THEME_KEY = "fresh-theme.v1";
+
+/** How long the other photographs of the rooms wait for the first. A browser may leave it for whoever comes near it, as Safari
+ *  and Firefox do on a phone held sideways, or its answer may never come. */
+export const ROOMS_LATE_MS = 5_000;
 
 function loadTheme(): FreshTheme {
   try {
@@ -247,6 +253,19 @@ function useDomeAperture(): DomeApertureRefs {
   return { frameRef: frame, imgRef: img, svgRef: svg };
 }
 
+/** The word in the headline breathes while it is in sight. Each step of it has the browser make a frame, wherever the page stands. */
+function useBreathInSight(): { readonly current: HTMLElement | null } {
+  const word = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const breathing = word.current;
+    if (breathing === null) return;
+    const inSight = new IntersectionObserver((entries) => { breathing.toggleAttribute("data-rests", entries.at(-1)?.isIntersecting === false); });
+    inSight.observe(breathing);
+    return () => { inSight.disconnect(); };
+  }, []);
+  return word;
+}
+
 const roomCaps = (slug: keyof typeof TRADES_HALL_ROOM_CAPACITIES): string =>
   CAPACITY_FORMATS.map(
     (f) => `${f.label} ${String(TRADES_HALL_ROOM_CAPACITIES[slug][f.key])}`,
@@ -265,12 +284,64 @@ export function aboutPicture(): OpeningPicture {
     : { src: FRESH_HERO_IMAGE, srcSet: ladderSrcSet(FRESH_HERO_IMAGE, FRESH_HERO_LADDER), sizes: FRESH_HERO_SIZES };
 }
 
-export function FreshPage(): ReactElement {
+interface FreshPageProps {
+  /** This page's own photograph is here, or will not come. The rooms' are asked for once what this answers has settled. */
+  readonly onHeroSettled?: () => Promise<void>;
+}
+
+export function FreshPage({ onHeroSettled }: FreshPageProps): ReactElement {
   const [theme, setTheme] = useState<FreshTheme>(() => loadTheme());
   const [dossierRoom, setDossierRoom] = useState<FreshRoom | null>(null);
   const [askedRoom, setAskedRoom] = useState<AskedRoom | null>(null);
   const reveal = useRevealOnce();
   const aperture = useDomeAperture();
+  const breath = useBreathInSight();
+  const plannerIntent = usePlannerIntent();
+  usePlannerPageAhead(true);
+
+  // One thing after another, as on the front door (RoomsHomePage.tsx, T-1080): the photograph at the top; the light code that
+  // `onHeroSettled` brings, with a phone's planner page; the picture that the planner opens on; and then the rooms'
+  // photographs, the first of them alone. The browser asks for two of those long before anybody has scrolled to them, 0.4 MB
+  // on a phone, and what a press needed came behind both: on a line of 9 Mbit/s Plan took 0.8 seconds when it was pressed as
+  // soon as this page stood. Whoever scrolls has all of them at once, and so has a screen that shows the first already.
+  const photo = aperture.imgRef;
+  const roomFlow = useRef<HTMLDivElement>(null);
+  const [roomsAsked, setRoomsAsked] = useState(0);
+  const allRooms = roomsAsked >= FRESH_ROOMS.length;
+  const bringTheRooms = useCallback(() => { setRoomsAsked(FRESH_ROOMS.length); }, []);
+  // Somebody who has pressed for another page meanwhile has the line to it.
+  const bringTheOthers = useCallback(() => { if (!nextPageOnItsWay()) bringTheRooms(); }, [bringTheRooms]);
+  const settleHero = useCallback(() => {
+    bringPlannerPageNow();
+    void Promise.resolve(onHeroSettled?.()).then(bringPlannerPictureNow).then(nobodyIsLeaving).then(() => {
+      setRoomsAsked((asked) => Math.max(asked, 1));
+    });
+  }, [onHeroSettled]);
+  useEffect(() => {
+    // One that the browser had kept can be here before React listens for it.
+    if (photo.current?.complete === true) settleHero();
+  }, [photo, settleHero]);
+  useEffect(() => {
+    if (allRooms) return;
+    // A page that opens is put to its top (lib/new-page.tsx), and that is a scroll as well.
+    const onScroll = (): void => { if (window.scrollY > 0) bringTheRooms(); };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    // Whether the first is on the screen the browser says by itself once it has laid the page out. Asked where it stands before
+    // that, also in an effect, it lays it out there and then, and wants its letters, 0.2 MB, in front of the photograph at the
+    // top: that came 0.26 seconds later for it, and 1.1 on a line of 1.6 Mbit/s (29 Dec 2026).
+    const seen = new IntersectionObserver((entries) => { if (entries.some(({ isIntersecting }) => isIntersecting)) bringTheRooms(); });
+    if (roomFlow.current !== null) seen.observe(roomFlow.current);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      seen.disconnect();
+    };
+  }, [allRooms, bringTheRooms]);
+  useEffect(() => {
+    if (allRooms || roomsAsked === 0) return;
+    // Again and again: they may go back before the page that they have pressed for has come.
+    const late = window.setInterval(bringTheOthers, ROOMS_LATE_MS);
+    return () => { window.clearInterval(late); };
+  }, [allRooms, roomsAsked, bringTheOthers]);
 
   // A shared /fresh#enquire link resolved its hash before this chunk loaded.
   useHashTarget();
@@ -360,7 +431,7 @@ export function FreshPage(): ReactElement {
             "Log in" is the one way in for the people who do hold an account,
             and it takes a signed-in person straight to their workspace. */}
         <nav className="fr-primary-nav" aria-label="Primary">
-          <a className="fr-primary-plan" href="/plan?space=grand-hall">Plan an event</a>
+          <a className="fr-primary-plan" href={PUBLIC_PLAN} {...plannerIntent}>Plan an event</a>
           <Link to="/">Rooms</Link>
           <Link className="fr-primary-login" to="/login">Log in</Link>
         </nav>
@@ -382,6 +453,8 @@ export function FreshPage(): ReactElement {
               fetchPriority="high"
               decoding="async"
               ref={aperture.imgRef}
+              onLoad={settleHero}
+              onError={settleHero}
             />
             {/* The photo's drawn top edge: flat, then a fanlight over the
                 real dome, then the corner sweep — with a keystone tick. */}
@@ -393,7 +466,7 @@ export function FreshPage(): ReactElement {
           <div className="fr-hero-panel">
             <h1 id="fr-headline">
               <span className="fr-w">{FRESH_HEADLINE_BEFORE}</span>{" "}
-              <em className="fr-kinetic">{FRESH_HEADLINE_KINETIC}</em>{" "}
+              <em className="fr-kinetic" data-word={FRESH_HEADLINE_KINETIC} ref={breath}>{FRESH_HEADLINE_KINETIC}</em>{" "}
               <span className="fr-w">{FRESH_HEADLINE_AFTER}</span>
             </h1>
             <p className="fr-lede">{FRESH_LEDE}</p>
@@ -418,19 +491,22 @@ export function FreshPage(): ReactElement {
           <div className="fr-arch" aria-hidden />
           <h2 id="fr-rooms-title">{FRESH_ROOMS_TITLE}</h2>
           <p className="fr-section-lede">{FRESH_ROOMS_LEDE}</p>
-          <div className="fr-room-flow">
+          <div className="fr-room-flow" ref={roomFlow}>
             {FRESH_ROOMS.map((room, index) => (
               <article
                 key={room.slug}
                 className={`fr-room${index % 2 === 1 ? " is-flipped" : ""}`}
                 ref={reveal}
               >
+                {/* Without an address it keeps its place, and shows nothing. */}
                 <SiteImage
                   className={room.portrait === true ? "is-portrait" : undefined}
-                  src={room.image}
-                  srcSet={ladderSrcSet(room.image, room.ladder)}
+                  src={index < roomsAsked ? room.image : undefined}
+                  srcSet={index < roomsAsked ? ladderSrcSet(room.image, room.ladder) : undefined}
                   sizes={FRESH_ROOM_SIZES}
-                  alt={room.alt}
+                  alt={index < roomsAsked ? room.alt : ""}
+                  onLoad={index === 0 ? bringTheOthers : undefined}
+                  onError={index === 0 ? bringTheOthers : undefined}
                   loading="lazy"
                   decoding="async"
                   width={room.width}
