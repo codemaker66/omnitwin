@@ -153,6 +153,7 @@ describe("lighting rig actions", () => {
     expect(loggedIntents()).toEqual([]); // the rig opens empty: nothing to clear
 
     useLightingRigStore.getState().setCount("par", 12);
+    useLightingRigStore.getState().addImportedFixture(SPEC, 1);
     useLightingRigStore.getState().clear();
     expect(loggedIntents().at(-1)).toBe("lighting.rig.clear");
 
@@ -161,7 +162,9 @@ describe("lighting rig actions", () => {
 
     const inverse = useActionLogStore.getState().entries.at(-1)?.inverse as {
       counts: { par: number };
+      imported: { name: string }[];
     };
     expect(inverse.counts.par).toBe(12); // the cleared rig comes back on revert
+    expect(inverse.imported.map((fixture) => fixture.name)).toEqual(["Esprite"]);
   });
 });
