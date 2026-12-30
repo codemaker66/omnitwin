@@ -402,6 +402,14 @@ describe("RoomsHomePage", () => {
       await act(() => vi.advanceTimersByTimeAsync(STILL_LEAVING_MS));
       expect(posters().length).toBeGreaterThan(0);
     });
+
+    // The next page has the line then. This one's wishes shared it with that page's own photograph (T-1080).
+    it("asks for nothing more once the page that somebody has pressed for stands in its place, the light code still on its way", async () => {
+      const { ahead, codeComes } = await photographHereAfter(LINE_QUICK_MS, PHONE);
+      cleanup();
+      await codeComes();
+      expect(files(ahead)).toEqual([]);
+    });
   });
 
   it.each([

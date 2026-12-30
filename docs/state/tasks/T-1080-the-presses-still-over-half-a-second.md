@@ -1,6 +1,6 @@
 # T-1080: the presses still over half a second on a phone
 
-- Status: in review, in the pull request that adds this file.
+- Status: live since 30 December (#890). A second pull request, on [pages that have been left](#a-page-that-has-been-left), is in review.
 - Impact: 3. Effort: 2 days. Dependencies: goes on from [T-1064](T-1064-pages-open-sooner-after-a-press.md), whose record lists the five; uses the limit on waiting of [T-1075](T-1075-a-reading-that-nobody-answers.md).
 - Source: the owner asked for every page in under half a second after its button is pressed. T-1064 left five presses above that on a phone, the first time.
 - Terms: the same as there: from the press to the frame in which the new page's own heading and main content are painted, at the 90th percentile.
@@ -80,6 +80,16 @@ The words for a sheet that somebody may not see, that is gone, or whose approved
 **The sign-in form in its panel.** The form brings a width of its own, 400 pixels or the screen's less 40. On a phone of 375 pixels it ran 25 pixels over the panel's edge, to the edge of the screen. On a tablet and a computer it stood to the left in its panel (17 pixels on one side and 103 on the other at a width of 768; 25 and 45 at 1280), and "Sign up" hung four pixels under the words before it. Found on the live site while these presses were timed, and there since June. It now fills the panel on a phone and stands in its middle everywhere, also in the planner's sign-in window and on the page that lets another program in.
 
 **Six scripts that time the planner.** `arrival-budget`, `frame-budget-pass`, `phone-drag-budget`, `graphics-reset`, `planner-governor` and `planner-tour` handed the planner a Grand Hall of 21 by 10.5 metres. Since 16 December (T-773) only a floor with the recorded measures, 21.14 by 10.59, is drawn as the hall, so they had been timing a plain room: on a graphics card `arrival-budget` saw 30 drawing programs, and sees 97 now. Two of them also open an empty plan, over which "What are you planning?" has stood since 19 November (T-674) and taken their drag. And the phone's one never answered how many seats a round has, so it counted no table set down. All six now hand over the recorded hall; those two open it with the question switched off, and the phone's one answers. What they said of the hall between those days and this one is too good.
+
+## A page that has been left
+
+Found on the afternoon after the release, and mended in a pull request of its own.
+
+**What a visitor's browser did.** The front door and About ask for one thing after another: their photograph, then the code that their links open, then the picture that the planner opens on, then the other rooms. They went on with that after another page stood in their place. So a front door that was left early fetched the planner's picture beside the photograph at the top of the next page, on the same line: 90 KB on a phone. What that cost somebody in time was not measured. The steps end with the page now (`lib/one-after-another.ts`), and a browser case holds it (`navigation.spec.ts`).
+
+**What it did to the tests.** A run of the page tests was red with every case green: "document is not defined", out of that same row of steps. The runner takes the document away once a test file is over. The timers that the page had set are Node's own, so it leaves them, and its process ends a moment later. On a machine that took long to end it, one of them still came. A browser drops the timers of a page that it closes, and so do the page tests now, all of them (`src/test/page-ends.ts`): a page may well have a timer set when its test is over, one that gives up waiting for an answer for example.
+
+**Looked for in every page test.** On hosted machines the document was taken away at the end of each of the 1,285 page test files, as the runner does it, and whatever the page had still to come was made to come at once (30 December, runs 52774809756, 52774843567, 52774888417, 52774926151 and 52788263685). 77 files had something left, and in 18 it met no document. In three of these it was due within a second, in two of the three out of the front door's row of steps. In the others it was a limit on waiting, of 5 to 60 seconds, or in one a list that is read again each minute: a process that ends a moment later hardly ever lives to see either. Each of these places was read: they say that no answer came, or let go of a file's address, or belong to a page that its test never took away. None goes on with a page's work once it has been left, as the front door did. With the timers dropped one file is left that can still meet no document (run 52793900576): the code of its page is on its way when it ends (`GrandHallRoom.test.tsx`). To take the page down at its end is enough: with that none is left (run 52797268893). A change of that test owes the graphics card's check, because it works with three.js, so it goes with the next change that has one. From now on no run will tell of work that goes on in a page that has been left: it was chance that this one was told.
 
 ## Measurements
 
@@ -214,4 +224,19 @@ So the stand-in is still too kind to the page as it was: what every page stands 
   52595550776 and 52595676174); and eleven pages beside those of master, on a phone and on a computer, in Chrome and in Safari's engine (run
   52572025428): of the 44 pictures 38 are the same to the dot, two are of a page that moves by itself, and the four that differ are the
   front door's, by its new photograph.
-- **Not checked:** a real phone, a real sign-in, the live site. The live site follows the release.
+- **On the live site,** 30 December, after the release (runs 52761483252, 52761483515 and 52761483678; the first press on the front door, 1.5
+  seconds after the page had gone quiet, on the same slowed phone and line, reading only, 7 visits each), middle / 90th percentile in
+  milliseconds: Plan 2675 / 2808 to 421 / 479, About 1155 / 1214 to 241 / 261, the privacy page 1025 / 1219 to 205 / 216.
+- **A page that has been left** (30 December, on master a803cb2d8, on hosted machines).
+  - With a runner made 26 seconds slow to end, over 24 page test files: as it was, all 1,500 cases green and the run red, with 111 errors
+    of this kind (run 52788303420). Now green, and no error (run 52793745497).
+  - The document taken away at the end of the 78 files that the search had named: 18 met none before (run 52788263685), and one, named
+    above, does now (run 52793900576).
+  - 18 planted faults, in the two pages' steps and in the end of a page test: each turns a test red (run 52794073212).
+  - The browser case is green ten times out of ten on the built site and five out of five on the served one. It is red where the steps go
+    on as before, where a page never counts as left, and where the next page never asks for the picture (run 52795953075). The other
+    browser cases that open the front door or About are green, 71 with it (run 52794797588).
+  - Lint, types, the count of browser cases and `.github`'s own tests (run 52797314293), and every page test of the web app, 25,258 of them
+    (runs 52795506976, 52795603069, 52797390194 and 52797445714).
+  - About, opened from the front door on a phone, is the same picture to the dot before and after.
+- **Not checked:** a real phone, a real sign-in.
