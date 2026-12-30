@@ -29,8 +29,6 @@ import { HallkeeperSheetV2Schema } from "./hallkeeper-v2.js";
 //
 // Post-approval planner edits DO NOT mutate the snapshot. The planner
 // must re-submit to create a new version; staff must re-approve it.
-// The editor surfaces a "snapshot diverges from live" banner when this
-// state exists.
 // ---------------------------------------------------------------------------
 
 export const ConfigurationSheetSnapshotIdSchema = z.uuid();

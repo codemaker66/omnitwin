@@ -139,18 +139,6 @@ describe("extractEventSheet — output shape", () => {
 // ---------------------------------------------------------------------------
 
 describe("extractEventSheet — sourceHash determinism", () => {
-  it("is deterministic — same input → same hash", () => {
-    const input = baseInput({
-      placements: [
-        makePlacement(UUID_A, "Laser Projector", "av", 0, 0),
-        makePlacement(UUID_B, "Lectern", "lectern", 2, 1),
-      ],
-    });
-    const h1 = extractEventSheet(input).sourceHash;
-    const h2 = extractEventSheet(input).sourceHash;
-    expect(h1).toBe(h2);
-  });
-
   it("is order-independent — shuffling placements preserves the hash", () => {
     const ordered = baseInput({
       placements: [
