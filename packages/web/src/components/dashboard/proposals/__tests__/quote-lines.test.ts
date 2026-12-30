@@ -58,6 +58,15 @@ describe("a line of the quote", () => {
     expect(problem(line({ description: "x".repeat(500) }))).toBeNull();
     expect(problem(line({ description: "x".repeat(501) }))).toBe("has a description of 501 characters; the most is 500.");
   });
+
+  it("tells a line that is more than a quote can hold from one with something missing", () => {
+    const over = (one: QuoteLineDraft): boolean => { const read = readQuoteLines([one]); return !read.ok && read.tooMuch === true; };
+    for (const much of [{ quantity: "10001", pounds: "1" }, { pounds: "1000000.01" }, { pounds: "12,345,678" }, { quantity: "2", pounds: "500000.01" }, { description: "x".repeat(501) }]) expect(over(line(much))).toBe(true);
+    for (const missing of [{ description: " " }, { quantity: "" }, { quantity: "0" }, { pounds: "" }, { pounds: "12.345" }]) {
+      expect(readQuoteLines([line(missing)]).ok).toBe(false);
+      expect(over(line(missing))).toBe(false);
+    }
+  });
 });
 
 describe("a line added from the price list", () => {
@@ -134,9 +143,9 @@ describe("the lines together", () => {
   it("says when there are too many, or they come to more than a quote can hold", () => {
     expect(readQuoteLines(Array.from({ length: 200 }, () => line({ pounds: "1" }))).ok).toBe(true);
     expect(readQuoteLines(Array.from({ length: 201 }, () => line({ pounds: "1" }))))
-      .toEqual({ ok: false, problem: "A quote holds at most 200 lines, and this one has 201." });
+      .toEqual({ ok: false, tooMuch: true, problem: "A quote holds at most 200 lines, and this one has 201." });
     expect(readQuoteLines([line({ pounds: "600000" }), line({ pounds: "600000" })]))
-      .toEqual({ ok: false, problem: "The quote comes to more than £1,000,000, the most one can hold." });
+      .toEqual({ ok: false, tooMuch: true, problem: "The quote comes to more than £1,000,000, the most one can hold." });
   });
 });
 

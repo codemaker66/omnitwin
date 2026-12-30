@@ -317,6 +317,27 @@
   margin-bottom: 6px;
 }
 
+/* The pack is as it was made; a line of its sheet was changed since. */
+.ops-handoff-since {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  margin: 0 auto 22px;
+  max-width: 1180px;
+}
+
+.ops-handoff-since p {
+  flex: 1 1 20rem;
+  font-weight: 600;
+  margin: 0;
+  max-width: 66ch;
+}
+
+.ops-handoff-since a {
+  text-decoration: none;
+}
+
 .ops-handoff-small {
   color: var(--ops-soft) !important;
   font-size: 0.86rem;
@@ -456,6 +477,7 @@
 
   .ops-handoff-page::before,
   .ops-handoff-primary,
+  .ops-handoff-since a,
   .ops-handoff-ai-draft {
     display: none;
   }

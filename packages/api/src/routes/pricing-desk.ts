@@ -6,6 +6,7 @@ import { pricingRules } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
 import { canManageCommercial, canWritePricing } from "../utils/query.js";
+import { readPriceVat } from "../services/billing-details.js";
 import { pricingWriteRefusal } from "../services/pricing-rule-audit.js";
 import { loadPricingAdvice, loadPricingDesk, recordAdviceDecision } from "../services/pricing-desk-data.js";
 
@@ -56,7 +57,9 @@ export async function pricingDeskRoutes(server: FastifyInstance, opts: { db: Dat
     const desk = await loadPricingDesk(db, params.data.venueId);
     if (desk === null) return reply.status(404).send({ error: "Venue not found", code: "NOT_FOUND" });
     reply.header("Cache-Control", "private, no-store");
-    return { data: { ...desk, canSetPrices: canWritePricing(request.user, params.data.venueId) } };
+    // The key is there, null too, once a rate can be given a VAT of its own: the page asks for one only then.
+    const vat = await readPriceVat(db, params.data.venueId);
+    return { data: { ...desk, vat, canSetPrices: canWritePricing(request.user, params.data.venueId) } };
   });
 
   server.get("/advice", { preHandler: [authenticate] }, async (request, reply) => {

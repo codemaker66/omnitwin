@@ -43,9 +43,9 @@
 
 ## Left as it is, and known
 
-- A setup sheet that is open on a phone does not say that its hours have moved since it was opened. Only its print's check does.
-- When every supplier of an event has been let go with its booking, the event-day board still says "No supplier arrival has been
-  captured for this event."
+- A setup sheet that is open on a phone did not say that its hours have moved since it was opened, and the event-day board said "No
+  supplier arrival has been captured for this event." once every supplier had been let go with its booking. Both are mended in
+  [the small things from two walks](T-CREW-small-things-from-two-walks.md).
 - The card that a chat app draws under a supplier's or a client's link still names Trades Hall for every venue: it is made before
   anybody knows whose link it is.
 - The event-day board shows a supplier, and does not mark one in or out. That is done on the Day Board.

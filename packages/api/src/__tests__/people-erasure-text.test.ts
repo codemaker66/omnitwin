@@ -1,6 +1,8 @@
 import { PLAN_ERASED_WORD } from "@omnitwin/types/plan-texts";
 import { describe, expect, it } from "vitest";
-import { ERASED_TEXT, jsonTextPatterns, mentionPatterns, namesToErase, withoutNames } from "../services/people-erasure-text.js";
+import {
+  ERASED_TEXT, jsonTextPatterns, mentionPatterns, mentionPatternsInAnyCase, namesThem, namesThemInAnyOrder, namesToErase, withoutNames, withoutNamesInAnyOrder, wordsOfNames,
+} from "../services/people-erasure-text.js";
 
 describe("taking an erased person's names out of kept text", () => {
   const morag = namesToErase(["Morag Smith", "Morag", "Smith", "morag@example.test"]);
@@ -56,8 +58,30 @@ describe("taking an erased person's names out of kept text", () => {
     // With the extension it was written down with.
     expect(namesToErase(["0141 552 2418 ext 4"])).toEqual(["0141 552 2418 ext 4"]);
     expect(withoutNames("Wedding — 0141 552 2418 ext 4", namesToErase(["0141 552 2418 ext 4"]))).toBe("Wedding — Erased");
+    for (const written of ["0141 552 2418 extension 4", "0141 552 2418, ext. 4", "0141 552 2418 (ext 4)", "0141 552 2418 (extn 4)", "0141 552 2418x4"]) {
+      expect(namesToErase([written])).toEqual([written]);
+      expect(withoutNames(`Wedding — ${written}`, namesToErase([written]))).toBe("Wedding — Erased");
+    }
     // Too few digits to ring: a year or a table, never a caller.
     expect(namesToErase(["12", "2027", "07700"])).toEqual([]);
+  });
+
+  // T-943: a bank prints a payer's reference in capitals.
+  it("knows a text that names them in any case, by the whole name, their address or their number", () => {
+    for (const text of ["MORAG SMITH DEPOSIT", "deposit morag  smith", "From Morag Smith's mother", "MORAG@EXAMPLE.TEST"]) {
+      expect([text, namesThem(text, morag)]).toEqual([text, true]);
+    }
+    expect(namesThem("PAID FROM 07700 900123", namesToErase(["07700 900123"]))).toBe(true);
+    for (const text of [null, "", "MORAG", "Smith & Sons", "MORAG SMITHSON", "ANNA.MORAG@EXAMPLE.TEST"]) {
+      expect([text, namesThem(text, morag)]).toEqual([text, false]);
+    }
+    expect(namesThem("anything at all", [])).toBe(false);
+  });
+
+  it("looks for a name in any case without leaning on how the database lowers an accented letter", () => {
+    expect(mentionPatternsInAnyCase(["José García", "100%_x O'Neil", "jose@example.test"]))
+      .toEqual(["%Jos%%Garc%a%", "%100\\%\\_x%O'Neil%", "%jose@example.test%"]);
+    expect(namesThem("JOSÉ GARCÍA DEPOSIT", ["José García"])).toBe(true);
   });
 
   it("matches whole words only, in any script", () => {
@@ -102,6 +126,27 @@ function like(text: string, pattern: string): boolean {
   }
   return new RegExp(`^${source}$`, "iu").test(text);
 }
+
+describe("a field that says whom something is for", () => {
+  const effie = namesToErase(["Mrs Effie Paymaster", "effie@example.test", "+44 141 555 0123"]);
+
+  it("names them by every word of the full name, in any order, case and marks, with or without a title", () => {
+    for (const field of ["Effie Paymaster", "MRS EFFIE PAYMASTER", "Paymaster, Effie", "Effie and Tom Paymaster", "Effie Paymaster's mother", "\u00C9ffie Paym\u00E4ster", "E\u0301ffie Paymaster",
+      "c/o effie@example.test", "+44 141 555 0123"]) expect([field, namesThemInAnyOrder(field, effie)]).toEqual([field, true]);
+    for (const field of ["Effie", "Mrs Paymaster", "Effie Paymasters", "Effieson Paymaster", "Payne Master, Effie", "", null]) expect([field, namesThemInAnyOrder(field, effie)]).toEqual([field, false]);
+  });
+
+  it("asks for a title only where the name is nothing else but one word, and for no address or number by its parts", () => {
+    expect(wordsOfNames(namesToErase(["Dr Zo\u00EB O\u2019Neill-M\u00F8ller", "Mrs Paymaster", "Effie", "Effie (?)", "effie@example.test", "0141 555 0123"])))
+      .toEqual([["zoe", "oneill", "moller"], ["mrs", "paymaster"]]);
+    expect(namesThemInAnyOrder("555 Sample Road, flat 0141, block 0123", namesToErase(["0141 555 0123"]))).toBe(false);
+  });
+
+  it("keeps everything else that stands in it once they are taken out", () => {
+    for (const [field, left] of [["for Paymaster, Effie, PO 17", "for Erased, PO 17"], ["EFFIE AND TOM PAYMASTER", "Erased AND TOM Erased"], ["Effie Paymaster-Effie, PO 3", "Erased, PO 3"],
+      ["PO 9, effie@example.test", "PO 9, Erased"], ["PO 4, Paymaster House", "PO 4, Paymaster House"]] as const) expect([field, withoutNamesInAnyOrder(field, effie)]).toEqual([field, left]);
+  });
+});
 
 describe("jsonTextPatterns", () => {
   it("finds a name with a double quote or a backslash inside JSON text, as jsonb writes it", () => {

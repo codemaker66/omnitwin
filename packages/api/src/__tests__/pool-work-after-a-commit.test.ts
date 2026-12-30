@@ -51,11 +51,12 @@ const STANDING: readonly Standing[] = [
   { file: "routes/competitor-watch.ts", where: "POST /page-checks", then: ["loadCompetitorWatch"], why: "The checks fetch pages, so no transaction may hold them; they stand, and the desk shows them when it is opened again." },
   { file: "services/competitor-watch-data.ts", where: "runPageChecks", then: ["transaction"], why: "A page is claimed, fetched, then its result written; a result that cannot be written is read again once the claim lapses." },
   { file: "routes/venue-team.ts", where: "POST /invitations", then: ["deliverInvitation"], why: "The answer says whether the e-mail went, so it waits for it: 201, \"the email did not go out\", and the page sends it again." },
-  { file: "services/email.ts", where: "sendEmail", then: ["update(emailSends)", "recordFailure", "update(emailSends)"], why: "An e-mail's row is written before it is handed over and marked after: only where an answer waits for the e-mail (an invitation), which then says it did not go." },
+  { file: "services/email.ts", where: "sendEmail", then: ["update(emailSends)", "recordFailure", "recordSent"], why: "An e-mail's row is written before it is handed over and marked after: only where an answer waits for the e-mail (an invitation), which then says it did not go." },
 
   // --- The change is still announced or answered ---
   { file: "services/conversation-commands.ts", where: "executeConversationCommand", then: ["record", "readRecorded", "replay", "record", "readRecorded", "replay"], why: "A socket command's ledger row. The applied change is announced and acknowledged even when its row cannot be written; the first three follow a refusal, when nothing was written." },
   { file: "routes/public-configs.ts", where: "POST /configurations", then: ["insert(layoutAliases)"], why: "Its failure is caught and said, and the plan is answered as made: its address is found without these rows." },
+  { file: "routes/hallkeeper-sheet.ts", where: "POST /:configId/line-changes", then: ["assembleSheetDataV2", "sheetFor"], why: "Its failure is caught, and the line is answered as changed, without the sheet: the page then reads the sheet itself. Read inside the write it would hold the event and the layout for as long, and a failed read would take the change back." },
 
   // --- Nothing was written where it reads: the walk cannot tell ---
   { file: "routes/placed-objects.ts", where: "POST /batch", then: ["loadRevisionChange"], why: "Read only for a save refused as a conflict, which is rolled back." },
@@ -69,7 +70,7 @@ const STANDING: readonly Standing[] = [
   { file: "services/dietary-retention.ts", where: "eachLayout", then: ["attempt", "recordAllergyFailure"], why: "One layout at a time." },
   { file: "services/dietary-retention.ts", where: "removeLapsed", then: ["eachLayout", "attempt", "pieceNotesOf"], why: "One kind of note at a time." },
   { file: "services/piece-note-retention.ts", where: "removeLapsedPieceNotes", then: ["transaction", "recordFailure"], why: "One layout at a time." },
-  { file: "services/people-retention.ts", where: "runSteps", then: ["step", "candidates", "step"], why: "One step of an erasure at a time." },
+  { file: "services/people-retention.ts", where: "runSteps", then: ["step", "candidates", "step", "candidates", "step", "candidates", "step"], why: "One step of an erasure at a time." },
   { file: "services/sheet-snapshot.ts", where: "pruneArchivedConfigSnapshots", then: ["pruneSnapshotsForConfig"], why: "One archived layout at a time." },
   { file: "services/requests.ts", where: "runRequestEscalationPass", then: ["transaction", "sendEscalationEmails", "update(requests)"], why: "One escalation at a time; the next pass takes those left." },
   { file: "services/requests.ts", where: "sendEscalationEmails", then: ["send"], why: "One administrator's e-mail at a time, in that pass; an e-mail sent is never sent twice." },

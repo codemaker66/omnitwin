@@ -192,6 +192,22 @@ export function summariseRequest(request: {
 
 const IsoInstant = z.iso.datetime({ offset: true });
 
+/** What a client wrote under a request that nobody at the venue has in hand (it
+ *  is finished, or whoever had it has left the team), and that nobody there has
+ *  opened yet. */
+export const UnheardWordsSchema = z.object({
+  /** The newest of these messages: whoever has read it has read them all. */
+  messageId: UUID,
+  by: z.string().min(1).max(160),
+  /** What they wrote, oldest first, a line each; the end left out of more than
+   *  a card can say. */
+  words: z.string().min(1).max(600),
+  count: z.number().int().min(1),
+  /** When the first of them was written. */
+  at: IsoInstant,
+});
+export type UnheardWords = z.infer<typeof UnheardWordsSchema>;
+
 export const VenueRequestSchema = z.object({
   id: RequestIdSchema,
   venueId: VenueIdSchema,
@@ -227,6 +243,11 @@ export const VenueRequestSchema = z.object({
   /** The request's conversation (goal 19): staff-private when the floor
    *  raised it, client-facing when a client did. */
   threadId: UUID.nullable(),
+  /** On a list only: who reads that conversation, and so the words a request is
+   *  finished with. The asker's role does not tell it: an administrator of the
+   *  platform may ask on a client's event, and the client reads that too.
+   *  Absent from an older server, and where there is no conversation. */
+  threadAudience: z.enum(["staff-private", "client-facing"]).optional(),
   /** A handover in flight: the named person has not yet accepted. */
   handoverToUserId: UUID.nullable(),
   handoverToName: z.string().min(1).max(160).nullable(),
@@ -246,6 +267,18 @@ export const VenueRequestSchema = z.object({
    *  list is one of those its venue's escalations go to as it is read. Absent from an older server, and
    *  wherever a request is not read for one person. */
   escalatedToYou: z.boolean().optional(),
+  /** For the venue only: what its client wrote that nobody there has opened,
+   *  while nobody there has it in hand; null where there is nothing. Absent
+   *  from an older server. */
+  clientWrote: UnheardWordsSchema.nullable().optional(),
+  /** On a venue's list only, of a request its client asked for: whether that
+   *  client can still open the event's page, where they read what is answered.
+   *  Absent from an older server. */
+  clientCanRead: z.boolean().optional(),
+  /** On one request read by itself: when its booking begins, so that a board
+   *  can open the day it is on. Null when it has no booking, or one that has
+   *  left the diary. Absent from an older server, and from a list. */
+  bookingStartsAt: IsoInstant.nullable().optional(),
   createdAt: IsoInstant,
   updatedAt: IsoInstant,
 });
@@ -290,7 +323,10 @@ export type RequestStatusHistoryEntry = z.infer<typeof RequestStatusHistoryEntry
 
 // --- What may be sent ------------------------------------------------------
 
-const Detail = z.string().trim().min(1).max(500);
+/** The longest a request's own words may be: what was asked, and what is said
+ *  as it finishes or is opened again. */
+export const REQUEST_DETAIL_MAX = 500;
+const Detail = z.string().trim().min(1).max(REQUEST_DETAIL_MAX);
 
 export const CreateVenueRequestSchema = z.object({
   bookingId: UUID.nullish(),
@@ -300,6 +336,10 @@ export const CreateVenueRequestSchema = z.object({
   quantity: z.number().int().positive().max(999).nullish(),
   urgency: RequestUrgencySchema,
   detail: Detail.nullish(),
+  /** The event's client who asked by phone, when somebody at the venue writes
+   *  it down for them. The request is then the client's own, in their own
+   *  conversation, and the record keeps who wrote it. */
+  forClientUserId: UUID.nullish(),
   /** Client-minted, so the same press replayed over a flaky phone signal
    *  returns the request that already exists instead of making a second. */
   idempotencyKey: UUID,
@@ -385,6 +425,22 @@ export const RequestListQuerySchema = z.object({
 }).strict();
 export type RequestListQuery = z.infer<typeof RequestListQuerySchema>;
 
+/** How many requests at the reader's own venue wait for somebody to answer
+ *  them (`isWaitingFor`), for the first screen after signing in; and, of those
+ *  whose client wrote with nobody to hear it, the words that have waited
+ *  longest. */
+export const RequestsWaitingSchema = z.object({
+  count: z.number().int().min(0),
+  /** Absent from an older server. */
+  wrote: UnheardWordsSchema.omit({ messageId: true }).extend({
+    requestId: RequestIdSchema,
+    /** What was asked for, and in which room. */
+    about: z.string().min(1).max(400),
+    finished: z.boolean(),
+  }).nullable().optional(),
+});
+export type RequestsWaiting = z.infer<typeof RequestsWaitingSchema>;
+
 /** Somebody on the floor a request can be handed to, as the picker reads
  *  them (goal 19 S4): a name and a role, never the staff record. */
 export const VenueHandlerSchema = z.object({
@@ -393,6 +449,14 @@ export const VenueHandlerSchema = z.object({
   role: UserRoleSchema,
 }).strict();
 export type VenueHandler = z.infer<typeof VenueHandlerSchema>;
+
+/** A client whose account is linked to a booking's event, as the form that
+ *  writes down what they asked for reads them: a name, never the account. */
+export const EventClientSchema = z.object({
+  id: UUID,
+  name: z.string().min(1).max(160),
+}).strict();
+export type EventClient = z.infer<typeof EventClientSchema>;
 
 /** A request is open until it is finished — the slab shows exactly these. */
 export function isOpenRequest(request: { readonly state: RequestState }): boolean {
@@ -404,4 +468,21 @@ export function isOpenRequest(request: { readonly state: RequestState }): boolea
  *  the attention ring key off this. */
 export function isUnownedRequest(request: { readonly state: RequestState; readonly ownerUserId: string | null }): boolean {
   return isOpenRequest(request) && (request.ownerUserId === null || request.state === "handed-over" || request.state === "reopened");
+}
+
+/** Whether its client wrote and nobody at the venue has opened it, with nobody
+ *  there who has the request in hand. */
+export function hasUnheardWords(request: { readonly clientWrote?: UnheardWords | null }): boolean {
+  return (request.clientWrote ?? null) !== null;
+}
+
+/** Whether a request waits for this person to answer it: nobody has it, and it
+ *  is not on its way to somebody else by name. One handed to a colleague is
+ *  theirs to take, and stays with whoever handed it on until they do. So does
+ *  one whose client wrote with nobody to hear it, for everybody. */
+export function isWaitingFor(
+  request: { readonly state: RequestState; readonly ownerUserId: string | null; readonly handoverToUserId: string | null; readonly clientWrote?: UnheardWords | null },
+  readerId: string,
+): boolean {
+  return hasUnheardWords(request) || (isUnownedRequest(request) && (request.state !== "handed-over" || request.handoverToUserId === readerId));
 }
