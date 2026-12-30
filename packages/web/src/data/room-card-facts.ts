@@ -14,11 +14,8 @@ import { ROOM_CARD_FACTS, type RoomCardFacts } from "./generated/room-card-facts
 
 export type { RoomCardFacts };
 
-/**
- * What the card copy reads about a room. A full splat bundle has all three,
- * so the walk's callers pass theirs unchanged.
- */
-export type RoomCardMeasures = Pick<RoomCardFacts, "alignmentConfidence" | "extentM" | "finestLevelSplats">;
+/** What the card copy reads about a room. A full splat bundle has it too, so the walk's callers pass theirs unchanged. */
+export type RoomCardMeasures = Pick<RoomCardFacts, "extentM">;
 
 export function roomCardFacts(roomSlug: string): RoomCardFacts | null {
   return ROOM_CARD_FACTS.find((facts) => facts.roomSlug === roomSlug) ?? null;

@@ -75,10 +75,6 @@ const AdapterResponseSchema = z.object({
   text: z.string().trim().min(1).max(8000),
 }).strict();
 
-// Kept where the routes have always found them; they live in ai-access.ts
-// so the providers can throw them without importing this module.
-export { AIAssistantDisabledError, AIDraftsUnavailableError };
-
 export class DisabledAIGenerationAdapter implements AIGenerationAdapter, AIStructuredGenerationAdapter {
   readonly status: AIAssistantStatus;
 

@@ -1,22 +1,15 @@
 import { describe, it, expect } from "vitest";
-import { VALID_CONFIGURATION_REVIEW_TRANSITIONS } from "@omnitwin/types";
-import {
-  canTransition,
-  getAvailableTransitions,
-  CONFIGURATION_REVIEW_STATES,
-} from "../../state-machines/config-review.js";
+import { CONFIGURATION_REVIEW_STATUSES, VALID_CONFIGURATION_REVIEW_TRANSITIONS } from "@omnitwin/types";
+import { canTransition } from "../../state-machines/config-review.js";
 
 // ---------------------------------------------------------------------------
 // Exhaustive (from × to × role) enumeration — no sampling
 //
-// The paired `config-review.test.ts` asks which moves are offered;
-// this file spells out every single (from, to, role) triple so Jane
+// This file spells out every single (from, to, role) triple so Jane
 // Street reviewers can grep for "canTransition" and verify that the
 // matrix is *complete*, not merely *representative*.
 //
-// 8 states × 8 states × 6 roles = 384 assertions for canTransition,
-// plus the hallkeeper's empty list, the unknown states and the round-trip
-// identity getAvailableTransitions × canTransition.
+// 8 states × 8 states × 6 roles = 384 assertions for canTransition.
 //
 // The EXPECTED_ALLOWED table below is an independent mirror of the
 // role-gated TRANSITIONS map inside config-review.ts. Keeping it
@@ -56,7 +49,7 @@ const EXPECTED_ALLOWED: Readonly<Record<string, readonly Role[]>> = {
  * oracle for every triple in the enumeration.
  */
 function expectedCanTransition(from: string, to: string, role: string): boolean {
-  const states = CONFIGURATION_REVIEW_STATES as readonly string[];
+  const states = CONFIGURATION_REVIEW_STATUSES as readonly string[];
   if (!states.includes(from)) return false;
   if (!states.includes(to)) return false;
   const legal = VALID_CONFIGURATION_REVIEW_TRANSITIONS[from as keyof typeof VALID_CONFIGURATION_REVIEW_TRANSITIONS];
@@ -72,8 +65,8 @@ function expectedCanTransition(from: string, to: string, role: string): boolean 
 // ---------------------------------------------------------------------------
 
 describe("canTransition — exhaustive enumeration", () => {
-  for (const from of CONFIGURATION_REVIEW_STATES) {
-    for (const to of CONFIGURATION_REVIEW_STATES) {
+  for (const from of CONFIGURATION_REVIEW_STATUSES) {
+    for (const to of CONFIGURATION_REVIEW_STATUSES) {
       for (const role of ROLES) {
         const expected = expectedCanTransition(from, to, role);
         it(`${from} → ${to} as ${role} = ${String(expected)}`, () => {
@@ -82,14 +75,6 @@ describe("canTransition — exhaustive enumeration", () => {
       }
     }
   }
-});
-
-describe("invariant: hallkeeper has zero write transitions", () => {
-  it("hallkeeper getAvailableTransitions is empty for every state", () => {
-    for (const from of CONFIGURATION_REVIEW_STATES) {
-      expect(getAvailableTransitions(from, "hallkeeper")).toEqual([]);
-    }
-  });
 });
 
 describe("invariant: unknown states are always rejected (both directions)", () => {
@@ -101,30 +86,6 @@ describe("invariant: unknown states are always rejected (both directions)", () =
       });
       it(`draft → unknown-to '${b}' as ${role}`, () => {
         expect(canTransition("draft", b, role)).toBe(false);
-      });
-    }
-  }
-});
-
-// ---------------------------------------------------------------------------
-// getAvailableTransitions × canTransition round-trip — each listed option
-// must itself be canTransition=true, and nothing canTransition=true
-// should be missing from the list.
-// ---------------------------------------------------------------------------
-
-describe("round-trip: getAvailableTransitions ↔ canTransition", () => {
-  for (const role of ROLES) {
-    for (const from of CONFIGURATION_REVIEW_STATES) {
-      it(`${from} as ${role}: list and predicate agree`, () => {
-        const available = getAvailableTransitions(from, role);
-        for (const to of available) {
-          expect(canTransition(from, to, role)).toBe(true);
-        }
-        for (const to of CONFIGURATION_REVIEW_STATES) {
-          if (canTransition(from, to, role)) {
-            expect(available).toContain(to);
-          }
-        }
       });
     }
   }

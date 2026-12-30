@@ -36,7 +36,7 @@ export function webVitalsCollectionEnabled(env: NodeJS.ProcessEnv = process.env)
  * well above what sampling one venue's pages should need; when it is reached
  * the rest of the day's reports are refused, and the sample rate is the lever.
  */
-export const WEB_VITALS_DAILY_REPORT_CEILING = 5_000;
+const WEB_VITALS_DAILY_REPORT_CEILING = 5_000;
 
 /** A place under the day's ceiling: the UTC day it was taken on. */
 export type CeilingPlace = number;

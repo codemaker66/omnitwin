@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import {
   ClientAccountKindSchema,
@@ -8,7 +8,7 @@ import {
   type UpdateOrganisation,
 } from "@omnitwin/types";
 import { accountMemberships, clientAccounts, contacts, users } from "../db/schema.js";
-import { liveAccount, liveContact, type PeopleConn, type PeopleTx } from "./people-records.js";
+import { liveAccount, liveContact, nextUpdatedAt, type PeopleConn, type PeopleTx } from "./people-records.js";
 
 // ---------------------------------------------------------------------------
 // Organisations and households in the People Book (T-665).
@@ -22,12 +22,6 @@ import { liveAccount, liveContact, type PeopleConn, type PeopleTx } from "./peop
 
 /** An organisation or household as stored. */
 export type OrganisationRow = typeof clientAccounts.$inferSelect;
-
-/** The updated_at a write stamps: now, and always at least a millisecond past
- *  the last stamp, so an edit made from an older read can never match it. */
-function nextUpdatedAt(): SQL {
-  return sql`GREATEST(${new Date().toISOString()}::timestamptz, date_trunc('milliseconds', ${clientAccounts.updatedAt}) + interval '1 millisecond')`;
-}
 
 /**
  * Locks the organisation (`SELECT … FOR UPDATE`) and returns it, or undefined
@@ -92,7 +86,7 @@ export async function updateOrganisationFields(
   row: OrganisationRow,
   patch: UpdateOrganisation,
 ): Promise<"ok" | "stale"> {
-  const changes: PgUpdateSetSource<typeof clientAccounts> = { updatedAt: nextUpdatedAt() };
+  const changes: PgUpdateSetSource<typeof clientAccounts> = { updatedAt: nextUpdatedAt(clientAccounts.updatedAt) };
   if (patch.name !== undefined) changes.name = patch.name;
   if (patch.kind !== undefined) changes.kind = patch.kind;
   for (const field of EDITABLE_ORGANISATION_FIELDS) {

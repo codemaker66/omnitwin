@@ -209,7 +209,7 @@ describe.skipIf(target === undefined)("opening and lock-up, on migrated PostgreS
   it("reads a past day's list as it stood that day", async () => {
     const f = await fixture();
     const created = new Date("2026-11-01T09:00:00.000Z");
-    const [doors, lights, keys] = await db.insert(schema.venueBuildingChecks).values([
+    const [doors] = await db.insert(schema.venueBuildingChecks).values([
       { venueId: f.venueId, kind: "lockup", label: "Fire doors shut", sortOrder: 0, createdAt: created },
       { venueId: f.venueId, kind: "lockup", label: "Lights off", sortOrder: 1, createdAt: created, retiredAt: new Date("2026-11-10T09:00:00.000Z") },
       { venueId: f.venueId, kind: "lockup", label: "Keys back in the safe", sortOrder: 2, createdAt: new Date("2026-11-10T09:00:00.000Z") },
@@ -223,7 +223,6 @@ describe.skipIf(target === undefined)("opening and lock-up, on migrated PostgreS
     expect(await lockup("2026-11-09")).toEqual([["Fire doors shut", false, null], ["Lights off", false, null]]);
     // The 10th: lights off the list, keys on it.
     expect(await lockup("2026-11-10")).toEqual([["Fire doors shut", false, null], ["Keys back in the safe", false, null]]);
-    expect([lights?.id, keys?.id].every((id) => typeof id === "string")).toBe(true);
   });
 
   it("refuses a list saved over a colleague's rewording or reordering, as over an addition", async () => {

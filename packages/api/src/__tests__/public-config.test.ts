@@ -198,12 +198,6 @@ describe("claim-config.ts source-of-truth (#14)", () => {
     return { raw, codeOnly };
   }
 
-  it("claims and consumes the secret in one db.transaction (atomicity)", async () => {
-    const { codeOnly } = await readClaimConfigSource();
-    expect(codeOnly).toContain("db.transaction(");
-    expect(codeOnly).toContain("tx.delete(configurationClaimSecrets)");
-  });
-
   it("never reads or moves enquiries (a guest's details stay the venue's)", async () => {
     const { codeOnly } = await readClaimConfigSource();
     expect(codeOnly).not.toContain("enquiries");

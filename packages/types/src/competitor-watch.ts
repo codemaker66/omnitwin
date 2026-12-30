@@ -569,15 +569,7 @@ export type PageCheckRun = z.infer<typeof PageCheckRunSchema>;
 // site's terms and robots.txt allow it.
 // ---------------------------------------------------------------------------
 
-export interface SuggestedCompetitor {
-  readonly name: string;
-  readonly tier: CompetitorTier;
-  readonly reason: string;
-  readonly website: string | null;
-  readonly pricePageUrl: string | null;
-}
-
-export const SUGGESTED_COMPETITOR_SET: readonly SuggestedCompetitor[] = [
+export const SUGGESTED_COMPETITOR_SET: readonly CompetitorCreate[] = [
   {
     name: "The Merchants House of Glasgow",
     tier: "primary",
