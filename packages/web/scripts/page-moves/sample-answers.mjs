@@ -176,6 +176,7 @@ const ANSWERS = {
   "/bookings": empty,
   "/ai/status": () => ({ data: { enabled: false } }),
   "/enquiries": enquiries,
+  "/requests/waiting": () => ({ data: { count: 2 } }),
   "/proposals/desk": () => ({
     data: PROPOSALS, meta: { total: PROPOSALS.length, limit: 50, offset: 0 }, statusCounts: { changes_requested: 6, draft: 6, sent: 6, accepted: 6 },
   }),

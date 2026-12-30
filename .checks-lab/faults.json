@@ -1,0 +1,922 @@
+{
+ "the-sentence-under-the-total-has-the-day-the-yes-was-given-the-list-the-day-it-was-written-down": {
+  "file": "packages/web/src/components/proposal/proposal-document-format.ts",
+  "from": "on: venueCalendarDate(recorded?.at ?? accepted?.at ?? \"\")",
+  "to": "on: venueCalendarDate(accepted?.at ?? \"\")"
+ },
+ "a-client-with-a-card-payment-on-its-way-is-told-to-pay": {
+  "file": "packages/web/src/components/proposal/ClientDeposit.tsx",
+  "from": "awaiting || request.state === \"processing\" || request.state === \"mismatch\" ? \"said\"",
+  "to": "awaiting || request.state === \"mismatch\" ? \"said\""
+ },
+ "a-client-can-pay-a-deposit-by-card-though-the-event-is-off": {
+  "file": "packages/web/src/components/proposal/ClientDeposit.tsx",
+  "from": "found.payable && load.view.payable && !off",
+  "to": "found.payable && load.view.payable"
+ },
+ "the-client-s-total-leaves-out-what-came-by-card": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "const byCard = (view.schedule?.heldMinor ?? recorded) - recorded;",
+  "to": "const byCard = 0;"
+ },
+ "a-client-whose-payments-could-not-be-read-is-not-told-that-what-is-due-is-unread": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "`${agreed ? \"What is due, and whether\" : \"Whether\"} the venue",
+  "to": "`${\"Whether\"} the venue"
+ },
+ "the-client-s-list-from-an-older-read-does-not-say-so": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "stale={load.kind === \"ready\" && load.stale} />",
+  "to": "stale={false} />"
+ },
+ "the-client-is-not-told-that-paying-confirms-nothing": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "\" Paying does not confirm the booking by itself; the venue team does that.\"",
+  "to": "\"\""
+ },
+ "a-press-leaves-the-agreed-list-for-the-next-read": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "return { ...withPayment(payments, payment), schedule };",
+  "to": "return { ...withPayment(payments, payment), schedule: schedule ?? payments.schedule, ...(payments.schedule === undefined ? {} : { schedule: payments.schedule }) };"
+ },
+ "an-agreed-list-outlives-an-answer-that-says-nothing-of-it": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "return { ...withPayment(payments, payment), schedule };",
+  "to": "return { ...withPayment(payments, payment), schedule: schedule ?? payments.schedule };"
+ },
+ "a-payment-s-form-does-not-start-with-the-sum-due-next": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "likelyMinor: asked === undefined ? dueNextMinor(payments.schedule, onItsWay) : null,",
+  "to": "likelyMinor: null,"
+ },
+ "the-office-s-unread-payments-do-not-say-that-what-is-due-is-unread": {
+  "file": "packages/web/src/components/dashboard/proposals/RecordedPayments.tsx",
+  "from": "agrees ? \"What is due, and the payments the venue wrote down, could not be read.\" : ",
+  "to": ""
+ },
+ "the-office-s-list-from-an-older-read-does-not-say-so": {
+  "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+  "from": "stale={payments.stale} />",
+  "to": "stale={false} />"
+ },
+ "the-sum-held-leaves-out-what-came-by-card": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "const byCard = payments.schedule.heldMinor - payments.heldMinor;",
+  "to": "const byCard = 0;"
+ },
+ "a-page-left-open-over-midnight-calls-a-payment-due-before-it-has-been-read-again": {
+  "file": "packages/web/src/components/proposal/standing-words.ts",
+  "from": "  if (part.state !== \"due\") return `due by ${day}`;\n",
+  "to": "  if (part.state !== \"due\" && (part.dueOn ?? \"\") > new Date().toISOString().slice(0, 10)) return `due by ${day}`;\n"
+ },
+ "the-client-reads-due-since-on-the-very-day-a-payment-is-due": {
+  "file": "packages/web/src/components/proposal/standing-words.ts",
+  "from": "return part.dueOn === today ? `due today, ${day}` : `due since ${day}`;",
+  "to": "return `due since ${day}`;"
+ },
+ "the-office-reads-due-today-on-the-day-after": {
+  "file": "packages/web/src/components/dashboard/proposals/standing-format.ts",
+  "from": "due ${part.dueOn === today ? ",
+  "to": "due ${(part.dueOn ?? \"\") <= today ? "
+ },
+ "the-row-says-since-on-the-very-day": {
+  "file": "packages/web/src/components/dashboard/proposals/standing-format.ts",
+  "from": "(day === today ? \"today\" : `since ${dayOnRow(day, today)}`)",
+  "to": "`since ${dayOnRow(day, today)}`"
+ },
+ "the-client-reads-due-since-of-a-yes-given-at-night": {
+  "file": "packages/web/src/components/proposal/standing-words.ts",
+  "from": "  if (part.on === \"acceptance\") return `due on acceptance (${recordedByVenue ? \"recorded \" : \"\"}${day})`;\n",
+  "to": ""
+ },
+ "the-client-reads-due-since-of-a-day-nobody-agreed": {
+  "file": "packages/web/src/components/proposal/standing-words.ts",
+  "from": "  if (!part.dayKept) return `due now, ${countedWords(part, \"your event\")}`;\n",
+  "to": ""
+ },
+ "a-yes-that-the-venue-wrote-down-has-no-word-of-that": {
+  "file": "packages/web/src/components/proposal/standing-words.ts",
+  "from": "${recordedByVenue ? \"recorded \" : \"\"}${day}",
+  "to": "${day}"
+ },
+ "the-next-payment-is-asked-for-though-the-event-is-off": {
+  "file": "packages/web/src/components/proposal/standing-words.ts",
+  "from": "const ASKED_FOR: readonly string[] = [\"due\", \"later\", \"no_day\"];",
+  "to": "const ASKED_FOR: readonly string[] = [\"due\", \"later\", \"no_day\", \"off\"];"
+ },
+ "a-request-for-another-sum-is-offered-as-the-whole-payment": {
+  "file": "packages/web/src/components/proposal/standing-words.ts",
+  "from": "payableMinor === next.leftMinor ? \"it\" :",
+  "to": "payableMinor <= next.leftMinor ? \"it\" :"
+ },
+ "the-office-reads-due-since-of-a-day-nobody-agreed": {
+  "file": "packages/web/src/components/dashboard/proposals/standing-format.ts",
+  "from": "const since = !part.dayKept ? `due now, ${counted}` : ",
+  "to": "const since = "
+ },
+ "the-office-is-not-told-that-the-agreed-days-stay-as-the-event-moves": {
+  "file": "packages/web/src/components/dashboard/proposals/standing-format.ts",
+  "from": "return [sum, ...over, ...settling, ...moved];",
+  "to": "return [sum, ...over, ...settling];"
+ },
+ "a-request-for-another-sum-hides-the-deposit-that-was-agreed": {
+  "file": "packages/web/src/components/dashboard/proposals/standing-format.ts",
+  "from": "return request.amountMinor === first.amountMinor ? null :",
+  "to": "return request.amountMinor <= first.amountMinor ? null :"
+ },
+ "the-row-calls-all-that-is-due-as-old-as-the-first-of-it": {
+  "file": "packages/web/src/components/dashboard/proposals/standing-format.ts",
+  "from": "return sinceMinor === minor ? ",
+  "to": "return sinceMinor <= minor ? "
+ },
+ "the-row-says-no-deposit-is-held-where-none-was-agreed": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "deposit.noneAgreed === true ? \"no deposit agreed\" : \"no deposit held\"",
+  "to": "\"no deposit held\""
+ },
+ "the-row-leaves-out-what-is-due-beside-the-deposit": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "[rowDeposit(deposit), rowDue(deposit), onItsWay]",
+  "to": "[rowDeposit(deposit), onItsWay]"
+ },
+ "the-whole-of-a-deposit-is-called-the-card-s-test-money": {
+  "file": "packages/web/src/lib/confirm-words.ts",
+  "from": "if (agreed === true) return `${what} received",
+  "to": "if (agreed === undefined && basis.deposit.noneAgreed === true) return `${what} received"
+ },
+ "the-row-says-of-a-deposit-that-has-time-yet-that-it-is-due": {
+  "file": "packages/web/src/components/dashboard/proposals/standing-format.ts",
+  "from": "return first.dueOn === null ? null : ` by ${dayOnRow(first.dueOn, first.today)}`;",
+  "to": "return \" due\";"
+ },
+ "the-row-names-a-day-for-the-first-payment-that-nobody-was-told": {
+  "file": "packages/web/src/components/dashboard/proposals/standing-format.ts",
+  "from": "first.dayKept && first.dueOn !== null ?",
+  "to": "first.dueOn !== null ?"
+ },
+ "the-row-leaves-the-year-out-of-another-year-s-day": {
+  "file": "packages/web/src/components/dashboard/proposals/standing-format.ts",
+  "from": ".replace(` ${today.slice(0, 4)}`, \"\");",
+  "to": ".replace(/ \\d{4}$/u, \"\");"
+ },
+ "the-row-does-not-say-what-is-left-of-a-deposit-that-has-come-in-part": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "return due === null ? received :",
+  "to": "return received.length > 0 ? received :"
+ },
+ "the-row-calls-a-single-payment-a-deposit": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "deposit.first?.name === PAYMENT_IN_FULL;",
+  "to": "deposit.first?.name === \"\";"
+ },
+ "the-row-says-that-a-deposit-is-on-its-way": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "`${amount} bank payment on its way`",
+  "to": "`${amount} deposit on its way`"
+ },
+ "the-office-is-asked-about-money-on-its-way-as-if-it-had-been-paid-by-card": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "if (check.onItsWay === true) return",
+  "to": "if (check.paidMinor < 0) return"
+ },
+ "a-payment-s-form-begins-with-the-money-that-is-on-its-way": {
+  "file": "packages/web/src/components/dashboard/proposals/standing-format.ts",
+  "from": "onItsWay.reduce((sum, one) => sum - one, minor);",
+  "to": "onItsWay.reduce((sum) => sum, minor);"
+ },
+ "a-payment-on-its-way-for-an-earlier-request-is-overlooked": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "requests.flatMap(({ payments }) => payments)",
+  "to": "requests.slice(0, 1).flatMap(({ payments }) => payments)"
+ },
+ "a-request-for-any-sum-is-said-to-be-the-deposit-s-once-that-is-there": {
+  "file": "packages/web/src/components/proposal/standing-words.ts",
+  "from": "payableMinor === first.amountMinor;",
+  "to": "payableMinor !== next?.leftMinor;"
+ },
+ "a-client-who-has-paid-all-of-it-is-not-warned-of-a-request-that-still-stands": {
+  "file": "packages/web/src/components/proposal/standing-words.ts",
+  "from": "goingAhead && parts.every(({ state }) => state === \"paid\");",
+  "to": "goingAhead && parts.length === 0;"
+ },
+ "a-deposit-is-still-due-though-the-event-is-off": {
+  "file": "packages/web/src/components/dashboard/proposals/deposit-format.ts",
+  "from": "const over = readOnly || records?.schedule?.goingAhead === false;",
+  "to": "const over = readOnly;"
+ },
+ "a-payment-s-form-begins-with-the-deposit-though-the-event-is-off": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "payments.schedule?.goingAhead === false ? null : ",
+  "to": ""
+ },
+ "a-client-is-asked-to-tell-the-venue-only-where-every-payment-that-is-due-has-waited": {
+  "file": "packages/web/src/components/proposal/standing-words.ts",
+  "from": "named.every(",
+  "to": "named.some("
+ },
+ "try-again-under-the-payments-leaves-the-deposit-at-its-last-reading": {
+  "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+  "from": "    void read();\n    return readPayments();\n",
+  "to": "    return readPayments();\n"
+ },
+ "try-again-under-the-deposit-leaves-the-payments-at-their-last-reading": {
+  "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+  "from": "{ void readPayments(); return read(); }",
+  "to": "{ return read(); }"
+ },
+ "the-panel-has-two-names-for-one-payment-on-its-way": {
+  "file": "packages/web/src/components/dashboard/proposals/standing-format.ts",
+  "from": "`A bank payment of ${money(minor)} is on its way.",
+  "to": "`A card payment of ${money(minor)} is on its way."
+ },
+ "the-client-s-page-calls-their-bank-payment-a-card-payment": {
+  "file": "packages/web/src/components/proposal/standing-words.ts",
+  "from": "\"Where your payment stands is said below.\"",
+  "to": "\"Where your card payment stands is said below.\""
+ },
+ "the-money-panel-calls-a-sum-still-due-though-the-event-is-off": {
+  "file": "packages/web/src/components/dashboard/proposals/deposit-format.ts",
+  "from": "const over = readOnly || records?.schedule?.goingAhead === false;",
+  "to": "const over = readOnly;"
+ },
+ "the-money-panel-s-form-begins-with-the-money-that-is-on-its-way": {
+  "file": "packages/web/src/components/dashboard/proposals/standing-format.ts",
+  "from": "onItsWay.reduce((sum, one) => sum - one, minor);",
+  "to": "onItsWay.reduce((sum) => sum, minor);"
+ },
+ "archive-is-pressed-with-no-word-of-what-is-not-on-record": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "notOnRecord={notOnRecordWords(standing)} />",
+  "to": "notOnRecord={null} />"
+ },
+ "a-row-goes-on-saying-what-was-due-as-somebody-comes-back": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "      readBackRef.current?.(false);\n",
+  "to": ""
+ },
+ "the-venue-s-day-turns-and-the-rows-go-on-from-the-old-reading": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "    readBackRef.current?.(true);\n",
+  "to": ""
+ },
+ "the-venue-s-day-turns-and-the-open-proposal-s-money-goes-on-from-the-old-reading": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "    readBackRef.current?.(true);\n    setReads((current) => ({ ...current, records: current.records + 1 }));\n",
+  "to": "    readBackRef.current?.(true);\n"
+ },
+ "a-mere-return-reads-the-list-though-no-row-says-that-anything-is-due": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "(dayTurned || rows.some(({ deposit }) => deposit?.dueSince !== undefined || deposit?.toCome === true))",
+  "to": "(dayTurned || rows.length > 0)"
+ },
+ "the-quiet-read-of-the-list-is-announced": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "{list.status === \"ready\" && listReading === \"said\" && <ActivityStatus",
+  "to": "{list.status === \"ready\" && listReading !== null && <ActivityStatus"
+ },
+ "the-row-is-said-by-the-reader-s-own-clock": {
+  "file": "packages/web/src/components/dashboard/proposals/standing-format.ts",
+  "from": "  const { minor, day, sinceMinor, today } = dueSince;\n",
+  "to": "  const { minor, day, sinceMinor } = dueSince;\n  const today = new Date().toISOString().slice(0, 10);\n"
+ },
+ "a-day-that-was-only-counted-since-is-said-to-have-passed-at-the-yes": {
+  "file": "packages/web/src/components/proposal/schedule-words.ts",
+  "from": "(asOf.accepted ? schedule.parts : parts)",
+  "to": "parts"
+ },
+ "a-client-who-was-never-told-of-a-day-is-asked-to-ring-about-it": {
+  "file": "packages/web/src/components/proposal/standing-words.ts",
+  "from": "(part.on === \"acceptance\" || !part.dayKept)",
+  "to": "part.on === \"acceptance\""
+ },
+ "more-by-card-than-is-left-is-offered-as-a-part-of-it": {
+  "file": "packages/web/src/components/proposal/standing-words.ts",
+  "from": "  if (payableMinor > next.leftMinor) return",
+  "to": "  if (payableMinor < 0) return"
+ },
+ "the-deposit-s-request-is-offered-though-the-deposit-has-come-some-other-way": {
+  "file": "packages/web/src/components/proposal/standing-words.ts",
+  "from": "  if (forDeposit) return",
+  "to": "  if (forDeposit && payableMinor < 0) return"
+ },
+ "a-request-for-exactly-what-is-next-is-sent-to-the-venue-team-first": {
+  "file": "packages/web/src/components/proposal/standing-words.ts",
+  "from": "payableMinor === first.amountMinor;",
+  "to": "payableMinor > 0;"
+ },
+ "a-card-payment-given-back-in-part-is-asked-about-as-if-it-were-whole": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "check.heldMinor === check.paidMinor ?",
+  "to": "check.heldMinor > 0 ?"
+ },
+ "only-the-first-of-two-payments-that-are-due-is-what-is-next": {
+  "file": "packages/web/src/components/proposal/standing-words.ts",
+  "from": "const named = due.length > 0 ? due :",
+  "to": "const named = due.length > 0 ? due.slice(0, 1) :"
+ },
+ "what-is-next-goes-by-the-order-of-the-list-and-not-by-the-day": {
+  "file": "packages/web/src/components/proposal/standing-words.ts",
+  "from": "[...asked].sort(byDay).slice(0, 1)",
+  "to": "asked.slice(0, 1)"
+ },
+ "every-payment-is-said-to-be-the-one-that-a-booking-waits-for": {
+  "file": "packages/web/src/components/proposal/standing-words.ts",
+  "from": "withFirst: named.some((part) => part === parts[0])",
+  "to": "withFirst: true"
+ },
+ "one-payment-that-has-time-yet-keeps-the-page-from-asking-about-the-late-one": {
+  "file": "packages/web/src/components/proposal/standing-words.ts",
+  "from": "const early = named.every(",
+  "to": "const early = named.some("
+ },
+ "a-card-payment-on-its-way-is-not-said-to-be-uncounted": {
+  "file": "packages/web/src/components/dashboard/proposals/standing-format.ts",
+  "from": "return [sum, ...over, ...settling, ...moved];",
+  "to": "return [sum, ...over, ...moved];"
+ },
+ "a-card-payment-on-its-way-counts-for-the-first-payment-alone": {
+  "file": "packages/web/src/components/dashboard/proposals/standing-format.ts",
+  "from": "    left -= leftOf(part);\n",
+  "to": "    left = 0;\n"
+ },
+ "the-desk-s-records-say-nothing-of-what-came-by-card": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "byCard > 0 ? `${money(byCard)} of what",
+  "to": "byCard < 0 ? `${money(byCard)} of what"
+ },
+ "a-client-who-paid-too-much-is-not-told-whom-to-ask": {
+  "file": "packages/web/src/components/proposal/standing-words.ts",
+  "from": "more than was agreed is on record: ask the venue about it.`",
+  "to": "more than was agreed is on record.`"
+ },
+ "the-client-s-list-is-said-by-the-reader-s-own-clock": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "clientPartWords(part, standing)",
+  "to": "clientPartWords(part, { ...standing, today: new Date().toISOString().slice(0, 10) })"
+ },
+ "the-desk-s-list-is-said-by-the-reader-s-own-clock": {
+  "file": "packages/web/src/components/dashboard/proposals/AgreedStanding.tsx",
+  "from": "partLine(part, standing, reached.has(part))",
+  "to": "partLine(part, { ...standing, today: new Date().toISOString().slice(0, 10) }, reached.has(part))"
+ },
+ "the-client-is-not-told-that-an-answer-never-came": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "if (!(await answeredWithin(asked, READ_AGAIN_LIMIT_MS)).answered) missed();",
+  "to": "await asked;"
+ },
+ "the-money-panel-does-not-say-that-an-answer-never-came": {
+  "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+  "from": "if (!(await answeredWithin(asked, READ_AGAIN_LIMIT_MS)).answered && owns()) missed(\"failed\");",
+  "to": "await asked;"
+ },
+ "the-client-s-late-answer-is-thrown-away": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "READ_AGAIN_LIMIT_MS)).answered) missed();",
+  "to": "READ_AGAIN_LIMIT_MS)).answered) { missed(); reads.begin(); }"
+ },
+ "the-client-s-total-leaves-the-card-s-money-out-of-the-sum": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "In all, the venue has ${money(recorded + byCard)} from you",
+  "to": "In all, the venue has ${money(recorded)} from you"
+ },
+ "a-client-whose-event-is-off-is-shown-a-deposit-that-nobody-asks-for": {
+  "file": "packages/web/src/components/proposal/ClientDeposit.tsx",
+  "from": "  if (off && (request.state",
+  "to": "  if (!off && opening && (request.state"
+ },
+ "a-client-who-has-just-pressed-pay-is-left-without-a-word-as-the-event-is-off": {
+  "file": "packages/web/src/components/proposal/ClientDeposit.tsx",
+  "from": " && !awaiting && !opening && outdated === null && failure === null) return null;",
+  "to": ") return null;"
+ },
+ "what-a-card-payment-on-its-way-is-for-is-still-pressed-for": {
+  "file": "packages/web/src/components/dashboard/proposals/AgreedStanding.tsx",
+  "from": "reached.has(part)",
+  "to": "false"
+ },
+ "a-declined-card-payment-is-said-to-be-on-its-way": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "(state === \"processing\" ? [amountMinor] : [])",
+  "to": "(state !== \"paid\" ? [amountMinor] : [])"
+ },
+ "the-desk-s-list-does-not-say-that-an-answer-never-came": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "      if (!answered) missed();\n",
+  "to": ""
+ },
+ "the-desk-s-late-answer-is-thrown-away": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "      if (owns()) setListReading(null);\n",
+  "to": "      if (owns()) setListReading(null);\n      if (!answered) listRequest.begin();\n"
+ },
+ "the-row-s-money-stands-on-the-facts-line-again-where-it-is-cut": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalsLedger.tsx",
+  "from": "<span className=\"pr-row__money\">",
+  "to": "<span className=\"enq-row__meta\">"
+ },
+ "a-screen-reader-is-not-told-the-row-s-money": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalsLedger.tsx",
+  "from": "    ...money,\n",
+  "to": ""
+ },
+ "a-row-that-waits-for-its-deposit-is-not-read-again": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": " || deposit?.toCome === true",
+  "to": ""
+ },
+ "a-payment-accepted-without-a-day-is-due-from-before-they-had-said-yes": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "const day = onTheYes || (counted !== null && counted < recordedOn) ? recordedOn : counted;",
+  "to": "const day = onTheYes ? recordedOn : counted;"
+ },
+ "a-payment-moved-to-the-day-of-the-yes-is-said-to-have-been-agreed-for-it": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "dayKept: onTheYes || dueOn !== null",
+  "to": "dayKept: onTheYes || dueOn !== null || (counted !== null && counted < recordedOn)"
+ },
+ "the-row-s-answer-loses-the-day-it-was-read-for": {
+  "file": "packages/types/src/payments.ts",
+  "from": "sinceMinor: z.number().int(), today: z.string() }).optional()",
+  "to": "sinceMinor: z.number().int() }).optional()"
+ },
+ "the-client-s-answer-loses-the-day-it-was-read-for": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "  today: z.string(),\n",
+  "to": "  read: z.string().optional(),\n"
+ },
+ "the-question-about-the-card-s-payment-cannot-be-read": {
+  "file": "packages/types/src/payments.ts",
+  "from": "kind: z.literal(\"paid_by_card\")",
+  "to": "kind: z.literal(\"by_card\")"
+ },
+ "the-row-s-answer-loses-its-first-payment": {
+  "file": "packages/types/src/payments.ts",
+  "from": "  first: StandingPartSchema.extend({ today: z.string() }).optional(),\n",
+  "to": ""
+ },
+ "the-question-loses-that-the-money-is-on-its-way": {
+  "file": "packages/types/src/payments.ts",
+  "from": "    onItsWay: z.literal(true).optional(),\n",
+  "to": ""
+ },
+ "a-client-who-comes-back-reads-what-was-due-the-evening-before": {
+  "file": "packages/web/src/hooks/use-read-on-return.ts",
+  "from": "      readOnDay.current = venueToday();\n      readRef.current();\n",
+  "to": "      readOnDay.current = venueToday();\n"
+ },
+ "the-venue-s-day-turns-and-the-client-s-page-goes-on-from-the-old-reading": {
+  "file": "packages/web/src/hooks/use-read-on-return.ts",
+  "from": "    readOnDay.current = today;\n    readRef.current();\n",
+  "to": "    readOnDay.current = today;\n"
+ },
+ "a-client-who-comes-back-over-midnight-has-it-read-twice": {
+  "file": "packages/web/src/hooks/use-read-on-return.ts",
+  "from": "      readOnDay.current = venueToday();\n",
+  "to": ""
+ },
+ "the-client-s-page-is-read-again-while-it-is-out-of-sight": {
+  "file": "packages/web/src/hooks/use-read-on-return.ts",
+  "from": " || document.visibilityState !== \"visible\") return;\n    readOnDay",
+  "to": ") return;\n    readOnDay"
+ },
+ "a-proposal-that-agrees-no-payments-is-read-again-too": {
+  "file": "packages/web/src/components/proposal/ClientDeposit.tsx",
+  "from": "useReadOnReturn(readBack, agreed);",
+  "to": "useReadOnReturn(readBack, true);"
+ },
+ "agreed-payments-are-filled-from-the-last": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "const has = Math.min(left, amountMinor);",
+  "to": "const has = Math.max(0, Math.min(amountMinor, held - parts.slice(index + 1).reduce((sum, part) => sum + part.amountMinor, 0)));"
+ },
+ "every-agreed-payment-gets-the-whole-pot": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "    left -= has;\n",
+  "to": ""
+ },
+ "an-agreed-payment-is-due-only-from-the-day-after": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "day <= today ? \"due\" : \"later\"",
+  "to": "day < today ? \"due\" : \"later\""
+ },
+ "a-day-over-before-the-acceptance-went-on-record-still-stands": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "(dueOn !== null && dueOn < recordedOn);",
+  "to": "false;"
+ },
+ "a-day-still-to-come-when-the-acceptance-was-written-down-moves-to-that-day": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "(dueOn !== null && dueOn < recordedOn);",
+  "to": "dueOn !== null;"
+ },
+ "a-day-that-was-never-agreed-is-called-agreed": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "dayKept: onTheYes || dueOn !== null, state,",
+  "to": "dayKept: true, state,"
+ },
+ "less-than-nothing-is-held": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "const held = Math.max(0, heldMinor);",
+  "to": "const held = heldMinor;"
+ },
+ "what-is-over-the-agreed-payments-is-lost": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "overMinor: left, parts: standing",
+  "to": "overMinor: 0, parts: standing"
+ },
+ "an-event-that-is-off-still-asks-for-its-payments": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "!goingAhead ? \"off\" : day === null",
+  "to": "day === null"
+ },
+ "a-payment-due-after-the-event-is-a-deposit": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "if (first === undefined || first.due.on === \"after_event\") return false;",
+  "to": "if (first === undefined) return false;"
+ },
+ "a-typed-day-after-the-event-is-a-deposit-s": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "agreedForDay === null || first.due.date <= agreedForDay;",
+  "to": "true;"
+ },
+ "due-since-a-day-that-was-never-agreed": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "due.flatMap(({ dueOn, dayKept }) => (dayKept && dueOn !== null ? [dueOn] : []))",
+  "to": "due.flatMap(({ dueOn }) => (dueOn !== null ? [dueOn] : []))"
+ },
+ "all-that-is-due-is-said-to-be-due-since-the-first-day": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "sinceMinor: day === null ? 0 : toCome(due.filter(({ dueOn, dayKept }) => dayKept && dueOn === day))",
+  "to": "sinceMinor: day === null ? 0 : toCome(due)"
+ },
+ "a-client-is-given-the-event-s-two-days": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "ScheduleStandingSchema.omit({ agreedForDay: true, eventDay: true, depositFirst: true })",
+  "to": "ScheduleStandingSchema"
+ },
+ "a-reader-without-sums-is-told-one-of-the-agreed-deposit": {
+  "file": "packages/types/src/confirm-rule.ts",
+  "from": "if (amountMinor === null || onRecordMinor === null || currency === null) return \"the agreed deposit is not received\";",
+  "to": "if (amountMinor === null || onRecordMinor === null || currency === null) return \"the agreed deposit of £3,222.45 is not received\";"
+ },
+ "a-rule-does-not-say-that-no-payment-is-agreed-before-the-event": {
+  "file": "packages/types/src/confirm-rule.ts",
+  "from": "  if (noneAgreed === true) return \"no payment is agreed before the event\";\n",
+  "to": ""
+ },
+ "a-part-of-the-agreed-deposit-on-record-goes-unsaid": {
+  "file": "packages/types/src/confirm-rule.ts",
+  "from": "return onRecordMinor > 0 ? ",
+  "to": "return onRecordMinor > amountMinor ? "
+ },
+ "a-card-payment-also-written-down-counts-twice": {
+  "file": "packages/api/src/services/schedule-standing.ts",
+  "from": "Math.max(0, cardHeldMinor(payments) - recorded)",
+  "to": "cardHeldMinor(payments)"
+ },
+ "money-refunded-by-card-is-still-held": {
+  "file": "packages/api/src/services/schedule-standing.ts",
+  "from": "attempt.amountMinor - attempt.amountRefundedMinor, 0)",
+  "to": "attempt.amountMinor, 0)"
+ },
+ "a-withdrawn-request-that-was-paid-is-not-held": {
+  "file": "packages/api/src/services/schedule-standing.ts",
+  "from": "  for (const { id, payments } of requests) {",
+  "to": "  for (const { id, payments } of requests.filter((one) => !(\"cancelledAt\" in one) || one.cancelledAt === null)) {"
+ },
+ "a-request-for-another-sum-speaks-before-the-agreed-deposit": {
+  "file": "packages/api/src/services/desk-deposits.ts",
+  "from": ": { state: \"requested\", amountMinor: first.amountMinor }),",
+  "to": ": { state: \"requested\", amountMinor: asAsked.desk.amountMinor ?? first.amountMinor }),"
+ },
+ "a-card-payment-on-its-way-goes-from-the-row": {
+  "file": "packages/api/src/services/desk-deposits.ts",
+  "from": "speaks?.state === \"processing\" || speaks?.state === \"mismatch\" ? speaks : null",
+  "to": "speaks?.state === \"mismatch\" ? speaks : null"
+ },
+ "a-deposit-of-an-event-that-is-off-is-still-to-come": {
+  "file": "packages/api/src/services/desk-deposits.ts",
+  "from": "toCome: goingAhead && !paid,",
+  "to": "toCome: !paid,"
+ },
+ "agreed-payments-that-cannot-be-read-are-taken-for-none": {
+  "file": "packages/api/src/services/desk-deposits.ts",
+  "from": "  if (agreed === \"unread\") return { ...asAsked, agreed };\n",
+  "to": "  if (agreed === \"unread\") return asAsked;\n"
+ },
+ "the-rule-counts-any-penny-of-an-agreed-deposit": {
+  "file": "packages/api/src/services/booking-readiness.ts",
+  "from": "const received = agreed.heldMinor >= agreed.amountMinor;",
+  "to": "const received = agreed.heldMinor > 0;"
+ },
+ "money-for-a-later-payment-is-taken-for-a-deposit-nobody-agreed": {
+  "file": "packages/api/src/services/booking-readiness.ts",
+  "from": "const received = agreed === undefined && !deposit.desk.toCome",
+  "to": "const received = !deposit.desk.toCome"
+ },
+ "a-deposit-that-rests-on-a-card-is-called-written-down": {
+  "file": "packages/api/src/services/desk-deposits.ts",
+  "from": "byCard: held.heldMinor - held.byCardMinor < first.heldMinor",
+  "to": "byCard: false"
+ },
+ "the-row-says-the-deposit-twice-as-due-since-too": {
+  "file": "packages/api/src/services/desk-deposits.ts",
+  "from": "...dueOf(dueNow(others))",
+  "to": "...dueOf(dueNow(parts))"
+ },
+ "the-row-is-not-told-when-the-first-payment-is-due": {
+  "file": "packages/api/src/services/desk-deposits.ts",
+  "from": "first: { ...first, today }, ",
+  "to": ""
+ },
+ "the-row-s-first-payment-is-another-one": {
+  "file": "packages/api/src/services/desk-deposits.ts",
+  "from": "first: { ...first, today }, ",
+  "to": "first: { ...(others[0] ?? first), today }, "
+ },
+ "a-payment-counts-from-the-day-the-yes-was-given-not-from-the-one-it-was-written-down": {
+  "file": "packages/api/src/services/schedule-standing.ts",
+  "from": "recordedOn: rotaLocalDate(yes.at.getTime(), timeZone),",
+  "to": "recordedOn: yes.on ?? rotaLocalDate(yes.at.getTime(), timeZone),"
+ },
+ "a-client-who-pressed-accept-has-a-payment-due-from-the-day-the-page-is-read": {
+  "file": "packages/api/src/services/schedule-standing.ts",
+  "from": "recordedOn: rotaLocalDate(yes.at.getTime(), timeZone),",
+  "to": "recordedOn: rotaLocalDate(yes.on === null ? Date.now() : yes.at.getTime(), timeZone),"
+ },
+ "a-client-who-pressed-accept-is-said-to-have-been-written-down": {
+  "file": "packages/api/src/services/schedule-standing.ts",
+  "from": "recordedByVenue: yes.on !== null,",
+  "to": "recordedByVenue: true,"
+ },
+ "the-day-a-yes-went-on-record-is-the-server-s-own": {
+  "file": "packages/api/src/services/schedule-standing.ts",
+  "from": "recordedOn: rotaLocalDate(yes.at.getTime(), timeZone),",
+  "to": "recordedOn: rotaLocalDate(yes.at.getTime(), \"UTC\"),"
+ },
+ "what-is-due-today-is-by-the-server-s-own-day": {
+  "file": "packages/api/src/services/schedule-standing.ts",
+  "from": "const today = rotaLocalDate(now, timeZone);",
+  "to": "const today = rotaLocalDate(now, \"UTC\");"
+ },
+ "the-latest-version-s-payments-speak-not-the-accepted-one-s": {
+  "file": "packages/api/src/services/schedule-standing.ts",
+  "from": "eq(proposalVersions.version, proposals.sentVersion)",
+  "to": "eq(proposalVersions.version, proposals.currentVersion)"
+ },
+ "a-proposal-open-again-still-speaks-of-agreed-payments": {
+  "file": "packages/api/src/services/schedule-standing.ts",
+  "from": "  if (proposal.status !== \"accepted\") return {};\n",
+  "to": ""
+ },
+ "an-event-called-off-still-counts-what-is-due": {
+  "file": "packages/api/src/services/schedule-standing.ts",
+  "from": "goingAhead: eventStatus === null || !notGoingAhead(eventStatus),",
+  "to": "goingAhead: true,"
+ },
+ "a-payment-accepted-without-a-day-waits-for-the-event-s-old-one": {
+  "file": "packages/api/src/services/schedule-standing.ts",
+  "from": "      eventDay,\n      goingAhead: eventStatus",
+  "to": "      eventDay: namedDay(read.data.facts?.eventDate ?? null),\n      goingAhead: eventStatus"
+ },
+ "where-none-was-agreed-the-answer-has-the-key-as-null": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "    payments: newestMoneyFirst(records).map((record) => recordedView(record, names)),\n    ...await scheduleOnPages(db, proposal, records),",
+  "to": "    payments: newestMoneyFirst(records).map((record) => recordedView(record, names)),\n    ...{ schedule: null, ...await scheduleOnPages(db, proposal, records) },"
+ },
+ "a-press-does-not-say-where-the-agreed-payments-stand": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "return { payment, ...(proposal === undefined ? {} : await scheduleOnPages(db, proposal, records)) };",
+  "to": "return { payment };"
+ },
+ "the-client-s-page-is-not-given-the-agreed-payments": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "      };\n    }),\n    ...await scheduleOnPages(db, proposal, records),",
+  "to": "      };\n    }),"
+ },
+ "more-than-was-accepted-leaves-out-the-card-s-money": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "heldOnProposal(await proposalDepositViews(tx, proposal.id), records).heldMinor + sent.amountMinor",
+  "to": "paymentTotals(records.map(movementOf)).heldMinor + sent.amountMinor"
+ },
+ "one-agreed-deposit-stands-under-two-dates-once-a-request-was-made": {
+  "file": "packages/api/src/services/proposal-days.ts",
+  "from": "(agreed || basis.deposit.agreed === true || basis.deposit.requestId === requestId)",
+  "to": "basis.deposit.requestId === requestId"
+ },
+ "a-proposal-that-was-filed-is-confirmed-on-any-penny-again": {
+  "file": "packages/api/src/services/desk-deposits.ts",
+  "from": "agreedOn(db, asked.filter(isAccepted).map(({ id }) => id), reopened)",
+  "to": "agreedOn(db, asked.filter(({ status }) => status === \"accepted\").map(({ id }) => id), reopened)"
+ },
+ "the-day-the-client-said-yes-is-the-one-it-was-written-down-in-the-rule": {
+  "file": "packages/api/src/services/booking-readiness.ts",
+  "from": "[id, givenAt(at, on)]",
+  "to": "[id, givenAt(at, null)]"
+ },
+ "a-proposal-that-is-open-again-is-confirmed-on-any-penny": {
+  "file": "packages/api/src/services/desk-deposits.ts",
+  "from": "agreedOn(db, asked.filter(isAccepted).map(({ id }) => id), reopened)",
+  "to": "agreedOn(db, asked.filter(isAccepted).map(({ id }) => id))"
+ },
+ "sending-a-smaller-deposit-after-the-yes-makes-the-deposit-smaller": {
+  "file": "packages/api/src/services/schedule-standing.ts",
+  "from": "const version = sentSince ? accepted : sentVersion;",
+  "to": "const version = sentVersion;"
+ },
+ "a-version-still-being-written-makes-the-deposit-larger": {
+  "file": "packages/api/src/services/schedule-standing.ts",
+  "from": "accepted = sent;",
+  "to": "accepted = saved;"
+ },
+ "a-proposal-that-nobody-ever-accepted-is-held-to-the-deposit-it-offers": {
+  "file": "packages/api/src/services/schedule-standing.ts",
+  "from": "const once = [...(await acceptancesOf(db, proposalIds)).keys()];",
+  "to": "const once = [...proposalIds];"
+ },
+ "what-is-missing-of-the-deposit-of-one-that-is-open-again-is-not-said": {
+  "file": "packages/api/src/services/booking-readiness.ts",
+  "from": "fact.state === \"met\" || fact.agreed === true",
+  "to": "fact.state === \"met\""
+ },
+ "the-row-does-not-say-which-day-its-words-are-of": {
+  "file": "packages/api/src/services/desk-deposits.ts",
+  "from": "dueSince: { ...due, today }",
+  "to": "dueSince: { ...due, today: \"\" }"
+ },
+ "the-card-s-money-is-written-down-a-second-time-without-a-word": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "  checks.push(...await paidByCard(tx, proposal, sent, timeZone));\n",
+  "to": ""
+ },
+ "the-question-goes-by-what-was-paid-not-by-what-is-still-held": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "cardHeldMinor(attempts) === sent.amountMinor",
+  "to": "attempts.reduce((sum, { amountMinor }) => sum + amountMinor, 0) === sent.amountMinor"
+ },
+ "the-day-they-paid-by-card-is-the-server-s": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "rotaLocalDate(Math.max(...paidAt), timeZone)",
+  "to": "rotaLocalDate(Math.max(...paidAt), \"UTC\")"
+ },
+ "money-given-back-is-asked-about-as-if-it-had-come-in": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "  if (sent.direction !== \"received\") return [];\n  return (await proposalDepositViews",
+  "to": "  return (await proposalDepositViews"
+ },
+ "a-save-that-waited-is-told-before-the-send-that-it-waited-for": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "        sourceHash,\n        createdBy: request.user.id,\n        createdAt: WHILE_IT_IS_HELD,\n",
+  "to": "        sourceHash,\n        createdBy: request.user.id,\n"
+ },
+ "a-send-by-the-desk-that-waited-is-told-before-the-save-that-it-sent": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "        note: unsignedNote ?? parsed.data.note ?? null,\n        createdAt: WHILE_IT_IS_HELD,\n",
+  "to": "        note: unsignedNote ?? parsed.data.note ?? null,\n"
+ },
+ "a-new-link-that-waited-is-told-before-the-save-that-it-sent": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "        tokenPrefix: token.slice(0, 8),\n        createdBy: request.user.id,\n        createdAt: WHILE_IT_IS_HELD,\n",
+  "to": "        tokenPrefix: token.slice(0, 8),\n        createdBy: request.user.id,\n"
+ },
+ "a-yes-that-waited-is-told-before-the-send-that-it-answers": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "    acceptedOn: byHand?.on ?? null,\n    createdAt: WHILE_IT_IS_HELD,\n",
+  "to": "    acceptedOn: byHand?.on ?? null,\n"
+ },
+ "a-new-link-is-not-taken-for-a-send": {
+  "file": "packages/api/src/services/schedule-standing.ts",
+  "from": "(step.to === null && SENT_BY_A_LINK.has(status))",
+  "to": "step.to === \"by a link\""
+ },
+ "a-link-made-since-the-yes-is-taken-for-a-send": {
+  "file": "packages/api/src/services/schedule-standing.ts",
+  "from": "(step.to === null && SENT_BY_A_LINK.has(status))",
+  "to": "step.to === null"
+ },
+ "one-open-again-that-agreed-no-payment-before-the-event-is-confirmed-on-any-penny": {
+  "file": "packages/api/src/services/booking-readiness.ts",
+  "from": " || fact.noneAgreed === true));",
+  "to": "));"
+ },
+ "the-deposit-of-one-that-is-open-again-counts-for-the-day-of-the-version-they-were-only-sent": {
+  "file": "packages/api/src/services/desk-deposits.ts",
+  "from": "  return { ...deposit, proposalVersion, desk:",
+  "to": "  return { ...deposit, desk:"
+ },
+ "payments-open-again-that-cannot-be-read-let-any-penny-confirm": {
+  "file": "packages/api/src/services/desk-deposits.ts",
+  "from": "if (agreed === \"unread\") return { ...asAsked, agreed };",
+  "to": "if (agreed === \"unread\") return asAsked;"
+ },
+ "the-client-s-bank-payment-on-its-way-is-written-down-a-second-time-without-a-word": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "state === \"processing\" && amountMinor === sent.amountMinor",
+  "to": "state === \"processing\" && amountMinor < 0"
+ },
+ "a-payment-by-the-client-that-failed-is-asked-about": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "state === \"processing\" && amountMinor === sent.amountMinor",
+  "to": "amountMinor === sent.amountMinor"
+ },
+ "the-question-says-of-money-on-its-way-that-it-was-paid": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": ", onItsWay: true }];",
+  "to": " }];"
+ },
+ "a-payment-on-its-way-has-the-server-s-day": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "Date.parse(settling.lastEventAt ?? settling.createdAt), timeZone)",
+  "to": "Date.parse(settling.lastEventAt ?? settling.createdAt), \"UTC\")"
+ },
+ "the-row-has-the-sum-on-its-way-and-does-not-say-it": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "[rowDeposit(deposit), rowDue(deposit), onItsWay]",
+  "to": "[rowDeposit(deposit), rowDue(deposit)]"
+ },
+ "what-is-on-its-way-comes-before-what-is-due": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "[rowDeposit(deposit), rowDue(deposit), onItsWay]",
+  "to": "[rowDeposit(deposit), onItsWay, rowDue(deposit)]"
+ },
+ "what-came-another-way-is-not-taken-off-the-request": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "Math.min(asked.amountMinor - heldOn(asked.id, payments), leftForRequest(payments.schedule, asked.amountMinor))",
+  "to": "asked.amountMinor - heldOn(asked.id, payments)"
+ },
+ "what-is-held-on-the-request-itself-is-not-taken-off": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "Math.min(asked.amountMinor - heldOn(asked.id, payments), leftForRequest(payments.schedule, asked.amountMinor))",
+  "to": "leftForRequest(payments.schedule, asked.amountMinor)"
+ },
+ "a-request-for-the-first-payment-is-bounded-by-all-of-them": {
+  "file": "packages/web/src/components/dashboard/proposals/standing-format.ts",
+  "from": "return first?.amountMinor === amountMinor ? leftOf(first) : standing.totalMinor - standing.heldMinor;",
+  "to": "return first === undefined ? Infinity : standing.totalMinor - standing.heldMinor;"
+ },
+ "a-request-for-another-sum-is-bounded-by-the-first-payment": {
+  "file": "packages/web/src/components/dashboard/proposals/standing-format.ts",
+  "from": "return first?.amountMinor === amountMinor ? leftOf(first) : standing.totalMinor - standing.heldMinor;",
+  "to": "return first !== undefined ? leftOf(first) : standing.totalMinor - standing.heldMinor + amountMinor * 0;"
+ },
+ "a-request-of-another-sum-has-no-bound": {
+  "file": "packages/web/src/components/dashboard/proposals/standing-format.ts",
+  "from": "leftOf(first) : standing.totalMinor - standing.heldMinor;",
+  "to": "leftOf(first) : Infinity;"
+ },
+ "a-deposit-can-be-asked-for-once-the-event-is-off": {
+  "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+  "from": "? records?.schedule?.goingAhead === false",
+  "to": "? records?.schedule?.goingAhead === null"
+ },
+ "no-deposit-can-be-asked-for-where-the-event-goes-ahead": {
+  "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+  "from": "? records?.schedule?.goingAhead === false",
+  "to": "? records?.schedule !== undefined"
+ },
+ "try-again-under-the-payments-says-nothing-while-it-reads": {
+  "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+  "from": "    setPayments((current) => current.kind === \"error\" ? { kind: \"loading\" } : current);\n",
+  "to": ""
+ },
+ "try-again-under-the-payments-loses-the-keyboard": {
+  "file": "packages/web/src/components/dashboard/proposals/RecordedPayments.tsx",
+  "from": "onClick={() => { goes.current = \"heading\"; void onRead(); }}>Try again",
+  "to": "onClick={() => { void onRead(); }}>Try again"
+ },
+ "every-first-payment-is-called-the-deposit": {
+  "file": "packages/web/src/components/proposal/standing-words.ts",
+  "from": "for the ${first.name.toLowerCase()}, which",
+  "to": "for the deposit, which"
+ },
+ "the-sum-on-its-way-is-dropped-as-the-answer-is-read": {
+  "file": "packages/types/src/payments.ts",
+  "from": "  onItsWayMinor: z.number().int().optional(),\n",
+  "to": ""
+ },
+ "the-row-is-not-told-what-is-on-its-way-after-the-deposit": {
+  "file": "packages/api/src/services/desk-deposits.ts",
+  "from": "...(paid && speaks?.state === \"processing\" ? { onItsWayMinor: speaks.amountMinor } : {}),",
+  "to": ""
+ },
+ "what-is-on-its-way-is-said-beside-the-deposit-twice": {
+  "file": "packages/api/src/services/desk-deposits.ts",
+  "from": "...(paid && speaks?.state === \"processing\" ? { onItsWayMinor: speaks.amountMinor } : {}),",
+  "to": "...(speaks?.state === \"processing\" ? { onItsWayMinor: speaks.amountMinor } : {}),"
+ },
+ "a-request-that-nobody-has-paid-is-on-its-way": {
+  "file": "packages/api/src/services/desk-deposits.ts",
+  "from": "...(paid && speaks?.state === \"processing\" ? { onItsWayMinor: speaks.amountMinor } : {}),",
+  "to": "...(paid && speaks !== null && speaks !== undefined && speaks.state !== \"paid\" ? { onItsWayMinor: speaks.amountMinor } : {}),"
+ },
+ "what-is-on-its-way-has-the-sum-of-the-deposit": {
+  "file": "packages/api/src/services/desk-deposits.ts",
+  "from": "...(paid && speaks?.state === \"processing\" ? { onItsWayMinor: speaks.amountMinor } : {}),",
+  "to": "...(paid && speaks?.state === \"processing\" ? { onItsWayMinor: first.amountMinor } : {}),"
+ },
+ "the-move-of-a-waiting-link-keeps-the-start-of-its-press": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "          note: \"Client share link generated\",\n          createdAt: WHILE_IT_IS_HELD,\n",
+  "to": "          note: \"Client share link generated\",\n"
+ }
+}

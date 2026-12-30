@@ -1,0 +1,6 @@
+src/__tests__/confirm-rule.test.ts
+src/__tests__/payments.test.ts
+src/__tests__/schedule.test.ts
+src/__tests__/deposits.test.ts
+src/__tests__/contracts.test.ts
+src/__tests__/proposal.test.ts

@@ -1,0 +1,2 @@
+src/__tests__/schedule.test.ts
+src/__tests__/payments.test.ts

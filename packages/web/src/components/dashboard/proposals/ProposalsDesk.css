@@ -11,6 +11,9 @@
 .pr-desk .pl-new-deal .enq-next__hint { margin: 0; color: var(--enq-ink-2); }
 .pr-desk .pl-new-deal .pr-field { color: var(--enq-ink-2); }
 
+/* The money of an accepted proposal, under its row's facts: it wraps, and is never cut. */
+.pr-row__money { min-width: 0; color: var(--enq-ink); font-size: 14px; line-height: 1.4; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
 /* The version beside the status. */
 .pr-version { color: var(--enq-forest-ink-2); font-size: 14px; }
 
@@ -53,6 +56,10 @@
 .pr-answer .enq-reply__choice input { width: 18px; min-height: 0; padding: 0; }
 .pr-answer .enq-reply__choice { min-height: 44px; }
 .pr-answer .enq-confirm__consequence:empty { margin: 0; }
+.pr-answer .pr-answer__how { margin: 14px 0 0; }
+.pr-answer .pr-answer__how:focus { outline: none; }
+/* A press that says what it writes down holds a name: a long one breaks inside it. */
+.pr-answer .enq-cta, .pr-signed .enq-cta { max-width: 100%; overflow-wrap: anywhere; }
 /* Words that would be left behind: said as firmly as the question. */
 .pr-unsaved { color: var(--enq-forest-ink); }
 .pr-deal .enq-quiet { gap: 6px; }
@@ -121,7 +128,7 @@
 /* A line: what it is across the top, then how many at what each. */
 .pr-line {
   display: grid;
-  grid-template-columns: 96px minmax(0, 150px) auto;
+  grid-template-columns: 96px minmax(0, 150px) auto minmax(0, 1fr);
   align-items: end;
   gap: 8px 10px;
   padding-bottom: 14px;
@@ -130,6 +137,18 @@
 .pr-line > input:first-child { grid-column: 1 / -1; }
 .pr-line__part { display: grid; gap: 4px; color: var(--enq-forest-ink-2); font-size: 12.5px; }
 .pr-line .enq-quiet { justify-self: start; }
+/* How the line stands with VAT, last on it, in a row of its own: beside Remove its longest word has no room. The five answers open under it. */
+.pr-line__stands { display: contents; }
+.pr-line__vat { grid-column: 1 / -1; justify-self: start; }
+p.pr-line__vat { margin: 0; padding: 11px 0; color: var(--enq-forest-ink-2); font-size: 14.5px; }
+.pr-line__choices { grid-column: 1 / -1; order: 1; display: flex; flex-wrap: wrap; gap: 8px; }
+.pr-line__choices [aria-pressed="true"] { border-width: 2px; border-color: var(--enq-forest-ink); font-weight: 600; }
+.pr-whole label { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--enq-forest-ink); font-size: 14.5px; cursor: pointer; }
+.pr-panel .pr-whole input { flex: none; width: 18px; min-height: 18px; height: 18px; margin: 0; padding: 0; accent-color: var(--enq-copper, currentColor); }
+/* What the quote comes to: what the client pays, read before it is saved. */
+.pr-total { margin: 4px 0 0; color: var(--enq-forest-ink-2); font-size: 14.5px; line-height: 1.5; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.pr-total strong { color: var(--enq-forest-ink); font: 500 21px/1.3 var(--enq-serif); font-variant-numeric: tabular-nums; }
+.pr-total a { color: inherit; }
 /* What is wrong with the price: across the line, under its button. */
 .pr-line__fault { grid-column: 1 / -1; order: 1; margin: 0; }
 .pr-panel input[aria-invalid="true"] { border-color: var(--house-amber-lit); }
@@ -192,7 +211,7 @@
    it leaves the row's flow (no line, no gap) but stays in the accessibility
    tree, so what is said into it is heard. */
 .pr-template-save-said { flex-basis: 100%; margin: 0; }
-.pr-template-save-said:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+.pr-template-save-said:empty, .pr-waits:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
 
 /* An AI draft of the message, in heather: words a machine wrote that no one
    has yet read through. The card is a light inset on the forest panel, set in
@@ -219,6 +238,14 @@
 .pr-quote-table td { padding: 8px 0; border-bottom: 1px solid var(--enq-forest-rule); }
 .pr-quote-table .pr-num { padding-left: 12px; text-align: right; white-space: nowrap; }
 .pr-quote-table__total td { border-bottom: 0; font-weight: 600; }
+.pr-vat-mark { display: block; margin-top: 2px; color: var(--enq-forest-ink-2); font-size: 13px; }
+/* When it is to be paid, under the total: the amounts under those of the quote. */
+.pr-payments { margin-top: 14px; color: var(--enq-forest-ink); }
+.pr-payments h4 { margin: 0; color: var(--enq-forest-ink-3); font-size: 12px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; }
+.pr-payments ul { margin: 0; padding: 0; list-style: none; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+.pr-payments li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--enq-forest-rule); }
+.pr-payments li > :last-child { flex: none; }
+.pr-payments p { margin: 8px 0 0; color: var(--enq-forest-ink-2); font-size: 13px; line-height: 1.5; }
 
 /* The conversation, the client's words first in weight. */
 .pr-thread { display: grid; gap: 14px; margin: 0 0 6px; padding: 0; list-style: none; }
@@ -258,6 +285,39 @@
 .pr-deposit .enq-actions { margin-top: 12px; }
 .pr-deposit__in-force .enq-actions { margin-top: 14px; }
 
+/* What was agreed, beside what is held: a line each, and what is due said with weight. */
+.pr-due ul { margin: 0 0 4px; padding: 0; list-style: none; font-size: 15px; font-variant-numeric: tabular-nums; }
+.pr-due li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 14px; padding: 9px 0; border-bottom: 1px solid var(--enq-forest-rule); color: var(--enq-forest-ink-2); line-height: 1.45; }
+.pr-due__what, .pr-due strong { color: var(--enq-forest-ink); }
+.pr-due strong { font-weight: 600; }
+.pr-due p { margin: 8px 0 0; color: var(--enq-forest-ink-2); font-size: 14px; line-height: 1.5; text-wrap: pretty; }
+
+/* Payments the venue took itself, beneath the deposit. */
+.pr-pay [data-goes] { scroll-margin: 176px 0 24px; }
+.pr-pay h3:focus, .pr-pay h4:focus, .pr-pay p:focus, .pr-pay__question:focus { outline: none; }
+.pr-pay__said { margin: 0; color: var(--enq-forest-ink); font-size: 14.5px; line-height: 1.5; }
+.pr-pay__said:not(:empty) { margin-bottom: 12px; }
+.pr-pay__held { margin: 0; color: var(--enq-forest-ink-2); font-size: 14px; line-height: 1.5; font-variant-numeric: tabular-nums; text-wrap: pretty; }
+.pr-pay .enq-actions { margin-top: 14px; }
+.pr-pay__form { margin-top: 16px; padding: 16px; border: 1px solid var(--enq-forest-rule); border-radius: 3px; }
+.pr-pay__form h4 { margin: 0; color: var(--enq-forest-ink); font-size: 16px; font-weight: 500; }
+.pr-pay__form .enq-next__hint { margin: 8px 0 0; }
+.pr-pay__choices { display: grid; gap: 0; margin-top: 14px; }
+.pr-pay__choices legend { margin: 0 0 2px; padding: 0; color: var(--enq-forest-ink-2); font-size: 13px; }
+.pr-pay__form[data-held="true"] :is(.pr-field, .pr-pay__choices) { opacity: 0.72; }
+.pr-pay__day input { color-scheme: dark; }
+.pr-pay__question { margin-top: 16px; padding: 12px 14px; border-left: 2px solid var(--enq-copper); color: var(--enq-forest-ink); font-size: 14.5px; line-height: 1.5; }
+.pr-pay__question p { margin: 0 0 6px; }
+.pr-pay__question ul { display: grid; gap: 4px; margin: 0 0 8px; padding-left: 16px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.pr-pay__list { display: grid; margin: 16px 0 0; padding: 0; list-style: none; }
+.pr-pay__one { padding: 14px 0; border-top: 1px solid var(--enq-forest-rule); overflow-wrap: anywhere; }
+.pr-pay__one > p { margin: 0; }
+.pr-pay__line { color: var(--enq-forest-ink); font-size: 15px; font-variant-numeric: tabular-nums; }
+.pr-pay__one[data-taken-back="true"] .pr-pay__line { color: var(--enq-forest-ink-2); text-decoration: line-through; }
+.pr-pay__note, .pr-pay__by, .pr-pay__taken { color: var(--enq-forest-ink-2); font-size: 13.5px; line-height: 1.5; }
+.pr-pay__note { white-space: pre-wrap; }
+.pr-pay__one .pr-pay__take-back { margin-top: 10px; }
+
 /* The contract on an accepted proposal (Plan 19 L5). */
 .pr-contract__version { margin: 0; color: var(--enq-forest-ink); font-size: 15px; }
 .pr-contract__signature { margin: 6px 0 0; color: var(--enq-forest-ink-2); font-size: 14px; line-height: 1.5; }
@@ -267,6 +327,7 @@
 .pr-contract__record dt { color: var(--enq-forest-ink-3); }
 .pr-contract__record dd { margin: 0; color: var(--enq-forest-ink-2); overflow-wrap: anywhere; }
 .pr-contract__record code { font-size: 12px; }
+.pr-contract__record p { margin: 4px 0 0; }
 .pr-contract .enq-next__hint { margin: 8px 0 0; }
 .pr-contract .enq-actions { margin-top: 12px; }
 .pr-contract__earlier { margin-top: 12px; color: var(--enq-forest-ink-2); font-size: 13.5px; }
@@ -280,6 +341,22 @@
 .pr-contract__text[open] summary::before { content: "▾"; }
 .pr-contract__record .pr-contract__terms { margin: 0; color: var(--enq-forest-ink); line-height: 1.55; }
 .pr-contract__lines { margin: 4px 0 0; padding-left: 16px; font-variant-numeric: tabular-nums; }
+.pr-contract h3:focus { outline: none; }
+.pr-contract__unread { margin: 12px 0 0; }
+/* A signature the venue wrote down itself, beneath the version it is for: the payments' own forms and list. */
+.pr-signed { margin: 16px 0; padding-top: 14px; border-top: 1px solid var(--enq-forest-rule); }
+.pr-signed > h4 { margin: 0 0 6px; color: var(--enq-forest-ink); font-size: 15px; font-weight: 500; }
+.pr-contract .pr-pay__form .enq-actions { margin-top: 14px; }
 /* A record that could not be read again after a change. */
 .pr-out-of-date { margin: 0 0 14px; }
 .pr-out-of-date .enq-actions { margin-top: 8px; }
+/* The accepted ones with no signature, or no whole deposit, on record: under the stages. */
+.pr-to-come { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 10px 0 2px; }
+.pr-to-come .enq-button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+.pr-to-come .enq-button[aria-pressed="true"] { border-color: var(--enq-ink); box-shadow: inset 0 0 0 1px var(--enq-ink); }
+.pr-to-come__count { font-variant-numeric: tabular-nums; }
+.pr-to-come__hint { margin: 0; color: var(--enq-ink-2); font-size: 14px; }
+
+/* The way to the event's own page for the client, on an accepted proposal. */
+.pr-client-page { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 0 0 18px; color: var(--enq-forest-ink-2); font-size: 14px; }
+.pr-client-page a { text-decoration: none; }

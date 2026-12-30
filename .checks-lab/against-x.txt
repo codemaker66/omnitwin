@@ -1,0 +1,5 @@
+src/components/dashboard/proposals/__tests__/AgreedStanding.test.tsx
+src/components/dashboard/proposals/__tests__/payment-format.test.ts
+src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts
+src/components/proposal/__tests__/standing-words.test.ts
+src/components/dashboard/proposals/__tests__/RecordedPayments.test.tsx
