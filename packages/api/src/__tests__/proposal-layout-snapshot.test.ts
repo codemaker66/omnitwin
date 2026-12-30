@@ -132,6 +132,9 @@ describe("buildProposalLayoutSnapshot", () => {
     expect(item?.xM).toBe(20); // clamped to roomWidthM
     expect(item?.zM).toBe(0); // clamped from negative
     expect(item?.widthM).toBeCloseTo(0.45); // scale 0 → 1
+
+    const pastTheOtherWalls = buildProposalLayoutSnapshot(OFFSET_ROOM, [placed({ assetDefinitionId: CHAIR, positionX: -100, positionZ: 100 })], ASSETS);
+    expect(pastTheOtherWalls?.items[0]).toMatchObject({ xM: 0, zM: 10 });
   });
 });
 
