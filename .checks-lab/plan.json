@@ -1,0 +1,353 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types-suite",
+          "dir": "packages/types",
+          "run": "pnpm run test"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/bank-transfers.spec.ts e2e/button-action-audit.spec.ts e2e/keyboard-focus-performance.spec.ts src/api/pay-to.ts src/components/dashboard/SavedOrYours.tsx src/components/dashboard/VenueSettings.tsx src/components/dashboard/__tests__/VenueSettings.test.tsx src/components/dashboard/__tests__/desk-words.test.ts src/components/dashboard/desk-words.ts src/components/dashboard/pay-to/Account.tsx src/components/dashboard/pay-to/EarlierPayTo.tsx src/components/dashboard/pay-to/PayToSettings.tsx src/components/dashboard/pay-to/__tests__/PayToSettings.test.tsx src/components/dashboard/pay-to/__tests__/pay-to-form.test.ts src/components/dashboard/pay-to/pay-to-form.ts src/components/proposal/ClientDeposit.tsx src/components/proposal/ClientPayments.tsx src/components/proposal/PayByTransfer.tsx src/components/proposal/__tests__/PayByTransfer.test.tsx src/components/shared/AccountDigits.tsx src/hooks/use-read-on-return.ts"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/client-doors-postgres.test.ts src/__tests__/helpers/confirm-rule-db.ts src/__tests__/notices-beside-the-request.test.ts src/__tests__/pay-to-postgres.test.ts src/__tests__/people-erasure-postgres.test.ts src/__tests__/supplier-response-notification-postgres.test.ts src/__tests__/test-venue-messages.test.ts src/__tests__/test-venue-postgres.test.ts src/__tests__/venue-pay-to-migration.test.ts src/db/schema.ts src/index.ts src/routes/pay-to.ts src/scripts/check-required-postgres-suites.ts src/services/commercial-notifications.ts src/services/email-templates.tsx src/services/email-venue.ts src/services/pay-to-told.ts src/services/pay-to.ts src/services/payments/hand-payments.ts src/services/test-venue.ts src/utils/query.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/pay-to.test.ts src/index.ts src/pay-to.ts src/payments.ts"
+        },
+        {
+          "name": "planted-faults-t",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs t"
+        },
+        {
+          "name": "planted-faults-b",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs b"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "event-access-gate",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/event-access.sh --unmigrated pnpm --filter @omnitwin/api test:event-access-db"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-c",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs c"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-m",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs m"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-payto.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-payto.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-payto.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/bank-transfers.spec.ts e2e/button-action-audit.spec.ts e2e/keyboard-focus-performance.spec.ts e2e/proposal-deposit.spec.ts e2e/proposal-share-link.spec.ts e2e/proposal-contract.spec.ts e2e/proposals-desk.spec.ts e2e/accessibility-route-audit.spec.ts e2e/operational-state-visual-performance.spec.ts e2e/dashboard-state-visual-performance.spec.ts e2e/sspp-hardening.spec.ts --reporter=list --retries=0"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        }
+      ],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "web",
+        "names": [
+          "payto-the-second-tap-of-save-is-a-yes",
+          "payto-a-save-asks-nothing",
+          "payto-the-question-leaves-out-who-is-told",
+          "payto-a-test-venue-s-clients-are-said-to-be-told",
+          "payto-whoever-only-reads-can-press",
+          "payto-a-lost-save-is-not-looked-for",
+          "payto-a-refusal-s-details-are-not-taken",
+          "payto-one-s-own-after-a-clash-is-saved-without-the-question",
+          "payto-the-keyboard-does-not-go-on-to-the-question",
+          "payto-escape-throws-away-what-was-typed",
+          "payto-numbers-that-were-typed-are-not-told-to-the-page-s-leaving",
+          "payto-what-stands-is-read-while-a-save-is-on-its-way",
+          "payto-the-name-on-the-bills-is-somebody-s-typing",
+          "payto-two-accounts-are-the-same-by-their-numbers",
+          "payto-elsewhere-it-is-said-that-what-was-typed-is-still-there",
+          "payto-the-browser-may-remember-them",
+          "payto-a-page-that-is-come-back-to-shows-what-was-read-before",
+          "payto-an-older-reading-takes-back-what-was-saved",
+          "payto-a-reading-that-fails-takes-what-is-being-typed",
+          "payto-a-refusal-that-settles-it-still-asks-to-look-again",
+          "payto-a-hallkeeper-s-page-asks-for-them",
+          "mend-1-words-that-are-kept-hold-the-reading-up",
+          "mend-1-words-kept-say-nothing-of-a-change-since",
+          "mend-1-a-reading-that-was-left-out-is-not-made-up-for",
+          "mend-6-the-question-does-not-show-the-account-that-stands",
+          "mend-6-the-numbers-that-stand-are-filled-in-beside-another-s-name",
+          "mend-12-a-reading-under-way-is-still-what-clients-read-now",
+          "mend-14-the-hint-stands-beside-its-refusal",
+          "mend-4-the-earlier-ones-stay-in-the-page-when-the-list-is-closed"
+        ]
+      }
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "t": {
+      "steps": [],
+      "faults": {
+        "against": "against-t.txt",
+        "pkg": "types",
+        "names": [
+          "payto-seven-digits-are-filled-up",
+          "payto-a-hyphen-in-a-sort-code-is-refused",
+          "payto-a-mark-that-nobody-sees-is-refused",
+          "payto-digits-of-another-script-are-taken",
+          "payto-a-part-of-them-can-be-saved",
+          "payto-an-empty-name-is-no-name-given",
+          "payto-a-field-that-there-is-not-is-passed-over",
+          "payto-a-sort-code-is-shown-without-its-pairs",
+          "payto-a-client-s-answer-without-them-is-refused",
+          "mend-a-name-of-marks-that-nobody-sees-is-taken",
+          "mend-who-the-email-did-not-reach-is-asked-of-every-api"
+        ]
+      }
+    },
+    "b": {
+      "steps": [],
+      "faults": {
+        "against": "against-b.txt",
+        "pkg": "web",
+        "names": [
+          "payto-a-double-press-sends-twice",
+          "payto-the-question-has-the-account-number-first",
+          "payto-nothing-says-that-nobody-can-tell-whose-it-is",
+          "payto-a-test-venue-s-clients-are-said-to-read-them",
+          "payto-an-older-api-is-an-error",
+          "payto-what-nobody-can-tell-is-called-not-saved",
+          "payto-a-colleague-s-change-found-after-a-lost-answer-is-told-as-a-refusal",
+          "payto-the-keyboard-falls-off-after-a-save",
+          "payto-the-keyboard-does-not-go-to-the-mistake",
+          "payto-cancel-after-a-lost-answer-says-nothing-of-it",
+          "payto-that-the-numbers-were-not-kept-is-not-said",
+          "payto-a-save-that-ends-elsewhere-is-told-to-nobody",
+          "payto-the-name-on-the-bills-is-not-begun-with",
+          "payto-a-refused-right-is-told-in-another-section-s-words",
+          "payto-the-numbers-are-typed-on-the-letters-keyboard",
+          "payto-the-notice-of-a-change-shows-what-was-read-before-it",
+          "payto-what-was-read-again-is-not-shown-to-somebody-who-can-change-them",
+          "payto-they-are-read-under-what-is-being-typed",
+          "payto-a-reading-again-that-fails-leaves-the-older-ones",
+          "payto-a-manager-is-given-the-button",
+          "payto-unsaved-bank-details-are-not-named-at-sign-out",
+          "mend-1-a-save-goes-over-the-newest-revision",
+          "mend-1-the-notice-followed-over-an-open-form-does-nothing",
+          "mend-1-a-form-that-was-open-for-long-is-closed-over-what-was-read-before",
+          "mend-6-taking-away-does-not-name-the-account",
+          "mend-6-the-colleague-s-numbers-are-filled-in-beside-a-name-typed-before",
+          "mend-12-what-nobody-can-tell-is-said-to-be-so-now",
+          "mend-4-the-earlier-ones-are-read-before-anybody-asks",
+          "mend-3-whom-the-email-did-not-reach-is-not-said"
+        ]
+      }
+    },
+    "c": {
+      "steps": [],
+      "faults": {
+        "against": "against-c.txt",
+        "pkg": "web",
+        "names": [
+          "payto-older-details-stay-after-a-reading-that-failed",
+          "payto-a-change-is-not-said",
+          "payto-a-change-is-said-at-every-reading-after-it",
+          "payto-a-change-after-a-failed-reading-is-not-said",
+          "payto-that-they-were-taken-off-is-not-said",
+          "payto-that-they-were-taken-off-is-said-again-and-again",
+          "payto-all-paid-is-told-as-details-taken-off",
+          "payto-a-payment-on-its-way-still-says-where-to-pay",
+          "payto-the-team-is-asked-beside-the-details",
+          "payto-that-it-confirms-no-booking-is-left-out",
+          "payto-the-keyboard-is-left-nowhere",
+          "payto-what-was-copied-before-is-said-of-the-new-ones",
+          "payto-a-sort-code-is-copied-in-another-form-than-shown",
+          "payto-a-copy-that-failed-is-called-copied",
+          "payto-a-browser-without-a-clipboard-says-nothing",
+          "payto-the-client-is-not-told-to-ring",
+          "payto-another-press-while-it-reads-asks-twice",
+          "payto-a-number-is-heard-as-a-sum",
+          "payto-a-screen-reader-hears-both-forms",
+          "mend-2-a-press-while-they-are-read-again-copies",
+          "mend-2-the-buttons-look-alive-while-they-are-read-again",
+          "mend-2-that-they-are-read-again-is-not-said",
+          "mend-2-the-sentence-of-a-change-goes-with-the-next-reading",
+          "mend-2-the-sentence-of-a-change-is-lost-with-details-that-were-gone-for-a-while",
+          "mend-2-one-number-copied-anew-ends-the-sentence",
+          "mend-2-what-was-copied-before-is-not-said-to-be-void",
+          "mend-2-what-was-copied-under-another-account-counts-for-this-one",
+          "mend-9-an-old-reading-is-copied-from",
+          "mend-9-a-minute-never-ends",
+          "mend-11-the-buttons-take-a-tap-as-the-sentence-moves-them",
+          "mend-13-a-return-reads-nothing-beside-an-open-card-payment",
+          "mend-7-what-to-make-of-the-ones-before-is-not-said"
+        ]
+      }
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "payto-whoever-set-the-terms-can-change-where-the-money-goes",
+          "payto-an-administrator-of-any-venue-can-change-it",
+          "payto-the-role-is-not-asked-for-again-at-the-press",
+          "payto-the-person-s-row-is-read-and-not-held",
+          "payto-the-notice-is-written-beside-the-transaction",
+          "payto-a-notice-that-cannot-be-written-is-passed-over",
+          "payto-only-the-administrators-are-told",
+          "payto-the-notice-has-the-sort-code",
+          "payto-the-audit-row-has-the-number",
+          "payto-taking-away-is-told-to-nobody",
+          "payto-the-same-details-again-are-told-again",
+          "payto-a-colleague-s-change-is-written-over",
+          "payto-the-row-is-not-held-while-it-is-changed",
+          "payto-a-client-reads-them-once-all-of-it-is-on-record",
+          "payto-a-client-reads-them-for-an-event-that-is-off",
+          "payto-a-test-venue-s-client-reads-them",
+          "payto-a-client-reads-another-venue-s",
+          "payto-a-client-reads-an-empty-key-where-there-are-none",
+          "payto-a-client-whose-proposal-agrees-no-payments-reads-them",
+          "payto-the-answer-may-be-kept-on-the-way",
+          "payto-whoever-is-signed-in-reads-them",
+          "payto-a-refusal-says-what-was-sent",
+          "mend-3-the-open-pages-are-not-told",
+          "mend-3-the-open-pages-of-the-managers-are-not-told",
+          "mend-3-whoever-made-the-change-is-sent-no-email",
+          "mend-3-an-email-that-did-not-go-is-said-by-nobody",
+          "mend-3-a-test-venue-s-people-are-sent-an-email",
+          "mend-3-a-manager-is-told-whom-it-did-not-reach",
+          "mend-4-what-stood-is-not-kept",
+          "mend-4-details-that-were-taken-away-are-not-kept-as-that",
+          "mend-4-a-manager-reads-what-stood",
+          "mend-4-what-stands-now-is-said-to-have-ended",
+          "mend-5-a-removed-venue-tells-its-clients",
+          "mend-5-a-venue-removed-today-still-tells-its-clients",
+          "mend-8-the-notice-names-no-address"
+        ]
+      }
+    },
+    "m": {
+      "steps": [],
+      "faults": {
+        "against": "against-m.txt",
+        "pkg": "api",
+        "fresh": "venviewer_payments_test",
+        "names": [
+          "payto-the-table-takes-a-part-of-them",
+          "payto-the-table-takes-five-digits",
+          "payto-the-table-takes-a-blank-name",
+          "mend-4-a-row-of-what-stood-can-be-changed",
+          "mend-4-all-of-what-stood-can-be-emptied-out",
+          "mend-10-the-table-of-what-stood-takes-a-name-that-nobody-sees"
+        ]
+      }
+    }
+  }
+}

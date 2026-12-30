@@ -16,6 +16,7 @@ import {
   pricingRuleFieldsChangedSinceSeen,
   pricingRuleFieldsToSay,
 } from "../pricing.js";
+import { VAT_BASES, VAT_TREATMENTS } from "../vat.js";
 
 // ---------------------------------------------------------------------------
 // Test fixtures
@@ -414,6 +415,13 @@ describe("CreatePricingRuleSchema", () => {
     }
   });
 
+  it("takes a VAT of the rate's own, or none for the venue's usual, and says nothing where the page did not", () => {
+    const evening = { name: "Evening", type: "flat_rate", amount: 550 };
+    for (const vatTreatment of [...VAT_TREATMENTS, null]) expect(CreatePricingRuleSchema.parse({ ...evening, vatTreatment })).toMatchObject({ vatTreatment });
+    expect(CreatePricingRuleSchema.parse(evening)).not.toHaveProperty("vatTreatment");
+    for (const vatTreatment of ["luxury", "", 20, "20%"]) expect([vatTreatment, CreatePricingRuleSchema.safeParse({ ...evening, vatTreatment }).success]).toEqual([vatTreatment, false]);
+  });
+
   // What a rule may be saved with: no more than the amount, least hours and
   // least guests columns hold, and pounds only. The API's rule routes are
   // built on this contract, and the Pricing desk shows these words as they come.
@@ -597,6 +605,13 @@ describe("PriceEstimateResponseSchema", () => {
     expect(withLeftOut({ ruleName: "Dinner" })).toBe(false);
   });
 
+  it("keeps how the rates stand with VAT where that is said, and reads an estimate that does not say it", () => {
+    const estimate = { lineItems: [], subtotal: 0, modifiers: [], total: 0, currency: "GBP" };
+    for (const vatBasis of VAT_BASES) expect(PriceEstimateResponseSchema.parse({ ...estimate, vatBasis })).toEqual({ ...estimate, vatBasis });
+    expect(PriceEstimateResponseSchema.parse(estimate)).toEqual(estimate);
+    expect(PriceEstimateResponseSchema.safeParse({ ...estimate, vatBasis: "both" }).success).toBe(false);
+  });
+
   it("still reads an estimate that names no left-out rates", () => {
     const result = PriceEstimateResponseSchema.safeParse(validEstimateResponse);
     expect(result.success).toBe(true);
@@ -659,7 +674,7 @@ describe("ModifierSchema", () => {
 describe("what a change to a rule says it saw", () => {
   const stored = {
     name: "Evening hire", type: "flat_rate", amount: 2800, spaceId: null, isActive: true, appliesFrom: "19:00", appliesUntil: "00:30",
-    validFrom: null, validTo: null, minHours: null, minGuests: null,
+    validFrom: null, validTo: null, minHours: null, minGuests: null, vatTreatment: null,
   };
 
   it("is each field it changes and what that is read with, in one order", () => {
@@ -673,6 +688,7 @@ describe("what a change to a rule says it saw", () => {
     expect(pricingRuleFieldsToSay(["appliesUntil"])).toEqual(["appliesFrom", "appliesUntil"]);
     expect(pricingRuleFieldsToSay(["validTo", "name"])).toEqual(["name", "validFrom", "validTo"]);
     expect(pricingRuleFieldsToSay(["validFrom"])).toEqual(["validFrom", "validTo"]);
+    expect(pricingRuleFieldsToSay(["vatTreatment"])).toEqual(["vatTreatment"]);
   });
 
   it("finds a field changed since when it is neither what was seen nor what is being set", () => {
@@ -691,11 +707,14 @@ describe("what a change to a rule says it saw", () => {
     expect(pricingRuleFieldsChangedSinceSeen({ ...stored, validTo: "2027-05-31" }, { validFrom: null, validTo: null }, { validFrom: "2027-06-01" })).toEqual(["validTo"]);
     expect(pricingRuleFieldsChangedSinceSeen({ ...stored, spaceId: null }, { spaceId: VALID_SPACE_UUID }, { spaceId: VALID_UUID })).toEqual(["spaceId"]);
     expect(pricingRuleFieldsChangedSinceSeen({ ...stored, isActive: false }, { isActive: true }, { isActive: true })).toEqual(["isActive"]);
+    expect(pricingRuleFieldsChangedSinceSeen({ ...stored, vatTreatment: "zero" }, { vatTreatment: null }, { vatTreatment: "exempt" })).toEqual(["vatTreatment"]);
+    expect(pricingRuleFieldsChangedSinceSeen({ ...stored, vatTreatment: "zero" }, { amount: 2800 }, { amount: 2950 })).toEqual([]);
   });
 
   it("is taken a field at a time, a price as a number, and nothing it does not know", () => {
     expect(PricingRuleSeenSchema.safeParse({ type: "tiered", amount: 2800 }).success).toBe(true);
     expect(PricingRuleSeenSchema.safeParse({ appliesFrom: "19:00:00", appliesUntil: null }).success).toBe(true);
+    expect(PricingRuleSeenSchema.safeParse({ vatTreatment: null }).success).toBe(true);
     expect(PricingRuleSeenSchema.safeParse({ amount: "2800" }).success).toBe(false);
     expect(PricingRuleSeenSchema.safeParse({ tiers: [] }).success).toBe(false);
   });

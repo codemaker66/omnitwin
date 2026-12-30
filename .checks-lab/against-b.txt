@@ -1,0 +1,4 @@
+src/components/dashboard/pay-to/__tests__/PayToSettings.test.tsx
+src/components/dashboard/pay-to/__tests__/pay-to-form.test.ts
+src/components/dashboard/__tests__/VenueSettings.test.tsx
+src/components/dashboard/__tests__/desk-words.test.ts

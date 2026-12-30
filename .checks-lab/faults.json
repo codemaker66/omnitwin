@@ -1,0 +1,712 @@
+{
+ "payto-the-second-tap-of-save-is-a-yes": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "onClick={(event) => { if (!justCame(event.timeStamp)) void send(asked); }}",
+  "to": "onClick={() => { void send(asked); }}"
+ },
+ "payto-a-save-asks-nothing": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "    goes.current = \"question\";\n    change({ step: \"question\", asked: { mine: whole, over: standing, revision: from.revision }, said: null });",
+  "to": "    void send({ mine: whole, over: standing, revision: from.revision });"
+ },
+ "payto-the-question-leaves-out-who-is-told": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "            <p>The venue&rsquo;s administrators and managers are told of the change{over.testVenue ? \"\" : \", here and by email\"}.</p>\n",
+  "to": ""
+ },
+ "payto-a-test-venue-s-clients-are-said-to-be-told": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "mine !== null ? (over.testVenue ? <>",
+  "to": "mine !== null ? (over.testVenue && mine.sortCode === \"\" ? <>"
+ },
+ "payto-whoever-only-reads-can-press": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "          {canEdit ? (\n",
+  "to": "          {canEdit || load.standing.revision > 0 ? (\n"
+ },
+ "payto-a-lost-save-is-not-looked-for": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "else if (saveMayHaveLanded(error)) meet(await look(), what);",
+  "to": "else if (saveMayHaveLanded(error)) meet(standing, what);"
+ },
+ "payto-a-refusal-s-details-are-not-taken": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "if (stands !== null) meet(stands, what, \"refused\");",
+  "to": "if (stands !== null) meet(standing, what, \"refused\");"
+ },
+ "payto-one-s-own-after-a-clash-is-saved-without-the-question": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "goes.current = choice === \"saved\" ? \"open\" : \"question\";",
+  "to": "if (choice !== \"saved\") { void send(mine); return; }\n            goes.current = choice === \"saved\" ? \"open\" : \"question\";"
+ },
+ "payto-the-keyboard-does-not-go-on-to-the-question": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "    goes.current = \"question\";\n    change({ step: \"question\", asked: { mine: whole",
+  "to": "    change({ step: \"question\", asked: { mine: whole"
+ },
+ "payto-escape-throws-away-what-was-typed": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "change({ step: \"closed\", tried: false });",
+  "to": "change({ step: \"closed\", tried: false, typed: {} });"
+ },
+ "payto-numbers-that-were-typed-are-not-told-to-the-page-s-leaving": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "{ accountName: nameKept, numbers: numbersTyped, begun",
+  "to": "{ accountName: nameKept, numbers: false, begun"
+ },
+ "payto-what-stands-is-read-while-a-save-is-on-its-way": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "useState(kept?.sending === true)",
+  "to": "useState(false)"
+ },
+ "payto-the-name-on-the-bills-is-somebody-s-typing": {
+  "file": "packages/web/src/components/dashboard/pay-to/pay-to-form.ts",
+  "from": "typed[field] !== undefined && typed[field] !== start[field]",
+  "to": "(typed[field] ?? start[field]) !== \"\""
+ },
+ "payto-two-accounts-are-the-same-by-their-numbers": {
+  "file": "packages/web/src/components/dashboard/pay-to/pay-to-form.ts",
+  "from": "return PAY_TO_FIELDS.every((field)",
+  "to": "return PAY_TO_FIELDS.slice(1).every((field)"
+ },
+ "payto-elsewhere-it-is-said-that-what-was-typed-is-still-there": {
+  "file": "packages/web/src/components/dashboard/pay-to/pay-to-form.ts",
+  "from": "${words.replace(STILL_TYPED, \"\")}${sent",
+  "to": "${words}${sent"
+ },
+ "payto-the-browser-may-remember-them": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "autoComplete=\"off\"",
+  "to": "autoComplete=\"on\""
+ },
+ "payto-a-page-that-is-come-back-to-shows-what-was-read-before": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "  useReadOnReturn(readAgain, load.status === \"ready\");\n",
+  "to": ""
+ },
+ "payto-an-older-reading-takes-back-what-was-saved": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "const onFound = useCallback((standing: VenuePayTo): void => { reads.invalidate(); take(standing); }, [reads, take]);",
+  "to": "const onFound = useCallback((standing: VenuePayTo): void => { take(standing); }, [take]);"
+ },
+ "payto-a-reading-that-fails-takes-what-is-being-typed": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "setLoad((now) => (now.status === \"ready\" ? now : { status }));",
+  "to": "setLoad({ status });"
+ },
+ "payto-a-refusal-that-settles-it-still-asks-to-look-again": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "{lost !== null && UNSETTLED.includes(words) && (",
+  "to": "{lost !== null && ("
+ },
+ "payto-a-hallkeeper-s-page-asks-for-them": {
+  "file": "packages/web/src/components/dashboard/VenueSettings.tsx",
+  "from": "{readsTerms && <PayToSettings",
+  "to": "{<PayToSettings"
+ },
+ "mend-1-words-that-are-kept-hold-the-reading-up": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "const occupied = step !== \"closed\" || sending;",
+  "to": "const occupied = step !== \"closed\" || sending || begun !== null;"
+ },
+ "mend-1-words-kept-say-nothing-of-a-change-since": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "standing.revision > begun.revision ? CHANGED_SINCE_BEGUN : ",
+  "to": ""
+ },
+ "mend-1-a-reading-that-was-left-out-is-not-made-up-for": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "if (leftOut.current || readingIsOld(cameAtMs.current)) void look();",
+  "to": "if (readingIsOld(cameAtMs.current)) void look();"
+ },
+ "mend-6-the-question-does-not-show-the-account-that-stands": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "<>What stands now is <Account of={over.payTo} />. {differsWords(mine, over.payTo)}</>",
+  "to": "<>{differsWords(mine, over.payTo)}</>"
+ },
+ "mend-6-the-numbers-that-stand-are-filled-in-beside-another-s-name": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "...(kept.numbers || since ? { sortCode: \"\", accountNumber: \"\" } : {})",
+  "to": "...(since ? { sortCode: \"\", accountNumber: \"\" } : {})"
+ },
+ "mend-12-a-reading-under-way-is-still-what-clients-read-now": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "    const isCurrent = reads.begin();\n    setKnown(\"reading\");",
+  "to": "    const isCurrent = reads.begin();"
+ },
+ "mend-14-the-hint-stands-beside-its-refusal": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "{wrong ? <p id={`${id}-mistake`} className=\"billing-details__mistake\">{mistake}</p> : <p id={`${id}-hint`} className=\"billing-details__hint\">{HINTS[field]}</p>}",
+  "to": "{wrong && <p id={`${id}-mistake`} className=\"billing-details__mistake\">{mistake}</p>}\n      <p id={`${id}-hint`} className=\"billing-details__hint\">{HINTS[field]}</p>"
+ },
+ "mend-4-the-earlier-ones-stay-in-the-page-when-the-list-is-closed": {
+  "file": "packages/web/src/components/dashboard/pay-to/EarlierPayTo.tsx",
+  "from": "{opened && typeof load === \"object\" && (",
+  "to": "{typeof load === \"object\" && ("
+ },
+ "payto-seven-digits-are-filled-up": {
+  "file": "packages/types/src/pay-to.ts",
+  "from": "accountNumber: z.string().transform(bare).pipe",
+  "to": "accountNumber: z.string().transform((text) => bare(text).padStart(8, \"0\")).pipe"
+ },
+ "payto-a-hyphen-in-a-sort-code-is-refused": {
+  "file": "packages/types/src/pay-to.ts",
+  "from": "/[\\s\\p{Pd}\\p{Cf}\\u2212]/gu",
+  "to": "/[\\s\\p{Cf}\\u2212]/gu"
+ },
+ "payto-a-mark-that-nobody-sees-is-refused": {
+  "file": "packages/types/src/pay-to.ts",
+  "from": "/[\\s\\p{Pd}\\p{Cf}\\u2212]/gu",
+  "to": "/[\\s\\p{Pd}\\u2212]/gu"
+ },
+ "payto-digits-of-another-script-are-taken": {
+  "file": "packages/types/src/pay-to.ts",
+  "from": "regex(/^[0-9]{6}$/u,",
+  "to": "regex(/^\\p{Nd}{6}$/u,"
+ },
+ "payto-a-part-of-them-can-be-saved": {
+  "file": "packages/types/src/pay-to.ts",
+  "from": "if (missing.length === PAY_TO_FIELDS.length) return;",
+  "to": "if (missing.length > 0) return;"
+ },
+ "payto-an-empty-name-is-no-name-given": {
+  "file": "packages/types/src/pay-to.ts",
+  "from": "    .pipe(z.string().regex(SEEN, PAY_TO_REFUSALS.accountName).max(ACCOUNT_NAME_MAX, `The name can have ${String(ACCOUNT_NAME_MAX)} characters at most.`).superRefine(refuseUnstorable))",
+  "to": "    .pipe(z.string().max(ACCOUNT_NAME_MAX, `The name can have ${String(ACCOUNT_NAME_MAX)} characters at most.`).superRefine(refuseUnstorable))"
+ },
+ "payto-a-field-that-there-is-not-is-passed-over": {
+  "file": "packages/types/src/pay-to.ts",
+  "from": "}).strict().superRefine((sent, ctx)",
+  "to": "}).superRefine((sent, ctx)"
+ },
+ "payto-a-sort-code-is-shown-without-its-pairs": {
+  "file": "packages/types/src/pay-to.ts",
+  "from": "\"$1-$2-$3\"",
+  "to": "\"$1$2$3\""
+ },
+ "payto-a-client-s-answer-without-them-is-refused": {
+  "file": "packages/types/src/payments.ts",
+  "from": "payTo: ClientPayToSchema.optional()",
+  "to": "payTo: ClientPayToSchema"
+ },
+ "mend-a-name-of-marks-that-nobody-sees-is-taken": {
+  "file": "packages/types/src/pay-to.ts",
+  "from": "const SEEN = /[^\\p{White_Space}\\p{Default_Ignorable_Code_Point}\\p{Cc}\\u2800\\uFFF9-\\uFFFB]/u;",
+  "to": "const SEEN = /[^\\p{White_Space}\\p{Cc}]/u;"
+ },
+ "mend-who-the-email-did-not-reach-is-asked-of-every-api": {
+  "file": "packages/types/src/pay-to.ts",
+  "from": "unknown: z.array(z.string()) }).optional()",
+  "to": "unknown: z.array(z.string()) })"
+ },
+ "payto-a-double-press-sends-twice": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "  const send = async (what: Asked): Promise<void> => {\n    if (sending) return;",
+  "to": "  const send = async (what: Asked): Promise<void> => {"
+ },
+ "payto-the-question-has-the-account-number-first": {
+  "file": "packages/web/src/components/dashboard/pay-to/Account.tsx",
+  "from": "<AccountDigits of=\"sortCode\" digits={of.sortCode} />, <AccountDigits of=\"accountNumber\" digits={of.accountNumber} />, ",
+  "to": "<AccountDigits of=\"accountNumber\" digits={of.accountNumber} />, <AccountDigits of=\"sortCode\" digits={of.sortCode} />, "
+ },
+ "payto-nothing-says-that-nobody-can-tell-whose-it-is": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "{mine !== null && <p className=\"billing-details__hint\">{WHOSE}</p>}",
+  "to": ""
+ },
+ "payto-a-test-venue-s-clients-are-said-to-read-them": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "testVenue ? \"On record:\" : \"Clients read this now:\"",
+  "to": "\"Clients read this now:\""
+ },
+ "payto-an-older-api-is-an-error": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "routeNotThere(error) ? \"not there\" : \"error\"",
+  "to": "\"error\""
+ },
+ "payto-what-nobody-can-tell-is-called-not-saved": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "found === null ? NOT_KNOWN : back",
+  "to": "found === null ? NOT_THERE : back"
+ },
+ "payto-a-colleague-s-change-found-after-a-lost-answer-is-told-as-a-refusal": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "changedWords(found, answer === \"lost\",",
+  "to": "changedWords(found, false,"
+ },
+ "payto-the-keyboard-falls-off-after-a-save": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "      goes.current = \"open\";\n      change(CLOSED);",
+  "to": "      change(CLOSED);"
+ },
+ "payto-the-keyboard-does-not-go-to-the-mistake": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "      goes.current = \"mistake\";\n",
+  "to": ""
+ },
+ "payto-cancel-after-a-lost-answer-says-nothing-of-it": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "lost !== null && (said === null || (said === NOT_KNOWN && known === \"now\")) ? MAY_STILL_STAND",
+  "to": "lost !== null && (said === NOT_KNOWN && known === \"now\") ? MAY_STILL_STAND"
+ },
+ "payto-that-the-numbers-were-not-kept-is-not-said": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "said: kept.numbers ? NUMBERS_NOT_KEPT : since",
+  "to": "said: since"
+ },
+ "payto-a-save-that-ends-elsewhere-is-told-to-nobody": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "addToast(toldElsewhere(words, sent), \"error\", { person, stay: true });\n        }",
+  "to": "}"
+ },
+ "payto-the-name-on-the-bills-is-not-begun-with": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "startOf(from.payTo, legalName)",
+  "to": "startOf(from.payTo, null)"
+ },
+ "payto-a-refused-right-is-told-in-another-section-s-words": {
+  "file": "packages/web/src/components/dashboard/pay-to/pay-to-form.ts",
+  "from": "if (error instanceof ApiError && error.status === 403) return",
+  "to": "if (error instanceof ApiError && error.status === 499) return"
+ },
+ "payto-the-numbers-are-typed-on-the-letters-keyboard": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "{ inputMode: \"numeric\" as const }",
+  "to": "{}"
+ },
+ "payto-the-notice-of-a-change-shows-what-was-read-before-it": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "    last.current = arrival;\n    onAgain();",
+  "to": "    last.current = arrival;"
+ },
+ "payto-what-was-read-again-is-not-shown-to-somebody-who-can-change-them": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "<PayToDesk venueId={venueId} standing={load.standing}",
+  "to": "<PayToDesk venueId={venueId} standing={{ ...load.standing, payTo: load.standing.revision > 1 ? null : load.standing.payTo }}"
+ },
+ "payto-they-are-read-under-what-is-being-typed": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "    if (busy.current) leftOut.current = true;\n    else void look();",
+  "to": "    void look();"
+ },
+ "payto-a-reading-again-that-fails-leaves-the-older-ones": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "      setKnown(\"last\");\n",
+  "to": ""
+ },
+ "payto-a-manager-is-given-the-button": {
+  "file": "packages/web/src/components/dashboard/VenueSettings.tsx",
+  "from": "hasRole(PAY_TO_ROLES, user.role)",
+  "to": "(hasRole(PAY_TO_ROLES, user.role) || user.role === \"manager\")"
+ },
+ "payto-unsaved-bank-details-are-not-named-at-sign-out": {
+  "file": "packages/web/src/components/dashboard/desk-words.ts",
+  "from": "\"plan\", \"payTo\", \"billTo\"",
+  "to": "\"plan\", \"billTo\""
+ },
+ "mend-1-a-save-goes-over-the-newest-revision": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "asked: { mine: whole, over: standing, revision: from.revision }",
+  "to": "asked: { mine: whole, over: standing, revision: standing.revision }"
+ },
+ "mend-1-the-notice-followed-over-an-open-form-does-nothing": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "    if (!busy.current) { void look(); return; }\n",
+  "to": "    if (busy.current) return;\n    if (!busy.current) { void look(); return; }\n"
+ },
+ "mend-1-a-form-that-was-open-for-long-is-closed-over-what-was-read-before": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "if (leftOut.current || readingIsOld(cameAtMs.current)) void look();",
+  "to": "if (leftOut.current) void look();"
+ },
+ "mend-6-taking-away-does-not-name-the-account": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "<>Clients will not be told to pay into <strong><Account of={over.payTo} /></strong> any more. They will read no bank details.</>",
+  "to": "\"Clients will read no bank details from now on.\""
+ },
+ "mend-6-the-colleague-s-numbers-are-filled-in-beside-a-name-typed-before": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "...(kept.numbers || since ? { sortCode: \"\", accountNumber: \"\" } : {})",
+  "to": "...(kept.numbers ? { sortCode: \"\", accountNumber: \"\" } : {})"
+ },
+ "mend-12-what-nobody-can-tell-is-said-to-be-so-now": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "known={lost !== null && known === \"now\" ? \"last\" : known}",
+  "to": "known={known}"
+ },
+ "mend-4-the-earlier-ones-are-read-before-anybody-asks": {
+  "file": "packages/web/src/components/dashboard/pay-to/EarlierPayTo.tsx",
+  "from": "    if (opened) read();\n    else",
+  "to": "    if (opened || revision > 0) read();\n    else"
+ },
+ "mend-3-whom-the-email-did-not-reach-is-not-said": {
+  "file": "packages/web/src/components/dashboard/pay-to/PayToSettings.tsx",
+  "from": "      {emails !== null && <p role=\"status\">{emails}</p>}\n",
+  "to": ""
+ },
+ "payto-older-details-stay-after-a-reading-that-failed": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "(stale ? <PayToNotRead",
+  "to": "(stale && transfer.sortCode === \"\" ? <PayToNotRead"
+ },
+ "payto-a-change-is-not-said": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "return { ...ready, news: { kind: \"changed\", copiedBefore: before.everCopied }, lastPayTo",
+  "to": "return { ...ready, news: null, lastPayTo"
+ },
+ "payto-a-change-is-said-at-every-reading-after-it": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "copiedBefore: before.everCopied }, lastPayTo: now, copied: [] };",
+  "to": "copiedBefore: before.everCopied }, copied: [] };"
+ },
+ "payto-a-change-after-a-failed-reading-is-not-said": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "setLoad((current) => current.kind === \"ready\" ? { ...current, stale: true }",
+  "to": "setLoad((current) => current.kind === \"ready\" ? { ...current, stale: true, lastPayTo: null }"
+ },
+ "payto-that-they-were-taken-off-is-not-said": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "return { ...ready, news: { kind: \"gone\", copiedBefore: before.everCopied, ...(before.news === null ? {} : { unsaid: before.news }) } };",
+  "to": "return { ...ready, news: null };"
+ },
+ "payto-that-they-were-taken-off-is-said-again-and-again": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "if (before.news?.kind === \"gone\" || before.view?.payTo === undefined) return ready;",
+  "to": "if (before.view?.payTo === undefined) return { ...ready, news: null };"
+ },
+ "payto-all-paid-is-told-as-details-taken-off": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "if (!stillDue) return { ...ready, news: null };",
+  "to": "if (!stillDue) return { ...ready, news: { kind: \"gone\", copiedBefore: false } };"
+ },
+ "payto-a-payment-on-its-way-still-says-where-to-pay": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "next === null || card === \"said below\" ? null : payTo",
+  "to": "next === null ? null : payTo"
+ },
+ "payto-the-team-is-asked-beside-the-details": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "how !== null && (transfer === null || card !== null) &&",
+  "to": "how !== null &&"
+ },
+ "payto-that-it-confirms-no-booking-is-left-out": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "{notABooking !== null && <p>{notABooking}</p>}",
+  "to": ""
+ },
+ "payto-the-keyboard-is-left-nowhere": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "if (holds.current && document.activeElement === document.body) headingRef.current?.focus({ preventScroll: true });",
+  "to": ""
+ },
+ "payto-what-was-copied-before-is-said-of-the-new-ones": {
+  "file": "packages/web/src/components/proposal/PayByTransfer.tsx",
+  "from": "said === null || !sameAccount(said.of, payTo) ?",
+  "to": "said === null ?"
+ },
+ "payto-a-sort-code-is-copied-in-another-form-than-shown": {
+  "file": "packages/web/src/components/proposal/PayByTransfer.tsx",
+  "from": "line(\"sortCode\", sortCodeWords(payTo.sortCode))",
+  "to": "line(\"sortCode\", payTo.sortCode)"
+ },
+ "payto-a-copy-that-failed-is-called-copied": {
+  "file": "packages/web/src/components/proposal/PayByTransfer.tsx",
+  "from": "setSaid({ words: `The ${name} could not be copied here. Select the number and copy it by hand.`, of: payTo });",
+  "to": "setSaid({ words: `The ${name} is copied.`, of: payTo });"
+ },
+ "payto-a-browser-without-a-clipboard-says-nothing": {
+  "file": "packages/web/src/components/proposal/PayByTransfer.tsx",
+  "from": "if (clipboard === undefined) throw new Error(\"no clipboard\");",
+  "to": "if (clipboard === undefined) return;"
+ },
+ "payto-the-client-is-not-told-to-ring": {
+  "file": "packages/web/src/components/proposal/PayByTransfer.tsx",
+  "from": "<p>If anybody writes to you with other details, ring the venue on a number you already know before you pay.</p>",
+  "to": ""
+ },
+ "payto-another-press-while-it-reads-asks-twice": {
+  "file": "packages/web/src/components/proposal/PayByTransfer.tsx",
+  "from": "if (!reading) void onRead().then",
+  "to": "void onRead().then"
+ },
+ "payto-a-number-is-heard-as-a-sum": {
+  "file": "packages/web/src/components/shared/AccountDigits.tsx",
+  "from": "group.replace(/.(?=.)/gu, \"$& \")",
+  "to": "group"
+ },
+ "payto-a-screen-reader-hears-both-forms": {
+  "file": "packages/web/src/components/shared/AccountDigits.tsx",
+  "from": "aria-hidden=\"true\"",
+  "to": ""
+ },
+ "mend-2-a-press-while-they-are-read-again-copies": {
+  "file": "packages/web/src/components/proposal/PayByTransfer.tsx",
+  "from": "    if (reading) return;\n    setSaid(null);",
+  "to": "    setSaid(null);"
+ },
+ "mend-2-the-buttons-look-alive-while-they-are-read-again": {
+  "file": "packages/web/src/components/proposal/PayByTransfer.tsx",
+  "from": "aria-disabled={reading} onClick={() => { void press",
+  "to": "aria-disabled={false} onClick={() => { void press"
+ },
+ "mend-2-that-they-are-read-again-is-not-said": {
+  "file": "packages/web/src/components/proposal/PayByTransfer.tsx",
+  "from": "        {reading && <ActivityStatus>Reading the bank details again…</ActivityStatus>}\n",
+  "to": ""
+ },
+ "mend-2-the-sentence-of-a-change-goes-with-the-next-reading": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "news: (before.news?.kind === \"gone\" ? before.news.unsaid : before.news) ?? null };",
+  "to": "news: null };"
+ },
+ "mend-2-the-sentence-of-a-change-is-lost-with-details-that-were-gone-for-a-while": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "(before.news?.kind === \"gone\" ? before.news.unsaid : before.news) ?? null",
+  "to": "before.news?.kind === \"gone\" ? null : before.news"
+ },
+ "mend-2-one-number-copied-anew-ends-the-sentence": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "copied.length === 2 ? null",
+  "to": "copied.length >= 1 ? null"
+ },
+ "mend-2-what-was-copied-before-is-not-said-to-be-void": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "news: { kind: \"changed\", copiedBefore: before.everCopied }",
+  "to": "news: { kind: \"changed\", copiedBefore: false }"
+ },
+ "mend-2-what-was-copied-under-another-account-counts-for-this-one": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "if (before.lastPayTo === null || !sameAccount(of, before.lastPayTo)) return",
+  "to": "if (before.lastPayTo === null) return"
+ },
+ "mend-9-an-old-reading-is-copied-from": {
+  "file": "packages/web/src/components/proposal/PayByTransfer.tsx",
+  "from": "    if (isOld()) {",
+  "to": "    if (isOld() && reading) {"
+ },
+ "mend-9-a-minute-never-ends": {
+  "file": "packages/web/src/hooks/use-read-on-return.ts",
+  "from": "const READING_HOLDS_MS = 60_000;",
+  "to": "const READING_HOLDS_MS = 60_000_000;"
+ },
+ "mend-11-the-buttons-take-a-tap-as-the-sentence-moves-them": {
+  "file": "packages/web/src/components/proposal/PayByTransfer.tsx",
+  "from": "    told.current = news;\n    moved();",
+  "to": "    told.current = news;"
+ },
+ "mend-13-a-return-reads-nothing-beside-an-open-card-payment": {
+  "file": "packages/web/src/components/proposal/ClientDeposit.tsx",
+  "from": "    else void onRead?.();\n",
+  "to": ""
+ },
+ "mend-7-what-to-make-of-the-ones-before-is-not-said": {
+  "file": "packages/web/src/components/proposal/PayByTransfer.tsx",
+  "from": "<strong>{NEWS[news.kind]}</strong> {THE_ONES_BEFORE}",
+  "to": "<strong>{NEWS[news.kind]}</strong>"
+ },
+ "payto-whoever-set-the-terms-can-change-where-the-money-goes": {
+  "file": "packages/api/src/utils/query.ts",
+  "from": "return PAY_TO_ROLE_SET.has(user.role) && user.venueId === venueId;",
+  "to": "return (PAY_TO_ROLE_SET.has(user.role) || user.role === \"manager\") && user.venueId === venueId;"
+ },
+ "payto-an-administrator-of-any-venue-can-change-it": {
+  "file": "packages/api/src/utils/query.ts",
+  "from": "return PAY_TO_ROLE_SET.has(user.role) && user.venueId === venueId;",
+  "to": "return PAY_TO_ROLE_SET.has(user.role);"
+ },
+ "payto-the-role-is-not-asked-for-again-at-the-press": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "if (person === undefined || !canSetPayTo(person, venueId)) return { kind: \"not_theirs\" };",
+  "to": "if (person === undefined) return { kind: \"not_theirs\" };"
+ },
+ "payto-the-person-s-row-is-read-and-not-held": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": ".where(eq(users.id, by)).for(\"share\");",
+  "to": ".where(eq(users.id, by));"
+ },
+ "payto-the-notice-is-written-beside-the-transaction": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "await notifyVenueRoles(tx, {",
+  "to": "await notifyVenueRoles(db, {"
+ },
+ "payto-a-notice-that-cannot-be-written-is-passed-over": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "const ids = await notifyVenueRoles(tx, {\n        venueId,\n        audienceRoles: PAY_TO_TOLD_ROLES,\n        title,\n        body: `The venue's bank details for its clients were ${became} by ${person.name ?? FORMER_COLLEAGUE} (${person.email}) at ${when}. `\n          + (became === \"taken away\" ? \"Clients read none now. Open Venue settings and see that this is right.\" : \"Open Venue settings and compare the account with a bank statement.\"),\n        severity: \"urgent\",\n        actionPath: PAY_TO_SETTINGS_PATH,\n      });",
+  "to": "const ids = await tx.transaction((inner) => notifyVenueRoles(inner, {\n        venueId,\n        audienceRoles: PAY_TO_TOLD_ROLES,\n        title,\n        body: `The venue's bank details for its clients were ${became} by ${person.name ?? FORMER_COLLEAGUE} (${person.email}) at ${when}. `\n          + (became === \"taken away\" ? \"Clients read none now. Open Venue settings and see that this is right.\" : \"Open Venue settings and compare the account with a bank statement.\"),\n        severity: \"urgent\",\n        actionPath: PAY_TO_SETTINGS_PATH,\n      })).catch(() => []);"
+ },
+ "payto-only-the-administrators-are-told": {
+  "file": "packages/api/src/services/pay-to-told.ts",
+  "from": "export const PAY_TO_TOLD_ROLES = [\"admin\", \"manager\"] as const;",
+  "to": "export const PAY_TO_TOLD_ROLES = [\"admin\"] as const;"
+ },
+ "payto-the-notice-has-the-sort-code": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "const title = `The venue's bank details were ${became}`;",
+  "to": "const title = `The venue's bank details were ${became} ${sent.sortCode ?? \"\"}`;"
+ },
+ "payto-the-audit-row-has-the-number": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "metadata: { venueId, became, revision: revision + 1, emailTo",
+  "to": "metadata: { venueId, became, accountNumber: sent.accountNumber, revision: revision + 1, emailTo"
+ },
+ "payto-taking-away-is-told-to-nobody": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "    if (storedAt !== undefined) {\n      const became",
+  "to": "    if (storedAt !== undefined && sent.sortCode !== null) {\n      const became"
+ },
+ "payto-the-same-details-again-are-told-again": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "if (!same(before, sent) && (row?.revision ?? 0) === revision) {",
+  "to": "if ((row?.revision ?? 0) === revision) {"
+ },
+ "payto-a-colleague-s-change-is-written-over": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "if (!same(before, sent) && (row?.revision ?? 0) === revision) {",
+  "to": "if (!same(before, sent)) {"
+ },
+ "payto-the-row-is-not-held-while-it-is-changed": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": ".where(eq(venuePayTo.venueId, venueId)).for(\"update\");",
+  "to": ".where(eq(venuePayTo.venueId, venueId));"
+ },
+ "payto-a-client-reads-them-once-all-of-it-is-on-record": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "|| !schedule.goingAhead || schedule.heldMinor >= schedule.totalMinor) return {};",
+  "to": "|| !schedule.goingAhead) return {};"
+ },
+ "payto-a-client-reads-them-for-an-event-that-is-off": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "|| !schedule.goingAhead || schedule",
+  "to": "|| schedule"
+ },
+ "payto-a-test-venue-s-client-reads-them": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "isNull(venues.deletedAt), isNull(venues.testMailTo), isNotNull",
+  "to": "isNull(venues.deletedAt), isNotNull"
+ },
+ "payto-a-client-reads-another-venue-s": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": ".where(and(eq(venuePayTo.venueId, venueId), isNull(",
+  "to": ".where(and(isNull("
+ },
+ "payto-a-client-reads-an-empty-key-where-there-are-none": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "return payTo === null ? {} : { payTo };",
+  "to": "return { payTo: payTo ?? undefined, ...(payTo === null ? { payTo: null as never } : {}) };"
+ },
+ "payto-a-client-whose-proposal-agrees-no-payments-reads-them": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "await payToForClient(db, proposal.venueId, schedule)",
+  "to": "await payToForClient(db, proposal.venueId, schedule ?? ({ goingAhead: true, heldMinor: 0, totalMinor: 1 } as never))"
+ },
+ "payto-the-answer-may-be-kept-on-the-way": {
+  "file": "packages/api/src/routes/pay-to.ts",
+  "from": "  server.get(\"\", { preHandler: [authenticate] }, async (request, reply) => {\n    reply.header(\"Cache-Control\", \"private, no-store\");",
+  "to": "  server.get(\"\", { preHandler: [authenticate] }, async (request, reply) => {"
+ },
+ "payto-whoever-is-signed-in-reads-them": {
+  "file": "packages/api/src/routes/pay-to.ts",
+  "from": "params.data.venueId, canManageCommercial);",
+  "to": "params.data.venueId, () => true);"
+ },
+ "payto-a-refusal-says-what-was-sent": {
+  "file": "packages/api/src/routes/pay-to.ts",
+  "from": "details: sent.error.issues });\n    const outcome",
+  "to": "details: sent.error.issues, sent: request.body });\n    const outcome"
+ },
+ "mend-3-the-open-pages-are-not-told": {
+  "file": "packages/api/src/services/pay-to-told.ts",
+  "from": "  emit(log, \"notification.created\", {\n    venueId: change.venueId,\n    audienceRoles: PAY_TO_TOLD_ROLES,\n    recipientUserIds: [],\n    notificationIds: change.notice.ids,\n    title: change.notice.title,\n    severity: \"urgent\",\n    at: new Date().toISOString(),\n  });\n",
+  "to": "  void emit;\n  void log;\n"
+ },
+ "mend-3-the-open-pages-of-the-managers-are-not-told": {
+  "file": "packages/api/src/services/pay-to-told.ts",
+  "from": "    audienceRoles: PAY_TO_TOLD_ROLES,\n    recipientUserIds: [],",
+  "to": "    audienceRoles: [\"admin\"],\n    recipientUserIds: [],"
+ },
+ "mend-3-whoever-made-the-change-is-sent-no-email": {
+  "file": "packages/api/src/services/pay-to-told.ts",
+  "from": "await Promise.all(change.to.map(",
+  "to": "await Promise.all(change.to.filter(({ id }) => id !== change.by.id).map("
+ },
+ "mend-3-an-email-that-did-not-go-is-said-by-nobody": {
+  "file": "packages/api/src/services/pay-to-told.ts",
+  "from": "return { notSent: those(\"not_sent\"),",
+  "to": "return { notSent: [],"
+ },
+ "mend-3-a-test-venue-s-people-are-sent-an-email": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "const to = venue === undefined || venue.testMailTo !== null ? []",
+  "to": "const to = venue === undefined ? []"
+ },
+ "mend-3-a-manager-is-told-whom-it-did-not-reach": {
+  "file": "packages/api/src/routes/pay-to.ts",
+  "from": "const emails = canSetPayTo(request.user, params.data.venueId) ? await",
+  "to": "const emails = canManageCommercial(request.user, params.data.venueId) ? await"
+ },
+ "mend-4-what-stood-is-not-kept": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "      await tx.insert(venuePayToRevisions).values({ venueId, revision: revision + 1, ...sent, changedBy: by });\n",
+  "to": ""
+ },
+ "mend-4-details-that-were-taken-away-are-not-kept-as-that": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "      await tx.insert(venuePayToRevisions).values(",
+  "to": "      if (became !== \"taken away\") await tx.insert(venuePayToRevisions).values("
+ },
+ "mend-4-a-manager-reads-what-stood": {
+  "file": "packages/api/src/routes/pay-to.ts",
+  "from": "params.data.venueId, canSetPayTo);",
+  "to": "params.data.venueId, canManageCommercial);"
+ },
+ "mend-4-what-stands-now-is-said-to-have-ended": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "return after === undefined ? [] : [{",
+  "to": "return after === undefined && rows.length > 1 ? [] : [{"
+ },
+ "mend-5-a-removed-venue-tells-its-clients": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "isNull(venues.deletedAt), isNull(venues.testMailTo)",
+  "to": "isNull(venues.testMailTo)"
+ },
+ "mend-5-a-venue-removed-today-still-tells-its-clients": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": "isNull(venues.deletedAt), isNull(venues.testMailTo)",
+  "to": "sql`(${venues.deletedAt} is null or ${venues.deletedAt} > now() - interval '1 day')`, isNull(venues.testMailTo)"
+ },
+ "mend-8-the-notice-names-no-address": {
+  "file": "packages/api/src/services/pay-to.ts",
+  "from": " (${person.email}) at ",
+  "to": " at "
+ },
+ "payto-the-table-takes-a-part-of-them": {
+  "file": "packages/api/drizzle/0140_venue_pay_to.sql",
+  "from": "CONSTRAINT \"venue_pay_to_whole_check\" CHECK (num_nonnulls(\"account_name\", \"sort_code\", \"account_number\") IN (0, 3))",
+  "to": "CONSTRAINT \"venue_pay_to_whole_check\" CHECK (num_nonnulls(\"account_name\", \"sort_code\", \"account_number\") IN (0, 2, 3))"
+ },
+ "payto-the-table-takes-five-digits": {
+  "file": "packages/api/drizzle/0140_venue_pay_to.sql",
+  "from": "CONSTRAINT \"venue_pay_to_sort_code_check\" CHECK (coalesce(\"sort_code\" ~ '^[0-9]{6}$', true))",
+  "to": "CONSTRAINT \"venue_pay_to_sort_code_check\" CHECK (coalesce(\"sort_code\" ~ '^[0-9]{5,6}$', true))"
+ },
+ "payto-the-table-takes-a-blank-name": {
+  "file": "packages/api/drizzle/0140_venue_pay_to.sql",
+  "from": "CONSTRAINT \"venue_pay_to_name_check\" CHECK (coalesce(\"account_name\" ~ ",
+  "to": "CONSTRAINT \"venue_pay_to_name_check\" CHECK (coalesce(\"account_name\" = '  ' OR \"account_name\" ~ "
+ },
+ "mend-4-a-row-of-what-stood-can-be-changed": {
+  "file": "packages/api/drizzle/0140_venue_pay_to.sql",
+  "from": "BEFORE UPDATE OR DELETE ON \"venue_pay_to_revisions\"",
+  "to": "BEFORE DELETE ON \"venue_pay_to_revisions\""
+ },
+ "mend-4-all-of-what-stood-can-be-emptied-out": {
+  "file": "packages/api/drizzle/0140_venue_pay_to.sql",
+  "from": "BEFORE TRUNCATE ON \"venue_pay_to_revisions\"",
+  "to": "BEFORE INSERT ON \"venue_pay_to_revisions\""
+ },
+ "mend-10-the-table-of-what-stood-takes-a-name-that-nobody-sees": {
+  "file": "packages/api/drizzle/0140_venue_pay_to.sql",
+  "from": "  CONSTRAINT \"venue_pay_to_revisions_name_check\" CHECK (coalesce(\"account_name\" ~ '[^\\u0001-\\u0020\\u007F-\\u00A0\\u00AD\\u034F\\u061C\\u115F-\\u1160\\u1680\\u17B4-\\u17B5\\u180B-\\u180F\\u2000-\\u200F\\u2028-\\u202F\\u205F-\\u206F\\u2800\\u3000\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFFB\\U0001BCA0-\\U0001BCA3\\U0001D173-\\U0001D17A\\U000E0000-\\U000E0FFF]', true)),",
+  "to": "  CONSTRAINT \"venue_pay_to_revisions_name_check\" CHECK (coalesce(\"account_name\" <> '', true)),"
+ }
+}

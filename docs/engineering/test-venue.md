@@ -14,7 +14,7 @@ one column, so a test venue with nowhere to send cannot be stored.
 | The mark is given when the venue is made, by a platform admin, and never changes | `routes/venues.ts`: only `POST /venues` takes `testMailTo`; `PATCH` answers 400 to it, whatever it holds. The trigger `venues_test_mark_final` refuses the same to anything else that writes to the database |
 | It is in no public list, and its business is in no list or figure a platform admin reads over every venue | `GET /venues` (rows and count), `services/public-discovery.ts`, the unattended competitor page checks, and `outsideTestVenues` in the lists a platform admin reads: enquiries, clients, the pipeline and its value, deals, proposals, quotes, and the bell with its number. A person's file is opened there only when no other venue holds the person |
 | Its email goes to `test_mail_to` alone, and nothing is pushed to a device | `services/email.ts` and `services/push.ts`, the only two ways out; not their callers |
-| It takes no money | `depositAvailability` in `services/deposits.ts` answers "off" for it, whatever the payment settings say |
+| It takes no money | `depositAvailability` in `services/deposits.ts` answers "off" for it, whatever the payment settings say. Its clients are shown no bank details (`payToForClient` in `services/pay-to.ts`), and nobody is sent an email when they are changed (`savePayTo`) |
 
 ## Making one
 

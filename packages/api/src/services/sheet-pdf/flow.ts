@@ -33,6 +33,8 @@ export class Flow {
   y: number;
   /** The buffered page the flow started on, so a sheet drawn after other pages counts its own. */
   readonly firstPage: number;
+  /** The page that the room's plan was drawn on, counted as `pages` counts, for what refers back to it. Null until it is. */
+  planPage: number | null = null;
 
   constructor(readonly doc: Doc, readonly top: number = PAGE.margin, readonly bottom: number = PAGE.contentBottom) {
     this.y = top;

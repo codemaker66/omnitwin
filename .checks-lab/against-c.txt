@@ -1,0 +1,3 @@
+src/components/proposal/__tests__/PayByTransfer.test.tsx
+src/components/proposal/__tests__/ClientPayments.test.tsx
+src/components/proposal/__tests__/ClientDeposit.test.tsx
