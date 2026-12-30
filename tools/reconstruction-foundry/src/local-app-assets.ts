@@ -313,50 +313,6 @@ export const LOCAL_FOUNDRY_APP_HTML = `<!doctype html>
               </section>
             </section>
           </section>
-
-          <section id="offline-normalization-preview" class="offline-preview-workbench" aria-labelledby="offline-preview-heading" hidden>
-            <div class="section-row offline-preview-head">
-              <div>
-                <p class="section-label">Optional offline GLB format preview</p>
-                <h3 id="offline-preview-heading">Repack one supported GLB without changing its decoded geometry</h3>
-              </div>
-              <span class="authority-badge">Private preview · authority none</span>
-            </div>
-            <p>This preview changes storage format only. It adds no detail or accuracy, does not reconstruct anything, and does not make a file ready for production.</p>
-            <div class="plain-warning offline-preview-warning">
-              <strong>Trusted source only — this helper thread is not a security sandbox.</strong>
-              <p>The helper thread runs as your Windows user. The 64 MiB byte caps and V8 heap settings are not a whole-process memory limit. The app also cannot prove that a drive-letter path is not mapped or cloud-backed, so Windows could still fetch source bytes. Use it only with a source you trust on a disk you have independently confirmed is local. A separate signed, short-lived permit must match the exact source and operation. Clicking Request preview sends only opaque references; it does not record a new operator statement, approve rights, or issue a permit.</p>
-            </div>
-            <dl class="offline-preview-boundaries" aria-label="Offline preview boundaries">
-              <div><dt>Production execution</dt><dd>Disabled</dd></div>
-              <div><dt>Authority</dt><dd>None</dd></div>
-              <div><dt>Server persistence</dt><dd>None</dd></div>
-              <div><dt>App-held result</dt><dd>Session memory copy only</dd></div>
-              <div><dt>Source</dt><dd>Trusted source only</dd></div>
-              <div><dt>Local-disk proof</dt><dd>Not established</dd></div>
-              <div><dt>Security sandbox</dt><dd>Not established</dd></div>
-            </dl>
-            <div id="offline-preview-status" class="offline-preview-status" data-state="blocked" role="status" aria-live="polite" aria-atomic="true">
-              <strong id="offline-preview-status-heading">Checking whether this preview is available</strong>
-              <p id="offline-preview-status-copy">Nothing has run.</p>
-              <dl id="offline-preview-result-facts" class="offline-preview-result-facts" hidden>
-                <div><dt>Source bytes</dt><dd id="offline-preview-source-size">Not available</dd></div>
-                <div><dt>Preview bytes</dt><dd id="offline-preview-output-size">Not available</dd></div>
-                <div><dt>Decoded geometry</dt><dd id="offline-preview-semantic-match">Not verified</dd></div>
-                <div><dt>Preview fingerprint</dt><dd><code id="offline-preview-output-sha">Not available</code></dd></div>
-                <div><dt>Canonical report digest</dt><dd><code id="offline-preview-report-sha">Not available</code></dd></div>
-              </dl>
-            </div>
-            <div id="offline-preview-error" class="error-panel" role="alert" tabindex="-1" hidden></div>
-            <div class="guided-actions offline-preview-actions">
-              <button id="start-offline-preview-button" class="button button-primary" type="button" disabled>Request preview</button>
-              <button id="cancel-offline-preview-button" class="button button-quiet" type="button" hidden>Stop and discard</button>
-              <button id="download-offline-preview-output-button" class="button button-quiet" type="button" hidden>Download private GLB</button>
-              <button id="download-offline-preview-report-button" class="button button-quiet" type="button" hidden>Download verification report</button>
-            </div>
-            <p id="offline-preview-download-warning" class="field-help">A download creates another private copy in your browser’s Downloads location, which may be cloud-synced. You control that downloaded copy. The app keeps its separate memory copy until the permit expires or this session stops.</p>
-            <p class="field-help">The app deliberately writes no server output file and clears its buffers on a best-effort basis. This is not secure erasure: Windows paging, crash dumps, or other operating-system behaviour may leave additional copies.</p>
-          </section>
         </div>
       </section>
 
@@ -372,7 +328,6 @@ export const LOCAL_FOUNDRY_APP_HTML = `<!doctype html>
 export const LOCAL_FOUNDRY_APP_CSS = String.raw`:root {
   color-scheme: dark;
   --ink: #0b1516;
-  --ink-soft: #122526;
   --paper: #eeeae0;
   --paper-bright: #f7f4ed;
   --text: #f6f1e7;
@@ -382,7 +337,6 @@ export const LOCAL_FOUNDRY_APP_CSS = String.raw`:root {
   --mint: #7ee0d1;
   --mint-deep: #236b64;
   --gold: #f0bd63;
-  --danger: #d86d56;
   --rule: rgba(255, 255, 255, .12);
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   background: var(--ink);
@@ -591,7 +545,6 @@ td:nth-child(4), td:nth-child(5) { color: var(--paper-muted); line-height: 1.45;
 .evidence-priority[data-priority="blocking"] { background: #f0d6cf; color: #672f24; }
 .evidence-priority[data-priority="high"] { background: #f0dfbd; color: #684d18; }
 .evidence-priority[data-priority="normal"] { background: #d7ebe6; color: #174e49; }
-.evidence-priority[data-priority="conditional"] { background: #e3e7e5; color: #52605d; }
 .operator-evidence-items { display: grid; gap: 0; margin-top: 15px; }
 .operator-evidence-item { border-top: 1px solid #d7dddb; min-width: 0; padding: 18px 0; }
 .operator-evidence-item h5 { font-family: Georgia, serif; font-size: 1.05rem; font-weight: 500; margin: 0; overflow-wrap: anywhere; }
@@ -708,28 +661,6 @@ td:nth-child(4), td:nth-child(5) { color: var(--paper-muted); line-height: 1.45;
 .route-card ul { margin: 10px 0 0; padding-left: 19px; }
 .route-card code { display: block; font-size: .68rem; margin-top: 9px; overflow-wrap: anywhere; }
 
-.offline-preview-workbench { border-top: 3px solid var(--gold); margin-top: 42px; min-width: 0; padding-top: 34px; }
-.offline-preview-workbench > p { color: var(--paper-muted); line-height: 1.55; max-width: 850px; }
-.offline-preview-head { align-items: flex-start; }
-.offline-preview-warning { margin-top: 16px; }
-.offline-preview-boundaries { display: grid; gap: 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 20px 0 0; }
-.offline-preview-boundaries div, .offline-preview-result-facts div { border-top: 1px solid #c6d1ce; min-width: 0; padding-top: 10px; }
-.offline-preview-boundaries dt, .offline-preview-result-facts dt { color: #526763; font-size: .67rem; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; }
-.offline-preview-boundaries dd, .offline-preview-result-facts dd { color: var(--paper-text); font-size: .84rem; margin: 5px 0 0; overflow-wrap: anywhere; }
-.offline-preview-status { background: var(--paper-bright); border: 1px solid #b9c9c5; border-left: 5px solid #9b7b34; border-radius: 13px; margin-top: 20px; padding: 18px; }
-.offline-preview-status[data-state="ready"] { border-left-color: var(--mint-deep); }
-.offline-preview-status[data-state="running"] { border-left-color: #4679a3; }
-.offline-preview-status[data-state="verified"] { border-left-color: #2f766c; }
-.offline-preview-status[data-state="failed"] { border-left-color: #9d4939; }
-.offline-preview-status > strong { font-family: Georgia, serif; font-size: 1.2rem; font-weight: 500; }
-.offline-preview-status > strong:focus { border-radius: 4px; outline: 3px solid var(--mint-deep); outline-offset: 4px; }
-.offline-preview-status > p { color: var(--paper-muted); line-height: 1.5; margin: 6px 0 0; }
-.offline-preview-result-facts { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 18px 0 0; }
-.offline-preview-result-facts[hidden] { display: none; }
-.offline-preview-result-facts code { font-size: .7rem; overflow-wrap: anywhere; white-space: normal; }
-.offline-preview-actions { align-items: center; }
-#offline-preview-download-warning { max-width: 850px; }
-
 .boundary { border-top: 1px solid var(--rule); display: grid; gap: 8px; grid-template-columns: minmax(220px, .6fr) minmax(0, 1.4fr); margin-top: 34px; padding: 24px 0 8px; }
 .boundary strong { color: var(--gold); font-family: Georgia, serif; font-size: 1.08rem; font-weight: 500; }
 .boundary p { color: var(--muted); font-size: .8rem; line-height: 1.5; margin: 0; }
@@ -749,7 +680,6 @@ noscript { background: #6f2f24; bottom: 0; color: white; left: 0; padding: 14px;
   .quality-board-list, .outline-list, .route-list { grid-template-columns: 1fr; }
   .plan-options { grid-template-columns: 1fr; }
   .verification-counts { grid-template-columns: 1fr; }
-  .offline-preview-boundaries { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .source-facts-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .source-readiness-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .operator-evidence-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -776,8 +706,6 @@ noscript { background: #6f2f24; bottom: 0; color: white; left: 0; padding: 14px;
   .quality-status { max-width: 100%; white-space: normal; }
   .decision-note { grid-column: auto; }
   .guided-actions { flex-direction: column; }
-  .offline-preview-boundaries, .offline-preview-result-facts { grid-template-columns: 1fr; }
-  .offline-preview-head { align-items: flex-start; flex-direction: column; }
   .source-facts-summary, .source-fact-columns { grid-template-columns: 1fr; }
   .source-fact-card-head, .source-facts-footer, .source-readiness-footer, .operator-evidence-footer { align-items: flex-start; flex-direction: column; }
   .source-readiness-summary, .readiness-counts { grid-template-columns: 1fr; }
@@ -842,10 +770,6 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
   const operatorEvidenceGroups = byId("operator-evidence-groups");
   const operatorEvidenceFooter = byId("operator-evidence-footer");
   const operatorEvidenceDownloadStatus = byId("operator-evidence-download-status");
-  const offlinePreviewPanel = byId("offline-normalization-preview");
-  const offlinePreviewStatus = byId("offline-preview-status");
-  const offlinePreviewError = byId("offline-preview-error");
-  const offlinePreviewResultFacts = byId("offline-preview-result-facts");
   let receipt = null;
   let sourceFacts = null;
   let sourceReadiness = null;
@@ -868,11 +792,6 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
   let pendingVerificationStartRequestId = null;
   let pendingVerificationResumeRequestId = null;
   let planArtifact = null;
-  let offlinePreviewArtifact = null;
-  let offlinePreviewPollTimer = null;
-  let pendingOfflinePreviewRequestId = null;
-  let downloadedOfflinePreviewOutput = false;
-  let downloadedOfflinePreviewReport = false;
   let reviewDirty = false;
   let planDirty = false;
   let reviewRevision = 0;
@@ -886,7 +805,6 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
   const READY_SESSION_POLL_MS = 15_000;
   const VERIFICATION_POLL_MS = 650;
   const VERIFICATION_POLL_MAX_MS = 15_000;
-  const OFFLINE_PREVIEW_POLL_MS = 650;
   const SESSION_WARNING_MS = 15 * 60 * 1_000;
 
   const formatNames = {
@@ -1294,265 +1212,6 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
     return Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
   }
 
-  function newOfflinePreviewRequestId() {
-    return newVerificationRequestId();
-  }
-
-  function isOfflinePreviewDigest(value) {
-    return typeof value === "string" && /^sha256:[a-f0-9]{64}$/.test(value);
-  }
-
-  function hasExactObjectKeys(value, expectedKeys) {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-    const actual = Object.keys(value).sort();
-    const expected = expectedKeys.slice().sort();
-    return actual.length === expected.length &&
-      actual.every((key, index) => key === expected[index]);
-  }
-
-  function parseOfflineNormalizationPreview(value) {
-    if (!value || typeof value !== "object") {
-      throw new Error("The local server did not provide a safe offline preview status.");
-    }
-    if (!hasExactObjectKeys(value, [
-      "state",
-      "previewAssetId",
-      "requestId",
-      "message",
-      "source",
-      "output",
-      "productionExecution",
-      "authority",
-      "serverPersistence",
-      "custody",
-      "trustedSourceOnly",
-      "localVolumeEstablished",
-      "sandboxEstablished"
-    ])) {
-      throw new Error("The local server returned an offline preview field this page does not accept.");
-    }
-    const states = ["blocked", "ready", "running", "verified", "failed"];
-    if (!states.includes(value.state)) {
-      throw new Error("The local server returned an unknown offline preview state.");
-    }
-    if (
-      value.productionExecution !== "disabled" ||
-      value.authority !== "none" ||
-      value.serverPersistence !== "none" ||
-      value.custody !== "session_memory_only" ||
-      value.trustedSourceOnly !== true ||
-      value.localVolumeEstablished !== false ||
-      value.sandboxEstablished !== false
-    ) {
-      throw new Error("The local server returned an unsafe offline preview boundary.");
-    }
-    if (
-      value.previewAssetId !== null &&
-      (typeof value.previewAssetId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:@-]{0,159}$/.test(value.previewAssetId))
-    ) {
-      throw new Error("The local server returned an invalid offline preview asset reference.");
-    }
-    if (
-      value.requestId !== null &&
-      (typeof value.requestId !== "string" || !/^[a-f0-9]{32}$/.test(value.requestId))
-    ) {
-      throw new Error("The local server returned an invalid offline preview request reference.");
-    }
-    if (typeof value.message !== "string" || value.message.length > 500) {
-      throw new Error("The local server returned an invalid offline preview message.");
-    }
-    if (value.source !== null && (
-      !hasExactObjectKeys(value.source, ["sizeBytes", "sha256"]) ||
-      !Number.isSafeInteger(value.source.sizeBytes) ||
-      value.source.sizeBytes < 1 ||
-      !isOfflinePreviewDigest(value.source.sha256)
-    )) {
-      throw new Error("The local server returned an invalid offline preview source summary.");
-    }
-    if (value.output !== null && (
-      !hasExactObjectKeys(value.output, ["sizeBytes", "sha256", "reportSha256", "semanticExactMatch"]) ||
-      !Number.isSafeInteger(value.output.sizeBytes) ||
-      value.output.sizeBytes < 1 ||
-      !isOfflinePreviewDigest(value.output.sha256) ||
-      !isOfflinePreviewDigest(value.output.reportSha256) ||
-      value.output.semanticExactMatch !== true
-    )) {
-      throw new Error("The local server returned an invalid offline preview result summary.");
-    }
-    const blockedReferenceIsConsistent = value.state !== "blocked" || (
-      value.output === null && (
-        (value.requestId === null && value.previewAssetId === null) ||
-        (value.requestId !== null && value.previewAssetId !== null)
-      )
-    );
-    if (
-      !blockedReferenceIsConsistent ||
-      (value.state === "ready" && (value.previewAssetId === null || value.source === null || value.requestId !== null || value.output !== null)) ||
-      (value.state === "running" && (value.previewAssetId === null || value.source === null || value.requestId === null || value.output !== null)) ||
-      (value.state === "verified" && (value.previewAssetId === null || value.source === null || value.requestId === null || value.output === null)) ||
-      (value.state === "failed" && (value.previewAssetId === null || value.requestId === null || value.output !== null))
-    ) {
-      throw new Error("The local server returned an internally inconsistent offline preview state.");
-    }
-    return value;
-  }
-
-  function clearOfflinePreviewPoll() {
-    if (offlinePreviewPollTimer !== null) window.clearTimeout(offlinePreviewPollTimer);
-    offlinePreviewPollTimer = null;
-  }
-
-  function scheduleOfflinePreviewPoll() {
-    if (
-      offlinePreviewPollTimer !== null ||
-      !offlinePreviewArtifact ||
-      offlinePreviewArtifact.state !== "running" ||
-      typeof offlinePreviewArtifact.requestId !== "string"
-    ) return;
-    offlinePreviewPollTimer = window.setTimeout(() => {
-      offlinePreviewPollTimer = null;
-      void pollOfflineNormalizationPreview();
-    }, OFFLINE_PREVIEW_POLL_MS);
-  }
-
-  function showOfflinePreviewBoundaryFailure(message) {
-    clearOfflinePreviewPoll();
-    offlinePreviewArtifact = null;
-    pendingOfflinePreviewRequestId = null;
-    offlinePreviewPanel.hidden = false;
-    offlinePreviewStatus.dataset.state = "blocked";
-    setText("offline-preview-status-heading", "Offline preview information is unavailable");
-    setText("offline-preview-status-copy", message + " Nothing ran and no output is available.");
-    offlinePreviewResultFacts.hidden = true;
-    byId("start-offline-preview-button").disabled = true;
-    byId("start-offline-preview-button").hidden = false;
-    byId("cancel-offline-preview-button").hidden = true;
-    byId("download-offline-preview-output-button").hidden = true;
-    byId("download-offline-preview-report-button").hidden = true;
-  }
-
-  function renderOfflineNormalizationPreview(
-    value,
-    focusHeading = false,
-    expectedRequestId = null,
-    allowClearedRequest = false
-  ) {
-    let parsed;
-    try {
-      parsed = parseOfflineNormalizationPreview(value);
-    } catch (error) {
-      showOfflinePreviewBoundaryFailure(
-        error instanceof Error ? error.message : "The offline preview status could not be checked safely."
-      );
-      return false;
-    }
-    if (
-      expectedRequestId !== null &&
-      parsed.requestId !== expectedRequestId &&
-      !(allowClearedRequest && parsed.requestId === null)
-    ) {
-      return false;
-    }
-
-    const previousRequestId = offlinePreviewArtifact && offlinePreviewArtifact.requestId;
-    if (previousRequestId !== parsed.requestId) {
-      downloadedOfflinePreviewOutput = false;
-      downloadedOfflinePreviewReport = false;
-    }
-    offlinePreviewArtifact = parsed;
-    if (
-      pendingOfflinePreviewRequestId !== null &&
-      parsed.requestId === pendingOfflinePreviewRequestId
-    ) {
-      pendingOfflinePreviewRequestId = null;
-    }
-    offlinePreviewPanel.hidden = false;
-    offlinePreviewStatus.dataset.state = parsed.state;
-    clearPanelError(offlinePreviewError);
-    offlinePreviewResultFacts.hidden = parsed.state !== "verified";
-
-    const start = byId("start-offline-preview-button");
-    const cancel = byId("cancel-offline-preview-button");
-    const downloadOutput = byId("download-offline-preview-output-button");
-    const downloadReport = byId("download-offline-preview-report-button");
-    const canStart = parsed.previewAssetId !== null && parsed.source !== null && parsed.state === "ready";
-    start.hidden = parsed.state === "running" || parsed.state === "verified";
-    start.disabled = !canStart;
-    start.textContent = parsed.state === "failed"
-      ? "Start a new local session to try again"
-      : parsed.state === "blocked"
-        ? "Preview unavailable"
-        : "Request preview";
-    cancel.hidden = parsed.state !== "running";
-    downloadOutput.hidden = parsed.state !== "verified";
-    downloadReport.hidden = parsed.state !== "verified";
-    downloadOutput.textContent = downloadedOfflinePreviewOutput ? "Download private GLB again" : "Download private GLB";
-    downloadReport.textContent = downloadedOfflinePreviewReport ? "Download verification report again" : "Download verification report";
-
-    if (parsed.state === "blocked") {
-      setText("offline-preview-status-heading", "Offline preview blocked");
-      setText("offline-preview-status-copy", parsed.message + " Nothing unverified is available.");
-      clearOfflinePreviewPoll();
-    } else if (parsed.state === "ready") {
-      setText("offline-preview-status-heading", "Ready to attempt the private format preview");
-      setText("offline-preview-status-copy", "A matching permit is present. The source will be read again and checked before any storage-format preview begins.");
-      clearOfflinePreviewPoll();
-    } else if (parsed.state === "running") {
-      setText("offline-preview-status-heading", "Running the private format preview in memory");
-      setText("offline-preview-status-copy", "The helper thread is checking and repacking bytes in memory. No production job is running and no server file is being written.");
-      scheduleOfflinePreviewPoll();
-    } else if (parsed.state === "verified") {
-      setText("offline-preview-status-heading", "Decoded geometry matched after the format preview");
-      setText("offline-preview-status-copy", "Fresh checks found the same decoded geometry before and after. This proves storage-format equality only; it does not prove accuracy or production readiness.");
-      setText("offline-preview-source-size", formatBytes(parsed.source.sizeBytes));
-      setText("offline-preview-output-size", formatBytes(parsed.output.sizeBytes));
-      setText("offline-preview-semantic-match", "Exact decoded-geometry match verified");
-      setText("offline-preview-output-sha", parsed.output.sha256);
-      setText("offline-preview-report-sha", parsed.output.reportSha256);
-      clearOfflinePreviewPoll();
-    } else {
-      setText("offline-preview-status-heading", "The private format preview could not be verified");
-      setText("offline-preview-status-copy", "No output is available. Check the trusted source, then start a new local session with a new permit before trying again.");
-      clearOfflinePreviewPoll();
-    }
-    if (focusHeading) {
-      const heading = byId("offline-preview-status-heading");
-      heading.tabIndex = -1;
-      heading.focus();
-    }
-    updateSessionCountdown();
-    return true;
-  }
-
-  async function pollOfflineNormalizationPreview() {
-    if (
-      !offlinePreviewArtifact ||
-      offlinePreviewArtifact.state !== "running" ||
-      typeof offlinePreviewArtifact.requestId !== "string"
-    ) return;
-    const expectedRequestId = offlinePreviewArtifact.requestId;
-    try {
-      const value = await postJson("/api/offline-normalization-preview/status", {
-        requestId: expectedRequestId
-      });
-      if (
-        !offlinePreviewArtifact ||
-        offlinePreviewArtifact.requestId !== expectedRequestId
-      ) return;
-      renderOfflineNormalizationPreview(value, false, expectedRequestId);
-    } catch (error) {
-      if (
-        offlinePreviewArtifact &&
-        offlinePreviewArtifact.requestId === expectedRequestId
-      ) {
-        showPanelError(
-          offlinePreviewError,
-          error instanceof Error ? error.message : "The private format preview status could not be checked safely."
-        );
-      }
-    }
-  }
-
   function verificationReference() {
     if (!verificationArtifact) throw new Error("Start the approved-file check first.");
     return {
@@ -1807,70 +1466,6 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
     }
   }
 
-  async function downloadOfflinePreviewArtifact(path, filename, digest, button) {
-    if (
-      !offlinePreviewArtifact ||
-      offlinePreviewArtifact.state !== "verified" ||
-      typeof offlinePreviewArtifact.requestId !== "string" ||
-      !isOfflinePreviewDigest(digest)
-    ) {
-      throw new Error("The verified private preview is no longer current.");
-    }
-    const expectedRequestId = offlinePreviewArtifact.requestId;
-    const accepted = window.confirm(
-      "Download this private preview file now? This creates another copy in your browser’s Downloads location, which may be cloud-synced. You control the downloaded copy; the app keeps its separate memory copy until expiry or stop."
-    );
-    if (!accepted) return false;
-    button.disabled = true;
-    try {
-      const requestUrl = path +
-        "?token=" + encodeURIComponent(token) +
-        "&requestId=" + encodeURIComponent(expectedRequestId) +
-        "&digest=" + encodeURIComponent(digest);
-      const response = await fetch(requestUrl, {
-        cache: "no-store",
-        credentials: "same-origin"
-      });
-      if (!response.ok) {
-        throw new Error(await errorMessage(response, "The private preview file could not be downloaded."));
-      }
-      const blob = await response.blob();
-      if (
-        !offlinePreviewArtifact ||
-        offlinePreviewArtifact.state !== "verified" ||
-        offlinePreviewArtifact.requestId !== expectedRequestId
-      ) {
-        throw new Error("The private preview changed while the download was being checked. Request it again from the current result.");
-      }
-      const objectUrl = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = objectUrl;
-      link.download = filename;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(objectUrl);
-      return true;
-    } finally {
-      button.disabled = false;
-    }
-  }
-
-  function offlinePreviewNeedsAttention() {
-    if (!offlinePreviewArtifact) return false;
-    if (offlinePreviewArtifact.state === "running") return true;
-    return offlinePreviewArtifact.state === "verified" &&
-      (!downloadedOfflinePreviewOutput || !downloadedOfflinePreviewReport);
-  }
-
-  function clearOfflinePreviewClientState() {
-    clearOfflinePreviewPoll();
-    offlinePreviewArtifact = null;
-    pendingOfflinePreviewRequestId = null;
-    downloadedOfflinePreviewOutput = false;
-    downloadedOfflinePreviewReport = false;
-  }
-
   function collectDecisions() {
     if (!receipt) throw new Error("The receipt is not ready.");
     return receipt.files.map((file, index) => {
@@ -1970,8 +1565,6 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
       ? "This local session ends in " + remainingCopy + ". Your latest file choices have not been built into a draft. Build and download them now, or they will be lost."
       : planDirty
         ? "This local session ends in " + remainingCopy + ". Your latest plan choices have not been built into a preview. Build and request its download now, or they will be lost."
-        : offlinePreviewNeedsAttention()
-          ? "This local session ends in " + remainingCopy + ". A private format preview is running or the app still holds its memory copy. Stop it or request the current downloads now; the app will clear that buffer on a best-effort basis when time ends."
         : "This local session ends in " + remainingCopy + ". Request any current downloads now. A private verification resume record may remain on this computer; no full capture file is staged or uploaded.";
   }
 
@@ -2834,20 +2427,6 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
     sessionExpiresAtMs = Date.parse(state.expiresAt);
     sessionPhase = state.phase;
     updateSessionCountdown();
-    if (state.offlineNormalizationPreview !== undefined) {
-      const expectedPreviewRequestId = pendingOfflinePreviewRequestId || (
-        offlinePreviewArtifact && offlinePreviewArtifact.state === "running"
-          ? offlinePreviewArtifact.requestId
-          : null
-      );
-      renderOfflineNormalizationPreview(
-        state.offlineNormalizationPreview,
-        false,
-        expectedPreviewRequestId
-      );
-    } else if (!offlinePreviewArtifact) {
-      offlinePreviewPanel.hidden = true;
-    }
     if (state.guidedWorkflow && Number.isInteger(state.guidedWorkflow.maximumFiles)) {
       maximumGuidedFiles = state.guidedWorkflow.maximumFiles;
     }
@@ -2904,14 +2483,11 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
         pollTimer = window.setTimeout(loadState, READY_SESSION_POLL_MS);
       }
     } catch (error) {
-      clearOfflinePreviewPoll();
       statusHeading.textContent = "This local session is unavailable";
       statusCopy.textContent = reviewDirty
         ? "The session ended before your latest file choices were built. Start a new local session and review them again; no source file was changed."
         : planDirty
           ? "The session ended before your latest plan choices were built. Start a new local session and prepare the preview again; no reconstruction work ran."
-          : offlinePreviewNeedsAttention()
-            ? "The private format preview may no longer be available because the local session cannot be reached. Start a new session; no production job ran."
           : error instanceof Error ? error.message : "Start a new local session from the terminal.";
       stopButton.disabled = true;
       downloadButton.disabled = true;
@@ -3053,134 +2629,6 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
     } finally {
       button.disabled = false;
       button.textContent = "Confirm final report";
-    }
-  });
-
-  byId("start-offline-preview-button").addEventListener("click", async () => {
-    const button = byId("start-offline-preview-button");
-    clearPanelError(offlinePreviewError);
-    try {
-      if (!receipt) throw new Error("Wait for the intake receipt before starting the private format preview.");
-      if (
-        !offlinePreviewArtifact ||
-         offlinePreviewArtifact.previewAssetId === null ||
-         offlinePreviewArtifact.source === null ||
-         offlinePreviewArtifact.state !== "ready"
-       ) {
-         throw new Error("The private format preview is not ready for its one permitted attempt.");
-      }
-      const requestId = pendingOfflinePreviewRequestId || newOfflinePreviewRequestId();
-      pendingOfflinePreviewRequestId = requestId;
-      button.disabled = true;
-      button.textContent = "Requesting the private preview…";
-      const value = await postJson("/api/offline-normalization-preview/start", {
-        receiptSha256: receipt.receiptSha256,
-        previewAssetId: offlinePreviewArtifact.previewAssetId,
-        requestId
-      });
-      if (
-        pendingOfflinePreviewRequestId !== requestId &&
-        (!offlinePreviewArtifact || offlinePreviewArtifact.requestId !== requestId)
-      ) return;
-      renderOfflineNormalizationPreview(value, true, requestId);
-    } catch (error) {
-      if (
-        pendingOfflinePreviewRequestId !== null ||
-        !offlinePreviewArtifact ||
-        offlinePreviewArtifact.state !== "running"
-      ) {
-        showPanelError(
-          offlinePreviewError,
-          error instanceof Error ? error.message : "The private format preview could not start safely."
-        );
-      }
-    } finally {
-      button.disabled = offlinePreviewArtifact === null ||
-        offlinePreviewArtifact.state !== "ready";
-      if (!button.hidden) {
-        button.textContent = offlinePreviewArtifact && offlinePreviewArtifact.state === "failed"
-          ? "Start a new local session to try again"
-          : offlinePreviewArtifact && offlinePreviewArtifact.state === "blocked"
-            ? "Preview unavailable"
-            : "Request preview";
-      }
-    }
-  });
-
-  byId("cancel-offline-preview-button").addEventListener("click", async () => {
-    const button = byId("cancel-offline-preview-button");
-    clearPanelError(offlinePreviewError);
-    try {
-      if (
-        !offlinePreviewArtifact ||
-        offlinePreviewArtifact.state !== "running" ||
-        typeof offlinePreviewArtifact.requestId !== "string"
-      ) {
-        throw new Error("The private format preview is not running.");
-      }
-      const expectedRequestId = offlinePreviewArtifact.requestId;
-      button.disabled = true;
-      button.textContent = "Stopping and discarding…";
-      const value = await postJson("/api/offline-normalization-preview/cancel", {
-        requestId: expectedRequestId
-      });
-      if (
-        !offlinePreviewArtifact ||
-        offlinePreviewArtifact.requestId !== expectedRequestId
-      ) return;
-      renderOfflineNormalizationPreview(value, true, expectedRequestId, true);
-    } catch (error) {
-      showPanelError(
-        offlinePreviewError,
-        error instanceof Error ? error.message : "The private format preview could not be stopped safely."
-      );
-    } finally {
-      button.disabled = false;
-      button.textContent = "Stop and discard";
-    }
-  });
-
-  byId("download-offline-preview-output-button").addEventListener("click", async () => {
-    const button = byId("download-offline-preview-output-button");
-    try {
-      if (!offlinePreviewArtifact || offlinePreviewArtifact.output === null) {
-        throw new Error("A verified private GLB is not available.");
-      }
-      downloadedOfflinePreviewOutput = await downloadOfflinePreviewArtifact(
-        "/api/offline-normalization-preview/output",
-        "foundry-private-offline-glb-format-preview.glb",
-        offlinePreviewArtifact.output.sha256,
-        button
-      );
-      button.textContent = downloadedOfflinePreviewOutput ? "Download private GLB again" : "Download private GLB";
-      updateSessionCountdown();
-    } catch (error) {
-      showPanelError(
-        offlinePreviewError,
-        error instanceof Error ? error.message : "The private GLB could not be downloaded."
-      );
-    }
-  });
-
-  byId("download-offline-preview-report-button").addEventListener("click", async () => {
-    const button = byId("download-offline-preview-report-button");
-    try {
-      if (!offlinePreviewArtifact || offlinePreviewArtifact.output === null) {
-        throw new Error("A verified private preview report is not available.");
-      }
-      downloadedOfflinePreviewReport = await downloadOfflinePreviewArtifact(
-        "/api/offline-normalization-preview/report",
-        "foundry-private-offline-glb-format-preview-report.json",
-        offlinePreviewArtifact.output.reportSha256,
-        button
-      );
-      button.textContent = downloadedOfflinePreviewReport ? "Download verification report again" : "Download verification report";
-      updateSessionCountdown();
-    } catch (error) {
-      showPanelError(
-        offlinePreviewError,
-        error instanceof Error ? error.message : "The private preview report could not be downloaded."
-      );
     }
   });
 
@@ -3353,14 +2801,12 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
     const unsavedDraft = admissionArtifact && (!downloadedLatestReview || !downloadedLatestResult);
     const unsavedPlan = planArtifact && !downloadedLatestPlan;
     const verificationStillRunning = verificationArtifact && verificationArtifact.phase === "checking";
-    const privatePreviewNeedsAttention = offlinePreviewNeedsAttention();
-    if ((reviewDirty || planDirty || unsavedDraft || unsavedPlan || verificationStillRunning || privatePreviewNeedsAttention) && !window.confirm("Stop this local session now? Any running file check and private format preview will be stopped first. Review edits may be lost, and the app will clear its preview buffer on a best-effort basis. This is not secure erasure; private operating-system or verification records may remain on this computer. Your source files will not be changed.")) {
+    if ((reviewDirty || planDirty || unsavedDraft || unsavedPlan || verificationStillRunning) && !window.confirm("Stop this local session now? Any running file check will be stopped first. Review edits may be lost. Private operating-system or verification records may remain on this computer. Your source files will not be changed.")) {
       return;
     }
     stopButton.disabled = true;
     stopUnconfirmed = false;
     if (pollTimer !== null) window.clearTimeout(pollTimer);
-    clearOfflinePreviewPoll();
     try {
       const response = await fetch(apiUrl("/api/stop"), {
         method: "POST",
@@ -3374,8 +2820,7 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
       if (
         !stopResult ||
         stopResult.stopping !== true ||
-        stopResult.verificationStopped !== true ||
-        stopResult.offlinePreviewStopped !== true
+        stopResult.verificationStopped !== true
       ) {
         throw new Error("The local server did not confirm that all local work stopped safely.");
       }
@@ -3388,16 +2833,14 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
       clearPanelError(verificationError);
       pendingVerificationStartRequestId = null;
       pendingVerificationResumeRequestId = null;
-      clearOfflinePreviewClientState();
       statusHeading.textContent = "Stopping the local session safely";
-      statusCopy.textContent = "The local work has stopped and the app cleared any preview buffer on a best-effort basis. This is not a secure-erasure claim. The local server is closing; you can close this tab.";
+      statusCopy.textContent = "The local work has stopped. The local server is closing; you can close this tab.";
       window.sessionStorage.removeItem(sessionKey);
     } catch (_error) {
       statusHeading.textContent = "Could not confirm that the local session stopped";
       statusCopy.textContent = "Go back to the terminal that started this app and press Ctrl+C now. The server may still be running.";
       stopButton.disabled = false;
       stopUnconfirmed = true;
-      scheduleOfflinePreviewPoll();
       // The session may well go on, and then this page follows it again.
       pollTimer = window.setTimeout(loadState, READY_SESSION_POLL_MS);
     }
@@ -3407,8 +2850,7 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
     const unsavedDraft = admissionArtifact && (!downloadedLatestReview || !downloadedLatestResult);
     const unsavedPlan = planArtifact && !downloadedLatestPlan;
     const verificationStillRunning = verificationArtifact && verificationArtifact.phase === "checking";
-    const privatePreviewNeedsAttention = offlinePreviewNeedsAttention();
-    if (!reviewDirty && !planDirty && !unsavedDraft && !unsavedPlan && !verificationStillRunning && !privatePreviewNeedsAttention) return;
+    if (!reviewDirty && !planDirty && !unsavedDraft && !unsavedPlan && !verificationStillRunning) return;
     event.preventDefault();
     event.returnValue = "";
   });

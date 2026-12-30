@@ -36,7 +36,6 @@ import {
   densityLevelColor,
   selectDensityCells,
   selectFlowTrajectories,
-  selectMoteTrajectories,
   selectRouteConflicts,
   shouldLoadReplay,
 } from "../../lib/cockpit-scene-overlay-model.js";
@@ -622,7 +621,7 @@ export function CockpitSceneOverlays({ renderGeometry = true }: { readonly rende
     [artifact],
   );
   const moteTrajectories = useMemo(
-    () => (artifact === null ? [] : selectMoteTrajectories(artifact.trajectories, MAX_MOTES)),
+    () => (artifact === null ? [] : selectFlowTrajectories(artifact.trajectories, MAX_MOTES)),
     [artifact],
   );
   // Density patches and conflict markers are figures the doors decide: with

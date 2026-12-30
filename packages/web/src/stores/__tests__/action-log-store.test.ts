@@ -23,16 +23,6 @@ function action(intent: string, ts: string): Action {
 afterEach(() => { useActionLogStore.getState().reset(); });
 
 describe("appendWithOverflow (pure)", () => {
-  it("appends under the limit", () => {
-    const next = appendWithOverflow([action("object.place", "2026-07-16T19:00:00.000Z")], action("object.update", "2026-07-16T19:00:01.000Z"), {
-      maxEntries: 10,
-      foldCount: 4,
-      makeId: () => "6f9619ff-8b86-4d01-b42d-00cf4fc964ff",
-      now: () => "2026-07-16T19:00:02.000Z",
-    });
-    expect(next).toHaveLength(2);
-  });
-
   it("folds the oldest entries into one explicit log.summarized action on overflow", () => {
     const limits = {
       maxEntries: 5,

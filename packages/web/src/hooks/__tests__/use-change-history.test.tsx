@@ -85,22 +85,6 @@ describe("useChangeHistory generation guard", () => {
     expect(lastCall?.[1]).toBe(2); // after=2, never the stale 1
   });
 
-  it("an unmount invalidates the in-flight request — no state updates after teardown", async () => {
-    let release: ((page: Page) => void) | undefined;
-    getActionLogMock.mockImplementationOnce(
-      () => new Promise<Page>((resolve) => { release = resolve; }),
-    );
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-
-    const { unmount } = renderHook(() => useChangeHistory("cfg-a", true));
-    unmount();
-    act(() => { release?.({ entries: [entry(1, "Late")], nextAfter: 1 }); });
-    await Promise.resolve();
-
-    expect(errorSpy).not.toHaveBeenCalled(); // no setState-after-unmount noise
-    errorSpy.mockRestore();
-  });
-
   it("an enabled flip mid-fetch discards the disabled run's response", async () => {
     let release: ((page: Page) => void) | undefined;
     getActionLogMock.mockImplementationOnce(

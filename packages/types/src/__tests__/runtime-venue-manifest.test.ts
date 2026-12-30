@@ -7,6 +7,7 @@ import {
   RUNTIME_TRANSFORM_PROVENANCE_STATES,
   RUNTIME_VENUE_MANIFEST_V0_VERSION,
   RuntimeAssetUriSchema,
+  RuntimeManifestKeySchema,
   TransformArtifactV0Schema,
   RuntimeVenueManifestV0Schema,
   isRuntimeAssetUri,
@@ -149,6 +150,17 @@ describe("RuntimeAssetUriSchema", () => {
   ])("rejects %s", (uri) => {
     expect(RuntimeAssetUriSchema.safeParse(uri).success).toBe(false);
     expect(isRuntimeAssetUri(uri)).toBe(false);
+  });
+});
+
+// About a hundred fields, of this manifest, of an asset's versions and of the scan's papers, take their names by this one rule.
+describe("RuntimeManifestKeySchema", () => {
+  it.each(["grand-hall", "hall.v2_1", "0"])("accepts %s as a name", (key) => {
+    expect(RuntimeManifestKeySchema.safeParse(key).success).toBe(true);
+  });
+
+  it.each(["Grand-hall", "grand hall", "-grand-hall"])("refuses %s as a name", (key) => {
+    expect(RuntimeManifestKeySchema.safeParse(key).success).toBe(false);
   });
 });
 

@@ -90,7 +90,6 @@ interface CockpitState {
   /** Sets the offered lenses; an active lens no longer offered goes back to Design. */
   readonly offerModes: (modes: readonly CockpitMode[]) => void;
   readonly setLayerMode: (mode: CockpitLayerMode) => void;
-  readonly toggleOverlay: (key: CockpitOverlayKey) => void;
   readonly setOverlay: (key: CockpitOverlayKey, visible: boolean) => void;
   readonly selectPhase: (phaseId: string | null) => void;
   readonly setPlannedGuestCount: (count: number | null) => void;
@@ -140,11 +139,6 @@ export const useCockpitStore = create<CockpitState>((set) => ({
     ));
   },
   setLayerMode: (mode) => { set({ layerMode: mode }); },
-  toggleOverlay: (key) => {
-    set((state) => ({
-      overlayVisibility: { ...state.overlayVisibility, [key]: !state.overlayVisibility[key] },
-    }));
-  },
   setOverlay: (key, visible) => {
     set((state) => ({
       overlayVisibility: { ...state.overlayVisibility, [key]: visible },

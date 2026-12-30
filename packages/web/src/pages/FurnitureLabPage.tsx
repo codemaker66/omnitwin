@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import { NeutralToneMapping, Vector3 } from "three";
@@ -11,11 +11,9 @@ import { HallLightRig } from "../components/grand-hall/HallLightRig.js";
 import { GrandHallModel } from "../components/grand-hall/GrandHallModel.js";
 import { FULL_HALL_FINISH } from "../components/grand-hall/hall-finish.js";
 import { CaptureToneMapping } from "../components/scene/CaptureToneMapping.js";
-import { FurnitureProxy, standaloneFurnitureMeshUrl } from "../components/FurnitureProxy.js";
+import { FurnitureProxy } from "../components/FurnitureProxy.js";
 import { HALL_SUN_CASTER_LAYER } from "../components/grand-hall/hall-sun.js";
 import { craftedTexturesPending } from "../components/meshes/crafted/crafted-textures.js";
-import { GltfFurniture } from "../components/meshes/GltfFurniture.js";
-import { MeshErrorBoundary } from "../components/MeshErrorBoundary.js";
 import { isCraftedFurnitureSlug } from "../lib/crafted-furniture.js";
 import { setupCardLook, setupCardPreviewUrl } from "../lib/setup-card-previews.js";
 import { CATALOGUE_ITEMS, getCatalogueItem, getCatalogueItemBySlug, type CatalogueItem } from "../lib/catalogue.js";
@@ -24,10 +22,9 @@ import { footprintBounds } from "../lib/placement-edit.js";
 import { PLANNER_CHAIR_SLUGS } from "../lib/furniture-defaults.js";
 import { setupCardLooks, stampSetup, type CardParams } from "../lib/setup-cards.js";
 
-// Development fixture for the crafted furniture: every crafted piece beside
-// the supplied model it replaces (and any supplied model not yet crafted),
-// in the Grand Hall's own light, with a window bridge so headless captures
-// can frame any piece exactly. `?preview=<slug>` instead shows one piece in a
+// Development fixture for the crafted furniture: every crafted piece in the
+// Grand Hall's own light, with a window bridge so headless captures can frame
+// any piece exactly. `?preview=<slug>` instead shows one piece in a
 // neutral studio, framed as the catalogue previews are, for rendering them;
 // `?setup=<card>/<look>` shows a setup card's look the same way, and
 // `?setup-looks` lists the looks. Compiled out of production builds with the
@@ -49,11 +46,10 @@ declare global {
     __setupLooks?: readonly { readonly key: string; readonly url: string }[];
     __furnitureLab?: {
       readonly slugs: readonly string[];
-      readonly cells: readonly { slug: string; x: number; gap: number; height: number }[];
+      readonly cells: readonly { slug: string; x: number; height: number }[];
       setMood: (mood: HallMoodName) => void;
       setPose: (pose: LabPose) => void;
       focus: (slug: string, angle?: "front" | "three-quarter" | "back" | "top") => void;
-      setCompare: (compare: boolean) => void;
       setBackdrop: (backdrop: Backdrop) => void;
     };
   }
@@ -62,16 +58,14 @@ declare global {
 interface Cell {
   readonly item: CatalogueItem;
   readonly x: number;
-  readonly gap: number;
 }
 
 function layoutCells(items: readonly CatalogueItem[]): Cell[] {
   const cells: Cell[] = [];
   let cursor = 0;
   for (const item of items) {
-    const gap = Math.max(item.width, item.depth) + 0.45;
-    cells.push({ item, x: cursor, gap });
-    cursor += gap * 2 + 0.4;
+    cells.push({ item, x: cursor });
+    cursor += Math.max(item.width, item.depth) * 2 + 1.3;
   }
   const centre = cursor / 2;
   return cells.map((cell) => ({ ...cell, x: cell.x - centre }));
@@ -81,17 +75,16 @@ function focusPose(cell: Cell, angle: "front" | "three-quarter" | "back" | "top"
   const { item } = cell;
   const size = Math.max(item.width, item.depth, item.height);
   const distance = 1.1 + size * 1.25;
-  const middleX = cell.x + cell.gap / 2;
   const targetY = Math.min(item.height * 0.55, 1.2);
   switch (angle) {
     case "front":
-      return { position: [middleX, targetY + size * 0.35, -distance * 1.15], target: [middleX, targetY, 0], fov: 38 };
+      return { position: [cell.x, targetY + size * 0.35, -distance * 1.15], target: [cell.x, targetY, 0], fov: 38 };
     case "back":
-      return { position: [middleX, targetY + size * 0.35, distance * 1.15], target: [middleX, targetY, 0], fov: 38 };
+      return { position: [cell.x, targetY + size * 0.35, distance * 1.15], target: [cell.x, targetY, 0], fov: 38 };
     case "top":
-      return { position: [middleX, distance * 1.6, 0.01], target: [middleX, 0, 0], fov: 38 };
+      return { position: [cell.x, distance * 1.6, 0.01], target: [cell.x, 0, 0], fov: 38 };
     case "three-quarter":
-      return { position: [middleX - distance * 0.75, targetY + size * 0.55, -distance * 0.9], target: [middleX, targetY * 0.9, 0], fov: 38 };
+      return { position: [cell.x - distance * 0.75, targetY + size * 0.55, -distance * 0.9], target: [cell.x, targetY * 0.9, 0], fov: 38 };
   }
 }
 
@@ -231,7 +224,9 @@ function previewPose(box: PreviewBox): LabPose {
 /**
  * Marks the preview ready once its environment is in and every crafted map is
  * painted (crafted-textures.ts paints off the main thread): four frames drawn
- * after the last map arrived, so its upload is in the picture.
+ * after the last map arrived, so its upload is in the picture. It waits for
+ * maps alone: a piece that loaded its model from a file would be photographed
+ * before the file came.
  */
 function PreviewReady(): null {
   const frames = useRef(0);
@@ -335,18 +330,12 @@ function SetupLookList(): ReactElement {
   );
 }
 
-/**
- * Why a look cannot be pictured truthfully, or null. A piece drawn from a
- * model file shows a stand-in while it loads, which the studio's frame count
- * would photograph, so a set holds only pieces drawn in code.
- */
+/** Why a look cannot be pictured truthfully, or null. */
 function setupLookProblem(lookKey: string, params: CardParams | null, pieces: readonly PlacedItem[]): string | null {
   if (params === null) return `Not a setup look: ${lookKey}`;
   if (pieces.length === 0) return `${lookKey} sets down nothing`;
   for (const piece of pieces) {
-    const item = getCatalogueItem(piece.catalogueItemId);
-    if (item === undefined) return `${lookKey}: ${piece.catalogueItemId} is not in the catalogue`;
-    if (standaloneFurnitureMeshUrl(item) !== null) return `${lookKey}: ${item.slug} loads a model file, so the picture could catch its stand-in`;
+    if (getCatalogueItem(piece.catalogueItemId) === undefined) return `${lookKey}: ${piece.catalogueItemId} is not in the catalogue`;
   }
   return null;
 }
@@ -396,31 +385,21 @@ function SetupPreviewStudio({ pieces }: { readonly pieces: readonly PlacedItem[]
 }
 
 function FurnitureGallery(): ReactElement {
-  // Every crafted piece, then every supplied model not yet crafted, for reference.
-  const items = useMemo(
-    () => [
-      ...CATALOGUE_ITEMS.filter((item) => isCraftedFurnitureSlug(item.slug)),
-      ...CATALOGUE_ITEMS.filter((item) => item.meshUrl !== null && !isCraftedFurnitureSlug(item.slug)),
-    ],
-    [],
-  );
-  const cells = useMemo(() => layoutCells(items), [items]);
+  const cells = useMemo(() => layoutCells(CATALOGUE_ITEMS.filter((item) => isCraftedFurnitureSlug(item.slug))), []);
   const [mood, setMood] = useState<HallMoodName>("daylight");
-  const [compare, setCompare] = useState(true);
   const [backdrop, setBackdrop] = useState<Backdrop>("studio");
   const [pose, setPose] = useState<LabPose>({ position: [0, 6, -12], target: [0, 0.5, 0], fov: 40 });
 
   useEffect(() => {
     window.__furnitureLab = {
       slugs: cells.map((cell) => cell.item.slug),
-      cells: cells.map((cell) => ({ slug: cell.item.slug, x: cell.x, gap: cell.gap, height: cell.item.height })),
+      cells: cells.map((cell) => ({ slug: cell.item.slug, x: cell.x, height: cell.item.height })),
       setMood,
       setPose,
       focus: (slug, angle = "three-quarter") => {
         const cell = cells.find((candidate) => candidate.item.slug === slug);
         if (cell !== undefined) setPose(focusPose(cell, angle));
       },
-      setCompare,
       setBackdrop,
     };
     return () => { delete window.__furnitureLab; };
@@ -441,18 +420,7 @@ function FurnitureGallery(): ReactElement {
           </mesh>
         )}
         {cells.map((cell) => (
-          <group key={cell.item.slug}>
-            <FurnitureProxy item={cell.item} position={[cell.x, 0, 0]} />
-            {compare && cell.item.meshUrl !== null ? (
-              <group position={[cell.x + cell.gap, 0, 0]}>
-                <MeshErrorBoundary fallback={null} meshUrl={cell.item.meshUrl}>
-                  <Suspense fallback={null}>
-                    <GltfFurniture meshUrl={cell.item.meshUrl} item={cell.item} />
-                  </Suspense>
-                </MeshErrorBoundary>
-              </group>
-            ) : null}
-          </group>
+          <FurnitureProxy key={cell.item.slug} item={cell.item} position={[cell.x, 0, 0]} />
         ))}
         <OrbitControls makeDefault enableDamping target={[0, 0.5, 0]} />
         <PoseController pose={pose} />
@@ -461,7 +429,6 @@ function FurnitureGallery(): ReactElement {
         {HALL_MOOD_NAMES.map((name) => (
           <button key={name} type="button" onClick={() => { setMood(name); }} aria-pressed={mood === name}>{name}</button>
         ))}
-        <button type="button" onClick={() => { setCompare((value) => !value); }} aria-pressed={compare}>compare</button>
         <button type="button" onClick={() => { setBackdrop((value) => (value === "hall" ? "studio" : "hall")); }} aria-pressed={backdrop === "hall"}>hall</button>
       </div>
     </div>
