@@ -21,6 +21,10 @@ import { enquiries } from "../db/schema.js";
 // occasion, guest count or message was changed between the two Sends. One that
 // was only moved on, declined or archived meanwhile is still the same enquiry.
 // A page that sends no key, or one that is no uuid, is served as before.
+//
+// An enquiry that brings the version of its plan is held to its key: the
+// version is kept under it too (services/plan-enquiry.ts), so such a Send is
+// answered with what it made or refused, and never kept beside its key.
 // ---------------------------------------------------------------------------
 
 /** What a guest sent, in the columns that keep it. */
@@ -34,6 +38,9 @@ export interface KeptEnquiry {
   readonly enquiry: typeof enquiries.$inferSelect;
   /** Whether it holds what was sent now. */
   readonly same: boolean;
+  /** Whether it holds what the guest wrote now and the plan they sent, wherever it is filed: a room taken out of use
+   *  between two Sends moves the second to another room, and that is not of the guest's making. */
+  readonly words: boolean;
 }
 
 const SendKey = z.uuid();
@@ -55,15 +62,13 @@ export async function keptEnquiry(
     .where(and(eq(enquiries.venueId, venueId), eq(enquiries.idempotencyKey, key)))
     .limit(1);
   if (enquiry === undefined) return null;
-  const same = enquiry.guestEmail === sent.guestEmail
+  const words = enquiry.guestEmail === sent.guestEmail
     && enquiry.guestPhone === sent.guestPhone
     && enquiry.guestName === sent.guestName
     && enquiry.preferredDate === sent.preferredDate
     && enquiry.eventType === sent.eventType
     && enquiry.estimatedGuests === sent.estimatedGuests
     && enquiry.message === sent.message
-    && enquiry.configurationId === (sent.configurationId?.toLowerCase() ?? null)
-    && enquiry.spaceId === sent.spaceId
-    && enquiry.roomChosen === sent.roomChosen;
-  return { enquiry, same };
+    && enquiry.configurationId === (sent.configurationId?.toLowerCase() ?? null);
+  return { enquiry, words, same: words && enquiry.spaceId === sent.spaceId && enquiry.roomChosen === sent.roomChosen };
 }

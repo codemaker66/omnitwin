@@ -70,16 +70,31 @@ export function planDocumentWithoutNames(document: unknown, names: readonly stri
   return changed ? { document: stored, contentDigest: planStoredContentDigest(stored) } : null;
 }
 
+/** The rows a saved revision holds, `reworded` already: the details of each made again from what it held, by the rule of the plan's own rows. The same rows when nothing had changed. */
+function heldRowsWithoutNames(rows: unknown, reworded: unknown, names: readonly string[]): unknown {
+  if (rows === reworded || !Array.isArray(rows) || !Array.isArray(reworded)) return reworded;
+  const before: readonly unknown[] = rows;
+  return reworded.map((row: unknown, index): unknown => {
+    const held = before[index];
+    return isRecord(row) && isRecord(held) && Object.hasOwn(held, "metadata") ? { ...row, metadata: pieceDetailsWithoutNames(held["metadata"], names) } : row;
+  });
+}
+
 /**
  * A plan's saved revision, `reworded` being `payload` with their names out of
- * every text already. When it holds the plan's stored document (`document`,
- * beside the rows' `objects`), that document is reworded from the one it held
- * by the rule of the plan's own, so that one that could be read still can.
+ * every text already. When it holds the plan's stored document (`document`),
+ * that document is reworded from the one it held by the rule of the plan's
+ * own, so that one that could be read still can. So are the rows beside it
+ * (`objects`) by the rule of the plan's own rows: the revision in which a
+ * document plan took over from rows holds them whole, and is what the plan is
+ * put back from by hand (docs/RUNBOOK.md).
  */
 export function planRevisionWithoutNames<T>(payload: T, reworded: T, names: readonly string[]): T {
   if (!isRecord(payload) || !isRecord(reworded)) return reworded;
   const held = planDocumentWithoutNames(payload["document"], names);
-  return held === null ? reworded : { ...reworded, document: held.document };
+  const rows = heldRowsWithoutNames(payload["objects"], reworded["objects"], names);
+  if (held === null && rows === reworded["objects"]) return reworded;
+  return { ...reworded, ...(rows === undefined ? {} : { objects: rows }), ...(held === null ? {} : { document: held.document }) };
 }
 
 /** The parts of a frozen plan that are the venue's own: its name, its room's, and what it calls its furniture. */
