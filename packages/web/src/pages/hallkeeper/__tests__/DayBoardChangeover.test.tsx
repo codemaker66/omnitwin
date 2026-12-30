@@ -85,6 +85,28 @@ describe("ChangeoverList", () => {
     expect(screen.queryByRole("heading", { name: "Stays in the room" })).toBeNull();
   });
 
+  it("clears and lays the white cloths, the place settings and the centrepieces, each as a sentence that reads", () => {
+    const laid = (name: string, before: number, after: number, category = "decor"): ChangeoverItem => item(name, before, after, { category, isAccessory: true, phase: "dress" });
+    const still = { ...PLAN, staysPut: 8, moved: [] };
+    list(changeover([
+      item("6ft Round Table", 8, 8),
+      laid("White linen (6ft Round Table)", 8, 8), laid("Tables with a dinner place setting", 8, 8), laid("Tables with the centrepiece candelabra", 8, 0),
+    ], still));
+    expect(group("Linen and dressing")).toEqual([
+      "White linen (6ft Round Table): clear 8, lay 8", "Tables with a dinner place setting: clear 8, lay 8", "Tables with the centrepiece candelabra: clear 8",
+    ]);
+    expect(screen.getByText("The furniture stays as it is.")).toBeTruthy();
+    cleanup();
+    // The chairs at the tables are other ones: they stand where they stood, and are not as they were.
+    list(changeover([
+      item("6ft Round Table", 8, 8),
+      laid("Tables with the chair style Chiavari gold", 8, 0, "chair"), laid("Tables with the chair style Chiavari silver", 0, 8, "chair"),
+    ], still));
+    expect(group("Linen and dressing")).toEqual(["Tables with the chair style Chiavari gold: clear 8", "Tables with the chair style Chiavari silver: lay 8"]);
+    expect(screen.getByText("The furniture stays where it is.")).toBeTruthy();
+    expect(screen.queryByText("The furniture stays as it is.")).toBeNull();
+  });
+
   it("says nothing moves when the room is already set as the next booking needs it", () => {
     list(changeover([item("Theatre chair", 200, 200)], { ...PLAN, staysPut: 200, moved: [] }));
     expect(screen.getByText("Nothing moves: the room is already set as the next booking needs it.")).toBeTruthy();

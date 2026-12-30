@@ -18,9 +18,11 @@ import { useSlotSheet, type SlotSheetResult } from "./lib/use-slot-sheet.js";
 // single layout for the room, or a refusal will not mend itself, it says so
 // rather than guess or offer a retry that cannot help.
 //
-// Dressing (the tables' linen) belongs to its booking: what the room had is
-// cleared and what the next booking needs is laid, so a cloth is never
-// listed as staying for a different function. Who is on setup for the
+// Dressing (the tables' linen, place settings and centrepieces) belongs to its
+// booking: what the room had is cleared and what the next booking needs is
+// laid, so a cloth is never listed as staying for a different function. What
+// has no line of its own on the sheet is counted by the tables that have it,
+// and the item's name says so ("Tables with a dinner place setting"). Who is on setup for the
 // turn-round comes first, from the published rota (lib/turn-round-crew.ts).
 // ---------------------------------------------------------------------------
 
@@ -225,17 +227,19 @@ export function ChangeoverList({ changeover, fromTitle, toTitle, sameLayoutAs = 
     : [];
   const settled = toStore.length === 0 && fromStore.length === 0 && movedPieces === 0 && parts.length === 0;
 
+  // Every piece can stand where it stood and the tables still take other chairs.
+  const asItIs = dressing.some((item) => item.category === "chair") ? "where it is" : "as it is";
   let settledWords: string | null = null;
   if (settled && sameLayoutAs !== null) {
     settledWords = dressing.length > 0
-      ? `The same layout as ${sameLayoutAs}: the furniture stays as it is.`
+      ? `The same layout as ${sameLayoutAs}: the furniture stays ${asItIs}.`
       : `The same layout as ${sameLayoutAs}: nothing moves.`;
   } else if (settled) {
     if (plan === null) {
       settledWords = changeover.zonesCompared
         ? "Nothing goes to or from store, and nothing changes part of the room."
         : "Nothing goes to or from store.";
-    } else if (dressing.length > 0) settledWords = "The furniture stays as it is.";
+    } else if (dressing.length > 0) settledWords = `The furniture stays ${asItIs}.`;
     else settledWords = "Nothing moves: the room is already set as the next booking needs it.";
   }
 

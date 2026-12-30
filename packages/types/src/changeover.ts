@@ -26,7 +26,10 @@ export type ChangeoverZoneCount = z.infer<typeof ChangeoverZoneCountSchema>;
  * the sheet's store list counts them: every piece on the plan, the chairs at
  * tables included. For furniture the overlap stays and the rest goes back to
  * store or comes from it; an accessory (a table's linen) is dressing each
- * booking lays for itself, so the floor reads it as cleared and laid.
+ * booking lays for itself, so the floor reads it as cleared and laid. The
+ * tables with a place setting or a centrepiece are such an item too, counted by
+ * the tables ("Tables with a dinner place setting", tablesWith), and those with
+ * a chair style where the two bookings differ in how many have it.
  */
 export const ChangeoverItemSchema = z.object({
   name: z.string().min(1).max(200),

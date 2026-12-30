@@ -1,0 +1,368 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/hallkeeper/HallkeeperWorkspace.tsx src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx src/lib/furniture-semantics.ts src/pages/HallkeeperPage.tsx src/pages/__tests__/HallkeeperPage.test.tsx src/pages/hallkeeper/DayBoardChangeover.tsx src/pages/hallkeeper/__tests__/DayBoardChangeover.test.tsx"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/changeover-postgres.test.ts src/__tests__/changeover.test.ts src/__tests__/fixtures/hallkeeper-sheet-fixtures.ts src/__tests__/hallkeeper-day-pdf.test.ts src/__tests__/hallkeeper-long-notes-postgres.test.ts src/__tests__/hallkeeper-pdf-v2.test.ts src/__tests__/manifest-generator-v2.test.ts src/__tests__/ops-compiler.test.ts src/__tests__/ops-handoff-recompile-postgres.test.ts src/__tests__/people-erasure-documents.test.ts src/__tests__/people-erasure-postgres.test.ts src/__tests__/piece-note-retention.test.ts src/__tests__/services/event-sheet-extractor.test.ts src/lib/changeover.ts src/services/event-sheet-extractor.ts src/services/hallkeeper-sheet-v2-data.ts src/services/manifest-generator-v2.ts src/services/ops-compiler.ts src/services/sheet-pdf/blocks.ts src/services/sheet-snapshot.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/sheet-brief.test.ts src/__tests__/table-dressing.test.ts src/changeover.ts src/hallkeeper-accessories.ts src/hallkeeper-v2.ts src/index.ts src/sheet-brief.ts src/table-dressing.ts"
+        },
+        {
+          "name": "planted-faults-t",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs t"
+        },
+        {
+          "name": "planted-faults-r",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs r"
+        },
+        {
+          "name": "planted-faults-k",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs k"
+        },
+        {
+          "name": "planted-faults-u",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs u"
+        },
+        {
+          "name": "planted-faults-v",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs v"
+        },
+        {
+          "name": "planted-faults-q",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs q"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-p",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs p"
+        },
+        {
+          "name": "planted-faults-w",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs w"
+        },
+        {
+          "name": "planted-faults-d",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs d"
+        },
+        {
+          "name": "planted-faults-x",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs x"
+        },
+        {
+          "name": "planted-faults-e",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs e"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-dress.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-dress.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-dress.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/hallkeeper.spec.ts e2e/accessibility-route-audit.spec.ts e2e/button-action-audit.spec.ts e2e/sspp-hardening.spec.ts --reporter=list --retries=0"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "t": {
+      "steps": [],
+      "faults": {
+        "against": "against-t.txt",
+        "pkg": "types",
+        "names": [
+          "a-cloth-with-no-colour-recorded-is-white",
+          "linen-is-said-for-a-table-with-a-cloth-of-its-own",
+          "a-cloth-taken-off-again-is-still-said",
+          "a-poseur-table-is-laid-for-dinner",
+          "a-chair-is-dressed-as-a-table",
+          "a-service-that-lays-nothing-is-said",
+          "a-service-left-behind-by-an-older-plan-is-said",
+          "a-service-nobody-knows-breaks-the-setting",
+          "blanks-count-as-a-centrepiece",
+          "typed-words-keep-the-blanks-around-them",
+          "half-a-character-is-left-at-the-cut",
+          "a-centrepiece-is-cut-short-of-its-eighty-letters",
+          "a-chair-style-is-cut-short-of-its-forty-letters",
+          "a-table-is-known-by-its-name-before-its-own-id",
+          "any-linen-is-taken-for-the-black-one",
+          "two-tables-of-one-name-are-named-as-if-one",
+          "only-the-tables-with-a-name-are-named",
+          "what-fewest-tables-have-comes-first",
+          "the-parts-stand-in-no-order-of-their-own",
+          "a-sheet-from-before-is-refused",
+          "a-sheet-from-before-is-given-an-empty-list",
+          "which-tables-is-said-where-all-have-it",
+          "of-how-many-counts-only-the-lines-with-dressing",
+          "a-name-that-two-lines-have-names-a-table",
+          "names-stand-for-fewer-tables-than-have-it",
+          "one-thing-on-two-lines-is-said-twice",
+          "the-paper-s-line-leaves-its-dressing-out"
+        ]
+      }
+    },
+    "r": {
+      "steps": [],
+      "faults": {
+        "against": "against-r.txt",
+        "pkg": "api",
+        "names": [
+          "the-black-cloth-is-ordered-for-a-white-table",
+          "the-black-cloth-is-not-ordered-for-a-black-table",
+          "a-white-table-brings-nothing-of-its-rule",
+          "the-rule-is-dropped-where-nothing-is-chosen",
+          "a-cloth-s-line-says-the-table-s-dressing",
+          "only-the-first-table-of-a-line-counts",
+          "a-line-with-none-has-an-empty-list",
+          "a-change-of-the-dressing-alone-is-no-change",
+          "a-layout-without-dressing-gets-another-hash",
+          "the-hash-knows-the-linen-alone"
+        ]
+      }
+    },
+    "k": {
+      "steps": [],
+      "faults": {
+        "against": "against-k.txt",
+        "pkg": "api",
+        "names": [
+          "the-pack-does-not-say-the-dressing",
+          "typed-words-are-taken-for-the-start-of-the-notes",
+          "the-dressing-s-sentence-has-no-end",
+          "the-rest-of-a-long-dressing-is-lost",
+          "nothing-says-that-the-dressing-goes-on",
+          "the-changes-say-nothing-of-the-dressing",
+          "a-centrepiece-that-moved-to-another-table-is-not-told",
+          "one-more-table-with-it-is-not-told",
+          "tables-that-were-renumbered-are-told-as-dressed-otherwise",
+          "a-sheet-from-before-is-told-as-a-change",
+          "tables-seated-otherwise-are-told-as-dressed-otherwise"
+        ]
+      }
+    },
+    "p": {
+      "steps": [],
+      "faults": {
+        "against": "against-p.txt",
+        "pkg": "api",
+        "names": [
+          "the-paper-does-not-print-the-dressing",
+          "the-paper-leaves-no-room-for-the-dressing",
+          "a-line-taller-than-a-page-loses-its-dressing",
+          "a-line-taller-than-a-page-is-not-parted",
+          "the-dressing-is-as-loud-as-the-name"
+        ]
+      }
+    },
+    "w": {
+      "steps": [],
+      "faults": {
+        "against": "against-w.txt",
+        "pkg": "web",
+        "names": [
+          "the-search-does-not-know-the-dressing",
+          "the-list-does-not-say-the-dressing",
+          "a-line-with-none-has-an-empty-one",
+          "the-page-s-print-does-not-say-the-dressing",
+          "a-printed-line-with-none-has-an-empty-one",
+          "a-dressed-table-takes-a-second-cloth-in-the-planner"
+        ]
+      }
+    },
+    "d": {
+      "steps": [],
+      "faults": {
+        "against": "against-d.txt",
+        "pkg": "api",
+        "names": [
+          "the-served-and-frozen-sheet-does-not-read-the-dressing",
+          "sent-again-with-other-dressing-it-is-the-same-version",
+          "an-erasure-leaves-a-pack-s-tasks",
+          "the-floor-s-mark-stays-on-a-table-dressed-otherwise"
+        ]
+      }
+    },
+    "u": {
+      "steps": [],
+      "faults": {
+        "against": "against-u.txt",
+        "pkg": "types",
+        "names": [
+          "a-cloth-of-another-colour-is-none",
+          "the-cloth-the-plan-chose-is-taken-for-a-rule-s",
+          "a-white-poseur-cloth-is-called-by-its-table",
+          "a-cloth-s-name-is-longer-than-a-line-can-hold",
+          "a-cloth-is-laid-after-what-stands-on-it",
+          "the-changeover-counts-the-linen-twice",
+          "a-changeover-s-item-has-two-colons",
+          "a-service-reads-as-two-sentences-in-the-changeover",
+          "a-changeover-s-item-is-longer-than-it-can-hold",
+          "no-table-has-an-empty-list-of-names",
+          "the-part-of-the-room-is-named-where-the-line-has-one-alone",
+          "a-named-table-s-part-of-the-room-is-said-again",
+          "the-parts-of-the-room-stand-as-the-sheet-lists-them",
+          "a-part-of-the-room-without-any-is-said-with-a-nought",
+          "the-paper-does-not-say-where-the-unnamed-tables-stand"
+        ]
+      }
+    },
+    "v": {
+      "steps": [],
+      "faults": {
+        "against": "against-v.txt",
+        "pkg": "api",
+        "names": [
+          "no-line-orders-the-cloth-that-was-chosen",
+          "a-table-has-the-rule-s-cloth-and-the-chosen-one",
+          "a-table-without-a-rule-gets-no-cloth",
+          "the-changeover-knows-no-place-setting-and-no-centrepiece",
+          "the-changeover-says-the-chairs-that-are-alike",
+          "the-changeover-counts-the-lines-and-not-the-tables",
+          "the-changeover-calls-other-chairs-decor",
+          "the-changeover-lists-what-is-laid-before-the-cloths"
+        ]
+      }
+    },
+    "q": {
+      "steps": [],
+      "faults": {
+        "against": "against-q.txt",
+        "pkg": "api",
+        "names": [
+          "the-changes-do-not-know-the-parts-of-the-room",
+          "a-named-table-that-lost-its-centrepiece-is-not-told-where-others-have-no-name",
+          "a-table-that-was-given-a-name-is-told-as-dressed-otherwise",
+          "a-named-table-that-stands-elsewhere-is-told-as-dressed-otherwise",
+          "flowers-alone-ask-for-no-decor-supplier",
+          "a-place-setting-asks-for-a-decor-supplier",
+          "linen-on-the-tables-asks-for-no-decor-supplier"
+        ]
+      }
+    },
+    "x": {
+      "steps": [],
+      "faults": {
+        "against": "against-x.txt",
+        "pkg": "web",
+        "names": [
+          "the-furniture-stays-as-it-is-where-the-chairs-are-other-ones"
+        ]
+      }
+    },
+    "e": {
+      "steps": [],
+      "faults": {
+        "against": "against-e.txt",
+        "pkg": "api",
+        "names": [
+          "the-decor-supplier-s-mark-stays-on-other-flowers",
+          "the-decor-supplier-s-mark-stays-on-flowers-in-another-part-of-the-room",
+          "a-cloth-s-mark-stays-when-it-goes-to-another-table",
+          "a-cloth-is-asked-for-again-with-every-centrepiece",
+          "the-served-sheet-orders-no-cloth-that-was-chosen"
+        ]
+      }
+    }
+  }
+}

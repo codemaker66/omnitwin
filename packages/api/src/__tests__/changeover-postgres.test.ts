@@ -76,14 +76,14 @@ describe.skipIf(target === undefined)("what moves at a changeover, on migrated P
       { id: table, name: "TEST ONLY round", category: "table", widthM: "1.8", depthM: "1.8", heightM: "0.75" },
       { id: seat, name: "TEST ONLY chair", category: "chair", widthM: "0.45", depthM: "0.45", heightM: "0.9" },
     ]);
-    async function layout(spaceId: string, name: string, pieces: readonly { asset: string; x: number; z: number; group?: string }[], owner: string | null = null): Promise<string> {
+    async function layout(spaceId: string, name: string, pieces: readonly { asset: string; x: number; z: number; group?: string; dressed?: object }[], owner: string | null = null): Promise<string> {
       const configId = randomUUID();
       await db.insert(schema.configurations).values({ id: configId, venueId, spaceId, userId: owner, name, slug: configId, layoutStyle: "custom" });
       if (pieces.length > 0) {
         await db.insert(schema.placedObjects).values(pieces.map((piece, index) => ({
           id: randomUUID(), configurationId: configId, assetDefinitionId: piece.asset,
           positionX: String(piece.x), positionY: "0", positionZ: String(piece.z), sortOrder: index, coordinateWriteToken: randomUUID(),
-          ...(piece.group === undefined ? {} : { metadata: { groupId: piece.group } }),
+          ...(piece.group === undefined && piece.dressed === undefined ? {} : { metadata: { ...(piece.group === undefined ? {} : { groupId: piece.group }), ...piece.dressed } }),
         })));
       }
       return configId;
@@ -251,5 +251,35 @@ describe.skipIf(target === undefined)("what moves at a changeover, on migrated P
       ["TEST ONLY cloth", true, 2, 2],
     ]);
     expect(changeover.plan).toMatchObject({ staysPut: 2, moved: [], fromStore: [], toStore: [] });
+  });
+
+  it("clears what the plan dressed the tables with for the booking before, and lays what it gives them for the next one", async () => {
+    const f = await fixture();
+    const dressed = randomUUID();
+    await db.insert(schema.assetDefinitions).values({ id: dressed, name: "TEST ONLY dressed round", category: "table", widthM: "1.8", depthM: "1.8", heightM: "0.75" });
+    await db.insert(schema.assetAccessories).values({ parentAssetId: dressed, name: "Black Round Table Linen", category: "decor", quantityPerParent: 1, phase: "dress", afterDepth: 0 });
+    const both = (name: string, details: object) => f.layout(f.hall, name, [5, 12].map((x) => ({ asset: dressed, x, z: 5, dressed: details })));
+    const white = { clothed: true, clothStyle: "white", tableSetting: "dinner", centerpiece: "candelabra", chairStyle: "Chiavari gold" };
+    const wedding = await both("TEST ONLY white wedding", white);
+    const dinner = await both("TEST ONLY white dinner", { ...white, centerpiece: "low white florals" });
+    const club = await both("TEST ONLY club night", { clothed: true, clothStyle: "black" });
+    // The one before as it was approved, the other as it stands now.
+    await approve(f, wedding);
+    const moves = async (from: string, to: string) => {
+      const response = await ask(f, "hallkeeper", from, to);
+      expect(response.statusCode, response.body).toBe(200);
+      return response.json<{ data: Changeover }>().data.items.filter((item) => item.isAccessory).map((item) => [item.name, item.before, item.after]);
+    };
+    const [BLACK_CLOTH, WHITE_CLOTH] = ["Black Round Table Linen", "White linen (TEST ONLY dressed round)"];
+    // Chairs that are alike stay.
+    expect(await moves(wedding, dinner)).toEqual([
+      [WHITE_CLOTH, 2, 2], ["Tables with a dinner place setting", 2, 2], ["Tables with the centrepiece candelabra", 2, 0], ["Tables with the centrepiece low white florals", 0, 2],
+    ]);
+    expect(await moves(club, dinner)).toEqual([
+      [BLACK_CLOTH, 2, 0], [WHITE_CLOTH, 0, 2], ["Tables with a dinner place setting", 0, 2], ["Tables with the chair style Chiavari gold", 0, 2], ["Tables with the centrepiece low white florals", 0, 2],
+    ]);
+    expect(await moves(wedding, club)).toEqual([
+      [BLACK_CLOTH, 0, 2], [WHITE_CLOTH, 2, 0], ["Tables with a dinner place setting", 2, 0], ["Tables with the chair style Chiavari gold", 2, 0], ["Tables with the centrepiece candelabra", 2, 0],
+    ]);
   });
 });

@@ -115,6 +115,52 @@ An approved sheet keeps the words it was frozen with, so one approved before
 these can still say "Laid as one floor" of two; an edit and a new approval put
 it right.
 
+## What the tables are dressed with
+
+The planner keeps a table's linen, place setting, chair style and centrepiece
+with it. A line of the sheet says them in a field of its own, `dressing`: each
+thing once, with how many of the line's tables have it and the names of those
+that have one of their own. The words are made in one place in the shared
+types: `pieceDressing` and `lineDressing` in `table-dressing.ts` for a table and
+for a line, and `dressingWords` in `sheet-brief.ts` for a line as it is read:
+"White linen", "Centrepiece: candelabra (Tables 1, 4)", "Chairs: Chiavari gold
+(2 of 8 tables)", "(Tables 1, 4 and 1 more)". It adds up the lines that the
+paper puts on one, and says there in which part of the room the tables stand
+that have no name: "(3 of 8 tables: North wall 3)". The page, its search and its
+print, the PDF of a sheet and of a day, and the handoff pack's set-up tasks all
+read that one function.
+
+- It is not a note. A note can be an allergy, so a sheet sends its reader to its
+  notes, and a note is taken out when its time is up; the dressing stays, as a
+  table's name does. An erasure rewords both. In a pack's task the dressing stands
+  before " Notes: ", from where the notes are taken out.
+- Only what the planner offers for a table is said: linen for one with no cloth of
+  its own, the rest for one that people dine at.
+- The cloth that was chosen is a line of its own as well, one for each such table
+  (`chosenCloth`): "White linen (6ft Round Table)", and for a poseur table "White
+  Poseur Table Linen", as the hall's list of its stock calls it. The name says
+  what was asked for, not an article of the store: that list counts white cloths
+  for poseur tables alone. Every reader of the sheet's lines treats it as it does
+  the cloth of a rule.
+- The hall's rule brings a black cloth for every 6ft round table and every poseur
+  table (`hallkeeper-accessories.ts`). It is the chosen one where black was chosen,
+  and gives way where white was: no table has two. Where nothing is chosen the rule
+  stands: the plan keeps "None" and "nothing chosen" alike.
+- The changeover between two bookings (`lib/changeover.ts`) counts a place setting
+  and a centrepiece by the tables that have it, and a chair style where not as many
+  tables have it before and after.
+- The hash that tells one version from the next holds the dressing of each table
+  that has any, so a change of nothing else makes a new version, and a layout
+  without dressing keeps the hash it had. A sheet approved before the lines said it
+  has no such field: it is served, printed and checked as it was, with its black
+  cloths, and cannot be renewed, since an approved layout can only be archived. A
+  layout that still waits for its approval waits with the version it was sent with;
+  withdrawn and sent again, it gets a new one whose lines say it.
+- The changes between two packs say when the tables' dressing changed: by the
+  tables' names where both sheets have them, else by the parts of the room. Against
+  a sheet that says nothing of it they say that it can't be compared, never that
+  the plan changed.
+
 ## What the check answers
 
 `GET /public/sheet-check` (`packages/api/src/routes/public-sheet-check.ts`,

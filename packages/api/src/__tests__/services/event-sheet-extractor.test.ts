@@ -12,7 +12,7 @@ import type {
   DoorSchedule,
   EventInstructions,
 } from "@omnitwin/types";
-import { ConfigurationMetadataSchema } from "@omnitwin/types";
+import { ACCESSORY_RULES, ConfigurationMetadataSchema, dressingWords, pieceDressing } from "@omnitwin/types";
 
 // ---------------------------------------------------------------------------
 // Shared fixtures — Trades Hall Grand Hall dimensions + synthetic UUIDs
@@ -325,6 +325,35 @@ describe("extractEventSheet — sourceHash is unchanged when pieces say which ca
 
     const saying = pieces.map((piece, index) => ({ ...piece, assetDefinitionId: index === 0 ? UUID_C : UUID_D }));
     expect(extractEventSheet(baseInput({ placements: saying })).sourceHash).toBe(PRE_T1041_TWO_PIECES_HASH);
+  });
+
+  it("keeps it for a layout with nothing on its tables, and gives another to one whose tables are dressed", () => {
+    const [round, chair] = [makePlacement(UUID_A, "6ft Round Table", "table", -4, 1.5, { groupId: "table-1", notes: "VIP table" }),
+      makePlacement(UUID_B, "Banquet Chair", "chair", -4, 2.4, { groupId: "table-1", rotationY: 3.14159 })];
+    const hashOf = (details: object): string =>
+      extractEventSheet(baseInput({ placements: [{ ...round, dressing: pieceDressing(round, details) }, { ...chair, dressing: pieceDressing(chair, details) }] })).sourceHash;
+    // What the planner saves for a table that nobody has dressed.
+    expect(hashOf({ clothed: false, clothStyle: null, tableSetting: null, chairStyle: null, centerpiece: null })).toBe(PRE_T1041_TWO_PIECES_HASH);
+    const choices = [{ clothed: true, clothStyle: "white" }, { clothed: true, clothStyle: "black" }, { tableSetting: "dinner" }, { chairStyle: "Victoria" }, { centerpiece: "Roses" }, { centerpiece: "Ivy" }];
+    const hashes = choices.map(hashOf);
+    expect(new Set([PRE_T1041_TWO_PIECES_HASH, ...hashes]).size).toBe(choices.length + 1);
+    // Sent again with nothing changed, blanks aside, it is the same plan.
+    expect(hashOf({ centerpiece: "  Roses " })).toBe(hashes[4]);
+  });
+});
+
+describe("extractEventSheet: the cloth its tables take", () => {
+  it("is a white one where white was chosen, and not the rule's black one", () => {
+    const rules: AccessoryMap = new Map(Object.entries(ACCESSORY_RULES));
+    const round = (id: string, details: object): ManifestObjectV2 => {
+      const piece = makePlacement(id, "6ft Round Table", "table", 0, 0);
+      return { ...piece, dressing: pieceDressing(piece, details) };
+    };
+    const { manifest } = extractEventSheet(baseInput({ accessoryMap: rules, placements: [round(UUID_A, { clothed: true, clothStyle: "white" }), round(UUID_B, {})] }));
+    expect(manifest.totals.entries).toEqual([
+      { name: "6ft Round Table", category: "table", qty: 2 }, { name: "Black Round Table Linen", category: "decor", qty: 1 }, { name: "White linen (6ft Round Table)", category: "decor", qty: 1 },
+    ].sort((a, b) => a.name.localeCompare(b.name)));
+    expect(manifest.phases.flatMap((phase) => phase.zones.flatMap((zone) => zone.rows.flatMap((row) => dressingWords([row]))))).toEqual(["White linen (1 of 2 tables)"]);
   });
 });
 

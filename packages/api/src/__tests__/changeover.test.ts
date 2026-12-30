@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   changeoverSplit,
+  pieceDressing,
   type EventInstructions,
   type HallkeeperFloorPlan,
   type HallkeeperSheetV2,
@@ -237,6 +238,68 @@ describe("changeoverBetween: chairs set at tables", () => {
     const changeover = changeoverBetween(FROM, TO, generated(theatre(0)), generated(rounds(1, 10)));
     const chairs = changeover.items.find((item) => item.name === "Banquet chair");
     expect(chairs?.zones.reduce((sum, zone) => sum + zone.after, 0)).toBe(10);
+  });
+});
+
+// The room is dressed by each booking for itself: what the tables of the one
+// before were given is cleared, and what the next one's are given is laid.
+describe("changeoverBetween: what the tables are dressed with", () => {
+  const WHITE = { clothed: true, clothStyle: "white" };
+  const BLACK = { clothed: true, clothStyle: "black" };
+  const DINNER = { tableSetting: "dinner" };
+  const CANDELABRA = { centerpiece: "candelabra" };
+  /** Eight rounds in the hall, those that `details` gives something dressed with it. */
+  const dinner = (details: (index: number) => object): Saved => {
+    const saved = rounds(8, 0);
+    return { ...saved, objects: saved.objects.map((piece, index) => ({ ...piece, dressing: pieceDressing(piece, details(index)) })) };
+  };
+  const all = (details: object): Saved => dinner(() => details);
+  /** Everything but the tables themselves, which stay. */
+  const dressing = (before: Saved, after: Saved, withPlan = true): [string, number, number][] => {
+    const changeover = changeoverBetween(FROM, TO, generated(before, withPlan), generated(after, withPlan));
+    const items = changeover.items.filter((item) => item.name !== "6ft Round Table");
+    expect(items.map((item) => [item.isAccessory, item.phase, item.zones])).toEqual(items.map(() => [true, "dress", []]));
+    return items.map((item) => [item.name, item.before, item.after]);
+  };
+  const BLACK_CLOTH = "Black Round Table Linen";
+  const WHITE_CLOTH = "White linen (6ft Round Table)";
+
+  it("clears and lays the white cloths, the place settings and the centrepieces of two dinners that are dressed alike", () => {
+    const wedding = all({ ...WHITE, ...DINNER, ...CANDELABRA });
+    const laid: [string, number, number][] = [[WHITE_CLOTH, 8, 8], ["Tables with a dinner place setting", 8, 8], ["Tables with the centrepiece candelabra", 8, 8]];
+    expect(dressing(wedding, all({ ...WHITE, ...DINNER, ...CANDELABRA }))).toEqual(laid);
+    // One layout that two bookings share.
+    expect(dressing(wedding, wedding)).toEqual(laid);
+    // Sheets without a plan say it on their lines as well.
+    expect(dressing(wedding, wedding, false)).toEqual(laid);
+  });
+
+  it("clears the cloths of the one colour and lays those of the other", () => {
+    expect(dressing(all(BLACK), all(WHITE))).toEqual([[BLACK_CLOTH, 8, 0], [WHITE_CLOTH, 0, 8]]);
+    expect(dressing(all(WHITE), all(BLACK))).toEqual([[BLACK_CLOTH, 0, 8], [WHITE_CLOTH, 8, 0]]);
+    expect(dressing(all(WHITE), dinner((index) => (index < 3 ? WHITE : {})))).toEqual([[BLACK_CLOTH, 0, 5], [WHITE_CLOTH, 8, 3]]);
+  });
+
+  it("counts a centrepiece alone, and a place setting alone, by the tables that have it", () => {
+    expect(dressing(dinner((index) => (index < 3 ? CANDELABRA : {})), all({}))).toEqual([[BLACK_CLOTH, 8, 8], ["Tables with the centrepiece candelabra", 3, 0]]);
+    expect(dressing(all({}), dinner((index) => (index < 5 ? DINNER : {})))).toEqual([[BLACK_CLOTH, 8, 8], ["Tables with a dinner place setting", 0, 5]]);
+    // The same words in another case are the same thing, as a piece's name is.
+    expect(dressing(all(CANDELABRA), all({ centerpiece: "Candelabra" }))).toEqual([[BLACK_CLOTH, 8, 8], ["Tables with the centrepiece Candelabra", 8, 8]]);
+  });
+
+  it("says the chair style only where not as many tables have it", () => {
+    const gold = { chairStyle: "Chiavari gold" };
+    expect(dressing(all(gold), all(gold))).toEqual([[BLACK_CLOTH, 8, 8]]);
+    expect(dressing(all(gold), dinner((index) => (index < 6 ? gold : {})))).toEqual([[BLACK_CLOTH, 8, 8], ["Tables with the chair style Chiavari gold", 8, 6]]);
+    const changed = changeoverBetween(FROM, TO, generated(all(gold)), generated(all({ chairStyle: "Chiavari silver" })));
+    expect(changed.items.slice(2).map((item) => [item.name, item.category, item.before, item.after])).toEqual([
+      ["Tables with the chair style Chiavari gold", "chair", 8, 0], ["Tables with the chair style Chiavari silver", "chair", 0, 8],
+    ]);
+  });
+
+  it("says nothing of it for a room whose tables nobody dressed", () => {
+    expect(dressing(all({}), all({}))).toEqual([[BLACK_CLOTH, 8, 8]]);
+    expect(changeoverBetween(FROM, TO, generated(theatre(20)), generated(theatre(20))).items).toHaveLength(1);
   });
 });
 
