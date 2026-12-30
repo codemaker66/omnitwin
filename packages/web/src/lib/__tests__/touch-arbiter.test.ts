@@ -103,7 +103,6 @@ describe("TouchArbiter", () => {
     expect(arbiter.refuseLift()).toBe("orbit");
     expect(arbiter.move(FIRST, 400, 160, 380)).toBe("orbit");
     expect(arbiter.release(FIRST, 600, 160, 380)).toEqual({ kind: "none" });
-    expect(arbiter.liftCancelled).toBe(false);
     expect(arbiter.idle).toBe(true);
   });
 
@@ -114,12 +113,11 @@ describe("TouchArbiter", () => {
     expect(arbiter.tick(LIFT_HOLD_MS)).toBe("lift");
   });
 
-  it("returns a lifted piece when a second finger lands", () => {
+  it("gives a lift up to the pair when a second finger lands", () => {
     const arbiter = new TouchArbiter();
     pressed(arbiter, { onPiece: true });
     arbiter.tick(LIFT_HOLD_MS);
     expect(arbiter.press({ pointerId: SECOND, at: 400, x: 200, y: 500, armed: false, onPiece: false })).toBe("two");
-    expect(arbiter.liftCancelled).toBe(true);
   });
 
   it("looks round on a slow swipe when nothing is armed, before a hold could lift", () => {
@@ -155,7 +153,6 @@ describe("TouchArbiter", () => {
     arbiter.tick(LIFT_HOLD_MS);
     arbiter.cancel();
     expect(arbiter.mode).toBe("idle");
-    expect(arbiter.liftCancelled).toBe(true);
   });
 
   it("ignores pointers it never saw pressed", () => {

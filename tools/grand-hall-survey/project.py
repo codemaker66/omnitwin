@@ -12,8 +12,7 @@ import numpy as np
 from PIL import Image
 
 Image.MAX_IMAGE_PIXELS = None
-HERE = os.path.dirname(os.path.abspath(__file__))
-VIEWS = HERE         # where load_views looks; tools/surveyed-rooms points it at a room's own views
+VIEWS = os.path.join(os.getcwd(), "views")   # the work directory's views, which tools/surveyed-rooms writes and points this at
 STATION_IDS = None   # a room's station ids, set by tools/surveyed-rooms; None: the Grand Hall's, scan_000 to scan_<max_index>
 DATA = os.path.join(os.getcwd(), "data")
 FACES = [((1, 0, 0), (0, 0, 1)), ((-1, 0, 0), (0, 0, 1)), ((0, 1, 0), (0, 0, 1)),
@@ -35,7 +34,7 @@ DIRS = np.array([d for d, _ in FACES], float)
 
 
 def load_views(name):
-    """A view list kept beside these tools (views-walls.json, views-ceiling.json, ...)."""
+    """A view list of the build in the work directory (views-walls.json, views-ceiling.json)."""
     return json.load(open(os.path.join(VIEWS, name)))
 
 

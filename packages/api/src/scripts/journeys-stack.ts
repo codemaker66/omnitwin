@@ -1,17 +1,20 @@
 import { randomUUID } from "node:crypto";
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createServer, type Server } from "node:http";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { rotaInstant, ruledDecision, ruledNextStep } from "@omnitwin/types";
 import type { FastifyInstance } from "fastify";
 import { Pool } from "pg";
-import type { JourneyPerson, JourneysManifest } from "./journeys-seed.js";
+import { cardStandIn, requireCardsAtTheStandIn, sendCardsToTheStandIn } from "./journeys-card-stand-in.js";
+import type { JourneyBooking, JourneyPerson, JourneysManifest } from "./journeys-seed.js";
 import {
-  journeysDatabaseUrl, requireMailStandIn, requireStackDatabase, stackEnvironment, stackMode,
-  JOURNEYS_API_ORIGIN, JOURNEYS_API_PORT, JOURNEYS_CONTROL_ORIGIN, JOURNEYS_CONTROL_PORT, JOURNEYS_DATABASE,
-  JOURNEYS_DATABASE_VARIABLE, JOURNEYS_HOST, JOURNEYS_WEB_ORIGIN,
+  journeysDatabaseUrl, requireCardStandIn, requireMailStandIn, requireStackDatabase, stackEnvironment, stackMode,
+  CARD_STAND_IN_KEY, CARD_STAND_IN_SIGNING_SECRET, JOURNEYS_API_ORIGIN, JOURNEYS_API_PORT, JOURNEYS_CONTROL_ORIGIN, JOURNEYS_CONTROL_PORT,
+  JOURNEYS_DATABASE, JOURNEYS_DATABASE_VARIABLE, JOURNEYS_HOST, JOURNEYS_MAIL_FROM, JOURNEYS_WEB_ORIGIN,
 } from "./journeys-stack-target.js";
+import { answer, readBody } from "./stand-in-http.js";
 import type { FUZZ_DATABASE } from "./fuzz/target.js";
 import { startedWithThisFile } from "../lib/operator-script.js";
 
@@ -37,15 +40,18 @@ import { startedWithThisFile } from "../lib/operator-script.js";
 //      is asked which database it is before anything is dropped;
 //   5. the seed: the journeys' venue (journeys-seed.ts);
 //   6. on the control port: a stand-in mail provider, which keeps what it is
-//      sent and sends nothing, and the seed's manifest for the journeys;
+//      sent and sends nothing; a stand-in card provider, which takes no card
+//      and moves no money (journeys-card-stand-in.ts); and the seed's manifest
+//      for the journeys;
 //   7. the API, in test mode, listening on this machine only. A serving stack
 //      says it is ready only once the API's own readiness check answers that
 //      its database is reached and migrated, and says why when it does not.
 //
 // --check instead reads each seeded record back through the routes the
 // journeys end on, as the people they sign in as, and does the server's half
-// of the two journeys that write. It needs no browser, and it never says it is
-// ready, so no journey can start against the records it changes.
+// of the journeys of jobs 2, 4, 5, 7, 8, 9, 17, 18 and 21, which write. It needs no
+// browser, and it never says it is ready, so no journey can start against the
+// records it changes.
 // ---------------------------------------------------------------------------
 
 const apiRoot = resolve(import.meta.dirname, "../..");
@@ -87,6 +93,9 @@ interface KeptMessage {
   readonly from: unknown;
   readonly to: unknown;
   readonly subject: unknown;
+  readonly html: unknown;
+  /** The send's own key, when it was given one. */
+  readonly key: string | null;
 }
 
 /** The stack's control port: held for the stack's whole life, it is also the stack's lock on this machine. */
@@ -101,39 +110,20 @@ export interface Control {
   readonly close: () => Promise<void>;
 }
 
-function readBody(request: IncomingMessage): Promise<string> {
-  return new Promise((resolveBody, reject) => {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    request.on("data", (chunk: Buffer) => {
-      size += chunk.length;
-      if (size > 2_000_000) {
-        reject(new Error("too large"));
-        request.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    request.on("end", () => { resolveBody(Buffer.concat(chunks).toString("utf8")); });
-    request.on("error", reject);
-  });
-}
-
-function answer(response: ServerResponse, status: number, body: unknown): void {
-  response.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-  response.end(JSON.stringify(body));
-}
-
 const HELD_ELSEWHERE = `Another journeys' stack, or another program, holds ${JOURNEYS_CONTROL_ORIGIN} on this machine, so this one stopped before it changed anything. Stop the other first.`;
 
 /**
  * Claims the stack's control port, on this machine only, before anything is
  * changed: a second stack is refused here, while the first still has its
  * database. The port answers for the stand-in mail provider (as the provider
- * does, keeping each message), hands the journeys the seed's manifest, and
- * says whether the stack is ready: not until a serving stack's API is.
+ * does, keeping each message) and for the stand-in card provider, hands the
+ * journeys the seed's manifest, and says whether the stack is ready: not until
+ * a serving stack's API is.
  */
 export function claimStack(): Promise<Control> {
+  const cards = cardStandIn({ key: CARD_STAND_IN_KEY, signingSecret: CARD_STAND_IN_SIGNING_SECRET, reportsTo: `${JOURNEYS_API_ORIGIN}/webhooks/stripe` });
+  /** What was taken under each key, for as long as the stack stands. */
+  const takenUnder = new Map<string, { readonly text: string; readonly answered: unknown }>();
   const server = createServer((request, response) => {
     const path = new URL(request.url ?? "/", JOURNEYS_CONTROL_ORIGIN).pathname;
     if (request.method === "GET" && path === "/journeys/ready") {
@@ -145,14 +135,29 @@ export function claimStack(): Promise<Control> {
       answer(response, 200, { messages: control.messages });
     } else if (request.method === "POST" && (path === "/emails" || path === "/emails/batch")) {
       readBody(request).then((text) => {
+        const given = request.headers["idempotency-key"];
+        const key = typeof given === "string" && given !== "" ? given : null;
+        // As the provider does for a day: a key it knows, with the same words, is answered with the email it took and
+        // makes no other; with other words it is refused.
+        const before = key === null ? undefined : takenUnder.get(key);
+        if (before !== undefined) {
+          if (before.text === text) answer(response, 200, before.answered);
+          else answer(response, 409, { statusCode: 409, name: "invalid_idempotent_request", message: "This key was used for another message" });
+          return;
+        }
         const parsed: unknown = JSON.parse(text);
         const kept = (Array.isArray(parsed) ? parsed : [parsed]).map((message: unknown): KeptMessage => {
           const fields: Record<string, unknown> = typeof message === "object" && message !== null ? { ...message } : {};
-          return { id: randomUUID(), at: new Date().toISOString(), from: fields["from"], to: fields["to"], subject: fields["subject"] };
+          return { id: randomUUID(), at: new Date().toISOString(), from: fields["from"], to: fields["to"], subject: fields["subject"], html: fields["html"], key };
         });
         control.messages.push(...kept);
-        answer(response, 200, Array.isArray(parsed) ? { data: kept.map((message) => ({ id: message.id })) } : { id: kept[0]?.id });
+        const answered = Array.isArray(parsed) ? { data: kept.map((message) => ({ id: message.id })) } : { id: kept[0]?.id };
+        if (key !== null) takenUnder.set(key, { text, answered });
+        answer(response, 200, answered);
       }).catch(() => { answer(response, 400, { name: "validation_error", message: "The stand-in could not read that message" }); });
+    } else if (cards.answersFor(path)) {
+      cards.answer(request, response, path)
+        .catch(() => { answer(response, 500, { error: { type: "api_error", message: "The stand-in could not answer that" } }); });
     } else {
       answer(response, 404, { name: "not_found", message: "The journeys' stand-in answers only what the stack uses" });
     }
@@ -198,8 +203,6 @@ async function untilReady(): Promise<string | null> {
   }
 }
 
-// --- The stack's own check -------------------------------------------------
-
 interface Answer { readonly status: number; readonly body: unknown }
 
 /** The test-only identity the API accepts in test mode: the person as a JSON token. */
@@ -237,7 +240,7 @@ function fieldOf(value: unknown, name: string): unknown {
 
 /**
  * Reads the seed back through the API as the journeys will, and does the
- * server's half of the two journeys that write. Returns what failed; none
+ * server's half of the journeys of jobs 2, 4, 5, 7, 8, 9, 12, 13, 17, 18 and 21. Returns what failed; none
  * means every record answers.
  */
 async function checkStack(manifest: JourneysManifest, control: Control): Promise<readonly string[]> {
@@ -256,6 +259,28 @@ async function checkStack(manifest: JourneysManifest, control: Control): Promise
   hold("the API answers that its database is reached and migrated", health.status === 200, health);
   hold("a request with no identity is refused", (await ask(null, "GET", calendar("2031-06-13T23:00:00.000Z", "2031-06-14T23:00:00.000Z"))).status === 401);
 
+  // Job 2: the enquiry waiting for its answer, then the server's half of the reply, pressed twice as after a lost answer.
+  const { replyToAnEnquiry } = manifest;
+  const letters = `/enquiries/${replyToAnEnquiry.enquiryId}/replies`;
+  const waiting = await ask(people.sales, "GET", letters);
+  const sending = fieldOf(dataOf(waiting), "sending");
+  hold("job 2: nobody has written to them yet, and sales may", waiting.status === 200 && rowsOf(fieldOf(dataOf(waiting), "replies")).length === 0
+    && fieldOf(sending, "refusal") === null && fieldOf(sending, "to") === replyToAnEnquiry.email && fieldOf(sending, "testVenue") === false, waiting);
+  for (const outsider of [people.hallkeeper, people.client]) {
+    hold(`job 2: the ${outsider.role} may not read what the venue wrote`, (await ask(outsider, "GET", letters)).status === 403);
+  }
+  const letter = { clientKey: randomUUID(), subject: "Your enquiry", body: "Dear Isla,\n\nThank you.", seen: fieldOf(dataOf(waiting), "seen") };
+  const wrote = await ask(people.sales, "POST", letters, letter);
+  const reply = fieldOf(dataOf(wrote), "reply");
+  hold("job 2: sales send the reply, and its email has gone", wrote.status === 201 && fieldOf(fieldOf(reply, "email"), "state") === "sent", wrote);
+  const wroteAgain = await ask(people.sales, "POST", letters, letter);
+  hold("job 2: the same press again finds the letter it made", wroteAgain.status === 200 && fieldOf(dataOf(wroteAgain), "replay") === true
+    && fieldOf(fieldOf(dataOf(wroteAgain), "reply"), "id") === fieldOf(reply, "id"), wroteAgain);
+  const [message] = control.messages;
+  hold("job 2: one message, to them, in the venue's name, under the letter's own key", control.messages.length === 1
+    && message?.to === replyToAnEnquiry.email && message.from === JOURNEYS_MAIL_FROM
+    && message.key === `enquiry-reply:${replyToAnEnquiry.enquiryId}:${String(fieldOf(reply, "id"))}`, control.messages);
+
   // Job 3: one day across the rooms, as the venue's admin reads it back and as sales asks it.
   const { checkADate, moveAHold, today } = manifest;
   const day = await ask(people.admin, "GET", calendar("2031-06-13T23:00:00.000Z", "2031-06-14T23:00:00.000Z"));
@@ -270,6 +295,29 @@ async function checkStack(manifest: JourneysManifest, control: Control): Promise
   hold("job 3: nothing is in the free room", !dayEntries.some((entry) => entry["spaceId"] === checkADate.freeRoom.id));
   hold("job 3: sales, who asks the date, may read the day", (await ask(people.sales, "GET", calendar("2031-06-13T23:00:00.000Z", "2031-06-14T23:00:00.000Z"))).status === 200);
   hold("job 3: the client may not read the venue's Diary", (await ask(people.client, "GET", calendar("2031-06-13T23:00:00.000Z", "2031-06-14T23:00:00.000Z"))).status === 403);
+
+  // Job 4: the venue's rule, who may set it, and the hold as the Diary's form sends it, filled from that rule.
+  const { placeAHold } = manifest;
+  const holdRule = `/venues/${venue.id}/hold-rule`;
+  const ruled = await ask(people.staff, "GET", holdRule);
+  hold("job 4: staff read the venue's rule for a new hold", ruled.status === 200 && fieldOf(dataOf(ruled), "timeZone") === venue.timeZone
+    && Object.entries(placeAHold.rule).every(([name, value]) => fieldOf(fieldOf(dataOf(ruled), "rule"), name) === value), ruled);
+  const sellersRule = await ask(people.sales, "PUT", holdRule, { rule: null, seen: 1 });
+  hold("job 4: sales may read it and not set it", sellersRule.status === 403 && (await ask(people.sales, "GET", holdRule)).status === 200, sellersRule.status);
+  const startMs = rotaInstant(placeAHold.date, 17 * 60, venue.timeZone);
+  const nowMs = Date.now();
+  const { ms: decisionMs } = ruledDecision(placeAHold.rule, { nowMs, startMs, timeZone: venue.timeZone });
+  const nextStepMs = decisionMs === null ? null : ruledNextStep(placeAHold.rule, { nowMs, decisionMs, timeZone: venue.timeZone });
+  if (decisionMs === null || nextStepMs === null) throw new Error("The rule of the journeys' venue gives a new hold no date");
+  const placed = await ask(people.staff, "POST", "/bookings/from-enquiry", {
+    enquiryId: placeAHold.enquiryId, spaceId: placeAHold.room.id, startsAt: new Date(startMs).toISOString(), endsAt: new Date(startMs + 6 * 3_600_000).toISOString(),
+    rank: 1, decisionAt: new Date(decisionMs).toISOString(), ownerUserId: people.staff.id, nextAction: placeAHold.rule.nextStep, nextActionDueAt: new Date(nextStepMs).toISOString(),
+  }, randomUUID());
+  hold("job 4: staff place the hold for the enquiry", placed.status === 201, placed);
+  const standing = dataOf(await ask(people.admin, "GET", `/bookings/${String(fieldOf(dataOf(placed), "id"))}`));
+  hold("job 4: read back by the admin, it is decided and followed up on the rule's days", fieldOf(standing, "kind") === "hold"
+    && Date.parse(String(fieldOf(standing, "decisionAt"))) === decisionMs && fieldOf(standing, "nextAction") === placeAHold.rule.nextStep
+    && Date.parse(String(fieldOf(standing, "nextActionDueAt"))) === nextStepMs, standing);
 
   // Job 5: the hold as seeded, then the server's half of the move, and the read-back.
   const before = dataOf(await ask(people.admin, "GET", `/bookings/${moveAHold.hold.bookingId}`));
@@ -290,6 +338,103 @@ async function checkStack(manifest: JourneysManifest, control: Control): Promise
   hold("job 5: read back by the admin, the hold stands at its new time, still 1st option in its room",
     Date.parse(String(fieldOf(after, "startsAt"))) === Date.parse(moved.startsAt) && Date.parse(String(fieldOf(after, "endsAt"))) === Date.parse(moved.endsAt)
     && fieldOf(after, "rank") === 1 && fieldOf(after, "spaceId") === moveAHold.hold.roomId && fieldOf(after, "kind") === "hold", after);
+
+  // Job 8: the deposits still to come, the server's half of both ways one is paid, and who may not write one down.
+  const { byCard, byHand, notOnRecord } = manifest.recordADeposit;
+  const toCome = async (): Promise<{ readonly count: unknown; readonly ids: readonly unknown[] }> => {
+    const listed = await ask(people.sales, "GET", "/proposals/desk?deposit=to_come&limit=100");
+    return { count: fieldOf(listed.body, "depositsToCome"), ids: rowsOf(dataOf(listed)).map((row) => row["id"]) };
+  };
+  const owed = await toCome();
+  hold("job 8: the deposits not on record are the seeded ones", owed.ids.includes(byCard.proposalId) && owed.ids.includes(byHand.proposalId)
+    && owed.ids.length === notOnRecord && owed.count === notOnRecord, owed);
+  const linked = dataOf(await ask(null, "GET", `/proposal-share/${byCard.linkToken}/deposit`));
+  const wanted = fieldOf(linked, "request");
+  hold("job 8: the client's link asks for the deposit by card, in test mode", fieldOf(linked, "mode") === "test" && fieldOf(linked, "payable") === true
+    && fieldOf(wanted, "id") === byCard.requestId && fieldOf(wanted, "amountMinor") === byCard.amountMinor && fieldOf(wanted, "state") === "requested", linked);
+  const opened = await ask(null, "POST", `/proposal-share/${byCard.linkToken}/deposit/checkout`, { requestId: byCard.requestId });
+  const page = fieldOf(dataOf(opened), "url");
+  hold("job 8: Pay opens the card provider's own page", typeof page === "string" && page.startsWith("https://checkout.stripe.com/"), opened);
+  const paid = await fetch(`${JOURNEYS_CONTROL_ORIGIN}${typeof page === "string" ? new URL(page).pathname : "/"}`, { method: "POST" });
+  hold("job 8: the payment made on that page is reported, and the API takes the report", paid.status === 200, paid.status);
+  const byTheCard = rowsOf(fieldOf(dataOf(await ask(people.admin, "GET", `/proposals/${byCard.proposalId}/deposit`)), "requests"));
+  hold("job 8: read back by the admin, the deposit is paid", byTheCard.length === 1 && byTheCard[0]?.["state"] === "paid", byTheCard);
+  const venuesToday = fieldOf(dataOf(await ask(people.sales, "GET", `/proposals/${byHand.proposalId}/payments`)), "today");
+  const received = {
+    direction: "received", amountMinor: byHand.amountMinor, method: "bank_transfer", paidOn: venuesToday, depositRequestId: byHand.requestId, reference: null, note: null,
+  };
+  const keepersPayment = await ask(people.hallkeeper, "POST", `/proposals/${byHand.proposalId}/payments`, received, randomUUID());
+  hold("job 8: the hallkeeper may not write a payment down", keepersPayment.status === 403, keepersPayment.status);
+  const writtenDown = await ask(people.sales, "POST", `/proposals/${byHand.proposalId}/payments`, received, randomUUID());
+  hold("job 8: sales write down the payment the venue took itself", writtenDown.status === 201, writtenDown);
+  const onRecord = dataOf(await ask(people.admin, "GET", `/proposals/${byHand.proposalId}/payments`));
+  hold("job 8: read back by the admin, one payment, held", rowsOf(fieldOf(onRecord, "payments")).length === 1 && fieldOf(onRecord, "heldMinor") === byHand.amountMinor, onRecord);
+  const left = await toCome();
+  hold("job 8: neither is among those not on record any more", !left.ids.includes(byCard.proposalId) && !left.ids.includes(byHand.proposalId)
+    && left.count === notOnRecord - 2, left);
+
+  // Job 7, after job 8, whose count of deposits its acceptance would add to: both ways an agreement is signed, and who may not write one down.
+  const { onTheLink, onPaper, terms, notSigned } = manifest.recordAnAgreement;
+  const unsigned = async (): Promise<{ readonly count: unknown; readonly ids: readonly unknown[] }> => {
+    const listed = await ask(people.sales, "GET", "/proposals/desk?agreement=unsigned&limit=100");
+    return { count: fieldOf(listed.body, "agreementsUnsigned"), ids: rowsOf(dataOf(listed)).map((row) => row["id"]) };
+  };
+  const toSign = await unsigned();
+  hold("job 7: the agreements not signed are the seeded ones", toSign.ids.includes(onPaper.proposalId) && !toSign.ids.includes(onTheLink.proposalId)
+    && toSign.ids.length === notSigned && toSign.count === notSigned, toSign);
+  const accepted = await ask(null, "POST", `/proposal-share/${onTheLink.linkToken}/approve`, { version: 1, authorName: onTheLink.clientName });
+  hold("job 7: the client accepts on their link", accepted.status === 200, accepted);
+  const prepared = dataOf(await ask(null, "GET", `/proposal-share/${onTheLink.linkToken}/contract`));
+  const agreement = fieldOf(prepared, "contract");
+  hold("job 7: the agreement is there at once, from the venue's own terms, to be signed", fieldOf(agreement, "version") === 1 && fieldOf(agreement, "signable") === true
+    && fieldOf(fieldOf(agreement, "document"), "terms") === terms, prepared);
+  const signedThere = await ask(null, "POST", `/proposal-share/${onTheLink.linkToken}/contract/sign`, {
+    contractVersion: 1, documentHash: fieldOf(agreement, "documentHash"), signerName: onTheLink.clientName, consent: true, consentStatement: fieldOf(prepared, "consentStatement"),
+  });
+  hold("job 7: the client signs it on their link", signedThere.status === 201, signedThere);
+  const standsAs = async (proposalId: string): Promise<unknown> => fieldOf(fieldOf(dataOf(await ask(people.admin, "GET", `/proposals/${proposalId}/agreement`)), "agreement"), "state");
+  const onTheirLink = await standsAs(onTheLink.proposalId);
+  hold("job 7: read back by the admin, it is signed on the link", onTheirLink === "signed", onTheirLink);
+  const beside = dataOf(await ask(people.sales, "GET", `/proposals/${onPaper.proposalId}/agreement`));
+  const place = fieldOf(beside, "toRecord");
+  const byHandOnPaper = {
+    contractVersion: fieldOf(place, "contractVersion"), documentHash: fieldOf(place, "documentHash"), signerName: onPaper.clientName, how: "paper", signedOn: fieldOf(beside, "today"), note: null,
+  };
+  const keepersSignature = await ask(people.hallkeeper, "POST", `/proposals/${onPaper.proposalId}/contract/signature`, byHandOnPaper, randomUUID());
+  hold("job 7: the hallkeeper may not write a signature down", keepersSignature.status === 403, keepersSignature.status);
+  const signatureWritten = await ask(people.sales, "POST", `/proposals/${onPaper.proposalId}/contract/signature`, byHandOnPaper, randomUUID());
+  hold("job 7: sales write down that it was signed on paper", signatureWritten.status === 201, signatureWritten);
+  const onPaperNow = await standsAs(onPaper.proposalId);
+  hold("job 7: read back by the admin, it is on record as signed", onPaperNow === "recorded", onPaperNow);
+  const stillWaiting = await unsigned();
+  hold("job 7: neither is among those not signed any more", !stillWaiting.ids.includes(onPaper.proposalId) && !stillWaiting.ids.includes(onTheLink.proposalId)
+    && stillWaiting.count === notSigned - 1, stillWaiting);
+
+  // Job 9: the one hold the venue's rule lets somebody confirm, who may, what the confirmation keeps, and who is told.
+  const { ready, alsoHeld, proposalId, amountMinor } = manifest.confirmABooking;
+  const readyPath = `/bookings/ready-to-confirm?${new URLSearchParams({ venueId: venue.id }).toString()}`;
+  const offered = dataOf(await ask(people.staff, "GET", readyPath));
+  const first = fieldOf(offered, "first");
+  hold("job 9: staff are offered the hold that is accepted, signed and paid for, and no other", fieldOf(fieldOf(first, "booking"), "id") === ready.bookingId
+    && fieldOf(offered, "others") === 0 && fieldOf(fieldOf(first, "readiness"), "proposalId") === proposalId, offered);
+  const managerAsks = await ask(people.manager, "GET", readyPath);
+  hold("job 9: the manager, who does not write the Diary, is offered none", managerAsks.status === 403, managerAsks.status);
+  const confirming = (one: JourneyBooking): Record<string, unknown> =>
+    ({ toState: "ink", seen: { state: "hold", spaceId: one.roomId, eventId: one.eventId, startsAt: one.startsAt, endsAt: one.endsAt } });
+  const tooSoon = await ask(people.staff, "POST", `/bookings/${alsoHeld.bookingId}/transition`, confirming(alsoHeld), randomUUID());
+  hold("job 9: a hold without what the rule asks for is not confirmed", tooSoon.status === 409 && fieldOf(tooSoon.body, "code") === "CONFIRM_RULE_NOT_MET", tooSoon);
+  const press = randomUUID();
+  const confirmed = await ask(people.staff, "POST", `/bookings/${ready.bookingId}/transition`, confirming(ready), press);
+  hold("job 9: staff confirm the hold that is ready", confirmed.status === 200 && fieldOf(dataOf(confirmed), "kind") === "ink", confirmed);
+  await ask(people.staff, "POST", `/bookings/${ready.bookingId}/transition`, confirming(ready), press);
+  const rests = dataOf(await ask(people.admin, "GET", `/bookings/${ready.bookingId}/readiness`));
+  const kept = rowsOf(fieldOf(rests, "confirmations"));
+  hold("job 9: read back by the admin, one confirmation, by whom and on what, though the press was sent twice", kept.length === 1
+    && kept[0]?.["confirmedBy"] === people.staff.name && kept[0]["told"] === 1
+    && fieldOf(fieldOf(kept[0]["basis"], "deposit"), "onRecordMinor") === amountMinor, kept);
+  const theirs = rowsOf(dataOf(await ask(people.sales, "GET", "/notifications?status=all&limit=100")))
+    .filter((notice) => String(notice["actionPath"]).endsWith(`booking=${alsoHeld.bookingId}`));
+  hold("job 9: whoever holds that time as well has been told once", theirs.length === 1, theirs);
 
   // Job 10: the client, found by name as staff find them, then their file, and who may not have either.
   const { findAClient } = manifest;
@@ -312,6 +457,62 @@ async function checkStack(manifest: JourneysManifest, control: Control): Promise
   hold("job 10: the hallkeeper may not open the People Book person", keeper.status === 403, keeper.status);
   const asked = await ask(people.client, "GET", search);
   hold("job 10: a client may not search the venue's clients", asked.status === 403, asked.status);
+
+  // Job 11: whom the words are about, then the note kept, the same press again, and the read-back.
+  const { writeANote } = manifest;
+  const notes = `/venues/${venue.id}/notes`;
+  const noteWords = `${writeANote.name} rang, wants 120 chairs not 100`;
+  const about = await ask(people.sales, "POST", `${notes}/about`, { words: noteWords });
+  const [whom, ...others] = rowsOf(fieldOf(dataOf(about), "found"));
+  hold("job 11: the words name one person, with the deal they have open", about.status === 200 && fieldOf(dataOf(about), "clear") === true && others.length === 0
+    && fieldOf(whom?.["links"], "contact") === writeANote.contactId && fieldOf(whom?.["links"], "deal") === writeANote.deal.id
+    && whom?.["occasion"] === writeANote.deal.occasion && whom["day"] === writeANote.deal.date, about);
+  const byKeeper = await ask(people.hallkeeper, "POST", `${notes}/about`, { words: noteWords });
+  hold("job 11: the hallkeeper is told of nobody", byKeeper.status === 200 && rowsOf(fieldOf(dataOf(byKeeper), "found")).length === 0, byKeeper);
+  const notePress = randomUUID();
+  const call = { kind: "call", direction: "in", words: noteWords, links: { contact: writeANote.contactId, deal: writeANote.deal.id } };
+  const noteKept = await ask(people.sales, "POST", notes, call, notePress);
+  const again = await ask(people.sales, "POST", notes, call, notePress);
+  hold("job 11: the call is kept, and the same press again is the same note", noteKept.status === 201 && again.status === 200
+    && fieldOf(dataOf(noteKept), "id") === fieldOf(dataOf(again), "id"), { kept: noteKept, again });
+  const onThem = rowsOf(fieldOf(dataOf(await ask(people.admin, "GET", `${notes}?${new URLSearchParams({ contact: writeANote.contactId }).toString()}`)), "notes"));
+  hold("job 11: read back by the admin, one call on the person, by whoever wrote it", onThem.length === 1 && onThem[0]?.["words"] === noteWords
+    && onThem[0]["direction"] === "in" && onThem[0]["author"] === people.sales.name, onThem);
+
+  // Job 13: the way to the approved sheet from the first screen, the sheet as it was printed, the change as the page
+  // sends it, and what the floor and the old copy are told.
+  const { changeALine } = manifest;
+  const changedEvent = String(changeALine.booking.eventId);
+  const sheetPath = `/hallkeeper/${changeALine.configurationId}/v2?eventId=${changedEvent}`;
+  const lineOf = (sheet: unknown): Record<string, unknown> | undefined => rowsOf(fieldOf(sheet, "phases")).flatMap((phase) => rowsOf(phase["zones"]))
+    .flatMap((zone) => rowsOf(zone["rows"])).find((row) => row["name"] === changeALine.line.name);
+  const nextSheets = `/hallkeeper/venues/${manifest.venue.id}/next-sheets`;
+  const named = dataOf(await ask(people.staff, "GET", nextSheets));
+  // Job 12's dinner dance has an approved layout too, later in the week.
+  hold("job 13: the first screen names tomorrow's approved sheet first, then the dinner dance's, and no other", fieldOf(named, "more") === 0
+    && rowsOf(fieldOf(named, "sheets")).map((one) => `${String(one["configurationId"])} ${String(one["eventId"])} ${String(one["title"])}`).join()
+      === [
+        `${changeALine.configurationId} ${changedEvent} ${changeALine.booking.title}`,
+        `${manifest.finalNumbers.configurationId} ${manifest.finalNumbers.dinner.eventId} ${manifest.finalNumbers.dinner.title}`,
+      ].join(), named);
+  hold("job 13: sales, who open no sheet, are not told of it", (await ask(people.sales, "GET", nextSheets)).status === 403);
+  const approvedSheet = dataOf(await ask(people.staff, "GET", sheetPath));
+  const tables = lineOf(approvedSheet);
+  hold("job 13: the sheet is approved, has the tables on one line, and staff may change it", tables?.["qty"] === changeALine.line.quantity
+    && fieldOf(fieldOf(approvedSheet, "lineChanges"), "version") === 1 && fieldOf(fieldOf(approvedSheet, "lineChanges"), "mayChange") === true, approvedSheet);
+  const copy = new URL(String(fieldOf(fieldOf(approvedSheet, "paperCheck"), "url"))).search;
+  const linePress = { version: 1, forEvent: changedEvent, rowKey: tables?.["key"], read: 0, quantity: 13 };
+  const lineChanges = `/hallkeeper/${changeALine.configurationId}/line-changes?eventId=${changedEvent}`;
+  hold("job 13: a hallkeeper may not change a line", (await ask(people.hallkeeper, "POST", lineChanges, linePress, randomUUID())).status === 403);
+  const lineKey = randomUUID();
+  const changedLine = await ask(people.staff, "POST", lineChanges, linePress, lineKey);
+  hold("job 13: staff change the line, and the same press again finds the change it made", changedLine.status === 201
+    && (await ask(people.staff, "POST", lineChanges, linePress, lineKey)).status === 200, changedLine);
+  hold("job 13: the floor is asked to look, once",
+    rowsOf(dataOf(await ask(people.hallkeeper, "GET", `/events/${changedEvent}/changes-awaiting-acknowledgement`))).length === 1);
+  const oldCopy = dataOf(await ask(null, "GET", `/public/sheet-check${copy}`));
+  hold("job 13: the copy printed before is out of date for its line", fieldOf(oldCopy, "state") === "superseded" && fieldOf(oldCopy, "lines") === "changed", oldCopy);
+  hold("job 13: read back by the admin, the sheet has the new number", lineOf(dataOf(await ask(people.admin, "GET", sheetPath)))?.["qty"] === 13);
 
   // Jobs 16 and 17: today, then the server's half of the observation, and the read-back.
   const now = around(today.confirmed.startsAt, today.confirmed.endsAt);
@@ -336,11 +537,88 @@ async function checkStack(manifest: JourneysManifest, control: Control): Promise
     facts.length === 1 && facts[0]?.["kind"] === "set" && facts[0]["bookingId"] === today.confirmed.bookingId
     && facts[0]["actorUserId"] === people.hallkeeper.id && facts[0]["actorRole"] === "hallkeeper", facts);
 
-  hold("no message was handed to the mail provider by any of this", control.messages.length === 0, control.messages.length);
+  // Job 18: the client asks on their own event, the office answers in words, and the client reads who had it and what was said.
+  const { eventId } = manifest.answerAClient;
+  const theirRequests = `/events/${eventId}/requests`;
+  const waitingFor = async (person: JourneysManifest["people"]["admin"]): Promise<Answer> => ask(person, "GET", "/requests/waiting");
+  const unasked = await ask(people.client, "GET", theirRequests);
+  hold("job 18: today's dinner is the client's own event, and they have asked for nothing", unasked.status === 200 && rowsOf(dataOf(unasked)).length === 0, unasked);
+  hold("job 18: nobody waits for the office yet", fieldOf(dataOf(await waitingFor(people.manager)), "count") === 0);
+  const wish = { bookingId: today.confirmed.bookingId, kind: "chairs", quantity: 10, urgency: "soon", detail: "Ten more for the top table, please.", idempotencyKey: randomUUID() };
+  const keepersAsk = await ask(people.hallkeeper, "POST", theirRequests, { ...wish, idempotencyKey: randomUUID() });
+  hold("job 18: nobody at the venue may ask at the client's door", keepersAsk.status === 403, keepersAsk.status);
+  const wished = await ask(people.client, "POST", theirRequests, wish, wish.idempotencyKey);
+  hold("job 18: the client asks, and nobody has it", wished.status === 201 && fieldOf(dataOf(wished), "state") === "sent" && fieldOf(dataOf(wished), "ownerName") === null, wished);
+  hold("job 18: the office is told that one waits", fieldOf(dataOf(await waitingFor(people.manager)), "count") === 1);
+  hold("job 18: sales, who may not answer, is told of none", (await waitingFor(people.sales)).status === 403);
+  const words = "They are at your table now.";
+  const answered = await ask(people.manager, "PATCH", `/requests/${String(fieldOf(dataOf(wished), "id"))}`, { to: "resolved", outcome: "done", note: words, expectedState: "sent" }, randomUUID());
+  hold("job 18: the office answers it with words, in one step", answered.status === 200, answered);
+  const told = rowsOf(dataOf(await ask(people.client, "GET", theirRequests)));
+  hold("job 18: the client reads that it is done, the words, and who had it", told.length === 1 && told[0]?.["state"] === "resolved" && told[0]["outcome"] === "done"
+    && told[0]["outcomeNote"] === words && told[0]["ownerName"] === people.manager.name, told);
+
+  // Job 21: the office lets the client in, who gets one letter, takes it up, reads their event and asks for something.
+  const { letAClientIn, whoDoes } = manifest;
+  const theirEvent = `/events/${String(letAClientIn.dinner.eventId)}`;
+  const { email: theirAddress, name: theirName } = whoDoes.job21Client;
+  hold("job 21: the client may not open their event yet", (await ask(whoDoes.job21Client, "GET", `${theirEvent}/client-schedule`)).status === 404);
+  const openTo = dataOf(await ask(people.staff, "GET", `${theirEvent}/participants`));
+  hold("job 21: nobody is let in, and the client is known from the proposal they accepted", rowsOf(fieldOf(openTo, "participants")).length === 0
+    && JSON.stringify(fieldOf(openTo, "candidates")) === JSON.stringify([{ email: theirAddress, name: theirName, from: "accepted_proposal" }])
+    && fieldOf(fieldOf(openTo, "sending"), "refusal") === null, openTo);
+  hold("job 21: sales may not let anybody in", (await ask(people.sales, "POST", `${theirEvent}/participants`, { email: theirAddress })).status === 404);
+  const admit = async (): Promise<Answer> => ask(people.staff, "POST", `${theirEvent}/participants`, { email: theirAddress, name: theirName });
+  const admitted = await admit();
+  const admittedAgain = await admit();
+  hold("job 21: staff let them in, the letter has gone, and the same press again is the same person", fieldOf(fieldOf(dataOf(admitted), "letter"), "state") === "sent"
+    && fieldOf(dataOf(admitted), "takenUp") === false && fieldOf(dataOf(admittedAgain), "id") === fieldOf(dataOf(admitted), "id"), { admitted, admittedAgain });
+  const invitation = control.messages[1];
+  hold("job 21: one letter more, to them, in the venue's name, under its own key, with the page's address", control.messages.length === 2
+    && invitation?.to === theirAddress && invitation.from === JOURNEYS_MAIL_FROM && invitation.key === `event-invitation:${String(fieldOf(dataOf(admitted), "id"))}`
+    && String(invitation.html).includes(theirEvent), control.messages.slice(1));
+  const takenUp = await ask(whoDoes.job21Client, "POST", "/me/event-invitations/take-up");
+  hold("job 21: signed in with that address, they take it up", fieldOf(dataOf(takenUp), "takenUp") === 1, takenUp);
+  const wishes = { bookingId: letAClientIn.dinner.bookingId, kind: "chairs", quantity: null, urgency: "soon", detail: null, idempotencyKey: randomUUID() };
+  const theirWish = await ask(whoDoes.job21Client, "POST", `${theirEvent}/requests`, wishes, wishes.idempotencyKey);
+  hold("job 21: their event opens, and they ask for something", (await ask(whoDoes.job21Client, "GET", `${theirEvent}/client-schedule`)).status === 200 && theirWish.status === 201, theirWish);
+
+  // Job 12: one number given at the event is on every record that holds a copy, the floor acknowledges it, and the
+  // kitchen is marked as told: by somebody who works the venue's floor, and by nobody else.
+  const { finalNumbers } = manifest;
+  const danceNumbers = `/events/${finalNumbers.dinner.eventId}/numbers-seen`;
+  const [kitchen = ""] = finalNumbers.departments;
+  const chased = async (reader: JourneyPerson): Promise<Answer> => ask(reader, "GET", "/events/numbers-to-pass-on");
+  const firstChased = await chased(people.staff);
+  hold("job 12: the first screen's line has the dinner dance alone", fieldOf(dataOf(firstChased), "events") === 1
+    && fieldOf(dataOf(firstChased), "soonest") === finalNumbers.dinner.eventId, firstChased);
+  const three = (expected: number): Readonly<Record<string, number | null>> => ({ headcountGuaranteed: null, headcountExpected: expected, headcountSetFor: null });
+  const salesSay = await ask(people.sales, "POST", danceNumbers, { department: kitchen, numbers: three(finalNumbers.expected), over: null });
+  hold("job 12: sales may not say that the kitchen knows", salesSay.status === 403 || salesSay.status === 404, salesSay.status);
+  const given = finalNumbers.expected + 10;
+  const saved = await ask(people.staff, "PATCH", `/events/${finalNumbers.dinner.eventId}`, { headcountExpected: given });
+  hold("job 12: staff give the number once", saved.status === 200, saved);
+  const dance = dataOf(await ask(people.admin, "GET", `/events/${finalNumbers.dinner.eventId}/numbers`));
+  const follows = fieldOf(dance, "follows");
+  hold("job 12: read back by the admin, the event, its deal and its enquiry say it, and the approved layout says its own",
+    fieldOf(fieldOf(dance, "numbers"), "headcountExpected") === given && fieldOf(fieldOf(follows, "deal"), "guests") === given
+    && rowsOf(fieldOf(follows, "enquiries")).map((asked) => asked["guests"]).join() === String(given)
+    && rowsOf(fieldOf(fieldOf(dance, "keeps"), "layouts")).map((layout) => layout["guests"]).join() === String(finalNumbers.expected), dance);
+  const wordOf = (said: Answer): unknown => fieldOf(rowsOf(fieldOf(fieldOf(dataOf(said), "seen"), "departments")).find((one) => one["name"] === kitchen), "last");
+  const tooLate = await ask(people.staff, "POST", danceNumbers, { department: kitchen, numbers: three(finalNumbers.expected), over: null });
+  // Both pages show that word as the last one.
+  const over = fieldOf(wordOf(tooLate), "id") ?? null;
+  const knows = await ask(people.staff, "POST", danceNumbers, { department: kitchen, numbers: three(given), over });
+  const knowsAgain = await ask(people.hallkeeper, "POST", danceNumbers, { department: kitchen, numbers: three(given), over });
+  hold("job 12: the kitchen is marked as told the number that stands, once, by whoever said so first", tooLate.status === 201 && knows.status === 201
+    && knowsAgain.status === 200 && fieldOf(dataOf(knows), "first") === true && fieldOf(dataOf(knowsAgain), "first") === false
+    && fieldOf(wordOf(knowsAgain), "saidBy") === people.staff.name,
+  { tooLate, knows, knowsAgain });
+  hold("job 12: the client reads none of it", (await ask(people.client, "GET", danceNumbers)).status !== 200);
+
+  hold("no message but that reply and that letter was handed to the mail provider by any of this", control.messages.length === 2, control.messages.length);
   return failures;
 }
-
-// --- Start -----------------------------------------------------------------
 
 export async function runJourneysStack(argv: readonly string[]): Promise<number> {
   // A stray argument, or a missing or unsafe target, fails before any connection, any change and any of the API's code.
@@ -349,8 +627,10 @@ export async function runJourneysStack(argv: readonly string[]): Promise<number>
   // The lock, held until the stack stops: a second stack is refused here, before it touches the first one's database.
   const control = await claimStack();
   let closeApi: (() => Promise<unknown>) | null = null;
+  let leaveCards: (() => void) | null = null;
   const stop = async (): Promise<void> => {
     if (closeApi !== null) await closeApi();
+    leaveCards?.();
     await control.close();
   };
   let manifest: JourneysManifest;
@@ -358,6 +638,8 @@ export async function runJourneysStack(argv: readonly string[]): Promise<number>
     adoptEnvironment(stackEnvironment(target, process.env, join(fileURLToPath(import.meta.url), "no-env-file")));
     requireStackDatabase(process.env);
     requireMailStandIn(process.env);
+    leaveCards = sendCardsToTheStandIn();
+    requireCardStandIn(process.env);
 
     const { migrateMs } = await rebuildDatabase(target);
     say(`The journeys' database is empty and migrated to this checkout (${String(migrateMs)} ms).`);
@@ -371,11 +653,13 @@ export async function runJourneysStack(argv: readonly string[]): Promise<number>
       await seeding.close();
     }
     control.manifest = manifest;
-    say(`Seeded ${manifest.venue.name}: ${String(manifest.rooms.length)} rooms, ${String(Object.keys(manifest.people).length)} people, today anchored at ${manifest.today.anchoredAt}.`);
+    say(`Seeded ${manifest.venue.name}: ${String(manifest.rooms.length)} rooms, ${String(Object.keys(manifest.people).length + Object.keys(manifest.whoDoes).length)} people, today anchored at ${manifest.today.anchoredAt}.`);
 
     const [{ validateEnv }, { buildServer }] = await Promise.all([import("../env.js"), import("../index.js")]);
     requireStackDatabase(process.env);
     requireMailStandIn(process.env);
+    requireCardStandIn(process.env);
+    requireCardsAtTheStandIn();
     // buildServer's own result type is `any` to the linter; its entry file is excused from that rule, this file is not.
     const api = (await buildServer(validateEnv(process.env))) as FastifyInstance;
     closeApi = () => api.close();
@@ -390,7 +674,7 @@ export async function runJourneysStack(argv: readonly string[]): Promise<number>
   }
 
   if (checking) {
-    // A check writes (it moves a hold and records a fact), so it never says it is ready: no journey starts against it.
+    // A check writes (it sends a reply, moves a hold and records a fact), so it never says it is ready: no journey starts against it.
     say(`The journeys' stack is up for its own check on this machine: API ${JOURNEYS_API_ORIGIN}.`);
     let failures: readonly string[];
     try {
@@ -407,7 +691,7 @@ export async function runJourneysStack(argv: readonly string[]): Promise<number>
   }
 
   control.ready = true;
-  say(`The journeys' stack is ready on this machine: API ${JOURNEYS_API_ORIGIN}, mail stand-in and manifest ${JOURNEYS_CONTROL_ORIGIN}, for the web app at ${JOURNEYS_WEB_ORIGIN}.`);
+  say(`The journeys' stack is ready on this machine: API ${JOURNEYS_API_ORIGIN}, mail and card stand-ins and manifest ${JOURNEYS_CONTROL_ORIGIN}, for the web app at ${JOURNEYS_WEB_ORIGIN}.`);
 
   // Stays up until it is stopped.
   await new Promise<void>((stopped) => {

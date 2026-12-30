@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { isUnownedRequest, type VenueRequest } from "@omnitwin/types";
+import { useEffect, useSyncExternalStore } from "react";
+import { hasUnheardWords, isUnownedRequest, type VenueRequest } from "@omnitwin/types";
 import {
   PLANNER_SOUND_MIN_GAP_MS,
   PLANNER_SOUND_RECIPES,
@@ -16,14 +16,13 @@ import { dbToGain, renderHallImpulse, renderPlannerSound } from "./planner-sound
 // Callers: WhenRibbon.tsx (createSnapTick and the tick preference),
 // ChimeToggle.tsx (the arrival chime and its switch), RequestsProvider.tsx
 // (the arrival chime, and the presses that let the board sound), and the
-// planner's chrome (components/planner-chrome/, the planner palette). The room
-// tone lost its caller with The Rite, an older landing page (T-1137). The toolbar
+// planner's chrome (components/planner-chrome/, the planner palette). The toolbar
 // tick and click players have no caller in the app today; they are kept as
 // they were in lib/toolbar-sounds.ts. No other source file may make sound
 // (sound-registry.test.ts scans the source for Web Audio and audio elements,
 // with the convener's recorded narration as its one named exception). This
-// replaces lib/toolbar-sounds.ts, components/requests/arrival-chime.ts,
-// components/editor/cockpit/when-ribbon-tick.ts and pages/landing/useRoomTone.ts.
+// replaces lib/toolbar-sounds.ts, components/requests/arrival-chime.ts and
+// components/editor/cockpit/when-ribbon-tick.ts.
 //
 // Sound is opt-in everywhere (goal 01 section 5). Each entry below names one
 // sound, says how a person turns it on, and where that choice is kept. Every
@@ -57,7 +56,6 @@ export const SOUND_REGISTRY = {
   "toolbar-click": { label: "Toolbar activation click", optIn: "session-toggle", storageKey: null },
   "arrival-chime": { label: "Arrival chime on the requests board", optIn: "device-toggle", storageKey: CHIME_STORAGE_KEY },
   "snap-tick": { label: "When ribbon quarter-hour tick", optIn: "device-toggle", storageKey: TICK_PREFERENCE_KEY },
-  "room-tone": { label: "Room tone on the landing page", optIn: "session-toggle", storageKey: null },
   // The planner's palette: every one chosen together, Off · Quiet · Full, on this device.
   "planner-set-table": { label: "Planner: a table set down", optIn: "device-toggle", storageKey: PLANNER_SOUND_STORAGE_KEY },
   "planner-set-chair": { label: "Planner: a chair set down", optIn: "device-toggle", storageKey: PLANNER_SOUND_STORAGE_KEY },
@@ -135,17 +133,6 @@ function toolbarContext(): AudioContext | null {
     }
   }
   return toolbarCtx;
-}
-
-/** Toggle global mute for toolbar sounds. Returns new muted state. */
-export function toggleToolbarMute(): boolean {
-  toolbarMuted = !toolbarMuted;
-  return toolbarMuted;
-}
-
-/** Returns true if toolbar sounds are muted. */
-export function isToolbarMuted(): boolean {
-  return toolbarMuted;
 }
 
 /** Set toolbar sound mute state directly. */
@@ -403,8 +390,17 @@ export interface ChimeDecision {
   readonly escalations: readonly string[];
 }
 
+/** Words of a client's that nobody has opened are remembered beside their
+ *  request, which may itself be long known. */
+function unheardKey(request: VenueRequest): string {
+  return `${request.id}:wrote`;
+}
+
 export function rememberForChime(requests: readonly VenueRequest[]): ChimeMemory {
-  return new Map(requests.map((request) => [request.id, request.escalatedAt]));
+  return new Map(requests.flatMap((request) => [
+    [request.id, request.escalatedAt] as const,
+    ...(hasUnheardWords(request) ? [[unheardKey(request), null] as const] : []),
+  ]));
 }
 
 /**
@@ -415,7 +411,8 @@ export function rememberForChime(requests: readonly VenueRequest[]): ChimeMemory
  * to, as the server says (the duty administrators of that hour, or the
  * managers of a venue with no administrator; an older server does not say, and
  * then it is the administrators); a request both new and escalated chimes
- * once, as an arrival.
+ * once, as an arrival. What a client wrote with nobody to hear it chimes as an
+ * arrival too, once until somebody has opened it.
  */
 export function chimeWorthy(
   previous: ChimeMemory | null,
@@ -426,6 +423,10 @@ export function chimeWorthy(
   const arrivals: string[] = [];
   const escalations: string[] = [];
   for (const request of current) {
+    if (hasUnheardWords(request) && !previous.has(unheardKey(request))) {
+      arrivals.push(request.id);
+      continue;
+    }
     if (!previous.has(request.id)) {
       if (isUnownedRequest(request) && request.requestedByUserId !== me.id) arrivals.push(request.id);
       continue;
@@ -524,146 +525,6 @@ export function createSnapTick(audioFactory: () => TickAudio | null = defaultTic
     oscillator.start(at);
     oscillator.stop(at + 0.045);
   };
-}
-
-// --- Room tone: the acoustic of the empty hall, synthesised ----------------
-//
-// No audio asset ships with the page. On the first toggle we build the sound
-// from nodes: looped brown noise (the air of a large room) through a low-pass
-// at 220 Hz (stone walls swallow the highs), a high-pass at 40 Hz (no rumble),
-// and a 0.07 Hz LFO breathing 20 % across the master gain. Volume is
-// deliberately low: room tone is felt, not heard. OFF by default, never
-// autoplay, fades in and out over about 1.2 s, and suspends the AudioContext
-// when silent so no thread runs for a muted page.
-
-const TONE_VOLUME = 0.055;
-const FADE_SECONDS = 1.2;
-
-interface ToneGraph {
-  readonly context: AudioContext;
-  readonly master: GainNode;
-}
-
-function buildToneGraph(): ToneGraph {
-  const context = new AudioContext();
-
-  // Two seconds of brown noise, looped. Brown (integrated white) reads as
-  // air-in-a-large-volume rather than static.
-  const sampleRate = context.sampleRate;
-  const buffer = context.createBuffer(1, sampleRate * 2, sampleRate);
-  const data = buffer.getChannelData(0);
-  let last = 0;
-  for (let i = 0; i < data.length; i += 1) {
-    const white = Math.random() * 2 - 1;
-    last = (last + 0.02 * white) / 1.02;
-    data[i] = last * 3.5;
-  }
-
-  const source = context.createBufferSource();
-  source.buffer = buffer;
-  source.loop = true;
-
-  const lowpass = context.createBiquadFilter();
-  lowpass.type = "lowpass";
-  lowpass.frequency.value = 220;
-
-  const highpass = context.createBiquadFilter();
-  highpass.type = "highpass";
-  highpass.frequency.value = 40;
-
-  // The hall breathes: a very slow LFO swings the tone gain by 20 %.
-  const breath = context.createGain();
-  breath.gain.value = 1;
-  const lfo = context.createOscillator();
-  lfo.frequency.value = 0.07;
-  const lfoDepth = context.createGain();
-  lfoDepth.gain.value = 0.2;
-  lfo.connect(lfoDepth);
-  lfoDepth.connect(breath.gain);
-
-  const master = context.createGain();
-  master.gain.value = 0;
-
-  source.connect(lowpass);
-  lowpass.connect(highpass);
-  highpass.connect(breath);
-  breath.connect(master);
-  master.connect(context.destination);
-
-  source.start();
-  lfo.start();
-
-  return { context, master };
-}
-
-export interface RoomTone {
-  /** False when the environment has no Web Audio (toggle hidden). */
-  readonly supported: boolean;
-  readonly playing: boolean;
-  readonly toggle: () => void;
-}
-
-export function useRoomTone(): RoomTone {
-  const supported =
-    typeof window !== "undefined" && typeof window.AudioContext === "function";
-  const [playing, setPlaying] = useState<boolean>(false);
-  const graphRef = useRef<ToneGraph | null>(null);
-  // Pending fade-out suspend; cleared when a toggle-on supersedes it so a
-  // stale timeout can never mute a tone the visitor just re-enabled.
-  const suspendTimerRef = useRef<number | null>(null);
-
-  const toggle = useCallback((): void => {
-    if (!supported) {
-      return;
-    }
-    if (!admit("room-tone")) return;
-    if (graphRef.current === null) {
-      try {
-        graphRef.current = buildToneGraph();
-      } catch {
-        return; // Audio blocked by the environment: stay silent, stay calm.
-      }
-    }
-    const { context, master } = graphRef.current;
-    const now = context.currentTime;
-    master.gain.cancelScheduledValues(now);
-    if (suspendTimerRef.current !== null) {
-      window.clearTimeout(suspendTimerRef.current);
-      suspendTimerRef.current = null;
-    }
-    if (playing) {
-      master.gain.setValueAtTime(master.gain.value, now);
-      master.gain.linearRampToValueAtTime(0, now + FADE_SECONDS);
-      suspendTimerRef.current = window.setTimeout(() => {
-        suspendTimerRef.current = null;
-        // Suspend only if still silent when the fade lands.
-        if (graphRef.current !== null) {
-          void graphRef.current.context.suspend();
-        }
-      }, FADE_SECONDS * 1000 + 50);
-      setPlaying(false);
-    } else {
-      void context.resume();
-      master.gain.setValueAtTime(master.gain.value, now);
-      master.gain.linearRampToValueAtTime(TONE_VOLUME, now + FADE_SECONDS);
-      setPlaying(true);
-    }
-  }, [supported, playing]);
-
-  useEffect(() => {
-    return () => {
-      if (suspendTimerRef.current !== null) {
-        window.clearTimeout(suspendTimerRef.current);
-        suspendTimerRef.current = null;
-      }
-      if (graphRef.current !== null) {
-        void graphRef.current.context.close();
-        graphRef.current = null;
-      }
-    };
-  }, []);
-
-  return { supported, playing, toggle };
 }
 
 // --- The planner's palette (T-671, spec section 9; per device) ---------------

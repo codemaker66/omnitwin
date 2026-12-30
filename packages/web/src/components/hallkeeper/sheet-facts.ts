@@ -1,6 +1,6 @@
 import {
-  NO_BOOKING, NO_LONGER_GOING_AHEAD, NO_TIME_TO_SET, PLANNER_TIME_NO_BOOKING, readyByWords, sheetClock, sheetTimes, venueZoneLabel,
-  type HallkeeperSheetV2, type PhaseDeadline, type Timing,
+  HOURS_WITH_THE_VENUE, NO_BOOKING, NO_LONGER_GOING_AHEAD, NO_TIME_TO_SET, PLANNER_TIME_NO_BOOKING, paperDay, readyByWords, sheetClock, sheetTimes, venueZoneLabel,
+  type HallkeeperSheetV2, type PhaseDeadline,
 } from "@omnitwin/types";
 
 // ---------------------------------------------------------------------------
@@ -11,9 +11,6 @@ import {
 // Nothing here says "none" for what nobody recorded: an allergy nobody wrote
 // down is not an allergy nobody has.
 // ---------------------------------------------------------------------------
-
-// The zone's name in words lives in @omnitwin/types, shared with the printed sheet.
-export { venueZoneLabel };
 
 /** The zone to name beside the sheet's times, or null when the reader's
  *  device already keeps the venue's clock. */
@@ -37,19 +34,25 @@ export function venueDay(ms: number, timeZone: string): string {
 
 /** The printed sheet's times, as the screen's card gives them (sheetTimes,
  *  shared with the PDF): when setup starts, when the room must be ready, when
- *  guests come in and the day, on the venue's clock. A time on another day
+ *  guests come in and the day, on the venue's clock, the day with its year
+ *  when that is not the year of `printedAt` (paperDay). A time on another day
  *  than guests come in leads with its weekday ("Fri 16:00"). A ready-by time
  *  after guests come in is the planner's and is said, never hidden; so is a
  *  window that leaves no time to set the room. With no booking, a planner's
  *  time is given as theirs, as on the PDF, the phone card and the Day Board;
  *  without one either, the line says no booking holds the room yet, or, for
  *  a sheet opened for an event cancelled or lost (`eventNotGoingAhead`), that
- *  it is no longer going ahead, as the screen's card does. */
-export function formatSheetTimes(sheet: { readonly timing: Timing | null; readonly instructions: HallkeeperSheetV2["instructions"] }, timeZone: string, eventNotGoingAhead = false): string {
+ *  it is no longer going ahead, as the screen's card does. A client whose own
+ *  plan serves an event they are not let in to is told to ask the venue. */
+export function formatSheetTimes(sheet: Pick<HallkeeperSheetV2, "timing" | "instructions" | "hoursWithVenue">, timeZone: string, printedAt: string, eventNotGoingAhead = false): string {
   const times = sheetTimes(sheet);
   const time = (iso: string): string => sheetClock(iso, times.guestsIn, timeZone);
-  if (sheet.timing === null) return times.readyBy === null ? (eventNotGoingAhead ? NO_LONGER_GOING_AHEAD : NO_BOOKING) : `Ready by ${time(times.readyBy)} · ${PLANNER_TIME_NO_BOOKING}`;
-  const day = new Date(sheet.timing.eventStart).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone });
+  if (sheet.timing === null) {
+    const askTheVenue = sheet.hoursWithVenue === true;
+    if (times.readyBy !== null) return `Ready by ${time(times.readyBy)} · ${askTheVenue ? HOURS_WITH_THE_VENUE : PLANNER_TIME_NO_BOOKING}`;
+    return askTheVenue ? HOURS_WITH_THE_VENUE : eventNotGoingAhead ? NO_LONGER_GOING_AHEAD : NO_BOOKING;
+  }
+  const day = paperDay(sheet.timing.eventStart, timeZone, printedAt);
   const setup = times.setupFrom === null ? "Setup from: not set, as no changeover time is recorded for this room" : `Setup from ${time(times.setupFrom)}`;
   const after = (times.readyBeforeGuestsMinutes ?? 0) < 0 ? `, ${readyByWords(times) ?? ""}` : "";
   const ready = times.readyBy === null ? "Ready by: not set" : `Ready by ${time(times.readyBy)}${after}`;

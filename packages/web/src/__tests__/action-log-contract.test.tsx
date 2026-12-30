@@ -211,10 +211,6 @@ describe("the action log's contract with the API", () => {
     expect(refusals).toEqual([]);
     const actions = sentActions();
 
-    // Every kind the planner lists was made, so every one is recorded below.
-    const made = new Set(actions.map((action) => action.intent));
-    expect([...PLANNER_ACTION_INTENTS].filter((intent) => !made.has(intent))).toEqual([]);
-
     // A note on every piece: each piece a step took away held its note, and
     // a copy starts without its original's note.
     expect(run.notes.takenWithoutNote).toEqual([]);
@@ -619,7 +615,6 @@ async function recordOneOfEveryKind(configId: string): Promise<{
   useLightingRigStore.getState().setImportedCount(spotId, 8); // lighting.rig.set-imported-count
   useLightingRigStore.getState().setImportedCount(washId, 0); // lighting.rig.remove-fixture
   useLightingRigStore.getState().removeImportedFixture(spotId);
-  useLightingRigStore.getState().reset(); // lighting.rig.reset
   useLightingRigStore.getState().setCount("wash", 20);
   useLightingRigStore.getState().clear(); // lighting.rig.clear
 

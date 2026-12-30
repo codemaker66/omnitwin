@@ -40,15 +40,7 @@ export interface FindRow {
   /** How well it answers the words; the best leads, and Enter opens it. */
   readonly score: number;
   /** A date's answer, room by room, shown in the row itself. */
-  readonly answer?: readonly FindAnswerRoom[];
-}
-
-/** One room's day, each booking its own line, as the Diary shows it. */
-export interface FindAnswerRoom {
-  readonly id: string;
-  readonly room: string;
-  readonly lines: readonly string[];
-  readonly free: boolean;
+  readonly answer?: FindDayAnswer["rooms"];
 }
 
 /** A day in the Diary, room by room, in its own words (pages/diary/lib/day-answer.ts). */
@@ -121,8 +113,10 @@ const PLACE_WORDS: Readonly<Record<string, readonly string[]>> = {
   diary: ["calendar", "availability", "holds", "bookings", "provisional", "dates"],
   hallkeeper: ["today", "day board", "event day", "function sheet", "setup sheet", "setup", "set-up"],
   enquiries: ["inbox", "leads", "new enquiries"],
+  "log-call": ["phone call", "phone enquiry", "new enquiry", "caller", "take a message"],
   pipeline: ["deals", "opportunities", "sales", "crm"],
   reviews: ["layout sign-off", "sign-off", "approvals"],
+  nights: ["last night", "closed nights", "damage", "breakages", "used on the night"],
   analytics: ["reports", "figures", "performance", "numbers"],
   proposals: ["quotes", "quotations"],
   pricing: ["prices", "rates", "price list", "room hire"],
@@ -142,8 +136,10 @@ const PLACE_NOTES: Readonly<Record<string, string>> = {
   diary: "Holds and bookings, room by room",
   hallkeeper: "Today's rooms and setup sheets",
   enquiries: "New and open enquiries",
+  "log-call": "Write down who rang and what for",
   pipeline: "Deals by their next step",
   reviews: "Layouts waiting for sign-off",
+  nights: "What was used and damaged, night by night",
   analytics: "The venue's figures",
   proposals: "Proposals and their versions",
   pricing: "Rates, and who changed them when",
@@ -280,18 +276,13 @@ function offers(places: readonly FindPlace[], id: string): boolean {
   return places.some((place) => place.id === id);
 }
 
-/** Whether the words name a date ("14 Nov", "05/06/27", "today"). */
-export function namesADate(query: string, today: string): boolean {
-  return parseGoToDate(query, today) !== null;
-}
-
 /** Whether the words go to the client search: only for someone it answers
  *  (the shell decides: the header offers Clients and the account has its
  *  venue), within the API's bounds, and not for a date, which the Diary
  *  answers and no client is called. */
 export function wantsClientSearch(query: string, canSearchClients: boolean, today: string): boolean {
   const length = normaliseQuery(query).length;
-  return canSearchClients && length >= FIND_SEARCH_MIN && length <= FIND_SEARCH_MAX && !namesADate(query, today);
+  return canSearchClients && length >= FIND_SEARCH_MIN && length <= FIND_SEARCH_MAX && parseGoToDate(query, today) === null;
 }
 
 function dashboardHref(params: Readonly<Record<string, string>>): string {
@@ -315,9 +306,7 @@ function dateGroup(query: string, today: string, places: readonly FindPlace[], a
   const target: FindTarget = { kind: "href", href: `/diary?${new URLSearchParams({ date: iso, goto: iso }).toString()}`, newTab: false };
   // Answered in place once the Diary has been read for that day: the question
   // asked most on the phone, with no page to leave.
-  const answer: readonly FindAnswerRoom[] | null = answered?.iso === iso
-    ? answered.rooms.map((room) => ({ id: room.id, room: room.name, lines: room.lines, free: room.free }))
-    : null;
+  const answer = answered?.iso === iso ? answered.rooms : null;
   if (answer === null || answer.length === 0) {
     const detail = "See each room in the Diary";
     return { key: "date", label: "Date", rows: [{ key: `date:${iso}`, title, detail, label: `${title}, ${detail}`, score: SCORE.date, target }] };
@@ -325,7 +314,7 @@ function dateGroup(query: string, today: string, places: readonly FindPlace[], a
   const detail = "Open this day in the Diary";
   // Read out a sentence to a room, each booking within it after a semicolon,
   // so two bookings in the Grand Hall never sound like another room.
-  const said = answer.map((room) => `${room.room}: ${room.lines.join("; ")}.`).join(" ");
+  const said = answer.map((room) => `${room.name}: ${room.lines.join("; ")}.`).join(" ");
   return {
     key: "date", label: "Date",
     rows: [{ key: `date:${iso}`, title, detail, label: `${title}. ${said} ${detail}`, score: SCORE.date, target, answer }],
@@ -500,13 +489,12 @@ export function findScope(places: readonly FindPlace[], hasBoard: boolean, canSe
   if (offers(places, "diary")) parts.push("dates");
   parts.push("pages");
   if (hasBoard) parts.push("what the board has read");
-  const clients = canSearchClients;
-  if (clients) {
+  if (canSearchClients) {
     parts.push("people");
     if (offers(places, "pipeline")) parts.push("organisations", "deals", "proposals");
     parts.push("layouts");
   }
   const said = sentence(parts);
   const capitalised = said.charAt(0).toUpperCase() + said.slice(1);
-  return clients ? `${capitalised}, by a near spelling too.` : `${capitalised}.`;
+  return canSearchClients ? `${capitalised}, by a near spelling too.` : `${capitalised}.`;
 }

@@ -46,7 +46,7 @@ import {
   venues,
 } from "../db/schema.js";
 import { authenticate } from "../middleware/auth.js";
-import { canAdministerVenue, canManageVenue } from "../utils/query.js";
+import { canAdministerVenue, canEverAccessInternalEvent, canManageVenue } from "../utils/query.js";
 import { notifyVenueRoles } from "../services/commercial-notifications.js";
 import {
   NO_EVENT_MOMENTS,
@@ -211,27 +211,20 @@ async function loadPackSource(db: Database, handoffPackId: string): Promise<{
   readonly handoffPackId: string;
   readonly eventId: string | null;
   readonly venueId: string;
-  readonly venueName: string | null;
   readonly status: string;
   readonly snapshotHash: string;
-  readonly version: number;
   readonly sourceLabel: string;
-  readonly compiledAt: Date;
 } | null> {
   const [source] = await db.select({
     handoffPackId: handoffPacks.id,
     eventId: handoffPacks.eventId,
     venueId: configurations.venueId,
-    venueName: venues.name,
     status: handoffPacks.status,
     snapshotHash: handoffPacks.snapshotHash,
-    version: handoffPacks.version,
     sourceLabel: handoffPacks.sourceLabel,
-    compiledAt: handoffPacks.compiledAt,
   })
     .from(handoffPacks)
     .innerJoin(configurations, eq(handoffPacks.configId, configurations.id))
-    .leftJoin(venues, eq(configurations.venueId, venues.id))
     .where(and(eq(handoffPacks.id, handoffPackId), isNull(configurations.deletedAt)))
     .limit(1);
   return source ?? null;
@@ -288,17 +281,12 @@ function uniqueNonNull(values: readonly (string | null)[]): readonly string[] {
 }
 
 async function resolveSupplier(db: Database, supplierId: string | null, venueId: string): Promise<{
-  readonly id: string;
-  readonly name: string;
-  readonly venueId: string | null;
   readonly contactName: string | null;
   readonly email: string | null;
   readonly phone: string | null;
 } | "missing" | "venue_mismatch" | null> {
   if (supplierId === null) return null;
   const [supplier] = await db.select({
-    id: suppliers.id,
-    name: suppliers.name,
     venueId: suppliers.venueId,
     contactName: suppliers.contactName,
     email: suppliers.email,
@@ -678,6 +666,9 @@ export async function supplierCoordinationRoutes(
     if (!params.success) {
       return reply.status(400).send({ error: "Invalid event ID", code: "VALIDATION_ERROR" });
     }
+    if (!canEverAccessInternalEvent(request.user)) {
+      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    }
     const [event] = await db.select({ id: events.id, venueId: events.venueId })
       .from(events)
       .where(and(eq(events.id, params.data.eventId), isNull(events.deletedAt)))
@@ -801,7 +792,6 @@ async function buildSupplierSafePackView(
     });
   } catch (error: unknown) {
     onDetailsFailed(error);
-    passDetails = undefined;
   }
 
   return SupplierSafePackViewSchema.parse({

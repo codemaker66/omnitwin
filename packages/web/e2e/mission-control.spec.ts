@@ -130,7 +130,6 @@ async function openEvening(page: Page): Promise<{ readonly acknowledgements: str
     json(route, { id: VENUE, name: "Trades Hall Glasgow", slug: "trades-hall-glasgow", address: "85 Glassford Street", logoUrl: null, brandColour: null, timezone: "Europe/London", spaces: [] });
   });
   await page.route(`${API}/events/${EVENT}/ops-board`, (route) => { json(route, BOARD); });
-  await page.route(`${API}/events/${EVENT}/change-feed**`, (route) => { json(route, []); });
   await page.route(`${API}/events/${EVENT}/changes-awaiting-acknowledgement`, (route) => { json(route, []); });
   await page.route(`${API}/events/${EVENT}/change-acknowledgements**`, (route) => { json(route, []); });
   await page.route(`${API}/events/${EVENT}/mission`, (route) => { json(route, missionBoard()); });
@@ -179,7 +178,7 @@ test.describe("Mission Control", () => {
   test("keeps what waits within reach, says a failure beside its event, offers only the next phase and seals a resolved list", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const evening = await openEvening(page);
-    const shell = page.getByRole("region", { name: "Event mission record" });
+    const shell = page.getByRole("region", { name: "Live running order" });
     await expect(shell.getByRole("heading", { name: "Now · Dinner" })).toBeVisible();
 
     // The blocked task is twelve events back, and still offers Acknowledge.
@@ -227,5 +226,11 @@ test.describe("Mission Control", () => {
     await expect(incidents.getByRole("list", { name: "Resolved and closed incidents" }).getByRole("button", { name: "Reopen" })).toHaveCount(2);
     await expect(shell.getByText("open incidents").locator("xpath=preceding-sibling::strong")).toHaveText("0");
     expect(await unreadableText(page, ".mission-shell", "sealed incident list on a phone")).toEqual([]);
+
+    // The same event before its day can be started: the button that is off says what is missing, and that reads too.
+    await page.route(`${API}/events/${EVENT}/mission`, (route) => { void route.fulfill({ status: 404, json: { error: "Mission not found", code: "NOT_FOUND" } }); });
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Needs the handoff first" })).toBeDisabled();
+    expect(await unreadableText(page, ".mission-launch", "a day that cannot be started on a phone")).toEqual([]);
   });
 });

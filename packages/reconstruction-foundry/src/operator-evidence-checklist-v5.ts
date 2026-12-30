@@ -1677,18 +1677,6 @@ function issueArtifact(
   });
 }
 
-function limitations(): z.infer<typeof LimitationsSchema> {
-  return [
-    FOUNDRY_OPERATOR_EVIDENCE_CHECKLIST_LIMITATIONS[0],
-    FOUNDRY_OPERATOR_EVIDENCE_CHECKLIST_LIMITATIONS[1],
-    FOUNDRY_OPERATOR_EVIDENCE_CHECKLIST_LIMITATIONS[2],
-    FOUNDRY_OPERATOR_EVIDENCE_CHECKLIST_LIMITATIONS[3],
-    FOUNDRY_OPERATOR_EVIDENCE_CHECKLIST_LIMITATIONS[4],
-    FOUNDRY_OPERATOR_EVIDENCE_CHECKLIST_LIMITATIONS[5],
-    FOUNDRY_OPERATOR_EVIDENCE_CHECKLIST_LIMITATIONS[6],
-  ];
-}
-
 function isEvidenceCode(value: string): value is EvidenceCode {
   return Object.hasOwn(REQUEST_DEFINITIONS, value);
 }
@@ -1719,7 +1707,7 @@ export function compileFoundryOperatorEvidenceChecklistV5(
       readinessSha256: readiness.readinessSha256,
       state: "blocked",
       policy: POLICY,
-      limitations: limitations(),
+      limitations: [...FOUNDRY_OPERATOR_EVIDENCE_CHECKLIST_LIMITATIONS],
       summary: summaryForBlocked(
         readiness.summary.receiptFileCount,
         affectedSources,
@@ -1774,7 +1762,7 @@ export function compileFoundryOperatorEvidenceChecklistV5(
   });
 
   const unknowns = new Map<
-    string,
+    EvidenceCode,
     {
       readonly label: string;
       readonly reason: string;
@@ -1817,12 +1805,6 @@ export function compileFoundryOperatorEvidenceChecklistV5(
     }
   }
   for (const [code, unknown] of unknowns) {
-    if (!isEvidenceCode(code)) {
-      throw new FoundryIntegrityError(
-        "OPERATOR_EVIDENCE_CODE_UNRECOGNIZED",
-        `Source fact code ${code} has no reviewed checklist mapping.`,
-      );
-    }
     items.push(
       itemFromEvidence(
         code,
@@ -1845,7 +1827,7 @@ export function compileFoundryOperatorEvidenceChecklistV5(
     readinessSha256: readiness.readinessSha256,
     state: "available",
     policy: POLICY,
-    limitations: limitations(),
+    limitations: [...FOUNDRY_OPERATOR_EVIDENCE_CHECKLIST_LIMITATIONS],
     summary: summaryForAvailable(
       readiness.summary.receiptFileCount,
       orderedItems,

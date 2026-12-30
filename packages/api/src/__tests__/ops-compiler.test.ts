@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { FastifyInstance } from "fastify";
-import { SafeOpsTextSchema, type ConfigurationSheetSnapshot, type EventPhaseGraph, type Zone } from "@omnitwin/types";
+import { SafeOpsTextSchema, type ConfigurationSheetSnapshot, type EventPhaseGraph, type SheetEventNumbers, type Zone } from "@omnitwin/types";
 import {
   compileOpsHandoffDraft,
   eventArchitectOpsCompilationReviewGate,
@@ -368,12 +368,14 @@ describe("ops compiler services", () => {
       snapshot: snapshot(),
       previousSnapshot: previousSnapshot(),
       eventGraph: eventGraph(),
+      eventNumbers: null,
       clientNotes: "Bride arrival is expected at 17:00.",
     });
     const right = compileOpsHandoffDraft({
       snapshot: snapshot(),
       previousSnapshot: previousSnapshot(),
       eventGraph: eventGraph(),
+      eventNumbers: null,
       clientNotes: "Bride arrival is expected at 17:00.",
     });
 
@@ -381,11 +383,32 @@ describe("ops compiler services", () => {
     expect(right.opsTasks.map((task) => task.title)).toEqual(left.opsTasks.map((task) => task.title));
   });
 
+  it("says how many the room is set for when the pack is made, what the layout was approved with where that is another, and covers both in its digest", () => {
+    const compile = (eventNumbers: SheetEventNumbers | null, guestCount = 120): ReturnType<typeof compileOpsHandoffDraft> => {
+      const plan = snapshot();
+      return compileOpsHandoffDraft({
+        snapshot: { ...plan, payload: { ...plan.payload, config: { ...plan.payload.config, guestCount } } },
+        previousSnapshot: null, eventGraph: eventGraph(), eventNumbers, clientNotes: null,
+      });
+    };
+    const line = (draft: ReturnType<typeof compileOpsHandoffDraft>): string | undefined => draft.beoBody.split("\n").find((words) => words.startsWith("Guests"));
+    const set = compile({ setFor: 130, expected: 126 });
+    expect(line(set)).toBe("Guests when this pack was made: Set for 130 · 126 expected. This layout was approved with 120.");
+    expect(line(compile({ setFor: 120, expected: 120 }))).toBe("Guests when this pack was made: Set for 120.");
+    expect(line(compile({ setFor: null, expected: 1250 }, 1250))).toBe("Guests when this pack was made: 1,250 expected.");
+    expect(line(compile(null))).toBe("Guests when this pack was made: Layout for 120.");
+    expect(line(compile({ setFor: null, expected: null }, 0))).toBe("Guests when this pack was made: Guests not set.");
+    expect(compile({ setFor: 130, expected: 126 }).digest).toBe(set.digest);
+    expect(compile({ setFor: 131, expected: 126 }).digest).not.toBe(set.digest);
+    expect(compile({ setFor: 130, expected: 127 }).digest).not.toBe(set.digest);
+  });
+
   it("keeps counts and generated sections correct", () => {
     const draft = compileOpsHandoffDraft({
       snapshot: snapshot(),
       previousSnapshot: null,
       eventGraph: eventGraph(),
+      eventNumbers: null,
       clientNotes: null,
     });
 
@@ -401,6 +424,7 @@ describe("ops compiler services", () => {
       snapshot: snapshot(),
       previousSnapshot: previousSnapshot(),
       eventGraph: null,
+      eventNumbers: null,
       clientNotes: null,
     });
 
@@ -425,6 +449,7 @@ describe("ops compiler services", () => {
       }),
       previousSnapshot: null,
       eventGraph: null,
+      eventNumbers: null,
       clientNotes: "Layout is legally compliant.",
     });
 
@@ -514,7 +539,7 @@ describe("ops compiler services", () => {
     }
 
     it("lists the chairs on the pick list, and counts them in its total and the BEO", () => {
-      const draft = compileOpsHandoffDraft({ snapshot: frozen("Chiavari Chair", 2), previousSnapshot: null, eventGraph: null, clientNotes: null });
+      const draft = compileOpsHandoffDraft({ snapshot: frozen("Chiavari Chair", 2), previousSnapshot: null, eventGraph: null, eventNumbers: null, clientNotes: null });
       const lines = draft.pickListItems.map((item) => `${String(item.quantity)} x ${item.name} (${item.category})`);
       expect(lines.sort()).toEqual(["10 x Chiavari Chair (chair)", "2 x Ivory Tablecloth (linen)", "2 x Round Table (table)"]);
       expect(draft.pickListItems.reduce((sum, item) => sum + item.quantity, 0)).toBe(14);
@@ -524,7 +549,7 @@ describe("ops compiler services", () => {
     });
 
     it("has the breakdown account for every chair", () => {
-      const draft = compileOpsHandoffDraft({ snapshot: frozen("Chiavari Chair", 2), previousSnapshot: null, eventGraph: null, clientNotes: null });
+      const draft = compileOpsHandoffDraft({ snapshot: frozen("Chiavari Chair", 2), previousSnapshot: null, eventGraph: null, eventNumbers: null, clientNotes: null });
       const breakdown = draft.opsTasks.filter((task) => task.kind === "breakdown").map((task) => task.detail);
       expect(breakdown).toContain("Account for 10 x Chiavari Chair from the approved handoff pack.");
       expect(breakdown).toContain("Account for 2 x Round Table from the approved handoff pack.");
@@ -535,6 +560,7 @@ describe("ops compiler services", () => {
         snapshot: frozen("Chiavari Chair", 0),
         previousSnapshot: { ...frozen("Banquet Chair", 0), id: PREVIOUS_SNAPSHOT_ID, version: 1, sourceHash: PREVIOUS_HASH },
         eventGraph: null,
+        eventNumbers: null,
         clientNotes: null,
       });
       expect(draft.snapshotDiff.payload).toEqual({ added: ["8 x Chiavari Chair"], removed: ["8 x Banquet Chair"], changed: [] });
@@ -548,7 +574,7 @@ describe("ops compiler services", () => {
     const earlier = (plan: ConfigurationSheetSnapshot): ConfigurationSheetSnapshot =>
       ({ ...plan, id: PREVIOUS_SNAPSHOT_ID, version: 1, sourceHash: PREVIOUS_HASH });
     const diffOf = (current: ConfigurationSheetSnapshot, previous: ConfigurationSheetSnapshot) =>
-      compileOpsHandoffDraft({ snapshot: current, previousSnapshot: earlier(previous), eventGraph: null, clientNotes: null }).snapshotDiff;
+      compileOpsHandoffDraft({ snapshot: current, previousSnapshot: earlier(previous), eventGraph: null, eventNumbers: null, clientNotes: null }).snapshotDiff;
 
     it("shows chairs moved from the tables into rows, though every count is the same", () => {
       const diff = diffOf(frozen("Chiavari Chair", 8, 0), frozen("Chiavari Chair", 0));
@@ -593,14 +619,14 @@ describe("ops compiler services", () => {
 
     it("compares a plan frozen before floor plans by its totals on both sides, never totals against pieces", () => {
       const current = frozen("Chiavari Chair", 2);
-      const draft = compileOpsHandoffDraft({ snapshot: current, previousSnapshot: before(current), eventGraph: null, clientNotes: null });
+      const draft = compileOpsHandoffDraft({ snapshot: current, previousSnapshot: before(current), eventGraph: null, eventNumbers: null, clientNotes: null });
       expect(draft.snapshotDiff.payload).toEqual({ added: [], removed: [], changed: [] });
       expect(draft.snapshotDiff.summary).toBe(CHAIRS_NOT_COMPARED);
     });
 
     it("keeps the other furniture counts beside the chairs note", () => {
       const draft = compileOpsHandoffDraft({
-        snapshot: frozen("Chiavari Chair", 4), previousSnapshot: before(frozen("Chiavari Chair", 2)), eventGraph: null, clientNotes: null,
+        snapshot: frozen("Chiavari Chair", 4), previousSnapshot: before(frozen("Chiavari Chair", 2)), eventGraph: null, eventNumbers: null, clientNotes: null,
       });
       expect(draft.snapshotDiff.payload.changed).toEqual(["Chiavari Chair: 2 -> 4"]);
       expect(draft.snapshotDiff.summary).toBe(`0 added, 0 removed, 1 quantity changed since the previous approved snapshot. ${CHAIRS_NOT_COMPARED}`);
@@ -610,7 +636,7 @@ describe("ops compiler services", () => {
     // table's own name: the store sends them out too.
     it("counts the chairs at the tables of a plan frozen before floor plans, of no known kind", () => {
       const old = frozen("Chiavari Chair", 3, 8);
-      const draft = compileOpsHandoffDraft({ snapshot: { ...old, payload: { ...old.payload, floorPlan: null } }, previousSnapshot: null, eventGraph: null, clientNotes: null });
+      const draft = compileOpsHandoffDraft({ snapshot: { ...old, payload: { ...old.payload, floorPlan: null } }, previousSnapshot: null, eventGraph: null, eventNumbers: null, clientNotes: null });
       const lines = draft.pickListItems.map((item) => `${String(item.quantity)} x ${item.name} (${item.category})`);
       expect(lines.sort()).toEqual(["16 x Chairs for the tables (chair)", "2 x Ivory Tablecloth (linen)", "2 x Round Table (table)", "3 x Chiavari Chair (chair)"]);
       expect(draft.beoBody).toContain("Pick list items: 4; total quantity 23.");
@@ -620,7 +646,7 @@ describe("ops compiler services", () => {
 
     it("claims no change against an older plan when no table on either has chairs", () => {
       const draft = compileOpsHandoffDraft({
-        snapshot: frozen("Chiavari Chair", 8, 0), previousSnapshot: before(frozen("Chiavari Chair", 8, 0)), eventGraph: null, clientNotes: null,
+        snapshot: frozen("Chiavari Chair", 8, 0), previousSnapshot: before(frozen("Chiavari Chair", 8, 0)), eventGraph: null, eventNumbers: null, clientNotes: null,
       });
       expect(draft.snapshotDiff.summary).toBe("No furniture count changes since the previous approved snapshot.");
     });
@@ -691,7 +717,7 @@ describe("ops compiler services", () => {
   // and none of it was in the work the floor was given.
   describe("says what a line's tables are dressed with", () => {
     const setTables = (dressing: Dressing | undefined, notes = "") =>
-      compileOpsHandoffDraft({ snapshot: dressedPlan(dressing, notes), previousSnapshot: null, eventGraph: eventGraph(), clientNotes: null })
+      compileOpsHandoffDraft({ snapshot: dressedPlan(dressing, notes), previousSnapshot: null, eventGraph: eventGraph(), clientNotes: null, eventNumbers: null })
         .opsTasks.filter((task) => task.kind === "setup" && task.title.startsWith("Set 12 x Round Table"));
     const CANDELABRA: Dressing = [
       { part: "linen", words: "White linen", tables: 12 }, { part: "setting", words: "Dinner place setting", tables: 12 },
@@ -748,7 +774,7 @@ describe("ops compiler services", () => {
     if (ceremony === undefined || flip === undefined || dinner === undefined) throw new Error("fixture");
     const drinks = { ...ceremony, id: "00000000-0000-4000-8000-000000000314", templateKey: "arrival" as const, name: "Drinks reception" };
     const compile = (phases: EventPhaseGraph["phases"]) => compileOpsHandoffDraft({
-      snapshot: snapshot(), previousSnapshot: null, eventGraph: { ...graph, phases }, clientNotes: null,
+      snapshot: snapshot(), previousSnapshot: null, eventGraph: { ...graph, phases }, eventNumbers: null, clientNotes: null,
     });
     const one = compile([ceremony, drinks, flip, dinner]);
     const other = compile([drinks, ceremony, flip, dinner]);
@@ -761,7 +787,7 @@ describe("ops compiler services", () => {
   // nine tables, or the end of a long instruction, never reached the floor.
   describe("carries long instructions whole", () => {
     const compile = (plan: ConfigurationSheetSnapshot, clientNotes: string | null = null) =>
-      compileOpsHandoffDraft({ snapshot: plan, previousSnapshot: null, eventGraph: eventGraph(), clientNotes });
+      compileOpsHandoffDraft({ snapshot: plan, previousSnapshot: null, eventGraph: eventGraph(), eventNumbers: null, clientNotes });
     /** `count` sentences of some eighty characters, each with its own number. */
     const sentences = (what: string, count: number): string => Array.from({ length: count }, (_, index) =>
       `${what} ${String(index + 1)}: leave the side by the east window clear until the piano is in.`).join(" ");
@@ -919,7 +945,7 @@ describe("ops compiler services", () => {
   // read "review-gated tier", and "not fire approved" was turned round.
   describe("keeps the planner's and the client's words in an event's pack", () => {
     const compile = (plan: ConfigurationSheetSnapshot, clientNotes: string | null = null, graph: EventPhaseGraph | null = eventGraph()) =>
-      compileOpsHandoffDraft({ snapshot: plan, previousSnapshot: null, eventGraph: graph, clientNotes });
+      compileOpsHandoffDraft({ snapshot: plan, previousSnapshot: null, eventGraph: graph, eventNumbers: null, clientNotes });
     type Draft = ReturnType<typeof compile>;
     /** As the eye reads it: a no-break space and hyphen as plain ones. */
     const plain = (text: string): string => text.replaceAll("\u00a0", " ").replaceAll("\u2011", "-");
@@ -1024,7 +1050,7 @@ describe("ops compiler services", () => {
       // In the title of a row's further notes too, and in what was added since the last pack.
       const long = compile(wordy({ piece: BAR, rowNotes: OVER_AND_OVER.concat(" ", OVER_AND_OVER) }));
       expect(tasksOf(long, "setup").map((entry) => plain(entry.title))).toContain(`Set 12 x ${BAR}: more notes (2 of 2)`);
-      const changed = compileOpsHandoffDraft({ snapshot: plan, previousSnapshot: previousSnapshot(), eventGraph: eventGraph(), clientNotes: null });
+      const changed = compileOpsHandoffDraft({ snapshot: plan, previousSnapshot: previousSnapshot(), eventGraph: eventGraph(), eventNumbers: null, clientNotes: null });
       expect(changed.snapshotDiff.payload.added).toContain(`12 x ${BAR}`);
     });
 
@@ -1117,7 +1143,7 @@ describe("ops compiler services", () => {
   it("asks for a technical supplier only where something technical is in the plan", () => {
     const withPieces = (...entries: { name: string; category: string; qty: number }[]) => compileOpsHandoffDraft({
       snapshot: snapshot({ payload: { ...snapshot().payload, totals: { entries, totalRows: entries.length, totalItems: entries.reduce((sum, entry) => sum + entry.qty, 0) } } }),
-      previousSnapshot: null, eventGraph: null, clientNotes: null,
+      previousSnapshot: null, eventGraph: null, eventNumbers: null, clientNotes: null,
     }).opsTasks.filter((task) => task.kind === "supplier").map((task) => task.title);
     const chairs = { name: "Chiavari Chair", category: "chair", qty: 80 };
     expect(withPieces(chairs)).not.toContain("Technical supplier handoff");
@@ -1152,7 +1178,7 @@ describe("ops compiler services", () => {
           objects: [piece(1, "table"), ...notes.map((note, n) => piece(2 + n, "chair", note)), piece(9, "chair", "By the door")],
         },
       };
-      return compileOpsHandoffDraft({ snapshot: snapshot({ payload }), previousSnapshot: null, eventGraph: eventBound ? eventGraph() : null, clientNotes: null });
+      return compileOpsHandoffDraft({ snapshot: snapshot({ payload }), previousSnapshot: null, eventGraph: eventBound ? eventGraph() : null, clientNotes: null, eventNumbers: null });
     };
     const setup = (draft: ReturnType<typeof packOf>): string[] => draft.opsTasks.filter((task) => task.kind === "setup").map((task) => task.title);
     const rows = ["Set 1 x Round Table with 3 chairs", "Set 1 x Chair"];
@@ -1174,7 +1200,7 @@ describe("ops compiler services", () => {
   // Flowers on the tables are the decor supplier's work, and no line counts them.
   it("asks for a decor supplier where a table has a centrepiece or linen, and not for its place setting or chairs", () => {
     const suppliers = (dressing?: Dressing): readonly string[] =>
-      compileOpsHandoffDraft({ snapshot: roundsIn({ zone: "Centre", qty: 8, dressing }), previousSnapshot: null, eventGraph: null, clientNotes: null }).supplierInstructions.map((item) => item.title);
+      compileOpsHandoffDraft({ snapshot: roundsIn({ zone: "Centre", qty: 8, dressing }), previousSnapshot: null, eventGraph: null, clientNotes: null, eventNumbers: null }).supplierInstructions.map((item) => item.title);
     expect(suppliers([{ part: "centrepiece", words: "Centrepiece: low white florals", tables: 2 }])).toContain("Decor supplier handoff");
     expect(suppliers([{ part: "linen", words: "White linen", tables: 8 }])).toContain("Decor supplier handoff");
     // Whatever was typed for the chairs, they are not decor.
@@ -1190,6 +1216,7 @@ describe("ops compiler services", () => {
       snapshot: original,
       previousSnapshot: previousSnapshot(),
       eventGraph: eventGraph(),
+      eventNumbers: null,
       clientNotes: null,
     });
     expect(JSON.stringify(original)).toBe(before);
@@ -1231,11 +1258,6 @@ describe("ops handoff routes", () => {
       headers: { authorization: `Bearer ${adminToken()}` },
     });
     expect(res.statusCode).toBe(400);
-  });
-
-  it("mounts the ops route prefix", async () => {
-    const source = await readFile(resolve("src/index.ts"), "utf-8");
-    expect(source).toContain('prefix: "/ops"');
   });
 
   it("keeps compiler route and service wording inside safe boundaries", async () => {

@@ -47,8 +47,6 @@ const PART_MINUTES: Readonly<Record<DayPart, readonly [number, number]>> = {
 const MINUTES_PER_DAY = 1440;
 const DAY_MS = 86_400_000;
 
-// --- Thresholds, kept in one place so the tests can name them -------------
-
 /** Comparable past dates needed before a season can be called hot or cold. */
 export const MIN_COMPARABLE_DATES = 6;
 /** Records (bookings, enquiries, quote lines) a figure must rest on. */
@@ -143,6 +141,8 @@ export interface AdviceInput {
   readonly bookings: readonly AdviceBooking[];
   readonly enquiries: readonly AdviceEnquiry[];
   readonly sales: readonly AdviceSale[];
+  /** Lines like them that are left out: written with VAT where the list is before it, or the reverse. */
+  readonly salesOtherVat: number;
   /** Keys a person has dismissed. */
   readonly dismissed: ReadonlySet<string>;
   /** The most suggestions returned. */
@@ -889,6 +889,7 @@ export function computePricingAdvice(input: AdviceInput): PricingAdvice {
       bookings: input.bookings.filter((booking) => booking.kind === "hold" || booking.kind === "ink").length,
       enquiries: input.enquiries.length,
       acceptedQuoteLines: input.sales.length,
+      linesOtherVat: input.salesOtherVat,
     },
     conversion: record.conversion,
     checked,

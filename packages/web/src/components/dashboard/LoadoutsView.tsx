@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as spacesApi from "../../api/spaces.js";
 import * as loadoutsApi from "../../api/loadouts.js";
-import { reachedButUnread } from "../../api/client.js";
+import { ApiError, reachedButUnread } from "../../api/client.js";
 import { answeredWithin } from "../../lib/device-answer.js";
+import { newOperationId } from "../../lib/operation-id.js";
 import { saveMayHaveLanded } from "../../lib/may-have-landed.js";
 import type { Space } from "../../api/spaces.js";
 import type { Loadout } from "../../api/loadouts.js";
@@ -13,10 +14,6 @@ import { useToastStore } from "../../stores/toast-store.js";
 import { useFocusTrap } from "../../lib/use-focus-trap.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { useLatestRequest } from "../../hooks/use-latest-request.js";
-
-// ---------------------------------------------------------------------------
-// LoadoutsView — space selector + loadout grid + create
-// ---------------------------------------------------------------------------
 
 type LoadoutsState = "idle" | "loading" | "loaded" | "error";
 
@@ -90,22 +87,12 @@ const alertStyle: React.CSSProperties = {
   lineHeight: 1.45,
 };
 
-/** A create that no answer came to: its room and name, and the loadouts the room's list held when it was sent, or null
- *  when the list was not on the page then (New loadout works while it loads and after it failed). */
-interface UnheardCreate {
+/** A loadout as it was sent to be made. Its id is made here, so that pressing again after an answer was lost sends the same
+ *  loadout, and the API answers with the one it made instead of making another. */
+interface SentLoadout {
+  readonly id: string;
   readonly spaceId: string;
   readonly name: string;
-  readonly before: ReadonlySet<string> | null;
-}
-
-/** What the room's list says of a create in doubt. */
-interface CreateLook {
-  /** The loadout it made. */
-  readonly made: Loadout | null;
-  /** One of its name is there, and nobody can tell whether it is older. */
-  readonly namesake: boolean;
-  /** The create, with what the list holds now where that was not known before. */
-  readonly sent: UnheardCreate;
 }
 
 export function LoadoutsView(): React.ReactElement {
@@ -199,19 +186,12 @@ export function LoadoutsView(): React.ReactElement {
     onScreen.current = true;
     return () => { onScreen.current = false; };
   }, []);
-  /** The last create no answer came to, so that another press looks for it before it makes one more. */
-  const unheardCreate = useRef<UnheardCreate | null>(null);
-  /** Looks for that create on its room's list; null when the list cannot be read, or does not come. */
-  const lookFor = async (sent: UnheardCreate): Promise<CreateLook | null> => {
-    const read = await answeredWithin(loadoutsApi.listLoadouts(venueId, sent.spaceId).then((items): CreateLook => {
-      const { before } = sent;
-      if (before !== null) return { made: items.find((item) => item.name === sent.name && !before.has(item.id)) ?? null, namesake: false, sent };
-      return {
-        made: null,
-        namesake: items.some((item) => item.name === sent.name),
-        sent: { ...sent, before: new Set(items.map((item) => item.id)) },
-      };
-    }, () => null), LOOK_LIMIT_MS);
+  /** The last loadout sent whose answer never came: the same room and name pressed again is that one. */
+  const unheardCreate = useRef<SentLoadout | null>(null);
+  /** The loadout sent, when its room's list has it; null when it has not, cannot be read, or does not come. */
+  const lookFor = async (sent: SentLoadout): Promise<Loadout | null> => {
+    const read = await answeredWithin(loadoutsApi.listLoadouts(venueId, sent.spaceId)
+      .then((items) => items.find((item) => item.id === sent.id) ?? null, () => null), LOOK_LIMIT_MS);
     return read.answered ? read.value : null;
   };
 
@@ -223,52 +203,30 @@ export function LoadoutsView(): React.ReactElement {
     setCreateBusy(true);
     setCreateError(null);
     const earlier = unheardCreate.current?.spaceId === selectedSpaceId && unheardCreate.current.name === name ? unheardCreate.current : null;
-    const tellIfLeft = (): void => {
-      if (!onScreen.current) addToast(`No clear answer came to say whether the loadout “${name}” was made`, "error", { person, stay: true });
-    };
-    const namesakeWords = `No clear answer came, so “${name}” may or may not have been made. The list shows a loadout of that name, which may be an older one: look at it before you try again, which makes another.`;
-    /** The loadout as the list shows it, when the list, and not an answer, said that it was made. */
-    let listed: Loadout | null = null;
-    let sending = earlier ?? { spaceId: selectedSpaceId, name, before: loadoutsState === "loaded" ? new Set(loadouts.map((loadout) => loadout.id)) : null };
+    const sending = earlier ?? { id: newOperationId(), spaceId: selectedSpaceId, name };
+    /** The description it was made with, which is an earlier press's when that one had landed. */
+    let kept = description;
     try {
-      if (earlier !== null) {
-        const look = await lookFor(earlier);
-        if (look === null) {
-          setCreateError(`No clear answer came to say whether “${name}” was made, and the list could not be read. Try again: it is made only if the list does not show it.`);
-          tellIfLeft();
-          return;
-        }
-        sending = look.sent;
-        if (look.namesake) {
-          unheardCreate.current = sending;
-          setCreateError(namesakeWords);
-          tellIfLeft();
-          loadSelectedLoadouts(false);
-          return;
-        }
-        listed = look.made;
-      }
-      if (listed === null) await loadoutsApi.createLoadout(venueId, selectedSpaceId, name, description !== "" ? description : undefined);
+      kept = (await loadoutsApi.createLoadout(venueId, selectedSpaceId, { id: sending.id, name, description: description === "" ? undefined : description })).description ?? "";
     } catch (error: unknown) {
       // Answered 2xx, so it was made, though its answer could not be read: it
       // goes on as made below (the list, read again, shows it), never as a
-      // failure over a filled form that a second press would make twice. With
-      // no answer at all, the list says whether it was.
+      // failure over a filled form. With no answer at all, the list says
+      // whether it was.
       if (!reachedButUnread(error)) {
         const unheard = saveMayHaveLanded(error);
-        const look = unheard ? await lookFor(sending) : null;
-        listed = look?.made ?? null;
-        if (listed === null) {
-          if (unheard) unheardCreate.current = look?.sent ?? sending;
-          setCreateError(look?.namesake === true ? namesakeWords
-            : unheard ? `No clear answer came, so “${name}” may or may not have been made. Try again: it is made only if the list does not show it.`
-              : error instanceof Error ? error.message : "Could not create this loadout.");
-          if (unheard) tellIfLeft();
-          else addToast("Failed to create loadout", "error");
-          // They are asked to look at the one the list shows, so the list on the page has it.
-          if (look?.namesake === true) loadSelectedLoadouts(false);
+        const made = unheard ? await lookFor(sending) : null;
+        if (made === null) {
+          if (unheard) unheardCreate.current = sending;
+          // Its id is spent (made and deleted since): the next press is another loadout.
+          else if (error instanceof ApiError && error.status === 409) unheardCreate.current = null;
+          setCreateError(unheard ? `No clear answer came, so “${name}” may or may not have been made. Try again: it is never made twice.`
+            : error instanceof Error ? error.message : "Could not create this loadout.");
+          if (!unheard) addToast("Failed to create loadout", "error");
+          else if (!onScreen.current) addToast(`No clear answer came to say whether the loadout “${name}” was made`, "error", { person, stay: true });
           return;
         }
+        kept = made.description ?? "";
       }
     } finally {
       setCreateBusy(false);
@@ -276,7 +234,7 @@ export function LoadoutsView(): React.ReactElement {
     unheardCreate.current = null;
     // Made by an earlier press, with the description the form had then: the
     // one it has now is kept there and said to be unsaved, never dropped.
-    if (listed !== null && (listed.description ?? "") !== description) {
+    if (kept !== description) {
       setCreateError(`“${name}” is on the list, but with the description sent first. The description as it stands here is not saved. Cancel leaves the list as it is; Create makes another, as written here.`);
       if (!onScreen.current) addToast(`“${name}” is on the list, but with the description sent first: your last change to it is not saved`, "error", { person, stay: true });
       loadSelectedLoadouts(false);
@@ -285,7 +243,7 @@ export function LoadoutsView(): React.ReactElement {
     // It is made. The list is read again after, outside the create: a read
     // that fails says so on the list (with its Retry), never that the
     // create failed.
-    addToast(listed !== null ? `“${name}” is on the list` : "Loadout created", "success");
+    addToast("Loadout created", "success");
     setShowCreate(false);
     setCreateName("");
     setCreateDesc("");
@@ -301,7 +259,6 @@ export function LoadoutsView(): React.ReactElement {
         onBack={() => { setSelectedLoadoutId(null); }}
         onDeleted={() => {
           setSelectedLoadoutId(null);
-          // selectedSpaceId is already non-null in this branch (see outer guard).
           loadSelectedLoadouts();
         }}
       />
@@ -321,7 +278,6 @@ export function LoadoutsView(): React.ReactElement {
 
   return (
     <div style={shellStyle}>
-      {/* Space selector */}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {spaces.map((s) => (
           <button key={s.id} type="button"
@@ -413,7 +369,6 @@ export function LoadoutsView(): React.ReactElement {
         ))}
       </div>
 
-      {/* Create modal */}
       {showCreate && (
         <div style={{
           position: "fixed",

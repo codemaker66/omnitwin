@@ -1,7 +1,5 @@
 import type {
-  TruthConfidenceTier,
   TruthEvidenceSourceState,
-  TruthStalenessState,
   TruthVerificationState,
 } from "@omnitwin/types";
 import type { RuntimeAssetSource } from "./runtime-package-resolution.js";
@@ -9,11 +7,8 @@ import type { CockpitLayerMode } from "./cockpit-modes.js";
 
 export type TruthModeSurface = "planner_2d" | "planner_3d" | "spark_fixture";
 
-export type TruthIssueSeverity = "info" | "warning" | "critical";
-
 export interface TruthModeKnownIssue {
   readonly id: string;
-  readonly severity: TruthIssueSeverity;
   readonly message: string;
 }
 
@@ -22,8 +17,6 @@ export interface TruthModeSceneSummary {
   readonly truthStatusLabel: string;
   readonly sourceStates: readonly TruthEvidenceSourceState[];
   readonly verificationState: TruthVerificationState;
-  readonly confidenceTier: TruthConfidenceTier | null;
-  readonly stalenessState: TruthStalenessState | null;
   readonly generatedOrProceduralContent: boolean;
   readonly measuredRuntimeAssetsLoaded: boolean;
   readonly displayedCaptureSource: "staged" | "package" | null;
@@ -77,7 +70,6 @@ export function buildProceduralTruthSummary(input: BuildProceduralTruthSummaryIn
   const knownIssues: TruthModeKnownIssue[] = [
     {
       id: "procedural-shell",
-      severity: "warning",
       message: "This view uses procedural placeholder venue geometry rather than a measured runtime asset.",
     },
   ];
@@ -85,7 +77,6 @@ export function buildProceduralTruthSummary(input: BuildProceduralTruthSummaryIn
   if (!measuredRuntimeAssetsLoaded) {
     knownIssues.push({
       id: "no-runtime-asset",
-      severity: "warning",
       message: "No signed measured RuntimeVenueManifest asset is loaded in this view.",
     });
   }
@@ -93,7 +84,6 @@ export function buildProceduralTruthSummary(input: BuildProceduralTruthSummaryIn
   if (input.placedObjectCount > 0) {
     knownIssues.push({
       id: "planner-authored-objects",
-      severity: "info",
       message: "Placed event objects are planner-authored edits, not capture evidence.",
     });
   }
@@ -103,8 +93,6 @@ export function buildProceduralTruthSummary(input: BuildProceduralTruthSummaryIn
     truthStatusLabel: measuredRuntimeAssetsLoaded ? "Runtime asset loaded" : "Procedural preview",
     sourceStates,
     verificationState: "unverified",
-    confidenceTier: null,
-    stalenessState: null,
     generatedOrProceduralContent: true,
     measuredRuntimeAssetsLoaded,
     displayedCaptureSource: null,
@@ -141,7 +129,7 @@ export function buildPlannerTruthSummary(input: BuildProceduralTruthSummaryInput
   if (authored) sourceStates.push("human_edited");
   const knownIssues = base.knownIssues.filter((issue) => issue.id !== "procedural-shell");
   if (capture !== null) knownIssues.unshift({
-    id: "capture-alignment-unverified", severity: "warning",
+    id: "capture-alignment-unverified",
     message: "Capture-to-plan alignment and measurement accuracy are not established by evidence loaded in this view.",
   });
   const evidenceSummary = input.surface === "planner_2d"
@@ -176,29 +164,6 @@ export function formatEvidenceState(state: TruthEvidenceSourceState): string {
     case "procedural_runtime": return "Procedural runtime";
     case "known_unknown": return "Known unknown";
     case "measured_empty": return "Measured empty";
-    default: return assertNever(state);
-  }
-}
-
-export function formatConfidenceTier(tier: TruthConfidenceTier | null): string {
-  if (tier === null) return "Not available";
-  switch (tier) {
-    case "survey_grade": return "Survey evidence tier";
-    case "ops_grade": return "Operations grade";
-    case "layout_grade": return "Layout grade";
-    case "appearance_only": return "Appearance only";
-    case "unknown": return "Unknown";
-    default: return assertNever(tier);
-  }
-}
-
-export function formatStalenessState(state: TruthStalenessState | null): string {
-  if (state === null) return "Not available";
-  switch (state) {
-    case "fresh": return "Fresh";
-    case "review_due": return "Review due";
-    case "stale": return "Stale";
-    case "unknown": return "Unknown";
     default: return assertNever(state);
   }
 }

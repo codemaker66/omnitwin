@@ -1,0 +1,17 @@
+{
+ "parts": {
+  "1": { "steps": [
+    { "name": "every-type", "dir": ".", "run": "pnpm --filter @omnitwin/types build && pnpm --filter @omnitwin/reconstruction-foundry build && pnpm -r --no-bail typecheck" },
+    { "name": "api-tests-1-of-3", "dir": ".", "run": "bash .checks-lab/ci-api.sh 1" },
+    { "name": "api-tests-2-of-3", "dir": ".", "run": "bash .checks-lab/ci-api.sh 2" },
+    { "name": "api-tests-3-of-3", "dir": ".", "run": "bash .checks-lab/ci-api.sh 3" },
+    { "name": "database-gates", "dir": ".", "run": "bash .checks-lab/ci-gates.sh" }
+  ] },
+  "2": { "steps": [
+    { "name": "web-tests", "dir": ".", "run": "bash .checks-lab/web-shards.sh 1 2 3 4" },
+    { "name": "packages-suites", "dir": ".", "run": "bash .checks-lab/ci-tools.sh packages" },
+    { "name": "foundry-suite", "dir": ".", "run": "pnpm --filter @omnitwin/reconstruction-foundry run test" },
+    { "name": "lint-everything", "dir": ".", "run": "node .github/scripts/lint-in-parts.mjs" }
+  ] }
+ }
+}

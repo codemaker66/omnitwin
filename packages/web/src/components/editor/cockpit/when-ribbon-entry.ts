@@ -74,8 +74,6 @@ const HINTS = {
   liveOutOfOrder: "Those times are out of order: type a start and an end, like 7 till 11",
 };
 
-// --- tokens ----------------------------------------------------------------
-
 interface Token {
   readonly kind: "number" | "word" | "dash" | "point";
   readonly text: string;
@@ -138,8 +136,6 @@ function sourceOf(source: string, tokens: readonly Token[], first: number, next:
   const tail = tokens[next - 1];
   return head === undefined || tail === undefined ? "" : source.slice(head.from, tail.to);
 }
-
-// --- one clock time ----------------------------------------------------------
 
 type Meridiem = "am" | "pm";
 
@@ -336,8 +332,6 @@ function parseEnd(source: string, tokens: readonly Token[], index: number): Cloc
   return parseClock(source, tokens, index);
 }
 
-// --- settling the readings --------------------------------------------------
-
 function preferredReading(clock: AmbiguousClock): number {
   return clock.preferred === "am" ? clock.am : clock.pm;
 }
@@ -384,8 +378,6 @@ function bareEnd(startMinute: number, clock: AmbiguousClock): number | null {
   return twelveLater > startMinute ? twelveLater : first + DAY_MINUTES;
 }
 
-// --- words -------------------------------------------------------------------
-
 function clockWords(minute: number): string {
   const ofDay = minute % DAY_MINUTES;
   if (ofDay === 0) return "midnight";
@@ -431,8 +423,6 @@ function lengthAsAdjective(ms: number): string {
   const words = lengthWords(ms);
   return `${words.amount}-${words.unit}`;
 }
-
-// --- instants ----------------------------------------------------------------
 
 function wholeMinutes(ms: number): number {
   return Math.round(ms / MINUTE_MS) * MINUTE_MS;
@@ -534,8 +524,6 @@ function resolve(
   if (liveMs !== null && (liveMs <= startMs || liveMs >= endMs)) return unparsed(HINTS.liveOutOfOrder);
   return { kind: "window", startMs, endMs, liveMs, assumptions };
 }
-
-// --- the entry ---------------------------------------------------------------
 
 /**
  * Read one typed time entry against the day the ribbon shows.

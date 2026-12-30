@@ -283,9 +283,6 @@ describe("sheetSetupSteps: late against Ready by", () => {
   });
 });
 
-// ------------------------------------------------- #454 review, round 1 ----
-// One rule on every surface: the release lead's round-1 findings on #454.
-
 describe("sheetClock: a time led by its weekday off the guests' day (#454 YB3)", () => {
   it("prints the clock alone on the guests' day, and leads with the weekday on another", () => {
     // Setup the evening before: Friday 16:00 for Saturday's 08:00 doors.
@@ -486,7 +483,8 @@ describe("sheetSetupSteps", () => {
 
   it("merges one item across zones, busiest zone first", () => {
     expect(steps[0]?.items).toEqual([{
-      name: "Parquet Dance Floor Panel", qty: 30, chairs: null, seats: null, accessory: false, notes: [],
+      name: "Parquet Dance Floor Panel", qty: 30, onPlan: null, chairs: null, chairsAsApproved: false, seats: null, accessory: false, notes: [], notesOnPlan: [], notePlaces: new Map(),
+      rowKeys: Array.from({ length: 3 }, () => "Parquet Dance Floor Panel|0"),
       where: [{ zone: "Perimeter", qty: 16 }, { zone: "East wall", qty: 10 }, { zone: "Centre", qty: 4 }],
       labels: [], dressing: [],
     }]);

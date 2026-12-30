@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   getAvailableTransitions: vi.fn(),
   getLatestSnapshot: vi.fn(),
   getReviewHistory: vi.fn(),
+  getReviewGangways: vi.fn(),
   listPendingReviews: vi.fn(),
   rejectLayout: vi.fn(),
   requestChanges: vi.fn(),
@@ -50,8 +51,11 @@ vi.mock("../../../api/configuration-reviews.js", async (importOriginal) => ({
   withdrawReview: mocks.withdrawReview,
 }));
 
+// The tight gangways have a suite of their own (ReviewGangways.test.tsx): these layouts have none.
+vi.mock("../../../api/review-gangways.js", () => ({ getReviewGangways: mocks.getReviewGangways, decideGangways: vi.fn() }));
+
 vi.mock("../../../hooks/use-review-viewers.js", () => ({
-  useReviewViewers: () => ({ viewers: mocks.viewers, loading: false }),
+  useReviewViewers: () => ({ viewers: mocks.viewers }),
 }));
 
 vi.mock("../../../stores/toast-store.js", async (importOriginal) => {
@@ -212,6 +216,7 @@ beforeEach(() => {
   mocks.getReviewHistory.mockResolvedValue([historyEntry()]);
   mocks.getAvailableTransitions.mockResolvedValue(TO_START);
   mocks.getLatestSnapshot.mockResolvedValue(snapshotEnvelope());
+  mocks.getReviewGangways.mockResolvedValue(null);
   mocks.approveLayout.mockResolvedValue({ reviewStatus: "approved", notificationPolicy: "team_requested", snapshot: snapshotEnvelope() });
   wideDesk();
 });

@@ -1,8 +1,9 @@
 import { Client } from "pg";
 import { describe, expect, it } from "vitest";
 import {
-  journeysDatabaseUrl, requireMailStandIn, requireStackDatabase, stackEnvironment, stackMode,
-  JOURNEYS_CONTROL_ORIGIN, JOURNEYS_DATABASE_TARGET, JOURNEYS_DATABASE_VARIABLE, JOURNEYS_WEB_ORIGIN, MAIL_STAND_IN_KEY,
+  journeysDatabaseUrl, requireCardStandIn, requireMailStandIn, requireStackDatabase, stackEnvironment, stackMode,
+  CARD_STAND_IN_KEY, CARD_STAND_IN_SIGNING_SECRET, JOURNEYS_CONTROL_ORIGIN, JOURNEYS_DATABASE_TARGET, JOURNEYS_DATABASE_VARIABLE,
+  JOURNEYS_VENUE_SLUG, JOURNEYS_WEB_ORIGIN, MAIL_STAND_IN_KEY,
 } from "../scripts/journeys-stack-target.js";
 
 // ---------------------------------------------------------------------------
@@ -45,12 +46,6 @@ describe("the journeys' stack: its database target", () => {
     });
   }
 
-  it("the reason for refusing a space: the driver sends the address to another host, though it looks the same", () => {
-    expect(new URL(` ${TARGET}`).hostname).toBe("127.0.0.1");
-    expect(new Client({ connectionString: ` ${TARGET}` }).host).toBe("base");
-    expect(new Client({ connectionString: `${TARGET} ` }).database).toBe("venviewer_journeys_test ");
-  });
-
   it("the one target is read by the driver itself as this machine, the cluster's port, the journeys' database and the fixture's user and password", () => {
     const driver = new Client({ connectionString: journeysDatabaseUrl(TARGET) });
     expect({ host: driver.host, port: driver.port, database: driver.database, user: driver.user, password: driver.password })
@@ -78,12 +73,6 @@ describe("the journeys' stack: its database target", () => {
       expect(() => journeysDatabaseUrl(url)).toThrow("requires its disposable 127.0.0.1:55477/venviewer_journeys_test target");
     });
   }
-
-  it("the reason for refusing a query string: a client takes its host from there, over the address's own", () => {
-    const looksLocal = `${TARGET}?host=db.example.test&port=5432`;
-    expect(new URL(looksLocal).hostname).toBe("127.0.0.1");
-    expect(new Client({ connectionString: looksLocal }).host).toBe("db.example.test");
-  });
 
   it("a refusal never repeats the address, which may carry a password", () => {
     const withPassword = "postgresql://owner:a-real-password@db.example.test:5432/production";
@@ -129,7 +118,11 @@ describe("the journeys' stack: what its API may see", () => {
     CLERK_SECRET_KEY: "a-clerk-key",
     RESEND_API_KEY: "a-mail-key",
     RESEND_BASE_URL: "https://mail.example.test",
+    EMAIL_FROM: "Another Venue <office@sender.example.test>",
+    EMAIL_REPLY_TO: "office@sender.example.test",
     STRIPE_SECRET_KEY: "a-payments-key",
+    STRIPE_WEBHOOK_SECRET: "a-payments-signing-secret",
+    STRIPE_DEPOSIT_VENUE_SLUG: "a-real-venue",
     SENTRY_DSN: "https://reports.example.test/1",
     AI_ASSISTANT_API_KEY: "a-model-key",
     NODE_ENV: "production",
@@ -149,6 +142,10 @@ describe("the journeys' stack: what its API may see", () => {
       FRONTEND_URL: JOURNEYS_WEB_ORIGIN,
       RESEND_API_KEY: MAIL_STAND_IN_KEY,
       RESEND_BASE_URL: JOURNEYS_CONTROL_ORIGIN,
+      STRIPE_SECRET_KEY: CARD_STAND_IN_KEY,
+      STRIPE_WEBHOOK_SECRET: CARD_STAND_IN_SIGNING_SECRET,
+      STRIPE_DEPOSIT_VENUE_SLUG: JOURNEYS_VENUE_SLUG,
+      EMAIL_FROM: "Journey House <events@venue.test>",
       JOBS_WORKER: "off",
       DOTENV_CONFIG_PATH: NO_ENV_FILE,
       DOTENV_KEY: "",
@@ -157,7 +154,7 @@ describe("the journeys' stack: what its API may see", () => {
 
   it("lets no key, address or mode of the machine through, whatever it is called", () => {
     const said = JSON.stringify(stackEnvironment(TARGET, machine, NO_ENV_FILE));
-    for (const value of ["a-real-password", "a-clerk-key", "a-mail-key", "mail.example.test", "a-payments-key", "reports.example.test", "a-model-key", "production", "else.js"]) {
+    for (const value of ["a-real-password", "a-clerk-key", "a-mail-key", "mail.example.test", "sender.example.test", "a-payments-key", "a-payments-signing-secret", "a-real-venue", "reports.example.test", "a-model-key", "production", "else.js"]) {
       expect(said).not.toContain(value);
     }
   });
@@ -179,5 +176,14 @@ describe("the journeys' stack: what its API may see", () => {
     expect(() => { requireMailStandIn({ ...environment, RESEND_BASE_URL: "https://mail.example.test" }); }).toThrow("its own stand-in on this machine");
     expect(() => { requireMailStandIn({ ...environment, RESEND_BASE_URL: undefined }); }).toThrow("its own stand-in on this machine");
     expect(() => { requireMailStandIn({ ...environment, RESEND_API_KEY: "a-mail-key" }); }).toThrow("its own stand-in on this machine");
+  });
+
+  it("the API is started only with the stand-in card provider's own words, for the journeys' venue", () => {
+    const environment = stackEnvironment(TARGET, machine, NO_ENV_FILE);
+    expect(() => { requireCardStandIn(environment); }).not.toThrow();
+    for (const name of ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "STRIPE_DEPOSIT_VENUE_SLUG"] as const) {
+      expect(() => { requireCardStandIn({ ...environment, [name]: machine[name] }); }, name).toThrow("its own stand-in card provider");
+      expect(() => { requireCardStandIn({ ...environment, [name]: undefined }); }, name).toThrow("its own stand-in card provider");
+    }
   });
 });

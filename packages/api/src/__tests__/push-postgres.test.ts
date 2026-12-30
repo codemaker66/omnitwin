@@ -35,6 +35,8 @@ const REQUESTER = "79797979-7979-4797-8797-797979797911";
 const ADMIN = "79797979-7979-4797-8797-797979797912";
 const STAFF = "79797979-7979-4797-8797-797979797913";
 const REQUEST = "79797979-7979-4797-8797-797979797921";
+/** A client who writes about a request that somebody else raised. */
+const WRITER = "79797979-7979-4797-8797-797979797914";
 const OTHER_VENUE = "79797979-7979-4797-8797-797979797903";
 /** The request's own staff-private thread, which the replies here are written on. */
 const THREAD = { venueId: VENUE, audience: "staff-private", subject: "request", eventId: null } as const;
@@ -104,15 +106,12 @@ describe.skipIf(testUrl === undefined)("web push (0092)", () => {
   afterEach(async () => {
     // The requester is a hallkeeper of the venue again, whatever a case made of them.
     await pool.query("UPDATE users SET venue_id = $2, role = 'hallkeeper' WHERE id = $1", [REQUESTER, VENUE]);
-    delete process.env["VAPID_PUBLIC_KEY"];
-    delete process.env["VAPID_PRIVATE_KEY"];
-    delete process.env["VAPID_SUBJECT"];
   });
 
   afterAll(async () => {
     await pool.query("DELETE FROM push_subscriptions WHERE venue_id = $1", [VENUE]);
     await pool.query("DELETE FROM requests WHERE venue_id = $1", [VENUE]);
-    await pool.query("DELETE FROM users WHERE id IN ($1, $2, $3)", [REQUESTER, ADMIN, STAFF]);
+    await pool.query("DELETE FROM users WHERE id IN ($1, $2, $3, $4)", [REQUESTER, ADMIN, STAFF, WRITER]);
     await pool.query("DELETE FROM spaces WHERE id = $1", [ROOM]);
     await pool.query("DELETE FROM venues WHERE id IN ($1, $2)", [VENUE, OTHER_VENUE]);
     await pool.end();
@@ -137,13 +136,21 @@ describe.skipIf(testUrl === undefined)("web push (0092)", () => {
     const first = await pushForRequestLanded(db, requestFixture(), { send: sender.send });
     expect(first.map((record) => [record.userId, record.status]).sort()).toEqual([[ADMIN, "sent"], [STAFF, "sent"]].sort());
     expect(sender.calls.map((call) => call.endpoint).sort()).toEqual([endpoints.admin, endpoints.staff].sort());
-    expect(sender.calls[0]?.payload).toEqual({ event: "request.landed", title: "Refreshments × 6 · Grand Hall", body: "Elaine asked, Grand Hall.", url: "/hallkeeper/today", tag: `request:${REQUEST}` });
+    expect(sender.calls[0]?.payload).toEqual({ event: "request.landed", title: "Refreshments × 6 · Grand Hall", body: "Elaine asked, Grand Hall.", url: `/hallkeeper/today?request=${REQUEST}`, tag: `request:${REQUEST}` });
     expect(sender.calls[0]?.options).toEqual({ ttlSeconds: 300, urgency: "normal" });
 
     const again = await pushForRequestLanded(db, requestFixture(), { send: sender.send });
     expect(again).toEqual([]);
     expect(sender.calls).toHaveLength(2);
     expect((await sends()).map((row) => row.status)).toEqual(["sent", "sent"]);
+  });
+
+  it("a request written down for a client tells the audience's devices, never the one who wrote it", async () => {
+    const sender = fakeSender();
+    const phoned = requestFixture({ id: "79797979-7979-4797-8797-797979797933", requestedByUserId: null, requestedByName: "Ada Example", requestedByRole: "client" });
+    const told = await pushForRequestLanded(db, phoned, { send: sender.send }, STAFF);
+    expect(told.map((record) => record.userId).sort()).toEqual([ADMIN, REQUESTER].sort());
+    expect(sender.calls[0]?.payload["body"]).toBe("Ada Example asked, Grand Hall.");
   });
 
   it("a gone subscription is disabled and never tried again; a failure is recorded and tried next time", async () => {
@@ -172,7 +179,7 @@ describe.skipIf(testUrl === undefined)("web push (0092)", () => {
     const sender = fakeSender();
     const told = await pushForReply(db, { requestId: REQUEST, messageId: "m-1", authorUserId: STAFF, authorName: "Fiona", body: "On its way.", thread: THREAD }, { send: sender.send });
     expect(told.map((record) => record.userId)).toEqual([REQUESTER]);
-    expect(sender.calls[0]?.payload).toEqual({ event: "request.replied", title: "Fiona replied", body: "On its way.", url: "/hallkeeper/today", tag: `request:${REQUEST}:reply` });
+    expect(sender.calls[0]?.payload).toEqual({ event: "request.replied", title: "Fiona replied", body: "On its way.", url: `/hallkeeper/today?request=${REQUEST}`, tag: `request:${REQUEST}:reply` });
 
     const own = await pushForReply(db, { requestId: REQUEST, messageId: "m-2", authorUserId: REQUESTER, authorName: "Elaine", body: "Thanks.", thread: THREAD }, { send: sender.send });
     expect(own).toEqual([]);
@@ -258,6 +265,102 @@ describe.skipIf(testUrl === undefined)("web push (0092)", () => {
       letGo();
       await connection.close();
     }
+  });
+
+  it("a reply to a request the floor raised on an event leads to the board, not to the client's own page", async () => {
+    await raiseRequest();
+    const eventId = randomUUID();
+    await db.insert(schema.events).values({ id: eventId, venueId: VENUE, name: "Example dinner", createdBy: ADMIN });
+    await pool.query("UPDATE requests SET event_id = $2 WHERE id = $1", [REQUEST, eventId]);
+    try {
+      const sender = fakeSender();
+      await pushForReply(db, {
+        requestId: REQUEST, messageId: "m-floor-event", authorUserId: STAFF, authorName: "Fiona", body: "On its way.", thread: { ...THREAD, eventId },
+      }, { send: sender.send });
+      expect(sender.calls.map((call) => call.payload["url"])).toEqual([`/hallkeeper/today?request=${REQUEST}`]);
+    } finally {
+      await pool.query("DELETE FROM requests WHERE id = $1", [REQUEST]);
+      await pool.query("DELETE FROM events WHERE id = $1", [eventId]);
+    }
+  });
+
+  /** The request, raised by a client on their event and now with somebody. */
+  async function clientsRequest(owner: { readonly ownerUserId: string | null; readonly state: string; readonly handoverToUserId?: string }): Promise<void> {
+    await pool.query("UPDATE users SET venue_id = NULL, role = 'client' WHERE id = $1", [REQUESTER]);
+    await raiseRequest();
+    await pool.query(
+      "UPDATE requests SET requested_by_role = 'client', owner_user_id = $2, owner_name = $3, handover_to_user_id = $4, state = $5 WHERE id = $1",
+      [REQUEST, owner.ownerUserId, owner.ownerUserId === null ? null : "Fiona", owner.handoverToUserId ?? null, owner.state],
+    );
+  }
+  const CLIENTS_WORDS = {
+    requestId: REQUEST, authorUserId: REQUESTER, authorName: "Ada Example", body: "Could they be the gilt ones?",
+    thread: { ...THREAD, audience: "client-facing" },
+  } as const;
+
+  it("a client who writes is told of to whoever has the request, on the board, and nobody else, and never with what they wrote", async () => {
+    await clientsRequest({ ownerUserId: STAFF, state: "accepted" });
+    await pool.query(
+      "INSERT INTO push_subscriptions (user_id, venue_id, endpoint, p256dh, auth, device_kind) VALUES ($1, $2, $3, 'k', 'a', 'wall')",
+      [STAFF, VENUE, "https://push.example.test/corridor-wall"],
+    );
+    const sender = fakeSender();
+    const told = await pushForReply(db, { ...CLIENTS_WORDS, messageId: "m-client-1" }, { send: sender.send });
+    expect(told.map((record) => record.userId)).toEqual([STAFF]);
+    expect(sender.calls.map((call) => call.endpoint)).toEqual([endpoints.staff]);
+    expect(sender.calls[0]?.payload).toEqual({
+      event: "request.replied", title: "Ada Example replied", body: "Refreshments × 6 · Grand Hall",
+      url: `/hallkeeper/today?request=${REQUEST}`, tag: `request:${REQUEST}:reply`,
+    });
+    // A colleague's words to the client are no news to whoever has the request.
+    const colleagues = await pushForReply(db, { ...CLIENTS_WORDS, messageId: "m-colleague-1", authorUserId: ADMIN, authorName: "Sam" }, { send: sender.send });
+    expect(colleagues.map((record) => record.userId)).not.toContain(STAFF);
+  });
+
+  // Everybody whom a client's words can be told to: whoever has the request, the relief, and who raised it.
+  it("no alert carries what a client wrote, whoever it goes to; what a colleague wrote still stands in theirs", async () => {
+    await raiseRequest();
+    await pool.query("UPDATE requests SET owner_user_id = $2, owner_name = 'Fiona', handover_to_user_id = $3, state = 'handed-over' WHERE id = $1", [REQUEST, STAFF, ADMIN]);
+    await pool.query(
+      "INSERT INTO users (id, clerk_id, email, name, role, venue_id) VALUES ($1, $2, $3, 'Ada Example', 'client', NULL) ON CONFLICT (id) DO NOTHING",
+      [WRITER, `clerk_${WRITER}`, `${WRITER}@example.test`],
+    );
+    const sender = fakeSender();
+    const words = { ...CLIENTS_WORDS, authorUserId: WRITER, messageId: "m-client-6" };
+    const told = await pushForReply(db, words, { send: sender.send });
+    expect(told.map((record) => record.userId).sort()).toEqual([ADMIN, REQUESTER, STAFF].sort());
+    expect(sender.calls.map((call) => call.payload)).toEqual(told.map(() => expect.objectContaining({ title: "Ada Example replied", body: "Refreshments × 6 · Grand Hall" }) as unknown));
+    expect(JSON.stringify(sender.calls)).not.toContain("gilt");
+    // Nobody can tell from which side a writer with no account writes: their words stay off the alert too.
+    const unknown = await pushForReply(db, { ...words, authorUserId: null, messageId: "m-client-7" }, { send: sender.send });
+    expect(unknown).not.toEqual([]);
+    expect(JSON.stringify(sender.calls)).not.toContain("gilt");
+    const colleague = fakeSender();
+    await pushForReply(db, { ...words, authorUserId: ADMIN, authorName: "Sam", body: "On its way.", messageId: "m-colleague-2" }, { send: colleague.send });
+    expect(colleague.calls.map((call) => (call.payload as { readonly body: string }).body)).toContain("On its way.");
+  });
+
+  it("the client's own words tell the relief too while a request is handed over, and still reach whoever finished it", async () => {
+    await clientsRequest({ ownerUserId: STAFF, state: "handed-over", handoverToUserId: ADMIN });
+    const handed = await pushForReply(db, { ...CLIENTS_WORDS, messageId: "m-client-2" }, { send: fakeSender().send });
+    expect(handed.map((record) => record.userId).sort()).toEqual([ADMIN, STAFF].sort());
+    await pool.query("UPDATE requests SET state = 'resolved', outcome = 'done', handover_to_user_id = NULL WHERE id = $1", [REQUEST]);
+    const finished = await pushForReply(db, { ...CLIENTS_WORDS, messageId: "m-client-3" }, { send: fakeSender().send });
+    expect(finished.map((record) => record.userId)).toEqual([STAFF]);
+  });
+
+  it("the client's own words tell nobody of a request nobody has, nor somebody who has left the venue", async () => {
+    await clientsRequest({ ownerUserId: null, state: "sent" });
+    const sender = fakeSender();
+    expect(await pushForReply(db, { ...CLIENTS_WORDS, messageId: "m-client-4" }, { send: sender.send })).toEqual([]);
+    await pool.query("UPDATE requests SET owner_user_id = $2, owner_name = 'Fiona', state = 'accepted' WHERE id = $1", [REQUEST, STAFF]);
+    await pool.query("UPDATE users SET venue_id = $2 WHERE id = $1", [STAFF, OTHER_VENUE]);
+    try {
+      expect(await pushForReply(db, { ...CLIENTS_WORDS, messageId: "m-client-5" }, { send: sender.send })).toEqual([]);
+    } finally {
+      await pool.query("UPDATE users SET venue_id = $2 WHERE id = $1", [STAFF, VENUE]);
+    }
+    expect(sender.calls).toEqual([]);
   });
 
   it("a reply on a client-facing request thread still tells the hallkeeper who raised it", async () => {

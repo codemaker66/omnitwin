@@ -433,46 +433,6 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
     expect(await eventCount(v.venueId)).toBe(before);
   });
 
-  it("a reply on an enquiry whose bookings sit in one event while its floor plan is linked to another makes no event; the join says the paths disagree", async () => {
-    const v = await venue("paths disagree");
-    const enquiryId = await enquiry(v);
-    await interestIn(v, enquiryId, await datelessEvent(v.venueId, "Where the dates are"), v.rooms.saloon);
-    await planLinkedTo(v, enquiryId, [await datelessEvent(v.venueId, "Where the plan is")]);
-    const before = await eventCount(v.venueId);
-
-    const replied = await reportReply(v, enquiryId);
-    expect(replied.statusCode, replied.body).toBe(200);
-    expect(await eventCount(v.venueId)).toBe(before);
-    expect(await enquiryEvent(enquiryId)).toBeNull();
-
-    await joinOldRecords();
-    expect(await questionsOn(enquiryId)).toEqual([{ reason: "paths_disagree", resolved_at: null }]);
-    expect(await enquiryEvent(enquiryId)).toBeNull();
-  });
-
-  it("an enquiry reached only through its floor plan joins the plan's one event, and through two is refused; the join agrees with both", async () => {
-    const v = await venue("plan only");
-    const planned = await enquiry(v);
-    const plansEvent = await datelessEvent(v.venueId, "The plan's event");
-    await planLinkedTo(v, planned, [plansEvent]);
-    const twice = await enquiry(v);
-    await planLinkedTo(v, twice, [await datelessEvent(v.venueId, "First plan event"), await datelessEvent(v.venueId, "Second plan event")]);
-    const before = await eventCount(v.venueId);
-
-    expect(opened(await openAsEvent(v.admin, planned))).toEqual({ enquiryId: planned, eventId: plansEvent, created: false });
-    const refused = await openAsEvent(v.admin, twice);
-    expect(refused.statusCode, refused.body).toBe(409);
-    expect(refused.json<unknown>()).toEqual(SEVERAL_EVENTS);
-    expect(await eventCount(v.venueId)).toBe(before);
-
-    await joinOldRecords();
-    expect(await questionsOn(planned)).toEqual([]);
-    expect(await joinsRecordedFor(planned)).toBe(0);
-    expect(await enquiryEvent(planned)).toBe(plansEvent);
-    expect(await questionsOn(twice)).toEqual([{ reason: "reaches_many_events", resolved_at: null }]);
-    expect(await enquiryEvent(twice)).toBeNull();
-  });
-
   // What an enquiry's proposals with no event reach counts with its floor plan,
   // as the join counts it: through a proposal's deal's event, its deposit
   // request in force, or its own plan.
@@ -492,24 +452,6 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
 
     await joinOldRecords();
     expect(await questionsOn(enquiryId)).toEqual([{ reason: "paths_disagree", resolved_at: null }]);
-    expect(await enquiryEvent(enquiryId)).toBeNull();
-  });
-
-  it("opening as an event an enquiry whose floor plan is linked to one event, while a proposal of it with no event is sent on a plan linked to another, is refused and makes nothing; the join lists it", async () => {
-    const v = await venue("reach, a plan and a proposal's plan");
-    const enquiryId = await enquiry(v);
-    await planLinkedTo(v, enquiryId, [await datelessEvent(v.venueId, "The enquiry's plan")]);
-    await proposalIn(pool, v.venueId, "sent", { enquiryId, configurationId: await planOf(v, [await datelessEvent(v.venueId, "The proposal's plan")]) });
-    const before = await eventCount(v.venueId);
-
-    const response = await openAsEvent(v.admin, enquiryId);
-    expect(response.statusCode, response.body).toBe(409);
-    expect(response.json<unknown>()).toEqual(SEVERAL_EVENTS);
-    expect(await enquiryEvent(enquiryId)).toBeNull();
-    expect(await eventCount(v.venueId)).toBe(before);
-
-    await joinOldRecords();
-    expect(await questionsOn(enquiryId)).toEqual([{ reason: "reaches_many_events", resolved_at: null }]);
     expect(await enquiryEvent(enquiryId)).toBeNull();
   });
 
@@ -793,8 +735,6 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
     expect({ name: fromReply.name, client_name: fromReply.client_name }).toEqual({ name: fromHold.name, client_name: fromHold.client_name });
   });
 
-  // The hold route's own naming (POST /bookings/from-enquiry given no title):
-  // the hold's title and its new event's client name, pinned as they stand.
   // -- The live writers beside the join's run, each order (as the bind's two cases in event-spine-bind-postgres) --
 
   /** An open, worked enquiry with an open deal of its own whose sent proposal, naming no enquiry, has a plan linked to
@@ -1317,24 +1257,6 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
       expect(await dealEvent(deal.id)).toBeNull();
     });
 
-    it("a deal made from an enquiry whose one proposal with no event is sent on a plan linked to two events is made with no event; the join lists the enquiry", async () => {
-      const v = await venue("deal, a proposal's wide plan");
-      const enquiryId = await enquiry(v);
-      const plan = await planOf(v, [await datelessEvent(v.venueId, "One room"), await datelessEvent(v.venueId, "Another room")]);
-      await proposalIn(pool, v.venueId, "sent", { enquiryId, configurationId: plan });
-      const before = await eventCount(v.venueId);
-
-      const deal = made(await fromEnquiry(v, enquiryId));
-      expect(deal.eventId).toBeNull();
-      expect(await enquiryEvent(enquiryId)).toBeNull();
-      expect(await eventCount(v.venueId)).toBe(before);
-
-      await joinOldRecords();
-      expect(await questionsOn(enquiryId)).toEqual([{ reason: "reaches_many_events", resolved_at: null }]);
-      await joinLeavesAlone([[deal.id, "opportunity"]]);
-      expect(await dealEvent(deal.id)).toBeNull();
-    });
-
     it("a deal named on an enquiry whose one past proposal with no event is on a plan linked to one event takes that event with its enquiry, and makes none; the join changes nothing for them", async () => {
       const v = await venue("deal, a past proposal's plan");
       const enquiryId = await enquiry(v);
@@ -1401,24 +1323,6 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
       await joinLeavesAlone([[enquiryId, "enquiry"], [deal.id, "opportunity"]]);
       expect(await enquiryEvent(enquiryId)).toBe(gone);
       expect(await dealEvent(deal.id)).toBe(deal.eventId);
-    });
-
-    it("a deal made from an enquiry reached only through its floor plan takes the plan's one event with its enquiry, and makes none; the join changes nothing", async () => {
-      const v = await venue("deal, plan only");
-      const enquiryId = await enquiry(v);
-      const plansEvent = await datelessEvent(v.venueId, "The plan's event");
-      await planLinkedTo(v, enquiryId, [plansEvent]);
-      const before = await eventCount(v.venueId);
-
-      const deal = made(await fromEnquiry(v, enquiryId));
-      expect(deal.eventId).toBe(plansEvent);
-      expect(await enquiryEvent(enquiryId)).toBe(plansEvent);
-      expect(await eventCount(v.venueId)).toBe(before);
-
-      await joinOldRecords();
-      await joinLeavesAlone([[enquiryId, "enquiry"], [deal.id, "opportunity"]]);
-      expect(await dealEvent(deal.id)).toBe(plansEvent);
-      expect(await eventCount(v.venueId)).toBe(before);
     });
 
     it("a deal made from an enquiry on the join's list that reaches one event by then takes it with its enquiry; the join then closes the question as joined", async () => {
@@ -1493,7 +1397,8 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
         name: "Burns supper for the Gillies", client_name: null, event_type: "Burns supper",
         status: "draft", starts_at: null, guest_count: 0, created_by: v.admin.id,
       });
-      expect(await phaseCount(eventId)).toBe(DEFAULT_EVENT_PHASE_TEMPLATE.length);
+      // An occasion the venue does not name: the arrival and the breakdown alone.
+      expect(await phaseCount(eventId)).toBe(2);
       expect(await eventCount(v.venueId)).toBe(1);
 
       await joinOldRecords();

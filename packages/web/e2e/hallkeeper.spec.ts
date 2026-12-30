@@ -15,10 +15,6 @@ import { edgeContrast, unreadableText } from "./support/readability.js";
 const API = "http://localhost:3001";
 const CONFIG_ID = "10000000-0000-4000-8000-000000000001";
 
-// ---------------------------------------------------------------------------
-// Runtime-validated standalone sheet fixture
-// ---------------------------------------------------------------------------
-
 // Validate the fixture at the same boundary as the page. Invalid UUIDs must
 // fail here rather than masquerading as missing hallkeeper controls.
 const MOCK_SHEET = HallkeeperSheetV2Schema.parse({
@@ -74,11 +70,6 @@ const MOCK_SHEET = HallkeeperSheetV2Schema.parse({
   generatedAt: "2026-04-13T10:00:00.000Z",
   approval: null,
 });
-
-// ---------------------------------------------------------------------------
-// Route-mock helper — fulfils /v2 (new) and leaves /data (v1) unmocked
-// so a stale consumer fails loud rather than pretending to work.
-// ---------------------------------------------------------------------------
 
 async function mockSheetData(page: Page, data: HallkeeperSheetV2 = MOCK_SHEET): Promise<void> {
   const validated = HallkeeperSheetV2Schema.parse(data);
@@ -162,10 +153,6 @@ async function seedUnauthenticatedE2E(page: Page): Promise<void> {
   });
 }
 
-// ---------------------------------------------------------------------------
-// Hallkeeper page — full-data render tests
-// ---------------------------------------------------------------------------
-
 test.describe("Hallkeeper Page", () => {
   test.beforeEach(async ({ page }) => {
     await seedAuthenticatedHallkeeper(page);
@@ -174,10 +161,6 @@ test.describe("Hallkeeper Page", () => {
     await expect(page.getByRole("main", { name: "Hallkeeper sheet for Annual Gala at Trades Hall Glasgow" }))
       .toBeVisible({ timeout: 10_000 });
   });
-
-  // -------------------------------------------------------------------------
-  // Room and event identity — venue, room, config, guests, dimensions
-  // -------------------------------------------------------------------------
 
   test("displays the venue name in the page header", async ({ page }) => {
     await expect(page.getByText("Trades Hall Glasgow").first()).toBeVisible();
@@ -194,7 +177,19 @@ test.describe("Hallkeeper Page", () => {
   });
 
   test("displays the guest count in the header", async ({ page }) => {
+    // From an API that does not serve the event's own number: the layout's, as it always read.
     await expect(page.locator("header").getByText("120 guests", { exact: true })).toBeVisible();
+
+    // Served, it is what the room is set for, and an approved layout drawn for another number says so.
+    await page.route(`${API}/hallkeeper/${CONFIG_ID}/v2`, (route) => route.fulfill({ json: { data: HallkeeperSheetV2Schema.parse({
+      ...MOCK_SHEET,
+      approval: { version: 3, approvedAt: "2026-04-12T10:00:00.000Z", approverName: "Fiona Grant" },
+      eventNumbers: { setFor: 130, expected: 126 },
+    }) } }));
+    await page.reload();
+    await expect(page.locator("header").getByText("Set for 130 · 126 expected", { exact: true })).toBeVisible();
+    await expect(page.locator("header").getByText("This layout was approved with 120. Set what is drawn, and ask the duty manager.", { exact: true })).toBeVisible();
+    expect(await unreadableText(page, ".hkf-heading", "a layout approved with another number")).toEqual([]);
   });
 
   test("displays the room dimensions in the layout record", async ({ page }) => {
@@ -262,10 +257,6 @@ test.describe("Hallkeeper Page", () => {
     await expect(row).toHaveAttribute("aria-checked", "true");
   });
 
-  // -------------------------------------------------------------------------
-  // Action buttons
-  // -------------------------------------------------------------------------
-
   test("Download PDF button is present", async ({ page }) => {
     await expect(page.getByRole("button", { name: "Download PDF" })).toBeVisible();
   });
@@ -295,10 +286,6 @@ test.describe("Hallkeeper Page", () => {
     await expect(page.getByRole("img", { name: "Interactive floor plan" })).toBeVisible();
   });
 });
-
-// ---------------------------------------------------------------------------
-// Route protection — unauthenticated users redirect to /login
-// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // On a phone (roadmap N4): the sheet is read at arm's length on the floor, so
@@ -513,10 +500,6 @@ test.describe("Hallkeeper Page — route protection", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Error states — authenticated user, API returns 403 or 404
-// ---------------------------------------------------------------------------
-
 test.describe("Hallkeeper Page — authorized error states", () => {
   test("shows an unavailable approved sheet and retries with visible activity", async ({ page }) => {
     await seedAuthenticatedPlanner(page);
@@ -630,15 +613,9 @@ test.describe("Hallkeeper Page — authorized error states", () => {
 // band above its work.
 // ---------------------------------------------------------------------------
 
-interface ApprovalFixture {
-  readonly version: number;
-  readonly approvedAt: string;
-  readonly approverName: string;
-}
-
 test.describe("Hallkeeper Page — approval stamp banner", () => {
   test("renders the approval banner when approval is populated", async ({ page }) => {
-    const approval: ApprovalFixture = {
+    const approval = {
       version: 3,
       approvedAt: "2026-04-17T14:30:00.000Z",
       approverName: "Catherine Tait",

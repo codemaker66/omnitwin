@@ -31,8 +31,6 @@
 .hk-tone-dress { --hk-phase: #e9e2ee; }
 .hk-tone-technical { --hk-phase: #f8e8bd; }
 .hk-tone-final { --hk-phase: #dfe8d8; }
-.hk-room-reference{ min-width: 0; }
-.hk-phase{ scroll-margin-top: 20px; }
 .hk-phase { margin-bottom: 14px; border: 1px solid var(--hk-line); border-radius: 12px; overflow: hidden; }
 .hk-phase-heading { width: 100%; display: flex; gap: 12px; align-items: center; text-align: left; border: 0; background: var(--hk-phase); color: var(--hk-ink); padding: 14px 16px; min-height: 64px; cursor: pointer; }
 .hk-phase-icon { font-size: 19px; opacity: .7; }
@@ -41,13 +39,9 @@
 .hk-phase-count { color: #58634f; font-size: 12px; font-variant-numeric: tabular-nums; }
 .hk-phase-count > span { margin-left: 8px; font-size: 18px; }
 .hk-phase-content { padding: 3px 12px 8px; }
-.hk-phase-content.hk-collapsed { display: none; }
 .hk-zone-name { font-size: 10px; font-weight: 600; color: var(--hk-ink-faint); letter-spacing: .08em; text-transform: uppercase; padding: 13px 3px 6px; }
 .hk-row-wrap { display: flex; align-items: center; border-top: 1px solid #eee9e0; border-radius: 5px; padding-right: 1px; }
-.hk-row-wrap.highlighted { box-shadow: inset 3px 0 var(--hk-copper); background: #f8ebda; }
 .hk-row { display: flex; flex: 1; min-width: 0; align-items: center; gap: 12px; min-height: 56px; padding: 10px 5px; cursor: pointer; user-select: none; }
-.hk-row:hover { background: #eeeee442; }
-.hk-row[aria-disabled="true"] { cursor: default; }
 .hk-checkbox { flex: 0 0 21px; width: 21px; height: 21px; display: grid; place-items: center; border: 1px solid #adaf9b; border-radius: 5px; color: white; font-size: 13px; }
 .hk-row.checked .hk-checkbox { border-color: var(--hk-forest); background: var(--hk-forest); }
 .hk-row-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
@@ -62,8 +56,6 @@
 .hk-chair-notes li { display: flex; gap: 9px; font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .hk-chair-notes li strong { min-width: 16px; color: var(--hk-copper-ink); }
 .hk-row-qty { font-size: 15px; color: var(--hk-forest); font-variant-numeric: tabular-nums; white-space: nowrap; margin-left: 5px; }
-.hk-locate { flex: 0 0 44px; width: 44px; height: 44px; border: 0; border-radius: 7px; background: transparent; color: #80745e; font-size: 21px; cursor: pointer; }
-.hk-locate:hover, .hk-locate.active { color: var(--hk-copper); background: #f2e3d0; }
 .hk-instructions { overflow-wrap: anywhere; }
 .hk-instructions button { min-height: 60px; }
 .hk-instructions a { min-height: 32px; padding: 4px 0; }
@@ -72,9 +64,9 @@
 .hk-button:hover { background: #eeeee2; }
 .hk-button-primary { background: var(--hk-forest); border-color: var(--hk-forest); color: #fffdf8; }
 .hk-button-primary:hover { background: #2e4635; }
-.hk-button:disabled { opacity: .7; cursor: wait; }
-.hk-button .vv-activity-status { color: inherit; }
 .hk-notice { padding: 12px 16px; border-radius: 8px; border: 1px solid #e5c795; background: #fff4e0; color: #725025; margin-bottom: 14px; font-size: 13px; }
+/* A press at the end of a notice's sentence keeps its height for a finger and leaves the lines of the sentence as they are. */
+.hk-notice > button.hk-text-button { margin-block: -14px; }
 .hk-notice-success { background: #eaf0e4; color: var(--hk-forest); border-color: #cad7be; }
 .hk-sheet-state { min-height: 100svh; }
 .hk-state-card { max-width: 580px; margin: 12vh auto 0; padding: 38px; border: 1px solid var(--hk-line); border-radius: 18px; background: #fffdf8; box-shadow: 0 15px 50px #58432709; }
@@ -94,10 +86,8 @@
   .hk-page { padding: 0 10px 16px; }
   .hk-top-nav { align-items: flex-start; padding: 14px 4px; gap: 8px; }
   .hk-top-nav > div { flex-direction: column; align-items: flex-end; gap: 0; }
-  .hk-top-nav > div a { font-size: 12px; }
   .hk-top-nav .hk-brand { font-size: 12px; gap: 7px; letter-spacing: .08em; }
   .hk-brand > span:first-child { width: 34px; height: 34px; font-size: 22px; }
-  .hk-brand small { font-size: 12px; }
   .hk-state-card { margin-top: 8vh; padding: 25px; }
 }
 @media (prefers-reduced-motion: reduce) { .hk-page *, .hk-page *::before { scroll-behavior: auto !important; transition: none !important; } }
@@ -105,10 +95,7 @@
   /* Its dark ground is not printed, so its white words would be: they are ink, in a frame. */
   .hk-approval-band { background: none !important; color: #16352b !important; border: 1px solid #16352b; }
   body, .hk-page { background: white !important; color: black !important; }
-  .hk-page { padding: 0; }
   .hk-top-nav, .hk-text-button, .hk-locate, .hk-retry-btn{ display: none !important; }
-  .hk-phase{ break-inside: avoid; }
-  .hk-phase-content.hk-collapsed { display: block; }
   .hk-room-reference { margin-top: 20px; }
   .hk-phase-heading { print-color-adjust: exact; }
   .hk-checkbox { border-color: black; }

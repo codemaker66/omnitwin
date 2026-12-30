@@ -14,7 +14,7 @@ linings the hall's stations in front of each door (scan_000; scan_016, 017 and 0
 landing) is read but not used: its pose puts the inlay 15 cm from where the other three stations
 agree. Each panorama is checked against the manifest's SHA-256 before use. Colour, exposure,
 weights and the second (consensus) and glare passes are project.py's. These stations have no
-depth cubemaps (render-depth.mjs renders the hall's 49), so occlusion is found here on the CPU,
+depth cubemaps (the build renders the hall's 49), so occlusion is found here on the CPU,
 the same way: each station's distance to the dollhouse mesh is rendered into an equirectangular
 map (0.25 degrees; the mesh's triangles near the station, sampled densely enough to leave no
 gaps), and a texel counts only where the nearest stored distance of the 3 x 3 cells around its
