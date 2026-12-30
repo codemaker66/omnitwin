@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
-import type { ProposalFacts, ProposalNextVersion, ProposalVersionPayload } from "@omnitwin/types";
+import { agreementStands, type DeskAgreement, type ProposalFacts, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
 import type { DeskProposal, ProposalHistoryEntry } from "../../../../api/proposals.js";
 import {
-  composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, dueSentences, firstVersionWords, dueStillStanding, groupOf, layoutChoice, layoutFact, groupRows, historyMoments,
-  linkVersionWords, recordsShown, savedLayoutWords,
-  listWords, droppedChanges, notCarriedWords, proposalTone, proposalsSummary, putAsideWords, rowDetails, rowWhen, sameWords, startedAgainWords,
-  takenChanges, aiWordsWatch, noteWithGuidance, answerConsequence, elsewhereWords, nameChange, replyReadWords, sendConsequence, versionSays,
+  composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, dueSentences, firstVersionWords, dueStillStanding, groupOf, guaranteedSinceWords, layoutChoice, layoutFact, groupRows, historyMoments,
+  closeLinksQuestion, issueOneTo, linkShows, linkVersionWords, linksClosed, linksClosedWords, recordsShown, savedLayoutWords,
+  listWords, droppedChanges, notCarriedWords, proposalTone, proposalsSummary, putAsideWords, latestTotalWords, rowDetails, rowWhen, sameWords, startedAgainWords,
+  acceptanceOnRecord, awaitsRecord, awaitsSignature, isMissingFilter, rowAgreement, emptyFilterWords, filterQuery, rowDeposit, takenChanges, aiWordsWatch, noteWithGuidance, answerConsequence, elsewhereWords, nameChange, paymentsAsOf, replyReadWords, sendConsequence, versionSays, type ComposerDraft,
 } from "../proposals-desk-format.js";
+import { composedQuote, type QuoteReading } from "../composer-vat.js";
+import { rowsFrom } from "../payments-draft.js";
+import { ONE_PAYMENT, PRICE, THREE_PAYMENTS } from "../../../../test/agreed-payments.js";
+import { NONE_CARRIED, NOTHING_SAID, NOT_REGISTERED, ONE_RATE, VAT_ADDED, VAT_INCLUDED } from "../../../../test/quote-with-vat.js";
 
 // ---------------------------------------------------------------------------
 // The Proposals desk's words: its groups, a row's "when", the opening
@@ -39,6 +43,14 @@ function payload(overrides: Partial<ProposalVersionPayload> = {}): ProposalVersi
     },
     ...overrides,
   };
+}
+
+/** What a draft comes to at a venue whose prices stand so with VAT; at one that has said nothing, where it is left out. */
+function quoteAt(draft: ComposerDraft, basis: "included" | "added" | null = null): QuoteReading {
+  return composedQuote(draft, { since: null, vat: basis === null ? null : { basis, number: "GB123456789", usualTreatment: "standard", wholeBookingOccasions: [] } }, null, "2026-10-02");
+}
+function changesOf(from: ProposalVersionPayload | null, draft: ComposerDraft, basis: "included" | "added" | null = null): readonly string[] {
+  return draftChanges(from, draft, quoteAt(draft, basis));
 }
 
 describe("the groups", () => {
@@ -76,6 +88,103 @@ describe("a row", () => {
     expect(rowDetails(row())).toEqual([]);
     expect(rowDetails(row({ clientName: "Elaine Crawford", eventType: "wedding", guestCount: 1, latestTotalMinor: 1_840_000, latestCurrency: "GBP" })))
       .toEqual(["Elaine Crawford", "Wedding", "1 guest", "£18,400"]);
+    // 0 is a number nobody has given.
+    expect(rowDetails(row({ clientName: "Elaine Crawford", guestCount: 0 }))).toEqual(["Elaine Crawford"]);
+  });
+
+  it("names the number the client guarantees beside the one expected, or alone where they are one", () => {
+    expect(rowDetails(row({ guestCount: 160, guestsGuaranteed: 140 }))).toEqual(["160 guests, 140 guaranteed"]);
+    expect(rowDetails(row({ guestCount: 1160, guestsGuaranteed: 1200 }))).toEqual(["1,160 guests, 1,200 guaranteed"]);
+    expect(rowDetails(row({ guestCount: 140, guestsGuaranteed: 140 }))).toEqual(["140 guests guaranteed"]);
+    expect(rowDetails(row({ guestCount: null, guestsGuaranteed: 1 }))).toEqual(["1 guest guaranteed"]);
+    expect(rowDetails(row({ guestCount: 160, guestsGuaranteed: null }))).toEqual(["160 guests"]);
+  });
+});
+
+describe("where an accepted proposal's agreement stands, on its row", () => {
+  const latest = { version: 1, forAcceptedVersion: true, onLink: true };
+  const waiting = agreementStands({ priced: true, termsKept: true, latest, signature: null });
+  const signed = (how: "paper" | "email" | "phone" | null): DeskAgreement =>
+    agreementStands({ priced: true, termsKept: true, latest, signature: { signerName: "Ada Client", signedOn: "2026-10-01", how } });
+
+  it("says why there is none, whom it waits for, and how it was signed", () => {
+    expect(rowAgreement(agreementStands({ priced: true, termsKept: false, latest: null, signature: null }))).toBe("no agreement prepared, the venue keeps no terms");
+    expect(rowAgreement(agreementStands({ priced: true, termsKept: true, latest: null, signature: null }))).toBe("no agreement prepared yet");
+    expect(rowAgreement(agreementStands({ priced: true, termsKept: true, latest: { ...latest, forAcceptedVersion: false }, signature: null }))).toBe("agreement prepared for an earlier version only");
+    // The client accepted no price: there is none to miss, until a colleague prepares one.
+    const unpriced = { priced: false, termsKept: true, signature: null };
+    expect(rowAgreement(agreementStands({ ...unpriced, latest: null }))).toBeNull();
+    expect(rowAgreement(agreementStands({ ...unpriced, latest }))).toBe("agreement waiting for the client");
+    expect(rowAgreement(waiting)).toBe("agreement waiting for the client");
+    expect(rowAgreement({ ...waiting, onLink: false })).toBe("agreement not signed, no email for a link");
+    expect(rowAgreement(signed(null))).toBe("agreement signed on their link");
+    expect(rowAgreement(signed("paper"))).toBe("agreement signed on paper, recorded here");
+    expect(rowAgreement(signed("phone"))).toBe("agreement signed by phone, recorded here");
+  });
+
+  it("says nothing where the list does not, and never a way or a state by its code", () => {
+    expect(rowAgreement(null)).toBeNull();
+    expect(rowAgreement({ ...waiting, state: "countersigned" })).toBeNull();
+    expect(rowAgreement({ ...signed("paper"), how: "by_post" })).toBe("agreement signed, recorded here");
+    expect(rowDetails(row({ status: "accepted", clientName: "Elaine Crawford", agreement: waiting }))).toEqual(["Elaine Crawford", "agreement waiting for the client"]);
+  });
+
+  it("opens the form only on one that is there to sign", () => {
+    expect(awaitsSignature({ agreement: waiting })).toBe(true);
+    // Counted as not signed too, but it has to be prepared first.
+    expect(awaitsSignature({ agreement: agreementStands({ priced: true, termsKept: true, latest: null, signature: null }) })).toBe(false);
+    expect(awaitsSignature({ agreement: signed("email") })).toBe(false);
+    expect(awaitsSignature({ agreement: null })).toBe(false);
+    expect(awaitsSignature({})).toBe(false);
+  });
+
+  it("asks the list for those alone, and says so when there are none", () => {
+    expect(filterQuery("agreement_unsigned")).toEqual({ agreement: "unsigned" });
+    expect(emptyFilterWords("agreement_unsigned").title).toBe("No agreement is waiting to be signed");
+    expect([isMissingFilter("agreement_unsigned"), isMissingFilter("deposit_to_come"), isMissingFilter("accepted"), isMissingFilter("all")]).toEqual([true, true, false, false]);
+  });
+});
+
+describe("where an accepted proposal's deposit stands, on its row", () => {
+  const due = { state: "requested", amountMinor: 62_500, heldMinor: 0, currency: "GBP", toCome: true };
+  const none = { state: "not_asked", amountMinor: null, heldMinor: 0, currency: "GBP", toCome: true };
+
+  it("says what is due, what came of it, and what was never asked for as no more than that", () => {
+    expect(rowDeposit(due)).toBe("£625 deposit due");
+    expect(rowDeposit({ ...due, heldMinor: 20_000 })).toBe("£200 of £625 deposit received");
+    expect(rowDeposit({ ...due, state: "processing" })).toBe("£625 deposit on its way");
+    expect(rowDeposit({ ...due, state: "mismatch" })).toBe("deposit paid does not match");
+    expect(rowDeposit({ ...due, state: "paid", heldMinor: 62_500, toCome: false })).toBe("£625 deposit paid");
+    expect(rowDeposit({ ...due, state: "partially_refunded", toCome: false })).toBe("deposit paid, part given back");
+    expect(rowDeposit({ ...due, state: "refunded", toCome: false })).toBe("deposit given back");
+    // Nothing written down, or received and given back in full: the list is told only what is held.
+    expect(rowDeposit(none)).toBe("no deposit held");
+    expect(rowDeposit({ ...none, heldMinor: 50_050, toCome: false })).toBe("£500.50 received");
+  });
+
+  it("says nothing where the list does not, or in a word this page does not know", () => {
+    expect(rowDeposit(null)).toBeNull();
+    expect(rowDeposit({ ...due, state: "disputed" })).toBeNull();
+    expect(rowDetails(row({ status: "accepted", clientName: "Elaine Crawford" }))).toEqual(["Elaine Crawford"]);
+    expect(rowDetails(row({ status: "accepted", clientName: "Elaine Crawford", deposit: due }))).toEqual(["Elaine Crawford", "£625 deposit due"]);
+  });
+
+  it("opens the form only for a payment that can be written down now", () => {
+    expect(awaitsRecord({ deposit: due })).toBe(true);
+    expect(awaitsRecord({ deposit: none })).toBe(true);
+    // One on its way or not matching is the deposit panel's to settle first.
+    expect(awaitsRecord({ deposit: { ...due, state: "processing" } })).toBe(false);
+    expect(awaitsRecord({ deposit: { ...due, state: "mismatch" } })).toBe(false);
+    expect(awaitsRecord({ deposit: { ...due, state: "paid", toCome: false } })).toBe(false);
+    expect(awaitsRecord({})).toBe(false);
+  });
+
+  it("asks the list for those alone, and says so when there are none", () => {
+    expect(filterQuery("deposit_to_come")).toEqual({ deposit: "to_come" });
+    expect(filterQuery("accepted")).toEqual({ group: "accepted" });
+    expect(filterQuery("all")).toEqual({});
+    expect(emptyFilterWords("deposit_to_come").title).toBe("No deposit is missing");
+    expect(emptyFilterWords("closed").title).toBe("Nothing under Closed");
   });
 });
 
@@ -93,32 +202,77 @@ describe("the opening sentence", () => {
   });
 });
 
+describe("what the latest version comes to", () => {
+  it("is its total, and that VAT is not stated where the venue is registered and the version says nothing", () => {
+    expect(latestTotalWords(row({ latestTotalMinor: 133_000, latestCurrency: "GBP" }))).toBe("£1,330");
+    for (const latestVatUnstated of ["included", "added"] as const) {
+      expect(latestTotalWords(row({ latestTotalMinor: 133_000, latestCurrency: "GBP", latestVatUnstated }))).toBe("£1,330, VAT not stated");
+      expect(rowDetails(row({ latestTotalMinor: 133_000, latestCurrency: "GBP", latestVatUnstated }))).toEqual(["£1,330, VAT not stated"]);
+    }
+    expect(latestTotalWords(row())).toBeNull();
+  });
+});
+
 describe("the next version", () => {
   it("starts from the latest version's words and quote, in pounds", () => {
     expect(draftFromVersion(payload({ capacityNote: "Around 120 seated." }))).toEqual({
       message: "Planning-grade draft.",
       capacityNote: "Around 120 seated.",
       lines: [
-        { description: "Grand Hall hire", quantity: "1", pounds: "4400" },
-        { description: "Piper", quantity: "1", pounds: "120.50" },
+        { description: "Grand Hall hire", quantity: "1", pounds: "4400", carried: 0 },
+        { description: "Piper", quantity: "1", pounds: "120.50", carried: 1 },
       ],
     });
     expect(draftFromVersion(null)).toEqual({ message: "", capacityNote: "", lines: [] });
   });
 
+  // What was cleared on the version before is not ticked again by the venue's settings.
+  it("keeps how each line stood with VAT, and leaves the whole-quote tick clear where one stood otherwise", () => {
+    const started = draftFromVersion(payload({ quote: VAT_INCLUDED }));
+    expect(started.lines.map((line) => line.vat)).toEqual(["exempt", "standard", "standard"]);
+    expect(started.whole).toBe(false);
+    for (const quote of [ONE_RATE, NOTHING_SAID, NOT_REGISTERED, { ...ONE_RATE, lineItems: ONE_RATE.lineItems.map((line) => ({ ...line, vat: { treatment: "outside" as const, rateBasisPoints: 0, vatMinor: 0 } })) }]) {
+      expect("whole" in draftFromVersion(payload({ quote }))).toBe(false);
+    }
+    expect(draftFromVersion(payload({ quote: NOTHING_SAID })).lines.some((line) => "vat" in line)).toBe(false);
+  });
+
+  it("counts VAT that somebody changed on a line among the changes, and no other", () => {
+    const from = payload({ quote: VAT_ADDED });
+    const same = draftFromVersion(from);
+    const lunch = { ...same, lines: same.lines.map((line, index) => index === 1 ? { ...line, vat: "exempt" as const } : line) };
+    expect(changesOf(from, same, "added")).toEqual([]);
+    expect(changesOf(from, lunch, "added")).toEqual(["the VAT, which takes the quote from £1,506 to £1,358"]);
+    expect(changesOf(payload({ quote: VAT_INCLUDED }), { ...draftFromVersion(payload({ quote: VAT_INCLUDED })), lines: lunch.lines }, "included")).toEqual(["the VAT"]);
+    // With another line, the figures are what the client pays.
+    expect(changesOf(from, { ...same, lines: same.lines.slice(0, 2) }, "added")).toEqual(["the quote from £1,506 to £1,338"]);
+    // The venue's own turn is news (vatNews), not a change of theirs, and so is VAT stated for the first time.
+    expect(changesOf(from, same, "included")).toEqual([]);
+    expect(changesOf(payload(), draftFromVersion(payload()), "added")).toEqual([]);
+    // Nobody can work the VAT out yet: the lines alone are held against the version's.
+    expect(draftChanges(from, same, null)).toEqual([]);
+    expect(draftChanges(from, { ...same, lines: same.lines.slice(0, 1) }, null)).toEqual(["the quote"]);
+  });
+
+  it("takes an hourly price now said to be before VAT for the same line", () => {
+    const hours = { description: "Sound engineer (2.5 hours at £120 an hour)", quantity: 1, unitAmountMinor: 30_000, lineTotalMinor: 30_000 };
+    const from = payload({ quote: { quoteId: null, currency: "GBP", lineItems: [hours], subtotalMinor: 30_000, totalMinor: 30_000 } });
+    expect(changesOf(from, draftFromVersion(from), "added")).toEqual([]);
+  });
+
   it("says what the new version changes, and nothing when nothing does", () => {
     const from = payload();
     const same = draftFromVersion(from);
-    expect(draftChanges(from, same)).toEqual([]);
-    expect(draftChanges(from, { ...same, message: "  Planning-grade draft.  " })).toEqual([]);
-    expect(draftChanges(from, { ...same, message: "A later finish." })).toEqual(["the message"]);
-    expect(draftChanges(from, { ...same, capacityNote: "Around 100." })).toEqual(["the capacity note"]);
-    expect(draftChanges(from, { ...same, lines: same.lines.slice(0, 1) })).toEqual(["the quote from £4,520.50 to £4,400"]);
+    expect(changesOf(from, same)).toEqual([]);
+    expect(changesOf(from, { ...same, message: "  Planning-grade draft.  " })).toEqual([]);
+    expect(changesOf(from, { ...same, message: "A later finish." })).toEqual(["the message"]);
+    expect(changesOf(from, { ...same, capacityNote: "Around 100." })).toEqual(["the capacity note"]);
+    expect(changesOf(from, { ...same, lines: same.lines.slice(0, 1) })).toEqual(["the quote from £4,520.50 to £4,400"]);
     // The same total from different lines is still a changed quote.
-    expect(draftChanges(from, { ...same, lines: [{ description: "Everything", quantity: "1", pounds: "4520.50" }] })).toEqual(["the quote"]);
+    expect(changesOf(from, { ...same, lines: [{ description: "Everything", quantity: "1", pounds: "4520.50" }] })).toEqual(["the quote"]);
     // A line not yet readable changes the quote, without a total to show.
-    expect(draftChanges(from, { ...same, lines: [...same.lines, { description: "", quantity: "1", pounds: "" }] })).toEqual(["the quote"]);
-    expect(draftChanges(null, same)).toEqual([]);
+    expect(changesOf(from, { ...same, lines: [...same.lines, { description: "", quantity: "1", pounds: "" }] })).toEqual(["the quote"]);
+    expect(changesOf(null, same)).toEqual([]);
     expect(listWords(["the message", "the capacity note", "the quote"])).toBe("the message, the capacity note and the quote");
     expect(listWords(["the message"])).toBe("the message");
     expect(listWords([])).toBe("");
@@ -165,6 +319,13 @@ describe("the next version", () => {
     expect(sameWords(words, { ...words, lines: [...words.lines, { description: "", quantity: "1", pounds: "" }] })).toBe(false);
   });
 
+  it("tells two drafts apart by a line's VAT and by the whole-quote tick, however it came to be set", () => {
+    const words = draftFromVersion(payload({ quote: VAT_ADDED }));
+    expect(sameWords(words, { ...words, lines: words.lines.map((line, index) => index === 0 ? { ...line, vat: "zero" as const } : line) })).toBe(false);
+    expect(sameWords(words, { ...words, whole: true })).toBe(false);
+    expect(draftDiffers(null, { ...draftFromVersion(null), whole: true })).toBe(true);
+  });
+
   it("says why words were put aside unsaved", () => {
     expect(putAsideWords("draft", true, 3)).toBe("Version 3 was saved meanwhile, so the next version starts from it.");
     expect(putAsideWords("changes_requested", true, 1)).toBe("Version 1 was saved meanwhile, so the next version starts from it.");
@@ -185,13 +346,13 @@ describe("the next version", () => {
   it("says where it starts and what the person has changed, and only that, until the check is back", () => {
     const failed = { status: "failed" } as const;
     const waiting = { status: "waiting" } as const;
-    expect(composerStartWords(2, [], waiting, [])).toBe("Starts from version 2.");
-    expect(composerStartWords(2, ["the message", "the quote from £4,400 to £4,600"], waiting, []))
+    expect(composerStartWords(2, [], waiting, [], null)).toBe("Starts from version 2.");
+    expect(composerStartWords(2, ["the message", "the quote from £4,400 to £4,600"], waiting, [], null))
       .toBe("Starts from version 2. You have changed the message and the quote from £4,400 to £4,600.");
     // A check that could not be made says so, rather than leave the rest unknown without a word.
-    expect(composerStartWords(2, [], failed, []))
+    expect(composerStartWords(2, [], failed, [], null))
       .toBe("Starts from version 2. You have not changed anything here yet. Whether the layout or the event's details have changed could not be checked.");
-    expect(composerStartWords(2, ["the message"], failed, []))
+    expect(composerStartWords(2, ["the message"], failed, [], null))
       .toBe("Starts from version 2. You have changed the message. Whether the layout or the event's details have changed could not be checked.");
   });
 
@@ -212,28 +373,118 @@ describe("the next version", () => {
   });
 
   it("says, once the check is back, what the version changes: the words first, then what it takes", () => {
-    expect(composerStartWords(2, [], { status: "ready", next: next() }, [])).toBe("Starts from version 2. Nothing is changed from it yet.");
-    expect(composerStartWords(2, ["the quote from £18,400 to £17,600"], { status: "ready", next: next({ layout: "changed" }, { guestCount: 180 }) }, []))
+    expect(composerStartWords(2, [], { status: "ready", next: next() }, [], null)).toBe("Starts from version 2. Nothing is changed from it yet.");
+    expect(composerStartWords(2, ["the quote from £18,400 to £17,600"], { status: "ready", next: next({ layout: "changed" }, { guestCount: 180 }) }, [], null))
       .toBe("Starts from version 2. Changed: the quote from £18,400 to £17,600, the guest count from 160 to 180 and the layout drawing.");
-    expect(composerStartWords(2, ["the message"], { status: "ready", next: next({ layout: "changed" }) }, []))
+    expect(composerStartWords(2, ["the message"], { status: "ready", next: next({ layout: "changed" }) }, [], null))
       .toBe("Starts from version 2. Changed: the message and the layout drawing.");
     // A check made for another version is not yet this one's.
-    expect(composerStartWords(3, [], { status: "ready", next: next({ layout: "changed" }) }, [])).toBe("Starts from version 3.");
+    expect(composerStartWords(3, [], { status: "ready", next: next({ layout: "changed" }) }, [], null)).toBe("Starts from version 3.");
   });
 
   // A version from the editor's Share lens shows its client descriptions and
   // a list the composer has no place for: never "nothing is changed" then.
   it("counts what the new version leaves out among what it changes", () => {
     const shared = payload({ roomSummary: "The room is 30 m by 15 m.", layoutSummary: "Ten rounds of ten.", packageSummary: ["Piper"] });
-    expect(droppedChanges(shared)).toEqual(["the room and layout descriptions (now left out)", "the list of what is included (now left out)"]);
-    expect(droppedChanges(payload({ layoutSummary: "Ten rounds of ten." }))).toEqual(["the layout description (now left out)"]);
-    expect(droppedChanges(payload({ roomSummary: "The room is 30 m by 15 m." }))).toEqual(["the room description (now left out)"]);
-    expect(droppedChanges(payload())).toEqual([]);
-    expect(droppedChanges(null)).toEqual([]);
-    expect(composerStartWords(2, [], { status: "ready", next: next() }, droppedChanges(shared)))
+    expect(droppedChanges(shared, false)).toEqual(["the room and layout descriptions (now left out)", "the list of what is included (now left out)"]);
+    expect(droppedChanges(payload({ layoutSummary: "Ten rounds of ten." }), true)).toEqual(["the layout description (now left out)"]);
+    expect(droppedChanges(payload({ roomSummary: "The room is 30 m by 15 m." }), true)).toEqual(["the room description (now left out)"]);
+    expect(droppedChanges(payload(), true)).toEqual([]);
+    expect(droppedChanges(null, true)).toEqual([]);
+    expect(composerStartWords(2, [], { status: "ready", next: next() }, droppedChanges(shared, false), null))
       .toBe("Starts from version 2. Changed: the room and layout descriptions (now left out), and the list of what is included (now left out).");
     // Until the check is back, it speaks only of what is typed.
-    expect(composerStartWords(2, [], { status: "waiting" }, droppedChanges(shared))).toBe("Starts from version 2.");
+    expect(composerStartWords(2, [], { status: "waiting" }, droppedChanges(shared, false), null)).toBe("Starts from version 2.");
+  });
+
+  it("says that the VAT its version stated is left out where the new one says nothing of it", () => {
+    const start = (quote: ProposalVersionPayload["quote"]): string => composerStartWords(2, [], { status: "ready", next: next() }, droppedChanges(payload({ quote }), true), null);
+    expect(start(VAT_ADDED)).toBe("Starts from version 2. Changed: the VAT of £176 on top of the lines (now left out).");
+    expect(start(VAT_INCLUDED)).toBe("Starts from version 2. Changed: the VAT of £146.66 in the total (now not said).");
+    expect(start(NONE_CARRIED)).toBe("Starts from version 2. Changed: that there is no VAT in the total (now not said).");
+    for (const quote of [NOTHING_SAID, NOT_REGISTERED, null]) expect(start(quote)).toBe("Starts from version 2. Nothing is changed from it yet.");
+    expect(notCarriedWords(payload({ quote: VAT_ADDED }), true)).toBe("The VAT of £176 on top of its lines is not carried over, so the total is so much less.");
+    expect(notCarriedWords(payload({ quote: VAT_INCLUDED }), true)).toBe("That £146.66 of its total is VAT is not carried over.");
+    expect(notCarriedWords(payload({ quote: NONE_CARRIED }), true)).toBe("That there is no VAT in its total is not carried over.");
+    for (const quote of [NOTHING_SAID, NOT_REGISTERED]) expect(notCarriedWords(payload({ quote }), true)).toBeNull();
+  });
+
+  it("says no such thing where the new version says its own VAT", () => {
+    for (const quote of [VAT_ADDED, VAT_INCLUDED, NONE_CARRIED]) {
+      expect(droppedChanges(payload({ quote }), false)).toEqual([]);
+      expect(notCarriedWords(payload({ quote }), false)).toBeNull();
+    }
+  });
+
+  it("puts what the VAT changes by itself in a sentence of its own, before what could not be checked", () => {
+    const news = "This version changes the quote from £1,330.00 to £1,506.00: VAT is stated for the first time.";
+    expect(composerStartWords(2, [], { status: "ready", next: next() }, [], news)).toBe(`Starts from version 2. ${news}`);
+    expect(composerStartWords(2, ["the message"], { status: "ready", next: next() }, [], news)).toBe(`Starts from version 2. Changed: the message. ${news}`);
+    expect(composerStartWords(2, [], { status: "waiting" }, [], news)).toBe(`Starts from version 2. ${news}`);
+    expect(composerStartWords(2, [], { status: "failed" }, [], news))
+      .toBe(`Starts from version 2. You have not changed anything here yet. ${news} Whether the layout or the event's details have changed could not be checked.`);
+  });
+
+  it("carries when a version's payments are due, and names it as a change only for another share or day", () => {
+    const paid = payload({ quote: PRICE, schedule: THREE_PAYMENTS });
+    expect([droppedChanges(paid, false), notCarriedWords(paid, true)]).toEqual([[], null]);
+    const draft = draftFromVersion(paid);
+    const changes = (over: Partial<ComposerDraft>): readonly string[] => draftChanges(paid, { ...draft, ...over }, null).filter((change) => change.includes("payments"));
+    const rows = rowsFrom(THREE_PAYMENTS.parts);
+    expect([changes({}), changes({ payments: rows })]).toEqual([[], []]);
+    expect(changes({ payments: rows.map((row, index) => index === 1 ? { ...row, days: "61" } : row) })).toEqual(["when payments are due"]);
+    // Without a line there is nothing to be paid.
+    for (const over of [{ payments: null }, { lines: [] }]) expect(changes(over)).toEqual(["when payments are due (now left out)"]);
+    // The shares are the same and the total is another: only the quote is named.
+    expect(changes({ lines: draft.lines.slice(0, 1) })).toEqual([]);
+    expect(draftChanges(payload({ quote: PRICE }), { ...draft, payments: rows }, null)).toEqual(["when payments are due"]);
+  });
+
+  it("holds payments that somebody wrote as something to lose, and those of the version as nothing", () => {
+    const paid = payload({ quote: PRICE, schedule: THREE_PAYMENTS });
+    const draft = draftFromVersion(paid);
+    expect(draft).not.toHaveProperty("payments");
+    const [rows, other] = [rowsFrom(THREE_PAYMENTS.parts), rowsFrom(ONE_PAYMENT.parts)];
+    expect([undefined, rows].map((payments) => draftDiffers(paid, payments === undefined ? draft : { ...draft, payments }))).toEqual([false, false]);
+    for (const payments of [null, other]) {
+      expect(draftDiffers(paid, { ...draft, payments })).toBe(true);
+      expect(sameWords({ ...draft, payments }, draft)).toBe(false);
+    }
+    expect(sameWords({ ...draft, payments: rows }, { ...draft, payments: rows.map((row) => row.figure === "25" ? { ...row, figure: "25.0" } : row) })).toBe(true);
+  });
+
+  it("knows a version whose answer was lost by its payments too", () => {
+    const sent = payload({ quote: PRICE, schedule: THREE_PAYMENTS });
+    expect(versionSays(sent, sent)).toBe(true);
+    // jsonb gives the keys back in another order.
+    const turned = { parts: THREE_PAYMENTS.parts.map(({ share, due, amountMinor, dueOn }) => ({ dueOn, amountMinor, due: due.on === "before_event" ? { days: due.days, on: due.on } : due, share })) };
+    expect(versionSays(payload({ quote: PRICE, schedule: turned }), sent)).toBe(true);
+    for (const saved of [payload({ quote: PRICE }), payload({ quote: PRICE, schedule: ONE_PAYMENT })]) {
+      expect([versionSays(saved, sent), versionSays(sent, saved)]).toEqual([false, false]);
+    }
+  });
+
+  it("holds a version's payments against today while its client may say yes, and against the day of the yes after it", () => {
+    const entry = (toStatus: string, createdAt: string, over: Partial<ProposalHistoryEntry> = {}): ProposalHistoryEntry =>
+      ({ id: createdAt, proposalId: "p1", fromStatus: "sent", toStatus, changedBy: null, note: null, createdAt, ...over });
+    // Accepted, put right, and accepted again just after midnight in Glasgow; the order of the list is not leaned on.
+    const history = [entry("accepted", "2026-09-30T23:30:00.000Z"), entry("sent", "2026-09-29T09:00:00.000Z"), entry("accepted", "2026-09-20T09:00:00.000Z")];
+    const today = { accepted: false, day: "2026-10-02" };
+    for (const status of ["draft", "sent"]) expect(paymentsAsOf(row({ status, sentVersion: 2 }), 2, history, NOW)).toEqual(today);
+    // Where changes were asked for, nobody can accept the version they were asked of; one written since can be, once it is sent.
+    expect(paymentsAsOf(row({ status: "changes_requested", sentVersion: 2 }), 2, history, NOW)).toBeNull();
+    expect(paymentsAsOf(row({ status: "changes_requested", sentVersion: 2 }), 3, history, NOW)).toEqual(today);
+    expect(paymentsAsOf(row({ status: "accepted", sentVersion: 2 }), 2, history, NOW)).toEqual({ accepted: true, byVenue: false, day: "2026-10-01" });
+    // The yes was to version 2, not to the one written since; and of a day not known, or a closed proposal, nothing is said.
+    expect(paymentsAsOf(row({ status: "accepted", sentVersion: 2 }), 3, history, NOW)).toBeNull();
+    expect(paymentsAsOf(row({ status: "accepted", sentVersion: 2 }), 2, null, NOW)).toBeNull();
+    for (const status of ["declined", "withdrawn", "expired", "archived"]) expect(paymentsAsOf(row({ status, sentVersion: 2 }), 2, history, NOW)).toBeNull();
+
+    // As its client's page has it: of a yes that the venue wrote down, the day it was written, and not the one it was given on.
+    const phoned = entry("accepted", "2026-10-01T09:00:00.000Z", { changedBy: "u1", acceptedHow: "phone", acceptedOn: "2026-09-28" });
+    expect(acceptanceOnRecord(row({ sentVersion: 2 }), [phoned])).toEqual({ version: 2, byVenue: true, on: "2026-10-01" });
+    for (const unknown of [null, [], [entry("sent", "2026-10-01T09:00:00.000Z")]]) expect(acceptanceOnRecord(row({ sentVersion: 2 }), unknown)).toBeNull();
+    expect(acceptanceOnRecord(row({ sentVersion: null }), [phoned])).toBeNull();
   });
 
   it("names what a save takes in the client's page's words and order", () => {
@@ -253,6 +504,35 @@ describe("the next version", () => {
       .toEqual(["the guest count (now 160)", "the occasion (now Wedding)", "the layout drawing (now left out)"]);
   });
 
+  it("names the number guaranteed among what a save takes, given, changed or taken back", () => {
+    expect(takenChanges(next({}, { guestsGuaranteed: 140 }))).toEqual(["the guest count from 160 to 160 expected, 140 guaranteed"]);
+    expect(takenChanges({ ...next(), facts: { saved: { ...FACTS, guestsGuaranteed: 140 }, now: { ...FACTS, guestsGuaranteed: 150 } } }))
+      .toEqual(["the guest count from 160 expected, 140 guaranteed to 160 expected, 150 guaranteed"]);
+    expect(takenChanges({ ...next(), facts: { saved: { ...FACTS, guestsGuaranteed: 140 }, now: FACTS } }))
+      .toEqual(["the guest count from 160 expected, 140 guaranteed to 160"]);
+  });
+
+  it("names it over a version from before facts were kept, whose page reads today's but never that number", () => {
+    const older = next({ facts: { saved: null, now: { ...FACTS, guestsGuaranteed: 140 } } });
+    expect(takenChanges(older)).toEqual(["the guest count from 160 to 160 expected, 140 guaranteed"]);
+    expect(composerStartWords(2, [], { status: "ready", next: older }, [], null))
+      .toBe("Starts from version 2. Changed: the guest count from 160 to 160 expected, 140 guaranteed.");
+    expect(composerStartWords(2, [], { status: "ready", next: next({ facts: { saved: null, now: FACTS } }) }, [], null))
+      .toBe("Starts from version 2. Nothing is changed from it yet.");
+  });
+
+  it("says of a version the client holds that the number guaranteed has changed since, and that the version has not", () => {
+    expect(guaranteedSinceWords(FACTS, 140)).toBe("140 guests are guaranteed now. This version was saved before that, and stays as it was sent.");
+    expect(guaranteedSinceWords(null, 1)).toBe("1 guest is guaranteed now. This version was saved before that, and stays as it was sent.");
+    expect(guaranteedSinceWords({ ...FACTS, guestsGuaranteed: 140 }, 1200)).toBe("1,200 guests are guaranteed now. This version was saved with 140, and stays as it was sent.");
+    expect(guaranteedSinceWords({ ...FACTS, guestsGuaranteed: 140 }, null))
+      .toBe("No number is guaranteed now. This version was saved with 140 guaranteed, and stays as it was sent.");
+    // The same number, none on either side, or an API that does not say.
+    expect(guaranteedSinceWords({ ...FACTS, guestsGuaranteed: 140 }, 140)).toBeNull();
+    expect(guaranteedSinceWords(FACTS, null)).toBeNull();
+    expect(guaranteedSinceWords({ ...FACTS, guestsGuaranteed: 140 }, undefined)).toBeNull();
+  });
+
   it("leaves out what the client's page never shows, and names a room changed under the same name", () => {
     // No guests and none, or "other" and no occasion, read the same on the page.
     expect(takenChanges({ ...next(), facts: { saved: { ...FACTS, guestCount: 0, occasion: "other" }, now: { ...FACTS, guestCount: null, occasion: null } } }))
@@ -263,15 +543,15 @@ describe("the next version", () => {
   });
 
   it("says what the version it starts from shows the client that the next one will not carry", () => {
-    expect(notCarriedWords(null)).toBeNull();
-    expect(notCarriedWords(payload())).toBeNull();
-    expect(notCarriedWords(payload({ roomSummary: "The room is 30 m by 15 m.", layoutSummary: "Ten rounds of ten." })))
+    expect(notCarriedWords(null, true)).toBeNull();
+    expect(notCarriedWords(payload(), true)).toBeNull();
+    expect(notCarriedWords(payload({ roomSummary: "The room is 30 m by 15 m.", layoutSummary: "Ten rounds of ten." }), true))
       .toBe("Its descriptions of the room and layout are not carried over.");
-    expect(notCarriedWords(payload({ roomSummary: "The room is 30 m by 15 m.", layoutSummary: null })))
+    expect(notCarriedWords(payload({ roomSummary: "The room is 30 m by 15 m.", layoutSummary: null }), true))
       .toBe("Its description of the room is not carried over.");
-    expect(notCarriedWords(payload({ layoutSummary: "Ten rounds of ten." }))).toBe("Its description of the layout is not carried over.");
-    expect(notCarriedWords(payload({ packageSummary: ["Piper"] }))).toBe("Its list of what is included is not carried over.");
-    expect(notCarriedWords(payload({ packageSummary: [] }))).toBeNull();
+    expect(notCarriedWords(payload({ layoutSummary: "Ten rounds of ten." }), true)).toBe("Its description of the layout is not carried over.");
+    expect(notCarriedWords(payload({ packageSummary: ["Piper"] }), true)).toBe("Its list of what is included is not carried over.");
+    expect(notCarriedWords(payload({ packageSummary: [] }), true)).toBeNull();
   });
 });
 
@@ -295,6 +575,26 @@ describe("the history", () => {
       ["The proposal was started.", null],
     ]);
     expect(historyMoments([entry({ toStatus: "declined" })], null).map((moment) => moment.sentence)).toEqual(["Marked declined."]);
+  });
+
+  it("tells an acceptance the venue wrote down from the client's own, with how and when it was given and who wrote it", () => {
+    const accepted = { fromStatus: "sent", toStatus: "accepted" };
+    const moments = historyMoments([
+      entry({
+        ...accepted, id: "a", changedByName: "Catherine Tait", acceptedHow: "phone", acceptedOn: "2026-09-29", note: "Rang at ten.", createdAt: "2026-10-01T10:00:00.000Z",
+      }),
+      // Its writer's account gone since: still not the client's press.
+      entry({ ...accepted, id: "b", changedBy: null, changedByName: null, acceptedHow: "paper", acceptedOn: "2026-09-28", createdAt: "2026-09-30T10:00:00.000Z" }),
+      // Marked before the way and the day were kept, and read from an API that names nobody.
+      entry({ ...accepted, id: "c", createdAt: "2026-09-29T10:00:00.000Z" }),
+      entry({ ...accepted, id: "d", changedBy: null, changedByName: null, acceptedHow: null, acceptedOn: null, createdAt: "2026-09-28T10:00:00.000Z" }),
+    ], null);
+    expect(moments.map((moment) => [moment.sentence, moment.quote])).toEqual([
+      ["Accepted by phone on 29 September 2026, recorded by Catherine Tait.", "Rang at ten."],
+      ["Accepted on paper on 28 September 2026, recorded by a former colleague.", null],
+      ["Accepted, recorded by the venue.", null],
+      ["The client accepted it.", null],
+    ]);
   });
 
   it("says an archive made with the contract unsigned as its own sentence, with who made it, and any other archive's note as a note", () => {
@@ -572,6 +872,16 @@ describe("what making the link does", () => {
       .toBe(`No version has been saved since the one they asked you to change, so they will see version 1 again. ${MARKS} ${NOT_EMAILED}`);
   });
 
+  // It stops nobody, and is said only where the version says nothing and the venue is registered.
+  it("says first that the version says nothing about VAT, and what to do about its prices where the venue's are before VAT", () => {
+    const unsaid = { status: "draft", currentVersion: 2, latestTotalMinor: 133_000, latestCurrency: "GBP" } as const;
+    expect(sendConsequence(row({ ...unsaid, latestVatUnstated: "included" })))
+      .toBe(`Version 2 says nothing about VAT. Save a new version first if the client should see it. ${MARKS} ${NOT_EMAILED}`);
+    expect(sendConsequence(row({ ...unsaid, latestVatUnstated: "added" })))
+      .toBe(`Version 2 comes to £1,330.00 and does not say whether VAT is in that. The venue's prices are before VAT now. Save a new version before it goes, and write any price that already has VAT in it without. ${MARKS} ${NOT_EMAILED}`);
+    for (const latestVatUnstated of [null, undefined]) expect(sendConsequence(row({ ...unsaid, latestVatUnstated }))).toBe(`${MARKS} ${NOT_EMAILED}`);
+  });
+
   it("says what a new link opens once it is with the client, or accepted", () => {
     expect(sendConsequence(row({ status: "sent", currentVersion: 1, sentVersion: 1 }))).toBe(`Links the client already has keep working. ${NOT_EMAILED}`);
     expect(sendConsequence(row({ status: "sent", currentVersion: 2, sentVersion: 1 })))
@@ -581,10 +891,93 @@ describe("what making the link does", () => {
   });
 });
 
+describe("a proposal whose links were closed", () => {
+  const some = { openLinks: 1, closedLinks: 2 } as const;
+  const all = { openLinks: 0, closedLinks: 2 } as const;
+  const MARKS = "Making the link marks the proposal Sent.";
+  const NOT_EMAILED = "Nothing is emailed; you send the link.";
+
+  it("has none that opens, and had one: an API that counts none says nothing of it", () => {
+    expect([all, some, { openLinks: 0, closedLinks: 0 }, { openLinks: 2, closedLinks: 0 }, {}].map((links) => linksClosed(row(links)))).toEqual([true, false, false, false, false]);
+  });
+
+  it("is said so in its row and beside its version, in place of what an open link does", () => {
+    const sentThen = { status: "sent", currentVersion: 2, sentVersion: 1, sentAt: "2026-09-29T10:00:00.000Z" } as const;
+    expect(rowWhen(row({ ...sentThen, ...all }), NOW)).toBe("Sent 3 days ago, links closed");
+    expect(rowWhen(row({ ...sentThen, ...some }), NOW)).toBe("Sent 3 days ago, not opened yet");
+    // Accepted, it is signed and its deposit paid on a link; one that is over waits for nothing on it.
+    const since = { currentVersion: 1, updatedAt: "2026-09-29T10:00:00.000Z" } as const;
+    expect(rowWhen(row({ ...since, status: "accepted", ...all }), NOW)).toBe("Accepted 3 days ago, links closed");
+    expect(rowWhen(row({ ...since, status: "accepted", ...some }), NOW)).toBe("Accepted 3 days ago");
+    expect(rowWhen(row({ ...since, status: "archived", ...all }), NOW)).toBe("Archived 3 days ago");
+    expect(linkVersionWords(row({ ...sentThen, ...all }))).toBe("; the client's link, which showed version 1, no longer opens");
+    expect(linkVersionWords(row({ ...sentThen, ...some }))).toBe("; the client's link shows version 1");
+  });
+
+  it("is told what a new link leaves closed, and that those made since keep working", () => {
+    const [stay, since] = ["The links closed before stay closed.", "Links made since the others were closed"];
+    for (const [now, what] of [
+      [{ status: "sent", currentVersion: 1, sentVersion: 1 }, "keep working"], [{ status: "sent", currentVersion: 2, sentVersion: 1 }, "will show version 2 too"],
+    ] as const) {
+      expect(sendConsequence(row({ ...now, ...all }))).toBe(`${stay} ${NOT_EMAILED}`);
+      expect(sendConsequence(row({ ...now, ...some }))).toBe(`${since} ${what}. ${NOT_EMAILED}`);
+    }
+    expect(sendConsequence(row({ status: "accepted", currentVersion: 1, sentVersion: 1, ...all })))
+      .toBe(`It opens the version the client accepted, with its contract and deposit. ${stay} ${NOT_EMAILED}`);
+    expect(sendConsequence(row({ status: "changes_requested", currentVersion: 2, sentVersion: 1, ...all }))).toBe(`${MARKS} ${stay} ${NOT_EMAILED}`);
+  });
+
+  const NOBODY = "Nobody can open this proposal by a link you have sent, the client included,";
+  const FOR_GOOD = `${NOBODY} and no new link can be made for it.`;
+
+  it("is asked about for good where no new link can be made, with what the client can no longer read, and until a new one where one can", () => {
+    const none = { agreement: false, payments: false };
+    for (const status of ["draft", "changes_requested", "sent", "accepted"] as const) {
+      expect([status, closeLinksQuestion(row({ status, currentVersion: 1 }), { agreement: true, payments: true })]).toEqual([status, `${NOBODY} until you send a new one.`]);
+    }
+    for (const status of ["archived", "declined", "expired"] as const) {
+      expect([status, closeLinksQuestion(row({ status, currentVersion: 1 }), null)]).toEqual([status, FOR_GOOD]);
+      expect([status, closeLinksQuestion(row({ status, currentVersion: 1 }), none)]).toEqual([status, FOR_GOOD]);
+    }
+    const archived = row({ status: "archived", currentVersion: 1 });
+    expect(closeLinksQuestion(archived, { agreement: true, payments: true })).toBe(`${FOR_GOOD} The client can no longer read the agreement or their payments there.`);
+    expect(closeLinksQuestion(archived, { agreement: true, payments: false })).toBe(`${FOR_GOOD} The client can no longer read the agreement there.`);
+    expect(closeLinksQuestion(archived, { agreement: false, payments: true })).toBe(`${FOR_GOOD} The client can no longer read their payments there.`);
+    // Not read, or not to be read: said as a thing that may be, never as one that is not.
+    for (const behind of [{ agreement: null, payments: false }, { agreement: true, payments: null }]) {
+      expect(closeLinksQuestion(archived, behind)).toBe(`${FOR_GOOD} If an agreement or a payment stands on it, the client can no longer read it there.`);
+    }
+  });
+
+  it("offers a new link once they are closed only where one can be made", () => {
+    const closed = "The links sent so far are closed, so nobody can open this proposal by one";
+    expect(linksClosedWords(row({ status: "accepted", currentVersion: 1 }))).toBe(`${closed}. Issue a new link if the client should read it.`);
+    for (const status of ["archived", "declined", "expired"] as const) {
+      expect(linksClosedWords(row({ status, currentVersion: 1 }))).toBe(`${closed}, and no new link can be made for it.`);
+    }
+  });
+
+  it("is never said to show something on a link, or to be answered on one", () => {
+    expect(issueOneTo("sign")).toBe("The client has no link that opens. Issue a new one so that they can sign.");
+    const accepted = { status: "accepted", currentVersion: 1 } as const;
+    expect(linkShows(row({ ...accepted, ...some }), "shows it as corrected")).toBe("The client’s link shows it as corrected. ");
+    expect(linkShows(row({ ...accepted, ...all }), "shows it as corrected")).toBe("The client has no link that opens; a new one shows it as corrected. ");
+    expect(linkShows(row({ ...accepted, status: "archived", ...all }), "shows it as corrected")).toBe("");
+    expect(answerConsequence("accepted", 2, false, true)).toMatch(/^Version 2 is marked accepted, with this name, way and day\. The client has no link that opens\. A new one says that the venue recorded it\. The contract /u);
+    expect(answerConsequence("declined", 2, false, true)).toBe("Version 2 is marked declined. It cannot be sent again.");
+    expect(answerConsequence("changes_requested", 2, false, true)).toBe("You can write the next version here, and send it in a new link.");
+  });
+
+  it("does not say that the client reads a reply on their link", () => {
+    expect(replyReadWords(row({ status: "sent", ...all }))).toBe("The links sent so far are closed, so the client reads it only if you send them a new one.");
+    expect(replyReadWords(row({ status: "sent", ...some }))).toBe("The client reads it on their link. Nothing is emailed.");
+  });
+});
+
 describe("what recording an answer does", () => {
   it("says what happens to the proposal, to the client's link and, where there is one, to the deal", () => {
     expect(answerConsequence("accepted", 2, true))
-      .toBe("Version 2 is marked accepted, with no name against it, and their link shows it as accepted. Its deal, if still open, is marked won. You can then prepare the contract and ask for the deposit here.");
+      .toBe("Version 2 is marked accepted, and their link says that the venue recorded it, with this name, way and day. Its deal, if still open, is marked won. The contract is prepared from the venue's own terms, or here by you while it keeps none, and you can ask for the deposit. It cannot be taken back here.");
     expect(answerConsequence("declined", 2, true)).toBe("Version 2 is marked declined, and their link says so. Its deal, if still open, is marked lost. It cannot be sent again.");
     expect(answerConsequence("changes_requested", 2, true))
       .toBe("You can write the next version here. Until you send it, their link shows version 2, on hold. Its deal, if it stands at Proposal sent, moves to Negotiation.");
@@ -604,9 +997,9 @@ describe("a failure on a proposal since left", () => {
   it("names the proposal, and says did not only where that is known", () => {
     expect(elsewhereWords("Autumn gala", "version", false)).toBe("The version of “Autumn gala” did not save. Open it to see why.");
     expect(elsewhereWords("Autumn gala", "version", true)).toBe("We could not confirm whether the version of “Autumn gala” saved. Open it to see where it stands.");
-    for (const where of ["step", "version", "reply", "layout", "title"] as const) {
+    for (const where of ["step", "version", "reply", "layout", "title", "links"] as const) {
       expect(elsewhereWords("Autumn gala", where, true)).toMatch(/^We could not confirm whether .*“Autumn gala”/u);
-      expect(elsewhereWords("Autumn gala", where, false)).toMatch(/did not|was not/u);
+      expect(elsewhereWords("Autumn gala", where, false)).toMatch(/did not|was not|were not/u);
     }
   });
 });
@@ -620,20 +1013,31 @@ describe("a proposal renamed since the version it starts from", () => {
 });
 
 describe("a save whose answer was lost, looked for among the versions", () => {
-  const LINES = [
-    { description: "Grand Hall hire", quantity: 1, unitAmountMinor: 440_000 },
-    { description: "Piper", quantity: 1, unitAmountMinor: 12_050 },
-  ];
+  const said = payload().quote;
+  if (said === null) throw new Error("the payload has a quote");
 
   it("is known by its words and its lines, all of them", () => {
     const sent = payload();
-    expect(versionSays(payload(), sent, LINES)).toBe(true);
-    expect(versionSays(payload({ clientMessage: "Another's words." }), sent, LINES)).toBe(false);
-    expect(versionSays(payload({ capacityNote: "Up to 180." }), sent, LINES)).toBe(false);
-    expect(versionSays(payload({ title: "Winter gala" }), sent, LINES)).toBe(false);
-    expect(versionSays(payload(), sent, LINES.slice(0, 1))).toBe(false);
-    expect(versionSays(payload(), sent, LINES.map((line) => ({ ...line, unitAmountMinor: line.unitAmountMinor + 1 })))).toBe(false);
-    expect(versionSays(payload({ quote: null }), sent, [])).toBe(true);
+    expect(versionSays(payload(), sent)).toBe(true);
+    expect(versionSays(payload({ clientMessage: "Another's words." }), sent)).toBe(false);
+    expect(versionSays(payload({ capacityNote: "Up to 180." }), sent)).toBe(false);
+    expect(versionSays(payload({ title: "Winter gala" }), sent)).toBe(false);
+    expect(versionSays(payload(), payload({ quote: { ...said, lineItems: said.lineItems.slice(0, 1) } }))).toBe(false);
+    expect(versionSays(payload(), payload({ quote: { ...said, lineItems: said.lineItems.map((line) => ({ ...line, unitAmountMinor: line.unitAmountMinor + 1 })) } }))).toBe(false);
+    expect(versionSays(payload({ quote: null }), payload({ quote: null }))).toBe(true);
+    expect(versionSays(payload({ quote: null }), sent)).toBe(false);
+  });
+
+  // The one before it can have the very same lines and say nothing of VAT, or say it another way.
+  it("is not taken for an older version with the same lines that says something else of VAT", () => {
+    const sent = payload({ quote: VAT_ADDED });
+    expect(versionSays(payload({ quote: VAT_ADDED }), sent)).toBe(true);
+    expect(versionSays(payload({ quote: { ...VAT_ADDED, quoteId: "44444444-4444-4444-8444-444444444444" } }), sent)).toBe(true);
+    expect(versionSays(payload({ quote: VAT_INCLUDED }), sent)).toBe(false);
+    const { vat: _vat, ...unsaid } = VAT_ADDED;
+    expect(versionSays(payload({ quote: { ...unsaid, totalMinor: unsaid.subtotalMinor, lineItems: unsaid.lineItems.map(({ vat: _its, ...line }) => line) } }), sent)).toBe(false);
+    expect(versionSays(payload({ quote: { ...VAT_ADDED, lineItems: VAT_ADDED.lineItems.map((line, index) => index === 0 ? { ...line, vat: { treatment: "zero" as const, rateBasisPoints: 0, vatMinor: 0 } } : line) } }), sent)).toBe(false);
+    expect(versionSays(payload({ quote: NOT_REGISTERED }), payload({ quote: NOTHING_SAID }))).toBe(false);
   });
 });
 
@@ -641,6 +1045,6 @@ describe("a line priced by the hour, in what the next version changes", () => {
   it("counts its part hours exactly, as the save will", () => {
     const draft = draftFromVersion(payload());
     const engineer = { description: "Sound engineer", quantity: "2.5", pounds: "120", listed: { pricingRuleId: "r1", ruleType: "per_hour" as const, description: "Sound engineer" } };
-    expect(draftChanges(payload(), { ...draft, lines: [...draft.lines, engineer] })).toEqual(["the quote from £4,520.50 to £4,820.50"]);
+    expect(changesOf(payload(), { ...draft, lines: [...draft.lines, engineer] })).toEqual(["the quote from £4,520.50 to £4,820.50"]);
   });
 });

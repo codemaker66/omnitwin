@@ -34,10 +34,12 @@ interface EnquiryReplyProps {
   readonly thresholdHours: number | null;
   readonly viewerId: string | null;
   readonly nowMs: number;
+  /** What is known now of the reply this line speaks of, when it never got there; null when it did, or nobody says. */
+  readonly correction: string | null;
   readonly onRecorded: (result: RecordFirstResponseResult) => void;
 }
 
-export function EnquiryReply({ enquiry, canRecord, overdueSinceMs, thresholdHours, viewerId, nowMs, onRecorded }: EnquiryReplyProps): ReactElement {
+export function EnquiryReply({ enquiry, canRecord, overdueSinceMs, thresholdHours, viewerId, nowMs, correction, onRecorded }: EnquiryReplyProps): ReactElement {
   const headingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const openerRef = useRef<HTMLButtonElement>(null);
@@ -79,6 +81,7 @@ export function EnquiryReply({ enquiry, canRecord, overdueSinceMs, thresholdHour
       ) : (
         <p className="enq-reply__line enq-reply__line--quiet">No reply recorded yet.</p>
       )}
+      {line !== null && correction !== null && <p className="enq-reply__correction">{correction}</p>}
       <p className="vv-sr-only" role="status">{note}</p>
       {canRecord && !recording && (
         <div className="enq-actions">

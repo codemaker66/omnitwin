@@ -6,6 +6,7 @@ import {
   configurationSheetSnapshots,
   configurations,
   enquiries,
+  eventParticipants,
   requests,
   userInvitations,
   venues,
@@ -41,6 +42,9 @@ const bookingVenue: VenueOfRecord = (db, id) => db.select(mark).from(bookings)
 const requestVenue: VenueOfRecord = (db, id) => db.select(mark).from(requests)
   .innerJoin(venues, eq(venues.id, requests.venueId)).where(eq(requests.id, id)).limit(1);
 
+const participantVenue: VenueOfRecord = (db, id) => db.select(mark).from(eventParticipants)
+  .innerJoin(venues, eq(venues.id, eventParticipants.venueId)).where(eq(eventParticipants.id, id)).limit(1);
+
 const sheetVenue: VenueOfRecord = (db, id) => db.select(mark).from(configurationSheetSnapshots)
   .innerJoin(configurations, eq(configurations.id, configurationSheetSnapshots.configurationId))
   .innerJoin(venues, eq(venues.id, configurations.venueId)).where(eq(configurationSheetSnapshots.id, id)).limit(1);
@@ -55,9 +59,11 @@ export const EMAIL_RECORDS: ReadonlyMap<string, VenueOfRecord> = new Map([
   ["enquiry-rejected", enquiryVenue],
   ["enquiry-acknowledged", enquiryVenue],
   ["enquiry-new", enquiryVenue],
+  ["enquiry-reply", enquiryVenue],
   ["venue-team-invitation", invitationVenue],
   ["hold-reminder", bookingVenue],
   ["request-escalation", requestVenue],
+  ["event-invitation", participantVenue],
   ["config-submitted", sheetVenue],
   ["config-approved", sheetVenue],
   ["hallkeeper-notified", sheetVenue],
