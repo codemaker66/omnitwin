@@ -185,11 +185,9 @@ describe("local Foundry source-aware Quality Decision Board V0", () => {
     const board = compileLocalFoundryQualityDecisionBoardV0(manifest([
       { id: "only-splat", relativePath: "capture/venue.spz", inputType: "spz" },
     ]), CAPTURED_ONLY_OPTIONS);
-    expect(board.state).toBe("available");
     if (board.state !== "available") throw new Error("expected an available quality board");
 
     const preserve = board.cards.find((card) => card.id === "preserve_captured_detail");
-    expect(preserve).toBeDefined();
     if (preserve === undefined) throw new Error("missing preserve-detail strategy");
     expect(preserve.representedAssets).toEqual([
       { assetId: "only-splat", relativePath: "capture/venue.spz" },
@@ -212,7 +210,6 @@ describe("local Foundry source-aware Quality Decision Board V0", () => {
       { id: "photo", relativePath: "photos/frame.jpg", inputType: "dslr_image" },
       { id: "video", relativePath: "video/walk.mp4", inputType: "video" },
     ]), CAPTURED_ONLY_OPTIONS);
-    expect(board.state).toBe("available");
     if (board.state !== "available") throw new Error("expected an available quality board");
 
     const candidate = board.cards.find((card) => card.id === "add_captured_photo_detail");
@@ -310,7 +307,6 @@ describe("local Foundry source-aware Quality Decision Board V0", () => {
       source,
       CAPTURED_ONLY_OPTIONS,
     );
-    expect(board.state).toBe("available");
     if (board.state !== "available") throw new Error("expected an available quality board");
     const photoCard = board.cards.find((card) => card.id === "add_captured_photo_detail");
     const geometryCard = board.cards.find((card) => card.id === "separate_operational_geometry");
@@ -350,7 +346,6 @@ describe("local Foundry source-aware Quality Decision Board V0", () => {
       source,
       CAPTURED_ONLY_OPTIONS,
     );
-    expect(capturedOnly.state).toBe("available");
     if (capturedOnly.state !== "available") throw new Error("expected an available quality board");
     expect(capturedOnly.cards.some((card) => card.id === "ai_visual_derivative")).toBe(false);
 
@@ -358,7 +353,6 @@ describe("local Foundry source-aware Quality Decision Board V0", () => {
       source,
       AI_REQUESTED_OPTIONS,
     );
-    expect(requested.state).toBe("available");
     if (requested.state !== "available") throw new Error("expected an available quality board");
     const ai = requested.cards.find((card) => card.id === "ai_visual_derivative");
     expect(ai).toMatchObject({ derivativeClass: "ai_derived", expectedGain: "unmeasured" });

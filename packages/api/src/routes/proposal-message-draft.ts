@@ -8,10 +8,8 @@ import { proposals } from "../db/schema.js";
 import type { Env } from "../env.js";
 import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
 import { AI_ANSWER_TIMEOUT_MS, allowSilence } from "../middleware/long-request.js";
-import { AIAccessPolicy } from "../services/ai-access.js";
+import { AIAccessPolicy, AIAssistantDisabledError, AIDraftsUnavailableError } from "../services/ai-access.js";
 import {
-  AIAssistantDisabledError,
-  AIDraftsUnavailableError,
   createAIGenerationAdapterFromEnv,
   generateAIDraft,
   type AIGenerationAdapter,

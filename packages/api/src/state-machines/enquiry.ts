@@ -1,4 +1,4 @@
-import { ENQUIRY_STATUSES, isBookingEnquiry, type EnquiryStatus, type UserRole } from "@omnitwin/types";
+import { ENQUIRY_STATUSES, isBookingEnquiry, type UserRole } from "@omnitwin/types";
 
 // ---------------------------------------------------------------------------
 // Enquiry state machine — pure functions, no side effects
@@ -7,25 +7,13 @@ import { ENQUIRY_STATUSES, isBookingEnquiry, type EnquiryStatus, type UserRole }
 /** All valid enquiry states — imported from @omnitwin/types (single source of truth). */
 export const ENQUIRY_STATES = ENQUIRY_STATUSES;
 
-/** Re-export the canonical type from @omnitwin/types rather than re-deriving. */
-export type EnquiryState = EnquiryStatus;
-
-/** Roles relevant to enquiry transitions.
- *
- * "planner" is the default role assigned to users created via Clerk
- * (see auth.ts on-the-fly creation and webhooks.ts). It has the same
- * permissions as "client" for backward compatibility with any code that
- * still references "client".
- */
-type TransitionRole = UserRole;
-
 /** The venue side of the enquiry inbox: who may triage what arrives. Matches
  *  the roles routes/enquiries.ts admits to the venue inbox, so a role that can
  *  read an enquiry can also move it. */
-const VENUE_TRIAGE_ROLES: readonly TransitionRole[] = ["staff", "hallkeeper", "manager", "sales", "admin"];
+const VENUE_TRIAGE_ROLES: readonly UserRole[] = ["staff", "hallkeeper", "manager", "sales", "admin"];
 
 /** The customer's own submit/withdraw, plus the venue side acting for them. */
-const CUSTOMER_ENQUIRY_ROLES: readonly TransitionRole[] = ["client", "planner", "staff", "manager", "sales", "admin"];
+const CUSTOMER_ENQUIRY_ROLES: readonly UserRole[] = ["client", "planner", "staff", "manager", "sales", "admin"];
 
 // ---------------------------------------------------------------------------
 // Transition rules — keyed by [fromState][toState] → allowed roles
@@ -35,7 +23,7 @@ const CUSTOMER_ENQUIRY_ROLES: readonly TransitionRole[] = ["client", "planner", 
 // default, but legacy data may still have "client".
 // ---------------------------------------------------------------------------
 
-const TRANSITIONS: Record<string, readonly TransitionRole[]> = {
+const TRANSITIONS: Record<string, readonly UserRole[]> = {
   "draft→submitted": CUSTOMER_ENQUIRY_ROLES,
   "submitted→under_review": VENUE_TRIAGE_ROLES,
   "submitted→withdrawn": CUSTOMER_ENQUIRY_ROLES,
@@ -63,7 +51,7 @@ export function enquiryKind(eventType: string | null | undefined): EnquiryKind {
   return isBookingEnquiry(eventType) ? "booking" : "request";
 }
 
-const REQUEST_TRANSITIONS: Record<string, readonly TransitionRole[]> = {
+const REQUEST_TRANSITIONS: Record<string, readonly UserRole[]> = {
   "draft→submitted": CUSTOMER_ENQUIRY_ROLES,
   "submitted→archived": VENUE_TRIAGE_ROLES,
   "under_review→archived": VENUE_TRIAGE_ROLES,
@@ -106,16 +94,5 @@ export function canTransition(
   const key = `${currentState}→${nextState}`;
   const allowed = (kind === "request" ? REQUEST_TRANSITIONS : TRANSITIONS)[key];
   if (allowed === undefined) return false;
-  return allowed.includes(role as TransitionRole);
-}
-
-/**
- * Returns all states the given role can transition TO from the current state.
- */
-export function getAvailableTransitions(
-  currentState: string,
-  role: string,
-  kind: EnquiryKind = "booking",
-): readonly EnquiryState[] {
-  return ENQUIRY_STATES.filter((state) => state !== currentState && canTransition(currentState, state, role, kind));
+  return allowed.includes(role as UserRole);
 }

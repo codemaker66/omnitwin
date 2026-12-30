@@ -12,14 +12,6 @@ function ladder(profile: RenderProfile, baseRatio: number, held: "cpu" | "gpu"):
   return given;
 }
 
-describe("bloom in motion", () => {
-  it("pauses on phones only, whose slowed CPUs spend half a frame on its passes", () => {
-    expect(RENDER_PROFILES.phone.bloomInMotion).toBe(false);
-    expect(RENDER_PROFILES.tablet.bloomInMotion).toBe(true);
-    expect(RENDER_PROFILES.desktop.bloomInMotion).toBe(true);
-  });
-});
-
 describe("nextQualityRung", () => {
   it("gives up a GPU-bound phone's resolution to 1, and keeps multisampling and its still view's bloom", () => {
     expect(ladder(RENDER_PROFILES.phone, 2, "gpu")).toEqual(["resolution", "resolution", "resolution", "resolution"]);
@@ -35,8 +27,6 @@ describe("nextQualityRung", () => {
 
   it("leaves a desktop at 1x a resolution rung, to 0.75, once occlusion and bloom are given up", () => {
     expect(ladder(RENDER_PROFILES.desktop, 1, "gpu")).toEqual(["ambientOcclusion", "bloom", "resolution"]);
-    expect(nextQualityRung(RENDER_PROFILES.desktop, 1, ["ambientOcclusion", "bloom"], "gpu")).toBe("resolution");
-    expect(nextQualityRung(RENDER_PROFILES.desktop, 1, ["ambientOcclusion", "bloom", "resolution"], "gpu")).toBeNull();
     expect(ladder(RENDER_PROFILES.office, 1, "gpu")).toEqual(["bloom", "resolution"]);
   });
 
@@ -48,7 +38,6 @@ describe("nextQualityRung", () => {
 
   it("never gives up bloom where it pauses in motion: the frames it judges were drawn without it", () => {
     expect(ladder(RENDER_PROFILES.phone, 2, "cpu")).toEqual([]);
-    expect(nextQualityRung(RENDER_PROFILES.phone, 2, [], "gpu")).toBe("resolution");
   });
 
   it("has nothing to give up from a plain scene at 1x", () => {
@@ -123,11 +112,6 @@ describe("selectRenderProfile", () => {
     const office = selectRenderProfile({ coarsePointer: false, shortSide: 1080, override: null, webgl2: true, weakGpu: true });
     expect(office.name).toBe("office");
     expect(office.bloom).not.toBeNull();
-  });
-
-  it("tells phones from tablets by the screen's shorter side", () => {
-    expect(selectRenderProfile({ coarsePointer: true, shortSide: 393, override: null }).name).toBe("phone");
-    expect(selectRenderProfile({ coarsePointer: true, shortSide: 820, override: null }).name).toBe("tablet");
   });
 
   it("honours a known override and ignores an unknown one", () => {

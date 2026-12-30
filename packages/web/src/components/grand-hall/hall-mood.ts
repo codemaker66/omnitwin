@@ -104,8 +104,6 @@ export const HALL_MOODS: Readonly<Record<HallMoodName, HallMoodSpec>> = {
   },
 };
 
-const color = (hex: string): Color => new Color(hex);
-
 const mixA = new Color();
 const mixB = new Color();
 
@@ -144,15 +142,15 @@ export function mixMoodSpec(from: HallMoodSpec, to: HallMoodSpec, t: number): Ha
  * its own instance; `apply` sets them from a blend of two moods.
  */
 export class HallMoodUniforms {
-  readonly ambient = uniform(color(HALL_MOODS.evening.ambient));
+  readonly ambient = uniform(new Color(HALL_MOODS.evening.ambient));
   readonly ambientIntensity = uniform(HALL_MOODS.evening.ambientIntensity);
-  readonly chandelier = uniform(color(HALL_MOODS.evening.chandelier));
+  readonly chandelier = uniform(new Color(HALL_MOODS.evening.chandelier));
   readonly chandelierIntensity = uniform(HALL_MOODS.evening.chandelierIntensity);
-  readonly daylight = uniform(color(HALL_MOODS.evening.daylight));
+  readonly daylight = uniform(new Color(HALL_MOODS.evening.daylight));
   readonly daylightIntensity = uniform(HALL_MOODS.evening.daylightIntensity);
-  readonly uplight = uniform(color(HALL_MOODS.evening.uplight));
+  readonly uplight = uniform(new Color(HALL_MOODS.evening.uplight));
   readonly uplightIntensity = uniform(HALL_MOODS.evening.uplightIntensity);
-  readonly skyHorizon = uniform(color(HALL_MOODS.evening.skyHorizon));
+  readonly skyHorizon = uniform(new Color(HALL_MOODS.evening.skyHorizon));
   readonly skyIntensity = uniform(HALL_MOODS.evening.skyIntensity);
   readonly glow = uniform(HALL_MOODS.evening.glow);
   exposure = HALL_MOODS.evening.exposure;

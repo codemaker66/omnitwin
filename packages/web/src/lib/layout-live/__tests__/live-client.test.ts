@@ -196,7 +196,7 @@ describe("outgoing", () => {
     const socket = await joined(h);
     socket.sent.length = 0;
     // The store calls onSaved after a committed save; drive the registered hook.
-    captureHooks()?.onSaved(5, new Map([["local-1", T3]]));
+    lastHooks?.onSaved(5, new Map([["local-1", T3]]));
     expect(socket.ofType("live.saved")).toEqual([{ type: "live.saved", revision: 5, ids: [["local-1", T3]] }]);
     h.client.stop();
   });
@@ -210,7 +210,7 @@ describe("outgoing", () => {
     // under the local id when the save lands.
     useEditorStore.getState().updateObject(localId, { positionX: 2 });
     socket.sent.length = 0;
-    captureHooks()?.onSaved(5, new Map([[localId, T3]]));
+    lastHooks?.onSaved(5, new Map([[localId, T3]]));
     const sentIds = socket.ofType("live.ops").flatMap((frame) =>
       (frame["ops"] as { kind: string; object: { id: string } }[]).map((op) => op.object.id));
     expect(sentIds).toEqual([T3]);
@@ -232,9 +232,6 @@ vi.mock("../../../stores/editor-store.js", async (importOriginal) => {
     },
   };
 });
-function captureHooks(): Parameters<typeof setEditorLiveHooks>[0] {
-  return lastHooks;
-}
 
 describe("incoming", () => {
   it("draws a peer's move on an untouched object without touching the document", async () => {
@@ -549,7 +546,6 @@ describe("decomposeSceneItems — the overlay never enters the saved document", 
 
   it("keeps the local object where the scene shows a peer's state", () => {
     const local = [editor(T1, 1), editor(T2, 2)];
-    useLayoutLiveStore.setState({ overlay: new Map() });
     const overlay = new Map([[T1, {
       key: T1, seq: 1, connectionId: "c-alex", userId: "u-alex", name: "Alex", state: editor(T1, 8), touchedAtMs: 0,
     }]]);

@@ -1,0 +1,500 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/api/src/__tests__/spaces.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 4,
+    "lMinutes": 30,
+    "wMinutes": 8,
+    "alone": true,
+    "only": {
+     "g": [],
+     "l": [
+      5,
+      17,
+      154,
+      212,
+      331,
+      367,
+      404,
+      414,
+      831,
+      1018,
+      1083,
+      1173,
+      1236,
+      1254,
+      4418,
+      4444,
+      4496,
+      4511,
+      4697,
+      4911,
+      5002,
+      5041,
+      5543,
+      5660,
+      5778,
+      5910,
+      6099,
+      6113,
+      6150,
+      6287,
+      8151,
+      8161,
+      8224,
+      8473,
+      8605,
+      8726,
+      8963,
+      9277,
+      9406,
+      9636,
+      9770,
+      9868,
+      9977,
+      10652,
+      11066,
+      11226,
+      11408,
+      11464,
+      11780,
+      12194,
+      12261,
+      12333,
+      12644,
+      12705,
+      12940,
+      13321,
+      13635,
+      14072,
+      14243,
+      14611,
+      14627,
+      14762,
+      14943,
+      15214,
+      15265,
+      15318,
+      15471,
+      15619,
+      16172,
+      16290,
+      16668,
+      16924,
+      17150,
+      17731,
+      17961,
+      18312,
+      18439,
+      18551,
+      18570,
+      18634,
+      18683,
+      18693,
+      18729,
+      18955,
+      19244,
+      19766,
+      20317,
+      20731,
+      20941,
+      21188,
+      21349,
+      21826,
+      22132,
+      22355,
+      22413,
+      22479,
+      22913,
+      23282,
+      23646,
+      23814,
+      24268,
+      24537,
+      24811,
+      25348,
+      25838,
+      25922,
+      26471,
+      26541,
+      26762,
+      26941,
+      27708,
+      27726,
+      27738,
+      27835,
+      27887,
+      27910,
+      27958,
+      28004,
+      28017,
+      28026,
+      28179,
+      28578,
+      29003,
+      29037,
+      29085,
+      29126,
+      29302,
+      29548,
+      29830,
+      29929,
+      30210,
+      30378,
+      30798,
+      30930,
+      31386,
+      31701,
+      32032,
+      32197,
+      32710,
+      32910,
+      33289,
+      33899,
+      34158,
+      34301,
+      34545,
+      35014,
+      35132,
+      46368,
+      49993,
+      59627,
+      65768,
+      75211,
+      75788,
+      76060,
+      89378,
+      91894,
+      92040,
+      93484,
+      93652,
+      93671,
+      93679,
+      94188,
+      94207
+     ]
+    }
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/role-vocabulary-routes.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 8,
+    "lMinutes": 30,
+    "wMinutes": 8,
+    "alone": true,
+    "company": 64
+   },
+   "carried": "carried-i-2-1.json"
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/phase-layout-snapshot-routes.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 8,
+    "lMinutes": 30,
+    "wMinutes": 8,
+    "alone": true,
+    "company": 64
+   },
+   "carried": "carried-i-2-2.json"
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/client-search.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 8,
+    "lMinutes": 30,
+    "wMinutes": 8,
+    "alone": true,
+    "company": 64
+   },
+   "carried": "carried-i-2-4.json"
+  }
+ ],
+ "2": [
+  {
+   "files": [
+    "packages/api/src/__tests__/spaces.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 8,
+    "lMinutes": 30,
+    "wMinutes": 8,
+    "alone": true,
+    "company": 64
+   },
+   "carried": "carried-i-1-5.json"
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/onboarding-routes.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 8,
+    "lMinutes": 30,
+    "wMinutes": 8,
+    "alone": true,
+    "company": 64
+   },
+   "carried": "carried-i-2-5.json"
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/layout-socket.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 8,
+    "lMinutes": 30,
+    "wMinutes": 8,
+    "alone": true,
+    "company": 64
+   },
+   "carried": "carried-i-3-2.json"
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/room-layout-timeline-routes.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 8,
+    "lMinutes": 30,
+    "wMinutes": 8,
+    "alone": true,
+    "company": 64
+   },
+   "carried": "carried-i-3-3.json"
+  }
+ ],
+ "3": [
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/spz-source-pipeline.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 8,
+    "lMinutes": 30,
+    "wMinutes": 8,
+    "alone": true,
+    "company": 64,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases"
+    ]
+   },
+   "carried": "carried-i-3-1.json"
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/assets.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 8,
+    "lMinutes": 30,
+    "wMinutes": 8,
+    "alone": true,
+    "company": 64
+   },
+   "carried": "carried-i-3-4.json"
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/venues.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 8,
+    "lMinutes": 30,
+    "wMinutes": 8,
+    "alone": true,
+    "company": 64
+   },
+   "carried": "carried-i-4-1.json"
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/auth.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 8,
+    "lMinutes": 30,
+    "wMinutes": 8,
+    "alone": true,
+    "company": 64
+   },
+   "carried": "carried-i-4-2.json"
+  }
+ ],
+ "4": [
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/GuestsLensPanel.test.tsx",
+    "packages/web/src/components/editor/__tests__/CockpitSceneOverlays.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 30,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 8,
+    "lMinutes": 30,
+    "wMinutes": 8,
+    "alone": true,
+    "company": 64
+   },
+   "carried": "carried-i-3-5.json"
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/admin-hold-reminders.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 8,
+    "lMinutes": 30,
+    "wMinutes": 8,
+    "alone": true,
+    "company": 64
+   },
+   "carried": "carried-i-4-3.json"
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/email-integration.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 8,
+    "lMinutes": 30,
+    "wMinutes": 8,
+    "alone": true,
+    "company": 64
+   },
+   "carried": "carried-i-4-4.json"
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/reference-loadouts.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 12,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 8,
+    "lMinutes": 30,
+    "wMinutes": 8,
+    "alone": true,
+    "company": 64
+   },
+   "carried": "carried-i-4-5.json"
+  }
+ ]
+}

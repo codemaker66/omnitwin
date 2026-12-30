@@ -209,8 +209,7 @@ export function layoutLane(
       endMs: Date.parse(booking.endsAt),
       subRow: rows.get(booking.id) ?? 0,
       segments: attached.get(booking.id) ?? [],
-    }))
-    .sort((a, b) => (a.startMs !== b.startMs ? a.startMs - b.startMs : a.entry.id < b.entry.id ? -1 : 1));
+    }));
 
   const orphanPhases: PositionedPhase[] = orphans
     .map((phase) => ({
@@ -218,8 +217,7 @@ export function layoutLane(
       startMs: Date.parse(phase.startsAt),
       endMs: Date.parse(phase.endsAt),
       subRow: rows.get(phase.id) ?? 0,
-    }))
-    .sort((a, b) => (a.startMs !== b.startMs ? a.startMs - b.startMs : a.phase.id < b.phase.id ? -1 : 1));
+    }));
 
   const maxRow = [...rows.values()].reduce((max, row) => Math.max(max, row), 0);
   return {
