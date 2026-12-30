@@ -55,6 +55,11 @@
 .hk-row.checked .hk-row-name { color: var(--hk-ink-faint); }
 .hk-row-note { font-size: 11px; line-height: 1.5; color: var(--hk-copper); overflow-wrap: anywhere; }
 .hk-after { font-size: 9px; font-weight: 500; padding: 2px 5px; margin-left: 7px; border-radius: 4px; background: #eee8dc; color: #756146; }
+.hk-chair-notes { margin: 14px 0; break-inside: avoid; }
+.hk-chair-notes h3 { font-size: 12px; font-weight: 600; }
+.hk-chair-notes ul { margin: 4px 0 0; padding: 0; list-style: none; }
+.hk-chair-notes li { display: flex; gap: 9px; font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hk-chair-notes li strong { min-width: 16px; color: var(--hk-copper-ink); }
 .hk-row-qty { font-size: 15px; color: var(--hk-forest); font-variant-numeric: tabular-nums; white-space: nowrap; margin-left: 5px; }
 .hk-locate { flex: 0 0 44px; width: 44px; height: 44px; border: 0; border-radius: 7px; background: transparent; color: #80745e; font-size: 21px; cursor: pointer; }
 .hk-locate:hover, .hk-locate.active { color: var(--hk-copper); background: #f2e3d0; }
