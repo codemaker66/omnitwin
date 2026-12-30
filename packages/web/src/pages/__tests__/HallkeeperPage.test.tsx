@@ -950,8 +950,14 @@ describe("HallkeeperPage Martyn's Law readiness", () => {
     expect(lineValue(region, "Team briefing")).toBe("Mon 15 Jun, 17:30");
     expect(lineValue(region, "Door supervision")).toBe("Not arranged");
     expect(lineValue(region, "Notes")).toBe("Not set");
-    // Martyn's Law entries alone are not a planner brief: the sheet still
-    // says that no planner instructions or contact were supplied.
+    // The planner wrote a note here, so nothing says that they left no instructions.
+    expect(within(screen.getByRole("dialog", { name: "Brief & contacts" })).queryByText(/No planner instructions/u)).toBeNull();
+  });
+
+  it("still says that no planner instructions were supplied where only its choices were made", async () => {
+    serve(HallkeeperSheetV2Schema.parse({ ...sheet(CONFIG_A, "Martyn's dinner"), instructions: { protectedPremises: { procedures: { evacuation: { briefed: true } }, doorSupervision: { arranged: false } } } }));
+    mount();
+    expect(lineValue(await openBrief(), "Evacuation")).toBe("Briefed");
     expect(within(screen.getByRole("dialog", { name: "Brief & contacts" })).getByText("No planner instructions or day-of contact supplied on this sheet.")).toBeTruthy();
   });
 });

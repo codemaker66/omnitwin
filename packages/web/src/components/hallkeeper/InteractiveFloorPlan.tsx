@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { Phase } from "@omnitwin/types";
+import type { Phase, SeatedChairNote } from "@omnitwin/types";
 import { GOLD } from "../../constants/ui-palette.js";
 import { prepareFrozenPlan } from "../../lib/hallkeeper-frozen-plan.js";
 import { SavedFloorPlan } from "./SavedFloorPlan.js";
@@ -41,16 +41,21 @@ export interface InteractiveFloorPlanProps {
   readonly phases: readonly Phase[];
   readonly highlightedRowKey: string | null;
   readonly onMarkerClick: (rowKey: string) => void;
+  /** Notes on chairs at the tables. Only a saved plan has them: a sheet without one does not list such chairs. */
+  readonly chairNotes?: readonly SeatedChairNote[];
+  readonly shownNote?: string | null;
+  readonly onNoteClick?: (note: string) => void;
 }
 
 export function InteractiveFloorPlan({
-  floorPlan, room, phases, highlightedRowKey, onMarkerClick,
+  floorPlan, room, phases, highlightedRowKey, onMarkerClick, chairNotes, shownNote, onNoteClick,
 }: InteractiveFloorPlanProps): React.ReactElement {
   const saved = useMemo(() => prepareFrozenPlan(floorPlan), [floorPlan]);
   if (saved.kind === "invalid") return <div role="alert" style={{ padding: 20, border: "1px solid #675841", borderRadius: 10 }}>
     <strong>Saved floor plan unavailable</strong><p>The setup checklist remains available.</p>
   </div>;
-  if (saved.kind === "saved") return <SavedFloorPlan plan={saved.plan} phases={phases} highlightedRowKey={highlightedRowKey} onMarkerClick={onMarkerClick} />;
+  if (saved.kind === "saved") return <SavedFloorPlan plan={saved.plan} phases={phases} highlightedRowKey={highlightedRowKey} onMarkerClick={onMarkerClick}
+    chairNotes={chairNotes} shownNote={shownNote} onNoteClick={onNoteClick} />;
   return <LegacyFloorPlan room={room} phases={phases} highlightedRowKey={highlightedRowKey} onMarkerClick={onMarkerClick} />;
 }
 

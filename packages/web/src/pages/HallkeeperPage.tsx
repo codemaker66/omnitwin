@@ -38,11 +38,14 @@ import {
   buildDoorScheduleSummary,
   dietaryTotal,
   hasDietaryContent,
+  plannerHasNotes,
+  seatedChairNotesOnPlan,
 } from "@omnitwin/types";
 import { API_URL } from "../config/env.js";
 import { getAuthToken } from "../api/client.js";
 import { SENT_BY_THE_SHEET, useKeptWorkAtSignIn } from "../components/auth/kept-work-at-sign-in.js";
 import { InstructionsBanner, hasPlannerBrief } from "../components/hallkeeper/InstructionsBanner.js";
+import { CHAIR_NOTES_HEADING, chairsCounted } from "../components/hallkeeper/ChairNotes.js";
 import { InteractiveFloorPlan } from "../components/hallkeeper/InteractiveFloorPlan.js";
 import { HallkeeperStatusBanner } from "../components/hallkeeper/HallkeeperStatusBanner.js";
 import { HallkeeperWorkspace } from "../components/hallkeeper/HallkeeperWorkspace.js";
@@ -1542,6 +1545,8 @@ export function HallkeeperPage(): React.ReactElement {
   const handlePrint = useCallback(() => { window.print(); }, []);
 
   const counts = useMemo(() => computeCounts(data, checks), [data, checks]);
+  // Kept from one tick to the next: the printed copy's plan finds a place for every number from them.
+  const chairNotes = useMemo(() => (data === null ? [] : seatedChairNotesOnPlan(data)), [data]);
   // The printed copy states its own printed minute ("…, printed 17 Oct 06:02").
   const printedAt = usePrintedAt();
   // Whether this screen is still the version in force, asked again while it stays open (goal 05).
@@ -1625,7 +1630,7 @@ export function HallkeeperPage(): React.ReactElement {
         {downloadNotice !== null && <div className={`hk-notice hk-notice-${downloadNotice.kind}`} role={downloadNotice.kind === "error" ? "alert" : "status"}>{downloadNotice.message}</div>}
       </>}
       details={<>
-        {instructions !== null && hasPlannerBrief(instructions) ? <InstructionsBanner instructions={instructions} timezone={data.venue.timezone} eventDay={eventDay} /> : <p>No planner instructions or day-of contact supplied on this sheet.</p>}
+        {instructions !== null && hasPlannerBrief(instructions) ? <InstructionsBanner instructions={instructions} timezone={data.venue.timezone} eventDay={eventDay} /> : !plannerHasNotes(instructions) && <p>No planner instructions or day-of contact supplied on this sheet.</p>}
         {instructions !== null && <AccessibilityCallouts callouts={buildAccessibilityCallouts(instructions.accessibility)} />}
         {instructions !== null && instructions.dietary !== null && hasDietaryContent(instructions.dietary) && <DietarySummaryBlock dietary={instructions.dietary} />}
         {doorSummary !== null && <DoorScheduleBlock summary={doorSummary} timezone={data.venue.timezone} eventDay={eventDay} />}
@@ -1641,7 +1646,11 @@ export function HallkeeperPage(): React.ReactElement {
       <HallkeeperStatusBanner key={data.config.id} configId={data.config.id} approved={approval !== null} timeZone={data.venue.timezone} />
       {approval !== null && <ApprovalStampBanner approval={approval} timezone={data.venue.timezone} />}
       <p>{progressUnavailable ? "Shared checks unavailable" : `${String(counts.checkedRows)} of ${String(counts.totalRows)} setup rows checked${checksReadAt === null ? "" : `; other people's checks as read at ${checksReadAt}`}`}</p>
-      <InteractiveFloorPlan floorPlan={data.floorPlan} room={data.space} phases={data.phases} highlightedRowKey={null} onMarkerClick={() => undefined} />
+      <InteractiveFloorPlan floorPlan={data.floorPlan} room={data.space} phases={data.phases} highlightedRowKey={null} onMarkerClick={() => undefined} chairNotes={chairNotes} />
+      {chairNotes.length > 0 && <section className="hk-chair-notes">
+        <h3>{CHAIR_NOTES_HEADING}</h3>
+        <ul>{chairNotes.map(({ number, note, chairs }) => <li key={note}><strong>{number}</strong><span>{note} ({chairsCounted(chairs.length)})</span></li>)}</ul>
+      </section>}
       {data.phases.map((phase) => <PhaseBlock key={phase.phase} phase={phase} checks={checks} onToggle={handleToggle}
         highlightedRowKey={null} onHighlightRow={() => undefined} isCollapsed={false} onToggleCollapse={() => undefined} disabled={progressUnavailable || checksReadOnly} />)}
       {instructions !== null && <InstructionsBanner instructions={instructions} timezone={data.venue.timezone} eventDay={eventDay} />}

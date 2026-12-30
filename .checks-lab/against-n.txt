@@ -1,0 +1,3 @@
+src/lib/__tests__/chair-note-marks.test.ts
+src/components/hallkeeper/__tests__/KeepInView.test.tsx
+src/pages/__tests__/HallkeeperPage.chair-notes.test.tsx

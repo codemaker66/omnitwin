@@ -1,0 +1,428 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/hallkeeper.spec.ts src/components/hallkeeper/ChairNotes.tsx src/components/hallkeeper/HallkeeperWorkspace.tsx src/components/hallkeeper/InteractiveFloorPlan.tsx src/components/hallkeeper/KeepInView.tsx src/components/hallkeeper/SavedFloorPlan.tsx src/components/hallkeeper/__tests__/KeepInView.test.tsx src/lib/__tests__/chair-note-marks.test.ts src/lib/chair-note-marks.ts src/pages/HallkeeperPage.tsx src/pages/__tests__/HallkeeperPage.chair-notes.test.tsx src/pages/__tests__/HallkeeperPage.test.tsx"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/hallkeeper-day-cover.test.ts src/__tests__/hallkeeper-day-facts.test.ts src/__tests__/hallkeeper-pdf-v2.test.ts src/__tests__/ops-compiler.test.ts src/__tests__/ops-handoff-recompile-postgres.test.ts src/services/hallkeeper-day-facts.ts src/services/hallkeeper-pdf-v2.ts src/services/ops-compiler.ts src/services/sheet-pdf/blocks.ts src/services/sheet-pdf/style.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/sheet-brief.test.ts src/sheet-brief.ts"
+        },
+        {
+          "name": "planted-faults-m",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs m"
+        },
+        {
+          "name": "planted-faults-t",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs t"
+        },
+        {
+          "name": "planted-faults-a",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs a"
+        },
+        {
+          "name": "planted-faults-s",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs s"
+        },
+        {
+          "name": "planted-faults-d",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs d"
+        },
+        {
+          "name": "planted-faults-n",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs n"
+        },
+        {
+          "name": "planted-faults-x",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs x"
+        },
+        {
+          "name": "planted-faults-z",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs z"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-v",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs v"
+        },
+        {
+          "name": "planted-faults-w",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs w"
+        },
+        {
+          "name": "planted-faults-p",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs p"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-phone.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-phone.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-phone.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/hallkeeper.spec.ts e2e/accessibility-route-audit.spec.ts e2e/button-action-audit.spec.ts e2e/sspp-hardening.spec.ts --reporter=list --retries=0"
+        },
+        {
+          "name": "planted-faults-b",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs b"
+        },
+        {
+          "name": "planted-faults-y",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs y"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "m": {
+      "steps": [],
+      "faults": {
+        "against": "against-m.txt",
+        "pkg": "web",
+        "names": [
+          "k1-the-number-lies-on-its-chair",
+          "k2-the-number-lies-on-a-noted-neighbour",
+          "k3-a-chair-is-as-good-as-free-floor",
+          "k4-numbers-over-each-other",
+          "k5-every-number-in-one-corner",
+          "k6-the-line-ends-in-the-middle-of-the-chair",
+          "k7-the-line-leads-to-another-chair",
+          "k8-a-table-top-before-free-floor",
+          "k8b-a-table-top-is-as-good-as-free-floor",
+          "k9-a-line-over-other-chairs",
+          "k10-out-of-the-picture",
+          "k11-the-full-hall-covers-its-chairs",
+          "k12-ground-to-press-that-is-too-small",
+          "k13-ground-to-press-that-takes-the-neighbours",
+          "k14-one-digit-wide-for-all",
+          "k15-a-round-chair-as-if-it-stood-straight"
+        ]
+      }
+    },
+    "t": {
+      "steps": [],
+      "faults": {
+        "against": "against-t.txt",
+        "pkg": "types",
+        "names": [
+          "i1-numbers-of-their-own",
+          "i2-every-piece-with-the-words",
+          "i3-the-first-chair-only",
+          "i4-the-notes-as-they-were-typed",
+          "i5-the-numbers-as-they-were-typed",
+          "i6-line-breaks-are-spaces",
+          "i7-only-the-plain-space"
+        ]
+      }
+    },
+    "a": {
+      "steps": [],
+      "faults": {
+        "against": "against-a.txt",
+        "pkg": "api",
+        "names": [
+          "j1-the-paper-numbers-them-as-typed",
+          "j2-the-paper-has-another-number"
+        ]
+      }
+    },
+    "s": {
+      "steps": [],
+      "faults": {
+        "against": "against-s.txt",
+        "pkg": "types",
+        "names": [
+          "q01-a-line-s-note-does-not-count",
+          "q02-a-chair-s-note-does-not-count",
+          "q03-spaces-on-a-line-count",
+          "q04-special-instructions-left-out",
+          "q05-access-notes-left-out",
+          "q06-a-deadline-s-reason-left-out",
+          "q07-a-door-s-note-left-out",
+          "q08-a-procedure-s-note-left-out",
+          "q09-the-door-staff-s-note-left-out",
+          "q10-the-premises-notes-left-out",
+          "q11-spaces-in-a-box-count",
+          "q12-only-the-planner-s-are-said",
+          "q13-never-none",
+          "q14-always-none"
+        ]
+      }
+    },
+    "d": {
+      "steps": [],
+      "faults": {
+        "against": "against-d.txt",
+        "pkg": "api",
+        "names": [
+          "q30-the-cover-is-silent",
+          "q31-only-sheets-that-name-nothing",
+          "q32-sheets-without-notes-too",
+          "q33-all-said-of-some",
+          "q34-all-said-of-one",
+          "q35-every-name-on-a-day-where-all-have-notes"
+        ]
+      }
+    },
+    "b": {
+      "steps": [],
+      "faults": {
+        "against": "against-b.txt",
+        "pkg": "api",
+        "names": [
+          "q20-the-paper-says-none",
+          "q21-no-pointer-beside-named-care",
+          "q22-the-pointer-without-notes",
+          "q23-the-pointer-where-nothing-is-named",
+          "q24-the-pointer-takes-a-line-on-page-1",
+          "q25-the-pointer-runs-into-the-heading",
+          "q26-a-narrow-lane-says-nothing",
+          "q27-off-the-heading-s-line"
+        ]
+      }
+    },
+    "v": {
+      "steps": [],
+      "faults": {
+        "against": "against-v.txt",
+        "pkg": "api",
+        "names": [
+          "v1-the-pack-counts-notes-and-not-chairs",
+          "v2-the-pack-sends-the-crew-to-notes-that-are-not-there",
+          "v3-the-notes-come-after-the-lines",
+          "v4-the-pack-leaves-the-task-out",
+          "v5-one-chair-reads-as-several",
+          "v6-the-pack-repeats-the-note"
+        ]
+      }
+    },
+    "w": {
+      "steps": [],
+      "faults": {
+        "against": "against-w.txt",
+        "pkg": "api",
+        "names": [
+          "v7-a-mark-on-the-chairs-notes-goes-along-to-a-new-pack"
+        ]
+      }
+    },
+    "n": {
+      "steps": [],
+      "faults": {
+        "against": "against-n.txt",
+        "pkg": "web",
+        "names": [
+          "q40-the-page-says-none",
+          "q41-the-page-drops-the-pointer",
+          "q42-the-band-says-its-own",
+          "q43-no-pointer-under-access-needs",
+          "q44-the-pointer-twice",
+          "q45-no-pointer-under-allergies",
+          "q46-the-words-beside-the-plan-gone",
+          "q47-the-words-where-no-number-is",
+          "q50-another-table-s-top-is-as-good",
+          "q51-its-own-table-counts-as-another",
+          "q52-the-farthest-table-is-its-own",
+          "q53-nearer-the-neighbour-is-as-good",
+          "q54-the-same-note-counts-as-another",
+          "q55-a-chair-may-be-covered-before-another-table",
+          "q48-the-lines-over-the-numbers"
+        ]
+      }
+    },
+    "x": {
+      "steps": [],
+      "faults": {
+        "against": "against-x.txt",
+        "pkg": "types",
+        "names": [
+          "r01-a-seat-s-name-says-nothing",
+          "r02-the-model-s-name-is-somebody-s-words",
+          "r03-only-letter-for-letter",
+          "r04-a-number-is-a-note",
+          "r05-the-name-is-lost-beside-a-note",
+          "r06-every-piece-s-name",
+          "r07-the-name-twice",
+          "r08-the-name-as-it-was-typed",
+          "r09-none-is-recorded",
+          "r10-the-numbers-without-the-names",
+          "r11-the-names-are-not-counted"
+        ]
+      }
+    },
+    "y": {
+      "steps": [],
+      "faults": {
+        "against": "against-y.txt",
+        "pkg": "api",
+        "names": [
+          "r20-the-paper-leaves-the-names-out",
+          "r21-a-note-without-a-choice-is-nothing"
+        ]
+      }
+    },
+    "z": {
+      "steps": [],
+      "faults": {
+        "against": "against-z.txt",
+        "pkg": "web",
+        "names": [
+          "r30-no-instructions-over-notes",
+          "r31-one-trestle-is-the-table",
+          "r32-every-table-is-its-own",
+          "r33-a-name-on-a-seat-is-no-words",
+          "r34-a-named-neighbour-is-the-same-note"
+        ]
+      }
+    },
+    "p": {
+      "steps": [],
+      "faults": {
+        "against": "against-p.txt",
+        "pkg": "web",
+        "names": [
+          "k16-the-plan-is-not-measured",
+          "k17-put-away-it-has-no-size",
+          "k18-a-turned-screen-is-not-measured-again",
+          "k19-paper-is-measured-like-a-screen",
+          "k20-small-digits",
+          "k21-a-press-changes-the-order",
+          "k22-a-press-moves-the-numbers",
+          "k23-the-sought-chair-is-not-plain",
+          "k24-no-firm-outline",
+          "k25-small-words-under-the-plan",
+          "k26-small-buttons-on-a-tablet",
+          "k27-the-words-share-the-line-with-the-buttons",
+          "k28-the-keyboard-stays-behind",
+          "k29-no-way-back-to-the-button",
+          "k30-the-desk-loses-the-keyboard-too",
+          "k31-another-stage-gives-the-keyboard-back",
+          "k32-a-line-s-locate-stays-behind",
+          "k33-three-can-be-put-away",
+          "k34-four-cannot-be-put-away",
+          "k35-put-away-at-first",
+          "k36-put-away-and-still-there",
+          "k37-the-plan-goes-out-of-view",
+          "k38-the-plan-in-the-middle-of-a-long-card",
+          "k39-the-page-s-frame-is-a-scroll-box",
+          "k40-another-sheet-s-plan-moves-too",
+          "k41-clear-selection-drops-the-keyboard",
+          "h1-the-block-is-gone",
+          "h2-the-search-hides-it",
+          "h3-only-on-the-first-page",
+          "h4-a-line-does-not-take-over",
+          "h5-a-note-does-not-take-over",
+          "h6-the-phone-does-not-turn-to-the-plan",
+          "h7-the-plan-has-no-numbers",
+          "h8-no-way-to-clear",
+          "h9-the-words-are-not-under-the-plan",
+          "h10-its-chairs-do-not-stand-out",
+          "h11-every-noted-chair-stands-out",
+          "h12-the-sought-number-lies-under-the-others",
+          "h13-no-keyboard-on-the-numbers",
+          "h14-the-print-says-nothing",
+          "h15-the-printed-plan-has-no-numbers",
+          "h16-its-own-count-of-chairs",
+          "h17-the-others-cannot-be-read"
+        ]
+      }
+    }
+  }
+}
