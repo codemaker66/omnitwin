@@ -1,11 +1,11 @@
 # Reconstruction Foundry operator runbook
 
-This runbook begins with the current local multimodal super-app workflow. That
+This runbook begins with the local multimodal super-app workflow. That
 workflow is independent of the later optional release procedure: local intake,
 facts, readiness and evidence review do not require an account, remote service,
 cloud resource, production database, publication step or release approval.
 
-## Local multimodal super-app workflow (current priority)
+## Local multimodal super-app workflow (paused since July 2026, T-508)
 
 ### 1. Start the local guided app
 
@@ -137,7 +137,7 @@ codes cannot cross formats. The exact V5 evidence is in:
 
 `docs/reports/calibration-trajectory-source-facts-v5-evidence-2026-07-17.json`
 
-This local workflow is sufficient for the next super-app source profile. It
+This local workflow
 does not require cybersecurity, credentials, cloud setup, deployment or the
 optional reviewed-release workflow later in this document.
 
