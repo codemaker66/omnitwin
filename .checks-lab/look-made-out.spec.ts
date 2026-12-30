@@ -1,0 +1,290 @@
+import { expect, test, type Page, type Route } from "@playwright/test";
+import { BILL_TO_CHANGED, ClientBillToSchema, PROPOSAL_LINK_CLOSED, ProposalBillToSchema, SaveBillToSchema, type ProposalBillTo } from "@omnitwin/types";
+import { unreadableText } from "./support/readability.js";
+
+// Pictures of whom an accepted proposal's invoices are made out to. "1:" the client's page: asked, wrong, typed, being saved, saved, being
+// changed, written by the venue, changed by the venue meanwhile, an answer that never came (found, not there, nobody can tell), the
+// link closed, too many saves, and the event off. "2:" the desk: nobody said yet, the form, the address from the People Book, given by the
+// client, changed by the client meanwhile, a reader who may not open the People Book, open again, not to be read, and the event off.
+// The client's page at 390, 768 and 1440 px wide, the desk at 390, 1024 and 1440, and both forms at 320. Put beside the browser stories
+// (packages/web/e2e/) to run; LAB_OUT names the folder. Every name and address is made up, and every answer goes through the shared schemas.
+test.use({ locale: "en-GB", launchOptions: { args: ["--lang=en-GB"] } });
+// The first page of a cold server takes longer than the usual half minute allows.
+test.describe.configure({ timeout: 180_000 });
+const OUT = process.env.LAB_OUT ?? "test-results";
+const API = "http://localhost:3001";
+const id = (n: number): string => `00000000-0000-4000-8000-${String(970_000 + n).padStart(12, "0")}`;
+const [VENUE, ME, PROPOSAL] = [id(1), id(91), id(51)];
+const TOKEN = "clientMadeOutToToken_0123456789abcdefghijklmnopqrstuv";
+/** Half past two in the afternoon in Glasgow on Thursday 4 March 2027; the wedding is on Saturday 5 June. */
+const NOW = "2027-03-04T14:30:00.000Z", DAY = "2027-06-05";
+
+const NOBODY: ProposalBillTo = {
+  name: null, address: null, reference: null, revision: 0, givenBy: null, updatedAt: null, acceptedName: "Anna Example", asks: true, updatedBy: null,
+  known: { name: "Example Events Ltd", address: "9 Sample Square\nExampletown EX1 1AA" }, mayChange: true,
+};
+const GIVEN: ProposalBillTo = {
+  ...NOBODY, name: "Anna Example and Tom Example", address: "2 Sample Road\nExampletown EX2 2BB", reference: "PO 2027-14", revision: 1, givenBy: "client", updatedAt: "2027-03-03T10:00:00.000Z",
+};
+const BY_VENUE: ProposalBillTo = { ...GIVEN, name: "Example Events Ltd", reference: null, revision: 2, givenBy: "venue", updatedBy: "Moira Brown", updatedAt: "2027-03-04T14:05:00.000Z" };
+const LONG: ProposalBillTo = {
+  ...GIVEN, name: "The Exampletown and District Amalgamated Society of Sample Makers (Weddings and Functions Committee)",
+  address: "Unit 14b, Second Floor\nThe Old Sample Works, Extraordinarily-Long-Street-Name-Without-Any-Break\nExampletown\nEX2 2BB", reference: "PO/2027/000000000014/WEDDINGS/EXAMPLETOWN",
+};
+
+/** What a read or a save meets; the last goes on. */
+type Read = ProposalBillTo | "lost" | "older" | "waits";
+type Save = "kept" | "lost" | "kept but lost" | "waits" | "closed" | "too many" | ProposalBillTo;
+interface House { readonly reads: readonly Read[]; readonly saves?: readonly Save[]; readonly status?: "accepted" | "draft" }
+
+async function stand(page: Page, house: House, size: { readonly width: number; readonly height: number }): Promise<void> {
+  let reads = 0, saves = 0;
+  /** What a save has put on record here: read from then on. */
+  let onRecord: ProposalBillTo | null = null;
+  const status = house.status ?? "accepted";
+  await page.setViewportSize(size);
+  await page.clock.setFixedTime(new Date(NOW));
+  const billTo = async (route: Route, office: boolean): Promise<void> => {
+    const answer = (view: ProposalBillTo): ProposalBillTo | ReturnType<typeof ClientBillToSchema.parse> => (office ? ProposalBillToSchema.parse(view) : ClientBillToSchema.parse(view));
+    const refuse = (code: number, name: string, details?: unknown): Promise<void> => route.fulfill({ status: code, json: { error: "Refused", code: name, details } });
+    if (route.request().method() === "PUT") {
+      const sent = SaveBillToSchema.parse(route.request().postDataJSON()), all = house.saves ?? ["kept"], meets = all[Math.min(saves, all.length - 1)] ?? "kept";
+      saves += 1;
+      if (meets === "waits") return;
+      if (meets === "closed") return refuse(404, PROPOSAL_LINK_CLOSED);
+      if (meets === "too many") return refuse(429, "RATE_LIMITED");
+      if (typeof meets === "object") { onRecord = meets; return refuse(409, BILL_TO_CHANGED, answer(meets)); }
+      if (meets !== "lost") onRecord = { ...NOBODY, ...sent, revision: sent.revision + 1, givenBy: office ? "venue" : "client", updatedBy: office ? "Sam Example" : null, updatedAt: NOW };
+      if (meets !== "kept") return route.abort("connectionreset");
+      return route.fulfill({ json: { data: answer(onRecord ?? NOBODY) } });
+    }
+    const meets = house.reads[Math.min(reads, house.reads.length - 1)] ?? NOBODY;
+    reads += 1;
+    if (meets === "waits") return;
+    if (meets === "lost") return route.abort("connectionreset");
+    if (meets === "older") return refuse(404, "NOT_FOUND");
+    return route.fulfill({ json: { data: answer(onRecord ?? meets) } });
+  };
+  const venue = { id: VENUE, name: "The Example Rooms", slug: "example-rooms", address: "1 Example Street", logoUrl: null, brandColour: null, timezone: "Europe/London", spaces: [] };
+  const facts = { eventDate: DAY, guestCount: 110, occasion: "wedding", roomName: "Grand Hall", roomSlug: "grand-hall" };
+  const quote = { quoteId: null, currency: "GBP", subtotalMinor: 440_000, totalMinor: 440_000, lineItems: [{ description: "Grand Hall hire", quantity: 1, unitAmountMinor: 440_000, lineTotalMinor: 440_000 }] };
+  const proposal = {
+    id: PROPOSAL, venueId: VENUE, opportunityId: null, enquiryId: null, configurationId: null, title: "Midsummer wedding", status, currentVersion: 1, shareCode: null, sentAt: "2027-02-20T10:00:00.000Z",
+    createdBy: ME, createdAt: "2027-02-19T10:00:00.000Z", updatedAt: "2027-03-02T10:00:00.000Z", deletedAt: null, dealTitle: null, clientName: "Anna Example", eventDate: DAY, guestCount: 110, eventType: "wedding",
+    latestTotalMinor: 440_000, latestCurrency: "GBP", linkOpenedAt: null, sentVersion: 1, lastSentAt: "2027-02-20T10:00:00.000Z", hasLink: true, linkOpen: true, latestVatUnstated: null, deposit: null, agreement: null,
+  };
+  await page.route(`${API}/**`, async (route) => {
+    const { pathname } = new URL(route.request().url());
+    const data = (value: unknown): Promise<void> => route.fulfill({ json: { data: value } });
+    if (pathname === `/proposal-share/${TOKEN}/bill-to`) return billTo(route, false);
+    if (pathname === `/proposals/${PROPOSAL}/bill-to`) return billTo(route, true);
+    if (pathname === `/proposal-share/${TOKEN}`) {
+      return data({
+        title: "Midsummer wedding", status, sentAt: "2027-02-20T10:00:00.000Z", venueName: venue.name, venueSlug: venue.slug, venueAddress: venue.address, preparedAt: "2027-02-20T10:00:00.000Z", facts, eventDay: DAY,
+        accepted: { by: "Anna Example", at: "2027-03-02T10:00:00.000Z" }, clientMessage: "Thank you for asking us.", capacityNote: null, quote, version: 1, sentVersion: 1, linkOpen: true, comments: [],
+      });
+    }
+    if (pathname === `/proposals/${PROPOSAL}`) return data(proposal);
+    if (pathname === "/proposals/desk") {
+      return route.fulfill({ json: { data: [proposal], meta: { total: 1, limit: 50, offset: 0 }, statusCounts: { [status]: 1 }, depositsToCome: 0, agreementsUnsigned: 0 } });
+    }
+    if (pathname === `/proposals/${PROPOSAL}/history`) {
+      return data([
+        ...(status === "draft" ? [{ id: id(73), proposalId: PROPOSAL, fromStatus: "accepted", toStatus: "draft", changedBy: ME, changedByName: "Sam Example", note: null, createdAt: "2027-03-03T10:00:00.000Z" }] : []),
+        { id: id(72), proposalId: PROPOSAL, fromStatus: "sent", toStatus: "accepted", changedBy: null, changedByName: null, note: null, createdAt: "2027-03-02T10:00:00.000Z" },
+      ]);
+    }
+    if (pathname === `/proposals/${PROPOSAL}/versions/latest`) {
+      return data({
+        id: id(71), proposalId: PROPOSAL, version: 1, sourceHash: "a".repeat(64), createdBy: ME, createdAt: "2027-02-19T10:00:00.000Z",
+        payload: { schemaVersion: "venviewer.proposal-version.v1", title: "Midsummer wedding", clientMessage: "Thank you for asking us.", configurationId: null, layoutRevision: null, capacityNote: null, quote },
+      });
+    }
+    if (pathname === `/proposals/${PROPOSAL}/deposit`) return data({ availability: "test", requests: [] });
+    if (pathname === `/proposals/${PROPOSAL}/payments`) {
+      return data({ today: NOW.slice(0, 10), open: status === "accepted", acceptedTotalMinor: 440_000, currency: "GBP", receivedMinor: 0, givenBackMinor: 0, heldMinor: 0, payments: [] });
+    }
+    if (pathname === `/venues/${VENUE}/spaces` || pathname === `/venues/${VENUE}/pricing` || pathname === `/venues/${VENUE}/proposal-templates`) return data([]);
+    if (pathname === "/venues") return data([venue]);
+    if (pathname === `/venues/${VENUE}`) return data(venue);
+    if (pathname === "/ai/status") return data({ configured: false, provider: null, model: null, disabledReason: "None." });
+    if (pathname === "/notifications/unread-count") return data({ unread: 0 });
+    if (pathname.startsWith("/notifications") || pathname.endsWith("/comments")) return data([]);
+    return route.fulfill({ status: 404, json: { error: `Not mocked: ${pathname}`, code: "NOT_FOUND" } });
+  });
+}
+
+const CLIENT = "[data-testid=client-bill-to]", DESK = "[data-testid=bill-to-panel]";
+const field = (page: Page, name: string) => page.locator(`${CLIENT}, ${DESK}`).getByRole("textbox", { name, exact: true });
+const press = (page: Page, name: string | RegExp): Promise<void> => page.locator(`${CLIENT}, ${DESK}`).getByRole("button", { name }).click();
+const status = (page: Page) => page.locator(`${CLIENT}, ${DESK}`).locator(".bill-to__saved");
+const alert = (page: Page) => page.locator(`${CLIENT}, ${DESK}`).getByRole("alert");
+/** Somebody else's section can say the same thing in the same place: each is waited for by its own words. */
+async function openClient(page: Page, house: House, width: number): Promise<void> {
+  await stand(page, house, { width, height: width < 600 ? 844 : 900 });
+  await page.goto(`/proposal-share/${TOKEN}`);
+  await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible({ timeout: 90_000 });
+}
+async function openDesk(page: Page, house: House, width: number): Promise<void> {
+  await page.addInitScript(({ venueId, me }) => {
+    Object.defineProperty(window, "__OMNITWIN_E2E__", { value: true, writable: false });
+    Object.defineProperty(window, "__OMNITWIN_SEED_USER__", { value: { id: me, email: "sam@look.example.test", role: "manager", platformRole: "none", venueId, name: "Sam Example" }, writable: false });
+  }, { venueId: VENUE, me: ME });
+  await stand(page, house, { width, height: width < 600 ? 844 : 900 });
+  await page.goto(`/dashboard?view=proposals&proposal=${PROPOSAL}`);
+  await expect(page.getByRole("heading", { name: "Midsummer wedding" }).first()).toBeVisible({ timeout: 90_000 });
+}
+
+/** The section as a person has it, and what is too faint, too small to press, too small to type in or too wide. */
+async function look(page: Page, name: string, width: number, part: string): Promise<void> {
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const section = page.locator(part);
+  await section.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: `${OUT}/made-out-${name}-${String(width)}.png` });
+  await section.screenshot({ path: `${OUT}/made-out-${name}-${String(width)}-part.png` });
+  expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${name} at ${String(width)}: nothing runs off the side`).toBeLessThanOrEqual(0);
+  expect.soft(await unreadableText(page, part, `${name} at ${String(width)}`)).toEqual([]);
+  const cut = await section.evaluate((one) => { const box = one.getBoundingClientRect(); return [...one.querySelectorAll("*")].filter((child) => child.getClientRects().length > 0 && !child.classList.contains("vv-sr-only") && child.getBoundingClientRect().right > box.right + 1).map((child) => child.className || child.tagName); });
+  expect.soft(cut, `${name} at ${String(width)}: all of it inside its section`).toEqual([]);
+  const small = await section.locator("button:visible").evaluateAll((all) => all.map((one) => [one.textContent, Math.round(one.getBoundingClientRect().height)] as const).filter(([, height]) => height < 44));
+  const zooms = await section.locator("input:visible, textarea:visible").evaluateAll((all) => all.filter((one) => Number.parseFloat(getComputedStyle(one).fontSize) < 16).map((one) => one.getAttribute("name")));
+  if (width < 600) expect.soft([small, zooms], `${name} at ${String(width)}: a finger's size, and no zoom on a field`).toEqual([[], []]);
+}
+/** What came of a press is on the screen, and not under its edge. */
+async function inSight(page: Page, words: string): Promise<void> {
+  await expect(alert(page)).toHaveText(words);
+  await page.waitForTimeout(900);
+  await expect.soft(alert(page), words).toBeInViewport({ ratio: 0.9 });
+}
+async function typeIt(page: Page, name = "Anna Example and Tom Example"): Promise<void> {
+  await field(page, "Name").fill(name);
+  await field(page, "Address").click();
+  // Enter in the address makes a line, and saves nothing.
+  await page.keyboard.type("2 Sample Road");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Exampletown EX2 2BB");
+}
+
+for (const width of [390, 768, 1440]) {
+  test(`1: the client's page, from asked to saved, at ${String(width)}`, async ({ page }) => {
+    await openClient(page, { reads: [NOBODY] }, width);
+    await expect(field(page, "Name")).toHaveValue("Anna Example");
+    await look(page, "client-asked", width, CLIENT);
+    await press(page, "Save");
+    await expect(field(page, "Address")).toBeFocused();
+    await look(page, "client-wrong", width, CLIENT);
+    await typeIt(page);
+    await expect(field(page, "Address")).toHaveValue("2 Sample Road\nExampletown EX2 2BB");
+    await field(page, "Your own reference").fill("PO 2027-14");
+    await look(page, "client-typed", width, CLIENT);
+    // Enter in a field of one line saves.
+    await page.keyboard.press("Enter");
+    await expect(status(page)).toHaveText("Saved.");
+    await expect(page.locator(CLIENT).getByRole("button", { name: /^Change/u })).toBeFocused();
+    await expect(page.getByTestId("bill-to-standing")).toBeInViewport();
+    await look(page, "client-saved", width, CLIENT);
+    await press(page, /^Change/u);
+    await look(page, "client-changing", width, CLIENT);
+  });
+  test(`1: the client's page, being saved and written by the venue, at ${String(width)}`, async ({ page }) => {
+    await openClient(page, { reads: [BY_VENUE], saves: ["waits"] }, width);
+    await expect(page.getByText("Changed by the venue on 4 March 2027.")).toBeVisible();
+    await expect(page.locator(CLIENT)).not.toContainText("Moira");
+    await look(page, "client-by-venue", width, CLIENT);
+    await press(page, /^Change/u);
+    await field(page, "Name").fill("Tom Example");
+    await press(page, "Save");
+    await expect(page.locator(CLIENT).getByRole("button", { name: "Saving…" })).toBeFocused();
+    await look(page, "client-saving", width, CLIENT);
+  });
+  const failures = [
+    ["changed", { reads: [GIVEN], saves: [BY_VENUE] }, "The venue changed this at 14:05. Theirs is shown; what you typed is below. Save it to replace theirs."],
+    ["not-there", { reads: [NOBODY], saves: ["lost"] }, "No answer came to that save, and what is on record does not have it. What you typed is still here: save again."],
+    ["unknown", { reads: [NOBODY, "lost"], saves: ["lost"] }, "No answer came, and nobody can tell whether it was saved. What you typed is still here. Saving again is safe."],
+    ["closed", { reads: [NOBODY], saves: ["closed"] }, "This link no longer opens the proposal, so nothing was saved. Ask the venue team for a new one."],
+    ["too-many", { reads: [NOBODY], saves: ["too many"] }, "Too much was sent from your connection in the last hour, so nothing was saved. What you typed is still here. Save again later."],
+  ] as const;
+  for (const [name, house, words] of failures) {
+    test(`1: the client's page, a save that did not go as it should (${name}), at ${String(width)}`, async ({ page }) => {
+      await openClient(page, house, width);
+      if (name === "changed") await press(page, /^Change/u);
+      await field(page, "Name").fill("Tom Example");
+      if (name !== "changed") await typeIt(page, "Tom Example");
+      await press(page, "Save");
+      await inSight(page, words);
+      await expect(field(page, "Name")).toHaveValue("Tom Example");
+      await look(page, `client-${name}`, width, CLIENT);
+    });
+  }
+  test(`1: the client's page, a lost answer found, long words and an event that is off, at ${String(width)}`, async ({ page }) => {
+    await openClient(page, { reads: [NOBODY], saves: ["kept but lost"] }, width);
+    await typeIt(page);
+    await press(page, "Save");
+    await expect(status(page)).toHaveText("Saved.");
+    await look(page, "client-found", width, CLIENT);
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await openClient(page, { reads: [{ ...LONG, asks: false }] }, width);
+    await expect(page.getByTestId("bill-to-standing")).toBeVisible();
+    await look(page, "client-off-long", width, CLIENT);
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    const read = page.waitForResponse((answer) => answer.url().endsWith("/bill-to"));
+    await openClient(page, { reads: [{ ...NOBODY, asks: false }] }, width);
+    await read;
+    await expect(page.locator(CLIENT)).toHaveCount(0);
+  });
+}
+
+for (const width of [390, 1024, 1440]) {
+  test(`2: the desk, nobody has said yet, and the address from the People Book, at ${String(width)}`, async ({ page }) => {
+    await openDesk(page, { reads: [NOBODY] }, width);
+    await expect(page.getByText("Nobody has said yet whom to make the invoices out to.")).toBeVisible();
+    await look(page, "desk-nobody", width, DESK);
+    await press(page, "Add it");
+    await expect(field(page, "Name")).toBeFocused();
+    await look(page, "desk-form", width, DESK);
+    await press(page, "Use the address in the People Book");
+    await expect(field(page, "Address")).toHaveValue("9 Sample Square\nExampletown EX1 1AA");
+    await look(page, "desk-people-book", width, DESK);
+    await press(page, "Save");
+    await expect(status(page)).toHaveText("Saved.");
+    await expect(page.getByText("Written down by Sam Example on 4 March 2027.")).toBeVisible();
+    await look(page, "desk-saved", width, DESK);
+  });
+  test(`2: the desk, given by the client, and changed by them meanwhile, at ${String(width)}`, async ({ page }) => {
+    await openDesk(page, { reads: [GIVEN], saves: [{ ...GIVEN, name: "Anna Example", revision: 2, updatedAt: "2027-03-04T14:05:00.000Z" }] }, width);
+    await expect(page.getByText("Given by the client on 3 March 2027.")).toBeVisible();
+    await look(page, "desk-given", width, DESK);
+    await press(page, /^Change/u);
+    await field(page, "Name").fill("Example Events Ltd");
+    await press(page, "Save");
+    await inSight(page, "The client changed this at 14:05. Theirs is shown; what you typed is below. Save it to replace theirs.");
+    await look(page, "desk-changed", width, DESK);
+  });
+  test(`2: the desk, no People Book, open again, not to be read and an event that is off, at ${String(width)}`, async ({ page }) => {
+    await openDesk(page, { reads: [{ ...LONG, known: null }] }, width);
+    await press(page, /^Change/u);
+    await expect(page.getByRole("button", { name: "Use the address in the People Book" })).toHaveCount(0);
+    await look(page, "desk-no-book-long", width, DESK);
+    for (const [name, house, words] of [
+      ["open-again", { reads: [{ ...BY_VENUE, asks: false, mayChange: false }], status: "draft" }, "This proposal is open again. This can be changed once it is accepted."],
+      ["not-read", { reads: ["lost"] }, "Whom to invoice could not be read."],
+      ["off", { reads: [{ ...GIVEN, asks: false }] }, "Given by the client on 3 March 2027."],
+    ] as const) {
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+      await openDesk(page, house, width);
+      await expect(page.locator(DESK).getByText(words)).toBeVisible();
+      await look(page, `desk-${name}`, width, DESK);
+    }
+  });
+}
+
+test("3: both forms on the narrowest phone", async ({ page }) => {
+  await openClient(page, { reads: [LONG] }, 320);
+  await press(page, /^Change/u);
+  await look(page, "client-narrow", 320, CLIENT);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await openDesk(page, { reads: [LONG] }, 320);
+  await press(page, /^Change/u);
+  await look(page, "desk-narrow", 320, DESK);
+});

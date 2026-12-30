@@ -177,9 +177,9 @@ export interface AudienceThread {
 }
 
 export interface AudienceContext {
-  /** True when the actor holds a live link to the thread's event, proved
-   *  against the row by the caller. A revoked link is false the same
-   *  instant, because nothing caches it. */
+  /** True when the actor, on the client's side, is let in to the thread's
+   *  event, proved against the row by the caller. Taken off it, this is false
+   *  the same instant, because nothing caches it. */
   readonly holdsEventLink: boolean;
 }
 

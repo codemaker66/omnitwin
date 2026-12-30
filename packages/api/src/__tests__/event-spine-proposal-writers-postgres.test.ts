@@ -5,7 +5,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { DEFAULT_EVENT_PHASE_TEMPLATE, PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION } from "@omnitwin/types";
+import { DEFAULT_EVENT_PHASE_TEMPLATE, defaultEventPhaseInputs, PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { bookingRoutes } from "../routes/bookings.js";
 import { crmRoutes } from "../routes/crm.js";
@@ -57,7 +57,7 @@ const VERSION_PAYLOAD = {
 };
 
 const PROPOSAL_EVENT_FIXED = {
-  error: "This proposal has an agreement or a deposit request, so it stays with its event.",
+  error: "This proposal has an agreement, a deposit request or a payment on record, so it stays with its event.",
   code: "PROPOSAL_EVENT_FIXED",
 };
 
@@ -299,7 +299,7 @@ describe.skipIf(target === undefined)("a proposal takes its event when it is mad
     const forRequest = await create(v, { enquiryId: request, title: "A tour and lunch" });
     expect(await eventOf("enquiries", request)).toBeNull();
     expect(await eventRow(forRequest.eventId)).toMatchObject({ name: "A tour and lunch", client_name: "Fixture enquirer",
-      made_for_kind: "proposal", made_for_id: forRequest.id, phases: DEFAULT_EVENT_PHASE_TEMPLATE.length });
+      made_for_kind: "proposal", made_for_id: forRequest.id, phases: defaultEventPhaseInputs(null).length });
     await countHolds(v);
   });
 
@@ -346,7 +346,7 @@ describe.skipIf(target === undefined)("a proposal takes its event when it is mad
     const alone = await withVersion((await create(v)).id);
     expect((await send(v, alone)).statusCode).toBe(status);
     expect(await eventRow(await eventOf("proposals", alone))).toMatchObject({ name: "Burns Supper", client_name: null, event_type: null,
-      made_for_kind: "proposal", made_for_id: alone, created_by: v.admin.id, phases: DEFAULT_EVENT_PHASE_TEMPLATE.length });
+      made_for_kind: "proposal", made_for_id: alone, created_by: v.admin.id, phases: defaultEventPhaseInputs(null).length });
     expect(await eventCount(v)).toBe(2);
     await countHolds(v);
   });

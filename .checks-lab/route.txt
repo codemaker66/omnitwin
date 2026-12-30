@@ -1,0 +1,9 @@
+src/__tests__/bill-to-postgres.test.ts
+src/__tests__/confirm-by-rule-postgres.test.ts
+src/__tests__/confirm-rule-postgres.test.ts
+src/__tests__/payment-plan-postgres.test.ts
+src/__tests__/billing-details-postgres.test.ts
+src/__tests__/hold-rule-postgres.test.ts
+src/__tests__/quote-vat-postgres.test.ts
+src/__tests__/rate-vat-postgres.test.ts
+src/__tests__/proposal-client-page-postgres.test.ts

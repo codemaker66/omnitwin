@@ -1,0 +1,343 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/proposal-contract.spec.ts e2e/proposal-deposit.spec.ts e2e/proposals-desk.spec.ts src/__tests__/ProposalPage.payments.test.tsx src/__tests__/ProposalPage.test.tsx src/api/bill-to.ts src/components/bill-to/BillToBody.tsx src/components/bill-to/__tests__/bill-to-form.test.ts src/components/bill-to/bill-to-form.ts src/components/bill-to/use-bill-to.ts src/components/dashboard/__tests__/ProposalsDesk.agreements.test.tsx src/components/dashboard/__tests__/ProposalsDesk.deposits.test.tsx src/components/dashboard/__tests__/ProposalsDesk.steps.test.tsx src/components/dashboard/__tests__/ProposalsDesk.test.tsx src/components/dashboard/__tests__/desk-words.test.ts src/components/dashboard/desk-words.ts src/components/dashboard/proposals/BillTo.tsx src/components/dashboard/proposals/ProposalPanel.tsx src/components/dashboard/proposals/__tests__/BillTo.test.tsx src/components/proposal/ClientBillTo.tsx src/components/proposal/__tests__/ClientBillTo.test.tsx src/pages/ProposalPage.tsx src/test/whom-to-invoice.ts"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/bill-to-postgres.test.ts src/__tests__/helpers/confirm-rule-db.ts src/__tests__/people-erasure-postgres.test.ts src/__tests__/proposal-bill-to-migration.test.ts src/db/schema.ts src/index.ts src/routes/bill-to.ts src/scripts/check-required-postgres-suites.ts src/services/bill-to.ts src/services/people-erasure.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/bill-to.test.ts src/bill-to.ts src/index.ts"
+        },
+        {
+          "name": "planted-faults-t",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs t"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "event-access-gate",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/event-access.sh --unmigrated pnpm --filter @omnitwin/api test:event-access-db"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-r",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs r"
+        },
+        {
+          "name": "planted-faults-m",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs m"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-made-out.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-made-out.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-made-out.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/proposal-contract.spec.ts e2e/proposal-deposit.spec.ts e2e/proposals-desk.spec.ts e2e/proposal-share-link.spec.ts e2e/accessibility-route-audit.spec.ts e2e/button-action-audit.spec.ts e2e/keyboard-focus-performance.spec.ts e2e/operational-state-visual-performance.spec.ts e2e/dashboard-state-visual-performance.spec.ts e2e/sspp-hardening.spec.ts --reporter=list --retries=0"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-c",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs c"
+        },
+        {
+          "name": "planted-faults-d",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs d"
+        },
+        {
+          "name": "planted-faults-p",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs p"
+        }
+      ],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "web",
+        "names": [
+          "bill-to-form-it-does-not-start-from-the-name-given-with-the-yes",
+          "bill-to-form-a-space-at-the-end-is-something-to-lose",
+          "bill-to-form-the-name-that-it-starts-with-counts-as-on-record",
+          "bill-to-form-typing-leaves-the-last-refusal-standing",
+          "bill-to-form-the-people-book-writes-over-a-name-that-somebody-typed",
+          "bill-to-form-a-reference-left-empty-is-a-mistake",
+          "bill-to-form-the-length-is-counted-before-it-is-tidied",
+          "bill-to-form-a-read-settles-a-save-that-is-still-on-its-way",
+          "bill-to-form-words-that-are-on-record-by-now-stay-open",
+          "bill-to-form-a-lost-save-that-is-not-there-is-passed-over",
+          "bill-to-form-a-refusal-says-that-no-answer-came",
+          "bill-to-form-one-s-own-late-save-is-called-somebody-else-s",
+          "bill-to-form-a-form-that-nobody-touched-keeps-the-older-words",
+          "bill-to-form-the-next-save-still-names-the-older-record",
+          "bill-to-form-the-client-is-told-a-colleague-s-name-of-a-change",
+          "bill-to-form-an-erasure-is-called-somebody-s-change",
+          "bill-to-form-words-taken-off-the-record-are-called-changed",
+          "bill-to-form-one-s-own-second-window-is-called-the-client-s",
+          "bill-to-form-a-refusal-after-a-lost-save-says-that-nothing-was-saved",
+          "bill-to-form-a-proposal-that-is-gone-is-called-an-update",
+          "bill-to-form-the-address-is-read-with-two-commas",
+          "bill-to-form-the-client-is-told-a-colleague-s-name-of-what-stands",
+          "bill-to-form-the-venue-s-first-words-are-called-a-change"
+        ]
+      }
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "t": {
+      "steps": [],
+      "faults": {
+        "against": "against-t.txt",
+        "pkg": "types",
+        "names": [
+          "bill-to-type-a-name-is-kept-as-it-was-typed",
+          "bill-to-type-an-address-keeps-its-empty-lines",
+          "bill-to-type-a-name-of-nothing-is-taken",
+          "bill-to-type-a-reference-of-spaces-is-a-reference",
+          "bill-to-type-a-reference-can-be-longer-than-an-invoice-takes",
+          "bill-to-type-a-character-that-cannot-be-stored-is-sent-on",
+          "bill-to-type-a-save-need-not-say-what-it-was-begun-from",
+          "bill-to-type-a-save-may-carry-more"
+        ]
+      }
+    },
+    "c": {
+      "steps": [],
+      "faults": {
+        "against": "against-c.txt",
+        "pkg": "web",
+        "names": [
+          "bill-to-page-two-quick-presses-save-twice",
+          "bill-to-page-a-lost-answer-is-not-looked-for",
+          "bill-to-page-a-refusal-is-taken-for-a-lost-answer",
+          "bill-to-page-the-venue-s-newer-words-are-not-shown",
+          "bill-to-page-nobody-says-that-it-is-saved",
+          "bill-to-page-a-save-that-an-earlier-visit-sent-is-never-read-back",
+          "bill-to-page-an-api-from-before-it-is-an-error",
+          "bill-to-page-a-proposal-open-again-is-an-error",
+          "bill-to-page-a-closed-link-is-an-error",
+          "bill-to-page-the-fields-can-be-typed-in-while-they-are-saved",
+          "bill-to-page-the-keyboard-is-left-nowhere-after-a-save",
+          "bill-to-page-change-leaves-the-keyboard-on-a-button-that-has-gone",
+          "bill-to-page-a-mistake-is-sent",
+          "bill-to-page-the-keyboard-does-not-go-to-the-mistake",
+          "bill-to-page-a-mistake-does-not-belong-to-its-field",
+          "bill-to-page-cancel-can-be-pressed-while-it-is-being-saved",
+          "bill-to-page-there-is-a-cancel-where-nothing-is-on-record",
+          "bill-to-page-an-event-that-is-off-is-asked-all-the-same",
+          "bill-to-page-a-reload-takes-the-words-without-a-question",
+          "bill-to-page-the-words-follow-to-another-link",
+          "bill-to-page-each-save-is-followed-by-another-read"
+        ]
+      }
+    },
+    "d": {
+      "steps": [],
+      "faults": {
+        "against": "against-d.txt",
+        "pkg": "web",
+        "names": [
+          "bill-to-desk-a-proposal-that-nobody-accepted-is-asked-for",
+          "bill-to-desk-one-that-was-accepted-once-is-not-asked-for",
+          "bill-to-desk-nothing-is-there-where-nobody-has-said-once-it-is-open-again-but-its-heading",
+          "bill-to-desk-what-is-only-to-be-read-can-be-changed",
+          "bill-to-desk-it-is-read-before-the-page-s-first-reads-are-in",
+          "bill-to-desk-it-is-not-read-again-when-the-page-is",
+          "bill-to-desk-nobody-says-that-it-may-be-out-of-date",
+          "bill-to-desk-somebody-who-has-left-is-not-told-of-the-save",
+          "bill-to-desk-a-colleague-is-told-that-nothing-was-saved-when-it-was",
+          "bill-to-desk-the-address-on-file-is-offered-where-there-is-none",
+          "bill-to-desk-the-people-book-s-address-does-not-come-into-the-form",
+          "bill-to-desk-a-form-put-away-after-a-lost-save-is-not-read-again",
+          "bill-to-desk-sign-out-does-not-name-the-words",
+          "bill-to-desk-the-words-outlive-the-sign-out"
+        ]
+      }
+    },
+    "p": {
+      "steps": [],
+      "faults": {
+        "against": "against-p.txt",
+        "pkg": "web",
+        "names": [
+          "bill-to-page-the-section-is-not-on-the-page-of-an-accepted-proposal",
+          "bill-to-desk-the-section-is-not-in-the-panel"
+        ]
+      }
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "bill-to-a-save-is-taken-for-a-proposal-that-is-open-again",
+          "bill-to-a-save-over-words-changed-meanwhile-replaces-them",
+          "bill-to-the-same-save-sent-again-is-refused-as-changed",
+          "bill-to-the-same-save-sent-again-takes-over-whose-words-they-are",
+          "bill-to-a-changed-save-does-not-count",
+          "bill-to-a-changed-save-keeps-the-day-of-the-first",
+          "bill-to-two-first-saves-at-once-are-not-made-to-wait-for-each-other",
+          "bill-to-a-link-closed-while-the-save-waited-still-saves",
+          "bill-to-the-pages-ask-of-an-event-that-is-off",
+          "bill-to-the-desk-may-change-what-it-can-only-read",
+          "bill-to-the-client-is-told-which-colleague-wrote-it",
+          "bill-to-the-office-is-told-of-an-address-that-it-may-not-open",
+          "bill-to-a-colleague-whose-account-is-gone-is-nobody",
+          "bill-to-the-person-goes-before-their-organisation",
+          "bill-to-a-household-counts-as-an-organisation-to-invoice",
+          "bill-to-the-name-given-with-the-yes-is-not-offered",
+          "bill-to-anybody-signed-in-reads-it-on-the-desk",
+          "bill-to-anybody-signed-in-writes-it-on-the-desk",
+          "bill-to-the-link-reads-it-for-a-proposal-open-again",
+          "bill-to-a-closed-link-answers-as-an-api-from-before-it",
+          "bill-to-the-link-may-save-without-end",
+          "bill-to-the-link-s-answer-may-be-kept-on-the-way",
+          "bill-to-a-body-that-is-wrong-is-saved-by-the-office-as-far-as-it-goes"
+        ]
+      }
+    },
+    "r": {
+      "steps": [],
+      "faults": {
+        "against": "against-r.txt",
+        "pkg": "api",
+        "only": "made out to",
+        "names": [
+          "bill-to-erasure-the-client-s-own-row-stays",
+          "bill-to-erasure-a-row-made-out-to-the-person-alone-keeps-their-address",
+          "bill-to-erasure-another-venue-s-row-is-changed",
+          "bill-to-erasure-a-form-opened-before-puts-the-name-back",
+          "bill-to-erasure-the-address-keeps-the-name",
+          "bill-to-erasure-the-reference-keeps-the-name",
+          "bill-to-erasure-the-address-becomes-one-line",
+          "bill-to-erasure-it-does-not-say-that-it-changed-anything"
+        ]
+      }
+    },
+    "m": {
+      "steps": [],
+      "faults": {
+        "against": "against-m.txt",
+        "pkg": "api",
+        "fresh": "venviewer_payments_test",
+        "names": [
+          "bill-to-table-a-row-outlives-its-proposal",
+          "bill-to-table-a-row-can-stand-at-another-venue",
+          "bill-to-table-a-name-with-a-space-at-its-end-is-kept",
+          "bill-to-table-an-empty-address-is-kept",
+          "bill-to-table-an-empty-reference-is-kept",
+          "bill-to-table-a-third-side-can-have-given-it",
+          "bill-to-table-a-client-s-words-can-have-a-colleague",
+          "bill-to-table-a-save-can-count-nothing",
+          "bill-to-table-it-waits-for-its-lock-without-end"
+        ]
+      }
+    }
+  }
+}

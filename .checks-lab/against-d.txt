@@ -1,0 +1,2 @@
+src/components/dashboard/proposals/__tests__/BillTo.test.tsx
+src/components/dashboard/__tests__/desk-words.test.ts
