@@ -15,7 +15,7 @@
 import { moonPosition, sunPosition } from "../../lib/sky/ephemeris.js";
 import { skyPalette, sunlight, type Rgb, type SkyPalette } from "../../lib/sky/sky-palette.js";
 import { HALL_MOODS, mixMoodSpec, type HallMoodSpec } from "./hall-mood.js";
-import { HALL_OBSERVER, HALL_WINDOW_BEARING, hallDirection } from "./hall-site.js";
+import { HALL_OBSERVER, hallDirection } from "./hall-site.js";
 
 /** Low sun: warm daylight through the windows, the chandeliers starting to tell. */
 const GOLDEN: HallMoodSpec = {
@@ -91,9 +91,6 @@ export function hallMoodForSun(trueAltitude: number): HallMoodSpec {
 export interface CelestialBody {
   /** Unit vector toward the body in the hall's frame. */
   readonly direction: readonly [number, number, number];
-  /** Apparent altitude and compass bearing, degrees. */
-  readonly altitude: number;
-  readonly azimuth: number;
   /** Colour of its light, brightest channel 1. */
   readonly color: Rgb;
   /** Strength of its direct light, relative to the overhead sun. */
@@ -105,13 +102,8 @@ export interface HallSky {
   readonly sun: CelestialBody & {
     /** True altitude, degrees (the moods and twilights key on it). */
     readonly trueAltitude: number;
-    /** 0–1: how squarely the sun stands before the window wall. */
-    readonly facingWindows: number;
   };
-  readonly moon: CelestialBody & {
-    readonly illuminated: number;
-    readonly waxing: boolean;
-  };
+  readonly moon: CelestialBody;
   readonly palette: SkyPalette;
   readonly mood: HallMoodSpec;
   /**
@@ -149,7 +141,6 @@ export function hallSkyAt(at: number): HallSky {
   const light = sunlight(sun.altitude);
   const sunDirection = hallDirection(sun.azimuth, sun.altitude, [0, 0, 0]);
   const moonDirection = hallDirection(moon.azimuth, moon.altitude, [0, 0, 0]);
-  const offWindows = ((sun.azimuth - HALL_WINDOW_BEARING + 540) % 360) - 180;
   // The moon lights the room only once the sky is dark enough to see by it.
   const night = smoothstep(-2, -9, sun.trueAltitude);
   const moonStrength = MOON_STRENGTH * moon.illuminated * smoothstep(-1, 10, moon.altitude) * night;
@@ -157,21 +148,14 @@ export function hallSkyAt(at: number): HallSky {
     at,
     sun: {
       direction: sunDirection,
-      altitude: sun.altitude,
       trueAltitude: sun.trueAltitude,
-      azimuth: sun.azimuth,
       color: light.color,
       strength: light.strength,
-      facingWindows: Math.max(0, Math.cos(offWindows * Math.PI / 180)),
     },
     moon: {
       direction: moonDirection,
-      altitude: moon.altitude,
-      azimuth: moon.azimuth,
       color: MOON_COLOR,
       strength: moonStrength,
-      illuminated: moon.illuminated,
-      waxing: moon.waxing,
     },
     palette: skyPalette(sun.trueAltitude),
     mood: hallMoodForSun(sun.trueAltitude),

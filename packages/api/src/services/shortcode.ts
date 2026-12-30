@@ -1,9 +1,5 @@
 import { randomInt } from "node:crypto";
-import {
-  SHORTCODE_ALPHABET_CHARS,
-  SHORTCODE_LENGTH,
-  ShortCodeSchema,
-} from "@omnitwin/types";
+import { SHORTCODE_ALPHABET_CHARS, SHORTCODE_LENGTH } from "@omnitwin/types";
 
 // ---------------------------------------------------------------------------
 // Shortcode generator
@@ -22,29 +18,14 @@ import {
 // first year, collision retry depth is effectively zero.
 // ---------------------------------------------------------------------------
 
-/**
- * Generate a fresh 6-char shortcode. Output is guaranteed to pass
- * {@link ShortCodeSchema}; we assert this at return time so a change
- * to the alphabet / length that drifts from the schema fails loudly in
- * tests rather than producing DB-CHECK violations at runtime.
- */
+/** Generate a fresh 6-char shortcode. */
 export function generateShortCode(): string {
   const chars: string[] = [];
   for (let i = 0; i < SHORTCODE_LENGTH; i++) {
     const idx = randomInt(0, SHORTCODE_ALPHABET_CHARS.length);
     chars.push(SHORTCODE_ALPHABET_CHARS[idx] as string);
   }
-  const code = chars.join("");
-  // Defensive — should never fire; if it does, the alphabet or length
-  // drifted from the schema and we'd rather crash here than hit the
-  // DB CHECK.
-  const parsed = ShortCodeSchema.safeParse(code);
-  if (!parsed.success) {
-    throw new Error(
-      `generateShortCode produced invalid code "${code}" — alphabet/length out of sync with ShortCodeSchema`,
-    );
-  }
-  return code;
+  return chars.join("");
 }
 
 /**

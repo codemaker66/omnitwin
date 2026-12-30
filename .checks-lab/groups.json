@@ -1,0 +1,530 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "anew": true
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/EventDetailsPanel.undo.test.tsx",
+    "packages/web/src/components/surveyed-room/__tests__/survey-record.test.ts",
+    "packages/web/src/stores/__tests__/planner-hud-store.test.ts",
+    "packages/web/src/components/editor/cockpit/__tests__/OpsLensPanel.test.tsx",
+    "packages/web/src/pages/fresh/__tests__/fresh.test.tsx",
+    "packages/web/src/stores/__tests__/editor-store-history.test.ts",
+    "packages/web/src/components/__tests__/CameraRig.showcase.test.tsx",
+    "packages/web/src/stores/__tests__/bookmark-store-navigation.test.ts",
+    "packages/web/src/components/grand-hall/__tests__/hall-geometry.test.ts",
+    "packages/web/src/stores/__tests__/lighting-rig-store.test.ts",
+    "packages/web/src/lib/guest-list/__tests__/no-names-leave.test.ts",
+    "packages/web/src/lib/__tests__/ghost-truth.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "anew": true
+   }
+  },
+  {
+   "files": [
+    "packages/types/src/__tests__/omnitwin-foundry-derivative-execution-v1.test.ts",
+    "packages/types/src/__tests__/omnitwin-foundry-execution.test.ts",
+    "packages/types/src/__tests__/omnitwin-foundry.test.ts",
+    "packages/types/src/__tests__/omnitwin-foundry-derivative-rights.test.ts",
+    "packages/types/src/__tests__/omnitwin-foundry-truth-hardening.test.ts",
+    "packages/types/src/__tests__/omnitwin-foundry-stop-intent.test.ts",
+    "packages/types/src/__tests__/omnitwin-foundry-derivative-rights-custody.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "anew": true
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-provider-request-authorization.test.ts",
+    "packages/api/src/__tests__/register-reception-room-mobile-frontier-script.test.ts",
+    "packages/api/src/__tests__/services/foundry-runpod-pods-rest-adapter.test.ts",
+    "packages/api/src/__tests__/services/foundry-derivative-execution-candidates.test.ts",
+    "packages/api/src/__tests__/layout-socket.test.ts",
+    "packages/api/src/__tests__/auth.test.ts",
+    "packages/api/src/__tests__/reference-loadouts.test.ts",
+    "packages/api/src/__tests__/proposal-layout-snapshot.test.ts",
+    "packages/api/src/__tests__/price-parity.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "anew": true
+   }
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-reference-verification.test.ts",
+    "tools/reconstruction-foundry/src/__tests__/reference-verification-job.test.ts",
+    "tools/reconstruction-foundry/src/__tests__/local-app.test.ts",
+    "tools/reconstruction-foundry/src/__tests__/reference-verification-bridge.test.ts",
+    "tools/reconstruction-foundry/src/__tests__/local-app-quality-decision-board.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "anew": true
+   }
+  }
+ ],
+ "2": [
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-app-guided-workflow.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "anew": true,
+    "notCases": [
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/lib/__tests__/cockpit-flow-panel-model.test.ts",
+    "packages/web/src/features/trades-house/convener/__tests__/convener-voice.test.ts",
+    "packages/web/src/twin/__tests__/dollhouse-peel.test.ts",
+    "packages/web/src/components/__tests__/PlacedFurniture.fidelity.test.tsx",
+    "packages/web/src/components/editor/cockpit/__tests__/CockpitTruthRail.test.tsx",
+    "packages/web/src/lib/__tests__/native-splat-sog.test.ts",
+    "packages/web/src/components/grand-hall/__tests__/hall-street-light.test.ts",
+    "packages/web/src/lib/__tests__/clearance-ring.test.ts",
+    "packages/web/src/floor/assembly/__tests__/show.test.ts",
+    "packages/web/src/lib/layout-live/__tests__/live-document.test.ts",
+    "packages/web/src/lib/__tests__/perf.test.ts",
+    "packages/web/src/lib/__tests__/native-splat-spz.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "anew": true
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/GuestsLensPanel.test.tsx",
+    "packages/web/src/components/planner-chrome/__tests__/seats-meter.test.tsx",
+    "packages/web/src/lib/__tests__/layout-capacity.test.ts",
+    "packages/web/src/components/editor/__tests__/EventDetailsPanel.action-log.test.tsx",
+    "packages/web/src/lib/layout-live/__tests__/piece-identity.test.ts",
+    "packages/web/src/components/editor/cockpit/__tests__/EvidenceLensPanel.change-history.test.tsx",
+    "packages/web/src/hooks/__tests__/use-freeze-phase-layout-snapshot.test.tsx",
+    "packages/web/src/components/planner-chrome/__tests__/primitives.test.tsx",
+    "packages/web/src/lib/__tests__/runtime-package-resolution.test.ts",
+    "packages/web/src/components/planner-chrome/__tests__/store-figures.test.ts",
+    "packages/web/src/lib/__tests__/splat-runtime-profile.test.ts",
+    "packages/web/src/components/surveyed-room/__tests__/room-frame.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "anew": true
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/calendar-routes.test.ts",
+    "packages/api/src/__tests__/foundry-derivative-rights-routes.test.ts",
+    "packages/api/src/__tests__/services/foundry-local-command-adapter.test.ts",
+    "packages/api/src/__tests__/email-integration.test.ts",
+    "packages/api/src/__tests__/register-reception-room-quality-frontier-script.test.ts",
+    "packages/api/src/__tests__/foundry-derivative-execution-candidates-routes.test.ts",
+    "packages/api/src/__tests__/room-layout-timeline-routes.test.ts",
+    "packages/api/src/__tests__/hallkeeper-sheet-v2.test.ts",
+    "packages/api/src/scripts/__tests__/publish-splat-tiles.test.ts",
+    "packages/api/src/__tests__/services/runtime-package-revisions.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "anew": true
+   }
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-app-offline-normalization-preview.test.ts",
+    "tools/reconstruction-foundry/src/__tests__/resumable-file-hash.test.ts",
+    "tools/reconstruction-foundry/src/__tests__/lcc2-frontier.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "anew": true
+   }
+  }
+ ],
+ "3": [
+  {
+   "files": [
+    "packages/web/src/components/planner-chrome/__tests__/catalogue.test.tsx",
+    "packages/web/src/components/editor/__tests__/EventDetailsPanel.dietary.test.tsx",
+    "packages/web/src/lib/__tests__/cockpit-evidence-model.test.ts",
+    "packages/web/src/components/truth/__tests__/TruthModeIndicator.test.tsx",
+    "packages/web/src/lib/__tests__/auto-layout.test.ts",
+    "packages/web/src/components/editor/__tests__/CockpitSceneOverlays.test.tsx",
+    "packages/web/src/components/grand-hall/__tests__/HallStage.test.tsx",
+    "packages/web/src/components/planner-chrome/__tests__/popover.test.tsx",
+    "packages/web/src/lib/__tests__/gdtf.test.ts",
+    "packages/web/src/stores/__tests__/device-store.test.ts",
+    "packages/web/src/lib/__tests__/proposal-capacity-note.test.ts",
+    "packages/web/src/components/showcase/__tests__/PublicRoomRuntimeCanvas.test.tsx",
+    "packages/web/src/pages/__tests__/NativeCaptureReadiness.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "anew": true
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/planner-hud/__tests__/hud-stations.test.tsx",
+    "packages/web/src/hooks/__tests__/use-review-viewers.test.tsx",
+    "packages/web/src/__tests__/RoomShowcasePage.test.tsx",
+    "packages/web/src/components/editor/cockpit/__tests__/CostsLensPanel.test.tsx",
+    "packages/web/src/components/__tests__/CameraRig.glide-takeover.test.tsx",
+    "packages/web/src/pages/__tests__/LivingHallActivity.test.tsx",
+    "packages/web/src/components/grand-hall/__tests__/hall-detail.test.ts",
+    "packages/web/src/components/editor/cockpit/__tests__/FurnitureInspectionDock.test.tsx",
+    "packages/web/src/pages/landing/__tests__/rite-motion.test.ts",
+    "packages/web/src/stores/__tests__/cockpit-store.test.ts",
+    "packages/web/src/stores/__tests__/placement-store.test.ts",
+    "packages/web/src/lib/__tests__/touch-arbiter.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "anew": true
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/EventDetailsPanel.whole-characters.test.tsx",
+    "packages/web/src/components/__tests__/GhostSet.test.tsx",
+    "packages/web/src/__tests__/LandingPage.test.tsx",
+    "packages/web/src/lib/layout-live/__tests__/live-client.test.ts",
+    "packages/web/src/components/editor/cockpit/__tests__/when-ribbon-entry.test.ts",
+    "packages/web/src/pages/living-hall/__tests__/living-hall.test.tsx",
+    "packages/web/src/stores/__tests__/bookmark-store.test.ts",
+    "packages/web/src/components/editor/__tests__/contact-shade.test.ts",
+    "packages/web/src/lib/__tests__/planner-features.test.ts",
+    "packages/web/src/lib/__tests__/device-tier.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "anew": true
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/spz-source-pipeline.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/pipeline-recipe.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/normalize-mesh-glb-worker.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/calibration-trajectory-readiness-checklist-v5.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/source-readiness.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/operator-evidence-checklist.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/gaussian-ply-source-pipeline.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/spz-source-facts.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/media-container-readiness-checklist-v4.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "anew": true,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/plan-preview.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/gaussian-ply-readiness-checklist-v3.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/sog-source-pipeline.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/plan-only.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/training-candidate.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/source-facts.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "anew": true
+   }
+  }
+ ],
+ "4": [
+  {
+   "files": [
+    "packages/web/src/lib/set-down/__tests__/render.test.ts",
+    "packages/web/src/lib/hud/__tests__/hud-logic.test.ts",
+    "packages/web/src/components/editor/cockpit/__tests__/PlannerCockpit.test.tsx",
+    "packages/web/src/components/planner-chrome/__tests__/slate-leaving.test.tsx",
+    "packages/web/src/twin/tour/__tests__/TourControls.test.tsx",
+    "packages/web/src/components/editor/__tests__/InstancedFurnitureLayer.harvest.test.ts",
+    "packages/web/src/components/editor/event-kind/__tests__/event-kind-picker.test.tsx",
+    "packages/web/src/lib/__tests__/time-machine.test.ts",
+    "packages/web/src/components/grand-hall/__tests__/hall-space.test.tsx",
+    "packages/web/src/components/grand-hall/__tests__/hall-sun-redraw.test.tsx",
+    "packages/web/src/components/planner-chrome/__tests__/fold.test.tsx",
+    "packages/web/src/pages/spotlight/__tests__/SpotlightLandingPage.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "anew": true
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/__tests__/action-log-contract.test.tsx",
+    "packages/web/src/components/planner-chrome/__tests__/sound-control.test.tsx",
+    "packages/web/src/components/editor/cockpit/__tests__/PhaseLayoutSnapshotAction.test.tsx",
+    "packages/web/src/stores/__tests__/catalogue-store.test.ts",
+    "packages/web/src/components/grand-hall/__tests__/hall-neighbours.test.ts",
+    "packages/web/src/pages/landing/__tests__/FlameCanvas.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "anew": true
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx",
+    "packages/web/src/stores/__tests__/lighting-rig-store-action-log.test.ts",
+    "packages/web/src/components/editor/cockpit/__tests__/CockpitRightDock.test.tsx",
+    "packages/web/src/components/planner-chrome/__tests__/fold-panels.test.tsx",
+    "packages/web/src/components/dashboard/__tests__/FoundryActivity.test.tsx",
+    "packages/web/src/components/planner-chrome/__tests__/rail.test.tsx",
+    "packages/web/src/stores/__tests__/editor-store-action-log.test.ts",
+    "packages/web/src/lib/blueprint/__tests__/reducer.test.ts",
+    "packages/web/src/twin/shell/__tests__/constellation-depth.test.ts",
+    "packages/web/src/components/__tests__/Toolbar.test.ts",
+    "packages/web/src/components/surveyed-room/__tests__/room-registry-files.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "anew": true
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/ai-assistant.test.ts",
+    "packages/api/src/__tests__/client-search.test.ts",
+    "packages/api/src/__tests__/venues.test.ts",
+    "packages/api/src/__tests__/services/foundry-derivative-rights-custody.test.ts",
+    "packages/api/src/__tests__/services/foundry-local-os-sandbox-policy.test.ts",
+    "packages/api/src/__tests__/services/foundry-route-decision.test.ts",
+    "packages/api/src/__tests__/legacy-public-runtime-boundary.test.ts",
+    "packages/api/src/__tests__/admin-hold-reminders.test.ts",
+    "packages/api/src/__tests__/spaces.test.ts",
+    "packages/api/src/__tests__/test-venue.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "anew": true,
+    "notNoted": [
+     "scrubs long runs of text with no space"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-execution-admission.test.ts",
+    "packages/api/src/__tests__/onboarding-routes.test.ts",
+    "packages/api/src/__tests__/services/foundry-provider-command-executor.test.ts",
+    "packages/api/src/__tests__/role-vocabulary-routes.test.ts",
+    "packages/api/src/__tests__/services/foundry-local-docker-sandbox-backend.test.ts",
+    "packages/api/src/__tests__/foundry-derivative-rights-schema.test.ts",
+    "packages/api/src/__tests__/assets.test.ts",
+    "packages/api/src/__tests__/env.test.ts",
+    "packages/api/src/__tests__/phase-layout-snapshot-routes.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "anew": true
+   }
+  }
+ ]
+}

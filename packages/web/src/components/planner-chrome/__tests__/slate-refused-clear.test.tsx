@@ -179,7 +179,7 @@ beforeEach(() => {
   localStorage.clear();
   store().reset();
   // Venue staff reading a guest's plan from its link: signed in, and not shown its notes.
-  audience.value = { event: null, graph: null, staff: false, signedIn: true, eventId: null };
+  audience.value = { event: null, graph: null, staff: false, signedIn: true };
 });
 
 afterEach(() => {
@@ -434,7 +434,7 @@ describe("where focus goes when the slate's Dismiss puts a refused clear away (r
 
 describe("a guest's slate notice of a save refused over a held note (U4)", () => {
   beforeEach(() => {
-    audience.value = { event: null, graph: null, staff: false, signedIn: false, eventId: null };
+    audience.value = { event: null, graph: null, staff: false, signedIn: false };
   });
 
   it.each([

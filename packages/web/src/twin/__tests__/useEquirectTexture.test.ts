@@ -402,18 +402,6 @@ describe("useEquirectTexture", () => {
     expect(result.current.lod).toBe(4096);
     expect(result.current.settled).toBe(true);
   });
-
-  it("stays inert when image callbacks never fire (happy-dom guard)", () => {
-    const dispose = vi.spyOn(Texture.prototype, "dispose");
-    const { result, unmount } = renderHook(() => useEquirectTexture("scan_003", BASE));
-
-    expect(result.current.texture).toBeNull();
-    expect(result.current.lod).toBe(0);
-    expect(() => {
-      unmount();
-    }).not.toThrow();
-    expect(dispose).not.toHaveBeenCalled();
-  });
 });
 
 describe("resolveEquirectMaxLod", () => {

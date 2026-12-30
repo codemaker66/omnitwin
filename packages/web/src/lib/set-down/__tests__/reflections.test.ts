@@ -293,7 +293,6 @@ describe("reflectionRoomFor", () => {
         { material: "sash-glazing", areaM2: 500, role: "opening" },
       ],
       calibration: UNCALIBRATED,
-      source: "test",
     };
     const result = reflectionRoomFor(acoustics, BOX);
     expect(result.geometry).toBe(BOX);

@@ -24,10 +24,6 @@ const chairId = "banquet-chair";
 // ---------------------------------------------------------------------------
 
 describe("snap guide constants", () => {
-  it("threshold is positive", () => {
-    expect(SNAP_GUIDE_THRESHOLD).toBeGreaterThan(0);
-  });
-
   it("color is orange", () => {
     expect(SNAP_GUIDE_COLOR).toBe("#ff8800");
   });

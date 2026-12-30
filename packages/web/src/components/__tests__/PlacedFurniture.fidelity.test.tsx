@@ -53,7 +53,6 @@ const { createPlacedItem } = await import("../../lib/placement.js");
 const { usePlacementStore } = await import("../../stores/placement-store.js");
 const { useSelectionStore } = await import("../../stores/selection-store.js");
 const { useCockpitStore } = await import("../../stores/cockpit-store.js");
-const { useFurnitureInspectionStore } = await import("../../stores/furniture-inspection-store.js");
 const { useLayoutTimelinePreviewStore } = await import("../../stores/layout-timeline-preview-store.js");
 const { drawnRotationY } = await import("../meshes/crafted/crafted-turn.js");
 
@@ -97,7 +96,6 @@ beforeEach(() => {
   scene.failedVariants = new Set();
   useCockpitStore.setState({ cameraInteractionActive: false });
   useSelectionStore.getState().clearSelection();
-  useFurnitureInspectionStore.getState().closeInspection();
   useLayoutTimelinePreviewStore.setState({ mode: "inactive" });
   usePlacementStore.setState({ placedItems: dressedLayout() });
   // R3F host nodes intentionally reach happy-dom. Only its DOM-only React
@@ -148,23 +146,21 @@ describe("saved furniture fidelity", () => {
     expect(screen.queryByTestId("individual-model")).toBeNull();
   });
 
-  it("retains failed-instancing fallback and exactly one inspected hierarchy while compact and moving", () => {
+  it("retains the failed-instancing fallback while compact and moving", () => {
     scene.width = 884;
     scene.failedVariants = new Set([catalogueId("round-table-6ft")]);
     useCockpitStore.setState({ cameraInteractionActive: true });
-    const inspected = usePlacementStore.getState().placedItems[1];
-    if (inspected === undefined) throw new Error("missing chair");
+    const outside = usePlacementStore.getState().placedItems[1];
+    if (outside === undefined) throw new Error("missing chair");
     usePlacementStore.setState({ placedItems: usePlacementStore.getState().placedItems.map((item) => (
-      item.id === inspected.id ? { ...item, x: 1000 } : item
+      item.id === outside.id ? { ...item, x: 1000 } : item
     )) });
-    useSelectionStore.getState().select(inspected.id);
-    useFurnitureInspectionStore.getState().openInspection(inspected.id);
+    useSelectionStore.getState().select(outside.id);
     render(<PlacedFurniture />);
     const ids = screen.getByTestId("detailed-batch").getAttribute("data-ids")?.split(",");
-    expect(ids).toHaveLength(161);
-    expect(ids).not.toContain(inspected.id);
+    expect(ids).toHaveLength(162);
     expect(screen.getAllByTestId("individual-model").map((node) => node.getAttribute("data-slug")))
-      .toEqual(["round-table-6ft", "banquet-chair", ...Array<string>(17).fill("round-table-6ft")]);
+      .toEqual(Array<string>(18).fill("round-table-6ft"));
     expect(screen.getAllByTestId("constraint-warning")).toHaveLength(1);
   });
 

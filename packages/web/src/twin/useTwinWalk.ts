@@ -22,8 +22,6 @@ import { useTwinSearchParams } from "./twin-search-params.js";
 // URL) swaps nodes instantly with no spring. The origin's entry is never
 // replaced mid-hop — replacing it would clobber the node the visitor came
 // from and break walking backward.
-//
-// Plan: docs/superpowers/plans/2026-07-02-twin-phase1-walk.md (Task 9).
 // -----------------------------------------------------------------------------
 
 /**

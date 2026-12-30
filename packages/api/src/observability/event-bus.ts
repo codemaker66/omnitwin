@@ -56,17 +56,6 @@ export interface EventMap {
     readonly approval: SheetApproval;
     readonly payload: HallkeeperSheetV2;
   };
-  readonly "approval.revoked": {
-    readonly configId: string;
-    readonly fromStatus: string;
-    readonly toStatus: string;
-  };
-  readonly "snapshot.created": {
-    readonly configId: string;
-    readonly snapshotId: string;
-    readonly version: number;
-    readonly sourceHash: string;
-  };
   /** The Diary changed (T-497): emitted AFTER a booking mutation's
    *  transaction commits; the /ws/diary hub fans it out per venue. */
   readonly "diary.changed": {
@@ -189,12 +178,6 @@ function setListFor<K extends EventName>(event: K, list: Subscriber<K>[]): void 
   switch (event) {
     case "approval.recorded":
       registry["approval.recorded"] = list as Subscriber<"approval.recorded">[];
-      return;
-    case "approval.revoked":
-      registry["approval.revoked"] = list as Subscriber<"approval.revoked">[];
-      return;
-    case "snapshot.created":
-      registry["snapshot.created"] = list as Subscriber<"snapshot.created">[];
       return;
     case "diary.changed":
       registry["diary.changed"] = list as Subscriber<"diary.changed">[];

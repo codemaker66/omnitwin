@@ -62,7 +62,7 @@ import os
 # concurrent calls deadlocked or crashed on Windows (OpenBLAS 0.3.31, 13-14 November 2026: three runs of four on the
 # end wall; the stall was inside depth_lookup's `v @ DIRS.T`). The band threads are the parallelism; BLAS threads only
 # oversubscribed the cores. OpenBLAS reads these when numpy first loads, so they are set before numpy is imported;
-# a caller that loads numpy before this file (tools/surveyed-rooms: roombuild/step.py, tests/run_old.py) sets them itself.
+# a caller that loads numpy before this file (tools/surveyed-rooms: roombuild/step.py) sets them itself.
 for _name in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS'):
     os.environ[_name] = '1'
 
