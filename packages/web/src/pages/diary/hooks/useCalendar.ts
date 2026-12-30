@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { CalendarResponse } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
 import { getCalendar } from "../../../api/diary.js";
@@ -170,17 +171,23 @@ export function useCalendar(
   range: BoardRange,
   /** Ranges to read ahead once this one is on screen, most likely first. */
   neighbours: readonly BoardRange[] = NO_NEIGHBOURS,
+  /** False while it is not certain that this is the range to show: it is read,
+   *  and counts as loading until it is. */
+  certain = true,
 ): UseCalendarResult {
   const [reads, setReads] = useState<ReadonlyMap<string, StoredRead>>(NO_READS);
   // The venue's latest read of any range. Kept apart from `reads`, which a
   // refetch empties, so a retry never takes the rooms away.
   const [latest, setLatest] = useState<StoredRead | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
-  const [fetchingKey, setFetchingKey] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const requestKey = calendarKey(venueId, range);
+  // Known as the board is drawn, so that beginning to read draws nothing anew.
+  const [fetchingKey, setFetchingKey] = useState<string | null>(venueId === null ? null : requestKey);
   const keyRef = useRef(requestKey);
   keyRef.current = requestKey;
+  const certainRef = useRef(certain);
+  certainRef.current = certain;
   const readsRef = useRef(reads);
   readsRef.current = reads;
   // Counts refetches. A read ahead that set out before one may have read a
@@ -204,6 +211,7 @@ export function useCalendar(
   if (arrival.key !== requestKey) {
     arrived = { key: requestKey, atMs: Date.now(), landed: landedCountRef.current };
     setArrival(arrived);
+    if (venueId !== null) setFetchingKey(requestKey);
     // A failure belongs to the visit it happened in.
     if (failure !== null) setFailure(null);
   }
@@ -219,7 +227,11 @@ export function useCalendar(
     setFailure({ key, message, atMs: Date.now(), refused });
   }, []);
 
-  useEffect(() => {
+  // Read before the browser draws the board: an answer that was asked for at
+  // the press (lib/staff-questions-ahead.ts) and is here already is then
+  // mostly in the board's first picture. The empty board would otherwise be
+  // laid out and painted first, and the full one after it.
+  useLayoutEffect(() => {
     const generation = generationRef.current;
     if (venueId === null) {
       // No venue, no read: nothing is left waiting for one.
@@ -240,9 +252,15 @@ export function useCalendar(
         if (controller.signal.aborted) return;
         landedCountRef.current += 1;
         const stored: StoredRead = { venueId, response, readAtMs: Date.now(), readNumber, landed: landedCountRef.current };
-        setReads((previous) => remember(previous, key, stored));
-        setLatest(stored);
-        setFetchingKey((current) => (current === key ? null : current));
+        const show = (): void => {
+          setReads((previous) => remember(previous, key, stored));
+          setLatest(stored);
+          setFetchingKey((current) => (current === key ? null : current));
+        };
+        // The board's very first is drawn at once and not a task later, which would be after that picture. Not one
+        // that may not be shown yet: that would draw the board for nothing.
+        if (stored.landed === 1 && certainRef.current) flushSync(show);
+        else show();
         settleWaiters(waitersRef, generation);
       })
       .catch((caught: unknown) => {
@@ -264,7 +282,7 @@ export function useCalendar(
   // Landed since the board came here: this visit's own read, whatever the
   // clock says. One from before is judged by its age.
   const ownRead = stored !== undefined && stored.landed > arrived.landed;
-  const data = venueId !== null && stored !== undefined
+  const data = certain && venueId !== null && stored !== undefined
     && (ownRead || (stored.outdated !== true && readWithin(stored.readAtMs, CALENDAR_REUSE_MS, arrived.atMs)))
     ? stored.response
     : null;

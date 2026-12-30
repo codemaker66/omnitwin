@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Profiler } from "react";
 import { MemoryRouter, useNavigate } from "react-router-dom";
@@ -10,6 +10,7 @@ import { registerKeyBindings } from "../../../../lib/planner-keys.js";
 import { useAuthStore } from "../../../../stores/auth-store.js";
 import { useEditorStore } from "../../../../stores/editor-store.js";
 import { apiDefaultPhases, apiEventPhase, defaultPhaseId } from "./event-phase-fixtures.js";
+import { turnsAsInABrowser } from "../../../../test/react-turns.js";
 
 // ---------------------------------------------------------------------------
 // The When ribbon's render contract (Day Board S2): gating (staff/admin
@@ -219,6 +220,7 @@ describe("WhenRibbon", () => {
     // takes longer than the scheduler's slice, and the thread is busy a moment
     // after the page has seen the bar, so the next key comes before the
     // effects of that commit have run.
+    onTestFinished(turnsAsInABrowser());
     let stalled = false;
     const stall = new MutationObserver(() => {
       if (stalled || document.querySelector('[data-testid="when-ribbon-ingot"]') === null) return;
@@ -272,6 +274,7 @@ describe("WhenRibbon", () => {
     });
     let answerLate: (graph: { event: { id: string; venueId: string }; phases: readonly EventPhase[] }) => void = () => undefined;
     getPhaseGraphMock.mockImplementationOnce(() => new Promise((resolve) => { answerLate = resolve; }));
+    onTestFinished(turnsAsInABrowser());
     const busy = (ms: number): void => { const until = performance.now() + ms; while (performance.now() < until) { /* busy */ } };
     const legendText = (): string => screen.getByTestId("when-ribbon-legend").textContent ?? "";
     render(

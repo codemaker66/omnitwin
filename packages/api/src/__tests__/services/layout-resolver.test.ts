@@ -1,14 +1,13 @@
 import { describe, it, expect } from "vitest";
 import {
   parseLayoutUrlPath,
-  buildCanonicalPath,
   type ResolveInput,
 } from "../../services/layout-resolver.js";
 
 // ---------------------------------------------------------------------------
 // layout-resolver — pure helpers
 //
-// `parseLayoutUrlPath` and `buildCanonicalPath` carry the URL grammar
+// `parseLayoutUrlPath` carries the URL grammar
 // complexity (UUID form, shortcode alphabet, reserved first-segment
 // list, malformed paths). The async `resolveLayoutUrl` is DB-bound and
 // covered via the integration harness (pending task #7) against a real
@@ -130,41 +129,5 @@ describe("parseLayoutUrlPath — invalid paths", () => {
   it("rejects three-or-more-segment paths", () => {
     expect(parseLayoutUrlPath("/blake/wedding/extra")).toBeNull();
     expect(parseLayoutUrlPath("/plan/a7k3q9/extra")).toBeNull();
-  });
-});
-
-describe("buildCanonicalPath", () => {
-  it("builds a shortcode path", () => {
-    expect(buildCanonicalPath("shortcode", { shortCode: "a7k3q9" })).toBe("/plan/a7k3q9");
-  });
-
-  it("builds a user_slug path", () => {
-    expect(
-      buildCanonicalPath("user_slug", { username: "blake", slug: "wedding-rehearsal" }),
-    ).toBe("/blake/wedding-rehearsal");
-  });
-
-  it("throws when required parts are missing", () => {
-    expect(() => buildCanonicalPath("shortcode", {})).toThrow();
-    expect(() => buildCanonicalPath("user_slug", { username: "blake" })).toThrow();
-    expect(() => buildCanonicalPath("user_slug", { slug: "x" })).toThrow();
-  });
-});
-
-describe("parseLayoutUrlPath ↔ buildCanonicalPath roundtrip", () => {
-  it("shortcode roundtrips", () => {
-    const parsed = parseLayoutUrlPath("/plan/a7k3q9");
-    expect(parsed).not.toBeNull();
-    if (parsed === null || parsed.kind !== "shortcode") return;
-    expect(buildCanonicalPath("shortcode", { shortCode: parsed.shortCode })).toBe("/plan/a7k3q9");
-  });
-
-  it("user_slug roundtrips", () => {
-    const parsed = parseLayoutUrlPath("/blake/wedding-rehearsal");
-    expect(parsed).not.toBeNull();
-    if (parsed === null || parsed.kind !== "user_slug") return;
-    expect(
-      buildCanonicalPath("user_slug", { username: parsed.username, slug: parsed.slug }),
-    ).toBe("/blake/wedding-rehearsal");
   });
 });

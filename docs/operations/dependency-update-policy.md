@@ -68,7 +68,7 @@ Build/test:
 5. Run the package-specific gates listed above.
 6. Run `pnpm audit --audit-level=moderate`.
 7. Record the package, old version, new version, reason, and verification in
-   `docs/sessions/YYYY-MM-DD.md`.
+   the task's own record, `docs/state/tasks/T-NNN-short-name.md`.
 
 ## Emergency CVE Flow
 

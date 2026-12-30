@@ -12,6 +12,7 @@ import { useToastStore } from "../../stores/toast-store.js";
 import type { CaptionWords, LoadoutEnd } from "./loadout-captions.js";
 import { amendWords, keepWords, recallWords, unsavedRecords, useUnsavedRecords } from "./desk-words.js";
 import { tellDeskOnScreen, useLeftSave } from "./left-save.js";
+import { SiteImage } from "../shared/SiteImage.js";
 
 // ---------------------------------------------------------------------------
 // LoadoutDetail — photos, upload, reorder, captions
@@ -729,7 +730,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
                 brokenPhotoIds.has(p.id) ? (
                   <PreviewFallback filename={p.filename} />
                 ) : (
-                  <img
+                  <SiteImage
                     src={p.readUrl}
                     alt={p.caption ?? p.filename}
                     loading="lazy"

@@ -28,7 +28,8 @@ function readVenueSlug(venueId: string): Promise<string> {
   return read;
 }
 
-function readTradesHall(venueId: string): Promise<boolean> {
+/** Whether a venue is Trades Hall, for code outside a component: the read that useTradesHallVenue answers from. */
+export function readTradesHall(venueId: string): Promise<boolean> {
   const existing = reads.get(venueId);
   if (existing !== undefined) return existing;
   const read = readVenueSlug(venueId).then(isTradesHallVenueSlug);

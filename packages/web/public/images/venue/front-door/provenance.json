@@ -1,0 +1,86 @@
+{
+  "schemaVersion": "venviewer.image-ladder.v1",
+  "generator": "packages/web/scripts/build-image-ladders.mjs",
+  "purpose": "The front door's photograph of the Grand Hall, for browsers that read AVIF; the others take the WebP copies in ../ladder. On an upright phone the page draws it at least 62 % of the screen tall, so of its 1535 pixels in width at most the middle 1239 are ever on the screen: the upright copies hold those alone.",
+  "transformation": {
+    "tool": "sharp 0.35.5 (libvips 8.18.7, libheif 1.23.5, libaom 3.15.1)",
+    "resize": "Lanczos3 with premultiplied alpha; aspect ratio kept; cut first where an image names its crop, in pixels of the source; source-width copies are not resampled",
+    "encoding": "AVIF quality 65, chroma at half the size, effort 6",
+    "error": "psnrDb and maxChannelError compare each decoded copy with the exact resample of its source (premultiplied RGBA; psnrDb is null when identical)"
+  },
+  "images": [
+    {
+      "source": {
+        "path": "/images/rooms/supplied/grand-hall.jpeg",
+        "width": 1535,
+        "height": 1024,
+        "bytes": 913540,
+        "sha256": "31d6062aff0c962dab8e0bc57efa0e12616c06f166fa9fff7a4273a4c45fcf9b"
+      },
+      "variants": [
+        {
+          "path": "/images/venue/front-door/grand-hall-768.avif",
+          "width": 768,
+          "height": 512,
+          "bytes": 86169,
+          "sha256": "a957a95f669cde26abf8858d5b4ed9b8bbac972da5cc8520afc23bd77f0be845",
+          "psnrDb": 33.15,
+          "maxChannelError": 66
+        },
+        {
+          "path": "/images/venue/front-door/grand-hall-1120.avif",
+          "width": 1120,
+          "height": 747,
+          "bytes": 166089,
+          "sha256": "c86e4b75c72b0e9bac3d53a4d4df61bff79547fe0402e117bc099bd9faf08c0d",
+          "psnrDb": 34.27,
+          "maxChannelError": 72
+        },
+        {
+          "path": "/images/venue/front-door/grand-hall-1535.avif",
+          "width": 1535,
+          "height": 1024,
+          "bytes": 265221,
+          "sha256": "5febefde7eec739cb68d7987759c8e8c92b605a3a4cc8e89e8956ee7d26780fb",
+          "psnrDb": 35.44,
+          "maxChannelError": 44
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/images/rooms/supplied/grand-hall.jpeg",
+        "width": 1535,
+        "height": 1024,
+        "bytes": 913540,
+        "sha256": "31d6062aff0c962dab8e0bc57efa0e12616c06f166fa9fff7a4273a4c45fcf9b"
+      },
+      "crop": {
+        "left": 148,
+        "top": 0,
+        "width": 1239,
+        "height": 1024
+      },
+      "variants": [
+        {
+          "path": "/images/venue/front-door/grand-hall-upright-929.avif",
+          "width": 929,
+          "height": 768,
+          "bytes": 141588,
+          "sha256": "1d91e4efaa5031f92eac36a77add1ff57d6f7f34a4b5b61db8c4e9d080ff77cc",
+          "psnrDb": 34.35,
+          "maxChannelError": 61
+        },
+        {
+          "path": "/images/venue/front-door/grand-hall-upright-1239.avif",
+          "width": 1239,
+          "height": 1024,
+          "bytes": 215619,
+          "sha256": "b36844d1b78cd93f78c1f999d35d99ff00a3a954c90208f94a070973db9651ad",
+          "psnrDb": 35.39,
+          "maxChannelError": 53
+        }
+      ]
+    }
+  ]
+}

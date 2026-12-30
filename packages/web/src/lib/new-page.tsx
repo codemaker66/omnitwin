@@ -25,6 +25,37 @@ import "./new-page.css";
 
 type AppRouter = Pick<ReturnType<typeof createBrowserRouter>, "state" | "subscribe">;
 
+/** The address of the page on the screen, once the app's frame stands. */
+let shown: string | null = null;
+
+/** Whether somebody has left the page on the screen for one that has not come
+ *  yet: the address bar already names that one. */
+export function nextPageOnItsWay(): boolean {
+  return shown !== null && shown !== window.location.pathname;
+}
+
+/** How often a page that somebody is leaving looks whether they still are. */
+export const STILL_LEAVING_MS = 250;
+
+/**
+ * For what the page on the screen still wants for itself: somebody who has pressed for another page has the line to it.
+ * Settles at once while nobody has, or when they have come back before that page was here. Its coming ends the wait as well.
+ */
+export function nobodyIsLeaving(): Promise<void> {
+  return new Promise((resolve) => {
+    if (!nextPageOnItsWay()) {
+      resolve();
+      return;
+    }
+    // Back tells of itself, a press on a link to the page that they are on does not.
+    const look = window.setInterval(() => {
+      if (nextPageOnItsWay()) return;
+      window.clearInterval(look);
+      resolve();
+    }, STILL_LEAVING_MS);
+  });
+}
+
 /** How long a page that somebody returns to may take to be as long again as it was. */
 const RETURN_FOLLOWED_MS = 3_000;
 
@@ -90,6 +121,7 @@ export function NewPageTop({ router }: { readonly router: AppRouter }): null {
   useLayoutEffect(() => {
     const from = drawn.current;
     drawn.current = location;
+    shown = location.pathname;
     if (from.pathname === location.pathname) return;
     stopReturn.current?.();
     const place = places.current.get(visitOf(location));
@@ -100,6 +132,7 @@ export function NewPageTop({ router }: { readonly router: AppRouter }): null {
   useEffect(() => () => {
     stopReturn.current?.();
     returned = false;
+    shown = null;
   }, []);
   return null;
 }

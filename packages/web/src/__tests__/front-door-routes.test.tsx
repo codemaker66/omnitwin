@@ -12,8 +12,8 @@ import { codeForAddress } from "../lib/route-ahead.js";
 //     silently becoming the homepage.
 // ---------------------------------------------------------------------------
 
-// The first render transforms each lazy page's module graph on demand, which
-// takes longer than Testing Library's one-second default on a cold run.
+// A whole page's first drawing can take a slow machine longer than Testing
+// Library's one-second default.
 const FIRST_RENDER = { timeout: 15_000 } as const;
 
 let routes: RouteObject[];
@@ -21,7 +21,13 @@ beforeAll(async () => {
   const { router } = await import("../router.js");
   routes = router.routes;
   router.dispose();
-});
+  // The code of the pages shown here, which can take a busy disk a quarter of
+  // a minute: no case's own wait pays for it.
+  await Promise.all([
+    import("../pages/RoomsHomePage.js"), import("../pages/fresh/FreshPage.js"),
+    import("../pages/LegalPage.js"), import("../pages/NotFoundPage.js"),
+  ]);
+}, 60_000);
 afterEach(() => { cleanup(); });
 
 describe("the retired home pages", () => {
@@ -94,6 +100,10 @@ describe("the photograph a public page opens on", () => {
     render(<RouterProvider router={router} />);
     await waitFor(() => { expect(document.querySelector(shown)).not.toBeNull(); }, FIRST_RENDER);
     for (const name of ["src", "srcset", "sizes"]) expect(asked[0]?.getAttribute(name), name).toBe(document.querySelector(shown)?.getAttribute(name));
+    const others = (image: Element | null | undefined): unknown[] =>
+      [...image?.closest("picture")?.querySelectorAll("source") ?? []].map((source) => ["type", "media", "srcset", "sizes"].map((name) => source.getAttribute(name)));
+    // The about page knows which of its two it will show, and asks for that one alone (the next test).
+    if (address === "/") expect(others(asked[0])).toEqual(others(document.querySelector(shown)));
     router.dispose();
   });
 

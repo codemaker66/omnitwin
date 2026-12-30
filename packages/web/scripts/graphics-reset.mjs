@@ -32,6 +32,7 @@
 //     [--profile] (a CPU profile from the loss until the view settles: what fills each long task)
 //     [--trace]   (every 50 ms for 8 s after the loss: GPU errors delivered, frames drawn, the phase)
 import { chromium } from "@playwright/test";
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -55,10 +56,11 @@ const RUN = `${SURFACE}-${BACKEND}-${LOSS}-${DEVICE}${SURFACE.startsWith("planne
 const API = "http://localhost:3001";
 const CONFIG_ID = "reset-config-0001";
 const VENUE = { id: "reset-venue-trades", name: "Trades Hall", slug: "trades-hall-glasgow", address: "85 Glassford Street", logoUrl: null, brandColour: null };
+// The hall as it is recorded, to the point: any other floor of that name is drawn as a plain room (isRecordedGrandHall).
 const SPACE = {
   id: "reset-space-grand", venueId: VENUE.id, name: "Grand Hall", slug: "grand-hall",
-  widthM: "21", lengthM: "10.5", heightM: "7",
-  floorPlanOutline: [{ x: 0, y: 0 }, { x: 21, y: 0 }, { x: 21, y: 10.5 }, { x: 0, y: 10.5 }],
+  widthM: "21.14", lengthM: "10.59", heightM: "7",
+  floorPlanOutline: TRADES_HALL_ROOMS.find((room) => room.slug === "grand-hall").floorPlanOutline,
 };
 // Canonical catalogue identities (packages/types/src/asset-catalogue.ts).
 const ROUND_WHITE = "aec69e97-d577-5931-ba13-8258dbdd9050";

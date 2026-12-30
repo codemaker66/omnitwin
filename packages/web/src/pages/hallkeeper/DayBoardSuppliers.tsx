@@ -68,7 +68,7 @@ const CHECK_AND_SAVE = "Not saved yet: this supplier was changed since you opene
 const CHOOSE_FIRST = "Choose what each of these is to say first.";
 /** Said to whoever would open another form over this one. Never that it is not
  *  saved: a Save from it may have gone in without an answer. */
-const FINISH_FIRST = "Save or cancel this first, then open another.";
+const finishFirstWords = (submitLabel: string): string => `${submitLabel} or cancel this first, then open another.`;
 const STILL_SAVING = "This is still being saved. Wait for its answer first.";
 
 /** Why a form still open is not saved as it stands: the supplier was changed
@@ -337,10 +337,13 @@ function SupplierForm({ title, kept, onType, onSettle, boardDay, dayBoundaryHour
   const unsettled = boxesToSettle(words).length > 0;
   const [problem, setProblem] = useState("");
   const differs = changedBoxes(words).length > 0;
+  const finishWords = finishFirstWords(submitLabel);
   // What a problem asks for, once done, takes it away.
   const stands = problem !== "" && !(problem === NIGHT_HOURS_UNREAD && boundary === "known") && !(problem === CHOOSE_FIRST && !unsettled)
-    && !(problem === FINISH_FIRST && !differs) && !(problem === STILL_SAVING && !busy);
+    && !(problem === finishWords && !differs) && !(problem === STILL_SAVING && !busy);
   const unsaved = kept.unsaved === null || asked.length > 0 || (kept.unsaved !== "changed" && !differs) ? "" : UNSAVED_WORDS[kept.unsaved];
+  // Asked to finish it first, the form still says why it is not saved.
+  const said = !stands ? unsaved : problem === finishWords && unsaved !== "" ? `${unsaved} ${problem}` : problem;
   const id = useId();
   // Opening the form takes the keyboard to its first field. A form drawn
   // again as it was left takes it only if the keyboard lost its place to the
@@ -362,15 +365,23 @@ function SupplierForm({ title, kept, onType, onSettle, boardDay, dayBoundaryHour
     settledHere.current = false;
     saveRef.current?.focus();
   });
-  // Another form was to be opened over this one: the keyboard comes to what
-  // finishes it, with the words that say so right above.
+  // Another form was to be opened over this one: the keyboard comes to the
+  // sentence that says so, once it stands there. Never to Save, nor to a box
+  // of the form: the same Enter pressed again, or held down, would save what
+  // is half written from either.
+  const saidRef = useRef<HTMLParagraphElement>(null);
   const finishAsked = useRef(finishFirst);
+  const finishToSay = useRef(false);
   useLayoutEffect(() => {
-    if (finishFirst === finishAsked.current) return;
-    finishAsked.current = finishFirst;
-    setProblem(busy ? STILL_SAVING : FINISH_FIRST);
-    saveRef.current?.focus();
-  }, [finishFirst]);
+    if (finishFirst !== finishAsked.current) {
+      finishAsked.current = finishFirst;
+      finishToSay.current = true;
+      setProblem(busy ? STILL_SAVING : finishWords);
+    }
+    if (!finishToSay.current || said === "") return;
+    finishToSay.current = false;
+    saidRef.current?.focus();
+  });
   const field = (name: DraftField) => ({
     id: `${id}-${name}`,
     value: draft[name],
@@ -442,7 +453,7 @@ function SupplierForm({ title, kept, onType, onSettle, boardDay, dayBoundaryHour
         />
       )}
       {/* Mounted while empty, so a screen reader hears what is put in it. */}
-      <p className="dayboard-supplier-problem" role="status">{stands ? problem : unsaved}</p>
+      <p ref={saidRef} tabIndex={-1} className="dayboard-supplier-problem" role="status">{said}</p>
       <div className="dayboard-supplier-form-actions">
         <button ref={saveRef} type="submit" className="dayboard-seen-button" aria-busy={busy} aria-disabled={busy}>
           {busy && <ActivityIndicator size={14} />}

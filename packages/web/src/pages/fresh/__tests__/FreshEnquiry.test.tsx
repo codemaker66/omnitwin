@@ -1502,6 +1502,25 @@ describe("FreshEnquiry — the room beside the letter", () => {
     expect(answer()[0]).toContain("For 55 ");
   });
 
+  it("has its picture by itself, as on the about page, and leaves it until later where the page asks for that", () => {
+    const { rerender } = render(<FreshEnquiry />);
+    expect(rooms()).toHaveLength(1);
+    rerender(<FreshEnquiry pictureMayCome={false} />);
+    expect(rooms()).toEqual([]);
+    expect(named(), "the hall is dark, and named").toBe("The Grand Hall");
+  });
+
+  it("stands written as the page opens, and writes in what the visitor's answers change", () => {
+    const inked = (): readonly (string | null)[] => [...document.querySelectorAll(".fr-enq-ink")].map((words) => words.textContent);
+    render(<FreshEnquiry />);
+    expect(inked(), "an ink that nobody sees kept Chrome at work for as long as the page was open").toEqual([]);
+    choose("Dinner");
+    giveGuests("55");
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(inked()).toContain("The Saloon");
+    expect(inked()).toContain(answer()[0]);
+  });
+
   it("answers at once when the field is left", () => {
     render(<FreshEnquiry />);
     choose("Dinner");

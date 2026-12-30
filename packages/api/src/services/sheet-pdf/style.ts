@@ -1,4 +1,4 @@
-import { WORKSPACE_COLOURS } from "@omnitwin/types";
+import { WORKSPACE_COLOURS, wordsAsPrinted } from "@omnitwin/types";
 import { faceFor, type SheetFace } from "./fonts.js";
 
 // ---------------------------------------------------------------------------
@@ -59,7 +59,6 @@ export interface TextStyle {
 
 export const TYPE = {
   overline: { face: "Inter-SemiBold", size: 6.6, color: INK.quiet, tracking: 0.85, upper: true },
-  overlineAccent: { face: "Inter-SemiBold", size: 6.6, color: INK.accent, tracking: 0.85, upper: true },
   overlineAlert: { face: "Inter-SemiBold", size: 6.6, color: INK.alert, tracking: 0.85, upper: true },
   title: { face: "Newsreader-Regular", size: 25, color: INK.primary },
   /** The event's name heading the setup's own page: smaller than page 1's title. */
@@ -73,8 +72,6 @@ export const TYPE = {
   numeralAccent: { face: "Newsreader-DisplayLight", size: 30, color: INK.accent, tnum: true },
   numeralAlert: { face: "Newsreader-DisplayLight", size: 30, color: INK.alert, tnum: true },
   factName: { face: "Newsreader-Regular", size: 18.6, color: INK.primary },
-  section: { face: "Newsreader-Regular", size: 13.5, color: INK.primary },
-  step: { face: "Newsreader-DisplayLight", size: 19, color: INK.accent, tnum: true },
   label: { face: "Inter-Regular", size: 7.5, color: INK.quiet, lineGap: 0.5 },
   labelAlert: { face: "Inter-Regular", size: 7.5, color: INK.alert, lineGap: 0.5 },
   body: { face: "Inter-Regular", size: 8.8, color: INK.primary, lineGap: 1.2 },
@@ -342,12 +339,10 @@ const wrapped = new WeakMap<Doc, Map<string, readonly string[]>>();
 /** Whitespace a line may break at, other than the plain space: \s less the tie (U+00A0). */
 const BREAKING_SPACE = /[^\S \u00A0]/gu;
 
-/** A run of spaces of any kind (a tab, a no-break, figure or narrow no-break space, a doubled space), short of a line break. */
-const SPACE_RUN = /[^\S\r\n]+/gu;
-
 /**
  * The sheet's data as it prints: every run of spaces in its words read as the
- * one plain space it prints as, the writer's line breaks kept. A planner's
+ * one plain space it prints as, the writer's line breaks kept (wordsAsPrinted,
+ * which the setup sheet's page numbers its notes by as well). A planner's
  * text comes from calendars, word processors and web pages: a narrow no-break
  * space before "AM", which no House face sets (a missing-glyph box, and the
  * line drops out of its face); a no-break space for every space, one word the
@@ -361,7 +356,7 @@ export function spacesAsPrinted<T>(data: T): T {
 }
 
 function plainSpacedValue(value: unknown): unknown {
-  if (typeof value === "string") return value.replace(SPACE_RUN, " ");
+  if (typeof value === "string") return wordsAsPrinted(value);
   if (Array.isArray(value)) return value.map(plainSpacedValue);
   if (typeof value === "object" && value !== null) {
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, plainSpacedValue(item)]));

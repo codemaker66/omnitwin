@@ -18,10 +18,17 @@ import { useSlotSheet, type SlotSheetResult } from "./lib/use-slot-sheet.js";
 // single layout for the room, or a refusal will not mend itself, it says so
 // rather than guess or offer a retry that cannot help.
 //
-// Dressing (the tables' linen) belongs to its booking: what the room had is
-// cleared and what the next booking needs is laid, so a cloth is never
-// listed as staying for a different function. Who is on setup for the
-// turn-round comes first, from the published rota (lib/turn-round-crew.ts).
+// Dressing (the tables' linen, place settings and centrepieces) belongs to its
+// booking: what the room had is cleared and what the next booking needs is
+// laid, so a cloth is never listed as staying for a different function. What
+// has no line of its own on the sheet is counted by the tables that have it,
+// and the item's name says so ("Tables with a dinner place setting"). A chair
+// style is words on a table, so nobody can say from it which chairs change
+// tables: its two numbers stand by themselves, and the card then never says that
+// the room is as it was.
+//
+// Who is on setup for the turn-round comes first, from the published rota
+// (lib/turn-round-crew.ts).
 // ---------------------------------------------------------------------------
 
 type ChangeoverResult =
@@ -37,11 +44,15 @@ export const CHANGEOVER_REFRESH_MS = 60_000;
  * and each minute while the panel is open. A re-read that fails for now keeps
  * the last answer on screen, and the next minute reads again; a lasting
  * refusal replaces it, since the answer it came from no longer holds. The
- * answer depends on the two layouts alone, so they (and the attempt) key it.
+ * answer depends on the two layouts and on the events they are for, whose
+ * sheets can each have lines the venue changed, so those (and the attempt)
+ * key it.
  */
-function useChangeover(from: string | null, to: string | null, attempt: number): ChangeoverResult | null {
+function useChangeover(
+  from: string | null, to: string | null, fromEvent: string | null, toEvent: string | null, attempt: number,
+): ChangeoverResult | null {
   const [result, setResult] = useState<{ readonly key: string; readonly value: ChangeoverResult } | null>(null);
-  const key = `${from ?? ""}>${to ?? ""}#${String(attempt)}`;
+  const key = `${from ?? ""}/${fromEvent ?? ""}>${to ?? ""}/${toEvent ?? ""}#${String(attempt)}`;
   useEffect(() => {
     if (from === null || to === null) return;
     let reading: AbortController | null = null;
@@ -52,7 +63,7 @@ function useChangeover(from: string | null, to: string | null, attempt: number):
       reading?.abort();
       const current = new AbortController();
       reading = current;
-      void getChangeover({ from, to }, current.signal)
+      void getChangeover({ from, to, fromEvent, toEvent }, current.signal)
         .then((changeover) => {
           if (current.signal.aborted) return;
           shown = "ready";
@@ -72,7 +83,7 @@ function useChangeover(from: string | null, to: string | null, attempt: number):
       window.clearInterval(timer);
       reading?.abort();
     };
-  }, [from, to, key]);
+  }, [from, to, fromEvent, toEvent, key]);
   if (from === null || to === null) return null;
   return result?.key === key ? result.value : { status: "loading" };
 }
@@ -138,6 +149,16 @@ function noPlanWords(changeover: Changeover, fromTitle: string, toTitle: string)
     : `${why}, so what moves within the room isn’t shown.`;
 }
 
+/** That lines of a sheet were changed after its plan was approved: the counts are the sheet's now, and the plan's own moves are not. */
+function changedLinesWords(changeover: Changeover, fromTitle: string, toTitle: string): string | null {
+  const { from, to } = changeover.changedLines ?? { from: 0, to: 0 };
+  if (from + to === 0) return null;
+  const sides = [...new Set([...(from === 0 ? [] : [fromTitle]), ...(to === 0 ? [] : [toTitle])])];
+  const counted = from + to === 1 ? "1 line" : `${String(from + to)} lines`;
+  return `${counted} on the ${sides.length === 1 ? "sheet" : "sheets"} for ${joined(sides)} ${from + to === 1 ? "was" : "were"} changed after approval, and counted here as the sheet reads now.`
+    + (changeover.plan === null ? "" : " What moves on the plan is as it was approved.");
+}
+
 /** Of the pieces of an item that stay in the room, how many the plan moves:
  *  its group, matched as the API matches items (by name and category, in any case). */
 function movingOf(plan: Changeover["plan"], item: ChangeoverItem): number {
@@ -199,6 +220,12 @@ function Group({ heading, lines }: {
   );
 }
 
+/** A chair style as the two sheets have it: "Tables with the chair style Chiavari gold: 8 before, 10 next". */
+function chairStyleWords(item: ChangeoverItem): string {
+  const was = item.before === 0 ? "not on the sheet before" : `${String(item.before)} before`;
+  return `${item.name}: ${was}, ${item.after === 0 ? "not on the next sheet" : `${String(item.after)} next`}`;
+}
+
 /** The move list, in the order the crew works it. */
 export function ChangeoverList({ changeover, fromTitle, toTitle, sameLayoutAs = null }: {
   readonly changeover: Changeover;
@@ -212,7 +239,9 @@ export function ChangeoverList({ changeover, fromTitle, toTitle, sameLayoutAs = 
   const furniture = changeover.items
     .filter((item) => !item.isAccessory)
     .map((item): Line => ({ item, split: changeoverSplit(item) }));
-  const dressing = changeover.items.filter((item) => item.isAccessory && (item.before > 0 || item.after > 0));
+  const dressed = changeover.items.filter((item) => item.isAccessory && (item.before > 0 || item.after > 0));
+  const chairStyles = dressed.filter((item) => item.category === "chair");
+  const dressing = dressed.filter((item) => item.category !== "chair");
   const toStore = furniture.filter((line) => line.split.toStore > 0);
   const fromStore = furniture.filter((line) => line.split.fromStore > 0);
   const stays = furniture.filter((line) => line.split.stays > 0);
@@ -225,17 +254,20 @@ export function ChangeoverList({ changeover, fromTitle, toTitle, sameLayoutAs = 
     : [];
   const settled = toStore.length === 0 && fromStore.length === 0 && movedPieces === 0 && parts.length === 0;
 
+  const changedWords = changedLinesWords(changeover, fromTitle, toTitle);
+  // Every piece can stand where it stood and the tables still take other chairs.
+  const asItIs = chairStyles.length > 0 ? "where it is" : "as it is";
   let settledWords: string | null = null;
   if (settled && sameLayoutAs !== null) {
-    settledWords = dressing.length > 0
-      ? `The same layout as ${sameLayoutAs}: the furniture stays as it is.`
+    settledWords = dressed.length > 0
+      ? `The same layout as ${sameLayoutAs}: the furniture stays ${asItIs}.`
       : `The same layout as ${sameLayoutAs}: nothing moves.`;
   } else if (settled) {
     if (plan === null) {
       settledWords = changeover.zonesCompared
         ? "Nothing goes to or from store, and nothing changes part of the room."
         : "Nothing goes to or from store.";
-    } else if (dressing.length > 0) settledWords = "The furniture stays as it is.";
+    } else if (dressed.length > 0) settledWords = `The furniture stays ${asItIs}.`;
     else settledWords = "Nothing moves: the room is already set as the next booking needs it.";
   }
 
@@ -265,6 +297,10 @@ export function ChangeoverList({ changeover, fromTitle, toTitle, sameLayoutAs = 
       {dressing.length > 0 && (
         <Group heading="Linen and dressing" lines={dressing.map((item) => ({ key: itemKey(item), text: dressingWords(item) }))} />
       )}
+      {chairStyles.length > 0 && (
+        <Group heading="Chair styles" lines={chairStyles.map((item) => ({ key: itemKey(item), text: chairStyleWords(item) }))} />
+      )}
+      {changedWords !== null && <p className="dayboard-changeover-plan">{changedWords}</p>}
     </div>
   );
 }
@@ -360,7 +396,7 @@ export function ChangeoverSection({ previous, slot, room, after, crew = null, cr
   // it, dressing and all. Two events sharing a layout still change the linen.
   const sameEvent = previous.eventId !== null && previous.eventId === slot.eventId;
   const unchanged = from !== null && from === to && sameEvent;
-  const changeover = useChangeover(unchanged ? null : from, to, attempt);
+  const changeover = useChangeover(unchanged ? null : from, to, previous.eventId, slot.eventId, attempt);
   const missing = noLayout(before, previous.title) ?? noLayout(after, slot.title);
   const sheetsFailed = before.status === "error" || after.status === "error";
   const failure = changeover?.status === "error" ? changeover.failure : null;

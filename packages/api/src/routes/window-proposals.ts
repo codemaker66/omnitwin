@@ -1,13 +1,13 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { ProposeWindowSchema } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
 import { emit } from "../observability/event-bus.js";
 import { announcePromotionNotices } from "../services/hold-promotion.js";
-import { proposeWindowCore, type ProposalActor } from "../services/window-proposals.js";
+import { proposeWindowCore } from "../services/window-proposals.js";
 import { canEverProposeWindow } from "../utils/query.js";
-import { withHeaderKey } from "./conversations.js";
+import { actorOf, validationError, withHeaderKey } from "./conversations.js";
 
 // ---------------------------------------------------------------------------
 // The propose door (goal 19 S6): PUT /events/:eventId/proposed-window.
@@ -20,20 +20,6 @@ import { withHeaderKey } from "./conversations.js";
 // ---------------------------------------------------------------------------
 
 const EventParam = z.object({ eventId: z.uuid() });
-
-function validationError(reply: FastifyReply, details: unknown): FastifyReply {
-  return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details });
-}
-
-function actorOf(request: FastifyRequest): ProposalActor {
-  return {
-    id: request.user.id,
-    name: request.user.name,
-    role: request.user.role,
-    venueId: request.user.venueId,
-    platformRole: request.user.platformRole,
-  };
-}
 
 export async function windowProposalRoutes(server: FastifyInstance, opts: { db: Database }): Promise<void> {
   const { db } = opts;

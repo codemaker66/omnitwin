@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
@@ -10,7 +9,7 @@ vi.mock("@omnitwin/reconstruction-foundry", async () =>
 import {
   acquirePublicRuntimeProfileTransfer,
   bindPublicRuntimeProfileTransferToResponse,
-  readVerifiedRuntimeProfileMemberBytes,
+  readBoundedRuntimeProfileMemberBytes,
   resolveVerifiedRuntimeProfileResponseRange,
   runtimeQaRecordRegistrationIsExactRetry,
   runtimeQaRecordAllowsPublicRuntimePackage,
@@ -298,44 +297,27 @@ describe("public runtime profile transfer capacity", () => {
   });
 });
 
-describe("readVerifiedRuntimeProfileMemberBytes", () => {
-  it("releases bytes only when the complete registered size and SHA-256 match", async () => {
-    const expected = Buffer.from("reviewed-runtime-profile-member", "utf8");
-    const expectedSha256 = createHash("sha256").update(expected).digest("hex");
+describe("readBoundedRuntimeProfileMemberBytes", () => {
+  const expected = Buffer.from("reviewed-runtime-profile-member", "utf8");
 
-    const verified = await readVerifiedRuntimeProfileMemberBytes(
+  it("gives back the bytes when the stored file has exactly its registered size", async () => {
+    const bytes = await readBoundedRuntimeProfileMemberBytes(
       Readable.from([expected.subarray(0, 7), expected.subarray(7)]),
       expected.byteLength,
-      expectedSha256,
     );
-    expect(verified).not.toBeNull();
-    expect(verified?.equals(expected)).toBe(true);
+    expect(bytes?.equals(expected)).toBe(true);
   });
 
-  it("rejects changed, truncated, oversized, or invalidly-described bytes", async () => {
-    const expected = Buffer.from("reviewed-runtime-profile-member", "utf8");
-    const expectedSha256 = createHash("sha256").update(expected).digest("hex");
-
-    await expect(readVerifiedRuntimeProfileMemberBytes(
-      Readable.from([Buffer.from("changed-runtime-profile-member", "utf8")]),
-      expected.byteLength,
-      expectedSha256,
-    )).resolves.toBeNull();
-    await expect(readVerifiedRuntimeProfileMemberBytes(
+  it("gives back nothing for a truncated or oversized file, or a size that cannot be right", async () => {
+    await expect(readBoundedRuntimeProfileMemberBytes(
       Readable.from([expected.subarray(0, expected.byteLength - 1)]),
       expected.byteLength,
-      expectedSha256,
     )).resolves.toBeNull();
-    await expect(readVerifiedRuntimeProfileMemberBytes(
+    await expect(readBoundedRuntimeProfileMemberBytes(
       Readable.from([Buffer.concat([expected, Buffer.from("!")])]),
       expected.byteLength,
-      expectedSha256,
     )).resolves.toBeNull();
-    await expect(readVerifiedRuntimeProfileMemberBytes(
-      Readable.from([expected]),
-      expected.byteLength,
-      "not-a-sha256",
-    )).resolves.toBeNull();
+    await expect(readBoundedRuntimeProfileMemberBytes(Readable.from([expected]), 0)).resolves.toBeNull();
   });
 });
 

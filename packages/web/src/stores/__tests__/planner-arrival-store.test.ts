@@ -17,6 +17,13 @@ describe("planner arrival store", () => {
     expect(isThresholdCovering(state.phase)).toBe(false);
   });
 
+  it("remembers over the next arrival that the hall's photographs are here: the browser keeps them", () => {
+    expect(usePlannerArrivalStore.getState().photographsHere).toBe(false);
+    usePlannerArrivalStore.getState().markPhotographsHere();
+    usePlannerArrivalStore.getState().beginArrival({ stage: "layout" });
+    expect(usePlannerArrivalStore.getState().photographsHere).toBe(true);
+  });
+
   it("tracks a full arrival session from covering through revealing to revealed", () => {
     const sessionId = usePlannerArrivalStore.getState().beginArrival({ stage: "bootstrap" });
     expect(usePlannerArrivalStore.getState()).toMatchObject({
