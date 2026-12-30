@@ -134,9 +134,13 @@ describe("TruthModeIndicator", () => {
     expect(screen.getByRole("button", { name: /Minimize Truth Mode/i })).toBeTruthy();
   });
 
-  it("keeps clear of the command deck, and still does when it is minimised", async () => {
+  it.each([
+    ["a computer", 1024, 123],
+    ["a phone", 390, 40],
+  ])("keeps clear of the command deck on %s, and still does when it is minimised", async (_screen, width, left) => {
     const storageKey = "venviewer:floating-widget:truth-mode-indicator:planner-truth-mode-v1:v2";
     window.localStorage.removeItem(storageKey);
+    const screenWidth = vi.spyOn(window, "innerWidth", "get").mockReturnValue(width);
     const rects = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
       function getBoundingClientRect(this: HTMLElement): DOMRect {
         if (this.className === "planner-command-deck") return new DOMRect(0, 60, window.innerWidth, 64);
@@ -152,13 +156,15 @@ describe("TruthModeIndicator", () => {
       renderProceduralIndicator();
       const root = screen.getByTestId("truth-mode-indicator");
       // The deck ends at 124; the panel keeps 12 px from it, and the frame adds 8.
-      await waitFor(() => { expect(root.style.transform).toMatch(/^translate3d\([^,]+, 144px,/u); });
+      // It asks for 12% of the screen's width, and never leaves the screen.
+      await waitFor(() => { expect(root.style.transform.startsWith(`translate3d(${String(left)}px, 144px,`)).toBe(true); });
 
       fireEvent.click(screen.getByRole("button", { name: /Minimize Truth Mode/i }));
       await waitFor(() => { expect(root.classList.contains("is-minimized")).toBe(true); });
-      expect(root.style.transform).toMatch(/^translate3d\([^,]+, 144px,/u);
+      expect(root.style.transform.startsWith(`translate3d(${String(left)}px, 144px,`)).toBe(true);
     } finally {
       rects.mockRestore();
+      screenWidth.mockRestore();
       window.localStorage.removeItem(storageKey);
     }
   });
