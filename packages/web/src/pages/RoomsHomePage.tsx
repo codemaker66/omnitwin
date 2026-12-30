@@ -10,8 +10,12 @@ import { isRoomWalkable } from "../data/room-walk-exposure.js";
 import { footprint, stateLine } from "../lib/room-card-copy.js";
 import { gaussianSplatsAvailable } from "../lib/splat-access.js";
 import { useHashTarget } from "../lib/use-hash-target.js";
+import { nextPageOnItsWay, nobodyIsLeaving } from "../lib/new-page.js";
 import type { OpeningPicture } from "../lib/picture-ahead.js";
-import { usePlannerIdlePrefetch, usePlannerIntent } from "../lib/planner-intent.js";
+import {
+  bringPhonePictureNow, bringPlannerPageNow, bringPlannerPictureNow, PUBLIC_PLAN, usePlannerIdlePrefetch, usePlannerIntent,
+  usePlannerPageAhead,
+} from "../lib/planner-intent.js";
 import {
   TRADES_HALL_ROOM_CAPACITIES,
   TRADES_HALL_WEDDING_PRICING,
@@ -80,6 +84,11 @@ import "./RoomsHomePage.css";
 
 /** Rendered rail card width (see .rooms__track in RoomsHomePage.css). */
 export const ROOM_CARD_SIZES = "(min-width: 1800px) 19rem, 15rem";
+/** What one takes up beside another, in pixels: 15rem and the gap of 1rem. Up to 640 px wide it is 2rem less, which
+ *  changes the count of none that fit on a phone held upright. */
+const ROOM_CARD_MIN_PX = 256;
+/** How long the posters out of sight wait for those on the screen and for the planner's picture, should one of these never be answered. */
+export const POSTERS_LATE_MS = 5_000;
 
 /** The building's signature room leads, as it does in life. */
 const HERO_ROOM = "grand-hall";
@@ -94,8 +103,10 @@ function displayName(slug: string): string {
 interface CardProps {
   readonly slug: string;
   readonly bundle: RoomCardFacts;
-  /** The hero photograph is still loading: the plate waits, on its own ground. */
+  /** Something in front of its photograph is still loading: the plate waits, on its own ground. */
   readonly posterDeferred: boolean;
+  /** Its photograph is here, or will not come. */
+  readonly onPosterSettled: () => void;
 }
 
 /**
@@ -107,10 +118,10 @@ interface CardProps {
  * which looks deliberate and needs no per-room bookkeeping: if the poster file
  * is missing the image simply fails and the type takes over.
  */
-function RoomCard({ slug, bundle, posterDeferred }: CardProps): ReactElement {
+function RoomCard({ slug, bundle, posterDeferred, onPosterSettled }: CardProps): ReactElement {
   const still = roomPosterSources(slug);
   const [posterFailed, setPosterFailed] = useState(false);
-  const onPosterError = useCallback(() => { setPosterFailed(true); }, []);
+  const onPosterError = useCallback(() => { setPosterFailed(true); onPosterSettled(); }, [onPosterSettled]);
   const showType = posterFailed;
   const walkable = isRoomWalkable(slug);
   // While the founder hold stands the card says what the venue publishes
@@ -141,6 +152,7 @@ function RoomCard({ slug, bundle, posterDeferred }: CardProps): ReactElement {
               decoding="async"
               width={1280}
               height={720}
+              onLoad={onPosterSettled}
               onError={onPosterError}
             />
           )}
@@ -227,7 +239,14 @@ export function frontDoorPicture(): OpeningPicture {
 /** Whether this visit has had the front door on the screen already. */
 let frontDoorShown = false;
 
-export function RoomsHomePage(): ReactElement {
+interface RoomsHomePageProps {
+  /** The hall's photograph is here, or will not come. The rooms' own are asked for once what this answers has settled. */
+  readonly onHeroSettled?: () => Promise<void>;
+  /** Somebody has begun to go down the page. The pictures on their way are asked for once what this answers has settled. */
+  readonly onGoingDown?: () => Promise<void>;
+}
+
+export function RoomsHomePage({ onHeroSettled, onGoingDown }: RoomsHomePageProps): ReactElement {
   const slugs = useMemo(() => roomsWithCardFacts(), []);
   const heroBundle = roomCardFacts(HERO_ROOM);
   const heroStill = roomPosterSources(HERO_ROOM);
@@ -236,20 +255,67 @@ export function RoomsHomePage(): ReactElement {
 
   // The hero photograph is the page's largest paint, and on a phone's link
   // every byte in flight shares the line with it (X Engineering found the same
-  // of scripts racing their stylesheet; T-685). The rail's posters are
-  // off-screen on a phone, so they wait until the hero has loaded or failed.
+  // of scripts racing their stylesheet; T-685). The site's host hands out all
+  // that it is asked for in one moment as it likes, whether anybody sees it or
+  // not. So one thing is asked for after another (T-1080): the hero; the light
+  // code that `onHeroSettled` brings, and with it a phone's planner page; on a
+  // phone, the picture that the planner opens on, or beside that code already where
+  // the line is quick; as many of the rail's posters as stand side by side on this
+  // screen; once those have loaded or failed, that picture elsewhere too; and then
+  // the others. Whoever moves the rail has all of them at once, behind nothing but
+  // the hero. Whoever goes down the page has the code of the pages that its links
+  // open first, those at the foot too (`onGoingDown`), and then those on the
+  // screen and the picture beside the enquiry form, 0.4 MB on a phone.
   const heroImage = useRef<HTMLImageElement>(null);
-  const [heroSettled, setHeroSettled] = useState(false);
-  const settleHero = useCallback(() => { setHeroSettled(true); }, []);
+  const [heroHere, setHeroHere] = useState(false);
+  const [postersTurn, setPostersTurn] = useState(false);
+  const [wentDown, setWentDown] = useState(false);
+  const settleHero = useCallback(() => {
+    bringPlannerPageNow();
+    setHeroHere(true);
+    const before = onHeroSettled?.();
+    if (before === undefined) setPostersTurn(true);
+    else void before.then(bringPhonePictureNow).then(nobodyIsLeaving).then(() => { setPostersTurn(true); });
+  }, [onHeroSettled]);
+  useEffect(() => {
+    const onScroll = (): void => {
+      // A page that opens is put to its top (lib/new-page.tsx), and that is a scroll as well.
+      if (window.scrollY <= 0) return;
+      window.removeEventListener("scroll", onScroll);
+      void (onGoingDown?.() ?? Promise.resolve()).then(nobodyIsLeaving).then(() => { setPostersTurn(true); setWentDown(true); });
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    // They may have gone down before this page's code was here.
+    onScroll();
+    return () => { window.removeEventListener("scroll", onScroll); };
+  }, [onGoingDown]);
+  // One at the least: the browser inside some apps gives its width as 0 at first.
+  const [sideBySide] = useState(() => Math.min(rest.length, Math.max(1, Math.ceil(window.innerWidth / ROOM_CARD_MIN_PX))));
+  const postersSettled = useRef(0);
+  const [othersToo, setOthersToo] = useState(false);
+  // Somebody who has pressed for another page meanwhile sees this one until that one's code is here, and has the line to it.
+  const bringTheOthers = useCallback(() => { if (!nextPageOnItsWay()) setOthersToo(true); }, []);
+  const onPosterSettled = useCallback(() => {
+    postersSettled.current += 1;
+    if (postersSettled.current === sideBySide) void bringPlannerPictureNow().then(bringTheOthers);
+  }, [sideBySide, bringTheOthers]);
+  useEffect(() => {
+    if (!postersTurn || othersToo) return;
+    // Again and again: they may go back before that page has come.
+    const late = window.setInterval(bringTheOthers, POSTERS_LATE_MS);
+    return () => { window.clearInterval(late); };
+  }, [postersTurn, othersToo, bringTheOthers]);
   // Reaching for a Plan link fetches the planner's code for the next page; on
   // a phone it also comes by itself once this page has finished, the hero
-  // first (T-685).
+  // first (T-685). The page it runs on comes before it. Neither counts this page
+  // as finished before the last of its photographs has been asked for.
   const plannerIntent = usePlannerIntent();
-  usePlannerIdlePrefetch(heroSettled);
+  usePlannerPageAhead(othersToo, true);
+  usePlannerIdlePrefetch(othersToo);
   useEffect(() => {
     // A cached hero can finish before React listens for its load.
-    if (heroImage.current?.complete === true) setHeroSettled(true);
-  }, []);
+    if (heroImage.current?.complete === true) settleHero();
+  }, [settleHero]);
 
   // #enquire arrives from the room walk, the not-found page, the legal pages
   // and the craft quiz. The browser gave up on it before this chunk existed,
@@ -299,7 +365,7 @@ export function RoomsHomePage(): ReactElement {
             three doors its readers cannot open. Log in takes staff to their
             workspace. */}
         <nav className="rooms__primaryNav" aria-label="Primary">
-          <a className="rooms__navPlan" href="/plan?space=grand-hall" {...plannerIntent}>{HOME_NAV_PLAN}</a>
+          <a className="rooms__navPlan" href={PUBLIC_PLAN} {...plannerIntent}>{HOME_NAV_PLAN}</a>
           <a href="#enquire">{HOME_NAV_ENQUIRE}</a>
           <Link className="rooms__navLogin" to="/login">{HOME_NAV_LOGIN}</Link>
         </nav>
@@ -332,7 +398,7 @@ export function RoomsHomePage(): ReactElement {
                 && <p className="rooms__measure rooms__measure--hero">{footprint(heroBundle)}</p>}
               <p className="rooms__heroLede">{HOME_HERO_LEDE}</p>
               <div className="rooms__heroActions">
-                <a className="rooms__enter rooms__enter--plan" href="/plan?space=grand-hall" {...plannerIntent}>{HOME_HERO_PLAN}</a>
+                <a className="rooms__enter rooms__enter--plan" href={PUBLIC_PLAN} {...plannerIntent}>{HOME_HERO_PLAN}</a>
                 {heroWalkable
                   && <Link className="rooms__enter" to={`/room/${HERO_ROOM}`}>{HOME_HERO_WALK}</Link>}
                 {!gaussianSplatsAvailable() && <Link className="rooms__enter" to="/tour">{HOME_HERO_TOUR}</Link>}
@@ -344,10 +410,12 @@ export function RoomsHomePage(): ReactElement {
             <div className="rooms__railHead">
               <h2 className="rooms__railTitle" id="rooms-rail-title">{HOME_ROOMS_TITLE}</h2>
             </div>
-            <div className="rooms__track">
-              {rest.map((slug) => {
+            <div className="rooms__track" onScroll={() => { setOthersToo(true); }}>
+              {rest.map((slug, place) => {
                 const bundle = roomCardFacts(slug);
-                return bundle === null ? null : <RoomCard key={slug} slug={slug} bundle={bundle} posterDeferred={!heroSettled} />;
+                const deferred = !heroHere || !(othersToo || (postersTurn && place < sideBySide));
+                return bundle === null ? null
+                  : <RoomCard key={slug} slug={slug} bundle={bundle} posterDeferred={deferred} onPosterSettled={onPosterSettled} />;
               })}
             </div>
           </section>
@@ -389,7 +457,8 @@ export function RoomsHomePage(): ReactElement {
           <div className="fr-arch" aria-hidden />
           <h2 id="rooms-enquiry-title">{HOME_ENQUIRY_TITLE}</h2>
           <p className="fr-section-lede">{HOME_ENQUIRY_LEDE}</p>
-          <FreshEnquiry />
+          {/* A screen may be so tall that nobody has to go down to the form: its picture then comes behind the rooms'. */}
+          <FreshEnquiry pictureMayCome={wentDown || othersToo} />
         </section>
       </main>
 

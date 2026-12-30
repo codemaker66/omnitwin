@@ -640,6 +640,16 @@ test.describe("SS++ hardening keyboard and mobile operations", () => {
 
     expect(focused).toBe(true);
     await expect(primaryCta).toBeVisible();
+
+    // Once the front page has finished with its own files, a mouse that comes to the link has the browser bring the planner's
+    // page, and the press opens the one that was brought.
+    await expect(page.locator("script[data-planner-page]")).not.toHaveCount(0);
+    await primaryCta.hover();
+    await expect(page.locator('script[data-planner-page="immediate"]')).toHaveCount(1);
+    await primaryCta.click();
+    await page.waitForURL("**/plan?space=grand-hall", { waitUntil: "commit" });
+    expect(await page.evaluate(() => performance.getEntriesByType("navigation").map((entry) => (entry as PerformanceNavigationTiming & { readonly deliveryType: string }).deliveryType)))
+      .toEqual(["navigational-prefetch"]);
   });
 
   // T-616: the public room selector is the front door's rail now.

@@ -64,6 +64,7 @@ import * as spacesApi from "../api/spaces.js";
 import { recordPlannerArrivalChoice } from "../lib/planner-room-arrival.js";
 import { roomSwitchFrom, takeRoomSwitchApproval } from "../lib/planner-room-switch.js";
 import { choosePlannerRoom, PLANNER_DEFAULT_SPACE_SLUG } from "../lib/planner-default-room.js";
+import { startHallOf } from "../lib/planner-route-start.js";
 import { authRouteWithReturnTo } from "../lib/auth-return.js";
 import { CLIENT_SIDE_ROLES, hasRole } from "../lib/role-capabilities.js";
 import { PlannerWorkContext, type PlannerWork } from "../components/scene/planner-work.js";
@@ -421,6 +422,21 @@ export function EditorPage(): React.ReactElement {
   useEffect(() => {
     bootstrapMounted.current = true;
     return () => { bootstrapMounted.current = false; };
+  }, []);
+
+  // A plan's room is known once its row is read, before anything of the 3D scene is built: the photographs of its hall
+  // start then (T-1080), unless the planner has been left or shows another room by the time they can. A new plan's were
+  // started by the router, and are not started again.
+  useEffect(() => {
+    let left = new AbortController();
+    const start = (room: spacesApi.Space | null): void => {
+      left.abort();
+      left = new AbortController();
+      startHallOf(room, left.signal);
+    };
+    start(useEditorStore.getState().space);
+    const forget = useEditorStore.subscribe(({ space }, before) => { if (space !== before.space) start(space); });
+    return () => { forget(); left.abort(); };
   }, []);
 
   // Load config from URL on mount. The first load uses the current

@@ -5,7 +5,7 @@
 // quarter of a second after the press, and the answer takes as long again.
 // These are the page's own first questions, asked in that quarter of a second
 // (lib/staff-questions-ahead.ts says which) and handed to the page as it asks
-// the same thing (api/client.ts).
+// the same thing (api/client.ts; an event's sheet asks by itself, with aheadOr).
 //
 // Nothing here is a cache. An answer is handed over once, to the same signed-in
 // person, within ANSWER_KEEPS_MS of its coming: long enough for the page's code
@@ -87,4 +87,12 @@ export async function takeAhead(path: string, askingWith: string | null, signal?
   ahead.delete(path);
   const answered = await untilStopped(asked, signal);
   return answered !== null && answered.askedWith === askingWith && isNew(answered) ? answered.response : null;
+}
+
+/** The same for a page that asks by itself and not through the client: the
+ *  answer that came ahead, or what `ask` brings, asked at once where nothing
+ *  was asked ahead. */
+export async function aheadOr(path: string, askingWith: string | null, signal: AbortSignal | undefined, ask: () => Promise<Response>): Promise<Response> {
+  if (!ahead.has(path)) return ask();
+  return await takeAhead(path, askingWith, signal) ?? ask();
 }

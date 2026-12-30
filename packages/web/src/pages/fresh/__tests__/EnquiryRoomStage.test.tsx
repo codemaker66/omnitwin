@@ -26,6 +26,17 @@ const GRAND_HALL_LIT = enquiryPhoto({ eventKey: "conference", guests: 120, room:
 const GRAND_HALL_DRESSED = enquiryPhoto({ eventKey: "wedding", guests: 120, room: null });
 
 describe("the room that answers", () => {
+  it("stands dark, with the room's name and the answer, until its picture may be asked for", () => {
+    const waiting = (mayCome: boolean): ReactElement => <EnquiryRoomStage photo={ENQUIRY_WAITING_PHOTO} mayCome={mayCome}><p>the answer</p></EnquiryRoomStage>;
+    const { rerender } = render(waiting(false));
+    expect(pictures()).toEqual([]);
+    expect(name()).toBe("The Grand Hall");
+    expect(document.body.textContent).toContain("the answer");
+    rerender(waiting(true));
+    fireEvent.load(picture(ENQUIRY_WAITING_PHOTO.src));
+    expect(lit()).toEqual([ENQUIRY_WAITING_PHOTO.src]);
+  });
+
   it("names the answer's room at once, and shows no other room behind the name while its photograph comes", () => {
     const { rerender } = render(stage(ENQUIRY_WAITING_PHOTO));
     expect(name(), "before any photograph has come").toBe("The Grand Hall");

@@ -224,15 +224,19 @@ async function recordFrameAndVisualState(
   expect(interactionSummary.sustainedOverPassBudget, `${name} interaction sustained pass-budget misses`).toBeLessThanOrEqual(MAX_SUSTAINED_OVER_BUDGET);
 }
 
-/** The venue's own photographs, each from its display-sized WebP ladder. */
+/**
+ * The venue's own photographs, each from its display-sized WebP ladder. The front page asks for the hall's first and for
+ * the others after it, so its heading is there before they are. Those beyond the edge of a phone's screen come last, and
+ * at the latest five seconds after the first ones had their turn (POSTERS_LATE_MS in RoomsHomePage.tsx).
+ */
 async function expectUpdatedPublicPhotoSet(page: Page): Promise<void> {
-  const imageSources = await page.evaluate(() => Array.from(document.querySelectorAll("img"))
-    .map((image) => image.getAttribute("src") ?? ""));
-
-  expect(imageSources).toContain("/images/venue/ladder/grand-hall-room-1535.webp");
-  expect(imageSources).toContain("/images/venue/ladder/reception-room-1536.webp");
-  expect(imageSources).toContain("/images/venue/ladder/saloon-room-1535.webp");
-  expect(imageSources).toContain("/images/rooms/supplied/ladder/robert-adam-room-1120.webp");
+  await expect.poll(() => page.evaluate(() => Array.from(document.querySelectorAll("img"))
+    .map((image) => image.getAttribute("src") ?? "")), { timeout: 10_000 }).toEqual(expect.arrayContaining([
+    "/images/venue/ladder/grand-hall-room-1535.webp",
+    "/images/venue/ladder/reception-room-1536.webp",
+    "/images/venue/ladder/saloon-room-1535.webp",
+    "/images/rooms/supplied/ladder/robert-adam-room-1120.webp",
+  ]));
 }
 
 async function expectFrontDoorActionsInsideViewport(page: Page): Promise<void> {
