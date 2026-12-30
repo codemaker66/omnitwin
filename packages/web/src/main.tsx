@@ -48,6 +48,7 @@ if (E2E_ENABLED) {
   setTokenGetter(seed === null ? null : () => Promise.resolve(JSON.stringify({
     id: seed.id,
     email: seed.email,
+    name: seed.name,
     role: seed.role,
     platformRole: seed.platformRole,
     venueId: seed.venueId,

@@ -4,6 +4,7 @@ import {
   CreateQuoteSchema,
   findClaimInQuoteOrIncluded,
   findUnsupportedProposalClaim,
+  guestsPricedFor,
   isProposalEditable,
   isValidProposalTransition,
   isValidQuoteTransition,
@@ -11,6 +12,7 @@ import {
   MAX_PROPOSAL_LAYOUT_ITEMS,
   MAX_PROPOSAL_ROOM_OUTLINE_POINTS,
   MinorUnitAmountSchema,
+  ProposalFactsSchema,
   ProposalLayoutSnapshotSchema,
   PROPOSAL_STATUSES,
   PROPOSAL_STATUSES_REQUIRING_SENT_AT,
@@ -267,6 +269,33 @@ describe("CreateQuoteSchema", () => {
     });
     expect("subtotalMinor" in parsed).toBe(false);
   });
+
+  // The figures somebody read, held against the API's own (services/quote-money.ts).
+  describe("with its VAT", () => {
+    const line = { description: "Lunch", quantity: 40, unitAmountMinor: 1850 };
+    const of20 = { ...line, vatTreatment: "standard" };
+    const takes = (vat: unknown, ...lineItems: readonly unknown[]): boolean => CreateQuoteSchema.safeParse({ venueId: UUID_C, name: "Quote", lineItems, vat }).success;
+    const figures = { vatMinor: 12_333, totalMinor: 74_000 };
+
+    it.each(["included", "added"])("asks each line how it stands where the prices say %s", (basis) => {
+      expect(takes({ basis, ...figures }, of20, { ...line, vatTreatment: "exempt" })).toBe(true);
+      expect(takes({ basis, ...figures }, of20, line)).toBe(false);
+      expect(takes({ basis, ...figures }, { ...line, vatTreatment: "20%" })).toBe(false);
+    });
+
+    it("lets no line say it where the quote does not, or the venue is not registered", () => {
+      expect(takes(undefined, line)).toBe(true);
+      expect(takes(undefined, line, of20)).toBe(false);
+      expect(takes({ basis: "not_registered", vatMinor: 0, totalMinor: 74_000 }, line)).toBe(true);
+      expect(takes({ basis: "not_registered", vatMinor: 0, totalMinor: 74_000 }, of20)).toBe(false);
+    });
+
+    it("takes the figures whole or not at all", () => {
+      for (const half of [{ basis: "added" }, { basis: "added", vatMinor: 1 }, figures, { basis: "both", ...figures }, { basis: "added", vatMinor: 1.5, totalMinor: 2 }, { basis: "added", vatMinor: -1, totalMinor: 2 }]) {
+        expect([half, takes(half, of20)]).toEqual([half, false]);
+      }
+    });
+  });
 });
 
 function validPayload(): ProposalVersionPayload {
@@ -340,6 +369,38 @@ describe("ProposalVersionPayloadSchema — claim guard", () => {
         totalMinor: 101,
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("the number a client guarantees, among a version's facts", () => {
+  const FACTS = { eventDate: "2027-06-05", guestCount: 160, occasion: "wedding", roomName: "Grand Hall", roomSlug: "grand-hall" };
+
+  it("is left out while nobody has said, so a version saved before it was kept reads, and hashes, as it did", () => {
+    const older = { ...validPayload(), facts: FACTS };
+    const read = ProposalVersionPayloadSchema.parse(older);
+    expect(read.facts).toEqual(FACTS);
+    expect(Object.keys(read.facts ?? {})).not.toContain("guestsGuaranteed");
+    expect(proposalVersionPayloadDigest(read)).toBe(proposalVersionPayloadDigest(older));
+  });
+
+  it("is kept beside the number expected, and is part of what the version's hash covers", () => {
+    const given = ProposalVersionPayloadSchema.parse({ ...validPayload(), facts: { ...FACTS, guestsGuaranteed: 140 } });
+    expect(given.facts).toEqual({ ...FACTS, guestsGuaranteed: 140 });
+    expect(proposalVersionPayloadDigest(given)).not.toBe(proposalVersionPayloadDigest({ ...validPayload(), facts: FACTS }));
+  });
+
+  it("is a whole number of people from one: none said is no number, never nought", () => {
+    for (const wrong of [0, -1, 12.5, null, "140"]) {
+      expect(ProposalFactsSchema.safeParse({ ...FACTS, guestsGuaranteed: wrong }).success, String(wrong)).toBe(false);
+    }
+  });
+
+  it("is what a price goes by once given, above or below the number expected, which it goes by until then", () => {
+    expect(guestsPricedFor({ guestCount: 160 })).toBe(160);
+    expect(guestsPricedFor({ guestCount: 160, guestsGuaranteed: 140 })).toBe(140);
+    expect(guestsPricedFor({ guestCount: 160, guestsGuaranteed: 190 })).toBe(190);
+    expect(guestsPricedFor({ guestCount: null, guestsGuaranteed: 140 })).toBe(140);
+    expect(guestsPricedFor({ guestCount: null })).toBeNull();
   });
 });
 
