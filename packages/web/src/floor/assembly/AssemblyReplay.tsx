@@ -18,11 +18,6 @@ import { isThresholdActive, usePlannerArrivalStore } from "../../stores/planner-
 import { REPLAY_SETTLE_MS, hurryAssembly, pressEndsAssembly, useAssemblyRecallStore } from "./recall.js";
 import "./assembly.css";
 
-// The Skip stays REPLAY_SETTLE_MS once the Assembly gives the room back, fading as it goes (assembly.css). A
-// hurried show can end under a press already on its way to the Skip; landing on the room it would select or
-// deselect a piece, so it lands on the Skip, which lets it go.
-export { REPLAY_SETTLE_MS };
-
 /** What the Skip says: what its next press does. */
 function skipWords(pressEnds: boolean): string {
   return pressEnds ? "Skip to the end" : "Skip";
@@ -47,6 +42,9 @@ export function AssemblyReplay(): ReactElement | null {
     if (playing) setLastWords(skipWords(pressEnds));
   }, [playing, pressEnds]);
 
+  // The Skip stays REPLAY_SETTLE_MS once the Assembly gives the room back, fading as it goes (assembly.css). A
+  // hurried show can end under a press already on its way to the Skip; landing on the room it would select or
+  // deselect a piece, so it lands on the Skip, which lets it go.
   useEffect(() => {
     if (playing || lastWords === null) return undefined;
     const timer = window.setTimeout(() => {

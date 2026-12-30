@@ -4,10 +4,6 @@ import { uploadFile, type UploadProgress } from "../../api/uploads.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useToastStore } from "../../stores/toast-store.js";
 
-// ---------------------------------------------------------------------------
-// FileUploader — presigned URL upload with progress
-// ---------------------------------------------------------------------------
-
 const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 /** Maximum file size in bytes (10 MB). */
 const MAX_FILE_SIZE = 10 * 1024 * 1024;

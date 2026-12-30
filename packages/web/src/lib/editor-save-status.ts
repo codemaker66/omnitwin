@@ -182,8 +182,6 @@ export interface SlateSaveState {
   readonly title: string | null;
   /** What the notice under the plane says, and the ways forward; null for none. */
   readonly notice: SlateNotice | null;
-  /** Sending waits until the layout on the server is this one. */
-  readonly sendWaits: boolean;
   /** One way forward on the line itself. */
   readonly lineAction: SlateAction<"sign-in"> | null;
 }
@@ -232,7 +230,7 @@ export function lockedLayoutLine(keptOnDevice: boolean): string {
 }
 
 function state(partial: Partial<SlateSaveState> & Pick<SlateSaveState, "kind" | "status" | "mark">): SlateSaveState {
-  return { detail: null, title: null, notice: null, sendWaits: false, lineAction: null, ...partial };
+  return { detail: null, title: null, notice: null, lineAction: null, ...partial };
 }
 
 /**
@@ -327,7 +325,6 @@ export function slateSaveState(input: SlateSaveInput): SlateSaveState {
       detail: "changed elsewhere",
       mark: "problem",
       notice: refusal === null ? choice : { ...choice, heading: refusal.heading },
-      sendWaits: true,
     });
   }
   if (!input.isOnline) {
@@ -351,7 +348,6 @@ export function slateSaveState(input: SlateSaveInput): SlateSaveState {
       notice: refusal === null
         ? dropped
         : { heading: refusal.heading, body: `${dropped.heading} ${dropped.body}`, actions: refusal.actions },
-      sendWaits: true,
     });
   }
   if (input.saveError !== null) {
@@ -365,7 +361,6 @@ export function slateSaveState(input: SlateSaveInput): SlateSaveState {
         body: keptSentence(input.keptOnDevice),
         actions: [{ id: "try-again", label: "Try again" }],
       },
-      sendWaits: true,
     });
   }
   if (input.isSaving || input.isDirty) {
@@ -375,7 +370,6 @@ export function slateSaveState(input: SlateSaveInput): SlateSaveState {
       status: "Saving",
       detail: count === null || count <= 0 ? null : changesWord(count),
       mark: "working",
-      sendWaits: true,
     });
   }
   if (!input.hasLayout) {

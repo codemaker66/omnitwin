@@ -85,14 +85,8 @@ if (typeof document !== "undefined" && document.getElementById(KEYFRAMES_ID) ===
       outline-offset: 3px;
     }
     @media (prefers-reduced-motion: reduce) {
-      .pricing-cta-primary,
-      .pricing-addon-card,
-      .pricing-scan-card,
-      .pricing-founder-card,
-      .pricing-hero,
-      .pricing-section {
+      .pricing-hero {
         animation: none !important;
-        transition-duration: 0.001ms !important;
       }
     }
 
@@ -143,9 +137,6 @@ if (typeof document !== "undefined" && document.getElementById(KEYFRAMES_ID) ===
       }
       .pricing-section h2 {
         font-size: 30px !important;
-      }
-      .pricing-comparison-row {
-        padding: 18px 20px !important;
       }
       .pricing-final-cta h2 {
         font-size: 38px !important;

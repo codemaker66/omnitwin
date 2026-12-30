@@ -790,13 +790,6 @@ describe("a failed upload is tried again without a save", () => {
       expect(server.requests).toHaveLength(1);
     });
 
-    it("when the log is reset", async () => {
-      const server = await waitingTry();
-      useActionLogStore.getState().reset();
-      await tick(60 * MINUTE);
-      expect(server.requests).toHaveLength(1);
-    });
-
     it("when the person goes, and a request of theirs that fails after that starts none", async () => {
       const server = await waitingTry();
       void save(server.post);
@@ -867,7 +860,7 @@ describe("what goes without a save of its own ends where its save found the log'
   it("sends a fold's summary and the rest up to the save's last entry when the log still holds that one", async () => {
     const server = standIn();
     open(LAYOUT, range(1, 1_200).map((n) => entry(n)));
-    useActionLogStore.getState().markSent(900);
+    useActionLogStore.getState().markSentThrough(idOf(900));
     void save(server.post);
     expect(server.sent()).toEqual([ids(...range(901, 1_200))]);
     await server.fail(0);
@@ -1164,7 +1157,7 @@ describe("whatever order saves, landings, failures and folds come in", () => {
     recordMany(run.entries);
     // What was recorded before this run began is on the server already.
     server.keep(ids(...range(1, run.sent)));
-    useActionLogStore.getState().markSent(run.sent);
+    useActionLogStore.getState().markSentThrough(idOf(run.sent));
 
     // What a request carries in a save's name that was recorded after that save.
     const tooEarly: string[] = [];

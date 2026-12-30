@@ -194,6 +194,8 @@ describe("timelineMarkers", () => {
     expect(markers[3]?.title).toBe("Place table-round");
     expect(markers[0]?.actorLabel).toBe("Operator");
     expect(markers[0]?.when).toContain("10:00");
+    // The label says who made the change: it is not always the operator.
+    expect(timelineMarkers([entry(50, { actor: { kind: "ai" } })])[0]?.actorLabel).toBe("AI");
   });
 
   it("excludes log-management records — a fold summary is not a place you can travel to", () => {

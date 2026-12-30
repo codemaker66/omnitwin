@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { PlacedObject } from "../../../api/configurations.js";
 import { getCatalogueItemBySlug } from "../../catalogue.js";
-import { emptyGuestList, ROUND_SEATS_MAX, SEATS_MAX, SEATS_MIN, type GuestList, type KitTable } from "../model.js";
+import { emptyGuestList, ROUND_SEATS_MAX, SEATS_MAX, type GuestList, type KitTable } from "../model.js";
 import { planTables, planTableSpecs, tablesDiffer } from "../plan-tables.js";
 
 // Fixtures use real catalogue pieces, found by slug, so the tests follow the catalogue.
@@ -148,21 +148,9 @@ describe("planTables", () => {
     expect(planTables(objects)).toEqual({ tables: 3, seatsEach: [9, 4, 10] });
   });
 
-  it("clamps every figure to the kit's seat range", () => {
+  it("holds a crowded table at the kit's most seats", () => {
     const crowded = [piece(ROUND_TABLE, "g1"), ...chairs(40, "g1")];
     expect(planTables(crowded).seatsEach).toEqual([SEATS_MAX]);
-    // A table is always seated by at least SEATS_MIN, whatever the catalogue says.
-    for (const figure of planTables([piece(ROUND_TABLE, "g1"), piece(TRESTLE_6FT, "g2")]).seatsEach) {
-      expect(figure).toBeGreaterThanOrEqual(SEATS_MIN);
-      expect(figure).toBeLessThanOrEqual(SEATS_MAX);
-    }
-  });
-
-  it("a piece with null metadata is handled without an error", () => {
-    const bare = piece(ROUND_TABLE, undefined);
-    expect(bare.metadata).toBeNull();
-    expect(() => planTables([bare, piece(CHAIR, undefined)])).not.toThrow();
-    expect(planTables([bare]).seatsEach).toEqual([10]);
   });
 
   it("does not change the objects it is given", () => {

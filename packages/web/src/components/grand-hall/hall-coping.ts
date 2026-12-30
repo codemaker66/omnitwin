@@ -24,7 +24,7 @@ import { BufferAttribute, BufferGeometry, Color } from "three";
 import { MeshBasicNodeMaterial, MeshStandardNodeMaterial, type Node } from "three/webgpu";
 import { attribute, bool, cameraPosition, dot, float, max, min, mix, normalize, positionLocal, positionWorld, pow, reflect, sqrt, vec3 } from "three/tsl";
 import { HALL_CHANDELIERS, HALL_WALLS, HALL_WALL_STRETCHES, wallPoint, type HallWall } from "./hall-spec.js";
-import { DOOR_SLOTS, LINTEL_RELEASE, WALL_BODY_TOP, bodyOpenings, bodyThicknessAt, chainAt, type BodyOpening } from "./hall-wall-body.js";
+import { DOOR_SLOTS, LINTEL_RELEASE, WALL_BODY_TOP, bodyOpenings, bodyThicknessAt, chainAt } from "./hall-wall-body.js";
 import type { HallSectionUniforms } from "./hall-materials.js";
 import type { HallMoodUniforms } from "./hall-mood.js";
 import { GILT_COLOUR, GILT_MIN_PIXELS, lineCoverage } from "./hall-cut-lines.js";
@@ -252,33 +252,6 @@ export function buildCoping(): CopingGeometry {
 // The shader's rules
 // ---------------------------------------------------------------------------
 
-/** Where a wall's moulded top stands for its cut: on the cut, no higher than the walls' top. */
-export function copingBase(cut: number): number {
-  return Math.min(cut, WALL_BODY_TOP);
-}
-
-/** An opening's front hole's lower edge and its upper edge at `u` (a flat head, or an arch's crown). */
-function holeEdges(opening: BodyOpening, u: number): { readonly lower: number; readonly upper: number } {
-  return { lower: chainAt(opening.front.lower, u), upper: chainAt(opening.front.upper, u) };
-}
-
-/**
- * Whether the top shows at wall-local `u` on wall `wall` (HALL_WALLS index)
- * for its `cut`: not where the cut passes through an opening (its outline,
- * widened to the relief's footprint), nor over a doorway once its walling has
- * gone. (The shader's rule; its arches' crowns are circles through the same
- * springing and span.)
- */
-export function copingShown(wall: number, u: number, cut: number): boolean {
-  const entry = HALL_WALLS[wall];
-  if (entry === undefined) return false;
-  for (const opening of bodyOpenings(entry)) {
-    const { lower, upper } = holeEdges(opening, u);
-    if (u > opening.front.u0 && u < opening.front.u1 && cut > lower && cut < upper) return false;
-  }
-  return !(cut < LINTEL_RELEASE && DOOR_SLOTS.some((slot) => slot.wall === wall && u > slot.u0 && u < slot.u1));
-}
-
 function cutOfWall(section: HallSectionUniforms, wall: Node<"float">): Node<"float"> {
   const [c0, c1, c2, c3] = section.cuts;
   return wall.lessThan(-0.5).select(float(1000),
@@ -291,7 +264,11 @@ function wallLocalU(index: number, p: Node<"vec3">): Node<"float"> {
   return p.x.sub(w.origin[0]).mul(w.tangent[0]).add(p.z.sub(w.origin[2]).mul(w.tangent[2]));
 }
 
-/** copingShown, in the shader, for wall `index` (a constant) at the fragment. */
+/**
+ * Whether the top shows at the fragment on wall `index` (a constant) for its
+ * `cut`: not where the cut passes through an opening (its outline, widened to
+ * the relief's footprint), nor over a doorway once its walling has gone.
+ */
 function shownOn(index: number, cut: Node<"float">, p: Node<"vec3">): Node<"bool"> {
   const wall = HALL_WALLS[index];
   if (wall === undefined) return bool(true);
