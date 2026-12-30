@@ -86,11 +86,32 @@ describe("Keep in view", () => {
     expect(lines(noted("From her email:\r\n\r\n  Table 1:\r\nmilk and butter\r\n"))).toEqual(["From her email:", "Table 1:", "milk and butter"]);
     // The same allergy at two tables is two lines.
     expect(lines(noted("Table 1: egg\nTable 2: egg\nTable 1: egg"))).toEqual(["Table 1: egg", "Table 2: egg", "Table 1: egg"]);
+    // Two tables, the fewest there can be, are two lines.
+    expect(lines(noted("Table 1: egg\nTable 2: nuts"))).toEqual(["Table 1: egg", "Table 2: nuts"]);
     // One line stays the sentence it was.
     const one = noted("Table 4: sesame. Table 6: egg.\n");
     expect(lines(one)).toEqual([]);
     expect(within(one).getByText("Table 4: sesame. Table 6: egg.")).toBeTruthy();
     expect(typedLines(" \n\r\n ")).toEqual([]);
+  });
+
+  it("gives every line of a note about access its own line, after the needs that were ticked", () => {
+    const noted = (notes: string): HTMLElement => {
+      cleanup();
+      return fact(mount(EventInstructionsSchema.parse({ accessibility: { wheelchairSpaces: 2, notes } })), "Access needs");
+    };
+    const lines = (value: HTMLElement): (string | null)[] => [...value.querySelectorAll(".hk-typed-lines > li")].map((line) => line.textContent);
+
+    const three = noted("Table 2: wheelchair, no chair at her place\r\n\r\n  Table 5: guide dog\nTable 8, seat 3: hard of hearing");
+    expect(lines(three)).toEqual(["Table 2: wheelchair, no chair at her place", "Table 5: guide dog", "Table 8, seat 3: hard of hearing"]);
+    expect(within(three).getByText("2 wheelchair spaces").closest(".hk-typed-lines")).toBeNull();
+    expect(lines(noted("Table 5: guide dog\nTable 8: step-free"))).toEqual(["Table 5: guide dog", "Table 8: step-free"]);
+    // The note is one of the needs: two in all, the ticked one first.
+    expect([...three.querySelectorAll("ul:not(.hk-typed-lines) > li")]).toHaveLength(2);
+    // One line stays the sentence it was.
+    const one = noted("Mrs Baird sits by the aisle.\n");
+    expect(lines(one)).toEqual([]);
+    expect(within(one).getByText("Mrs Baird sits by the aisle.")).toBeTruthy();
   });
 
   it("holds the guest's needs, who to call and the next deadline", () => {

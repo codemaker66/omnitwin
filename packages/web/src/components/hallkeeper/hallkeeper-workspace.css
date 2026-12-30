@@ -1052,6 +1052,13 @@
 .hkf-keep-fact .hk-typed-lines > li {
   font-weight: 400;
 }
+/* A note about access is one of the needs in its list, as heavy as the others. */
+.hkf-keep-fact li > .hk-typed-lines > li {
+  font-weight: inherit;
+}
+.hkf-keep-fact li + li > .hk-typed-lines {
+  margin-top: 4px;
+}
 .hkf-keep-fact strong {
   font-weight: 600;
 }

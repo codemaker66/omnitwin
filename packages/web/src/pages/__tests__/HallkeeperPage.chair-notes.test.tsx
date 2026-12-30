@@ -161,12 +161,29 @@ describe("the planner's note on a guest's chair at a table", () => {
     for (const place of places) expect([...place?.querySelectorAll(".hk-typed-lines > li") ?? []].map((line) => line.textContent)).toEqual(typed);
   });
 
+  it("leaves a note about access on the lines it was typed on, in the same three places", async () => {
+    const typed = ["Table 2: wheelchair, no chair at her place", "Table 5: guide dog", "Table 8, seat 3: hard of hearing"];
+    await openSheet({ ...sheetOf([...TABLES, ...SEATED, PIPER]), instructions: EventInstructionsSchema.parse({ accessibility: { wheelchairSpaces: 1, notes: typed.join("\n") } }) });
+    fireEvent.click(screen.getByRole("button", { name: "Brief & contacts" }));
+    const places = [screen.getByRole("region", { name: "Keep in view" }), screen.getByRole("dialog", { name: "Brief & contacts" }), document.querySelector(".hk-print-only")];
+    for (const place of places) expect([...place?.querySelectorAll(".hk-typed-lines > li") ?? []].map((line) => line.textContent)).toEqual(typed);
+  });
+
   it("lets a one-line note with a word wider than the paper go on below, and leaves it one sentence", async () => {
     const typed = `Table 9: ${"soya".repeat(50)}`;
     await openSheet({ ...sheetOf([...TABLES, ...SEATED, PIPER]), instructions: EventInstructionsSchema.parse({ dietary: { otherAllergies: typed } }) });
     const paper = [...document.querySelectorAll<HTMLElement>(".hk-print-only section span")].filter((words) => words.textContent === typed);
     expect(paper).toHaveLength(1);
     expect(paper[0]?.parentElement?.style.overflowWrap).toBe("anywhere");
+    expect(document.querySelector(".hk-typed-lines")).toBeNull();
+  });
+
+  it("lets a one-line note about access with such a word go on below too", async () => {
+    const typed = `Table 9: ${"soya".repeat(50)}`;
+    await openSheet({ ...sheetOf([...TABLES, ...SEATED, PIPER]), instructions: EventInstructionsSchema.parse({ accessibility: { notes: typed } }) });
+    const paper = [...document.querySelectorAll<HTMLElement>(".hk-print-only section span")].filter((words) => words.textContent === typed);
+    expect(paper).toHaveLength(1);
+    expect(paper[0]?.closest<HTMLElement>("[role=status]")?.style.overflowWrap).toBe("anywhere");
     expect(document.querySelector(".hk-typed-lines")).toBeNull();
   });
 

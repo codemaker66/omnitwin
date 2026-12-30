@@ -39,7 +39,7 @@ export function KeepInView({ instructions, noCare, notesToo, timeZone, eventDay,
     <dl className="hkf-keep-facts">
       {access.length > 0 && <div className="hkf-keep-fact is-need">
         <dt>Access needs</dt>
-        <dd><ul>{access.map((need) => <li key={need}>{need}</li>)}</ul>{allergies === null && alsoInNotes}</dd>
+        <dd><ul>{access.map((need, index) => <li key={`${String(index)}-${need}`}><TypedLines text={need} /></li>)}</ul>{allergies === null && alsoInNotes}</dd>
       </div>}
       {allergies !== null && <div className="hkf-keep-fact is-need">
         <dt>Allergies</dt>

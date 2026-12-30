@@ -414,10 +414,17 @@ const ALLERGY_LINES = [
   `Table 9: ${"soya".repeat(50)}`,
 ];
 
-/** Where each line of the allergy note stands: under the one before it, in full, and no wider than what holds it. */
-async function expectAllergyLines(place: Locator): Promise<void> {
-  const lines = place.getByRole("listitem", { includeHidden: true }).filter({ hasText: /^Table \d/u });
-  await expect(lines).toHaveText(ALLERGY_LINES);
+// What somebody wrote about access, a line for each guest.
+const ACCESS_LINES = [
+  "Table 2: wheelchair, no chair at her place, and room to turn beside the aisle",
+  "Table 5: guide dog",
+  `Table 8: ${"lift".repeat(50)}`,
+];
+
+/** Where each line of a care note stands: under the one before it, in full, and no wider than what holds it. */
+async function expectTypedLines(place: Locator, typed: readonly string[]): Promise<void> {
+  const lines = place.locator(".hk-typed-lines > li");
+  await expect(lines).toHaveText([...typed]);
   const boxes = await lines.evaluateAll((items) => items.map((item) => {
     const line = item.getBoundingClientRect();
     return { top: line.top, bottom: line.bottom, height: line.height, over: item.scrollWidth - item.clientWidth };
@@ -439,7 +446,7 @@ const FACTS_SHEET = HallkeeperSheetV2Schema.parse({
   instructions: {
     dayOfContact: { name: "Elaine Gray", role: "Events manager", phone: "0141 552 2418" },
     phaseDeadlines: [{ phase: "furniture", deadline: "2026-10-03T13:30:00.000Z", reason: "Florist arrives" }],
-    accessibility: { hearingLoopRequired: true, hearingLoopZone: "Centre", wheelchairSpaces: 4 },
+    accessibility: { hearingLoopRequired: true, hearingLoopZone: "Centre", wheelchairSpaces: 4, notes: ACCESS_LINES.join("\n") },
     // Typed one table a line; the second is too long for a phone, the last too long for paper.
     dietary: { nutFree: 3, glutenFree: 2, otherAllergies: ALLERGY_LINES.join("\n") },
   },
@@ -479,16 +486,29 @@ test.describe("Hallkeeper Page — the facts in view", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     expect(await unreadableText(page, ".hkf-app", "facts in view on a phone")).toEqual([]);
 
-    // Each table's allergy on its own line: on the narrowest phone, and on the browser's own paper copy.
-    await expectAllergyLines(band);
+    // Each table's allergy and each guest's access need on its own line: on the narrowest phone, and on the browser's own paper copy.
+    const allergies = band.locator(".hkf-keep-fact").filter({ hasText: /^Allergies/u });
+    const access = band.locator(".hkf-keep-fact").filter({ hasText: /^Access needs/u });
+    await expectTypedLines(allergies, ALLERGY_LINES);
+    await expectTypedLines(access, ACCESS_LINES);
+    // The note is as heavy as the needs that were ticked, and stands a little below them.
+    const note = access.locator(".hk-typed-lines");
+    await expect(note.locator("li").first()).toHaveCSS("font-weight", "600");
+    await expect(note).toHaveCSS("margin-top", "4px");
     await page.setViewportSize({ width: 320, height: 640 });
-    await expectAllergyLines(band);
+    await expectTypedLines(allergies, ALLERGY_LINES);
+    await expectTypedLines(access, ACCESS_LINES);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     await page.emulateMedia({ media: "print" });
     const paper = page.locator(".hk-print-only");
-    await expectAllergyLines(paper);
     // Never divided between two sheets of paper: the lines overleaf would no longer say what they are.
-    await expect(paper.locator("section").filter({ hasText: /^Dietary/u })).toHaveCSS("break-inside", "avoid");
+    for (const [box, typed] of [
+      [paper.locator("section").filter({ hasText: /^Dietary/u }), ALLERGY_LINES],
+      [paper.locator("[role=status]").filter({ hasText: /^Accessibility/u }), ACCESS_LINES],
+    ] as const) {
+      await expectTypedLines(box, typed);
+      await expect(box).toHaveCSS("break-inside", "avoid");
+    }
   });
 });
 
