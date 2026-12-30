@@ -32,8 +32,9 @@ import { openPeopleFixture, PLATFORM_TARGET, type PeopleFixture, type PeopleFixt
 
 const failing = vi.hoisted(() => ({ reply: false, notice: false }));
 
-vi.mock("../services/email.js", () => ({
-  sendEmail: vi.fn().mockResolvedValue(true),
+vi.mock("../services/email.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../services/email.js")>(),
+  sendEmail: vi.fn<typeof import("../services/email.js").sendEmail>().mockResolvedValue(true),
   sendEmailAsync: vi.fn(),
   resolveEmailReplyTo: () => null,
 }));
@@ -366,7 +367,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a phone call logged on the migra
     });
   });
 
-  it("emails the decision to a caller who did leave an address, and records it as the reply", async () => {
+  it("emails the decision to a caller who did leave an address, and records it as the reply once it has gone", async () => {
     const email = `address.${run}@example.test`;
     const { enquiryId } = loggedCall(await press({ name: "Una Reid", phone: newNumber(), email, spoke: false }));
     for (const to of ["under_review", "approved"]) {
@@ -375,7 +376,10 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a phone call logged on the migra
       });
       expect(res.statusCode, res.body).toBe(200);
     }
-    expect(vi.mocked(sendEmailAsync).mock.calls.map(([message]) => message.to)).toEqual([email]);
+    expect(vi.mocked(sendEmail).mock.calls.map(([message]) => message.to)).toEqual([email]);
+    // The stand-in has not said that it went.
+    expect((await stored(enquiryId)).first_response_channel).toBeNull();
+    await f.db.transaction(async (tx) => { await vi.mocked(sendEmail).mock.calls[0]?.[1].once?.whenSent(tx); });
     expect((await stored(enquiryId)).first_response_channel).toBe("decision");
   });
 
@@ -505,6 +509,47 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a phone call logged on the migra
       const ringsFromWork = loggedCall(await press({ name: "Una", phone: newNumber(), contactId: una }));
       expect(ringsFromWork.person?.contactId).toBe(una);
       expect((await pointsOf(una)).map((point) => point.value)).toEqual(["01414960104"]);
+    });
+
+    it("gets a record of its own when the desk says it is none of them, and theirs hear nothing of it", async () => {
+      const switchboard = "0141 496 0106";
+      const email = `front.desk.${run}@example.test`;
+      const ailsa = await f.addPerson({ name: "Ailsa Grant", emails: [email], phones: [switchboard] });
+      const byNumber = loggedCall(await press({ name: "Tom Hay", phone: switchboard, newPerson: true }));
+      expect(byNumber.person).toMatchObject({ name: "Tom Hay", isNew: true });
+      expect((await pointsOf(byNumber.person?.contactId ?? "")).map((point) => point.value)).toEqual(["01414960106"]);
+      const byAddress = loggedCall(await press({ name: "Jean Hay", phone: newNumber(), email, newPerson: true }));
+      expect(byAddress.person).toMatchObject({ name: "Jean Hay", isNew: true });
+      expect(new Set([ailsa, byNumber.person?.contactId, byAddress.person?.contactId]).size).toBe(3);
+      expect(await lastHeardFrom(ailsa)).toBeNull();
+      // Two people hold the number now, so nobody is chosen for the next call from it.
+      expect(loggedCall(await press({ name: "Reception", phone: switchboard })).person).toBeNull();
+    });
+
+    it("said to be somebody new, pressed twice at once: one enquiry and one record", async () => {
+      const phone = "0141 496 0107";
+      await f.addPerson({ name: "Isla Orr", phones: [phone] });
+      const before = await written();
+      const key = randomUUID();
+      const call = { name: "Fraser Orr", phone, newPerson: true };
+      const answers = await Promise.all([press(call, { key }), press(call, { key })]);
+      expect(answers.map((res) => res.statusCode).sort()).toEqual([200, 201]);
+      expect(answers[0]?.json()).toEqual(answers[1]?.json());
+      const after = await written();
+      expect([Number(after["enquiries"]), Number(after["people"])]).toEqual([Number(before["enquiries"]) + 1, Number(before["people"]) + 1]);
+    });
+
+    it("said to be somebody new only by the second press: the call is in the list, on the first one's record, and that is said to differ", async () => {
+      const phone = "0141 496 0108";
+      const mairi = await f.addPerson({ name: "Mairi Bell", phones: [phone] });
+      const key = randomUUID();
+      const first = loggedCall(await press({ name: "Mairi Bell", phone, contactId: mairi }, { key }));
+      expect(first.person).toMatchObject({ contactId: mairi, isNew: false });
+      const before = await written();
+      const again = await press({ name: "Mairi Bell", phone, newPerson: true }, { key });
+      expect(again.statusCode, again.body).toBe(409);
+      expect(again.json()).toMatchObject({ code: "IDEMPOTENCY_KEY_REUSED", enquiryId: first.enquiryId });
+      expect(await written()).toEqual(before);
     });
 
     it("chosen, then merged, removed, or another venue's: nothing is logged and the desk is told", async () => {
@@ -663,22 +708,22 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a phone call logged on the migra
       const unnamed = loggedCall(await press({ phone: newNumber() }));
       const addressedTo = (enquiryId: string): ReturnType<typeof proposalClient> =>
         proposalClient(f.db, { venueId: f.venueId, opportunityId: null, enquiryId });
-      expect(await addressedTo(named.enquiryId)).toEqual({ name: "Beathan Low", email: null });
-      expect(await addressedTo(unnamed.enquiryId)).toEqual({ name: null, email: null });
+      expect(await addressedTo(named.enquiryId)).toEqual({ recordId: named.enquiryId, name: "Beathan Low", email: null });
+      expect(await addressedTo(unnamed.enquiryId)).toEqual({ recordId: unnamed.enquiryId, name: null, email: null });
       const deal = await f.server.inject({ method: "POST", url: `/crm/from-enquiry/${unnamed.enquiryId}`, headers: f.bearer("staff") });
       expect(deal.statusCode, deal.body).toBe(201);
       const opportunityId = deal.json<{ data: { opportunity: { id: string } } }>().data.opportunity.id;
       const throughTheDeal = (): ReturnType<typeof proposalClient> => proposalClient(f.db, { venueId: f.venueId, opportunityId, enquiryId: null });
-      expect(await throughTheDeal()).toEqual({ name: null, email: null });
+      const personId = (await stored(unnamed.enquiryId)).contact_id ?? "";
+      expect(await throughTheDeal()).toEqual({ recordId: personId, name: null, email: null });
       // An address added to their record since: only now can they have a contract, and it is made out to the address.
       const address = `contract.${run}@example.test`;
-      const personId = (await stored(unnamed.enquiryId)).contact_id ?? "";
       const added = await f.server.inject({
         method: "POST", url: `/people/${personId}/contact-points`, headers: f.bearer("staff"), payload: { kind: "email", value: address },
       });
       expect(added.statusCode, added.body).toBe(201);
-      expect(await throughTheDeal()).toEqual({ name: null, email: address });
-      expect(contractClient(await throughTheDeal())).toEqual({ name: address, email: address });
+      expect(await throughTheDeal()).toEqual({ recordId: personId, name: null, email: address });
+      expect(contractClient(await throughTheDeal(), null)).toEqual({ name: address, email: address });
       // Another main number on their record: the first one is still no name.
       const anotherNumber = newNumber();
       const other = await f.server.inject({
@@ -686,11 +731,11 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a phone call logged on the migra
       });
       expect(other.statusCode, other.body).toBe(201);
       expect((await f.pool.query<{ phone: string | null }>("SELECT phone FROM contacts WHERE id = $1", [personId])).rows).toEqual([{ phone: anotherNumber }]);
-      expect(await throughTheDeal()).toEqual({ name: null, email: address });
+      expect(await throughTheDeal()).toEqual({ recordId: personId, name: null, email: address });
       // The same when the address was put on the enquiry itself; a name they gave stays theirs.
       for (const [{ enquiryId }, name] of [[unnamed, null], [named, "Beathan Low"]] as const) {
         await f.db.transaction((tx) => writeEnquiryEdit(tx, enquiryId, { email: address }));
-        expect(await addressedTo(enquiryId)).toEqual({ name, email: address });
+        expect(await addressedTo(enquiryId)).toEqual({ recordId: enquiryId, name, email: address });
       }
     });
   });
@@ -854,6 +899,23 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a phone call logged on the migra
         more: false,
       });
       expect(await written()).toEqual(before);
+    });
+
+    it("names whoever the venue heard from last first, and those it never heard from at the end", async () => {
+      const phone = "0141 496 0503";
+      const [ailsa, tom, never] = [
+        await f.addPerson({ name: "Ailsa Grant", phones: [phone] }),
+        await f.addPerson({ name: "Tom Hay", phones: [phone] }),
+        await f.addPerson({ name: "Never Rang", phones: [phone] }),
+      ];
+      const heard = async (id: string, day: string): Promise<void> => {
+        await f.pool.query("UPDATE contacts SET last_contact_at = $2 WHERE id = $1", [id, `${day}T10:00:00Z`]);
+      };
+      await heard(ailsa, "2026-11-02");
+      await heard(tom, "2026-12-01");
+      expect((await whoHolds({ phone })).people.map((person) => person.contactId)).toEqual([tom, ailsa, never]);
+      await heard(ailsa, "2026-12-20");
+      expect((await whoHolds({ phone })).people.map((person) => person.contactId)).toEqual([ailsa, tom, never]);
     });
 
     it("finds nobody for a number still being typed, and says when more people hold one than it names", async () => {
