@@ -401,6 +401,90 @@ describe("Foundry plan preview bridge", () => {
     expect(preview.routes.cloud[0]?.cost).toMatchObject({ state: "not_supplied", amountUsd: null, budgetCapUsd: null });
   });
 
+  it("says why each route is blocked in words of its own", () => {
+    const input = previewInput();
+    input.localRoutes[0]!.capacity.maximumInputBytes = 2_047;
+    input.remoteRoutes[0]!.capacity = null as never;
+    input.remoteRoutes[0]!.estimateSnapshot = null as never;
+    const { local, cloud } = compileFoundryPlanPreview(input).routes;
+
+    expect(local[0]?.blockers).toEqual([
+      {
+        code: "input_bytes_exceed_route_limit",
+        explanation: "The admitted files are larger than this route's declared input limit.",
+      },
+      expect.objectContaining({ code: "trusted_worker_binding_missing" }),
+    ]);
+    expect(cloud[0]?.blockers).toEqual([
+      {
+        code: "provider_estimate_not_supplied",
+        explanation:
+          "No trusted cloud price snapshot was supplied. The route stays blocked because the preview will not guess a price.",
+      },
+      {
+        code: "route_capacity_not_supplied",
+        explanation:
+          "No trusted capacity record was supplied for this route, so the preview cannot decide whether the computer is large enough.",
+      },
+      expect.objectContaining({ code: "trusted_worker_binding_missing" }),
+    ]);
+
+    // The one file has exactly 2,048 bytes.
+    input.localRoutes[0]!.capacity.maximumInputBytes = 2_048;
+    expect(compileFoundryPlanPreview(input).routes.local[0]?.blockers.map((blocker) => blocker.code))
+      .toEqual(["trusted_worker_binding_missing"]);
+  });
+
+  it("accepts one route alone, on this computer or in the cloud, and refuses none", () => {
+    const onThisComputer = compileFoundryPlanPreview({ ...previewInput(), remoteRoutes: [] });
+    expect(onThisComputer.routes.local).toHaveLength(1);
+    expect(onThisComputer.routes.cloud).toEqual([]);
+
+    const inTheCloud = compileFoundryPlanPreview({ ...previewInput(), localRoutes: [] });
+    expect(inTheCloud.routes.local).toEqual([]);
+    expect(inTheCloud.routes.cloud).toHaveLength(1);
+
+    expect(() => compileFoundryPlanPreview({ ...previewInput(), localRoutes: [], remoteRoutes: [] }))
+      .toThrow("plan preview input is invalid");
+  });
+
+  it("refuses a blocked preview without a reason, or with a route that could run", () => {
+    const { previewSha256: _previewSha256, ...blocked } = compileFoundryPlanPreview(previewInput());
+    const withLocalRoute = (change: Record<string, unknown>) => ({
+      ...blocked,
+      routes: { ...blocked.routes, local: blocked.routes.local.map((route) => ({ ...route, ...change })) },
+    });
+
+    expect(() => computeFoundryPlanPreviewSha256({
+      ...blocked,
+      planningGate: { status: "blocked", blockers: [] },
+    })).toThrow("a blocked gate has at least one");
+    expect(() => computeFoundryPlanPreviewSha256(withLocalRoute({ blockers: [] })))
+      .toThrow("a blocked plan has at least one");
+    expect(() => computeFoundryPlanPreviewSha256(withLocalRoute({
+      status: "plan_available",
+      blockers: [],
+      jobSpecSha256: `sha256:${"e".repeat(64)}`,
+    }))).toThrow("a blocked planning gate must withhold artifacts and block every route");
+  });
+
+  it("refuses a route whose reasons stand out of order", () => {
+    const input = previewInput();
+    input.remoteRoutes[0]!.capacity = null as never;
+    input.remoteRoutes[0]!.estimateSnapshot = null as never;
+    const { previewSha256: _previewSha256, ...preview } = compileFoundryPlanPreview(input);
+    // Three reasons the other way round: the one in the middle keeps its place.
+    expect(preview.routes.cloud[0]?.blockers).toHaveLength(3);
+
+    expect(() => computeFoundryPlanPreviewSha256({
+      ...preview,
+      routes: {
+        ...preview.routes,
+        cloud: preview.routes.cloud.map((route) => ({ ...route, blockers: [...route.blockers].reverse() })),
+      },
+    })).toThrow("route blockers must be unique and sorted by code");
+  });
+
   it("turns missing workers into an explicit blocker", () => {
     const missingWorkers = compileFoundryPlanPreview(previewInput());
     expect(missingWorkers.status).toBe("blocked_before_recipe");
