@@ -15,6 +15,11 @@ describe("cockpit-store", () => {
     expect(useCockpitStore.getState().sceneSource).toBeNull();
   });
 
+  it("opens as reset leaves it", () => {
+    useCockpitStore.getState().reset();
+    expect(useCockpitStore.getState()).toEqual(useCockpitStore.getInitialState());
+  });
+
   it("setMode switches the active lens", () => {
     useCockpitStore.getState().setMode("flow");
     expect(useCockpitStore.getState().activeMode).toBe("flow");
