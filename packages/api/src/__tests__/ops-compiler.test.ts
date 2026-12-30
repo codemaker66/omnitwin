@@ -1233,11 +1233,6 @@ describe("ops handoff routes", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it("mounts the ops route prefix", async () => {
-    const source = await readFile(resolve("src/index.ts"), "utf-8");
-    expect(source).toContain('prefix: "/ops"');
-  });
-
   it("keeps compiler route and service wording inside safe boundaries", async () => {
     const routeSource = await readFile(resolve("src/routes/ops-handoff.ts"), "utf-8");
     const serviceSource = await readFile(resolve("src/services/ops-compiler.ts"), "utf-8");

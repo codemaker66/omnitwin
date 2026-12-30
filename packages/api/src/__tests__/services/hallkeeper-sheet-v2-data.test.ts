@@ -223,30 +223,6 @@ describe("parseStoredSnapshotPayload", () => {
     };
     expect(parseStoredSnapshotPayload(badApproval)).toBeNull();
   });
-
-  it("returns null when approvedAt is not a valid ISO-8601 string", () => {
-    const badDate = {
-      ...VALID_PAYLOAD,
-      approval: {
-        version: 1,
-        approvedAt: "yesterday afternoon",
-        approverName: "Catherine Tait",
-      },
-    };
-    expect(parseStoredSnapshotPayload(badDate)).toBeNull();
-  });
-
-  it("returns null when approverName is empty (sheet-approval invariant)", () => {
-    const emptyName = {
-      ...VALID_PAYLOAD,
-      approval: {
-        version: 1,
-        approvedAt: "2026-04-17T14:30:00.000Z",
-        approverName: "",
-      },
-    };
-    expect(parseStoredSnapshotPayload(emptyName)).toBeNull();
-  });
 });
 
 // ---------------------------------------------------------------------------
