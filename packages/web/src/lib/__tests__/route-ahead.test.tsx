@@ -1,9 +1,15 @@
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import type { RouteObject } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AheadLoadable } from "../lazy-with-preload.js";
-import { codeForAddress, installRouteIntent, ROUTE_IDLE_MS, ROUTE_REST_MS, SCROLLING_MS, useCodeWhenIdle, type RouteCodeHandle } from "../route-ahead.js";
+import {
+  bringCodeNow, CODE_FIRST_MS, codeAheadSince, codeForAddress, hearDepartures, hearPresses, installRouteIntent, ROUTE_IDLE_MS, ROUTE_REST_MS, SCROLLING_MS, STANDS_STILL_MS, useCodeWhenIdle,
+  type RouteCodeHandle,
+} from "../route-ahead.js";
+
+const { nextPageOnItsWay } = vi.hoisted(() => ({ nextPageOnItsWay: vi.fn(() => false) }));
+vi.mock("../new-page.js", () => ({ nextPageOnItsWay }));
 
 function pageCode(): AheadLoadable & { readonly preloadAhead: ReturnType<typeof vi.fn<AheadLoadable["preloadAhead"]>> } {
   return { preload: vi.fn(), preloadAhead: vi.fn<AheadLoadable["preloadAhead"]>(() => Promise.resolve()) };
@@ -34,11 +40,13 @@ function connection(value: { readonly saveData?: boolean; readonly effectiveType
 
 beforeEach(() => {
   vi.useFakeTimers();
-  for (const code of all) code.preloadAhead.mockClear();
+  // An answer that a case has laid ready and not used goes too.
+  for (const code of all) code.preloadAhead.mockReset();
 });
 afterEach(() => {
   cleanup();
   document.body.replaceChildren();
+  delete document.documentElement.dataset["pressed"];
   Reflect.deleteProperty(navigator, "connection");
   vi.useRealTimers();
 });
@@ -64,9 +72,13 @@ describe("codeForAddress", () => {
 describe("reaching for a link", () => {
   let stop: () => void = () => undefined;
   const pressed = vi.fn<(address: URL) => void>();
+  hearPresses(pressed);
+  const departed = vi.fn<(address: URL) => void>();
+  hearDepartures(departed);
   beforeEach(() => {
     pressed.mockClear();
-    stop = installRouteIntent(routes, pressed);
+    departed.mockClear();
+    stop = installRouteIntent(routes);
   });
   afterEach(() => { stop(); });
 
@@ -137,6 +149,23 @@ describe("reaching for a link", () => {
     down(control(`<a href="${window.location.pathname}${window.location.search}#enquire">Enquire</a>`));
     down(control('<a href="https://example.test/diary">Another site</a>'));
     expect(pressed).toHaveBeenCalledTimes(1);
+  });
+
+  it("has ornaments stand still from a press on, and go on when no page has come", () => {
+    const still = (): boolean => document.documentElement.matches("[data-pressed]");
+    const link = control('<a href="/diary">Diary</a>');
+    over(link);
+    vi.advanceTimersByTime(ROUTE_REST_MS);
+    expect(still()).toBe(false);
+    down(link, "touch");
+    expect(still()).toBe(true);
+    // Pressed again meanwhile, they wait for this one.
+    vi.advanceTimersByTime(STANDS_STILL_MS - 1);
+    down(link, "touch");
+    vi.advanceTimersByTime(STANDS_STILL_MS - 1);
+    expect(still()).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(still()).toBe(false);
   });
 
   it("serves a button that names the address it opens", () => {
@@ -229,6 +258,27 @@ describe("reaching for a link", () => {
     expect.assertions(1);
   });
 
+  // What is called off at a departure must not be called off for a finger that only scrolls.
+  it("tells of a departure at the click alone, after its press, whichever line it comes on", () => {
+    const link = control('<a href="/diary">Diary</a>');
+    over(link);
+    vi.advanceTimersByTime(ROUTE_REST_MS);
+    down(link, "touch");
+    link.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true, pointerType: "touch" }));
+    expect(pressed).toHaveBeenCalledTimes(1);
+    expect(departed).not.toHaveBeenCalled();
+    click(link);
+    expect(departed.mock.calls.map(([address]) => address.pathname)).toEqual(["/diary"]);
+    expect(pressed.mock.invocationCallOrder.at(-1)).toBeLessThan(departed.mock.invocationCallOrder[0] ?? 0);
+    // One that opens elsewhere, or a place on this page, leaves nothing.
+    click(link, { ctrlKey: true });
+    click(control(`<a href="${window.location.pathname}${window.location.search}#enquire">Enquire</a>`));
+    expect(departed).toHaveBeenCalledTimes(1);
+    connection({ effectiveType: "3g" });
+    click(link);
+    expect(departed).toHaveBeenCalledTimes(2);
+  });
+
   it("leaves a press alone that opens the page in another tab", () => {
     const link = control('<a href="/diary">Diary</a>');
     link.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse", button: 0, ctrlKey: true }));
@@ -245,6 +295,54 @@ describe("reaching for a link", () => {
     vi.advanceTimersByTime(1_000);
     down(link);
     expect(diary.preloadAhead).not.toHaveBeenCalled();
+  });
+});
+
+describe("bringCodeNow", () => {
+  /** Whether what it answers has settled. */
+  function settledNow(code: readonly AheadLoadable[]): () => Promise<boolean> {
+    let settled = false;
+    void bringCodeNow(code).then(() => { settled = true; });
+    return async () => { await vi.advanceTimersByTimeAsync(0); return settled; };
+  }
+
+  it("asks for all of it together, and says when the last of it is here", async () => {
+    let here: () => void = () => undefined;
+    desk.preloadAhead.mockImplementationOnce(() => new Promise<void>((resolve) => { here = resolve; }));
+    const settled = settledNow([desk, diary]);
+    expect(desk.preloadAhead).toHaveBeenCalledTimes(1);
+    expect(diary.preloadAhead).toHaveBeenCalledTimes(1);
+    expect(await settled()).toBe(false);
+    here();
+    expect(await settled()).toBe(true);
+  });
+
+  it("holds nobody up for longer than a second", async () => {
+    desk.preloadAhead.mockImplementationOnce(() => new Promise<void>(() => undefined));
+    const settled = settledNow([desk]);
+    await vi.advanceTimersByTimeAsync(CODE_FIRST_MS - 1);
+    expect(await settled()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await settled()).toBe(true);
+  });
+
+  it.each([
+    ["Data Saver is on", { saveData: true, effectiveType: "4g" }],
+    ["the line is slow", { effectiveType: "3g" }],
+  ])("asks for nothing when %s, and holds nobody up", async (_when, value) => {
+    connection(value);
+    expect(await settledNow([desk])()).toBe(true);
+    expect(desk.preloadAhead).not.toHaveBeenCalled();
+  });
+
+  it("asks for nothing in a tab nobody is looking at", async () => {
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    try {
+      expect(await settledNow([desk])()).toBe(true);
+      expect(desk.preloadAhead).not.toHaveBeenCalled();
+    } finally {
+      visibility.mockRestore();
+    }
   });
 });
 
@@ -287,6 +385,94 @@ describe("useCodeWhenIdle", () => {
     render(<Finished />).unmount();
     await settle();
     expect(desk.preloadAhead).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["before the wait is over", ROUTE_IDLE_MS - 1, 0],
+    ["in the moment before the first is asked for", ROUTE_IDLE_MS + 1, 0],
+    ["while the first is on its way", ROUTE_IDLE_MS + 5_000, 1],
+  ])("asks for no more once a click has left for another page: %s", async (_when, after, asked) => {
+    const stop = installRouteIntent(routes);
+    let arrived: () => void = () => undefined;
+    desk.preloadAhead.mockImplementationOnce(() => new Promise<void>((resolve) => { arrived = resolve; }));
+    render(<Finished />);
+    const link = document.createElement("a");
+    link.href = "/plan?space=grand-hall";
+    link.addEventListener("click", (event) => { event.preventDefault(); });
+    document.body.append(link);
+    await act(async () => { await vi.advanceTimersByTimeAsync(after); });
+    link.click();
+    expect(codeAheadSince(), "what comes from here on is the next page's own").toBe(Infinity);
+    arrived();
+    await settle();
+    expect(desk.preloadAhead).toHaveBeenCalledTimes(asked);
+    expect(diary.preloadAhead).not.toHaveBeenCalled();
+    expect(codeAheadSince()).toBe(Infinity);
+    stop();
+  });
+
+  // Back from the planner, which is a document of its own, the browser gives the page back as it was left. Back before
+  // another page of the app has come, this one never left the screen.
+  const shown = (persisted: boolean): Event => Object.assign(new Event("pageshow"), { persisted });
+  it.each<[string, () => Event, boolean, number]>([
+    ["given back by the browser begins its list again", () => shown(true), false, 2],
+    ["shown for the first time does not", () => shown(false), false, 1],
+    ["to which somebody comes back before the next has come begins its list again", () => new Event("popstate"), false, 2],
+    ["that Back itself leaves does not", () => new Event("popstate"), true, 1],
+  ])("a page %s", async (_what, event, leaves, asked) => {
+    nextPageOnItsWay.mockReturnValue(leaves);
+    const stop = installRouteIntent(routes);
+    let arrived: () => void = () => undefined;
+    desk.preloadAhead.mockImplementationOnce(() => new Promise<void>((resolve) => { arrived = resolve; }));
+    render(<Finished />);
+    const link = document.createElement("a");
+    link.href = "/plan?space=grand-hall";
+    link.addEventListener("click", (event) => { event.preventDefault(); });
+    document.body.append(link);
+    await settle();
+    link.click();
+    arrived();
+    await settle();
+    expect(diary.preloadAhead, "the click ended the list").not.toHaveBeenCalled();
+    act(() => { window.dispatchEvent(event()); });
+    await settle();
+    expect(desk.preloadAhead).toHaveBeenCalledTimes(asked);
+    expect(diary.preloadAhead).toHaveBeenCalledTimes(asked - 1);
+    expect(codeAheadSince() < Infinity).toBe(asked === 2);
+    nextPageOnItsWay.mockReturnValue(false);
+    stop();
+  });
+
+  it("begins again where the visitor goes on to while it stays on the screen", async () => {
+    const stop = installRouteIntent(routes);
+    function Standing({ place }: { readonly place: string }): ReactElement {
+      useCodeWhenIdle(next, place);
+      return <a href="/diary" onClick={(event) => { event.preventDefault(); }}>Diary</a>;
+    }
+    const page = render(<Standing place="desk" />);
+    fireEvent.click(page.getByRole("link"));
+    await settle();
+    expect(desk.preloadAhead, "the click ended the list").not.toHaveBeenCalled();
+    diary.preloadAhead.mockClear();
+    page.rerender(<Standing place="diary" />);
+    await settle();
+    expect(desk.preloadAhead).toHaveBeenCalledTimes(1);
+    expect(diary.preloadAhead).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it("goes on after a finger that came down on a link only to scroll", async () => {
+    const stop = installRouteIntent(routes);
+    render(<Finished />);
+    const link = document.createElement("a");
+    link.href = "/plan?space=grand-hall";
+    document.body.append(link);
+    link.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "touch" }));
+    link.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true, pointerType: "touch" }));
+    await settle();
+    expect(desk.preloadAhead).toHaveBeenCalledTimes(1);
+    expect(diary.preloadAhead).toHaveBeenCalledTimes(1);
+    stop();
   });
 
   it("waits until a hidden tab is looked at", async () => {

@@ -8,6 +8,7 @@ import { ApiError } from "../../../api/client.js";
 import { __resetClockForTests } from "../../../lib/clock-offset.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { msToWallInput, wallInputToMs } from "../../diary/lib/board-time.js";
+import { noteBoundaryHour } from "../lib/boundary-hours.js";
 import { nextBackoffMs } from "../../diary/lib/live-protocol.js";
 
 // ---------------------------------------------------------------------------
@@ -182,6 +183,8 @@ beforeEach(() => {
     venueId: VENUE,
     name: "Elaine",
   });
+  // The hour this venue's day ends at is known, so that each board here reads one day: the cases count its reads.
+  noteBoundaryHour(VENUE, 0);
 });
 
 afterEach(() => {

@@ -103,8 +103,9 @@ export const SHARED_CHECKS_REFRESH_MS = 60_000;
 /**
  * How long a read of the shared checks may go unanswered before it counts as
  * failed, and the sheet says from when the checks on screen are: a half-open
- * connection never answers. An answer that comes after all still lands. The
- * Day Board gives its rota the same time (`ROTA_READ_TIMEOUT_MS`).
+ * connection never answers. An answer that comes after all still lands, until
+ * the read is given up (`READING_LIMIT_MS`). The Day Board gives its rota the
+ * same time (`ROTA_READ_TIMEOUT_MS`).
  */
 export const SHARED_CHECKS_READ_TIMEOUT_MS = 25_000;
 

@@ -50,7 +50,8 @@ trailing spaces to the same 512 bytes (`WEB_VITALS_REPORT_BYTES`, below):
   out, so LCP and TTFB read higher than Chrome's field data (CrUX), which counts the
   near-instant restored and prerendered loads; the report says so above its figures.
   A document from the browser's own cache also reports a TTFB near 0, a value
-  rare in its group (below). The
+  rare in its group (below); so does the planner's page that Chrome or Edge has
+  brought ahead of the press ([how](moving-between-pages.md)), where it is common. The
   cost: CLS and INP are kept at their values when the page is first hidden, and what
   happens after a visitor returns to the tab is not counted. Chrome's field data
   (CrUX) follows a page's whole life, so these two p75s read lower than CrUX's for the
@@ -132,7 +133,7 @@ trailing spaces to the same 512 bytes (`WEB_VITALS_REPORT_BYTES`, below):
   - on what a row shares with the host's request log (below), it then narrows only
     to the ten or more samples of its group, short of the residuals named in this
     section: a value rare in its group (a 100 ms clock's whole hundreds, a load far
-    slower than the rest, a TTFB near 0 from the browser's own cache, a CLS whose
+    slower than the rest, a TTFB near 0 on any page but the planner's, a CLS whose
     screen the log's user agent names), which values go together, and decoys. A row carries nothing that joins it
     to its report's other vitals, so a report's samples may be written apart: an
     Android phone's TTFB with nine iPhones' today, its CLS once nine more Android

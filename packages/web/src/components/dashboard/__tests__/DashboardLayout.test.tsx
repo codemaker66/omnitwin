@@ -132,7 +132,7 @@ describe("DashboardLayout navigation", () => {
     expect(await screen.findByText("Trades Hall")).toBeDefined();
     expect(screen.getByRole("link", { name: "Plan" }).getAttribute("href")).toBe("/plan");
     expect(screen.getByRole("link", { name: "Diary" }).getAttribute("href")).toBe("/diary");
-    expect(screen.getByRole("link", { name: "Hallkeeper" }).getAttribute("href")).toBe("/hallkeeper");
+    expect(screen.getByRole("link", { name: "Hallkeeper" }).getAttribute("href")).toBe("/hallkeeper/today");
     expect(screen.getByRole("button", { name: "Inventory" }).getAttribute("aria-current")).toBe("page");
     expect(screen.queryByRole("button", { name: "Enquiries" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Messages" })).toBeNull();
@@ -141,6 +141,15 @@ describe("DashboardLayout navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Venue settings" }));
     expect(onViewChange).toHaveBeenCalledWith("settings");
     expect(screen.getByRole("button", { name: "More" }).getAttribute("aria-expanded")).toBe("false");
+  });
+
+  // The board keeps the day that somebody has moved it to for as long as it stands. Its own link would change nothing there.
+  it.each(["/hallkeeper/today", "/hallkeeper/rooms"])("opens the Day Board afresh from %s, by the address that forwards to it", async (path) => {
+    renderShell({ path });
+    await screen.findByText("Trades Hall");
+    const link = screen.getByRole("link", { name: "Hallkeeper" });
+    expect(link.getAttribute("aria-current")).toBe("page");
+    expect(link.getAttribute("href")).toBe("/hallkeeper");
   });
 
   it("routes a secondary destination when the shell is used outside DashboardPage", async () => {
@@ -309,6 +318,8 @@ describe("DashboardLayout navigation", () => {
       : Promise.resolve({ name: "Current venue" }));
     renderShell();
     expect(screen.getByText("Opening venue…")).toBeDefined();
+    // One line of the header, whatever it says: a second one moved the page below it on a phone.
+    expect(document.querySelector(".dashboard-layout-venue")?.children).toHaveLength(1);
     act(() => { useAuthStore.getState().setUser({ ...admin, venueId: "venue-b" }); });
     expect(await screen.findByText("Current venue")).toBeDefined();
     await act(async () => { resolveOld?.({ name: "Old venue" }); await Promise.resolve(); });
@@ -796,6 +807,18 @@ describe("DashboardLayout orientation", () => {
     expect(mocks.venue).toHaveBeenCalledTimes(2);
   });
 
+  it("says a known name at once when the account's venue changes while the one before is still being read", async () => {
+    renderView("proposals").unmount();
+    await waitFor(() => { expect(mocks.venue).toHaveBeenCalledTimes(1); });
+    mocks.venue.mockReturnValue(new Promise(() => undefined));
+    useAuthStore.getState().setUser({ ...admin, venueId: "00000000-0000-4000-8000-0000000000ee" });
+    renderView("proposals");
+    expect(screen.getByText("Opening venue…")).toBeDefined();
+    act(() => { useAuthStore.getState().setUser(admin); });
+    expect(screen.getByText("Trades Hall")).toBeDefined();
+    expect(screen.queryByText("Opening venue…")).toBeNull();
+  });
+
   it("says in the header when an account is not connected to a venue, and reads no venue", () => {
     useAuthStore.getState().setUser({ ...admin, venueId: null });
     renderView("proposals");
@@ -908,7 +931,7 @@ describe("DashboardLayout orientation", () => {
     useAuthStore.getState().setUser(admin);
     mocks.venue.mockReturnValue(new Promise(() => undefined));
     renderView("proposals");
-    expect(screen.getByText("Your venue")).toBeDefined();
+    expect(screen.getByText("Opening venue…")).toBeDefined();
     expect(screen.queryByText("Trades Hall")).toBeNull();
   });
 

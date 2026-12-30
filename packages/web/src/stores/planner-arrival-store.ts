@@ -65,8 +65,16 @@ export interface PlannerArrivalState {
    * Null until a lift, and again from the next arrival. Shown on the arrival's announcer as data-lift-cause.
    */
   readonly liftCause: PlannerLiftCause | null;
+  /**
+   * The drawn hall's photographs are here, or will not come: said by what started them ahead of its 3D scene
+   * (planner-route-start.ts), or by the hall as it counts in the last of them (hall-view-store.ts). The curtain waits
+   * for them, so nothing large is asked for before. True while the person stays in the planner: the browser keeps them
+   * for the next arrival.
+   */
+  readonly photographsHere: boolean;
   readonly beginArrival: (initial?: PlannerArrivalPatch) => number;
   readonly updateArrival: (patch: PlannerArrivalPatch) => void;
+  readonly markPhotographsHere: () => void;
   readonly registerSceneMount: () => () => void;
   /** Starts the curtain's dissolve, for the gate unless the ceiling is named. */
   readonly markRevealing: (sessionId?: number, cause?: PlannerLiftCause) => void;
@@ -91,6 +99,7 @@ const INITIAL_STATE = {
   sceneMounted: false,
   liftedForScreen: false,
   liftCause: null as PlannerLiftCause | null,
+  photographsHere: false,
 };
 
 /** What lifts an arrival's curtain: the scene's gate on the room as drawn, or the 16 s ceiling (T-866). */
@@ -145,6 +154,9 @@ export const usePlannerArrivalStore = create<PlannerArrivalState>()((set, get) =
       headingOverride: nextHeading,
       workingOverride: nextWorking,
     });
+  },
+  markPhotographsHere: () => {
+    if (!get().photographsHere) set({ photographsHere: true });
   },
   registerSceneMount: () => {
     // A screen's lift ended the last arrival (an access card, an event link's chooser): the room mounting now would

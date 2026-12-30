@@ -685,7 +685,8 @@ describe("an open sheet keeps up with the shared checks", () => {
       await says(words("09:00"));
       await row(false);
 
-      await pass(10_000);
+      // Within the 35 seconds after which a reading is given up (api/reading-limit.ts).
+      await pass(8_000);
       await act(async () => { held.resolve("take"); await held.promise; });
       await row(true);
       expect(said()).toBeNull();
