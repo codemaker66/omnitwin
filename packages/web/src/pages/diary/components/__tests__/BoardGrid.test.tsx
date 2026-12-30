@@ -407,6 +407,22 @@ describe("BoardGrid holds and conflicts", () => {
     expect(block?.querySelector(".diary-block-note .diary-block-chip")?.textContent).toBe("Viewing");
   });
 
+  it("says in words that a hold can be confirmed by the venue's rule, before its near decision (T-1116)", () => {
+    const hold = { kind: "hold", state: "hold", rank: 1, decisionAt: "2026-09-10T11:00:00Z", clientName: "Fiona MacLeod" } as const;
+    const entries = [
+      booking("ready", ROOM_A, "2026-09-10T09:00:00Z", "2026-09-10T15:00:00Z", hold),
+      booking("waiting", ROOM_B, "2026-09-10T09:00:00Z", "2026-09-10T15:00:00Z", hold),
+      booking("done", ROOM_C, "2026-09-10T09:00:00Z", "2026-09-10T15:00:00Z"),
+    ];
+    render(<BoardGrid {...props} conflictSeverity={new Map()} entries={entries} readyIds={new Set(["ready", "done"])} nowMs={Date.parse("2026-09-09T09:00:00Z")} />);
+    const ready = document.getElementById("diary-block-ready");
+    expect(ready?.querySelector(".diary-block-note")?.textContent).toBe("Ready to confirm");
+    expect(ready?.getAttribute("aria-label")).toMatch(/, Decides tomorrow, Ready to confirm/u);
+    expect(document.querySelector("#diary-block-waiting .diary-block-ready")).toBeNull();
+    // Confirmed since the list was read: nothing is left to confirm.
+    expect(document.getElementById("diary-block-done")?.getAttribute("aria-label")).not.toContain("Ready to confirm");
+  });
+
   it("gives every conflict edge its word", () => {
     render(<BoardGrid {...props} entries={[at("clash", ROOM_A), at("review", ROOM_B), at("clear", ROOM_C)]}
       conflictSeverity={new Map<string, ConflictSeverity>([["clash", "blocking"], ["review", "warning"]])} />);

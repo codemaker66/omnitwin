@@ -1,0 +1,86 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/floor-work-its-author.spec.ts e2e/planner-submit.spec.ts e2e/proposal-contract.spec.ts e2e/proposal-deposit.spec.ts src/__tests__/EventDayOpsPage.work-kept.test.tsx src/__tests__/ProposalPreviewPage.test.tsx src/__tests__/app-frame.test.tsx src/__tests__/dashboard.test.ts src/__tests__/front-door-routes.test.tsx src/__tests__/splat-access.test.tsx src/api/__tests__/room-layout-timeline-api.test.ts src/api/proposals.ts src/api/room-layout-timeline.ts src/components/__tests__/placement-violation-sweep.equivalence.test.ts src/components/auth/__tests__/GuardedPagePreload.test.tsx src/components/auth/__tests__/InternalEventRoute.test.tsx src/components/bill-to/BillToBody.tsx src/components/bill-to/__tests__/bill-to-form.test.ts src/components/bill-to/bill-to-form.ts src/components/bill-to/use-bill-to.ts src/components/dashboard/LoadoutDetail.tsx src/components/dashboard/ProposalsDesk.tsx src/components/dashboard/VenueSettings.tsx src/components/dashboard/__tests__/ProposalsDesk.payments.test.tsx src/components/dashboard/__tests__/ProposalsDesk.steps.test.tsx src/components/dashboard/__tests__/desk-words.test.ts src/components/dashboard/desk-words.ts src/components/dashboard/enquiries/EnquiryPanel.tsx src/components/dashboard/enquiries/__tests__/letter-day.test.ts src/components/dashboard/enquiries/__tests__/reply-letter.test.ts src/components/dashboard/enquiries/__tests__/use-reply-alarm.test.ts src/components/dashboard/enquiries/enquiry-desk-format.ts src/components/dashboard/enquiries/letter-day.ts src/components/dashboard/enquiries/reply-letter.ts src/components/dashboard/inventory/InventoryPicture.tsx src/components/dashboard/nights/NightPhotos.tsx src/components/dashboard/payment-plan/__tests__/payments-css.test.tsx src/components/dashboard/proposals/BillTo.tsx src/components/dashboard/proposals/ComposerPayments.tsx src/components/dashboard/proposals/DepositPanel.tsx src/components/dashboard/proposals/ProposalPanel.tsx src/components/dashboard/proposals/RecordedPayments.tsx src/components/dashboard/proposals/__tests__/AgreedStanding.test.tsx src/components/dashboard/proposals/__tests__/BillTo.test.tsx src/components/dashboard/proposals/__tests__/payment-format.test.ts src/components/dashboard/proposals/__tests__/payments-draft.test.ts src/components/dashboard/proposals/__tests__/proposal-memory.test.ts src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts src/components/dashboard/proposals/payment-format.ts src/components/dashboard/proposals/payments-draft.ts src/components/dashboard/proposals/proposal-memory.ts src/components/dashboard/proposals/proposals-desk-format.ts src/components/dashboard/proposals/standing-format.ts src/components/dashboard/rota/__tests__/RotaView.test.tsx src/components/editor/__tests__/EventDetailsPanel.closing.test.tsx src/components/editor/__tests__/VisitorPlanLinkActions.test.tsx src/components/editor/cockpit/ChromeFold.tsx src/components/editor/cockpit/ReferenceRoomHeader.tsx src/components/editor/cockpit/SceneOutliner.tsx src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx src/components/editor/cockpit/__tests__/LightingLensPanel.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx src/components/guest-list/GuestAvatar.tsx src/components/guest-list/TableRingPrint.tsx src/components/hallkeeper/HallkeeperWorkspace.tsx src/components/hallkeeper/RoomPlanReference.tsx src/components/planner-chrome/CatalogueCard.tsx src/components/planner-chrome/RailCard.tsx src/components/planner-chrome/SlateCrest.tsx src/components/planner-hud/FirstOpen.tsx src/components/planner-hud/Hand.tsx src/components/planner-hud/HudSheets.tsx src/components/proposal/ClientBillTo.tsx src/components/proposal/ProposalDocument.tsx src/components/proposal/__tests__/ClientBillTo.test.tsx src/components/proposal/__tests__/standing-words.test.ts src/components/proposal/standing-words.ts src/components/shared/FurnitureCataloguePreview.tsx src/components/shared/RouteArrival.tsx src/components/shared/SiteImage.tsx src/components/shared/__tests__/PageOpening.test.tsx src/components/shared/__tests__/SiteImage.test.tsx src/constants/__tests__/scale.test.ts src/data/room-card-facts.ts src/data/room-geometries.ts src/features/trades-house/convener/ConvenerPainting.tsx src/hooks/__tests__/use-room-layout-timeline.test.tsx src/hooks/use-planner-draft-claim.ts src/hooks/use-room-layout-timeline.ts src/lib/__tests__/auto-layout.test.ts src/lib/__tests__/camera-tour.test.ts src/lib/__tests__/circulation-scene.test.ts src/lib/__tests__/circulation.test.ts src/lib/__tests__/cockpit-cost-model.test.ts src/lib/__tests__/cockpit-flow-panel-model.test.ts src/lib/__tests__/dissolve-channel.test.ts src/lib/__tests__/dmx.test.ts src/lib/__tests__/event-linked-layouts.test.ts src/lib/__tests__/floor-names.test.ts src/lib/__tests__/guest-flow-layout-input.test.ts src/lib/__tests__/guideline.test.ts src/lib/__tests__/layout-timeline.test.ts src/lib/__tests__/live-aisles.test.ts src/lib/__tests__/photometrics.test.ts src/lib/__tests__/placement-edit.test.ts src/lib/__tests__/placement.test.ts src/lib/__tests__/planner-features.test.ts src/lib/__tests__/push-alerts.test.ts src/lib/__tests__/replace.test.ts src/lib/__tests__/room-card-copy.test.ts src/lib/__tests__/room-layout-timeline-ui.test.ts src/lib/__tests__/room-resolve-model.test.ts src/lib/__tests__/table-group-imported-defaults.test.ts src/lib/__tests__/theatre-rear-walkway.test.ts src/lib/__tests__/time-machine.test.ts src/lib/__tests__/use-spring-value.test.ts src/lib/auto-layout.ts src/lib/blueprint/__tests__/reducer.test.ts src/lib/blueprint/reducer.ts src/lib/camera-tour.ts src/lib/catalogue.ts src/lib/change-history-model.ts src/lib/circulation-scene.ts src/lib/circulation.ts src/lib/cockpit-flow-panel-model.ts src/lib/dissolve-channel.ts src/lib/dmx.ts src/lib/event-linked-layouts.ts src/lib/floor-names.ts src/lib/gdtf.ts src/lib/guest-flow-layout-input.ts src/lib/guest-list/__tests__/no-names-leave.test.ts src/lib/guest-list/after-a-name.ts src/lib/guest-list/paper.ts src/lib/guest-list/table-ring-layout.ts src/lib/layout-timeline.ts src/lib/live-aisles.ts src/lib/mvr.ts src/lib/native-frame-pacer.ts src/lib/native-gpu-error-watch.ts src/lib/photometrics.ts src/lib/place-in-hand.ts src/lib/placement-edit.ts src/lib/placement-moves.ts src/lib/placement.ts src/lib/planner-claim.ts src/lib/planner-page-lock.ts src/lib/push-alerts.ts src/lib/reference-scene-model.ts src/lib/replace.ts src/lib/rigging.ts src/lib/room-card-copy.ts src/lib/room-layout-timeline-ui.ts src/lib/room-resolve-model.ts src/lib/runtime-visual-asset.ts src/lib/set-down/__tests__/analysis.test.ts src/lib/set-down/__tests__/reflections.test.ts src/lib/set-down/__tests__/render-figures.test.ts src/lib/set-down/__tests__/room-acoustics.test.ts src/lib/set-down/__tests__/tail.test.ts src/lib/set-down/analysis.ts src/lib/set-down/bodies.ts src/lib/set-down/room-acoustics.ts src/lib/set-down/rooms.ts src/lib/snap-guide.ts src/lib/theatre-layout.ts src/lib/time-machine.ts src/lib/use-spring-value.ts src/pages/ProposalPreviewPage.tsx src/pages/RoomsHomePage.tsx src/pages/TradesHouseCraftQuizPage.tsx src/pages/__tests__/SheetCheckPage.test.tsx src/pages/demo/DemoShowcasePage.tsx src/pages/diary/components/BoardGrid.tsx src/pages/diary/components/BoardOverview.tsx src/pages/fresh/EnquiryRoomStage.tsx src/pages/fresh/FreshPage.tsx src/pages/fresh/__tests__/fresh.test.tsx src/pages/hallkeeper/DayBoardPage.tsx src/pages/hallkeeper/DayBoardRooms.tsx src/pages/hallkeeper/DayBoardSlotDetail.tsx src/pages/hallkeeper/HallkeeperRoomPlansPage.tsx src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/pages/hallkeeper/night/NightPhotographs.tsx src/stores/__tests__/editor-store-event-kind.test.ts src/test/__tests__/page-waits.test.tsx src/test/__tests__/react-turns.test.tsx src/test/each-drawing.ts src/test/page-waits.ts src/test/react-turns.ts src/test/vitest-setup.ts vitest.config.ts"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/admin-dietary-retention.test.ts src/__tests__/ai-assistant-anthropic.test.ts src/__tests__/bill-to-postgres.test.ts src/__tests__/eval-support.test.ts src/__tests__/hallkeeper-pdf-v2.test.ts src/__tests__/helpers/confirm-rule-db.ts src/__tests__/helpers/connection-wait-cases.ts src/__tests__/inventory-reservation-projection.test.ts src/__tests__/jobs-health.test.ts src/__tests__/jobs-sentry-scope-postgres.test.ts src/__tests__/jobs-two-process-postgres.test.ts src/__tests__/long-request.test.ts src/__tests__/money.test.ts src/__tests__/observability/event-bus.test.ts src/__tests__/people-erasure-postgres.test.ts src/__tests__/people-erasure-spine-links-postgres.test.ts src/__tests__/people-erasure-text.test.ts src/__tests__/people-retention-switch.test.ts src/__tests__/phase-layout-snapshot-postgres.test.ts src/__tests__/pool-work-after-a-commit.test.ts src/__tests__/proposal-close-links-postgres.test.ts src/__tests__/proposal-layout-snapshot.test.ts src/__tests__/public-discovery.test.ts src/__tests__/room-layout-timeline-routes.test.ts src/__tests__/run-cleanup.test.ts src/__tests__/schedule-standing-postgres.test.ts src/__tests__/schedule-standing.test.ts src/__tests__/seed-canonical-assets-postgres.test.ts src/__tests__/services/review-sessions.test.ts src/__tests__/state-machine.test.ts src/__tests__/state-machines/config-review-exhaustive.test.ts src/__tests__/ws/layout-live.test.ts src/db/seed.ts src/evals/eval-support.ts src/lib/venue-site.ts src/observability/event-bus.ts src/observability/subscribers.ts src/routes/admin.ts src/routes/ai-assistant.ts src/routes/contracts.ts src/routes/conversations.ts src/routes/enquiry-summary-draft.ts src/routes/event-architect.ts src/routes/event-mission-control.ts src/routes/proposal-message-draft.ts src/routes/proposals.ts src/routes/public-web-vitals.ts src/routes/room-layout-timeline.ts src/routes/uploads.ts src/routes/window-proposals.ts src/scripts/__tests__/publish-splat-tiles.test.ts src/scripts/check-required-postgres-suites.ts src/scripts/publish-splat-tiles.ts src/scripts/run-cleanup.ts src/scripts/run-event-brief-eval.ts src/services/ai-assistant.ts src/services/anthropic-draft-adapter.ts src/services/bill-to.ts src/services/calendar-conflicts.ts src/services/desk-deposits.ts src/services/event-binding.ts src/services/event-day-staff-words.ts src/services/event-mission-control.ts src/services/event-plan-lifecycle.ts src/services/event-sheet-extractor.ts src/services/event-spine-invariant.ts src/services/inventory-reservation-projection.ts src/services/jobs/health.ts src/services/jobs/kinds/selftest.ts src/services/jobs/runtime.ts src/services/jobs/worker.ts src/services/manifest-generator-v2.ts src/services/money.ts src/services/page-check.ts src/services/people-erasure-text.ts src/services/people-erasure.ts src/services/people-organisations.ts src/services/people-records.ts src/services/people-retention.ts src/services/proposal-layout-snapshot.ts src/services/public-discovery.ts src/services/public-mcp-budget.ts src/services/push.ts src/services/review-sessions.ts src/services/rota.ts src/services/sheet-pdf/blocks.ts src/services/sheet-pdf/style.ts src/services/sheet-snapshot.ts src/services/shortcode.ts src/services/web-vitals.ts src/services/window-proposals.ts src/state-machines/config-review.ts src/state-machines/enquiry.ts src/ws/layout-live.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/action-log-batch.test.ts src/__tests__/ai-draft-commitments.test.ts src/__tests__/ai-usage.test.ts src/__tests__/artifact-type.test.ts src/__tests__/asset-catalogue.test.ts src/__tests__/asset-version.test.ts src/__tests__/bill-to.test.ts src/__tests__/booking.test.ts src/__tests__/canonical-layout-snapshot.test.ts src/__tests__/client-event-schedule.test.ts src/__tests__/client-file.test.ts src/__tests__/configuration-review.test.ts src/__tests__/configuration-sheet-snapshot.test.ts src/__tests__/configuration.test.ts src/__tests__/data-sufficiency.test.ts src/__tests__/enquiry-letter.test.ts src/__tests__/enquiry-module-imports.test.ts src/__tests__/enquiry.test.ts src/__tests__/event-name.test.ts src/__tests__/event-plan-lifecycle.test.ts src/__tests__/event-requirements.test.ts src/__tests__/event-sheet-rendering.test.ts src/__tests__/evidence-runtime.test.ts src/__tests__/furniture.test.ts src/__tests__/hallkeeper-accessories.test.ts src/__tests__/hallkeeper-instructions.test.ts src/__tests__/inventory-reservations.test.ts src/__tests__/layout-proof-object.test.ts src/__tests__/layout-validator-stacks.test.ts src/__tests__/omnitwin-foundry.test.ts src/__tests__/placement-containment.test.ts src/__tests__/plan-rows-derivation.golden.test.ts src/__tests__/plan-rows.test.ts src/__tests__/proposal-template.test.ts src/__tests__/review-gate.test.ts src/__tests__/room-layout-timeline.test.ts src/__tests__/runtime-composition-decision.test.ts src/__tests__/runtime-qa-record.test.ts src/__tests__/scene.test.ts src/__tests__/schedule.test.ts src/__tests__/space.test.ts src/__tests__/trades-hall-room-floors.test.ts src/__tests__/trades-hall-venue-truth.test.ts src/__tests__/twin.test.ts src/__tests__/user.test.ts src/ai-draft-commitments.ts src/ai-draft-review.ts src/asset-version.ts src/bill-to.ts src/capture-control.ts src/competitor-watch.ts src/configuration.ts src/diary-command.ts src/enquiry-letter.ts src/event-sheet-rendering.ts src/furniture.ts src/omnitwin-foundry-intake-admission.ts src/omnitwin-foundry.ts src/payments.ts src/room-layout-timeline.ts src/runtime-composition-decision.ts src/staff-rota-checks.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    }
+  }
+}

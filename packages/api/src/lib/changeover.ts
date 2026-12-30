@@ -1,9 +1,12 @@
 import {
   ChangeoverSchema,
   SETUP_PHASES,
+  TABLE_DRESSING_PARTS,
   WITH_CHAIRS,
   ZONES,
+  approvedNumbers,
   defaultPhaseForCategory,
+  tablesWith,
   type Changeover,
   type ChangeoverFootprint,
   type ChangeoverItem,
@@ -13,6 +16,7 @@ import {
   type HallkeeperFloorPlan,
   type HallkeeperSheetV2,
   type SetupPhase,
+  type TableDressingPart,
   type Zone,
 } from "@omnitwin/types";
 import { classifyZoneV2, roomFrameOf, type RoomDimensions } from "../services/spatial-classifier-v2.js";
@@ -32,6 +36,15 @@ import { classifyZoneV2, roomFrameOf, type RoomDimensions } from "../services/sp
 // piece is known by its catalogue entry and named as the next layout names
 // it, so an entry renamed between the two is one item, not a strike and a
 // re-set.
+//
+// What the plan dresses the tables with is counted from the same rows. A cloth
+// is a line of its own. A place setting and a centrepiece have none, so they
+// are counted by the tables that have them ("Tables with a dinner place
+// setting"), and so is a chair style. Which chairs change tables nobody can say
+// from that: the style is words on a table, not a piece on the plan. So the
+// card gives a style's two numbers and calls neither of them work. A sheet
+// frozen before its lines said how its tables are dressed says nothing of them
+// here either.
 //
 // Which parts of the room change is said only when both sides were placed
 // the same way: with both plans, each piece where it stands, in one room
@@ -88,6 +101,8 @@ interface Kind {
 interface ItemTally extends Kind {
   phase: SetupPhase;
   isAccessory: boolean;
+  /** What of the tables' dressing it counts; null for a thing that has a line of its own. */
+  readonly dressing: TableDressingPart | null;
   total: number;
   readonly zones: Map<Zone, number>;
 }
@@ -146,12 +161,12 @@ function kindOf(reading: Reading, piece: PlanObject): Kind {
 
 function tallyItems(sheet: HallkeeperSheetV2, reading: Reading): Map<string, ItemTally> {
   const items = new Map<string, ItemTally>();
-  const add = (kind: Kind, phase: SetupPhase, zone: Zone | null, qty: number, isAccessory: boolean): void => {
+  const add = (kind: Kind, phase: SetupPhase, zone: Zone | null, qty: number, isAccessory: boolean, dressing: TableDressingPart | null = null): void => {
     const name = !reading.chairsByName && !isAccessory && kind.category === CHAIR_CATEGORY ? CHAIRS : kind.name;
     const key = itemKey(name, kind.category);
     let tally = items.get(key);
     if (tally === undefined) {
-      tally = { name, category: kind.category, phase, isAccessory, total: 0, zones: new Map() };
+      tally = { name, category: kind.category, phase, isAccessory, dressing, total: 0, zones: new Map() };
       items.set(key, tally);
     }
     if ((PHASE_ORDER.get(phase) ?? 0) < (PHASE_ORDER.get(tally.phase) ?? 0)) tally.phase = phase;
@@ -161,6 +176,7 @@ function tallyItems(sheet: HallkeeperSheetV2, reading: Reading): Map<string, Ite
   };
 
   const plan = sheet.floorPlan ?? null;
+  const onPlan = approvedNumbers(sheet.lineChanges);
   // The phase each placed piece is set in, from the row that places it. A
   // chair folded into its table's row is set with the furniture.
   const phaseOf = new Map<string, SetupPhase>();
@@ -172,6 +188,10 @@ function tallyItems(sheet: HallkeeperSheetV2, reading: Reading): Map<string, Ite
         if (row.isAccessory) {
           add(row, phase.phase, null, row.qty, true);
           continue;
+        }
+        for (const said of row.dressing ?? []) {
+          const name = tablesWith(said);
+          if (name !== null) add({ name, category: said.part === "chairs" ? CHAIR_CATEGORY : "decor" }, "dress", null, said.tables, true, said.part);
         }
         if (plan !== null) {
           for (const position of row.positions) phaseOf.set(position.objectId, phase.phase);
@@ -185,15 +205,30 @@ function tallyItems(sheet: HallkeeperSheetV2, reading: Reading): Map<string, Ite
           continue;
         }
         add({ name: table, category: row.category }, phase.phase, null, row.qty, false);
-        add({ name: CHAIRS, category: CHAIR_CATEGORY }, defaultPhaseForCategory(CHAIR_CATEGORY), null, row.qty * Number(each), false);
+        add({ name: CHAIRS, category: CHAIR_CATEGORY }, defaultPhaseForCategory(CHAIR_CATEGORY), null, onPlan(row) * Number(each), false);
       }
     }
   }
   const frame = reading.frame;
+  const zoneOf = (piece: PlanObject): Zone | null => (frame === null ? null : classifyZoneV2(piece.x, piece.z, frame));
   for (const piece of plan?.objects ?? []) {
     const kind = kindOf(reading, piece);
-    add(kind, phaseOf.get(piece.objectId) ?? defaultPhaseForCategory(kind.category),
-      frame === null ? null : classifyZoneV2(piece.x, piece.z, frame), 1, false);
+    add(kind, phaseOf.get(piece.objectId) ?? defaultPhaseForCategory(kind.category), zoneOf(piece), 1, false);
+  }
+  // A line the venue changed after the plan was approved holds another number
+  // of its pieces than the plan has (@omnitwin/types sheet-line-changes.ts):
+  // more of them stand with the first, and fewer are taken from the last. The
+  // chairs at a table stay as they were approved.
+  const placed = new Map((plan?.objects ?? []).map((piece) => [piece.objectId, piece]));
+  for (const { phase, row } of plan === null ? [] : sheet.phases.flatMap((phase) => phase.zones.flatMap((zone) => zone.rows.map((row) => ({ phase: phase.phase, row }))))) {
+    const more = row.qty - onPlan(row);
+    if (row.isAccessory || more === 0) continue;
+    const own = row.positions.flatMap((position) => placed.get(position.objectId) ?? []);
+    const first = own[0];
+    if (first === undefined) continue;
+    const kind = kindOf(reading, first);
+    if (more > 0) add(kind, phase, zoneOf(first), more, false);
+    else for (const piece of own.slice(more)) add(kind, phase, zoneOf(piece), -1, false);
   }
   return items;
 }
@@ -201,7 +236,7 @@ function tallyItems(sheet: HallkeeperSheetV2, reading: Reading): Map<string, Ite
 function changeoverItems(before: HallkeeperSheetV2, after: HallkeeperSheetV2, reading: Reading): ChangeoverItem[] {
   const was = tallyItems(before, reading);
   const now = tallyItems(after, reading);
-  const items: ChangeoverItem[] = [];
+  const items: (ChangeoverItem & { readonly order: number })[] = [];
   for (const key of new Set([...was.keys(), ...now.keys()])) {
     const prior = was.get(key);
     const next = now.get(key);
@@ -222,12 +257,16 @@ function changeoverItems(before: HallkeeperSheetV2, after: HallkeeperSheetV2, re
       before: prior?.total ?? 0,
       after: next?.total ?? 0,
       zones,
+      // The cloths first, then what is laid on them, as the sheet says it.
+      order: shape.dressing === null ? 0 : 1 + TABLE_DRESSING_PARTS.indexOf(shape.dressing),
     });
   }
   return items.sort((a, b) =>
     (PHASE_ORDER.get(a.phase) ?? 0) - (PHASE_ORDER.get(b.phase) ?? 0)
     || Number(a.isAccessory) - Number(b.isAccessory)
-    || naturally(a.name, b.name));
+    || a.order - b.order
+    || naturally(a.name, b.name))
+    .map(({ order: _order, ...item }) => item);
 }
 
 /** How far a piece of this kind turns before it stands as it did. */
@@ -403,12 +442,24 @@ export interface LayoutRef {
   readonly configId: string;
 }
 
-/** What moves when the room goes from the earlier booking's layout to the next one's. */
+/** How many lines of a sheet are at another number than its plan has. */
+function linesChanged(sheet: HallkeeperSheetV2): number {
+  const onPlan = approvedNumbers(sheet.lineChanges);
+  return sheet.phases.flatMap((phase) => phase.zones.flatMap((zone) => zone.rows)).filter((row) => row.qty !== onPlan(row)).length;
+}
+
+/**
+ * What moves when the room goes from the earlier booking's layout to the next
+ * one's. The sheets are given with the lines the venue changed laid over them
+ * (lib/sheet-line-changes.ts) where the caller knows for which events, and the
+ * answer says how many those are only when `sayChangedLines` asks for it.
+ */
 export function changeoverBetween(
   from: LayoutRef,
   to: LayoutRef,
   before: HallkeeperSheetV2,
   after: HallkeeperSheetV2,
+  { sayChangedLines = false }: { readonly sayChangedLines?: boolean } = {},
 ): Changeover {
   const reading = readingOf(before, after);
   const { plan, tooManyPieces } = changeoverPlan(before, after, reading);
@@ -419,5 +470,6 @@ export function changeoverBetween(
     zonesCompared: reading.frame !== null,
     plan,
     tooManyPieces,
+    ...(sayChangedLines ? { changedLines: { from: linesChanged(before), to: linesChanged(after) } } : {}),
   });
 }

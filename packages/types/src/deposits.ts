@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { CurrencySchema, type Currency } from "./pricing.js";
-import { MAX_MINOR_UNIT_AMOUNT } from "./proposal.js";
+import { MAX_DEPOSIT_BASIS_POINTS, MAX_MINOR_UNIT_AMOUNT, depositFromPercent } from "./minor-units.js";
 
 // ---------------------------------------------------------------------------
 // Deposits (Plan 19 L5; goal 06 S6) — a deposit the venue asks for once a
@@ -24,8 +24,7 @@ export const DEPOSIT_BASES = ["amount", "percent"] as const;
 export const DepositBasisSchema = z.enum(DEPOSIT_BASES);
 export type DepositBasis = z.infer<typeof DepositBasisSchema>;
 
-/** 100% in basis points. */
-export const MAX_DEPOSIT_BASIS_POINTS = 10_000;
+export { MAX_DEPOSIT_BASIS_POINTS, depositFromPercent } from "./minor-units.js";
 
 /** Stripe's smallest charge in each supported currency, in minor units. */
 export const STRIPE_MINIMUM_CHARGE_MINOR: Readonly<Record<Currency, number>> = { GBP: 30 };
@@ -46,19 +45,6 @@ export const RequestDepositSchema = z.discriminatedUnion("basis", [
   }).strict(),
 ]);
 export type RequestDeposit = z.infer<typeof RequestDepositSchema>;
-
-/**
- * A percentage of a total in whole minor units, a half penny rounding up.
- * Exact integer arithmetic: the largest total (100,000,000) times 10,000 basis
- * points stays far inside Number.MAX_SAFE_INTEGER.
- */
-export function depositFromPercent(totalMinor: number, basisPoints: number): number {
-  if (!Number.isSafeInteger(totalMinor) || totalMinor < 0) throw new RangeError("total must be a non-negative integer of minor units");
-  if (!Number.isInteger(basisPoints) || basisPoints < 0 || basisPoints > MAX_DEPOSIT_BASIS_POINTS) {
-    throw new RangeError("basis points must be an integer from 0 to 10,000");
-  }
-  return Math.floor((totalMinor * basisPoints + 5_000) / 10_000);
-}
 
 export type DepositAmountRefusal =
   | "no_quote"
@@ -238,8 +224,10 @@ export type DepositDue = (typeof DEPOSIT_DUE_REASONS)[number];
  * - paid, partially_refunded: the client paid what was asked; what the venue
  *   gave back is the venue's own doing. Not due.
  * - refunded: paid, then given back in full. This request can never be paid
- *   again (a settled attempt refuses a second page); asking again takes a
- *   new request. Not due.
+ *   by card again (a settled attempt refuses a second page); asking again
+ *   takes a new request. Not due. While the venue holds part of the deposit
+ *   by its own record, the request reads "requested" (payments.ts), and the
+ *   rest is due.
  */
 export function depositDue(request: { readonly state: DepositRequestState; readonly cancelledAt: string | Date | null }): DepositDue | null {
   if (request.cancelledAt !== null) return null;
