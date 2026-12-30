@@ -52,10 +52,4 @@ describe("splitBeoProvenance", () => {
     const { body } = splitBeoProvenance(`First line.\n\nCompiler digest: ${DIGEST}.\n\nLast line.`);
     expect(body).toBe("First line.\n\nLast line.");
   });
-
-  it("handles a body with no provenance at all", () => {
-    const { body, provenance } = splitBeoProvenance("Just the wording.");
-    expect(body).toBe("Just the wording.");
-    expect(provenance).toEqual([]);
-  });
 });

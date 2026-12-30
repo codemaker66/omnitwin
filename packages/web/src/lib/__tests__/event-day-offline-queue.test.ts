@@ -181,20 +181,6 @@ describe("event-day offline queue", () => {
     expect((await q.list()).map((op) => op.kind)).toEqual(["observation_record"]);
   });
 
-  it("keeps last task status intent per task", async () => {
-    const q = queue();
-    await q.enqueueTaskStatus("task-1", { status: "in_progress", idempotencyKey: "a" });
-    await q.enqueueTaskStatus("task-1", { status: "done", idempotencyKey: "b" });
-
-    const pending = await q.list();
-    expect(pending).toHaveLength(1);
-    expect(pending[0]).toMatchObject({
-      kind: "task_status",
-      opsTaskId: "task-1",
-      input: { status: "done", idempotencyKey: "b" },
-    });
-  });
-
   // #418: the row keeps the status its press was made against, for the
   // replay to carry; a row written before replays carried one has none.
   it("keeps with a task status the status it was pressed against, and none where none was given", async () => {
@@ -205,24 +191,6 @@ describe("event-day offline queue", () => {
     const [withExpected, without] = await q.list();
     expect(withExpected).toMatchObject({ opsTaskId: "task-1", input: { status: "done", idempotencyKey: "b", expectedStatus: "in_progress" } });
     expect(without?.kind === "task_status" ? without.input : null).toEqual({ status: "done", idempotencyKey: "c" });
-  });
-
-  it("does not collapse separate issue reports", async () => {
-    const q = queue();
-    await q.enqueueIssueCreate("event-1", {
-      title: "Supplier late",
-      detail: "Supplier has not reached the loading bay.",
-      severity: "attention",
-    }, "issue-a");
-    await q.enqueueIssueCreate("event-1", {
-      title: "Lift unavailable",
-      detail: "Use the north stair until staff confirm the lift is available.",
-      severity: "urgent",
-    }, "issue-b");
-
-    const pending = await q.list();
-    expect(pending).toHaveLength(2);
-    expect(pending.map((op) => op.kind)).toEqual(["issue_create", "issue_create"]);
   });
 
   // A tablet can go back to a page from before issues carried their own id

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { createBrowserRouter, MemoryRouter, RouterProvider } from "react-router-dom";
@@ -14,7 +14,7 @@ import { NewPageTop, STILL_LEAVING_MS } from "../../../lib/new-page.js";
 import { LINE_QUICK_MS, PLANNER_INTENT_REST_MS, PLANNER_PAGE_QUIET_MS } from "../../../lib/planner-intent.js";
 import { FreshPage, ROOMS_LATE_MS } from "../FreshPage.js";
 import { craftFromQuery } from "../FreshEnquiry.js";
-import { FRESH_ROOMS, FRESH_TOUR_ENABLED, allFreshCopy } from "../fresh-copy.js";
+import { FRESH_ROOMS, FRESH_TOUR_ENABLED, allFreshCopy, ladderSrcSet } from "../fresh-copy.js";
 import { HALL_LIT_YEARS } from "../../landing/rite-copy.js";
 import {
   TRADES_HALL_ROOM_CAPACITIES,
@@ -319,6 +319,21 @@ describe("photography — newest set, never repeated", () => {
       .map((img) => img.getAttribute("src"))
       .filter((src): src is string => src !== null && src !== "");
     expect(new Set(sources).size).toBe(sources.length);
+  });
+
+  it("names only pictures that are there, in every size it offers", () => {
+    renderWhole();
+    const addresses = (sizes: string): string[] => sizes.split(",").map((size) => size.trim().split(" ")[0] ?? "");
+    const named = [...document.querySelectorAll("img, source")].flatMap((picture) => [
+      picture.getAttribute("src") ?? "",
+      ...addresses(picture.getAttribute("srcset") ?? ""),
+    ]).filter((address) => address !== "");
+    // The rooms' own are among them: those have no address until somebody goes down the page, or their turn comes.
+    expect(named).toEqual(expect.arrayContaining(
+      FRESH_ROOMS.flatMap(({ image, ladder }) => [image, ...addresses(ladderSrcSet(image, ladder))]),
+    ));
+    expect(named.length).toBeGreaterThan(20);
+    for (const address of named) expect(existsSync(`public${address}`), address).toBe(true);
   });
 
   it("carries the Grand Hall's published figures on the page", () => {
