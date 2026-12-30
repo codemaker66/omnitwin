@@ -58,6 +58,11 @@ describe("a request kept while it is written", () => {
     expect(waitingAsk([ask(), ask({ open: false, sending: true })])).toBeNull();
     const waits = ask({ open: false, said: "No." });
     expect(waitingAsk([ask({ open: false, sending: true }), waits])?.id).toBe(waits.id);
+    // What was meant for the team never comes back in the form that the client reads, nor the reverse.
+    expect(waitingAsk([waits], true)).toBeNull();
+    const clients = ask({ open: false, forClient: true });
+    expect(waitingAsk([clients])).toBeNull();
+    expect(waitingAsk([waits, clients], true)?.id).toBe(clients.id);
   });
 
   describe("at Sign Out", () => {
@@ -88,6 +93,20 @@ describe("a request once the house has answered", () => {
     expect(kept).toMatchObject({ id: sent.id, quantity: "20", sending: false, unsure: false });
     expect(kept?.key).not.toBe(sent.key);
     expect(kept?.said).toBe("Your request for Chairs × 12 was sent, as it stood then. What you have changed here has not been sent. “Send it” asks for it as a second request.");
+  });
+
+  it("is not taken for the client's when the house has it for somebody else, nor for the team's when it is the client's", () => {
+    const ada = { id: "u-ada", name: "Ada Example" };
+    const ben = { id: "u-ben", name: "Ben Example" };
+    const sent = ask({ sending: true, forClient: true, client: ada });
+    const hers = made(sent);
+    const answer: AskAnswer = { ...hers, made: { ...hers.made, requestedByUserId: ada.id, requestedByRole: "client" } as VenueRequest };
+    expect(settleAsk([sent], sent.id, answer, "Grand Hall")).toEqual([]);
+    for (const since of [{ ...sent, client: ben }, { ...sent, forClient: false, client: null }]) {
+      const [kept] = settleAsk([since], sent.id, answer, "Grand Hall");
+      expect(kept?.key).not.toBe(sent.key);
+      expect(kept?.said).toContain("What you have changed here has not been sent.");
+    }
   });
 
   it("is said to stand for the room it was first sent for, when its booking has moved to another since", () => {

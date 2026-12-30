@@ -1,10 +1,12 @@
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { bookings } from "../db/schema.js";
 import type { BookingDbConn, BookingMutationDeny, BookingRow } from "./booking-mutations.js";
+import { holdsBeside } from "./booking-readiness.js";
 import { resequenceLaddersAfterExit, type KeepsPlace, type LadderHold, type ResequenceResult, type WindowedLadderHold } from "./hold-hygiene.js";
 import { lockRoomOptions, optionRefusal } from "./hold-option.js";
 import {
   jointlyPromoted,
+  writeConfirmedOverNotices,
   writeFreedNotices,
   writePromotionNotices,
   type HoldExit,
@@ -299,6 +301,22 @@ export async function endMarksSharedWith(conn: BookingDbConn, confirmedId: strin
   const alone = others.filter((hold) => hold.jointFlag && shared.has(hold.id) && !still.has(hold.id)).map((hold) => hold.id);
   if (alone.length === 0) return;
   await conn.update(bookings).set({ jointFlag: false, updatedAt: new Date() }).where(inArray(bookings.id, alone));
+}
+
+/**
+ * A booking is confirmed under the venue's rule (T-1116): the owner of each hold
+ * on its room at a time that crosses its own is told, once, that it is. Their
+ * hold stands where it stood: nothing is released and nobody moves up. Call
+ * once the booking is written.
+ */
+export async function tellHoldsBeside(
+  conn: BookingDbConn,
+  input: { readonly confirmed: BookingRow; readonly actorUserId: string; readonly roles: PromotionNoticeRoles },
+): Promise<readonly PromotionNotice[]> {
+  const { confirmed, actorUserId, roles } = input;
+  return writeConfirmedOverNotices(conn, {
+    venueId: confirmed.venueId, spaceId: confirmed.spaceId, actorUserId, roles, holds: await holdsBeside(conn, confirmed),
+  });
 }
 
 /**

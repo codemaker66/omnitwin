@@ -1218,7 +1218,7 @@ describe("a refusal over a change made since keeps the ribbon's rules for the ke
     entries = [hallAt(0, 300)];
     // A refusal told again from the Diary's record of the command carries its code alone.
     transitionBookingMock.mockImplementation(() => Promise.reject(new ApiError(409, "This booking was changed elsewhere.", "BOOKING_CHANGED_SINCE_SEEN")));
-    const question = "Confirm 18:30 – 23:30 for Hall dinner? The Diary will show it as confirmed, and so will the client.";
+    const question = "Confirm 18:30 – 23:30 for Hall dinner? The Diary will show it as confirmed, and so will the client's own plan.";
     renderRibbon();
     await screen.findByTestId("when-ribbon-ingot");
     await untilQuiet();

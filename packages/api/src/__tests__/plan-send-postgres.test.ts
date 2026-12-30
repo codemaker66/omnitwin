@@ -657,8 +657,8 @@ describe.skipIf(target === undefined)("sending a plan kept as one document, on t
       given.set("the pack", pack.body);
       given.set("the event on the bus", JSON.stringify(heard));
 
-      // Everything was answered, but for the version itself, which is for whoever reviews it until it is approved.
-      expect(closed).toEqual(["the owner", "the hallkeeper"].map((who) => `sent, ${who}: 404 /configurations/${plan.id}/snapshot/latest`));
+      // Everything was answered, but for the version itself, which the hallkeeper reads once it is approved. The owner reads what they sent.
+      expect(closed).toEqual([`sent, the hallkeeper: 404 /configurations/${plan.id}/snapshot/latest`]);
       expect(heard).toHaveLength(1);
       for (const [where, body] of given) for (const word of [canary, "plan-snapshot.v1", "frozenBy"]) expect(body.includes(word), `${word} in ${where}`).toBe(false);
       // It is there to be read.
