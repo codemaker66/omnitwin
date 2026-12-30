@@ -1288,16 +1288,12 @@ function record(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-function decimal(value: number | bigint): string {
-  return String(value);
-}
-
 function declaredArrayLength(value: unknown): string {
   if (value === undefined) return "0";
   if (!Array.isArray(value)) {
     throw new JsonFactsError("GLB_DECLARATION_STRUCTURE_UNSUPPORTED", "parse_failure", "A GLB top-level declaration is not an array.");
   }
-  return decimal(value.length);
+  return String(value.length);
 }
 
 function optionalBoundedString(value: unknown, max: number): string | null {
@@ -1416,14 +1412,14 @@ function extractGlbJsonFacts(documentValue: unknown): z.infer<typeof GlbJsonFact
     declaredCounts,
     extensionsUsed: declaredStrings(document.extensionsUsed),
     extensionsRequired: declaredStrings(document.extensionsRequired),
-    primitiveModes: [...modes.entries()].sort(([left], [right]) => left - right).map(([mode, count]) => ({ mode, count: decimal(count) })),
-    invalidPrimitiveModeDeclarationCount: decimal(invalidModes),
+    primitiveModes: [...modes.entries()].sort(([left], [right]) => left - right).map(([mode, count]) => ({ mode, count: String(count) })),
+    invalidPrimitiveModeDeclarationCount: String(invalidModes),
     attributeSemantics: [...semantics].sort(compareText),
     uriDeclarations: {
-      total: decimal(uriTotal),
-      buffers: decimal(uriBuffers),
-      images: decimal(uriImages),
-      other: decimal(uriTotal - uriBuffers - uriImages),
+      total: String(uriTotal),
+      buffers: String(uriBuffers),
+      images: String(uriImages),
+      other: String(uriTotal - uriBuffers - uriImages),
     },
   });
 }
@@ -1542,31 +1538,31 @@ class ObjStreamFactsParser {
     if (this.failureCode === null && this.lineBytes.length > 0) this.processLine();
     if (this.failureCode !== null) return { code: this.failureCode, facts: null };
     const statementCounts = Object.fromEntries(
-      Object.entries(this.counts).map(([key, value]) => [key, decimal(value)]),
+      Object.entries(this.counts).map(([key, value]) => [key, String(value)]),
     );
     return {
       code: "OBJ_STREAM_FACTS_ESTABLISHED",
       facts: ObjFactsSchema.parse({
         statementCounts,
-        validVertexPositionCount: decimal(this.validVertices),
-        validTextureCoordinateCount: decimal(this.validTextures),
-        validNormalCount: decimal(this.validNormals),
-        validFaceStatementCount: decimal(this.validFaces),
-        validFaceCornerCount: decimal(this.validCorners),
-        fanTriangleEquivalentCount: decimal(this.fanTriangles),
-        faceForms: Object.fromEntries(Object.entries(this.faceForms).map(([key, value]) => [key, decimal(value)])),
+        validVertexPositionCount: String(this.validVertices),
+        validTextureCoordinateCount: String(this.validTextures),
+        validNormalCount: String(this.validNormals),
+        validFaceStatementCount: String(this.validFaces),
+        validFaceCornerCount: String(this.validCorners),
+        fanTriangleEquivalentCount: String(this.fanTriangles),
+        faceForms: Object.fromEntries(Object.entries(this.faceForms).map(([key, value]) => [key, String(value)])),
         faceIndexReferences: {
-          positive: decimal(this.positiveFaceIndexReferences),
-          negative: decimal(this.negativeFaceIndexReferences),
+          positive: String(this.positiveFaceIndexReferences),
+          negative: String(this.negativeFaceIndexReferences),
         },
         faceArities: [...this.arities.entries()]
           .sort(([left], [right]) => left - right)
-          .map(([arity, faceCount]) => ({ arity, faceCount: decimal(faceCount) })),
+          .map(([arity, faceCount]) => ({ arity, faceCount: String(faceCount) })),
         nativeCoordinateBounds: this.min === null || this.max === null
           ? null
           : { min: this.min, max: this.max },
-        materialLibraryDeclarationCount: decimal(this.counts.materialLibrary),
-        materialUseDeclarationCount: decimal(this.counts.useMaterial),
+        materialLibraryDeclarationCount: String(this.counts.materialLibrary),
+        materialUseDeclarationCount: String(this.counts.useMaterial),
       }),
     };
   }
@@ -1608,10 +1604,6 @@ class ObjStreamFactsParser {
       return;
     }
     const content = line.slice(0, line.indexOf("#") < 0 ? line.length : line.indexOf("#")).trim();
-    if (content === "") {
-      this.increment("comment");
-      return;
-    }
     const tokens = content.replaceAll("\t", " ").split(" ").filter((token) => token !== "");
     const directive = tokens[0] ?? "";
     const values = tokens.slice(1);
@@ -1885,7 +1877,6 @@ function glbResult(
   } catch {
     return failure("parse_failure", "GLB_JSON_UTF8_INVALID");
   }
-  while (text.endsWith(" ")) text = text.slice(0, -1);
   try {
     facts.json = extractGlbJsonFacts(new BoundedJsonParser(text).parse());
   } catch (error: unknown) {
@@ -2015,17 +2006,12 @@ class UniversalSourceFactsStreamCollectorImpl implements UniversalSourceFactsStr
     this.objParser = extension(relativePath) === ".obj" ? new ObjStreamFactsParser() : null;
   }
 
-  observe(chunkInput: Uint8Array, absoluteOffset: number): void {
+  observe(chunk: Uint8Array, absoluteOffset: number): void {
     if (this.finalized) throw new FoundryIntegrityError("SOURCE_FACTS_COLLECTOR_FINALIZED", "Source Facts collector is already finalized.");
-    if (!(chunkInput instanceof Uint8Array)) throw new FoundryIntegrityError("SOURCE_FACTS_INVALID_CHUNK", "Source Facts observer requires a byte chunk.");
     if (!Number.isSafeInteger(absoluteOffset) || absoluteOffset < 0 || absoluteOffset !== this.observedBytes) {
       throw new FoundryIntegrityError("SOURCE_FACTS_NONCONTIGUOUS_STREAM", "Source Facts byte chunks must be contiguous and start at offset zero.");
     }
-    const chunk = chunkInput;
     if (chunk.length === 0) return;
-    if (!Number.isSafeInteger(this.observedBytes + chunk.length)) {
-      throw new FoundryIntegrityError("SOURCE_FACTS_SIZE_OUT_OF_RANGE", "Source Facts byte count exceeds the safe integer range.");
-    }
     const end = this.observedBytes + chunk.length;
     this.digest.update(chunk, absoluteOffset);
     this.copyOverlap(chunk, this.observedBytes, this.prefix);

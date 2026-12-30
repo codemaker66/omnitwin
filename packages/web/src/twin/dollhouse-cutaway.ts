@@ -265,10 +265,6 @@ export function cloneSceneWithCutawayPlanes(
   return { scene, materials: [...clones.values()] };
 }
 
-export function cloneSceneWithCutawayPlane(source: Object3D, plane: Plane): CutawaySceneClone {
-  return cloneSceneWithCutawayPlanes(source, [plane]);
-}
-
 /** Dispose only the material clones owned by the cutaway scene clone. */
 export function disposeCutawayScene(sceneClone: CutawaySceneClone): void {
   for (const material of sceneClone.materials) {

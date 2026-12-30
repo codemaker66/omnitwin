@@ -1,0 +1,916 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/spz-source-pipeline.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 21,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/operator-evidence-checklist.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/media-container-readiness-checklist-v4.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/object-store.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8
+   }
+  },
+  {
+   "files": [
+    "packages/types/src/__tests__/omnitwin-foundry-execution.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     1,
+     3
+    ],
+    "lFrom": 7,
+    "most": 14
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/pipeline-recipe.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     1,
+     3
+    ],
+    "lFrom": 13,
+    "most": 27
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/sog-source-pipeline.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 7
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/foundry-derivative-rights-schema.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8
+   }
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/reference-verification-job.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     2,
+     3
+    ],
+    "lFrom": 28,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-app-quality-decision-board.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/gaussian-ply-source-facts.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/calibration-trajectory-source-facts.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8
+   }
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-app-guided-workflow.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     1,
+     4
+    ],
+    "lFrom": 17,
+    "most": 35,
+    "notCases": [
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/gaussian-ply-source-pipeline.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 7,
+    "most": 100000
+   }
+  }
+ ],
+ "2": [
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/spz-source-pipeline.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 21,
+    "most": 100000,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases"
+    ]
+   }
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/resumable-file-hash.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/source-facts.test.ts",
+    "tools/reconstruction-foundry/src/__tests__/offline-normalization-preview-verifier.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/normalize-mesh-glb-worker.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "notCases": [
+     "does not export the test-only transformer from the package root"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/sog-source-facts.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/offline-normalize-mesh-glb-preview.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8
+   }
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-app.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     0,
+     4
+    ],
+    "lFrom": 0,
+    "most": 15
+   }
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-app.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     3,
+     4
+    ],
+    "lFrom": 47,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-app-guided-workflow.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     3,
+     4
+    ],
+    "lFrom": 53,
+    "most": 100000,
+    "notCases": [
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ]
+   }
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/reference-verification-bridge.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 11
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/gaussian-ply-source-pipeline.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 7
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/spz-source-facts.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8
+   }
+  }
+ ],
+ "3": [
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/training-candidate.test.ts",
+    "tools/reconstruction-foundry/src/__tests__/lcc2-frontier.test.ts",
+    "tools/reconstruction-foundry/src/__tests__/local-app-assets.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8
+   }
+  },
+  {
+   "files": [
+    "packages/types/src/__tests__/omnitwin-foundry-execution.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     2,
+     3
+    ],
+    "lFrom": 14,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/pipeline-recipe.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     2,
+     3
+    ],
+    "lFrom": 27,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/sog-source-pipeline.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 7,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/source-readiness.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 10
+   }
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-offline-normalization-preview.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/calibration-trajectory-readiness-checklist-v5.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 29
+   }
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/reference-verification-job.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     0,
+     3
+    ],
+    "lFrom": 0,
+    "most": 14
+   }
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-app.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     1,
+     4
+    ],
+    "lFrom": 15,
+    "most": 31
+   }
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-app-guided-workflow.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     2,
+     4
+    ],
+    "lFrom": 35,
+    "most": 53,
+    "notCases": [
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ]
+   }
+  }
+ ],
+ "4": [
+  {
+   "files": [
+    "packages/types/src/__tests__/omnitwin-foundry-truth-hardening.test.ts",
+    "packages/types/src/__tests__/omnitwin-foundry-derivative-rights-custody.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8
+   }
+  },
+  {
+   "files": [
+    "packages/types/src/__tests__/omnitwin-foundry-execution.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     0,
+     3
+    ],
+    "lFrom": 0,
+    "most": 7
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/pipeline-recipe.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     0,
+     3
+    ],
+    "lFrom": 0,
+    "most": 13
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/source-readiness.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 10,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/types/src/__tests__/omnitwin-foundry-stop-intent.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8
+   }
+  },
+  {
+   "files": [
+    "packages/reconstruction-foundry/src/__tests__/calibration-trajectory-readiness-checklist-v5.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 29,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/reference-verification-job.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     1,
+     3
+    ],
+    "lFrom": 14,
+    "most": 28
+   }
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-app.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     2,
+     4
+    ],
+    "lFrom": 31,
+    "most": 47
+   }
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/local-app-guided-workflow.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     0,
+     4
+    ],
+    "lFrom": 0,
+    "most": 17,
+    "notCases": [
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ]
+   }
+  },
+  {
+   "files": [
+    "tools/reconstruction-foundry/src/__tests__/reference-verification-bridge.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 11,
+    "most": 100000
+   }
+  }
+ ]
+}

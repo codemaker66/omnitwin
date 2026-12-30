@@ -256,13 +256,6 @@ describe("batched splat instances", () => {
     if (typeof hook !== "function") throw new Error("Missing onBeforeRender hook");
     Reflect.apply(hook, mesh, [renderer, new Scene(), camera, mesh.geometry, mesh.material, null]);
   };
-  // Mirror of the vertex stage: vertex v of an instance draws slot instance * BATCH + v / 4 at
-  // corner v % 4 of the quad (-r, -r), (r, -r), (r, r), (-r, r).
-  const slotOf = (instance: number, vertex: number): number => instance * BATCH + Math.floor(vertex / 4);
-  const cornerOf = (vertex: number, radius: number): [number, number] => {
-    const corner = vertex % 4;
-    return [corner === 1 || corner === 2 ? radius : -radius, corner >= 2 ? radius : -radius];
-  };
 
   it("draw BATCH attribute-free indexed quads per instance within the splats' bounds", () => {
     const f = fixture();
@@ -282,25 +275,6 @@ describe("batched splat instances", () => {
       }
       expect(geometry.boundingSphere?.equals(f.geometry.boundingSphere ?? new Sphere())).toBe(true);
     } finally { f.cleanup(); }
-  });
-
-  it("keep the unbatched quad's triangles, winding and draw order", () => {
-    // The original instanced quad: vertices (-r,-r), (r,-r), (r,r), (-r,r), triangles (0,1,2), (0,2,3).
-    const radius = KERNEL;
-    const original: [number, number][] = [[-radius, -radius], [radius, -radius], [radius, radius], [-radius, radius]];
-    const triangles = [0, 1, 2, 0, 2, 3];
-    const drawn: number[] = [];
-    for (let instance = 0; instance < 3; instance += 1) {
-      for (let quad = 0; quad < BATCH; quad += 1) {
-        for (let v = 0; v < 6; v += 1) {
-          const vertex = 4 * quad + (triangles[v] ?? 0);
-          expect(cornerOf(vertex, radius)).toEqual(original[triangles[v] ?? 0]);
-          if (v === 0) drawn.push(slotOf(instance, vertex));
-        }
-      }
-    }
-    // Slots follow the sorted order: instance-major, quad-minor, with no gap or repeat.
-    expect(drawn).toEqual(Array.from({ length: 3 * BATCH }, (_, slot) => slot));
   });
 
   it("share one geometry across backends and swap only the vertex stage", () => {

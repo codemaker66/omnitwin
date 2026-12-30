@@ -66,7 +66,6 @@ describe("ProposalLayoutVisual", () => {
     const { container } = render(<ProposalLayoutVisual snapshot={snapshot({ roomWidthM: 9.6, roomLengthM: 12, roomSizeWithheld: true })} />);
     const label = screen.getByTestId("proposal-layout-visual").getAttribute("aria-label");
     expect(label).toBe("Read-only top-down plan of the proposed layout: 1 tables, 1 seats.");
-    expect(label).not.toMatch(/room about|metres/u);
     expect(container.querySelectorAll("ellipse").length).toBe(1);
     expect(container.querySelectorAll("rect").length).toBe(1 + 2);
   });

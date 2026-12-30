@@ -63,7 +63,11 @@ export interface CanonicalAsset {
   readonly subtitle: string;
   /** Colour for the placeholder mesh (hex). */
   readonly color: string;
-  /** Optional versioned presentation asset; dimensions remain catalogue facts. */
+  /**
+   * Address of the 3D model that was once supplied for the piece. The file has
+   * left the repository (T-1143) and nothing loads it. The address stays because
+   * the database holds it: the seed refuses a catalogue that says otherwise.
+   */
   readonly meshUrl?: string;
   /** Render of the supplied 3D model, not a photograph or stock evidence. */
   readonly thumbnailUrl?: string;
@@ -355,7 +359,8 @@ export const CANONICAL_ASSETS: readonly CanonicalAsset[] = [
 
   // --- Supplied furniture batch (2026-09-07) ---
   // New item envelopes are provisional planning sizes, not measured venue facts.
-  // Supplied source geometry/materials and calibration are recorded beside each GLB.
+  // The supplied models and the notes on their origin and calibration left the
+  // repository with T-1143; its record says where to find them.
   {
     id: "b55671ff-925d-573f-bf11-359e15736557",
     slug: "trestle-4ft-black",

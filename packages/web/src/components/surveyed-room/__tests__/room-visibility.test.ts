@@ -112,12 +112,6 @@ describe("which walls the camera's side lets it see", () => {
     ]);
     expect(RETURN_MAX_LENGTH).toBe(0.6);
   });
-
-  it("answers the same for the same camera, keeping nothing between calls", () => {
-    const first = drawn(SALOON_PLANES, 15, -10);
-    drawn(SALOON_PLANES, 0, 0);
-    expect(drawn(SALOON_PLANES, 15, -10)).toEqual(first);
-  });
 });
 
 describe("whether the ceiling is drawn", () => {

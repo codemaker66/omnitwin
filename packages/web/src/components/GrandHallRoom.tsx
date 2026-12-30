@@ -40,7 +40,7 @@ import { useXrayStore } from "../stores/xray-store.js";
 import { applyXrayOpacity } from "../lib/xray.js";
 import { BrickWall } from "./BrickWall.js";
 import { GrandHallOrnaments } from "./GrandHallOrnaments.js";
-import { GrandHallDome, domeRiseForRadius } from "./GrandHallDome.js";
+import { GrandHallDome } from "./GrandHallDome.js";
 import { RoomLighting } from "./RoomLighting.js";
 
 // ---------------------------------------------------------------------------
@@ -241,9 +241,6 @@ export function createRectangularGridGeometry(
 
 /** Dome radius in meters (7m diameter dome). */
 export const DOME_RADIUS = 3.5;
-
-/** How far above the ceiling plane the dome apex reaches. */
-export const DOME_RECESS_DEPTH = domeRiseForRadius(DOME_RADIUS);
 
 // ---------------------------------------------------------------------------
 // Component

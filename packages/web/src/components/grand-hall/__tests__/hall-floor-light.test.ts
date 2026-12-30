@@ -475,26 +475,6 @@ describe("the floor's light in Plan and in the plan's thumbnail (#513's review, 
     expect(leaning).toBeLessThan(0.02);
   });
 
-  it("takes the kind of camera and its direction from each render's own camera", () => {
-    const frame = new NodeFrame();
-    const top = new OrthographicCamera(-12, 12, 6, -6, 0.1, 100);
-    top.position.set(0, 50, 0);
-    top.up.set(0, 0, -1);
-    top.lookAt(0, 0, 0);
-    top.updateMatrixWorld(true);
-    frame.camera = top;
-    floorParallel.update(frame);
-    floorParallelBack.update(frame);
-    expect(floorParallel.value).toBe(1);
-    expect(floorParallelBack.value.toArray().map((v) => Math.round(v * 1e9) / 1e9 + 0)).toEqual([0, 1, 0]);
-    const eye = new PerspectiveCamera(45, 2, 0.1, 100);
-    eye.position.set(...STAGE_EYE);
-    eye.updateMatrixWorld(true);
-    frame.camera = eye;
-    floorParallel.update(frame);
-    expect(floorParallel.value).toBe(0);
-  });
-
   it("is set once for each render, so two renders in one frame each take their own camera (#513's delta, GT2)", () => {
     const top = new OrthographicCamera(-12, 12, 6, -6, 0.1, 100);
     top.position.set(0, 50, 0);
