@@ -78,7 +78,8 @@ read, it is a black one for every 6ft round and every poseur table and none for 
 - Rule: `table-dressing.test.ts`, 32 cases: each choice, a service by its parts, one that nobody knows, one left behind by an older plan, blanks, 40 and 80 letters,
   a piece that takes no linen, names, numbers and parts of the room, what a cloth is called, the catalogue's own tables.
 - Lines: white, black, nothing chosen, mixed on one line, with and without names, a table without a rule, five trestles in a group (`manifest-generator-v2.test.ts`), and
-  the same for a sheet that goes to the venue (`event-sheet-extractor.test.ts`). A layout with nothing on its tables has the hash that was written down before this.
+  the same for a sheet that goes to the venue (`hallkeeper-long-notes-postgres.test.ts`). A layout with nothing on its tables has the hash that was written down before this
+  (`event-sheet-extractor.test.ts`).
 - Changeover: white to white, black to white and back, one layout for two bookings, a centrepiece alone, a place setting alone, chairs alike and unlike, a room whose tables
   nobody dressed (`changeover.test.ts`, `DayBoardChangeover.test.tsx`).
 - Paper: the words are read off the printed PDF (`hallkeeper-pdf-v2.test.ts`, `hallkeeper-day-pdf.test.ts`): under the name, before the notes, the longest that the planner
