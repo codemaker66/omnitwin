@@ -1,6 +1,5 @@
 import {
   CreateEventDayIssueInputSchema,
-  EventDayChangesSinceLastHandoffSchema,
   EventDayIssueSchema,
   EventDayOpsBoardSchema,
   OpsTaskSchema,
@@ -9,7 +8,6 @@ import {
   UpdateEventDayIssueInputSchema,
   UpdateOpsTaskStatusInputSchema,
   type CreateEventDayIssueInput,
-  type EventDayChangesSinceLastHandoff,
   type EventDayIssue,
   type EventDayOpsBoard,
   type OpsTask,
@@ -29,10 +27,6 @@ const AS_WRITTEN = { headers: { [STAFF_WORDS_HEADER]: STAFF_WORDS_AS_WRITTEN } }
 
 export async function getEventDayOpsBoard(eventId: string): Promise<EventDayOpsBoard> {
   return api.get(`/events/${eventId}/ops-board`, EventDayOpsBoardSchema, undefined, AS_WRITTEN);
-}
-
-export async function getChangesSinceLastHandoff(eventId: string): Promise<EventDayChangesSinceLastHandoff> {
-  return api.get(`/events/${eventId}/changes-since-last-handoff`, EventDayChangesSinceLastHandoffSchema);
 }
 
 export async function updateOpsTaskStatus(

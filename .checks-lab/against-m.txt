@@ -1,0 +1,6 @@
+src/components/dashboard/proposals/__tests__/standing-format.test.ts
+src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts
+src/components/proposal/__tests__/standing-words.test.ts
+src/lib/__tests__/confirm-words.test.ts
+src/components/proposal/__tests__/schedule-words.test.ts
+src/components/dashboard/proposals/__tests__/payment-format.test.ts

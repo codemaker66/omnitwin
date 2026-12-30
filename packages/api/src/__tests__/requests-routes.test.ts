@@ -220,6 +220,27 @@ describe("requests API — the door", () => {
     expect(res.statusCode).toBe(400);
   });
 
+  it("tells how many requests wait to nobody who may not answer them, before any database work", async () => {
+    const read = async (headers?: Record<string, string>): Promise<number> =>
+      (await server.inject({ method: "GET", url: "/requests/waiting", ...(headers === undefined ? {} : { headers }) })).statusCode;
+    expect(await read()).toBe(401);
+    // Sales has the first screen the number is for, and may not answer a request.
+    expect(await read(auth("sales"))).toBe(403);
+    expect(await read(auth("client", null))).toBe(403);
+    expect(await read(auth("staff", null))).toBe(403);
+  });
+
+  it("names a booking's clients to nobody who may not answer requests at that venue, before any database work", async () => {
+    const read = async (query: string, headers?: Record<string, string>): Promise<number> =>
+      (await server.inject({ method: "GET", url: `/venues/${VENUE_ID}/requests/clients${query}`, ...(headers === undefined ? {} : { headers }) })).statusCode;
+    const booking = `?bookingId=${KEY}`;
+    expect(await read(booking)).toBe(401);
+    expect(await read(booking, auth("client", null))).toBe(403);
+    expect(await read(booking, auth("sales"))).toBe(403);
+    expect(await read(booking, auth("staff", null))).toBe(403);
+    expect(await read("", auth("hallkeeper"))).toBe(400);
+  });
+
   it("lets nobody but a venue administrator run the escalation pass", async () => {
     const res = await server.inject({
       method: "POST",

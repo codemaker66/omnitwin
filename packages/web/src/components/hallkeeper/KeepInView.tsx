@@ -8,6 +8,8 @@ import { accessNeeds, allergyFacts, deadlineWhen, nextPhaseDeadline, telHref, ve
 
 export interface KeepInViewProps {
   readonly instructions: EventInstructions | null;
+  /** What is said where the event's details name no access need and no allergy (noCareNamed). */
+  readonly noCare: string;
   readonly timeZone: string;
   /** The event's day on the venue's clock (YYYY-MM-DD), or null when the sheet has none. */
   readonly eventDay: string | null;
@@ -20,7 +22,7 @@ export interface KeepInViewProps {
  *  work on every stage. Access needs, allergies, who to call, the planner's
  *  next deadline and the event's open issues; the full brief stays in its
  *  panel. Each fact keeps its place, so a hallkeeper learns where to look. */
-export function KeepInView({ instructions, timeZone, eventDay, nowMs, context }: KeepInViewProps): ReactElement {
+export function KeepInView({ instructions, noCare, timeZone, eventDay, nowMs, context }: KeepInViewProps): ReactElement {
   const access = accessNeeds(instructions?.accessibility ?? null);
   const allergies = allergyFacts(instructions?.dietary ?? null);
   const contact = instructions?.dayOfContact ?? null;
@@ -42,7 +44,7 @@ export function KeepInView({ instructions, timeZone, eventDay, nowMs, context }:
       </div>}
       {access.length === 0 && allergies === null && <div className="hkf-keep-fact">
         <dt>Access and allergies</dt>
-        <dd className="hkf-keep-quiet">None recorded on this sheet</dd>
+        <dd className="hkf-keep-quiet">{noCare}</dd>
       </div>}
       <div className="hkf-keep-fact hkf-keep-call">
         <dt>Day-of contact</dt>

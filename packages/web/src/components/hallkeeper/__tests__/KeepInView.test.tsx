@@ -54,8 +54,10 @@ function withIssues(titles: readonly string[], read: Partial<HallkeeperVerifiedC
   return { status: "ready", context, error: null, retry: vi.fn() };
 }
 
-function mount(instructions: EventInstructions | null, context: HallkeeperContextResult = idle, nowMs = MORNING) {
-  render(<MemoryRouter><KeepInView instructions={instructions} timeZone="Europe/London" eventDay="2026-10-03" nowMs={nowMs} context={context} /></MemoryRouter>);
+const NO_CARE = "None recorded on this sheet";
+
+function mount(instructions: EventInstructions | null, context: HallkeeperContextResult = idle, nowMs = MORNING, noCare = NO_CARE) {
+  render(<MemoryRouter><KeepInView instructions={instructions} noCare={noCare} timeZone="Europe/London" eventDay="2026-10-03" nowMs={nowMs} context={context} /></MemoryRouter>);
   return within(screen.getByRole("region", { name: "Keep in view" }));
 }
 
@@ -85,6 +87,13 @@ describe("Keep in view", () => {
     expect(fact(mount(FULL, idle, Date.parse("2026-10-03T13:45:00.000Z")), "Next deadline").textContent).toBe("Dress by 15:30");
     cleanup();
     expect(mount(FULL, idle, Date.parse("2026-10-03T16:00:00.000Z")).queryByText("Next deadline")).toBeNull();
+  });
+
+  it("says that the setup has notes where the event's details name no need, and only there", () => {
+    const words = "None in the event's details. The setup has notes: read them too.";
+    expect(fact(mount(null, idle, MORNING, words), "Access and allergies").textContent).toBe(words);
+    cleanup();
+    expect(mount(FULL, idle, MORNING, words).queryByText(words)).toBeNull();
   });
 
   it("says what nobody recorded rather than claiming there is nothing", () => {
