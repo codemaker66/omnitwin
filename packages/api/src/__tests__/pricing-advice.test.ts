@@ -68,7 +68,7 @@ function advise(overrides: Partial<AdviceInput> = {}): ReturnType<typeof compute
   const advice = computePricingAdvice({
     now: NOW, timeZone: ZONE, horizonDays: 548,
     rooms: [{ id: HALL, name: "Grand Hall" }, { id: SALOON, name: "Saloon" }],
-    rules: [rule()], bookings: [], enquiries: [], sales: [], dismissed: new Set(), limit: 500,
+    rules: [rule()], bookings: [], enquiries: [], sales: [], salesOtherVat: 0, dismissed: new Set(), limit: 500,
     ...overrides,
   });
   // Whatever it says, it says in the shared contract's shape.
@@ -240,7 +240,9 @@ describe("a hot season with a 2nd option", () => {
       { id: id(), ruleId: EVENING, date: "2026-06-13", unitMinor: 300_000 },
       { id: id(), ruleId: EVENING, date: "2026-06-20", unitMinor: 300_000 },
     ];
-    const advice = advise({ bookings: [...HOT_JUNES, ...holds], sales });
+    const advice = advise({ bookings: [...HOT_JUNES, ...holds], sales, salesOtherVat: 3 });
+    // And says how many it could not set beside the list.
+    expect(advice.basis).toMatchObject({ acceptedQuoteLines: 2, linesOtherVat: 3 });
     const item = advice.items.find((entry) => entry.date === "2027-06-12");
     expect(item?.reasons).toContainEqual({
       text: "In June last year it sold at £3,000 on average (2 accepted quotes), above the £2,800 asked now.",
