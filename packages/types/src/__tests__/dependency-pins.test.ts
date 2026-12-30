@@ -121,6 +121,12 @@ describe("direct dependency reproducibility", () => {
     // brace-expansion ^5.1.6; an override is laid over that range in silence, so the two move together.
     expect(root.pnpmOverrides?.["minimatch@>=7.0.0 <11.0.25"]).toBe("11.0.25");
     expect(root.pnpmOverrides?.["brace-expansion@>=4"]).toBe("5.1.6");
+    // Past GHSA-rx28-c24h-x234 and GHSA-w7p6-25gg-jppr (8.23.2) and GHSA-8862-65x6-997w and
+    // GHSA-25qv-j4h4-x525 (8.23.4) in ws, which carries the live connections (2026-12-30).
+    expect(root.pnpmOverrides?.["ws@>=8.0.0 <8.23.4"]).toBe("8.23.4");
+    // Past GHSA-2xrw-5p2q-h55j in js-yaml, GHSA-c2rc-mfgr-7g6v and GHSA-hp5p-9wvv-f553 in glob (2026-12-30).
+    expect(root.pnpmOverrides?.["js-yaml"]).toBe("4.3.3");
+    expect(root.pnpmOverrides?.["glob@>=9.0.0 <14.0.9"]).toBe("14.0.9");
     // 4.1.12 is the first release past GHSA-qxg6-89mg-rqv8 and the @vitest/mocker
     // backslash-traversal advisory (2026-10-22).
     expect(web.devDependencies?.["vitest"]).toBe("4.1.12");

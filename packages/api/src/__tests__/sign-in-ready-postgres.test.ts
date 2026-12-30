@@ -15,6 +15,7 @@ import { databasePersistence, processClerkWebhookEvent } from "../routes/webhook
 import { registerDiaryLive } from "../ws/diary-live.js";
 import { registerLayoutSocket, resolveWsUser } from "../ws/layout-socket.js";
 import { standInProvider, until, type StandInProvider } from "./helpers/sign-in-provider-stand-in.js";
+import { openSocket } from "./helpers/open-socket.js";
 
 // ---------------------------------------------------------------------------
 // The whole sign-in check with what it needs kept ready, on the migrated
@@ -163,7 +164,7 @@ describe.skipIf(target === undefined)("the sign-in check, with what it needs kep
     await lines.ready();
     /** What the line says to somebody who signs in on it: its welcome, or why not. */
     const opens = async (clerkId: string): Promise<{ readonly type: string; readonly code?: string }> => {
-      const socket = await lines.injectWS(path);
+      const socket = await openSocket(lines, path);
       const said: { readonly type: string; readonly code?: string }[] = [];
       socket.on("message", (raw: Buffer) => { said.push(JSON.parse(raw.toString("utf-8")) as { readonly type: string }); });
       socket.send(JSON.stringify({ type: "auth", token: provider.token(clerkId) }));

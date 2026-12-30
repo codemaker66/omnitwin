@@ -13,6 +13,7 @@ import {
 import { registerLayoutSocket, revalidateLayoutLiveRooms } from "../../ws/layout-socket.js";
 import { configurations, users } from "../../db/schema.js";
 import type { Database } from "../../db/client.js";
+import { openSocket } from "../helpers/open-socket.js";
 
 // ---------------------------------------------------------------------------
 // Live co-editing v1 — the layout live hub, its access rule, and the socket
@@ -370,7 +371,7 @@ describe("/ws/configurations/:configId — live room on the layout socket", () =
   });
 
   async function open(auth: string): Promise<{ socket: TestSocket; frames: Frame[] }> {
-    const socket = await server.injectWS(`/ws/configurations/${CONFIG_A}`);
+    const socket = await openSocket(server, `/ws/configurations/${CONFIG_A}`);
     sockets.push(socket);
     const frames = collect(socket);
     socket.send(JSON.stringify({ type: "auth", token: auth }));
@@ -531,7 +532,7 @@ describe("/ws/configurations/:configId — the access re-check on every 20-secon
       await registerLayoutSocket(server, stub.db);
       await server.ready();
       const open = async (id: string, clerkId: string): Promise<{ socket: TestSocket; frames: Frame[] }> => {
-        const socket = await server.injectWS(`/ws/configurations/${CONFIG_A}`);
+        const socket = await openSocket(server, `/ws/configurations/${CONFIG_A}`);
         sockets.push(socket);
         const frames = collect(socket);
         socket.send(JSON.stringify({ type: "auth", token: JSON.stringify({ id, role: "staff", venueId: VENUE, clerkId }) }));
