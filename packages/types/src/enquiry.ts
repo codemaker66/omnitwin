@@ -4,6 +4,7 @@ import { SpaceIdSchema } from "./space.js";
 import { ConfigurationIdSchema } from "./configuration.js";
 import { UserIdSchema } from "./user.js";
 import { isCalendarDate } from "./calendar-date.js";
+import { PlanSendRequestSchema } from "./plan-send-request.js";
 import {
   AcquisitionChannelSchema,
   EnquiryAttributionSchema,
@@ -255,6 +256,13 @@ export const GuestEnquirySchema = z
      *  (the body limit bounds it; it is never stored) and any number. */
     trap: z.string().optional(),
     openMs: z.number().optional(),
+    /** The version of `configurationId` that the guest has on screen, from a
+     *  planner that keeps a plan as one document: the venue is given exactly
+     *  that one, or the enquiry is refused and nothing is kept. Only the
+     *  browser that made the plan may send it, and only under a key
+     *  (Idempotency-Key). An API from before this field drops it, so a page
+     *  sends it only where the plan's load offered it (`can.send`). */
+    plan: PlanSendRequestSchema.optional(),
   })
   .refine(
     (value) => (value.configurationId === undefined) !== (value.venueSlug === undefined),
@@ -268,6 +276,13 @@ export const GuestEnquirySchema = z
     {
       message: "A configuration already names its room",
       path: ["roomSlug"],
+    },
+  )
+  .refine(
+    (value) => value.plan === undefined || value.configurationId !== undefined,
+    {
+      message: "A version is sent with the configuration it is of",
+      path: ["plan"],
     },
   );
 

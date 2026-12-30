@@ -63,7 +63,7 @@ function review(id: string, name: string, status: ConfigurationReviewStatus, sub
     entry: {
       id, name, venueId: VENUE_ID, spaceId: ROOM_ID, userId: PLANNER_ID, reviewStatus: status,
       submittedAt, updatedAt: submittedAt, guestCount: 160, spaceName: "Grand Hall", plannerName: "Fiona Grant",
-      eventStartsAt, stageSince: history.at(-1)?.createdAt ?? submittedAt, stageByName: history.at(-1)?.changedByName ?? null,
+      eventStartsAt, stageSince: history.at(-1)?.createdAt ?? submittedAt, stageByName: history.at(-1)?.changedByName ?? null, planned: null,
     },
     history,
   };
@@ -273,7 +273,10 @@ test.describe("Layout reviews desk", () => {
   });
 
   test("the open review survives a reload through its address, and a colleague looking at it reads at 4.5:1 or better", async ({ page }) => {
-    await openDesk(page, ["Ross Kerr"]);
+    const desk = await openDesk(page, ["Ross Kerr"]);
+    const dinner = desk.reviews.get(DINNER_ID);
+    if (dinner === undefined) throw new Error("The dinner is not on the desk");
+    dinner.entry = { ...dinner.entry, planned: { title: null, date: "2026-11-21", guests: 180, exclusive: true, activities: [] } };
     await arriveAtDesk(page, `/dashboard?view=reviews&review=${DINNER_ID}`);
     await expect(page.getByRole("heading", { level: 2, name: "Merchants' dinner" })).toBeVisible();
     await page.reload();
@@ -289,6 +292,14 @@ test.describe("Layout reviews desk", () => {
       return { words: getComputedStyle(element).color, behind: ground === null ? "rgb(255, 255, 255)" : getComputedStyle(ground).backgroundColor };
     });
     expect(contrastBetween(words, behind)).toBeGreaterThanOrEqual(4.5);
+
+    // The day that the plan gives stands beside the Diary's and takes no room from the name of the hall.
+    for (const size of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+      await page.setViewportSize(size);
+      await expect(page.getByText("They have Saturday 21 November 2026 in mind", { exact: true })).toBeVisible();
+      await expect(page.getByTestId("review-planned-event")).toContainText("180 guests in all");
+      expect((await page.locator(".enq-facts__room").boundingBox())?.height ?? Infinity, "the name of the hall, at most two lines").toBeLessThan(60);
+    }
 
     // Closing the review takes it out of the address.
     await page.getByRole("button", { name: "Close review" }).click();
