@@ -93,7 +93,6 @@ export interface ChromePresenceState {
   readonly hintsShown: number;
   readonly fold: (unit: ChromeFoldUnit) => void;
   readonly unfold: (unit: ChromeFoldUnit) => void;
-  readonly toggleFold: (unit: ChromeFoldUnit) => void;
   readonly clearAll: () => void;
   readonly restoreAll: () => void;
   readonly toggleCleared: () => void;
@@ -122,7 +121,6 @@ export const useChromePresenceStore = create<ChromePresenceState>()((set, get) =
     hintsShown: initial.hints,
     fold: (unit) => { setFold(unit, true); },
     unfold: (unit) => { setFold(unit, false); },
-    toggleFold: (unit) => { setFold(unit, !get().folded[unit]); },
     clearAll: () => {
       const state = get();
       if (state.cleared) return;

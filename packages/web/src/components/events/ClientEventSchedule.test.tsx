@@ -124,7 +124,6 @@ describe("customer planning schedule", () => {
     expect(screen.getByRole("status").querySelector("[data-activity-indicator]")).not.toBeNull();
     act(() => { reject(new Error("offline")); });
     await screen.findByRole("alert");
-    expect(screen.getByRole("alert")).toBeTruthy();
     expect(screen.queryByRole("status")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => { expect(screen.getByText("Dinner")).toBeTruthy(); });

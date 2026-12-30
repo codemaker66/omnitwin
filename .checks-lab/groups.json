@@ -1,0 +1,614 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     16,
+     40
+    ],
+    "lFrom": 21,
+    "most": 22
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     36,
+     40
+    ],
+    "lFrom": 47,
+    "most": 49
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/proposals-schema.test.ts",
+    "packages/api/src/__tests__/services/hold-reminders.test.ts",
+    "packages/api/src/__tests__/venue-inventory-read-access.test.ts",
+    "packages/api/src/__tests__/seed.test.ts",
+    "packages/api/src/__tests__/catalogue-reconcile-migration.test.ts",
+    "packages/api/src/__tests__/commercial-spine-schema.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/runtime-package-revisions-schema.test.ts",
+    "packages/api/src/__tests__/phase-layout-snapshot-routes.test.ts",
+    "packages/api/src/__tests__/platform-admin-schema.test.ts",
+    "packages/api/src/__tests__/price-parity.test.ts",
+    "packages/api/src/__tests__/rota-schema.test.ts",
+    "packages/api/src/__tests__/runtime-qa-records-schema.test.ts",
+    "packages/api/src/__tests__/runtime-transform-artifacts-schema.test.ts",
+    "packages/api/src/__tests__/schema.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/lib/__tests__/runtime-package-resolution.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 413,
+    "most": 100000
+   }
+  }
+ ],
+ "2": [
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     17,
+     40
+    ],
+    "lFrom": 22,
+    "most": 23
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     37,
+     40
+    ],
+    "lFrom": 49,
+    "most": 50
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/event-architect-authority.test.ts",
+    "packages/api/src/__tests__/hallkeeper-sheet-v2.test.ts",
+    "packages/api/src/__tests__/observability/event-bus.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/register-reception-room-mobile-frontier-script.test.ts",
+    "packages/api/src/__tests__/coordinate-space-migration.test.ts",
+    "packages/api/src/__tests__/event-spine-invariant.test.ts",
+    "packages/api/src/__tests__/foundry-derivative-rights-custody-schema.test.ts",
+    "packages/api/src/__tests__/foundry-execution-control-schema.test.ts",
+    "packages/api/src/__tests__/migration-tail-readiness.test.ts",
+    "packages/api/src/__tests__/onboarding-schema.test.ts",
+    "packages/api/src/__tests__/phase-layout-snapshot-lineage-schema.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/__tests__/GhostSet.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 0,
+    "most": 100000
+   }
+  }
+ ],
+ "3": [
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     18,
+     40
+    ],
+    "lFrom": 23,
+    "most": 25
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     38,
+     40
+    ],
+    "lFrom": 50,
+    "most": 51
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/pages/living-hall/__tests__/turn.test.ts",
+    "packages/web/src/pages/__tests__/LivingHallActivity.test.tsx",
+    "packages/web/src/pages/diary/__tests__/board-copy.test.ts",
+    "packages/web/src/pages/landing/__tests__/rite-copy.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/reconstruction-foundry-routes.test.ts",
+    "packages/api/src/__tests__/services/foundry-local-docker-sandbox-backend.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/__tests__/GhostSet.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 0
+   }
+  }
+ ],
+ "4": [
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     19,
+     40
+    ],
+    "lFrom": 25,
+    "most": 26
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-local-normalize-mesh-glb-conformance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     }
+    ],
+    "mod": [
+     39,
+     40
+    ],
+    "lFrom": 51,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/foundry-derivative-execution-candidates.test.ts",
+    "packages/api/src/__tests__/role-vocabulary-routes.test.ts",
+    "packages/api/src/__tests__/services/foundry-local-command-adapter.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/planner-chrome/__tests__/rail.test.tsx",
+    "packages/web/src/lib/__tests__/clearance-ring.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8
+   }
+  },
+  {
+   "files": [
+    "tools/xgrids-lcc2/src/__tests__/obj-bounds.test.ts",
+    "tools/xgrids-lcc2/src/__tests__/walk-path.test.ts",
+    "tools/xgrids-lcc2/src/__tests__/lcc2-manifest.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8
+   }
+  }
+ ]
+}

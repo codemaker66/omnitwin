@@ -24,8 +24,6 @@ export const FOUNDRY_INTAKE_ADMISSION_RESULT_V0 =
   "omnitwin.foundry.intake-admission-result.v0";
 
 const BARE_SHA256 = /^[a-f0-9]{64}$/u;
-const REVIEW_DIGEST_DOMAIN = "omnitwin.foundry.intake-admission-review.v0";
-const RESULT_DIGEST_DOMAIN = "omnitwin.foundry.intake-admission-result.v0";
 
 export const FOUNDRY_INTAKE_EXCLUSION_REASONS = [
   "duplicate_content",
@@ -187,7 +185,7 @@ export function computeFoundryIntakeAdmissionReviewSha256(
   review: FoundryIntakeAdmissionReviewPayload,
 ): string {
   const parsed = FoundryIntakeAdmissionReviewPayloadSchema.parse(review);
-  return domainSeparatedDigest(REVIEW_DIGEST_DOMAIN, parsed);
+  return domainSeparatedDigest(FOUNDRY_INTAKE_ADMISSION_REVIEW_V0, parsed);
 }
 
 export const FoundryIntakeAdmissionReviewV0Schema =
@@ -202,7 +200,7 @@ export const FoundryIntakeAdmissionReviewV0Schema =
       if (!parsedPayload.success) return;
       if (
         review.reviewSha256 !==
-        domainSeparatedDigest(REVIEW_DIGEST_DOMAIN, parsedPayload.data)
+        domainSeparatedDigest(FOUNDRY_INTAKE_ADMISSION_REVIEW_V0, parsedPayload.data)
       ) {
         ctx.addIssue({
           code: "custom",
@@ -279,7 +277,7 @@ export function computeFoundryIntakeAdmissionResultSha256(
   result: FoundryIntakeAdmissionResultPayload,
 ): string {
   const parsed = FoundryIntakeAdmissionResultPayloadSchema.parse(result);
-  return domainSeparatedDigest(RESULT_DIGEST_DOMAIN, parsed);
+  return domainSeparatedDigest(FOUNDRY_INTAKE_ADMISSION_RESULT_V0, parsed);
 }
 
 export const FoundryIntakeAdmissionResultV0Schema =
@@ -294,7 +292,7 @@ export const FoundryIntakeAdmissionResultV0Schema =
       if (!parsedPayload.success) return;
       if (
         result.resultSha256 !==
-        domainSeparatedDigest(RESULT_DIGEST_DOMAIN, parsedPayload.data)
+        domainSeparatedDigest(FOUNDRY_INTAKE_ADMISSION_RESULT_V0, parsedPayload.data)
       ) {
         ctx.addIssue({
           code: "custom",

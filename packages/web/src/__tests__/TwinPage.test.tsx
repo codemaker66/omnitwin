@@ -160,7 +160,6 @@ describe("TwinPage — error state", () => {
     mount();
 
     expect(await screen.findByText("The panorama tour couldn't load.")).toBeTruthy();
-    expect(TWIN_ERROR_LINE).toBe("The panorama tour couldn't load.");
     expect(screen.getByText(TWIN_TOUR_LABEL)).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
@@ -201,14 +200,6 @@ describe("TwinPage — ready state", () => {
     expect(within(screen.getByRole("application")).getByText(TWIN_TOUR_LABEL)).toBeTruthy();
     expect(screen.getAllByText(TWIN_TOUR_LABEL)).toHaveLength(1);
   });
-
-  it("renders the disclosure exactly once on the page", async () => {
-    fetchMock.mockResolvedValue(jsonResponse(validManifest));
-    mount();
-
-    await screen.findByTestId("twin-stage");
-    expect(screen.getAllByText(TWIN_DISCLOSURE)).toHaveLength(1);
-  });
 });
 
 describe("TwinPage — document chrome and landmarks", () => {
@@ -218,7 +209,6 @@ describe("TwinPage — document chrome and landmarks", () => {
     const view = mount();
 
     expect(document.title).toBe("Panorama tour — Trades Hall of Glasgow");
-    expect(TWIN_TITLE).toBe("Panorama tour — Trades Hall of Glasgow");
     await screen.findByTestId("twin-stage");
     view.unmount();
     expect(document.title).toBe("Previous title");

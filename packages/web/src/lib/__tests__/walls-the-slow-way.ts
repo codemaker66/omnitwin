@@ -238,25 +238,6 @@ export function standsOnTheFloor(walls: Walls, shape: Shape): boolean {
   return walls.every(([x, z]) => nearestOnShape(within, x, z).gap > 0);
 }
 
-/** How much of a wall the edges of an outline lie along, metres: an edge counts where both its ends are on the wall's line. */
-export function lengthAlongWall(outline: Walls, wall: Wall): number {
-  const [ax, az, bx, bz] = wall;
-  const length = Math.hypot(bx - ax, bz - az);
-  if (length === 0) return 0;
-  const ux = (bx - ax) / length;
-  const uz = (bz - az) / length;
-  let total = 0;
-  for (const [px, pz, qx, qz] of wallsOf(outline)) {
-    const offP = Math.abs((px - ax) * uz - (pz - az) * ux);
-    const offQ = Math.abs((qx - ax) * uz - (qz - az) * ux);
-    if (offP > 1e-6 || offQ > 1e-6) continue;
-    const alongP = (px - ax) * ux + (pz - az) * uz;
-    const alongQ = (qx - ax) * ux + (qz - az) * uz;
-    total += Math.max(0, Math.min(Math.max(alongP, alongQ), length) - Math.max(Math.min(alongP, alongQ), 0));
-  }
-  return total;
-}
-
 /** Whether a point is inside an outline or within `slack` of its edge. */
 export function onOrInside(outline: Walls, x: number, z: number, slack: number): boolean {
   if (insideWalls(outline, x, z)) return true;
@@ -376,14 +357,9 @@ export function nearestBetweenEnds(piece: Shape, wall: Wall): { readonly gap: nu
   return { gap, x: ax + ux * at, z: az + uz * at };
 }
 
-/** How near a piece comes to a wall between its ends (nearestBetweenEnds). */
-export function gapBetweenEnds(piece: Shape, wall: Wall): number {
-  return nearestBetweenEnds(piece, wall).gap;
-}
-
 /** Whether a piece lies against a wall, touching it or through it, somewhere between the wall's ends. */
 export function liesAgainst(piece: Shape, wall: Wall): boolean {
-  return gapBetweenEnds(piece, wall) <= TOUCHING;
+  return nearestBetweenEnds(piece, wall).gap <= TOUCHING;
 }
 
 /** Whether a piece touches, or covers, a point on the floor. */

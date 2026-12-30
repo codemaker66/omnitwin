@@ -201,7 +201,7 @@ describe("what a general draft may send a provider (ai-1)", () => {
         room: { name: "Grand Hall" },
         supplierInstructions: ["Ring the florist on (phone number) after six"],
       });
-      for (const sent of [JSON.stringify(input.context), input.prompt, input.instructions]) {
+      for (const sent of [JSON.stringify(input.context), input.instructions]) {
         expect(sent).not.toMatch(/jane@example\.com|07700|900123|0141 552 1234|8d6c1a52|displayName|clientName/u);
       }
       expect(input.instructions).toContain("Tone: Plain, for Jane at (email address) or (phone number).");

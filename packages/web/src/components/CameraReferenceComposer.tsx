@@ -36,12 +36,7 @@ export interface CameraReferenceDialogPosition {
   readonly top: number;
 }
 
-interface CameraReferenceDialogSize {
-  readonly width: number;
-  readonly height: number;
-}
-
-interface CameraReferenceViewportSize {
+interface CameraReferenceSize {
   readonly width: number;
   readonly height: number;
 }
@@ -50,10 +45,10 @@ interface DragState {
   readonly pointerId: number;
   readonly offsetX: number;
   readonly offsetY: number;
-  readonly panelSize: CameraReferenceDialogSize;
+  readonly panelSize: CameraReferenceSize;
 }
 
-function getViewportSize(): CameraReferenceViewportSize {
+function getViewportSize(): CameraReferenceSize {
   if (typeof window === "undefined") return { width: 1024, height: 768 };
   return {
     width: window.innerWidth,
@@ -61,7 +56,7 @@ function getViewportSize(): CameraReferenceViewportSize {
   };
 }
 
-function getDefaultPanelSize(viewportWidth: number): CameraReferenceDialogSize {
+function getDefaultPanelSize(viewportWidth: number): CameraReferenceSize {
   return {
     width: Math.min(PANEL_WIDTH_PX, Math.max(0, viewportWidth - DIALOG_MARGIN_PX * 2)),
     height: PANEL_FALLBACK_HEIGHT_PX,
@@ -70,8 +65,8 @@ function getDefaultPanelSize(viewportWidth: number): CameraReferenceDialogSize {
 
 export function clampCameraReferenceDialogPosition(
   position: CameraReferenceDialogPosition,
-  viewport: CameraReferenceViewportSize,
-  panelSize: CameraReferenceDialogSize = getDefaultPanelSize(viewport.width),
+  viewport: CameraReferenceSize,
+  panelSize: CameraReferenceSize = getDefaultPanelSize(viewport.width),
 ): CameraReferenceDialogPosition {
   const maxLeft = Math.max(DIALOG_MARGIN_PX, viewport.width - panelSize.width - DIALOG_MARGIN_PX);
   const maxTop = Math.max(DIALOG_MARGIN_PX, viewport.height - panelSize.height - DIALOG_MARGIN_PX);
@@ -84,7 +79,7 @@ export function clampCameraReferenceDialogPosition(
 export function getInitialCameraReferenceDialogPosition(
   screenX: number,
   screenY: number,
-  viewport: CameraReferenceViewportSize = getViewportSize(),
+  viewport: CameraReferenceSize = getViewportSize(),
 ): CameraReferenceDialogPosition {
   return clampCameraReferenceDialogPosition(
     { left: screenX + 12, top: screenY + 12 },
