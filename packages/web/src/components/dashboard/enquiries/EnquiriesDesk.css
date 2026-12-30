@@ -631,7 +631,7 @@
 }
 .enq-quiet:active:not([aria-disabled="true"]) { transform: scale(0.97); }
 .enq-quiet:disabled, .enq-quiet[aria-disabled="true"] { cursor: default; opacity: 0.7; }
-.enq-next__hint { margin: 10px 0 0; color: var(--enq-forest-ink-2); font-size: 13.5px; text-wrap: pretty; }
+.enq-next__hint, .enq-tools__note { margin: 10px 0 0; color: var(--enq-forest-ink-2); font-size: 13.5px; text-wrap: pretty; }
 
 /* In the Diary: its actions first, then the enquiry's own bookings elsewhere,
    then the day asked for, room by room. Each line carries the Diary legend's

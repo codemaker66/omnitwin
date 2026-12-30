@@ -512,10 +512,10 @@ Before you send the first paying customer a link, every box on this list must be
 These aren't one-off. Build a weekly / monthly cadence.
 
 
-### The two switches of the new planner
-Saving a plan in the new planner, and sending one to its venue, are each closed until somebody opens them. A release never does. Each is a value in one row of the database, turned by an operator's command, and each time only on the owner's word for that time.
+### The three switches of the new planner
+Saving a plan in the new planner, sending one to its venue, and letting the new planner take over a plan of the older one are each closed until somebody opens them. A release never does. Each is a value in one row of the database, turned by an operator's command, and each time only on the owner's word for that time.
 
-1. Read the two standing rules on these switches in [the deploy flow](operations/deploy-flow-current.md) first. From the first time one is opened, the API is never rolled back past the release that brought it.
+1. For taking plans over, go by [the runbook](RUNBOOK.md#letting-named-plans-be-taken-over): it is opened to named plans only, and says what to ask first. For all three, read the three standing rules on these switches in [the deploy flow](operations/deploy-flow-current.md) first. From the first time one is opened, the API is never rolled back past the release that its rule names, and from the first saving on neither is the web.
 2. The command runs in the API's container, with the service's own `DATABASE_URL`, and never from a laptop. This shows how the switches stand, and changes nothing:
    `node --conditions=omnitwin-dist dist/scripts/set-plan-switches.js --host <database host>`
 3. Name the change and who makes it, in words and with no address: `--save open --by "the release owner"`, or `--send open --by "the release owner"`. It is printed and not made.

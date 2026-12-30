@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authRouteWithReturnTo, getAuthReturnTo, getSafeReturnTo } from "../auth-return.js";
+import { authRouteWithReturnTo, getAuthReturnTo, getSafeReturnTo, isAPageOfItsOwn } from "../auth-return.js";
 
 describe("getSafeReturnTo", () => {
   it.each([
@@ -63,5 +63,14 @@ describe("auth return navigation", () => {
   it("omits invalid destinations when making auth links", () => {
     expect(authRouteWithReturnTo("/login", "//example.com")).toBe("/login");
     expect(authRouteWithReturnTo("/register", "/login")).toBe("/register");
+  });
+});
+
+describe("isAPageOfItsOwn", () => {
+  it.each([
+    ["/studio/index.html?plan=abc", true], ["/studio/", true], ["/studio/plan/index.html#top", true],
+    ["/studio", false], ["/studio-preview/index.html", false], ["/studio/../diary", false], ["/plan/abc?from=/studio/", false], ["/", false],
+  ])("%s: %s", (destination, own) => {
+    expect(isAPageOfItsOwn(destination)).toBe(own);
   });
 });

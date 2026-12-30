@@ -1,0 +1,5 @@
+src/__tests__/protocol/details.test.ts
+src/__tests__/protocol/to-account.test.ts
+src/__tests__/browser/page.test.ts
+src/__tests__/protocol/diary-at-the-page.test.ts
+src/__tests__/protocol/people.test.ts
