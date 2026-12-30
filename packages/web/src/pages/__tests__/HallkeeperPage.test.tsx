@@ -1079,6 +1079,24 @@ describe("HallkeeperPage paper that knows its version", () => {
     expect(document.querySelector(".hk-print-version")?.textContent).toBe("v7, issued 16 Oct 14:02, printed 17 Oct 07:15");
   });
 
+  it("prints what the tables are dressed with under their line, before its notes", async () => {
+    const base = sheet(CONFIG_A, "Smith wedding");
+    const withRow = (more: object): HallkeeperSheetV2 => HallkeeperSheetV2Schema.parse({
+      ...base, phases: base.phases.map((phase) => ({ ...phase, zones: phase.zones.map((zone) => ({ ...zone, rows: zone.rows.map((row) => ({ ...row, ...more })) })) })),
+    });
+    const printed = (): readonly (string | null)[] => [...document.querySelectorAll(".hk-print-only .hk-row-copy > span")].map((line) => line.textContent);
+    serve(withRow({ qty: 2, notes: "By the window", dressing: [{ part: "linen", words: "White linen", tables: 2 }, { part: "chairs", words: "Chairs: Chiavari gold", tables: 1 }] }));
+    mount();
+    await screen.findByTestId("paper-copy-stamp");
+    expect(printed()).toEqual(["Round table", "White linen \u00b7 Chairs: Chiavari gold (1 of 2 tables)", "By the window"]);
+    cleanup();
+    // A sheet approved before its lines said it prints as it did.
+    serve(withRow({ notes: "By the window" }));
+    mount();
+    await screen.findByTestId("paper-copy-stamp");
+    expect(printed()).toEqual(["Round table", "By the window"]);
+  });
+
   // #454 round 2 (ZB2): the printed page's times line, for a room no booking holds yet.
   it("prints a planner's time with no booking, and says whose time it is", async () => {
     serve(HallkeeperSheetV2Schema.parse({

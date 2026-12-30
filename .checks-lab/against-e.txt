@@ -1,0 +1,2 @@
+src/__tests__/ops-handoff-recompile-postgres.test.ts
+src/__tests__/hallkeeper-long-notes-postgres.test.ts

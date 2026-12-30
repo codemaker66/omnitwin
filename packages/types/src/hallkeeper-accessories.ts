@@ -110,9 +110,17 @@ export type ImpliedAccessory = z.infer<typeof ImpliedAccessorySchema>;
 // have rules here for future admin-created assets — `accessoriesFor`
 // returns [] for unknown names, so missing rules are safe.
 //
-// THE RULE FOR ADDING AN ACCESSORY: the hallkeeper sheet instructs staff to
-// physically lay an item out, so every `name` below must be dressing the
-// venue is evidenced to own. The earlier rules named "Gold Organza Runner",
+// THE RULE FOR ADDING AN ACCESSORY: a rule brings its item with every such
+// table, whether anybody asked for it or not, and the hallkeeper sheet instructs
+// staff to physically lay it out, so every `name` below must be dressing the
+// venue is evidenced to own. What somebody chose for a table in the plan is
+// another thing: its cloth, white or black, is a line of the sheet by that
+// choice (chosenCloth, table-dressing.ts), named by its colour and its table,
+// and takes the place of a cloth that a rule would bring. For that a rule's cloth
+// has to be known by its name (clothColour, there): "Black ... Linen", "White ...
+// Tablecloth", "... Table Cloth". One named otherwise ("Black Tablecloths") would lie
+// under the chosen one, and a cloth for something else ("White Glass Cloth") would
+// be taken for a table's. The earlier rules named "Gold Organza Runner",
 // "Ivory Tablecloth", "Floral Centrepiece (low)", "Acrylic Table Number",
 // "LED Pillar Candle", "Gold Chair Sash" and "Black Stage Skirt" — none of
 // which appears in Trades Hall's own equipment document of 2026-09-05. They

@@ -75,7 +75,7 @@ describe("piece note redaction", () => {
         { objectId: "b", label: "Table 6" },
       ] },
       phases: [{ phase: "setup", zones: [{ zone: "main", rows: [
-        { key: "round", qty: 2, notes: `${NOTE} · Table 6: VIP` },
+        { key: "round", qty: 2, notes: `${NOTE} · Table 6: VIP`, dressing: [{ part: "linen", words: "White linen", tables: 2 }] },
         { key: "chair", qty: 20, notes: "" },
       ] }] }],
     };
@@ -86,7 +86,7 @@ describe("piece note redaction", () => {
         { objectId: "b", label: "Table 6" },
       ] },
       phases: [{ phase: "setup", zones: [{ zone: "main", rows: [
-        { key: "round", qty: 2, notes: "" },
+        { key: "round", qty: 2, notes: "", dressing: [{ part: "linen", words: "White linen", tables: 2 }] },
         { key: "chair", qty: 20, notes: "" },
       ] }] }],
     });
