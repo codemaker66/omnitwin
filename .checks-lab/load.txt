@@ -1,0 +1,13 @@
+src/__tests__/protocol/sending.test.ts
+src/__tests__/protocol/sharing.test.ts
+src/__tests__/protocol/history.test.ts
+src/__tests__/protocol/diary.test.ts
+src/__tests__/protocol/venues-answer.test.ts
+src/__tests__/protocol/clash.test.ts
+src/__tests__/protocol/people.test.ts
+src/__tests__/protocol/tabs.test.ts
+src/__tests__/protocol/words.test.ts
+src/__tests__/protocol/to-account.test.ts
+src/__tests__/protocol/paper.test.ts
+src/__tests__/browser/page.test.ts
+src/__tests__/browser/open.test.ts
