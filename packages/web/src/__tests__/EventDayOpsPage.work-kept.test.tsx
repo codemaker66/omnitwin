@@ -49,8 +49,14 @@ vi.mock("../api/notifications.js", () => ({
   listNotifications: () => Promise.resolve([]),
   getUnreadNotificationCount: () => Promise.resolve(0),
 }));
+vi.mock("../api/hallkeeper-summary.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../api/hallkeeper-summary.js")>(),
+  getLinesSinceApproved: () => Promise.resolve(null),
+}));
 vi.mock("../components/mission-control/EventMissionControl.js", () => ({ EventMissionControl: () => null }));
 vi.mock("../components/supplier-passes/SupplierPassesSection.js", () => ({ SupplierPassesSection: () => null }));
+vi.mock("../components/shared/client-page/ClientPage.js", () => ({ ClientPage: () => null }));
+vi.mock("../components/shared/guest-numbers/EventGuestNumbers.js", () => ({ EventGuestNumbers: () => null }));
 
 const NOW = "2026-06-12T09:00:00.000Z";
 const HASH = "b".repeat(64);

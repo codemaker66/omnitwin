@@ -179,6 +179,10 @@ export const PricingAdviceSchema = z.object({
     bookings: z.number().int().nonnegative(),
     enquiries: z.number().int().nonnegative(),
     acceptedQuoteLines: z.number().int().nonnegative(),
+    /** Accepted lines not counted, because their prices are written the other
+     *  way with VAT than the list's, or nobody can tell. An API from before
+     *  quotes had VAT leaves it out. */
+    linesOtherVat: z.number().int().nonnegative().optional(),
   }),
   /** Provisional holds that went on to be confirmed, of those decided. */
   conversion: z.object({ confirmed: z.number().int().nonnegative(), decided: z.number().int().nonnegative() }).nullable(),

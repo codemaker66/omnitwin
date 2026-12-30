@@ -1,0 +1,792 @@
+{
+ "the-payments-are-not-sent": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "...(schedule === null ? {} : { schedule }) };",
+  "to": "};"
+ },
+ "a-lost-save-is-looked-for-without-its-payments": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "versionSays(last.payload, sent)",
+  "to": "versionSays(last.payload, { ...checked.data, quote })"
+ },
+ "a-version-that-came-back-without-them-is-called-saved": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "schedule !== null && saved.payload.schedule === undefined ? SAVED_WITHOUT_PAYMENTS : ",
+  "to": ""
+ },
+ "an-older-api-is-not-named": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "if (error instanceof ApiError && error.code === \"SCHEDULE_NOT_TAKEN\") throw",
+  "to": "if (error instanceof ApiError && error.code === \"X\") throw"
+ },
+ "a-save-goes-with-payments-that-cannot-be": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "if (payRows !== null && wrong !== undefined) {",
+  "to": "if (payRows === null && wrong !== undefined) {"
+ },
+ "the-keyboard-does-not-go-to-what-is-wrong": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "                payFocus.to(mark(wrong.at, wrong.field));\n",
+  "to": ""
+ },
+ "the-notice-of-the-press-before-stays": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "                setSpent(failure);\n",
+  "to": ""
+ },
+ "the-day-the-page-was-opened-decides": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "const paid = quote.ok ? paysOn(look()) : null;",
+  "to": "const paid = quote.ok ? pays : null;"
+ },
+ "a-refusal-is-said-of-rows-changed-since": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "own?.payments?.of === paymentsKey(pays?.schedule ?? null) ? own.payments : null",
+  "to": "own?.payments ?? null"
+ },
+ "the-event-the-page-was-opened-with-gives-the-days": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "known === null ? proposal.eventDate : known.eventDate, on)",
+  "to": "proposal.eventDate, on)"
+ },
+ "payments-are-asked-for-without-a-line": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "=> quoted ? paymentsOf(from, draft.payments, usualRows(one)) : null;",
+  "to": "=> paymentsOf(from, draft.payments, usualRows(one));"
+ },
+ "the-form-for-a-yes-does-not-say-what-goes-with-it": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "const goes = accepted ? goesWithItWords(",
+  "to": "const goes = !accepted ? goesWithItWords("
+ },
+ "a-kept-copy-says-nothing-of-payments-left-out": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "            {draft.payments === null && <p className=\"enq-next__hint\">Payments left out.</p>}\n",
+  "to": ""
+ },
+ "a-kept-copy-has-no-payments": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "            {draft.payments && <ul",
+  "to": "            {draft.payments === null && <ul"
+ },
+ "undo-gives-back-a-deposit-and-a-balance": {
+  "file": "packages/web/src/components/dashboard/proposals/ComposerPayments.tsx",
+  "from": "onClick={() => { setOut(null); put(out, \"out\"); }}",
+  "to": "onClick={() => { setOut(null); put(FIRST_ROWS, \"out\"); }}"
+ },
+ "the-keyboard-is-lost-as-the-rows-open": {
+  "file": "packages/web/src/components/dashboard/proposals/ComposerPayments.tsx",
+  "from": "put(FIRST_ROWS, mark(0, \"figure\"))",
+  "to": "put(FIRST_ROWS, \"\")"
+ },
+ "a-second-tap-undoes-what-the-first-did": {
+  "file": "packages/web/src/components/dashboard/proposals/ComposerPayments.tsx",
+  "from": "    moved();\n    onChange(to);",
+  "to": "    onChange(to);"
+ },
+ "a-payment-taken-away-leaves-the-keyboard-nowhere": {
+  "file": "packages/web/src/components/dashboard/proposals/PaymentRows.tsx",
+  "from": "    focus.to(mark(at, at === last - 1 ? \"when\" : \"figure\"));\n",
+  "to": ""
+ },
+ "a-field-is-called-wrong-under-the-mouse-that-left-it": {
+  "file": "packages/web/src/components/dashboard/proposals/PaymentRows.tsx",
+  "from": "if (down.current) waits.current = true; else now.current();",
+  "to": "now.current();"
+ },
+ "a-second-payment-can-be-due-on-acceptance": {
+  "file": "packages/web/src/components/dashboard/proposals/PaymentRows.tsx",
+  "from": "(when !== \"acceptance\" || at === 0) && ",
+  "to": ""
+ },
+ "a-fault-is-not-tied-to-its-field": {
+  "file": "packages/web/src/components/dashboard/proposals/PaymentRows.tsx",
+  "from": "\"aria-describedby\": faulty ? faultId(which) : undefined,",
+  "to": ""
+ },
+ "a-later-version-takes-the-usual-payments-unasked": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "  if (from === null) return usual;\n  return from.schedule === undefined ? null :",
+  "to": "  if (from === null || from.schedule === undefined) return usual;\n  return"
+ },
+ "the-usual-payments-write-over-what-somebody-wrote": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "  if (written !== undefined) return written;\n  if (from === null) return usual;",
+  "to": "  if (from === null && usual !== null) return usual;\n  if (written !== undefined) return written;"
+ },
+ "the-usual-payments-are-something-to-lose": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "draftDiffers(from, draft, usualRows(plan))",
+  "to": "draftDiffers(from, draft)"
+ },
+ "a-save-does-not-wait-for-the-usual-payments": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "              if (usualWaits) {",
+  "to": "              if (usualWaits && total === \"\") {"
+ },
+ "nobody-is-told-that-they-are-there-now": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "if (!usualWaits) setWaited(payRows === null ? null : \"payments are here\");",
+  "to": "if (!usualWaits) setWaited(null);"
+ },
+ "usual-payments-that-could-not-be-read-are-not-named": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "if (status !== \"error\" || value !== null || written !== undefined) return null;",
+  "to": "if (status !== \"never\") return null;"
+ },
+ "rows-of-ones-own-are-said-to-be-the-usual-ones": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "return rows !== null && usual !== null && samePayments(rows, usual);",
+  "to": "return rows !== null && usual !== null;"
+ },
+ "a-later-version-says-that-its-payments-are-the-usual-ones": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "const payOrigin = ownPayments ? null : usualSaid(payRows, plan, planNow);",
+  "to": "const payOrigin = usualSaid(payRows, plan, planNow);"
+ },
+ "an-older-api-fails-the-usual-payments": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "if (routeNotThere(error)) return NO_PLAN;\n    throw error;",
+  "to": "throw error;"
+ },
+ "try-again-for-the-usual-payments-asks-for-nothing": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "usual: current.usual + 1",
+  "to": "usual: current.usual"
+ },
+ "the-keyboard-is-lost-at-the-usual-payments": {
+  "file": "packages/web/src/components/dashboard/proposals/ComposerPayments.tsx",
+  "from": "takeUsual(\"out\")",
+  "to": "takeUsual(\"say\")"
+ },
+ "with-the-usual-ones-payments-are-asked-for-without-a-line": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "=> quoted ? paymentsOf(from, draft.payments, usualRows(one)) : null;",
+  "to": "=> paymentsOf(from, draft.payments, usualRows(one));"
+ },
+ "with-the-usual-ones-a-draft-with-other-payments-has-nothing-to-lose": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "!samePayments(paymentsOf(from, undefined, usual), paymentsOf(from, payments, usual));",
+  "to": "false;"
+ },
+ "an-opening-goes-by-what-the-one-before-it-read": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "count: opening.count + 1 }",
+  "to": "count: opening.count }"
+ },
+ "no-answer-is-taken-for-the-payments-it-began-with": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "here !== null && read !== null && read.revision < here.revision ? here : read;",
+  "to": "here !== null && (read === null || read.revision < here.revision) ? here : read;"
+ },
+ "a-version-taken-up-again-does-not-wait-at-save": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "usualPayments.status === \"loading\" && planNow === null;",
+  "to": "usualPayments.status === \"loading\" && plan === null;"
+ },
+ "nothing-above-the-rows-says-that-they-could-not-be-read": {
+  "file": "packages/web/src/components/dashboard/proposals/ComposerPayments.tsx",
+  "from": "          {unread}\n          {unread !== null &&",
+  "to": "          {unread !== null &&"
+ },
+ "nothing-above-the-rows-asks-for-them-again": {
+  "file": "packages/web/src/components/dashboard/proposals/ComposerPayments.tsx",
+  "from": "{unread !== null && <PassingActions",
+  "to": "{unread === \"\" && <PassingActions"
+ },
+ "rows-that-stand-are-said-to-be-nothing": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "first && payRows === null)",
+  "to": "first)"
+ },
+ "a-later-version-is-told-of-payments-it-does-not-go-by": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "unread: ownPayments ? null : usualUnread(",
+  "to": "unread: usualUnread("
+ },
+ "beside-save-they-stay-said-to-be-there": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "if (draft.payments !== undefined || payOrigin !== \"now\") setWaited(null);",
+  "to": "if (draft.payments !== undefined) setWaited(null);"
+ },
+ "a-finger-is-not-held-off-as-the-rows-move-by-themselves": {
+  "file": "packages/web/src/components/dashboard/proposals/ComposerPayments.tsx",
+  "from": "    drawn.current = above;\n    moved();\n",
+  "to": "    drawn.current = above;\n"
+ },
+ "a-finger-is-not-held-off-as-the-rows-come-in": {
+  "file": "packages/web/src/components/dashboard/proposals/ComposerPayments.tsx",
+  "from": "const above = usual.waited ? \"waits\" : usual.unread ?? notice;",
+  "to": "const above = usual.unread ?? notice;"
+ },
+ "a-finger-is-not-held-off-as-the-notice-comes": {
+  "file": "packages/web/src/components/dashboard/proposals/ComposerPayments.tsx",
+  "from": "usual.unread ?? notice;",
+  "to": "usual.unread;"
+ },
+ "the-notice-goes-at-the-first-key": {
+  "file": "packages/web/src/components/dashboard/proposals/ComposerPayments.tsx",
+  "from": "(told || usual.said !== null)",
+  "to": "usual.said !== null"
+ },
+ "the-notice-comes-over-rows-written-by-hand": {
+  "file": "packages/web/src/components/dashboard/proposals/ComposerPayments.tsx",
+  "from": "usual.since !== null && (told || usual.said !== null)",
+  "to": "usual.since !== null"
+ },
+ "the-keyboard-falls-off-the-button-that-goes": {
+  "file": "packages/web/src/components/dashboard/proposals/ComposerPayments.tsx",
+  "from": "if (here?.contains(document.activeElement) === true) handOn.current();",
+  "to": "handOn.current;"
+ },
+ "the-keyboard-is-taken-from-where-somebody-writes": {
+  "file": "packages/web/src/components/dashboard/proposals/ComposerPayments.tsx",
+  "from": "if (here?.contains(document.activeElement) === true) handOn.current();",
+  "to": "if (here !== null) handOn.current();"
+ },
+ "a-stop-is-called-a-change": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "return now.parts === null ? \"stopped\" : \"changed\";",
+  "to": "return \"changed\";"
+ },
+ "the-same-ones-saved-again-are-news": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "if (were === null || now === null || samePayments(were, usualRows(now))) return null;",
+  "to": "if (were === null || now === null) return null;"
+ },
+ "somebody-who-wrote-payments-is-told-of-the-usual-ones": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "value !== null || written !== undefined) return null;",
+  "to": "value !== null || written === null) return null;"
+ },
+ "a-second-payment-is-due-on-acceptance": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "  return [...rows.slice(0, -1), EMPTY, balance];",
+  "to": "  return [...rows.slice(0, -1), DEPOSIT, balance];"
+ },
+ "a-balance-alone-keeps-acceptance-under-a-deposit": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "balance.when === \"acceptance\" ? { ...balance, when: \"before\" } : balance]",
+  "to": "balance]"
+ },
+ "seven-payments-fit": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "rows.length < SCHEDULE_PARTS_MAX",
+  "to": "rows.length <= SCHEDULE_PARTS_MAX"
+ },
+ "a-pound-sign-does-not-make-it-pounds": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "text.includes(\"£\") ? { figure, share: \"amount\" }",
+  "to": "text.includes(\"£\") ? { figure }"
+ },
+ "a-percent-sign-does-not-make-it-a-percentage": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "text.includes(\"%\") ? { figure, share: \"percent\" } : { figure }",
+  "to": "{ figure }"
+ },
+ "a-third-is-typed-back-without-its-hundredths": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "(share.basisPoints / 100).toFixed(2).replace(/\\.?0+$/u, \"\")",
+  "to": "String(Math.floor(share.basisPoints / 100))"
+ },
+ "thirty-is-typed-back-as-three": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": ".toFixed(2).replace(/\\.?0+$/u, \"\") : share.of",
+  "to": ".toFixed(0).replace(/0+$/u, \"\") : share.of"
+ },
+ "33-5-is-read-as-33-05": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "(match[2] ?? \"\").padEnd(2, \"0\")",
+  "to": "(match[2] ?? \"\").padStart(2, \"0\")"
+ },
+ "the-whole-of-it-is-not-a-percentage-that-can-be-read": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "basisPoints > MAX_DEPOSIT_BASIS_POINTS ?",
+  "to": "basisPoints >= MAX_DEPOSIT_BASIS_POINTS ?"
+ },
+ "more-days-than-there-can-be-are-read": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "return count > DAYS_BEFORE_MAX ? null : { on: \"before_event\", days: count };",
+  "to": "return { on: \"before_event\", days: count };"
+ },
+ "nought-days-after-is-read": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "return count < 1 || count > DAYS_AFTER_MAX ?",
+  "to": "return count > DAYS_AFTER_MAX ?"
+ },
+ "25-and-25-0-are-two-things": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "    readShare(row) ?? [row.share, row.figure.trim()], readDue(row)",
+  "to": "    [row.share, row.figure.trim()], readDue(row)"
+ },
+ "left-out-is-read-as-untouched": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "if (written !== undefined) return written;",
+  "to": "if (written != null) return written;"
+ },
+ "nothing-left-points-at-the-balance-which-has-no-field-for-it": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "refusal === \"nothing_left\" ? at - 1 : at",
+  "to": "at"
+ },
+ "a-payment-by-itself-comes-to-nothing-till-the-next-is-filled": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "row.share === \"rest\" ? null : sums([share, { of: \"rest\" }])",
+  "to": "null"
+ },
+ "a-date-typed-that-has-passed-is-said-as-due-on-acceptance": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "part.dueOn < today && part.due.on !== \"date\"",
+  "to": "part.dueOn < today"
+ },
+ "a-day-has-passed-on-its-own-day": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "const passed = part.dueOn < today",
+  "to": "const passed = part.dueOn <= today"
+ },
+ "the-days-that-wait-are-not-said": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "waits: waiting === 0 ? null :",
+  "to": "waits: waiting >= 0 ? null :"
+ },
+ "an-empty-field-is-called-wrong-before-save": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "return kind === \"unread\" || (judged.pressed && judged.rows.length === rows.length);",
+  "to": "return true;"
+ },
+ "a-sum-is-called-wrong-while-a-price-is-typed": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "(kind === \"days\" || judged.totalMinor === totalMinor)",
+  "to": "true"
+ },
+ "a-refusal-is-said-of-other-payments-than-were-sent": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "const of = paymentsKey(sent);",
+  "to": "const of = \"\";"
+ },
+ "a-copy-of-the-rows-has-no-days": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": ": `${row.days.trim()} ${WHEN_WORDS[row.when]}`;",
+  "to": ": WHEN_WORDS[row.when];"
+ },
+ "a-lost-save-is-found-by-a-version-with-other-payments": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "\n    && samePayments(paymentsOf(saved, undefined), paymentsOf(sent, undefined));",
+  "to": ";"
+ },
+ "a-draft-with-other-payments-has-nothing-to-lose": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "!samePayments(paymentsOf(from, undefined, usual), paymentsOf(from, payments, usual));",
+  "to": "false;"
+ },
+ "left-out-and-untouched-are-the-same-words": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "(a.payments === undefined) === (b.payments === undefined) && ",
+  "to": ""
+ },
+ "payments-left-out-are-not-named": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "payments === null ? \"when payments are due (now left out)\" : \"when payments are due\"",
+  "to": "\"when payments are due\""
+ },
+ "a-quote-without-a-line-keeps-its-payments": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "draft.lines.length === 0 ? null : paymentsOf(from, draft.payments)",
+  "to": "paymentsOf(from, draft.payments)"
+ },
+ "a-template-drops-the-payments": {
+  "file": "packages/web/src/components/dashboard/proposals/template-format.ts",
+  "from": "      ...(current.payments === undefined ? {} : { payments: current.payments }),\n",
+  "to": ""
+ },
+ "another-version-than-the-latest-is-said-to-have-none": {
+  "file": "packages/web/src/components/dashboard/proposals/acceptance-format.ts",
+  "from": "if (latest === null || latest.version !== version) return `If",
+  "to": "if (latest === null) return `If"
+ },
+ "one-payment-goes-as-several": {
+  "file": "packages/web/src/components/dashboard/proposals/acceptance-format.ts",
+  "from": "schedule.parts.length === 1 ?",
+  "to": "schedule.parts.length === 0 ?"
+ },
+ "the-office-is-told-of-your-event": {
+  "file": "packages/web/src/components/dashboard/proposals/acceptance-format.ts",
+  "from": "today, OF_CLIENT);",
+  "to": "today);"
+ },
+ "two-empty-rows-are-something-to-lose": {
+  "file": "packages/web/src/components/dashboard/payment-plan/payment-plan-form.ts",
+  "from": "return !samePayments(typed, FIRST_ROWS) && (",
+  "to": "return ("
+ },
+ "nothing-set-is-the-same-as-none": {
+  "file": "packages/web/src/components/dashboard/payment-plan/payment-plan-form.ts",
+  "from": "from.revision > 0 && samePayments",
+  "to": "samePayments"
+ },
+ "a-read-touches-a-plan-on-its-way": {
+  "file": "packages/web/src/components/dashboard/payment-plan/payment-plan-form.ts",
+  "from": "if (kept.sending || now.revision",
+  "to": "if (now.revision"
+ },
+ "an-older-read-is-taken-for-the-plan": {
+  "file": "packages/web/src/components/dashboard/payment-plan/payment-plan-form.ts",
+  "from": "kept.sending || now.revision < kept.from.revision",
+  "to": "kept.sending"
+ },
+ "a-colleague-is-not-asked-about": {
+  "file": "packages/web/src/components/dashboard/payment-plan/payment-plan-form.ts",
+  "from": "return { ...next, asked: true, unanswered: []",
+  "to": "return { ...next, asked: false, unanswered: []"
+ },
+ "ones-own-late-save-is-called-a-colleagues": {
+  "file": "packages/web/src/components/dashboard/payment-plan/payment-plan-form.ts",
+  "from": "if (moved && kept.unanswered.some((sent) => samePayments(sent, planRows(now))))",
+  "to": "if (moved && kept.unanswered.length > 9)"
+ },
+ "a-refusal-is-taken-for-a-lost-answer": {
+  "file": "packages/web/src/components/dashboard/payment-plan/payment-plan-form.ts",
+  "from": "const lost = !refused && kept.unanswered.length > 0;",
+  "to": "const lost = kept.unanswered.length > 0;"
+ },
+ "what-is-wrong-in-a-plan-points-nowhere": {
+  "file": "packages/web/src/components/dashboard/payment-plan/payment-plan-form.ts",
+  "from": "field: share ? \"figure\" : dayField(rows[wrong.at])",
+  "to": "field: \"when\""
+ },
+ "an-example-is-of-a-quote-that-the-sums-do-not-fit": {
+  "file": "packages/web/src/components/dashboard/payment-plan/payment-plan-form.ts",
+  "from": "for (const total of [100_000, 1_000_000, 10_000_000])",
+  "to": "for (const total of [100_000])"
+ },
+ "the-choice-of-the-saved-plan-keeps-ones-own": {
+  "file": "packages/web/src/components/dashboard/payment-plan/payment-plan-form.ts",
+  "from": "choice === \"saved\" ? restingWords(kept.from)",
+  "to": "choice === \"saved\" ? { ...kept, asked: false, said: null }"
+ },
+ "a-plan-with-a-mistake-goes": {
+  "file": "packages/web/src/components/dashboard/payment-plan/PaymentPlanSettings.tsx",
+  "from": "if (wrong !== undefined) {",
+  "to": "if (wrong !== undefined && wrong.at > 9) {"
+ },
+ "a-plan-nobody-changed-is-sent": {
+  "file": "packages/web/src/components/dashboard/payment-plan/PaymentPlanSettings.tsx",
+  "from": "if (sending || asked || standsSo(held) ||",
+  "to": "if (sending || asked ||"
+ },
+ "a-plan-is-sent-while-a-question-waits": {
+  "file": "packages/web/src/components/dashboard/payment-plan/PaymentPlanSettings.tsx",
+  "from": "if (sending || asked || standsSo(held) ||",
+  "to": "if (sending || standsSo(held) ||"
+ },
+ "a-lost-save-of-the-plan-is-not-looked-for": {
+  "file": "packages/web/src/components/dashboard/payment-plan/PaymentPlanSettings.tsx",
+  "from": "const found = await getPaymentPlan(venueId).catch(() => null);",
+  "to": "const found = null as VenuePaymentPlan | null;"
+ },
+ "escape-throws-the-plan-away": {
+  "file": "packages/web/src/components/dashboard/payment-plan/PaymentPlanSettings.tsx",
+  "from": "close(isPlanUnsaved(held) ? held : restingWords(from));",
+  "to": "close(restingWords(from));"
+ },
+ "a-plan-let-go-is-not-read-again": {
+  "file": "packages/web/src/components/dashboard/payment-plan/PaymentPlanSettings.tsx",
+  "from": "if (unsure) onUnsure(from.revision);",
+  "to": ""
+ },
+ "whoever-only-reads-can-press": {
+  "file": "packages/web/src/components/dashboard/payment-plan/PaymentPlanSettings.tsx",
+  "from": "{load.status === \"ready\" && (canEdit",
+  "to": "{load.status === \"ready\" && (venueId !== \"\""
+ },
+ "the-keyboard-is-lost-once-the-plan-is-saved": {
+  "file": "packages/web/src/components/dashboard/payment-plan/PaymentPlanSettings.tsx",
+  "from": "if (!ended.open && here.current) goes.current = \"open\";",
+  "to": ""
+ },
+ "a-second-tap-opens-what-the-first-closed": {
+  "file": "packages/web/src/components/dashboard/payment-plan/PaymentPlanSettings.tsx",
+  "from": "    goes.current = \"open\";\n    moved();\n    setJudged(null);",
+  "to": "    goes.current = \"open\";\n    setJudged(null);"
+ },
+ "a-date-can-be-chosen-in-a-plan": {
+  "file": "packages/web/src/components/dashboard/payment-plan/PaymentPlanSettings.tsx",
+  "from": "today=\"\" dates={false}",
+  "to": "today=\"\""
+ },
+ "a-save-that-ends-elsewhere-says-nothing": {
+  "file": "packages/web/src/components/dashboard/payment-plan/PaymentPlanSettings.tsx",
+  "from": "else if (!here.current && ended.said !== null)",
+  "to": "else if (!here.current && ended.said === \"\")"
+ },
+ "what-the-payments-come-to-forgets-the-amounts-in-pounds": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "share.of === \"amount\" ? share.amountMinor : 0), 0)",
+  "to": "0), 0)"
+ },
+ "nothing-left-is-said-of-the-wrong-total": {
+  "file": "packages/types/src/schedule.ts",
+  "from": "already come to the whole ${all}, so",
+  "to": "already come to the whole, so"
+ },
+ "a-plan-can-come-to-the-whole-before-its-last": {
+  "file": "packages/types/src/payment-plan.ts",
+  "from": "if (percent >= WHOLE) return",
+  "to": "if (percent > WHOLE) return"
+ },
+ "a-plan-can-be-out-of-the-order-of-its-days": {
+  "file": "packages/types/src/payment-plan.ts",
+  "from": "fromEvent < latest) return",
+  "to": "fromEvent < latest - 9_999) return"
+ },
+ "a-plan-can-have-a-date": {
+  "file": "packages/types/src/payment-plan.ts",
+  "from": "    if (due.on === \"date\") refuse([at, \"due\"], \"A date is one booking's own\");\n",
+  "to": ""
+ },
+ "a-later-payment-of-a-plan-can-be-due-on-acceptance": {
+  "file": "packages/types/src/payment-plan.ts",
+  "from": "if (due.on === \"acceptance\" && at > 0)",
+  "to": "if (due.on === \"acceptance\" && at > 9)"
+ },
+ "the-rest-can-stand-anywhere-in-a-plan": {
+  "file": "packages/types/src/payment-plan.ts",
+  "from": "if ((share.of === \"rest\") !== (at === parts.length - 1))",
+  "to": "if (share.of !== \"rest\" && at === parts.length - 1)"
+ },
+ "a-payment-of-a-plan-can-come-to-nothing": {
+  "file": "packages/types/src/payment-plan.ts",
+  "from": "share.basisPoints : share.amountMinor) < 1)",
+  "to": "share.basisPoints : share.amountMinor) < 0)"
+ },
+ "a-sum-of-a-plan-can-be-above-the-largest": {
+  "file": "packages/types/src/payment-plan.ts",
+  "from": "share.amountMinor > MAX_MINOR_UNIT_AMOUNT)",
+  "to": "share.amountMinor > 10 * MAX_MINOR_UNIT_AMOUNT)"
+ },
+ "the-usual-payments-are-read-once-a-visit": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "const usualFor = composing ? partsId : null;",
+  "to": "const usualFor = composing ? roomsVenueId : null;"
+ },
+ "nobody-reads-the-usual-payments-again-on-coming-back": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "loadUsual, reads.vatBack);",
+  "to": "loadUsual);"
+ },
+ "payments-that-somebody-has-read-change-under-them": {
+  "file": "packages/web/src/components/dashboard/proposals/ComposerPayments.tsx",
+  "from": "=== \"now\" ? now : kept;",
+  "to": "=== \"now\" ? now : now;"
+ },
+ "payments-that-nobody-has-seen-stay-the-older-ones": {
+  "file": "packages/web/src/components/dashboard/proposals/ComposerPayments.tsx",
+  "from": ": unseen || usualSaid(",
+  "to": ": usualSaid("
+ },
+ "the-new-ones-once-taken-can-never-be-the-older-ones": {
+  "file": "packages/web/src/components/dashboard/proposals/ComposerPayments.tsx",
+  "from": "unseen || usualSaid(rowsBy(kept), kept, now) === \"now\" ? now : kept;",
+  "to": "unseen ? now : kept;"
+ },
+ "usual-payments-that-could-not-be-read-come-in-by-themselves": {
+  "file": "packages/web/src/components/dashboard/proposals/ComposerPayments.tsx",
+  "from": "(without ? NO_PLAN : now)",
+  "to": "now"
+ },
+ "the-new-payments-are-not-offered": {
+  "file": "packages/web/src/components/dashboard/proposals/ComposerPayments.tsx",
+  "from": "{notice === \"changed\" && <PassingActions",
+  "to": "{notice === \"stopped\" && <PassingActions"
+ },
+ "the-keyboard-is-lost-once-the-new-ones-are-taken": {
+  "file": "packages/web/src/components/dashboard/proposals/ComposerPayments.tsx",
+  "from": "takeUsual(\"title\")",
+  "to": "takeUsual(\"nowhere\")"
+ },
+ "an-older-api-is-taken-for-a-venue-that-has-stopped": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "here !== null && read !== null && read.revision < here.revision ? here : read;",
+  "to": "read;"
+ },
+ "no-answer-yet-takes-the-older-payments-away": {
+  "file": "packages/web/src/components/dashboard/proposals/ComposerPayments.tsx",
+  "from": "const plan = now === null ? kept :",
+  "to": "const plan = now === null ? null :"
+ },
+ "the-same-payments-saved-again-are-news": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "if (are(now)) return \"now\";",
+  "to": "if (now === began && are(now)) return \"now\";"
+ },
+ "rows-changed-by-hand-are-spoken-of": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "return are(began) ? usualSince(began, now) : null;",
+  "to": "return usualSince(began, now);"
+ },
+ "a-venue-that-has-stopped-is-said-to-have-changed-them": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "return now.parts === null ? \"stopped\" : \"changed\";",
+  "to": "return \"changed\";"
+ },
+ "payments-taken-up-again-forget-what-they-began-with": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "seeded?.plan ?? resumed?.plan ?? null",
+  "to": "seeded?.plan ?? null"
+ },
+ "a-template-forgets-what-the-payments-began-with": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "begun: null, plan });",
+  "to": "begun: null, plan: null });"
+ },
+ "an-ai-draft-forgets-what-the-payments-began-with": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "from: focusFrom, begun, plan });",
+  "to": "from: focusFrom, begun, plan: null });"
+ },
+ "a-day-that-no-calendar-has-is-sent": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "return isCalendarDate(date) ? {",
+  "to": "return date !== \"\" ? {"
+ },
+ "a-day-that-no-calendar-has-is-called-missing": {
+  "file": "packages/web/src/components/dashboard/proposals/payments-draft.ts",
+  "from": "...(date === \"\" ? { kind: \"missing\"",
+  "to": "...(date !== \"-\" ? { kind: \"missing\""
+ },
+ "the-date-takes-a-year-of-six-digits": {
+  "file": "packages/web/src/components/dashboard/proposals/PaymentRows.tsx",
+  "from": " max={LATEST_DAY}",
+  "to": ""
+ },
+ "none-refused-for-a-colleagues-is-no-answer": {
+  "file": "packages/web/src/components/dashboard/payment-plan/payment-plan-form.ts",
+  "from": "if (!refused && !isPlanUnsaved(kept))",
+  "to": "if (!isPlanUnsaved(kept))"
+ },
+ "none-never-answered-is-no-answer": {
+  "file": "packages/web/src/components/dashboard/payment-plan/payment-plan-form.ts",
+  "from": "(unanswered.length > 0 || !samePayments(typed, planRows(from)))",
+  "to": "!samePayments(typed, planRows(from))"
+ },
+ "none-come-back-to-is-two-empty-rows": {
+  "file": "packages/web/src/components/dashboard/payment-plan/PaymentPlanSettings.tsx",
+  "from": "change(left ? { ...held, open: true } : openedWords(held));",
+  "to": "change(openedWords(held));"
+ },
+ "the-button-that-is-off-fades-its-words": {
+  "file": "packages/web/src/components/dashboard/payment-plan/PaymentPlanSettings.css",
+  "from": " opacity: 1; }",
+  "to": " }"
+ },
+ "the-lines-under-the-composers-buttons-stick-to-them": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalsDesk.css",
+  "from": ".pr-pays-block .enq-actions ~ .enq-next__hint { margin-top: 10px; }\n",
+  "to": ""
+ },
+ "none-come-back-to-leaves-the-keyboard-nowhere": {
+  "file": "packages/web/src/components/dashboard/payment-plan/PaymentPlanSettings.tsx",
+  "from": "left && typed === null ? \"say\" : mark(0, \"figure\")",
+  "to": "mark(0, \"figure\")"
+ },
+ "a-quote-a-penny-more-keeps-the-amounts-of-the-page": {
+  "file": "packages/api/src/services/version-schedule.ts",
+  "from": "if (!same(({ amountMinor }) => amountMinor)) {",
+  "to": "if (false as boolean) {"
+ },
+ "a-day-that-is-another-is-stored-as-whole": {
+  "file": "packages/api/src/services/version-schedule.ts",
+  "from": "return same(({ dueOn }) => dueOn) ? { is: \"whole\", schedule } : { is: \"another day\" };",
+  "to": "return { is: \"whole\", schedule };"
+ },
+ "the-event-has-no-day-for-the-reckoning": {
+  "file": "packages/api/src/services/version-schedule.ts",
+  "from": "scheduleOf(sent.parts, totalMinor, eventDate, today)",
+  "to": "scheduleOf(sent.parts, totalMinor, null, today)"
+ },
+ "what-was-sent-is-stored-not-what-was-worked-out": {
+  "file": "packages/api/src/services/version-schedule.ts",
+  "from": "const schedule = { parts: worked.parts };\n",
+  "to": "const schedule = sent;\n"
+ },
+ "the-enquiry-is-not-held-for-the-day": {
+  "file": "packages/api/src/services/version-schedule.ts",
+  "from": "  await holdProposalEnquiries(tx, [proposal.enquiryId ?? deal?.enquiryId ?? null], venueId);\n",
+  "to": ""
+ },
+ "the-deal-is-not-held-for-the-day": {
+  "file": "packages/api/src/services/version-schedule.ts",
+  "from": ".where(itsDeal).for(\"no key update\");",
+  "to": ".where(itsDeal);"
+ },
+ "the-day-is-not-read-again": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "if (sentSchedule !== undefined && await holdEventDay(tx, current) !== eventDate) return \"TAKEN_CHANGED\" as const;",
+  "to": "if (sentSchedule !== undefined) await holdEventDay(tx, current);"
+ },
+ "the-hash-is-of-the-version-without-its-payments": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "const sourceHash = proposalVersionPayloadDigest(saved);",
+  "to": "const { schedule: _left, ...rest } = saved;\n      const sourceHash = proposalVersionPayloadDigest(rest);"
+ },
+ "a-day-has-passed-by-utc-and-not-by-the-venue": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "(await venueCalendar(tx, current.venueId)).today",
+  "to": "new Date().toISOString().slice(0, 10)"
+ },
+ "a-refusal-of-the-payments-is-not-answered": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "if (\"is\" in result) return reply.status(result.status).send(result.body);",
+  "to": "if (\"is\" in result) return reply.status(500).send({ error: \"x\", code: \"X\" });"
+ },
+ "a-day-off-is-answered-as-amounts": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "if (held.is === \"another day\") return \"TAKEN_CHANGED\" as const;",
+  "to": "if (held.is === \"another day\") return \"QUOTE_MISMATCH\" as const;"
+ },
+ "a-plan-changed-meanwhile-is-written-over": {
+  "file": "packages/api/src/services/payment-plan.ts",
+  "from": "row?.revision === revision && !same",
+  "to": "row !== undefined && !same"
+ },
+ "the-same-plan-again-is-a-change": {
+  "file": "packages/api/src/services/payment-plan.ts",
+  "from": "if (written || (plan.revision > 0 && same(plan.parts, parts))) return",
+  "to": "if (written) return"
+ },
+ "a-same-plan-counts-as-another-save": {
+  "file": "packages/api/src/services/payment-plan.ts",
+  "from": "} else if (row?.revision === revision && !same(partsOf(row.parts), parts)) {",
+  "to": "} else if (row?.revision === revision) {"
+ },
+ "a-plan-is-not-held-while-it-is-saved": {
+  "file": "packages/api/src/services/payment-plan.ts",
+  "from": ".where(eq(venuePaymentPlans.venueId, venueId)).for(\"update\");",
+  "to": ".where(eq(venuePaymentPlans.venueId, venueId));"
+ },
+ "the-trace-has-no-payments-before": {
+  "file": "packages/api/src/services/payment-plan.ts",
+  "from": "from: row?.parts ?? null, to: parts",
+  "to": "to: parts"
+ },
+ "sales-can-set-the-plan": {
+  "file": "packages/api/src/routes/payment-plan.ts",
+  "from": "venueId, canSetContractTerms);",
+  "to": "venueId, canManageCommercial);"
+ },
+ "the-plan-is-read-by-whoever-is-signed-in": {
+  "file": "packages/api/src/routes/payment-plan.ts",
+  "from": "const refused = await venueRefusal(db, request.user, params.data.venueId, canManageCommercial);",
+  "to": "const refused = await venueRefusal(db, request.user, params.data.venueId, () => true);"
+ },
+ "the-table-takes-seven-payments": {
+  "file": "packages/api/drizzle/0138_venue_payment_plans.sql",
+  "from": "BETWEEN 1 AND 6",
+  "to": "BETWEEN 1 AND 7"
+ },
+ "the-table-takes-a-last-that-is-not-the-rest": {
+  "file": "packages/api/drizzle/0138_venue_payment_plans.sql",
+  "from": "coalesce(\"parts\" -> -1 -> 'share' ->> 'of' = 'rest', false)",
+  "to": "true"
+ }
+}

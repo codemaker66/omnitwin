@@ -1,0 +1,382 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/button-action-audit.spec.ts e2e/keyboard-focus-performance.spec.ts e2e/proposals-desk.spec.ts src/__tests__/page-text-contrast.test.ts src/api/payment-plan.ts src/components/dashboard/ProposalsDesk.tsx src/components/dashboard/VenueSettings.tsx src/components/dashboard/__tests__/ProposalsDesk.payments.test.tsx src/components/dashboard/__tests__/ProposalsDesk.steps.test.tsx src/components/dashboard/__tests__/ProposalsDesk.test.tsx src/components/dashboard/__tests__/VenueSettings.test.tsx src/components/dashboard/__tests__/desk-words.test.ts src/components/dashboard/billing-details/__tests__/billing-details-form.test.ts src/components/dashboard/billing-details/billing-details-form.ts src/components/dashboard/desk-words.ts src/components/dashboard/payment-plan/PaymentPlanSettings.tsx src/components/dashboard/payment-plan/__tests__/PaymentPlanSettings.test.tsx src/components/dashboard/payment-plan/__tests__/payment-plan-form.test.ts src/components/dashboard/payment-plan/__tests__/payments-css.test.tsx src/components/dashboard/payment-plan/payment-plan-form.ts src/components/dashboard/proposals/ComposerPayments.tsx src/components/dashboard/proposals/PaymentRows.tsx src/components/dashboard/proposals/ProposalPanel.tsx src/components/dashboard/proposals/__tests__/acceptance-format.test.ts src/components/dashboard/proposals/__tests__/payments-draft.test.ts src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts src/components/dashboard/proposals/__tests__/template-format.test.ts src/components/dashboard/proposals/acceptance-format.ts src/components/dashboard/proposals/payments-draft.ts src/components/dashboard/proposals/proposal-memory.ts src/components/dashboard/proposals/proposals-desk-format.ts src/components/dashboard/proposals/template-format.ts src/components/proposal/schedule-words.ts"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/client-doors-postgres.test.ts src/__tests__/helpers/confirm-rule-db.ts src/__tests__/payment-plan-postgres.test.ts src/__tests__/proposal-schedule-postgres.test.ts src/__tests__/venue-payment-plans-migration.test.ts src/__tests__/version-schedule.test.ts src/db/schema.ts src/index.ts src/routes/payment-plan.ts src/routes/proposals.ts src/scripts/check-required-postgres-suites.ts src/services/payment-plan.ts src/services/version-schedule.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/payment-plan.test.ts src/__tests__/schedule.test.ts src/index.ts src/payment-plan.ts src/schedule-cases.ts src/schedule.ts"
+        },
+        {
+          "name": "planted-faults-y",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs y"
+        },
+        {
+          "name": "planted-faults-t",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs t"
+        },
+        {
+          "name": "planted-faults-v",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs v"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "event-access-gate",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/event-access.sh --unmigrated pnpm --filter @omnitwin/api test:event-access-db"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs h"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-paywrite.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-paywrite.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-paywrite.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/proposals-desk.spec.ts e2e/proposal-share-link.spec.ts e2e/proposal-contract.spec.ts e2e/proposal-deposit.spec.ts e2e/button-action-audit.spec.ts e2e/keyboard-focus-performance.spec.ts e2e/diary-timetable.spec.ts e2e/planner-work-survives.spec.ts e2e/accessibility-route-audit.spec.ts e2e/dashboard-state-visual-performance.spec.ts e2e/operational-state-visual-performance.spec.ts --reporter=list --retries=0"
+        },
+        {
+          "name": "planted-faults-z",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs z"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-f",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs f"
+        }
+      ],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "web",
+        "names": [
+          "the-payments-are-not-sent",
+          "a-lost-save-is-looked-for-without-its-payments",
+          "a-version-that-came-back-without-them-is-called-saved",
+          "an-older-api-is-not-named",
+          "a-save-goes-with-payments-that-cannot-be",
+          "the-keyboard-does-not-go-to-what-is-wrong",
+          "the-notice-of-the-press-before-stays",
+          "the-day-the-page-was-opened-decides",
+          "a-refusal-is-said-of-rows-changed-since",
+          "the-event-the-page-was-opened-with-gives-the-days",
+          "payments-are-asked-for-without-a-line",
+          "the-form-for-a-yes-does-not-say-what-goes-with-it",
+          "a-kept-copy-says-nothing-of-payments-left-out",
+          "a-kept-copy-has-no-payments",
+          "undo-gives-back-a-deposit-and-a-balance",
+          "the-keyboard-is-lost-as-the-rows-open",
+          "a-second-tap-undoes-what-the-first-did",
+          "a-payment-taken-away-leaves-the-keyboard-nowhere",
+          "a-field-is-called-wrong-under-the-mouse-that-left-it",
+          "a-second-payment-can-be-due-on-acceptance",
+          "a-fault-is-not-tied-to-its-field",
+          "a-later-version-takes-the-usual-payments-unasked",
+          "the-usual-payments-write-over-what-somebody-wrote",
+          "the-usual-payments-are-something-to-lose",
+          "a-save-does-not-wait-for-the-usual-payments",
+          "nobody-is-told-that-they-are-there-now",
+          "usual-payments-that-could-not-be-read-are-not-named",
+          "rows-of-ones-own-are-said-to-be-the-usual-ones",
+          "a-later-version-says-that-its-payments-are-the-usual-ones",
+          "an-older-api-fails-the-usual-payments",
+          "try-again-for-the-usual-payments-asks-for-nothing",
+          "the-keyboard-is-lost-at-the-usual-payments",
+          "with-the-usual-ones-payments-are-asked-for-without-a-line",
+          "with-the-usual-ones-a-draft-with-other-payments-has-nothing-to-lose",
+          "an-opening-goes-by-what-the-one-before-it-read",
+          "no-answer-is-taken-for-the-payments-it-began-with",
+          "a-version-taken-up-again-does-not-wait-at-save",
+          "nothing-above-the-rows-says-that-they-could-not-be-read",
+          "nothing-above-the-rows-asks-for-them-again",
+          "rows-that-stand-are-said-to-be-nothing",
+          "a-later-version-is-told-of-payments-it-does-not-go-by",
+          "beside-save-they-stay-said-to-be-there",
+          "a-finger-is-not-held-off-as-the-rows-move-by-themselves",
+          "a-finger-is-not-held-off-as-the-rows-come-in",
+          "a-finger-is-not-held-off-as-the-notice-comes",
+          "the-notice-goes-at-the-first-key",
+          "the-notice-comes-over-rows-written-by-hand",
+          "the-keyboard-falls-off-the-button-that-goes",
+          "the-keyboard-is-taken-from-where-somebody-writes",
+          "a-stop-is-called-a-change",
+          "the-same-ones-saved-again-are-news",
+          "somebody-who-wrote-payments-is-told-of-the-usual-ones"
+        ]
+      }
+    },
+    "f": {
+      "steps": [],
+      "faults": {
+        "against": "against-f.txt",
+        "pkg": "web",
+        "names": [
+          "a-second-payment-is-due-on-acceptance",
+          "a-balance-alone-keeps-acceptance-under-a-deposit",
+          "seven-payments-fit",
+          "a-pound-sign-does-not-make-it-pounds",
+          "a-percent-sign-does-not-make-it-a-percentage",
+          "a-third-is-typed-back-without-its-hundredths",
+          "thirty-is-typed-back-as-three",
+          "33-5-is-read-as-33-05",
+          "the-whole-of-it-is-not-a-percentage-that-can-be-read",
+          "more-days-than-there-can-be-are-read",
+          "nought-days-after-is-read",
+          "25-and-25-0-are-two-things",
+          "left-out-is-read-as-untouched",
+          "nothing-left-points-at-the-balance-which-has-no-field-for-it",
+          "a-payment-by-itself-comes-to-nothing-till-the-next-is-filled",
+          "a-date-typed-that-has-passed-is-said-as-due-on-acceptance",
+          "a-day-has-passed-on-its-own-day",
+          "the-days-that-wait-are-not-said",
+          "an-empty-field-is-called-wrong-before-save",
+          "a-sum-is-called-wrong-while-a-price-is-typed",
+          "a-refusal-is-said-of-other-payments-than-were-sent",
+          "a-copy-of-the-rows-has-no-days",
+          "a-lost-save-is-found-by-a-version-with-other-payments",
+          "a-draft-with-other-payments-has-nothing-to-lose",
+          "left-out-and-untouched-are-the-same-words",
+          "payments-left-out-are-not-named",
+          "a-quote-without-a-line-keeps-its-payments",
+          "a-template-drops-the-payments",
+          "another-version-than-the-latest-is-said-to-have-none",
+          "one-payment-goes-as-several",
+          "the-office-is-told-of-your-event"
+        ]
+      }
+    },
+    "y": {
+      "steps": [],
+      "faults": {
+        "against": "against-y.txt",
+        "pkg": "web",
+        "names": [
+          "two-empty-rows-are-something-to-lose",
+          "nothing-set-is-the-same-as-none",
+          "a-read-touches-a-plan-on-its-way",
+          "an-older-read-is-taken-for-the-plan",
+          "a-colleague-is-not-asked-about",
+          "ones-own-late-save-is-called-a-colleagues",
+          "a-refusal-is-taken-for-a-lost-answer",
+          "what-is-wrong-in-a-plan-points-nowhere",
+          "an-example-is-of-a-quote-that-the-sums-do-not-fit",
+          "the-choice-of-the-saved-plan-keeps-ones-own",
+          "a-plan-with-a-mistake-goes",
+          "a-plan-nobody-changed-is-sent",
+          "a-plan-is-sent-while-a-question-waits",
+          "a-lost-save-of-the-plan-is-not-looked-for",
+          "escape-throws-the-plan-away",
+          "a-plan-let-go-is-not-read-again",
+          "whoever-only-reads-can-press",
+          "the-keyboard-is-lost-once-the-plan-is-saved",
+          "a-second-tap-opens-what-the-first-closed",
+          "a-date-can-be-chosen-in-a-plan",
+          "a-save-that-ends-elsewhere-says-nothing"
+        ]
+      }
+    },
+    "t": {
+      "steps": [],
+      "faults": {
+        "against": "against-t.txt",
+        "pkg": "types",
+        "names": [
+          "what-the-payments-come-to-forgets-the-amounts-in-pounds",
+          "nothing-left-is-said-of-the-wrong-total",
+          "a-plan-can-come-to-the-whole-before-its-last",
+          "a-plan-can-be-out-of-the-order-of-its-days",
+          "a-plan-can-have-a-date",
+          "a-later-payment-of-a-plan-can-be-due-on-acceptance",
+          "the-rest-can-stand-anywhere-in-a-plan",
+          "a-payment-of-a-plan-can-come-to-nothing",
+          "a-sum-of-a-plan-can-be-above-the-largest"
+        ]
+      }
+    },
+    "z": {
+      "steps": [],
+      "faults": {
+        "against": "against-z.txt",
+        "pkg": "web",
+        "names": [
+          "the-usual-payments-are-read-once-a-visit",
+          "nobody-reads-the-usual-payments-again-on-coming-back",
+          "payments-that-somebody-has-read-change-under-them",
+          "payments-that-nobody-has-seen-stay-the-older-ones",
+          "the-new-ones-once-taken-can-never-be-the-older-ones",
+          "usual-payments-that-could-not-be-read-come-in-by-themselves",
+          "the-new-payments-are-not-offered",
+          "the-keyboard-is-lost-once-the-new-ones-are-taken",
+          "an-older-api-is-taken-for-a-venue-that-has-stopped",
+          "no-answer-yet-takes-the-older-payments-away",
+          "the-same-payments-saved-again-are-news",
+          "rows-changed-by-hand-are-spoken-of",
+          "a-venue-that-has-stopped-is-said-to-have-changed-them",
+          "payments-taken-up-again-forget-what-they-began-with",
+          "a-template-forgets-what-the-payments-began-with",
+          "an-ai-draft-forgets-what-the-payments-began-with",
+          "a-day-that-no-calendar-has-is-sent",
+          "a-day-that-no-calendar-has-is-called-missing",
+          "the-date-takes-a-year-of-six-digits",
+          "none-refused-for-a-colleagues-is-no-answer",
+          "none-never-answered-is-no-answer",
+          "none-come-back-to-is-two-empty-rows",
+          "the-button-that-is-off-fades-its-words",
+          "the-lines-under-the-composers-buttons-stick-to-them",
+          "none-come-back-to-leaves-the-keyboard-nowhere"
+        ]
+      }
+    },
+    "v": {
+      "steps": [],
+      "faults": {
+        "against": "against-v.txt",
+        "pkg": "api",
+        "names": [
+          "a-quote-a-penny-more-keeps-the-amounts-of-the-page",
+          "a-day-that-is-another-is-stored-as-whole",
+          "the-event-has-no-day-for-the-reckoning"
+        ]
+      }
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "what-was-sent-is-stored-not-what-was-worked-out",
+          "the-enquiry-is-not-held-for-the-day",
+          "the-deal-is-not-held-for-the-day",
+          "the-day-is-not-read-again",
+          "the-hash-is-of-the-version-without-its-payments",
+          "a-day-has-passed-by-utc-and-not-by-the-venue",
+          "a-refusal-of-the-payments-is-not-answered",
+          "a-day-off-is-answered-as-amounts"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "api",
+        "names": [
+          "a-plan-changed-meanwhile-is-written-over",
+          "the-same-plan-again-is-a-change",
+          "a-same-plan-counts-as-another-save",
+          "a-plan-is-not-held-while-it-is-saved",
+          "the-trace-has-no-payments-before",
+          "sales-can-set-the-plan",
+          "the-plan-is-read-by-whoever-is-signed-in",
+          "the-table-takes-seven-payments",
+          "the-table-takes-a-last-that-is-not-the-rest"
+        ]
+      }
+    }
+  }
+}
