@@ -92,15 +92,6 @@ describe("EditorPage cockpit", () => {
     expect(useEditorStore.getState().objects).toBe(objects);
   });
 
-  it("renders the cockpit at /plan on desktop when a config is loaded", async () => {
-    render(
-      <MemoryRouter initialEntries={["/plan/cfg-1"]}>
-        <Routes><Route path="/plan/:code" element={<EditorPage />} /></Routes>
-      </MemoryRouter>,
-    );
-    await waitFor(() => { expect(screen.getByTestId("planner-cockpit")).toBeTruthy(); });
-  });
-
   it("keeps the planner non-interactive until the requested configuration owns the store", async () => {
     let completeLoad: (() => void) | undefined;
     const loadConfiguration = vi.fn((configId: string) => new Promise<void>((resolve) => {

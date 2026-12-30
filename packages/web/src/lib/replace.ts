@@ -1,10 +1,10 @@
 import { seatBaseSlug } from "@omnitwin/types";
 import { getCatalogueItem, type CatalogueItem } from "./catalogue.js";
 import { isDiningTableItem } from "./furniture-semantics.js";
-import { createGhostWorld, judgeGhost, obstacleAt, refusalChip, type GhostObstacle, type GhostWorld } from "./ghost-truth.js";
+import { createGhostWorld, judgeGhost, obstacleAt, type GhostObstacle, type GhostWorld } from "./ghost-truth.js";
 import { describePieces } from "./editor-save-status.js";
 import { heldNotePieceNamed, heldNotePieceToName, nothingReplacedLine } from "./guest-plan-notes.js";
-import { footprintBounds, wholeSelection } from "./placement-edit.js";
+import { footprintBounds, isDiningTable, refused, wholeSelection } from "./placement-edit.js";
 import { selectionUnits } from "./placement-moves.js";
 import { generatePlacedId, settleMovedOnSurfaces, type PlacedItem } from "./placement.js";
 import {
@@ -63,8 +63,6 @@ export interface ReplacePlan {
   readonly removeIds: ReadonlySet<string>;
   /** Pieces that come, or change in place (keeping their ids). */
   readonly add: readonly PlacedItem[];
-  readonly seatsBefore: number;
-  readonly seatsAfter: number;
   /** The consequence chip: "Replace 4 rounds with 2 long tables · 40 seats become 48 · cloth kept · notes move to the new tables". */
   readonly sentence: string;
   /** The receipt: "Replaced 4 rounds with 2 long tables". */
@@ -117,13 +115,8 @@ function isChair(piece: PlacedItem): boolean {
   return itemOf(piece)?.category === "chair";
 }
 
-function isTable(piece: PlacedItem): boolean {
-  const item = itemOf(piece);
-  return item !== undefined && isDiningTableItem(item);
-}
-
 function unitsOf(pieces: readonly PlacedItem[]): readonly Unit[] {
-  return selectionUnits(pieces).map((unit) => ({ pieces: unit, tables: unit.filter(isTable) }));
+  return selectionUnits(pieces).map((unit) => ({ pieces: unit, tables: unit.filter(isDiningTable) }));
 }
 
 /** Where a unit stands: the middle of its tables. */
@@ -227,7 +220,7 @@ function roundAt(unit: Unit, card: RoundCardParams, newId: () => string, hasNote
   const stamped = stampSetup({ ...card, colourway: roundCloth(mostCommonColourway(unit.tables)) }, unitCentre(unit), 0, newId);
   const add = first === undefined
     ? stamped
-    : stamped.map((piece) => (isTable(piece) ? { ...piece, id: first.id, ...(first.label === undefined ? {} : { label: first.label }) } : piece));
+    : stamped.map((piece) => (isDiningTable(piece) ? { ...piece, id: first.id, ...(first.label === undefined ? {} : { label: first.label }) } : piece));
   return { add, notes: notesToNearest(rest, add, hasNote) };
 }
 
@@ -283,8 +276,8 @@ function oldName(table: PlacedItem): string {
 
 /** Each removed table's note to the nearest new table, prefixed with its old name. */
 function notesToNearest(removed: readonly PlacedItem[], added: readonly PlacedItem[], hasNote: (id: string) => boolean): readonly ReplaceNote[] {
-  const targets = added.filter(isTable);
-  return removed.filter((table) => isTable(table) && hasNote(table.id)).flatMap((table) => {
+  const targets = added.filter(isDiningTable);
+  return removed.filter((table) => isDiningTable(table) && hasNote(table.id)).flatMap((table) => {
     let nearest: PlacedItem | undefined;
     for (const target of targets) {
       if (target.id === table.id) continue;
@@ -292,10 +285,6 @@ function notesToNearest(removed: readonly PlacedItem[], added: readonly PlacedIt
     }
     return nearest === undefined ? [] : [{ fromId: table.id, toId: nearest.id, prefix: `${oldName(table)}: ` }];
   });
-}
-
-function refused(obstacle: GhostObstacle | null): ReplaceResult {
-  return { ok: false, obstacle, reason: refusalChip(obstacle) };
 }
 
 /**
@@ -380,8 +369,6 @@ export function planReplace(selectedIds: ReadonlySet<string>, card: CardParams, 
     plan: {
       removeIds,
       add,
-      seatsBefore,
-      seatsAfter,
       sentence: parts.join(" · "),
       receipt: `Replaced ${before} with ${afterName}`,
       notes,

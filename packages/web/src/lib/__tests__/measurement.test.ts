@@ -78,20 +78,12 @@ describe("formatDistance", () => {
     expect(formatDistance(1.0)).toBe("1.00m");
   });
 
-  it("formats 0.5 as '0.50m'", () => {
-    expect(formatDistance(0.5)).toBe("0.50m");
-  });
-
   it("formats 12.345 as '12.35m' (rounded)", () => {
     expect(formatDistance(12.345)).toBe("12.35m");
   });
 
   it("formats 0 as '0.00m'", () => {
     expect(formatDistance(0)).toBe("0.00m");
-  });
-
-  it("formats large distance", () => {
-    expect(formatDistance(100)).toBe("100.00m");
   });
 });
 

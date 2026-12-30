@@ -1,0 +1,322 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/types/src/__tests__/plan-rows-derivation.golden.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "ownFirst": true
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "ownFirst": true,
+    "mod": [
+     6,
+     9
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/public-discovery.test.ts",
+    "packages/web/src/api/__tests__/room-layout-timeline-api.test.ts",
+    "packages/types/src/__tests__/configuration-sheet-snapshot.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "ownFirst": true
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/event-mission-control.test.ts",
+    "packages/api/src/__tests__/migration-readiness.test.ts",
+    "packages/types/src/__tests__/omnitwin-foundry.test.ts",
+    "packages/types/src/__tests__/booking.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "ownFirst": true
+   }
+  }
+ ],
+ "2": [
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "ownFirst": true,
+    "mod": [
+     0,
+     9
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "ownFirst": true,
+    "mod": [
+     3,
+     9
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "ownFirst": true,
+    "mod": [
+     7,
+     9
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/inventory-reservation-projection.test.ts",
+    "packages/types/src/__tests__/trades-hall-room-floors.test.ts",
+    "packages/types/src/__tests__/ai-usage.test.ts",
+    "packages/types/src/__tests__/event-name.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "ownFirst": true
+   }
+  }
+ ],
+ "3": [
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "ownFirst": true,
+    "mod": [
+     1,
+     9
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "ownFirst": true,
+    "mod": [
+     4,
+     9
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "ownFirst": true,
+    "mod": [
+     8,
+     9
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/state-machines/config-review-exhaustive.test.ts",
+    "packages/types/src/__tests__/action-log-batch.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "ownFirst": true
+   }
+  }
+ ],
+ "4": [
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "ownFirst": true,
+    "mod": [
+     2,
+     9
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "ownFirst": true,
+    "mod": [
+     5,
+     9
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/pricing-rules.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "ownFirst": true
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/placed-objects.test.ts",
+    "packages/types/src/__tests__/room-layout-timeline.test.ts",
+    "packages/api/src/__tests__/eval-support.test.ts",
+    "packages/types/src/__tests__/hallkeeper-accessories.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 120,
+    "chunk": 150,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "ownFirst": true
+   }
+  }
+ ]
+}

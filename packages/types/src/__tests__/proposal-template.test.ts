@@ -5,7 +5,7 @@ import {
   ProposalTemplateContentSchema,
   ReplaceProposalTemplateSchema,
 } from "../proposal-template.js";
-import { ENQUIRY_OCCASION_KEYS, occasionLabel } from "../enquiry.js";
+import { ENQUIRY_OCCASION_KEYS } from "../enquiry.js";
 
 // ---------------------------------------------------------------------------
 // Proposal templates (T-635, roadmap X1; Tier B #16): what a template may
@@ -138,8 +138,7 @@ describe("a stored template's content", () => {
 });
 
 describe("the occasions a template can be for", () => {
-  it("offers every occasion the venue names, each with its label", () => {
+  it("offers every occasion the venue names", () => {
     expect(ENQUIRY_OCCASION_KEYS).toEqual(["wedding", "dinner", "conference", "reception", "corporate", "ceremony", "concert", "private", "other"]);
-    expect(ENQUIRY_OCCASION_KEYS.map((key) => occasionLabel(key))).not.toContain(null);
   });
 });

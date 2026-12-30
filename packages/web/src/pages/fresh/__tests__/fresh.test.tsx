@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { MemoryRouter } from "react-router-dom";
@@ -79,6 +79,16 @@ describe("photography — newest set, never repeated", () => {
       .map((img) => img.getAttribute("src"))
       .filter((src): src is string => src !== null && src !== "");
     expect(new Set(sources).size).toBe(sources.length);
+  });
+
+  it("names only pictures that are there, in every size it offers", () => {
+    render(<FreshPage />);
+    const named = [...document.querySelectorAll("img, source")].flatMap((picture) => [
+      picture.getAttribute("src") ?? "",
+      ...(picture.getAttribute("srcset") ?? "").split(",").map((size) => size.trim().split(" ")[0] ?? ""),
+    ]).filter((address) => address !== "");
+    expect(named.length).toBeGreaterThan(20);
+    for (const address of named) expect(existsSync(`public${address}`), address).toBe(true);
   });
 
   it("carries the Grand Hall's published figures on the page", () => {
