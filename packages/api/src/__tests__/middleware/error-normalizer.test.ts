@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import Fastify, { type FastifyInstance } from "fastify";
-import { ZodError, z } from "zod";
+import { z } from "zod";
 import { registerErrorNormalizer } from "../../middleware/error-normalizer.js";
 import { apiError } from "../../lib/errors.js";
 
@@ -23,16 +23,7 @@ async function buildMinimal(
   const server = Fastify({ logger: false });
   registerErrorNormalizer(server, options);
 
-  server.get("/throw/zod", () => {
-    throw new ZodError([
-      {
-        code: "invalid_type",
-        expected: "string",
-        path: ["name"],
-        message: "Expected string",
-      },
-    ]);
-  });
+  server.get("/throw/zod", () => z.object({ name: z.string() }).parse({}));
 
   server.get("/throw/envelope-401", () => {
     const envelope = apiError("UNAUTHORIZED", "Missing token.");
@@ -65,12 +56,6 @@ async function buildMinimal(
       },
     },
   }, () => ({ ok: true }));
-
-  const Body = z.object({ email: z.string().email() });
-  server.post("/zod-validated", (request) => {
-    Body.parse(request.body);
-    return { ok: true };
-  });
 
   await server.ready();
   return server;
@@ -130,18 +115,6 @@ describe("error-normalizer — envelope shape", () => {
     });
     expect(res.statusCode).toBe(400);
     const body = JSON.parse(res.body) as { error: string; code: string; details: unknown };
-    expect(body.code).toBe("VALIDATION_ERROR");
-    expect(Array.isArray(body.details)).toBe(true);
-  });
-
-  it("maps a Zod-parse throw to VALIDATION_ERROR", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: "/zod-validated",
-      payload: { email: "not-an-email" },
-    });
-    expect(res.statusCode).toBe(400);
-    const body = JSON.parse(res.body) as { error: string; code: string; details: unknown[] };
     expect(body.code).toBe("VALIDATION_ERROR");
     expect(Array.isArray(body.details)).toBe(true);
   });

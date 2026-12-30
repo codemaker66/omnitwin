@@ -27,7 +27,7 @@ const WHEN_NOTE = "as recorded by the planner's device";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 
-const ACTOR_LABEL: Record<string, string> = {
+export const ACTOR_LABEL: Record<string, string> = {
   operator: "Operator",
   ai: "AI",
   system: "System",

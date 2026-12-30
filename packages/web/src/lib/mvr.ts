@@ -1,5 +1,5 @@
 import { type LightingFixtureFamily } from "./photometrics.js";
-import { parseGdtfDescription, gdtfFixtureFamily } from "./gdtf.js";
+import { attr, parseGdtfDescription, gdtfFixtureFamily } from "./gdtf.js";
 
 // ---------------------------------------------------------------------------
 // mvr — MVR scene parsing + rig resolution (Epic 6 import, slice 6).
@@ -68,13 +68,6 @@ function childText(scope: Element, tag: string): string | null {
   const el = list.length > 0 ? list.item(0) : null;
   const text = el?.textContent?.trim();
   return text !== undefined && text.length > 0 ? text : null;
-}
-
-function attr(el: Element, name: string): string | null {
-  const value = el.getAttribute(name);
-  if (value === null) return null;
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
 }
 
 /** MVR transform is `{r0}{r1}{r2}{tx,ty,tz}` in mm; take the translation triple. */

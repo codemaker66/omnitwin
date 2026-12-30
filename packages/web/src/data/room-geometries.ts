@@ -97,10 +97,6 @@ const saloonPolygon = drawnFloor("saloon");
 const receptionPolygon = drawnFloor("reception-room");
 const robertAdamPolygon = drawnFloor("robert-adam-room");
 
-// ---------------------------------------------------------------------------
-// Export all room geometries keyed by space name
-// ---------------------------------------------------------------------------
-
 export const roomGeometries: Readonly<Record<string, RoomGeometry>> = {
   "Grand Hall": grandHallGeometry,
   "Saloon": {
@@ -263,10 +259,6 @@ export function resolveRoomGeometry(space: SpaceLike, tradesHallVenue: boolean |
   }
   return geometry;
 }
-
-// ---------------------------------------------------------------------------
-// Utility: compute bounding box of a polygon
-// ---------------------------------------------------------------------------
 
 export function computeBoundingBox(polygon: readonly (readonly [number, number])[]): {
   readonly minX: number;

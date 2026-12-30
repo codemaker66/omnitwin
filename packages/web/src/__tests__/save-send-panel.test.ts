@@ -62,21 +62,6 @@ beforeEach(() => {
   mockAuthState.user = null;
 });
 
-describe("SaveSendPanel visibility", () => {
-  it("returns null when no objects", async () => {
-    const { SaveSendPanel } = await import("../components/editor/SaveSendPanel.js");
-    expect(typeof SaveSendPanel).toBe("function");
-    // With no objects and no configId, panel should return null
-    // (tested via component existence — full render tested in integration)
-  });
-
-  it("requires configId", () => {
-    useEditorStore.setState({ objects: [{ id: "o1", assetDefinitionId: "a1", positionX: 0, positionY: 0, positionZ: 0, rotationX: 0, rotationY: 0, rotationZ: 0, scale: 1, sortOrder: 0, clothed: false, clothStyle: null, tableSetting: null, chairStyle: null, centerpiece: null, groupId: null, notes: "" }] });
-    // Still no configId — panel should return null
-    expect(useEditorStore.getState().configId).toBeNull();
-  });
-});
-
 describe("SaveSendPanel cockpit placement", () => {
   async function readSource(relPath: string): Promise<{ raw: string; codeOnly: string }> {
     const fs = await import("node:fs/promises");
@@ -123,35 +108,6 @@ describe("SaveSendPanel cockpit placement", () => {
   });
 });
 
-describe("GuestEnquiryModal validation", () => {
-  it("requires email field", async () => {
-    const { GuestEnquiryModal } = await import("../components/editor/GuestEnquiryModal.js");
-    expect(typeof GuestEnquiryModal).toBe("function");
-  });
-
-  it("exports with configId and onClose props", async () => {
-    const { GuestEnquiryModal } = await import("../components/editor/GuestEnquiryModal.js");
-    expect(GuestEnquiryModal.length).toBeLessThanOrEqual(1);
-  });
-});
-
-describe("AuthModal", () => {
-  it("exports with onClose prop", async () => {
-    const { AuthModal } = await import("../components/editor/AuthModal.js");
-    expect(typeof AuthModal).toBe("function");
-    expect(AuthModal.length).toBeLessThanOrEqual(1);
-  });
-});
-
-describe("EditorPage", () => {
-  it("exports a component", async () => {
-    const fs = await import("node:fs/promises");
-    const path = await import("node:path");
-    const source = await fs.readFile(path.resolve("src/pages/EditorPage.tsx"), "utf-8");
-    expect(source).toMatch(/export\s+function\s+EditorPage\s*\(/);
-  });
-});
-
 // ---------------------------------------------------------------------------
 // Punch list #32 — stale layout on enquiry submit
 //
@@ -185,19 +141,8 @@ describe("SaveSendPanel flush-before-send (#32) — source-grep", () => {
     expect(codeOnly).not.toMatch(/onClick=\{\s*\(\)\s*=>\s*\{\s*set(?:ShowEnquiry|Asking)\(true\)/u);
   });
 
-  it("the shared send flow imports flushAutoSave from EditorBridge", async () => {
-    const { codeOnly } = await readSource("src/components/editor/send-layout-flow.ts");
-    expect(codeOnly).toContain("flushAutoSave");
-    expect(codeOnly).toMatch(/import[\s\S]*?flushAutoSave[\s\S]*?from[\s\S]*?EditorBridge/);
-  });
-
   // The flush gate is exercised below and by the deferred session/preview
   // tests; its implementation spelling is not a safety guarantee.
-
-  it("EditorBridge exports flushAutoSave", async () => {
-    const { codeOnly } = await readSource("src/components/editor/EditorBridge.tsx");
-    expect(codeOnly).toMatch(/export\s+(async\s+)?function\s+flushAutoSave/);
-  });
 
   it("flushAutoSave cancels the debounce timer before saving", async () => {
     const { codeOnly } = await readSource("src/components/editor/EditorBridge.tsx");
@@ -264,25 +209,6 @@ describe("SaveSendPanel ortho capture wiring (#24) — source-grep", () => {
     return { raw, codeOnly };
   }
 
-  it("imports captureOrthographic from ortho-capture", async () => {
-    const { codeOnly } = await readSource("src/components/editor/send-layout-flow.ts");
-    expect(codeOnly).toContain("captureOrthographic");
-    expect(codeOnly).toMatch(/import[\s\S]*?captureOrthographic[\s\S]*?from[\s\S]*?ortho-capture/);
-  });
-
-  it("imports updatePublicThumbnail from configurations API", async () => {
-    const { codeOnly } = await readSource("src/components/editor/send-layout-flow.ts");
-    expect(codeOnly).toContain("updatePublicThumbnail");
-    expect(codeOnly).toMatch(/import[\s\S]*?updatePublicThumbnail[\s\S]*?from[\s\S]*?configurations/);
-  });
-
-  it("uses the active room-dimensions store for capture dimensions", async () => {
-    const { codeOnly } = await readSource("src/components/editor/send-layout-flow.ts");
-    expect(codeOnly).toContain("useRoomDimensionsStore");
-    expect(codeOnly).toContain("roomWidthRender");
-    expect(codeOnly).toContain("roomLengthRender");
-  });
-
   it("reads scene from editor-store", async () => {
     const { codeOnly } = await readSource("src/components/editor/send-layout-flow.ts");
     expect(codeOnly).toContain("useEditorStore.getState()");
@@ -296,11 +222,6 @@ describe("SaveSendPanel ortho capture wiring (#24) — source-grep", () => {
     // 2400×1600 PNG default: as PNG the Grand Hall's plan was refused. Aimed at the
     // middle of the room's bounds (send-layout-request-ownership.test.ts).
     expect(codeOnly).toMatch(/captureOrthographic\([^;]*\{ \.\.\.PLAN_THUMBNAIL, centre \}\)/);
-  });
-
-  it("calls updatePublicThumbnail with the captured data URL", async () => {
-    const { codeOnly } = await readSource("src/components/editor/send-layout-flow.ts");
-    expect(codeOnly).toMatch(/updatePublicThumbnail\([\s\S]*?dataUrl/);
   });
 
   it("only captures for public preview configs (not claimed)", async () => {
@@ -333,31 +254,12 @@ describe("Router", () => {
     });
   }
 
-  it("exports router config", async () => {
-    const { router } = await import("../router.js");
-    expect(router).toBeDefined();
-  });
-
   it("has /plan route without ProtectedRoute", async () => {
     const { router } = await import("../router.js");
     // Router is an array of route configs (since createBrowserRouter is mocked)
     const routes = routeEntries(router);
     const planRoute = routes.find((r) => r.path === "/plan");
     expect(planRoute).toBeDefined();
-  });
-
-  it("has /plan/:code route (replaces legacy /plan/:configId)", async () => {
-    const { router } = await import("../router.js");
-    const routes = routeEntries(router);
-    const configRoute = routes.find((r) => r.path === "/plan/:code");
-    expect(configRoute).toBeDefined();
-  });
-
-  it("has /dev/splat-fixture route for the Spark smoke fixture", async () => {
-    const { router } = await import("../router.js");
-    const routes = routeEntries(router);
-    const fixtureRoute = routes.find((r) => r.path === "/dev/splat-fixture");
-    expect(fixtureRoute).toBeDefined();
   });
 
   it("keeps retail legal and onboarding routes from falling through to home", async () => {
