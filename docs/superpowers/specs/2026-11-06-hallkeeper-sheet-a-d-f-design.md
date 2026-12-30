@@ -354,8 +354,9 @@ One PDF for the whole day: the cover, then each event's own setup sheet, in the 
   one line of their own, all led by their room, by the time too when the room has two events, and by the event's name when both
   hold it for the same hour (and by which option each is, when they share a name). A note typed on lines of its own keeps them
   apart, and what a note says of two tables is said for both.
-- **What nobody entered is named:** "Nothing entered for Robert Adam Room", "No setup sheet for Saloon", "Sheet unavailable for
-  Reception Room", under Keep in view, Call on the day and On duty. An empty list never reads as "none".
+- **What nobody entered is named:** "No contact entered for Robert Adam Room", "No setup sheet for Saloon", "Sheet unavailable for
+  Reception Room", under Keep in view, Call on the day and On duty. An empty list never reads as "none". Under Keep in view it
+  names the boxes that the cover read, and nothing wider: "Access and allergy boxes left empty for Robert Adam Room".
 - **Ready by** is its sheet's own. With no layout linked it is when guests come in; with an unavailable sheet it is "—". A
   card belongs to a booking, so "a ready time not given" cannot occur on it.
 - **Nothing booked:** the cover alone, saying so.
