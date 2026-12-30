@@ -1,0 +1,8 @@
+{ "parts": {
+  "1": { "steps": [
+    { "name": "own-and-near", "tests": "own.txt", "pkg": "web", "workers": 4 }
+  ] },
+  "2": { "steps": [
+    { "name": "two-joined", "dir": ".", "run": "bash .checks-lab/two-joined.sh" }
+  ] }
+} }

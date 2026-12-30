@@ -103,9 +103,8 @@ interface ActivityIndicatorProps {
 
 /** Decorative only. Pair with visible work text or the owning control's name. */
 export const ActivityIndicator = memo(function ActivityIndicator({
-  size = 24, className = "", style,
+  size: dimension = 24, className = "", style,
 }: ActivityIndicatorProps): ReactElement {
-  const dimension = Number.isFinite(size) && size > 0 ? size : 24;
   const compact = dimension <= 20;
   const mark = useRef<SVGGElement>(null);
   // Most answers are here before anybody could see a mark move, and dots that

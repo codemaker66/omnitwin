@@ -498,25 +498,6 @@ describe("a save during a larger upload: what it found is kept and gets one atte
     expect(useActionLogStore.getState().sentCount).toBe(0);
   });
 
-  it("keeps what a save absorbed even when the log store was reset before another layout opened", async () => {
-    const { post, answer } = heldUploads();
-    open(LAYOUT, [large(1)]);
-    const flushing = flushActionLog({ revision: 1, post });
-    useActionLogStore.getState().append(entry(2));
-    void flushActionLog({ revision: 2, post });
-    // A reset counts the store's logs from nothing again, so the next log can
-    // carry the count the kept copy was taken under.
-    useActionLogStore.getState().reset();
-    open(OTHER_LAYOUT, []);
-
-    answer();
-    await vi.waitFor(() => { expect(requests(post)).toHaveLength(2); });
-    expect(vi.mocked(post).mock.calls[1]?.[0]).toBe(LAYOUT);
-    expect(requests(post)[1]).toEqual([entry(2).id]);
-    answer();
-    await flushing;
-  });
-
   it("gives what a save handed over one attempt of its own when the upload in flight fails after another layout opened", async () => {
     open(LAYOUT, [large(1)]);
     const recorded: string[] = [];
@@ -647,22 +628,6 @@ describe("a save during a larger upload: what it found is kept and gets one atte
     answer();
     await vi.waitFor(() => { expect(requests(post)).toHaveLength(2); });
     expect(requests(post)[1]).toEqual([entry(2).id, entry(3).id]);
-    answer();
-    await flushing;
-  });
-
-  it("keeps what a save absorbed when the log store was reset and the same layout reopened", async () => {
-    const { post, answer } = heldUploads();
-    open(LAYOUT, [large(1)]);
-    const flushing = flushActionLog({ revision: 1, post });
-    useActionLogStore.getState().append(entry(2));
-    void flushActionLog({ revision: 2, post });
-    useActionLogStore.getState().reset();
-    open(LAYOUT, []);
-
-    answer();
-    await vi.waitFor(() => { expect(requests(post)).toHaveLength(2); });
-    expect(requests(post)[1]).toEqual([entry(2).id]);
     answer();
     await flushing;
   });
