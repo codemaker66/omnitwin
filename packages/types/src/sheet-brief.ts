@@ -583,9 +583,102 @@ function seatedChairs(sheet: HallkeeperSheetV2): readonly PlanPiece[] {
   return (sheet.floorPlan?.objects ?? []).filter((object) => object.category === "chair" && !listed.has(object.objectId));
 }
 
+/**
+ * What somebody typed on a chair: its name, its note or both. The planner
+ * offers a piece its model's name, which is nobody's words, and a number or a
+ * letter alone says nothing of a guest.
+ */
+function wordsOnChair({ name, label, note }: PlanPiece): string | undefined {
+  const called = label?.trim() ?? "";
+  if (called === "" || called.toLowerCase() === name.trim().toLowerCase()) return note;
+  if (note === undefined) return bareLabel(called) ? undefined : called;
+  return `${called}: ${note}`;
+}
+
+/**
+ * The sheet with the name of each chair at a table put before its note. A
+ * table's name stands on the plan and in its line; such a chair has no line,
+ * and "Mrs Brown, wheelchair" typed as a seat's name would stand nowhere.
+ * Whatever shows the chairs' notes or counts them reads the sheet so.
+ */
+export function withSeatNames(sheet: HallkeeperSheetV2): HallkeeperSheetV2 {
+  const plan = sheet.floorPlan ?? null;
+  if (plan === null) return sheet;
+  const seated = new Set(seatedChairs(sheet));
+  return { ...sheet, floorPlan: { ...plan, objects: plan.objects.map((piece) => {
+    const words = seated.has(piece) ? wordsOnChair(piece) : piece.note;
+    return words === piece.note ? piece : { ...piece, label: undefined, note: words };
+  }) } };
+}
+
 /** The notes on the chairs at the tables, each once. A sheet does not hold which table such a chair stands at. */
 export function seatedChairNotes(sheet: HallkeeperSheetV2): ReadonlySet<string> {
-  return new Set(seatedChairs(sheet).flatMap((chair) => (chair.note === undefined ? [] : [chair.note])));
+  return new Set(seatedChairs(withSeatNames(sheet)).flatMap((chair) => (chair.note === undefined ? [] : [chair.note])));
+}
+
+/** A note on chairs at the tables, in the words and under the number that the printed sheet has, and the plan's chairs that have it. */
+export interface SeatedChairNote { readonly number: number; readonly note: string; readonly chairs: readonly string[] }
+
+/**
+ * The same notes with where they stand, in the order of their numbers: for a
+ * page that lists the sheet's lines as they are, where a chair at a table has
+ * none and its note would be nowhere. The PDF reads every note as it prints
+ * before it numbers them, so two that differ only by their spaces share a
+ * number, a table's among them; the notes are read the same way here.
+ */
+export function seatedChairNotesOnPlan(sheet: HallkeeperSheetV2): readonly SeatedChairNote[] {
+  const plan = sheet.floorPlan ?? null;
+  if (plan === null) return [];
+  const asPrinted = (words: string | undefined): string | undefined => (words === undefined ? undefined : wordsAsPrinted(words));
+  const printed = withSeatNames({ ...sheet, floorPlan: { ...plan, objects: plan.objects.map((object) => ({ ...object, label: asPrinted(object.label), note: asPrinted(object.note) })) } });
+  const seated = seatedChairs(printed);
+  return [...sheetNoteMarkers(printed)].flatMap(([note, number]) => {
+    const chairs = seated.filter((chair) => chair.note === note).map((chair) => chair.objectId);
+    return chairs.length === 0 ? [] : [{ number, note, chairs }];
+  });
+}
+
+/** Whether anything that the sheet sets out has a note: a line of it, or a chair at a table, which has no line. */
+function setupHasNotes(sheet: HallkeeperSheetV2): boolean {
+  return sheet.phases.some((phase) => phase.zones.some((zone) => zone.rows.some((row) => row.notes.trim() !== ""))) || seatedChairNotes(sheet).size > 0;
+}
+
+/** Whether the planner wrote notes of their own in the event's details, in any box but those for access needs and allergies. A name or a role is none. */
+export function plannerHasNotes(instructions: HallkeeperSheetV2["instructions"]): boolean {
+  if (instructions === null) return false;
+  const { procedures, doorSupervision, notes } = instructions.protectedPremises ?? {};
+  return [
+    instructions.specialInstructions, instructions.accessNotes, ...instructions.phaseDeadlines.map((deadline) => deadline.reason),
+    ...(instructions.doorSchedule?.entries ?? []).flatMap((door) => door.events.map((event) => event.note)),
+    ...Object.values(procedures ?? {}).map((procedure) => procedure.note), doorSupervision?.note, notes,
+  ].some((words) => words !== undefined && words.trim() !== "");
+}
+
+/** Whose notes stand on the sheet outside the access needs and the allergies. Any of them can be one, and nothing here can tell which is. */
+function notesOnSheet(sheet: HallkeeperSheetV2): readonly string[] {
+  return [...(plannerHasNotes(sheet.instructions) ? ["the planner's notes"] : []), ...(setupHasNotes(sheet) ? ["the setup's notes"] : [])];
+}
+
+/** Whether somebody has to read the sheet itself to know what its notes ask for. */
+export function sheetHasNotes(sheet: HallkeeperSheetV2): boolean {
+  return notesOnSheet(sheet).length > 0;
+}
+
+/** Said under the access needs and the allergies that are named: one that is named says nothing of another in a note. Null where nobody wrote a note. */
+export function readNotesToo(sheet: HallkeeperSheetV2): string | null {
+  const notes = notesOnSheet(sheet);
+  return notes.length === 0 ? null : `Read ${notes.join(" and ")} too.`;
+}
+
+/**
+ * What stands for the access needs and the allergies where nobody entered one
+ * as such, with the notes to read where there are any. Never that none is
+ * recorded: one can have been typed as a table's name or in a contact's role,
+ * and nothing here can tell.
+ */
+export function noCareNamed(sheet: HallkeeperSheetV2): string {
+  const notes = readNotesToo(sheet);
+  return notes === null ? "None entered here." : `None entered here. ${notes}`;
 }
 
 /** Their model names them when they are all one model and as many as the tables' lines count, so their line agrees with the store. */
@@ -839,6 +932,21 @@ export function sheetSetupSteps(sheet: HallkeeperSheetV2, { chairsLine = true }:
       items,
     };
   });
+}
+
+// ------------------------------------------------------- words as printed --
+
+/** A run of spaces of any kind (a tab, a no-break, figure or narrow no-break space, a doubled space), short of a line break. */
+const SPACE_RUN = /[^\S\r\n]+/gu;
+
+/**
+ * Words as the printed sheet has them: every run of spaces one plain space,
+ * the writer's line breaks kept. The PDF reads all of a sheet's data so
+ * (`spacesAsPrinted` in the API's services/sheet-pdf/style.ts), and whatever
+ * has to agree with the paper reads its words with this.
+ */
+export function wordsAsPrinted(text: string): string {
+  return text.replace(SPACE_RUN, " ");
 }
 
 // ------------------------------------------------------------ plan markers --

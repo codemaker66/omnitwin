@@ -1,0 +1,62 @@
+{
+ "j1-the-paper-numbers-them-as-typed": {
+  "file": "packages/api/src/services/sheet-pdf/style.ts",
+  "from": "return wordsAsPrinted(value);",
+  "to": "return value;"
+ },
+ "j2-the-paper-has-another-number": {
+  "file": "packages/api/src/services/sheet-pdf/plan-drawing.ts",
+  "from": "drawMarker(doc, number, piece.center.x",
+  "to": "drawMarker(doc, number + 1, piece.center.x"
+ },
+ "q20-the-paper-says-none": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "noCareNamed(sheet), x, width, 4",
+  "to": "\"None recorded on this sheet\", x, width, 4"
+ },
+ "q21-no-pointer-beside-named-care": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "pointsToNotes = named && sheetHasNotes(sheet);",
+  "to": "pointsToNotes = false;"
+ },
+ "q22-the-pointer-without-notes": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "pointsToNotes = named && sheetHasNotes(sheet);",
+  "to": "pointsToNotes = named;"
+ },
+ "q23-the-pointer-where-nothing-is-named": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "pointsToNotes = named && sheetHasNotes(sheet);",
+  "to": "pointsToNotes = sheetHasNotes(sheet);"
+ },
+ "q24-the-pointer-takes-a-line-on-page-1": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "const beside = pointsToNotes && wordsX",
+  "to": "const beside = !pointsToNotes && wordsX"
+ },
+ "q25-the-pointer-runs-into-the-heading": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "const HEADING_GAP = 14;",
+  "to": "const HEADING_GAP = -200;"
+ },
+ "q26-a-narrow-lane-says-nothing": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "if (pointsToNotes && !beside) units.push",
+  "to": "if (pointsToNotes && beside && !named) units.push"
+ },
+ "q27-off-the-heading-s-line": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "y + PANEL_PAD - (TYPE.detail.size - TYPE.overlineAlert.size)",
+  "to": "y + PANEL_PAD + 4"
+ },
+ "r20-the-paper-leaves-the-names-out": {
+  "file": "packages/api/src/services/hallkeeper-pdf-v2.ts",
+  "from": "const data = withSeatNames(spacesAsPrinted(sheet));",
+  "to": "const data = spacesAsPrinted(sheet);"
+ },
+ "r21-a-note-without-a-choice-is-nothing": {
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "from": "item.entered || item.note !== null",
+  "to": "item.entered"
+ }
+}

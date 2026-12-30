@@ -85,6 +85,17 @@ no line: its note is listed there also where a table's line has the same words
 table a chair stands at, an approved sheet does not hold; the plan shows it by
 the note's number.
 
+The page lists its rows as they are, and a chair at a table is none of them. Its
+note stands above the list and on the page's own print, under the number that it
+has on the PDF, and that number stands beside its chairs on the page's plan
+(`seatedChairNotesOnPlan`, `components/hallkeeper/ChairNotes.tsx`). The PDF reads
+every run of spaces in a sheet as one before it numbers the notes, and the page
+does the same to the notes by the same rule (`wordsAsPrinted` in
+`sheet-brief.ts`): whatever else is to agree with the paper's words reads them
+with it too. `lib/chair-note-marks.ts` finds each number its place on the page's
+plan: beside its chair, never on it nor on another that has a note, at the size
+that the plan is really drawn at.
+
 ## A time on another day
 
 An hour alone is read as the hour on the event's day. The PDF therefore gives a
