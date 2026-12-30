@@ -163,22 +163,25 @@ describe("constellationVertexWeight", () => {
 
 describe("writeConstellationWeights", () => {
   it("writes one opaque-white RGBA per vertex, carrying the weight in alpha", () => {
-    const positions = new Float32Array([...markAt(0), ...markAt(12.18), ...markAt(25.1)]);
-    const out = makeConstellationWeightBuffer(3);
+    // None of them underfoot: a mark that is never written keeps the full weight its buffer was made with.
+    const positions = new Float32Array([25.1, 2.55, 12.18, 6, 18.4].flatMap((horizontal) => markAt(horizontal)));
+    const out = makeConstellationWeightBuffer(5);
 
     writeConstellationWeights(positions, EYE, out);
 
-    expect(out).toHaveLength(12);
-    for (let vertex = 0; vertex < 3; vertex += 1) {
+    expect(out).toHaveLength(20);
+    for (let vertex = 0; vertex < 5; vertex += 1) {
       // RGB stays white: the tint is the material's, so the vertex buffer can
       // only ever quieten a mark, never recolour one.
       expect(out[vertex * 4]).toBe(1);
       expect(out[vertex * 4 + 1]).toBe(1);
       expect(out[vertex * 4 + 2]).toBe(1);
     }
-    expect(out[3]).toBeCloseTo(constellationVertexWeight(EYE, markAt(0)), 6);
-    expect(out[7]).toBeCloseTo(constellationVertexWeight(EYE, markAt(12.18)), 6);
-    expect(out[11]).toBeCloseTo(constellationVertexWeight(EYE, markAt(25.1)), 6);
+    expect(out[3]).toBeCloseTo(constellationVertexWeight(EYE, markAt(25.1)), 6);
+    expect(out[7]).toBeCloseTo(constellationVertexWeight(EYE, markAt(2.55)), 6);
+    expect(out[11]).toBeCloseTo(constellationVertexWeight(EYE, markAt(12.18)), 6);
+    expect(out[15]).toBeCloseTo(constellationVertexWeight(EYE, markAt(6)), 6);
+    expect(out[19]).toBeCloseTo(constellationVertexWeight(EYE, markAt(18.4)), 6);
   });
 
   it("handles an empty plan without touching anything", () => {
