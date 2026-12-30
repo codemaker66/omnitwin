@@ -3,8 +3,9 @@ import { StoredPlanDocumentV1Schema, type StoredPlanDocumentV1, type StoredPlanP
 import { planStoredContentDigest } from "@omnitwin/types/plan-held";
 import { projectPlanDocument, projectionDifferences } from "@omnitwin/types/plan-projection";
 import { describe, expect, it } from "vitest";
-import { pieceDetailsWithoutNames, planDocumentWithoutNames, planRevisionWithoutNames, sheetPayloadWithoutNames } from "../services/people-erasure-plan.js";
+import { loggedChangeWithoutNames, pieceDetailsWithoutNames, planDocumentWithoutNames, planRevisionWithoutNames, sheetPayloadWithoutNames } from "../services/people-erasure-plan.js";
 import { deepWithoutNames, namesToErase } from "../services/people-erasure-text.js";
+import { recordedObjectActions, table } from "./helpers/planner-object-actions.js";
 
 // ---------------------------------------------------------------------------
 // An erased person's names out of a plan's own texts (T-993): what is written
@@ -32,6 +33,45 @@ const documentOf = (...pieces: readonly StoredPlanPiece[]): StoredPlanDocumentV1
 
 /** The details of the rows a document is written as, in its own order. */
 const rowsOf = (stored: StoredPlanDocumentV1): readonly unknown[] => projectPlanDocument(stored).map((row) => row.metadata);
+
+describe("a change in the planner's history without an erased person's names", () => {
+  const NAMES = namesToErase(["Isla Placed"]);
+
+  it("takes the name out of every kind of change the planner records, in what it did and in what undoes it, and out of nothing else", () => {
+    const named = recordedObjectActions("Isla Placed sits here");
+    const nobody = recordedObjectActions("Erased sits here");
+    expect(Object.keys(named).length).toBeGreaterThan(4);
+    for (const kind of Object.keys(named) as (keyof typeof named)[]) {
+      expect(JSON.stringify(named[kind]), kind).toContain("Isla Placed");
+      expect(loggedChangeWithoutNames(named[kind].payload, NAMES), kind).toEqual(nobody[kind].payload);
+      expect(loggedChangeWithoutNames(named[kind].inverse, NAMES), kind).toEqual(nobody[kind].inverse);
+    }
+  });
+
+  it("holds a label, a note and a group's id to what the piece's own row holds", () => {
+    const piece = table("local-1", { label: filled(80), notes: filled(500), groupId: "Jo Li:table" });
+    const change = { label: "Place 6ft Round Table", added: [{ object: piece, index: 0 }], removed: [{ object: piece, index: 1 }],
+      updated: [{ id: "local-2", before: { label: filled(80) }, after: { label: "Jo Li" } }] };
+    const row = pieceDetailsWithoutNames({ displayLabel: filled(80), notes: filled(500), groupId: "Jo Li:table" }, SHORT);
+    expect(row.displayLabel).toBe(reworded(80).slice(0, 80));
+    expect(loggedChangeWithoutNames(change, SHORT)).toEqual({
+      label: "Place 6ft Round Table", removed: [{ object: { ...piece, label: row.displayLabel, notes: row.notes, groupId: row.groupId }, index: 1 }],
+      added: [{ object: { ...piece, label: row.displayLabel, notes: row.notes, groupId: row.groupId }, index: 0 }],
+      updated: [{ id: "local-2", before: { label: row.displayLabel }, after: { label: "Erased" } }],
+    });
+  });
+
+  it("gives back the very same value where it names nobody, and reads one of any shape", () => {
+    const { deleted } = recordedObjectActions("by the door");
+    expect(loggedChangeWithoutNames(deleted.payload, NAMES)).toBe(deleted.payload);
+    for (const nothing of [null, 7, true, "by the door", [], {}, { added: null }, { added: ["by the door", null, { object: null }] }]) {
+      expect(loggedChangeWithoutNames(nothing, NAMES)).toBe(nothing);
+    }
+    expect(loggedChangeWithoutNames("for Isla Placed", NAMES)).toBe("for Erased");
+    expect(loggedChangeWithoutNames({ added: ["Isla Placed", { object: "Isla Placed" }], seen: { by: ["Isla Placed"] } }, NAMES))
+      .toEqual({ added: ["Erased", { object: "Erased" }], seen: { by: ["Erased"] } });
+  });
+});
 
 describe("a piece's details without an erased person's names", () => {
   it("keeps each text within its length when it fitted before", () => {

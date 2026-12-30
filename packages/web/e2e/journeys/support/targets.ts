@@ -13,7 +13,7 @@ export const TARGETS_FILE = join(import.meta.dirname, "..", "targets.json");
 
 let read: readonly JobTarget[] | null = null;
 
-/** All twenty jobs' targets, checked as they are read. */
+/** All twenty-one jobs' targets, checked as they are read. */
 export function targets(): readonly JobTarget[] {
   read ??= parseTargets(JSON.parse(readFileSync(TARGETS_FILE, "utf8")) as unknown);
   return read;

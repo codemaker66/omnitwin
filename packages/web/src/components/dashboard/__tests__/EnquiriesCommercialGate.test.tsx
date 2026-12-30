@@ -34,7 +34,8 @@ const { mocks } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../../../api/enquiries.js", () => ({
+vi.mock("../../../api/enquiries.js", async () => ({
+  ...(await import("../../../test/replies-from-here.js")).noRepliesFromHere,
   COUNTED_ENQUIRY_STATES: ["submitted", "under_review", "approved", "rejected", "withdrawn"],
   countEnquiryStages: mocks.countEnquiryStages,
   getEnquiry: mocks.getEnquiry,
@@ -60,17 +61,24 @@ vi.mock("../../ai/AIDraftPanel.js", () => ({
   AIDraftPanel: () => <div>AI draft</div>,
 }));
 
+// The calls and notes on what is open are proven by themselves (dashboard/notes).
+vi.mock("../notes/NotesOn.js", () => ({ NotesOn: () => null }));
 vi.mock("../../../stores/toast-store.js", () => ({
   useToastStore: (
     selector: (state: { readonly addToast: typeof mocks.addToast }) => unknown,
   ): unknown => selector({ addToast: mocks.addToast }),
 }));
 
-vi.mock("../../../stores/auth-store.js", () => ({
-  useAuthStore: (
-    selector: (state: { readonly user: { readonly name: string } }) => unknown,
-  ): unknown => selector({ user: { name: "Desk fixture" } }),
-}));
+// The presses that wait hear of a sign-in that ends as soon as their file is read (lib/press-line.ts).
+vi.mock("../../../stores/auth-store.js", () => {
+  const state = { user: { name: "Desk fixture" } };
+  return {
+    useAuthStore: Object.assign(
+      (selector: (shown: typeof state) => unknown): unknown => selector(state),
+      { getState: () => state, subscribe: () => () => undefined },
+    ),
+  };
+});
 
 function enquiry(state: string): Enquiry {
   return {

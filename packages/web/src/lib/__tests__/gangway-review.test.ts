@@ -6,13 +6,15 @@ import {
   GRAND_HALL_WALL_NAMES,
   designatedGangways,
   fillRefillIds,
+  floorOutline,
   gangwayReview,
   grandHallExits,
   planGangwayFill,
   refillPieces,
   underGuidance,
 } from "../auto-fill.js";
-import { getCatalogueItemBySlug } from "../catalogue.js";
+import { getCatalogueItem, getCatalogueItemBySlug } from "../catalogue.js";
+import { convexPolygonClosestPoints } from "../circulation.js";
 import { gangwayFlag } from "../live-aisles.js";
 import type { PlacedItem } from "../placement.js";
 import { cardParamsFor, stampSetup } from "../setup-cards.js";
@@ -152,9 +154,16 @@ describe("a middle gangway", () => {
 
   it("catches two rounds on the slant, with no stretch in common", () => {
     // Centres 3.1 m apart along the gangway and 2.4 m across it: the rings meet corner to corner, under a metre apart.
-    const item = only(middle([...round(-1.55, -1.2), ...round(1.55, 1.2)]));
+    const placed = [...round(-1.55, -1.2), ...round(1.55, 1.2)], item = only(middle(placed));
     expect(item.widthM).toBeGreaterThan(0.4);
     expect(item.widthM).toBeLessThan(1.2);
+    // The two that stand that close are named first, whichever pair was measured first: the venue's plan marks the gap between them.
+    const [one = [], other = []] = item.pieceIds.slice(0, 2).map((id) => {
+      const piece = placed.find((candidate) => candidate.id === id), kind = piece === undefined ? undefined : getCatalogueItem(piece.catalogueItemId);
+      if (piece === undefined || kind === undefined) throw new Error("no such piece");
+      return floorOutline(piece, kind);
+    });
+    expect(convexPolygonClosestPoints(one, other).distance).toBeCloseTo(item.widthM, 9);
   });
 });
 
