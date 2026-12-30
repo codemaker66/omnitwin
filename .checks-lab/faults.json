@@ -1,0 +1,122 @@
+{
+ "pages-for-everybody": {
+  "file": "packages/studio-bridge/src/core/protocol/details.ts",
+  "from": "if (!isToldOfIt(state) || state.record === null) return null;",
+  "to": "if (state.record === null) return null;",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-never": {
+  "file": "packages/studio-bridge/src/core/protocol/details.ts",
+  "from": "if (!isToldOfIt(state) ||",
+  "to": "if (isToldOfIt(state) ||",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-sheet-for-everybody": {
+  "file": "packages/studio-bridge/src/core/protocol/details.ts",
+  "from": "reader === \"venue\" ? {",
+  "to": "reader !== \"maker\" ? {",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-sheet-for-the-platform": {
+  "file": "packages/studio-bridge/src/core/protocol/details.ts",
+  "from": "reader === \"venue\" ? {",
+  "to": "reader !== \"owner\" ? {",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-sheet-for-nobody": {
+  "file": "packages/studio-bridge/src/core/protocol/details.ts",
+  "from": "reader === \"venue\" ? {",
+  "to": "reader === \"link\" ? {",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-one-for-the-other": {
+  "file": "packages/studio-bridge/src/core/protocol/details.ts",
+  "from": "addresses.sheetAddress(id)",
+  "to": "addresses.detailsAddress(id)",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-by-the-code": {
+  "file": "packages/studio-bridge/src/core/protocol/details.ts",
+  "from": "addresses.detailsAddress(id)",
+  "to": "addresses.detailsAddress(state.ref)",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-sheet-by-the-code": {
+  "file": "packages/studio-bridge/src/core/protocol/details.ts",
+  "from": "addresses.sheetAddress(id)",
+  "to": "addresses.sheetAddress(state.ref)",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-not-told": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "for (const listener of [...this.pagesListeners]) toStudio(() => { listener(pages); });",
+  "to": "",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-told-each-time": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (JSON.stringify(pages) !== JSON.stringify(this.pages)) {",
+  "to": "if (state !== null) {",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-says-nothing-at-first": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "          this.pagesListeners.add(listener);\n          listener(this.pages);",
+  "to": "          this.pagesListeners.add(listener);",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-keeps-its-first-value": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "      this.pages = pages;\n",
+  "to": "      this.pages ??= pages;\n",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-of-a-plan-in-no-account": {
+  "file": "packages/studio-bridge/src/core/protocol/details.ts",
+  "from": "standing === \"preview\" ? null : {",
+  "to": "standing === null ? null : {",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-nothing-to-draw-is-something": {
+  "file": "packages/studio-bridge/src/core/protocol/details.ts",
+  "from": "details === null && sheet === null ? null : { details, sheet }",
+  "to": "{ details, sheet }",
+  "by": [
+   "protocol/details"
+  ]
+ },
+ "pages-no-details-for-the-venue": {
+  "file": "packages/studio-bridge/src/core/protocol/details.ts",
+  "from": "standing === \"preview\" ? null : {",
+  "to": "standing === \"preview\" || reader === \"venue\" ? null : {",
+  "by": [
+   "protocol/details"
+  ]
+ }
+}
