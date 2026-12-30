@@ -486,9 +486,10 @@ describe("sheetSetupSteps", () => {
 
   it("merges one item across zones, busiest zone first", () => {
     expect(steps[0]?.items).toEqual([{
-      name: "Parquet Dance Floor Panel", qty: 30, chairs: null, seats: null, accessory: false, notes: [],
+      name: "Parquet Dance Floor Panel", qty: 30, onPlan: null, chairs: null, chairsAsApproved: false, seats: null, accessory: false, notes: [], notesOnPlan: [], notePlaces: new Map(),
+      rowKeys: Array.from({ length: 3 }, () => "Parquet Dance Floor Panel|0"),
       where: [{ zone: "Perimeter", qty: 16 }, { zone: "East wall", qty: 10 }, { zone: "Centre", qty: 4 }],
-      labels: [],
+      labels: [], dressing: [],
     }]);
     expect(steps[0]?.deadline).toEqual({ at: bst(10), reason: "Band at 10:15", late: false, afterGuests: false, otherDay: false });
   });
@@ -1063,6 +1064,66 @@ describe("sheetSetupSteps: table numbers", () => {
     const [item] = steps[0]?.items ?? [];
     expect(item?.labels).toEqual(["Table 1", "Table 2", "Table 3"]);
     expect(formatTableLabels(item?.labels ?? [])).toBe("Tables 1–3");
+  });
+
+  it("says which of one item's tables are dressed, over every zone it is set in, and nothing on the chairs' line", () => {
+    const white = { part: "linen" as const, words: "White linen" };
+    const steps = sheetSetupSteps(sheet({
+      instructions: null,
+      phases: [{ phase: "furniture", zones: [
+        { zone: "Centre", rows: [row({ name: "6ft Round Table with 10 chairs", qty: 2, labels: ["Table 1", "Table 2"], dressing: [{ ...white, tables: 2, names: ["Table 1", "Table 2"] }] })] },
+        { zone: "South wall", rows: [
+          row({ name: "6ft Round Table with 8 chairs", qty: 1, labels: ["Table 3"], dressing: [{ part: "centrepiece", words: "Centrepiece: Roses", tables: 1, names: ["Table 3"] }] }),
+          row({ name: "6ft Trestle Table", qty: 1, dressing: [{ ...white, tables: 1 }] }),
+        ] },
+      ] }],
+    }));
+    expect(steps[0]?.items.map((item) => [item.name, item.dressing])).toEqual([
+      ["6ft Round Table", ["White linen (Tables 1–2)", "Centrepiece: Roses (Table 3)"]],
+      ["Chairs for the tables", []],
+      ["6ft Trestle Table", ["White linen"]],
+    ]);
+  });
+
+  it("lays every cloth before what lies on it, also where parts of the room have different cloths", () => {
+    const white = { part: "linen" as const, words: "White linen", tables: 3 };
+    const on = (name: string, afterDepth: number, qty = 3): ManifestRowV2 => row({ name, qty, afterDepth, isAccessory: true });
+    const plain = { zone: "South wall" as const, rows: [on("Ivory Tablecloth", 0), on("Gold Organza Runner", 1), on("Floral Centrepiece (low)", 2)] };
+    const chosen = { zone: "Centre" as const, rows: [on("White linen (6ft Round Table)", 0), on("Gold Organza Runner", 1), on("Floral Centrepiece (low)", 2)] };
+    const steps = (dressing: ManifestRowV2["dressing"], zones: HallkeeperSheetV2["phases"][number]["zones"]): ReturnType<typeof sheetSetupSteps> => sheetSetupSteps(sheet({
+      instructions: null,
+      phases: [{ phase: "furniture", zones: [
+        { zone: "South wall", rows: [row({ name: "6ft Round Table with 10 chairs", qty: 3 })] },
+        { zone: "Centre", rows: [row({ name: "6ft Round Table with 10 chairs", qty: 3, ...(dressing === undefined ? {} : { dressing }) })] },
+      ] }, { phase: "dress", zones }],
+    }));
+    const dressed = steps([white], [plain, chosen]);
+    expect(dressed.find((step) => step.phase === "dress")?.items.map(({ name, qty }) => [name, qty])).toEqual([
+      ["Ivory Tablecloth", 3], ["White linen (6ft Round Table)", 3], ["Gold Organza Runner", 6], ["Floral Centrepiece (low)", 6],
+    ]);
+    // The tables with their chairs still lead the step they stand in.
+    expect(dressed.find((step) => step.phase === "furniture")?.items[0]?.name).toBe("6ft Round Table");
+    // A sheet that says nothing of its tables prints as it did, in the order its parts of the room name the pieces.
+    const trestlesFirst = { zone: "South wall" as const, rows: [on("Gold Organza Runner", 1)] };
+    const before = steps(undefined, [trestlesFirst, { ...plain, zone: "Centre" }]);
+    expect(before.find((step) => step.phase === "dress")?.items.map(({ name }) => name)).toEqual(["Gold Organza Runner", "Ivory Tablecloth", "Floral Centrepiece (low)"]);
+  });
+
+  it("says in which part of the room the tables stand that nobody named, in the order the line gives its parts", () => {
+    const candelabra = { part: "centrepiece" as const, words: "Centrepiece: candelabra" };
+    const steps = sheetSetupSteps(sheet({
+      instructions: null,
+      phases: [{ phase: "furniture", zones: [
+        { zone: "Centre", rows: [row({ name: "6ft Round Table with 10 chairs", qty: 2, dressing: [{ ...candelabra, tables: 2 }] })] },
+        { zone: "North wall", rows: [
+          row({ name: "6ft Round Table with 10 chairs", qty: 3, dressing: [{ ...candelabra, tables: 2 }] }),
+          row({ name: "6ft Round Table with 8 chairs", qty: 1, dressing: [{ ...candelabra, tables: 1 }] }),
+        ] },
+      ] }],
+    }));
+    const [item] = steps[0]?.items ?? [];
+    expect(item?.where).toEqual([{ zone: "North wall", qty: 4 }, { zone: "Centre", qty: 2 }]);
+    expect(item?.dressing).toEqual(["Centrepiece: candelabra (5 of 6 tables: North wall 3, Centre 2)"]);
   });
 });
 

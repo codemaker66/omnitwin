@@ -4,15 +4,23 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ReactElement } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { cleanup, fireEvent, render as renderAlone, screen, type RenderResult } from "@testing-library/react";
+import { EVENT_LAYOUT_START_KEPT_MS } from "../../lib/event-layout-starts.js";
+import { REMOVABLE_AFTER_MS } from "../../lib/kept-work.js";
+import { MAX_PLANNER_DRAFT_AGE_MS } from "../../lib/planner-draft-storage.js";
 import { MEASUREMENT_DECLINED_KEY, measurementDeclined, setMeasurementDeclined } from "../../observability/measurement-choice.js";
 import {
   DIETARY_MEMORY_CONSENT,
   DIETARY_MEMORY_MONTHS_UNUSED,
   DIETARY_NOTE_RETENTION,
+  GUEST_ENQUIRY_LIMITS,
+  NIGHT_PHOTO_MONTHS,
+  PAYMENT_METHODS,
   SUPPLIER_ARRIVAL_RETENTION,
   findUnsupportedProposalClaim,
+  type PaymentMethod,
 } from "@omnitwin/types";
 import { LegalPage } from "../LegalPage.js";
+import { HOME_FOOT_ABOUT } from "../home-copy.js";
 
 // ---------------------------------------------------------------------------
 // LegalPage — the three public legal documents.
@@ -66,6 +74,12 @@ function textOf(type: (typeof TYPES)[number]): string {
   return root?.textContent ?? "";
 }
 
+/** What a section of the document says beside one of its terms; empty where it has no such term. */
+function saidOf(sectionId: string, term: string): string {
+  const terms = [...(document.getElementById(sectionId)?.querySelectorAll("dt") ?? [])];
+  return terms.find((dt) => dt.textContent === term)?.nextElementSibling?.textContent ?? "";
+}
+
 afterEach(() => {
   cleanup();
   // The choice's own memory and the tab's copy too, so one test's press never reaches the next.
@@ -80,6 +94,26 @@ const MEASURED = "Your visits may be measured, as described above.";
 const NOT_KEPT_TAB = "This browser would not let us keep your choice, so it holds only in this tab, until you close it.";
 const NOT_KEPT_PAGE = "This browser would not let us keep your choice, so it holds only until you leave this page.";
 const STORAGE_REFUSED = "This browser blocks our site's storage, so your visits in this browser are never measured.";
+const NOT_MEASURED = "Your visits in this browser are not measured.";
+const BROWSER_ASKS = "Your browser asks sites not to measure you, so your visits are not measured.";
+
+/** A browser that asks every site not to measure, by either signal or both. */
+const ASKING: readonly (readonly [string, { readonly globalPrivacyControl?: boolean; readonly doNotTrack?: string }])[] = [
+  ["Global Privacy Control", { globalPrivacyControl: true }],
+  ["Do Not Track", { doNotTrack: "1" }],
+  ["both", { globalPrivacyControl: true, doNotTrack: "1" }],
+];
+
+/** Runs with this browser sending the given signals, and takes them away after. */
+function withSignals(signals: (typeof ASKING)[number][1], run: () => void): void {
+  const sent: Readonly<Record<string, unknown>> = { ...signals };
+  for (const [name, value] of Object.entries(sent)) Object.defineProperty(navigator, name, { configurable: true, value });
+  try {
+    run();
+  } finally {
+    for (const name of Object.keys(sent)) Reflect.deleteProperty(navigator, name);
+  }
+}
 
 /** A storage that reads but will not write (full), over the given map. */
 const fullStorage = (kept: Map<string, string>): Pick<Storage, "getItem" | "setItem" | "removeItem"> => ({
@@ -130,18 +164,21 @@ describe("every document", () => {
   it.each(TYPES)("shows a machine-readable last-updated date — %s", (type) => {
     render(<LegalPage type={type} />);
     const time = document.querySelector("time");
-    // Each document carries its own date: the terms on 11 November, when the
-    // Grand Hall's dimensions became measured; the accessibility statement on
-    // 18 November, when the tool hints its More panel cut off left its known
-    // problems; and the privacy policy on the day it went live, when it
+    // Each document carries its own date: the terms on 27 December, when they
+    // stopped saying that a date is free until it is confirmed; the
+    // accessibility statement on the same day, when it said what a keyboard
+    // cannot do in the planner; and the privacy policy on the day it went live, when it
     // described the page-speed measurements, their lawful basis and their
     // switch (T-685), again on 22 November, when it said what the Day Board
-    // keeps of suppliers and for how long (T-692), and on 23 December, when it
-    // gave the enquiry form's limits as they are now (T-963).
+    // keeps of suppliers and for how long (T-692), on 23 December, when it
+    // gave the enquiry form's limits as they are now (T-963), and on
+    // 27 December, when it said what the team writes down of a call (T-1024),
+    // of a payment made another way than by card on Stripe's page (T-943) and
+    // at the end of a night (T-1087), and what the browser keeps.
     const expected = {
-      terms: { iso: "2026-11-11", text: "11 November 2026" },
-      accessibility: { iso: "2026-11-18", text: "18 November 2026" },
-      privacy: { iso: "2026-12-23", text: "23 December 2026" },
+      terms: { iso: "2026-12-27", text: "27 December 2026" },
+      accessibility: { iso: "2026-12-27", text: "27 December 2026" },
+      privacy: { iso: "2026-12-27", text: "27 December 2026" },
     }[type];
     expect(time?.getAttribute("datetime")).toBe(expected.iso);
     expect(time?.textContent).toBe(expected.text);
@@ -172,6 +209,13 @@ describe("every document", () => {
     expect(text).toContain("+44 141 552 2418");
   });
 });
+
+/** All that an entry of a section says, with its second paragraph; empty where the section has no such entry. */
+function entryOf(sectionId: string, term: string): string {
+  const terms = [...(document.getElementById(sectionId)?.querySelectorAll("dt") ?? [])];
+  const entry = terms.find((dt) => dt.textContent === term)?.closest("div");
+  return [...(entry?.querySelectorAll("dd") ?? [])].map((said) => said.textContent).join(" ");
+}
 
 describe("the privacy policy", () => {
   // T-685: before the page-speed timings may be switched on, the page says what
@@ -338,6 +382,64 @@ describe("the privacy policy", () => {
       expect(document.getElementById(described)).toBe(screen.getByRole("status"));
       fireEvent.click(button);
       expect(button.getAttribute("aria-pressed")).toBe("true");
+      expect(screen.getByRole("status").textContent).toBe(STORAGE_REFUSED);
+    } finally {
+      Object.defineProperty(window, "localStorage", { configurable: true, value: real });
+      setMeasurementDeclined(false);
+    }
+  });
+
+  // The switch read only what is stored, so it told a visitor whose browser asks
+  // every site not to measure that their visits may be measured. They never were.
+  it.each(ASKING)("says a browser that asks sites not to measure is not measured, and why a press changes nothing — %s", (_signal, signals) => {
+    withSignals(signals, () => {
+      render(<LegalPage type="privacy" />);
+      const button = screen.getByRole("button", { name: "Don't measure my visits" });
+      expect(button.getAttribute("aria-pressed")).toBe("true");
+      expect(screen.getByRole("status").textContent).toBe(BROWSER_ASKS);
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      expect(document.getElementById(button.getAttribute("aria-describedby") ?? "")).toBe(screen.getByRole("status"));
+      fireEvent.click(button);
+      expect(button.getAttribute("aria-pressed")).toBe("true");
+      expect(screen.getByRole("status").textContent).toBe(BROWSER_ASKS);
+      // The press is not kept for later either: the page said that it changes nothing.
+      expect(window.localStorage.getItem(MEASUREMENT_DECLINED_KEY)).toBeNull();
+      cleanup();
+    });
+    render(<LegalPage type="privacy" />);
+    expect(screen.getByRole("status").textContent).toBe(MEASURED);
+    expect(screen.getByRole("button", { name: "Don't measure my visits" }).hasAttribute("aria-disabled")).toBe(false);
+  });
+
+  it.each(ASKING)("shows the visitor's own choice again, to be undone, once the browser no longer asks — %s", (_signal, signals) => {
+    window.localStorage.setItem(MEASUREMENT_DECLINED_KEY, "1");
+    withSignals(signals, () => {
+      render(<LegalPage type="privacy" />);
+      expect(screen.getByRole("status").textContent).toBe(BROWSER_ASKS);
+      fireEvent.click(screen.getByRole("button", { name: "Don't measure my visits" }));
+      expect(window.localStorage.getItem(MEASUREMENT_DECLINED_KEY)).toBe("1");
+      cleanup();
+    });
+    render(<LegalPage type="privacy" />);
+    const button = screen.getByRole("button", { name: "Don't measure my visits" });
+    expect(screen.getByRole("status").textContent).toBe(NOT_MEASURED);
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("status").textContent).toBe(MEASURED);
+  });
+
+  it("says that the browser asks where it also refuses its storage", () => {
+    const real = window.localStorage;
+    const refuse = (): never => { throw new Error("blocked"); };
+    Object.defineProperty(window, "localStorage", { configurable: true, value: { getItem: refuse, setItem: refuse, removeItem: refuse } });
+    try {
+      withSignals({ globalPrivacyControl: true }, () => {
+        render(<LegalPage type="privacy" />);
+        expect(screen.getByRole("status").textContent).toBe(BROWSER_ASKS);
+        cleanup();
+      });
+      render(<LegalPage type="privacy" />);
       expect(screen.getByRole("status").textContent).toBe(STORAGE_REFUSED);
     } finally {
       Object.defineProperty(window, "localStorage", { configurable: true, value: real });
@@ -521,6 +623,78 @@ describe("the privacy policy", () => {
     expect(cookies).not.toContain("The typefaces used by this site are served by Google Fonts.");
   });
 
+  // The sentence that leads to this list stood over one that left out
+  // everything the browser keeps of a person's own work. This holds the entries,
+  // and not the stores: one that has no entry does not turn it red.
+  it("names each entry of what the browser keeps, under the sentence that says so", () => {
+    render(<LegalPage type="privacy" />);
+    const cookies = document.getElementById("cookies");
+    expect(cookies?.querySelector("p")?.textContent).toMatch(/The main things that it does use are listed below\.$/u);
+    expect([...(cookies?.querySelectorAll("dt") ?? [])].map((dt) => dt.textContent)).toEqual([
+      "Authentication cookies",
+      "Local storage preferences",
+      "Your page-speed choice",
+      "An enquiry you sent",
+      "Your plan and what you were typing",
+      "A layout you start for an event",
+      "Your way back from the payment page",
+      "Work on the venue's own devices",
+      "Web fonts",
+    ]);
+  });
+
+  it("says what is remembered of an enquiry that was sent: that it was, and not its words", () => {
+    render(<LegalPage type="privacy" />);
+    expect(saidOf("cookies", "An enquiry you sent")).toBe(
+      "If the connection drops after you press Send, your browser remembers, until you close the tab, that this enquiry was sent, so that sending it again does not make two. It keeps a code made from your words, not the words themselves. "
+        + "The planner's enquiry form also remembers, for as long, whether an enquiry about your plan has arrived.",
+    );
+  });
+
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  it("says what is kept of a plan, of its unsaved changes and of a half-written enquiry, and when each goes", () => {
+    render(<LegalPage type="privacy" />);
+    const kept = saidOf("cookies", "Your plan and what you were typing");
+    expect(kept).toContain("A room plan you draw without an account is tied to your browser by a key kept on your device until the plan is taken into an account or you clear our site's data.");
+    // The form keeps it in the tab's own storage: closing the tab ends it.
+    expect(kept).toContain("An enquiry you have begun to write in the planner is kept until you send it or close the tab.");
+    expect(kept).toContain("Changes to a plan that are not saved yet are kept on your device, with or without an account, until they are saved.");
+    // The days are the ones that the sweep of old changes counts.
+    expect(kept).toContain(`If the plan has not been opened for ${String(MAX_PLANNER_DRAFT_AGE_MS / DAY_MS)} days, they are removed soon after you next open our site, and signing out of an account removes the changes made in it.`);
+    expect(kept).toContain("Notes you draw on the floor of a plan stay on your device until you clear them, or our site's data.");
+  });
+
+  it("says what is kept of a layout started for an event, for a day and no longer than the sign-in", () => {
+    render(<LegalPage type="privacy" />);
+    expect(EVENT_LAYOUT_START_KEPT_MS).toBe(DAY_MS);
+    expect(saidOf("cookies", "A layout you start for an event")).toBe(
+      "When you start a layout for one of the venue's events, your browser keeps which event and room it is for, and its name, until the layout is made, so that pressing again does not make two. "
+        + "Signing out removes it. Otherwise, once a day has passed, it goes soon after you next open our site.",
+    );
+  });
+
+  // Only the page that Stripe leads back to takes the key out. The browser's own
+  // Back button does not, so "as soon as you are back" is not true.
+  it("says what brings a client back from the payment page, and when it goes", () => {
+    render(<LegalPage type="privacy" />);
+    expect(saidOf("cookies", "Your way back from the payment page")).toBe(
+      "While you pay a deposit on Stripe's page, the key of your own proposal link is kept in that tab, to bring you back to your proposal. It is removed when Stripe's page brings you back here, or when you close the tab.",
+    );
+  });
+
+  it("says what the venue's own devices keep, with whose name, until when, and who can remove it", () => {
+    render(<LegalPage type="privacy" />);
+    const kept = saidOf("cookies", "Work on the venue's own devices");
+    // What the server refused stays until a person removes it, so "until it can be sent" alone is not true.
+    expect(kept).toContain("the device keeps it, with their name, until it can be sent or until somebody removes it.");
+    expect(kept).toContain("A colleague who uses the same device next is told whose work waits there.");
+    expect(REMOVABLE_AFTER_MS).toBe(DAY_MS);
+    expect(kept).toContain("Work that is a day old can be removed by whoever is signed in, after a question.");
+    // No page keeps a setup sheet itself on the device, so nothing may say that one is.
+    expect(kept).not.toContain("setup sheet");
+  });
+
   it("says Resend also carries the acknowledgement sent to the guest", () => {
     render(<LegalPage type="privacy" />);
     const processors = document.getElementById("who-else")?.textContent ?? "";
@@ -537,9 +711,95 @@ describe("the privacy policy", () => {
     expect(text).not.toContain("visible only to signed-in venue staff who hold the events role");
   });
 
+  it("says what the team writes down of a call, who wrote it, and how long it is kept", () => {
+    const text = textOf("privacy");
+    expect(text).toContain("What we write down when you ring us or speak to us");
+    expect(text).toContain("may write down your name, your phone number or email address, the date, how many guests you expect");
+    expect(text).toContain("We keep the name of the member of staff who wrote each note, and when.");
+    expect(text).toContain("Notes about you or your enquiry are deleted on the same 24-month rule as the enquiry itself.");
+    expect(text).toContain("Notes about an event stay with the venue's record of it, with your full name and email address taken out.");
+  });
+
+  it("says what is written down at the end of a night, what leaves a photograph's file, and how long each is kept", () => {
+    render(<LegalPage type="privacy" />);
+    const section = document.getElementById("the-end-of-a-night");
+    expect(section?.querySelector("h2")?.textContent).toContain("The end of a night");
+    expect(section?.textContent).toContain("when the last guest left, what was used, anything that was damaged, with photographs of it, and notes about the building");
+    expect(section?.textContent).toContain("Photographs are of the damage and not of people, but somebody may be seen in one.");
+    expect(section?.textContent).toContain("the place and the camera's details that a phone writes into the file are taken out; the rare file that the browser cannot open is sent as it was taken");
+    expect(section?.textContent).toContain("the name of the member of staff who wrote each thing, and who closed and who looked through the night");
+    // The page's period is the one that the nightly clean-up keeps.
+    const inWords: Readonly<Record<number, string>> = { 12: "twelve" };
+    const kept = entryOf("how-long", "The end of a night");
+    expect(kept).toBe(`Photographs are deleted ${inWords[NIGHT_PHOTO_MONTHS] ?? "another number of"} months after the night. What was written stays with the venue's records, with the names of the staff who wrote it, also after their account is deleted. If you ask us to remove your information, we take your full name and email address out of the words, and delete the photographs that belong to your own event.`);
+  });
+
+  // The nightly pass keeps a person who has a booking or a contract, while the
+  // page said that every contact record goes after 24 months.
+  it("says the contact record goes after 24 months, unless a booking or a contract keeps it", () => {
+    render(<LegalPage type="privacy" />);
+    expect(saidOf("how-long", "The contact record")).toBe(
+      "Your email address, name and phone number, held as a single contact record: deleted on the same 24-month rule, counted from our last contact with you. "
+        + "If you have a booking or a contract with the venue, the record is kept with it, for as long as the booking's own records (see \"Enquiries that become bookings\").",
+    );
+    // The entry it sends a reader to is there, with how long that is.
+    expect(saidOf("how-long", "Enquiries that become bookings")).toContain("for six years after the end of the financial year in which the event took place");
+  });
+
+  // The introduction said that no provider uses the information for its own
+  // purposes, and Stripe's own entry that Stripe does.
+  it("says that only Stripe also acts on its own account, and says beside Stripe's name what that is", () => {
+    render(<LegalPage type="privacy" />);
+    const intro = document.getElementById("who-else")?.querySelector("p")?.textContent ?? "";
+    expect(intro).toContain("Each acts on our instructions under a contract, and, apart from Stripe, none of them is permitted to use your information for its own purposes. What Stripe does on its own account is said beside its name.");
+    expect(intro).not.toContain("and none of them is permitted");
+    expect(saidOf("who-else", "Stripe")).toContain("For its own fraud prevention and legal duties Stripe also acts on its own account, under its own privacy policy.");
+  });
+
+  it("gives the lawful basis for clients' and planners' accounts, beside the venue staff's", () => {
+    render(<LegalPage type="privacy" />);
+    expect(saidOf("why-we-use-it", "Client and planner accounts")).toBe(
+      "Article 6(1)(b) where the account is used to plan an event with the venue or to read what it sent, and Article 6(1)(f), legitimate interests, where somebody only tries the planning tools.",
+    );
+    expect(saidOf("why-we-use-it", "Venue staff accounts")).toContain("Article 6(1)(b) where an account is part of someone's contract with the venue");
+  });
+
+  // The form on the home page has no box to write in: it writes the message
+  // itself and shows it. The planner's and the walkthrough's forms have one.
+  it("says who writes the message, where a note of one's own can be added, and how long it can be", () => {
+    const text = textOf("privacy");
+    const message = saidOf("what-we-collect", "Message (optional)");
+    expect(message).toContain("The enquiry form on the home page writes the message for you, from what you choose there, and you read it before it is sent.");
+    expect(message).toContain(
+      `In the planner and the virtual walkthrough you can add a note of your own, up to ${GUEST_ENQUIRY_LIMITS.messageLength.toLocaleString("en-GB")} characters.`,
+    );
+    expect(message).toContain("Whatever you write here is stored and read by the events team.");
+    expect(message).not.toContain("in your own words");
+    // Somebody whose form has no box still has a way to say it.
+    expect(text).toContain("say so in the message, or by phone or email, and the team will call you.");
+  });
+
   // T-963: the route came to take sixty an hour from one address while the page
   // still promised ten. The page's two numbers are the route's own, so a change
   // of either there fails here until the policy says it (and is re-dated).
+  it("says how a deposit is paid by card, and what the office writes down of a payment made another way", () => {
+    render(<LegalPage type="privacy" />);
+    const entry = screen.getByText("Deposit payments", { selector: "dt" }).closest("div");
+    const [byCard, anotherWay, ...rest] = Array.from(entry?.querySelectorAll("dd") ?? []).map((detail) => detail.textContent);
+    expect(rest).toEqual([]);
+    expect(byCard).toContain("you can pay it by card on Stripe's own payment page, not on ours. Your card or bank details go to Stripe and never reach us.");
+    expect(anotherWay).toContain("its office writes down the amount, the day and the way,");
+    // Every way the desk offers is named: a new one is not taken before the page says so.
+    const NAMED: Readonly<Record<PaymentMethod, string>> = {
+      bank_transfer: "by bank transfer", card: "by card over the phone or at the desk", cash: "in cash", cheque: "by cheque",
+    };
+    for (const method of PAYMENT_METHODS) expect(anotherWay).toContain(NAMED[method]);
+    expect(anotherWay).toContain("with the name of the member of staff who wrote it. Money given back to you is written down the same way. We do not ask for or keep whole card numbers.");
+    // It is kept as long as a signed contract is.
+    const kept = screen.getByText("Signed contracts, deposits and payments", { selector: "dt" }).closest("div")?.querySelector("dd")?.textContent;
+    expect(kept).toContain("for the life of the booking and for six years after the end of the financial year");
+  });
+
   it("says of the enquiry form's limits what the route keeps", () => {
     const limits = readFileSync(API_ENQUIRY_LIMITS, "utf8").replace(/\r\n/gu, "\n");
     const inWords: Readonly<Record<string, string>> = { "10": "ten", "60": "sixty" };
@@ -599,13 +859,89 @@ describe("the privacy policy", () => {
     expect(text).toContain("outside the United Kingdom");
     expect(text).toContain("UK International Data Transfer Agreement");
   });
+
+  it("says who sees a payment that the office wrote down, and that it keeps its person", () => {
+    render(<LegalPage type="privacy" />);
+    expect(entryOf("other-information", "Deposit payments")).toContain("Your proposal link shows you the amount, the day and the way. The reference and the note are seen by the venue's events team and by the people at Venviewer who run the service.");
+    expect(entryOf("how-long", "Enquiries that do not become bookings")).toContain("Where a payment is on record, we keep your name and contact details, the proposal and the event it belongs to for as long as the payment, also if you ask us to delete your details (see \"Signed contracts, deposits and payments\").");
+  });
+
+  it("says that a reply from the desk is kept with the enquiry, and what of it", () => {
+    render(<LegalPage type="privacy" />);
+    expect(entryOf("other-information", "Replies from the venue")).toBe("When the venue answers you from its enquiries desk, we keep the answer: the address it went to, its subject, its words, when it went and who sent it. It is deleted with your enquiry.");
+  });
+
+  it("says how an agreement comes about, what the office writes down of one signed another way, and how long both are kept", () => {
+    render(<LegalPage type="privacy" />);
+    const signed = entryOf("other-information", "Your signature on a contract");
+    expect(signed).toContain("When you accept a proposal, the venue's contract for your event is prepared from what you accepted and the venue's own terms, either at that moment or by its office afterwards.");
+    expect(signed).toContain("If you sign another way, on paper, by email or by saying yes on the phone, the venue's office writes that down");
+    expect(signed).toContain("We do not keep a scan of what you signed.");
+    expect(entryOf("how-long", "Signed contracts, deposits and payments")).toContain("A contract you did not sign is kept on the same rule. So is a signature that the venue wrote down, and one it has taken back.");
+  });
+
+  it("says what is kept when a booking is confirmed, what an erasure takes out, and that the staff account stays", () => {
+    render(<LegalPage type="privacy" />);
+    const said = entryOf("other-information", "When a booking is confirmed");
+    expect(said).toContain("we keep what was on record at that moment (your acceptance, your signed contract, your deposit), who at the venue confirmed it and when.");
+    expect(said).toContain("that reason is deleted where it is about a booking made from your enquiry, or gives your full name or your address.");
+    expect(said).toContain("It stays with the booking's records after they have left the venue's team.");
+  });
+
+  it("says what is kept of a request on an event's page, and who reads it", () => {
+    render(<LegalPage type="privacy" />);
+    const said = entryOf("other-information", "What you ask for on your event page");
+    expect(said).toContain("we keep what you asked for, what you and the venue's staff write to each other about it, who wrote it and when, and how it was finished.");
+    expect(said).toContain("The venue's staff, anyone else linked to your event and the people at Venviewer who run the service can read it.");
+  });
+
+  it("says who reads what was written at the end of a night, on what basis it is kept, and who stores the photographs", () => {
+    render(<LegalPage type="privacy" />);
+    expect(document.getElementById("the-end-of-a-night")?.textContent).toContain("These are seen by the venue's staff and by the people at Venviewer who run the service.");
+    expect(entryOf("why-we-use-it", "The end of a night")).toBe("Article 6(1)(f), legitimate interests: looking after the building, and settling fairly what was used or damaged. We have weighed this against the interests of the people concerned: photographs are kept for twelve months only, and the names of staff show who recorded what.");
+    expect(entryOf("who-else", "Cloudflare R2")).toBe("Object storage for the venue's imagery, for the 3D capture of its rooms, and for photographs of damage.");
+  });
+
+  it("says that notes are kept while an event is planned, and that a person can see, correct or remove them", () => {
+    render(<LegalPage type="privacy" />);
+    const said = document.getElementById("what-we-write-down")?.textContent;
+    expect(said).toContain("While we plan your event with you, we also keep short notes of what we agreed.");
+    expect(said).toContain("You can ask to see what we wrote, correct it or have it removed, as with everything else on this page.");
+  });
+
+  it("says what is recorded when the link to a proposal is opened", () => {
+    render(<LegalPage type="privacy" />);
+    expect(entryOf("other-information", "When your proposal's link is opened")).toBe("We record when the link to your proposal is first opened, when it was last opened and how many times, not by whom.");
+  });
+
+  it("says what is kept of somebody the venue lets in to an event, and when it goes", () => {
+    render(<LegalPage type="privacy" />);
+    const said = entryOf("other-information", "Who can open an event's page");
+    expect(said).toContain("Only an account that has shown the address to be its own can open the page, and the venue can end it at any time.");
+    expect(said).toContain("It goes when you ask us to delete your information, or 24 months after our last contact with you. If we have no other record of you, it goes 24 months after the event.");
+  });
 });
 
 describe("the terms of service", () => {
+  it("says that a date the team has written to hold is held, until when", () => {
+    render(<LegalPage type="terms" />);
+    expect(document.getElementById("not-a-booking")?.textContent).toContain("There is one exception: if the events team has told you in writing that it is holding the date for you, it is held until the day it gave you. If it gave no day, it is held until the team writes to you that it no longer is.");
+  });
+
   it("says plainly that an enquiry is not a booking", () => {
     const text = textOf("terms");
     expect(text).toContain("An enquiry is not a booking");
     expect(text).toContain("does not reserve a date");
+  });
+
+  // The form cannot see the diary, so a date asked for can be gone already.
+  it("says that nothing is kept until the venue confirms, and that a date may already be taken or closed", () => {
+    render(<LegalPage type="terms" />);
+    const section = document.getElementById("not-a-booking")?.textContent ?? "";
+    expect(section).toContain(
+      "Until that happens nothing is kept for you: the venue may give the date to somebody else, however far your plan has progressed on this site, and it may already be taken or closed when you ask.",
+    );
+    expect(section).not.toContain("the date remains available");
   });
 
   it("treats published capacities and rates as subject to confirmation", () => {
@@ -630,7 +966,7 @@ describe("the terms of service", () => {
   it("dates the version in force with the date the page shows", () => {
     render(<LegalPage type="terms" />);
     const shown = document.querySelector("time")?.textContent ?? "";
-    expect(shown).toBe("11 November 2026");
+    expect(shown).toBe("27 December 2026");
     expect(document.getElementById("changes-to-terms")?.textContent).toContain(`dated ${shown}.`);
   });
 
@@ -676,11 +1012,45 @@ describe("the accessibility statement", () => {
     expect(text).not.toContain("conforms to WCAG 2.2 AA");
   });
 
-  it("names the two measured contrast failures rather than hiding them", () => {
+  // Both stood over the picture of the captured room on the older home page
+  // (/fresh now), and no page has them any more. The words of the home page as
+  // it is are measured (e2e/front-door-responsive.spec.ts).
+  it("no longer lists two contrast failures in words that no page has", () => {
     const text = textOf("accessibility");
-    expect(text).toContain("1.92:1");
-    expect(text).toContain("2.12:1");
-    expect(text).toContain("4.5:1");
+    expect(text).not.toContain("Low-contrast text on the home page");
+    expect(text).not.toContain("walkthrough section of the home page");
+    expect(text).not.toContain("1.92:1");
+    expect(text).not.toContain("2.12:1");
+  });
+
+  // It said that the site can be operated with a keyboard. In the planner,
+  // Enter only takes a piece of furniture in hand: a pointer puts it down.
+  // "Lay out" (SelectedFurnitureInspector.tsx) and its form (AutoFillPrompt.tsx)
+  // furnish an empty room for a number of guests, and need no pointer.
+  it("says that furniture cannot be added to a plan piece by piece with a keyboard, as a known problem, and what can be laid out with one", () => {
+    render(<LegalPage type="accessibility" />);
+    const done = [...(document.getElementById("what-has-been-done")?.querySelectorAll("li") ?? [])].map((item) => item.textContent);
+    expect(done).toContain(
+      "Most of the site can be operated with a keyboard, and a skip link takes you straight to the main content of a page. Adding furniture to a room plan is the exception (see Known problems).",
+    );
+    expect(document.querySelector("#known-problems h2")?.textContent).toContain("Known problems");
+    expect(saidOf("known-problems", "The 3D walkthrough and the planner")).toContain(
+      "A piece of furniture can be chosen with a keyboard, but it can be put into the room only with a mouse, a pen or a finger. "
+        + "Drawing on the floor and measuring need one of these too. "
+        + "Tables and chairs, or rows of chairs, for a number of guests can be laid out in an empty room with a keyboard, with \"Lay out\".",
+    );
+  });
+
+  // It said that the whole site has two themes. One page has the control, and
+  // these three documents follow it.
+  it("says on which pages there is a dark theme, and where it can be chosen", () => {
+    render(<LegalPage type="accessibility" />);
+    const done = [...(document.getElementById("what-has-been-done")?.querySelectorAll("li") ?? [])];
+    const themes = done.map((item) => item.textContent ?? "").find((said) => said.includes("theme"));
+    expect(themes).toBe(
+      `The page "${HOME_FOOT_ABOUT}", linked at the foot of the home page, has a light theme and a dark theme. It follows the setting your device already uses, and you can choose either one there. `
+        + "The privacy policy, the terms and this statement follow your choice, or your device's setting where you have made none. The home page and the other pages look the same whichever you use.",
+    );
   });
 
   it("lists the planner's single-key shortcuts as a known problem, and no longer the tool hints its panel cut off", () => {
@@ -717,7 +1087,7 @@ describe("the page shell", () => {
     expect(footerHrefs).not.toContain("/privacy");
   });
 
-  it("honours the theme chosen on the home page", () => {
+  it("honours the theme chosen on the page about the venue", () => {
     window.localStorage.setItem("fresh-theme.v1", "dark");
     render(<LegalPage type="terms" />);
     expect(document.querySelector('[data-theme="dark"]')).not.toBeNull();
@@ -752,7 +1122,7 @@ describe("in print", () => {
     return found;
   }
 
-  /** The two ways into the dark theme: the device's setting, and the choice made on the home page. */
+  /** The two ways into the dark theme: the device's setting, and the choice made on the page about the venue. */
   const DARK_WAYS = ['.lg-root:not([data-theme="light"])', '.lg-root[data-theme="dark"]'];
   const light = setBy(screenRules, ".lg-root");
   const darkened = [...new Set(DARK_WAYS.flatMap((way) => [...setBy(screenRules, way).keys()]))].filter((name) => name.startsWith("--"));

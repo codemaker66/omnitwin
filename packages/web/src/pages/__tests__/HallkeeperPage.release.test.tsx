@@ -7,10 +7,12 @@ import { z } from "zod";
 import {
   HallkeeperSheetV2Schema,
   SheetApprovalSchema,
+  SheetLineChangesSchema,
   SheetPaperCheckSchema,
   describeSheetCopy,
   sheetSetupSteps,
   type HallkeeperSheetV2,
+  type SheetLineChanges,
   type SheetPaperCheckResult,
 } from "@omnitwin/types";
 import { checkSheetPaper } from "../../api/sheet-paper-check.js";
@@ -51,7 +53,7 @@ vi.mock("../../lib/progress-sync-queue.js", async (importOriginal) => ({
 
 const ServedSchema = z.object({
   v3: z.object({ data: HallkeeperSheetV2Schema }),
-  v4: z.object({ approval: SheetApprovalSchema, paperCheck: SheetPaperCheckSchema, generatedAt: z.iso.datetime() }),
+  v4: z.object({ approval: SheetApprovalSchema, paperCheck: SheetPaperCheckSchema, lineChanges: SheetLineChangesSchema, generatedAt: z.iso.datetime() }),
 });
 const SERVED = ServedSchema.parse(JSON.parse(readFileSync(
   resolve(import.meta.dirname, "../../../../api/src/__tests__/fixtures/served-wedding-sheet.json"), "utf8")));
@@ -155,7 +157,7 @@ describe("the phone names the release the paper names", () => {
     serveSheets(V3);
     await mount();
     // The print copy is aria-hidden on screen, so its code is looked up as hidden.
-    const path = within(printCopy()).getByRole("img", { name: "QR code to check this copy is current", hidden: true }).querySelector("path")?.getAttribute("d") ?? "";
+    const path = within(printCopy()).getByRole("img", { name: "QR code to check this layout is current", hidden: true }).querySelector("path")?.getAttribute("d") ?? "";
     // Each run "M{x} {y}h{n}v1h-{n}z" is n dark modules, offset by a four-module quiet zone.
     const size = V3.paperCheck?.qr.size ?? 0;
     const rows = Array.from({ length: size }, () => Array.from({ length: size }, () => "0"));
@@ -274,6 +276,85 @@ describe("the phone says when it is no longer the version in force", () => {
     expect(printCopy().textContent).toContain(REVIEW_BOX);
   });
 
+  /** The same sheet with its hours an hour later, and the link that carries their mark. */
+  const LATER: HallkeeperSheetV2 = {
+    ...V3,
+    timing: V3.timing === null ? null
+      : { ...V3.timing, eventStart: new Date(Date.parse(V3.timing.eventStart) + 3_600_000).toISOString() },
+    paperCheck: V3.paperCheck === undefined ? undefined : { ...V3.paperCheck, url: V3.paperCheck.url.replace(/t=[0-9a-f]{16}$/u, "t=0123456789abcdef") },
+  };
+  const HOURS = "The hours have changed";
+  const changed: SheetPaperCheckResult = { state: "current", version: 3, hours: "changed" };
+
+  it("says that the hours have changed since it was opened, on the screen and its print, and reads the new ones", async () => {
+    const reads = serveSheets(V3, LATER);
+    answers(changed, { state: "current", version: 3, hours: "as_printed" });
+    await mount();
+    const before = printCopy().textContent ?? "";
+    await comeBackOnline();
+    const mark = await screen.findByRole("alert", { name: HOURS });
+    expect(mark.textContent).toBe("The hours have changedThey were changed in the Diary after this sheet was opened. The hours on it are the old ones.Read the sheet again");
+    expect(printCopy().textContent).toContain(HOURS);
+    fireEvent.click(within(mark).getByRole("button", { name: "Read the sheet again" }));
+    await waitFor(() => { expect(screen.queryByRole("alert", { name: HOURS })).toBeNull(); });
+    await screen.findByRole("heading", { level: 1, name: V3.space.name });
+    expect(reads.sheetReads()).toBe(2);
+    expect(printCopy().textContent).not.toContain(HOURS);
+    expect(printCopy().textContent).not.toBe(before);
+  });
+
+  it("says nothing of a reading that came after, where the hours were moved back and the link is the same", async () => {
+    serveSheets(V3, V3);
+    answers(changed);
+    await mount();
+    await comeBackOnline();
+    fireEvent.click(within(await screen.findByRole("alert", { name: HOURS })).getByRole("button", { name: "Read the sheet again" }));
+    await waitFor(() => { expect(screen.queryByRole("alert", { name: HOURS })).toBeNull(); });
+    await screen.findByRole("heading", { level: 1, name: V3.space.name });
+    expect(screen.queryByRole("alert", { name: HOURS })).toBeNull();
+  });
+
+  it.each<[string, () => Promise<Response>, string]>([
+    ["the connection is gone", () => Promise.reject(new TypeError("Failed to fetch")), "It could not be read again just now, so this one stays. Try again in a minute."],
+    ["the server is busy", () => Promise.resolve(new Response("{}", { status: 503 })), "It could not be read again just now, so this one stays. Try again in a minute."],
+    ["the sign-in has expired", () => Promise.resolve(new Response("{}", { status: 401 })), "Your sign-in has expired, so it could not be read again and this one stays. Sign in again in another tab, then try again."],
+  ])("keeps the sheet on screen when %s as it is read again, and says so", async (_name, fails, words) => {
+    serveSheets(V3, LATER);
+    answers(changed);
+    await mount();
+    await comeBackOnline();
+    const serving = vi.mocked(fetch).getMockImplementation();
+    let answer: (value: Response | Promise<Response>) => void = () => undefined;
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    const button = within(await screen.findByRole("alert", { name: HOURS })).getByRole("button", { name: "Read the sheet again" });
+    fireEvent.click(button);
+    // While it is read the sheet stays, and a second press asks nothing.
+    const reading = await screen.findByRole("button", { name: "Reading the sheet…" });
+    fireEvent.click(reading);
+    await waitFor(() => { expect(vi.mocked(fetch).mock.calls.filter(([url]) => requestUrl(url).includes("/v2"))).toHaveLength(2); });
+    expect(screen.getByRole("heading", { level: 1, name: V3.space.name })).toBeTruthy();
+    await act(async () => { answer(fails()); await Promise.resolve(); });
+    await waitFor(() => { expect(screen.getByRole("alert", { name: HOURS }).textContent).toContain(words); });
+    expect(screen.getByRole("heading", { level: 1, name: V3.space.name })).toBeTruthy();
+    // Pressed again once it can be read, it is.
+    if (serving !== undefined) vi.mocked(fetch).mockImplementation(serving);
+    fireEvent.click(screen.getByRole("button", { name: "Read the sheet again" }));
+    await waitFor(() => { expect(screen.queryByRole("alert", { name: HOURS })).toBeNull(); });
+    await screen.findByRole("heading", { level: 1, name: V3.space.name });
+  });
+
+  it("shows what the server says of the sheet itself in its place", async () => {
+    serveSheets(V3);
+    answers(changed);
+    await mount();
+    await comeBackOnline();
+    const button = within(await screen.findByRole("alert", { name: HOURS })).getByRole("button", { name: "Read the sheet again" });
+    vi.mocked(fetch).mockImplementationOnce(() => Promise.resolve(new Response("{}", { status: 404 })));
+    fireEvent.click(button);
+    expect(await screen.findByRole("alert", { name: "" })).toBeTruthy();
+    expect(screen.getByText("Configuration not found.")).toBeTruthy();
+  });
+
   it("checks again every few minutes while the sheet is open, and says nothing while it is current", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     serveSheets(V3);
@@ -326,13 +407,33 @@ describe("the phone says when it is no longer the version in force", () => {
 
   it("names every state that is not in force, and stays quiet for the one that is or that nobody can confirm", () => {
     expect(describeSheetStanding({ state: "superseded", currentVersion: 4 }, 3)).toEqual({
-      label: "Superseded", detail: "v4 is now in force; this screen shows v3. Set up from v4.", inForce: 4,
+      label: "Superseded", detail: "v4 is now in force; this screen shows v3. Set up from v4.", open: "Open v4",
     });
+    // Its own version, on which a line was changed since: read again, not another version. It can be the reader's own, whose answer was lost.
+    expect(describeSheetStanding({ state: "superseded", currentVersion: 3, lines: "changed" }, 3)).toEqual({
+      label: "A line has changed", detail: "A line of this sheet was changed after it was opened. Read it again before you go on.", open: "Read the sheet again",
+    });
+    // One that stands for no event never has the number, so reading it again is not offered: it says where the number is.
+    const ask = { label: "A line has changed", detail: "The venue has changed a line of this sheet for its event. Ask the venue for the number that holds.", open: null };
+    const itsEvent = { label: "A line has changed", detail: "A line of this sheet was changed for one of its events. Open the sheet from its event to see the number that holds.", open: null };
+    const served: SheetLineChanges = { version: 3, eventId: null, mayChange: true, made: [], lines: [], otherPlans: [] };
+    for (const lines of ["changed_for_its_event", "changed_for_one_of_its_events"] as const) {
+      expect(describeSheetStanding({ state: "superseded", currentVersion: 3, lines }, 3)).toEqual(ask);
+      expect(describeSheetStanding({ state: "superseded", currentVersion: 3, lines }, 3, served)).toEqual(itsEvent);
+    }
+    // Served so, it says it without a check, and in one voice whatever the check adds.
+    for (const [changedForEvent, words] of [["ask_the_venue", ask], ["open_its_event", itsEvent]] as const) {
+      for (const result of [null, { state: "unknown" }, { state: "current", version: 3 }, { state: "superseded", currentVersion: 3, lines: "changed" }] as const) {
+        expect(describeSheetStanding(result, 3, { ...served, changedForEvent })).toEqual(words);
+      }
+      expect(describeSheetStanding({ state: "superseded", currentVersion: 4 }, 3, { ...served, changedForEvent })?.label).toBe("Superseded");
+    }
     expect(describeSheetStanding({ state: "not_approved" }, 3)?.label).toBe("Being revised");
     expect(describeSheetStanding({ state: "retired" }, 3)?.label).toBe("No longer in use");
     // A draft is unapproved by nature; its review band already says so.
     expect(describeSheetStanding({ state: "not_approved" }, null)).toBeNull();
     expect(describeSheetStanding({ state: "current", version: 3 }, 3)).toBeNull();
+    expect(describeSheetStanding({ state: "current", version: 3, hours: "as_printed" }, 3)).toBeNull();
     expect(describeSheetStanding({ state: "unknown" }, 3)).toBeNull();
     expect(describeSheetStanding(null, 3)).toBeNull();
   });
