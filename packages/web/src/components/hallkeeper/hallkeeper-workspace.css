@@ -1029,6 +1029,29 @@
 .hkf-keep-name small {
   color: var(--muted);
 }
+/* A care note typed on several lines, in Keep in view, in the brief and on paper.
+   What a long line runs on to is set in, so it never looks like the next one. */
+.hk-typed-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  break-before: avoid;
+}
+.hk-typed-lines > li {
+  padding-left: 12px;
+  text-indent: -12px;
+  overflow-wrap: anywhere;
+  break-inside: avoid;
+}
+.hk-typed-lines > li + li {
+  margin-top: 4px;
+}
+.hkf-keep-fact .hk-typed-lines {
+  margin-bottom: 4px;
+}
+.hkf-keep-fact .hk-typed-lines > li {
+  font-weight: 400;
+}
 .hkf-keep-fact strong {
   font-weight: 600;
 }

@@ -5,6 +5,7 @@ import { EVENT_NOT_GOING_AHEAD, PHASE_METADATA, type EventInstructions } from "@
 import { ActivityStatus } from "../shared/Activity.js";
 import type { HallkeeperContextResult } from "./useHallkeeperContext.js";
 import { accessNeeds, allergyFacts, deadlineWhen, nextPhaseDeadline, telHref, venueDay } from "./sheet-facts.js";
+import { TypedLines } from "./TypedLines.js";
 
 export interface KeepInViewProps {
   readonly instructions: EventInstructions | null;
@@ -43,7 +44,7 @@ export function KeepInView({ instructions, noCare, notesToo, timeZone, eventDay,
       {allergies !== null && <div className="hkf-keep-fact is-need">
         <dt>Allergies</dt>
         <dd>{allergies.counts.length > 0 && <strong>{allergies.counts.map((count, index) => <Fragment key={count}>{index > 0 ? " and " : ""}<span className="hkf-keep-unbroken">{count}</span></Fragment>)} {allergies.noun}</strong>}
-          {allergies.notes !== null && <span className="hkf-keep-note">{allergies.notes}</span>}{alsoInNotes}</dd>
+          {allergies.notes !== null && <TypedLines className="hkf-keep-note" text={allergies.notes} />}{alsoInNotes}</dd>
       </div>}
       {access.length === 0 && allergies === null && <div className="hkf-keep-fact">
         <dt>Access and allergies</dt>

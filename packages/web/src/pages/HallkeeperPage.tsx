@@ -57,6 +57,7 @@ import { useHallkeeperContext } from "../components/hallkeeper/useHallkeeperCont
 import { ProtectedPremisesBlock } from "../components/hallkeeper/ProtectedPremisesBlock.js";
 import { SheetStandingMark, describeSheetStanding } from "../components/hallkeeper/SheetStandingMark.js";
 import { useSheetStanding } from "../components/hallkeeper/useSheetStanding.js";
+import { TypedLines } from "../components/hallkeeper/TypedLines.js";
 import { PaperCopyStamp, paperCopyLine, usePrintedAt } from "../components/hallkeeper/PaperCopyStamp.js";
 import { dateUnlessOn, deadlineWhen, formatSheetTimes, venueDay } from "../components/hallkeeper/sheet-facts.js";
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
@@ -1889,11 +1890,12 @@ function AccessibilityCallouts(
 }
 
 // ---------------------------------------------------------------------------
-// DietarySummaryBlock — single-line summary row.
+// DietarySummaryBlock — the meals counted on one line, and the allergy note.
 //
 // Only counts with value > 0 render. Empty → parent gates via
 // hasDietaryContent. Total is bolded + gold so the hallkeeper's eye
-// lands on it first. Other allergies, when set, render on a second line.
+// lands on it first. Other allergies, when set, render below it, each line
+// that somebody typed on its own.
 // ---------------------------------------------------------------------------
 
 import type { DietarySummary, DoorScheduleSummary } from "@omnitwin/types";
@@ -1926,6 +1928,8 @@ function DietarySummaryBlock(
         border: `1px solid ${BORDER}`,
         borderRadius: 8,
         borderLeft: `3px solid ${GOLD}`,
+        // Whole on one sheet of paper: a line overleaf would no longer say that it is an allergy.
+        breakInside: "avoid",
       }}
     >
       <div style={{
@@ -1951,9 +1955,11 @@ function DietarySummaryBlock(
           background: "rgba(239, 68, 68, 0.12)",
           borderLeft: `3px solid ${SEVERITY_PALETTE.critical.border}`,
           borderRadius: "0 4px 4px 0",
+          // A word as long as the paper is wide goes on below, never past its edge.
+          overflowWrap: "anywhere",
         }}>
           <strong style={{ color: SEVERITY_PALETTE.critical.foreground }}>Allergies:</strong>{" "}
-          <span>{dietary.otherAllergies.trim()}</span>
+          <TypedLines text={dietary.otherAllergies} />
         </div>
       )}
     </section>

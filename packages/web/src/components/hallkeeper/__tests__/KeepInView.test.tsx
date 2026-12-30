@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { EventDayOpsBoardSchema, EventInstructionsSchema, EventPhaseGraphSchema, type EventInstructions } from "@omnitwin/types";
 import { KeepInView } from "../KeepInView.js";
+import { typedLines } from "../TypedLines.js";
 import type { HallkeeperContextResult, HallkeeperVerifiedContext } from "../useHallkeeperContext.js";
 
 afterEach(cleanup);
@@ -70,6 +71,28 @@ function fact(band: ReturnType<typeof mount>, label: string): HTMLElement {
 }
 
 describe("Keep in view", () => {
+  it("gives every line of an allergy note its own line, so no table's allergy reads as the next one's", () => {
+    const noted = (otherAllergies: string): HTMLElement => {
+      cleanup();
+      return fact(mount(EventInstructionsSchema.parse({ dietary: { nutFree: 3, otherAllergies } })), "Allergies");
+    };
+    const lines = (value: HTMLElement): (string | null)[] => within(value).queryAllByRole("listitem").map((line) => line.textContent);
+
+    const three = noted("Table 3: nut allergy, carries an EpiPen\nTable 5: sesame\nTable 5, seat 4: no shellfish");
+    expect(lines(three)).toEqual(["Table 3: nut allergy, carries an EpiPen", "Table 5: sesame", "Table 5, seat 4: no shellfish"]);
+    // The meals counted for allergens stay above them, by themselves.
+    expect(within(three).getByText("3 nut-free").closest("ul")).toBeNull();
+    // Windows line ends, empty lines and spaces before a line: nothing typed is lost, nothing empty is shown.
+    expect(lines(noted("From her email:\r\n\r\n  Table 1:\r\nmilk and butter\r\n"))).toEqual(["From her email:", "Table 1:", "milk and butter"]);
+    // The same allergy at two tables is two lines.
+    expect(lines(noted("Table 1: egg\nTable 2: egg\nTable 1: egg"))).toEqual(["Table 1: egg", "Table 2: egg", "Table 1: egg"]);
+    // One line stays the sentence it was.
+    const one = noted("Table 4: sesame. Table 6: egg.\n");
+    expect(lines(one)).toEqual([]);
+    expect(within(one).getByText("Table 4: sesame. Table 6: egg.")).toBeTruthy();
+    expect(typedLines(" \n\r\n ")).toEqual([]);
+  });
+
   it("holds the guest's needs, who to call and the next deadline", () => {
     const band = mount(FULL);
     expect(fact(band, "Access needs").textContent).toBe("Hearing loop in Centre4 wheelchair spaces");
