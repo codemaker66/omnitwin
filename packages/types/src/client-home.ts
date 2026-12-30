@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { EventIdSchema } from "./event-phase-graph.js";
 import { ConfigurationIdSchema } from "./configuration.js";
+import type { ConfigurationReviewStatus } from "./configuration-review.js";
 import { SpaceIdSchema } from "./space.js";
 import { TimezoneSchema, VenueIdSchema } from "./venue.js";
 
@@ -36,6 +37,29 @@ export const ClientHomeEventSchema = z.object({
 }).strict();
 export type ClientHomeEvent = z.infer<typeof ClientHomeEventSchema>;
 
+/** How a plan stands with the venue, as its planner is told it. A review has more states than these: whether the venue
+ *  has only received a plan or is looking at it is the venue's own business. */
+export const CLIENT_PLAN_STANDINGS = ["with-the-venue", "changes-asked", "approved", "declined", "taken-back", "put-away"] as const;
+export const ClientPlanReviewSchema = z.object({
+  stands: z.enum(CLIENT_PLAN_STANDINGS),
+  /** When it came to stand so: sent, answered, taken back or put away. Null where no time was kept. */
+  since: z.iso.datetime().nullable(),
+}).strict();
+export type ClientPlanReview = z.infer<typeof ClientPlanReviewSchema>;
+
+/** Null for a plan that was never sent. */
+export function clientPlanStanding(status: ConfigurationReviewStatus): ClientPlanReview["stands"] | null {
+  switch (status) {
+    case "draft": return null;
+    case "submitted": case "under_review": return "with-the-venue";
+    case "changes_requested": return "changes-asked";
+    case "approved": return "approved";
+    case "rejected": return "declined";
+    case "withdrawn": return "taken-back";
+    case "archived": return "put-away";
+  }
+}
+
 export const ClientHomePlanSchema = z.object({
   id: ConfigurationIdSchema,
   name: z.string().trim().min(1).max(200),
@@ -45,6 +69,9 @@ export const ClientHomePlanSchema = z.object({
   venue: HomeVenueSchema,
   /** The listed event this plan belongs to, or null while it stands alone. */
   eventId: EventIdSchema.nullable(),
+  /** How it stands with the venue, or null while it was never sent. There only where it was asked for (`review=true`):
+   *  this shape is strict, and a page from before the field could read none of its person's plans with it. */
+  review: ClientPlanReviewSchema.nullable().optional(),
 }).strict();
 export type ClientHomePlan = z.infer<typeof ClientHomePlanSchema>;
 

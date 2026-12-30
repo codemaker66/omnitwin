@@ -1,0 +1,46 @@
+import type { PageTarget } from "../ports/index.js";
+
+// ---------------------------------------------------------------------------
+// The one table of where a page can be sent. Every address is on the page's own
+// origin, and none holds a word of a plan: a reference or an id, and no more.
+// The web application's are held to its own code by a test.
+// ---------------------------------------------------------------------------
+
+/** The web application's sign-in, and the name it reads the way back from (packages/web/src/lib/auth-return.ts). */
+const SIGN_IN = "/login";
+const WAY_BACK = "returnTo";
+/** The older planner, by a plan's id (packages/web/src/router.tsx). */
+const EARLIER_PLANNER = "/plan/";
+/** Where the web application takes somebody signed in to their own page: a client's events, the venue's desk (packages/web/src/lib/role-routing.ts). */
+const HOME = "/app";
+
+/** The page that only shows a plan, by the secret part of its link (packages/web/src/router.tsx). */
+const PLAN_VIEW = "/plan-view/";
+
+const onThisOrigin = (address: URL): string => `${address.pathname}${address.search}`;
+
+/** This page again, with what its address says of a plan replaced or gone. How the person looks at the room stays. */
+function here(page: string, ref: string | null): string {
+  const address = new URL(page);
+  address.searchParams.delete("plan");
+  address.searchParams.delete("draft");
+  if (ref !== null) address.searchParams.set("plan", ref);
+  return onThisOrigin(address);
+}
+
+/** A link's whole address, to be sent to somebody. */
+export const viewAddressOf = (token: string, page: string): string => new URL(`${PLAN_VIEW}${encodeURIComponent(token)}`, page).href;
+
+/** Another plan, on this page or in the earlier planner. It has a room of its own, so nothing goes along of how this one is looked at. */
+export const planAddressOf = (planId: string, opensHere: boolean, page: string): string =>
+  opensHere ? `${new URL(page).pathname}?${new URLSearchParams({ plan: planId }).toString()}` : `${EARLIER_PLANNER}${encodeURIComponent(planId)}`;
+
+export function addressOf(to: PageTarget, page: string): string {
+  switch (to.kind) {
+    case "plan": return here(page, to.ref);
+    case "device-draft": return here(page, null);
+    case "sign-in": return `${SIGN_IN}?${new URLSearchParams({ [WAY_BACK]: onThisOrigin(new URL(page)) }).toString()}`;
+    case "earlier-planner": return `${EARLIER_PLANNER}${encodeURIComponent(to.planId)}`;
+    case "home": return HOME;
+  }
+}

@@ -46,6 +46,11 @@ export function getSafeReturnTo(value: string | null | undefined): string | null
   }
 }
 
+/** The new planner is a page of its own on this site. The app's router has no route for it, so it is loaded. */
+export function isAPageOfItsOwn(destination: string): boolean {
+  return new URL(destination, AUTH_RETURN_ORIGIN).pathname.startsWith("/studio/");
+}
+
 export function getAuthReturnTo(search: string): string | null {
   return getSafeReturnTo(new URLSearchParams(search).get("returnTo"));
 }

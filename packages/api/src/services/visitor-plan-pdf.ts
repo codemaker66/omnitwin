@@ -1,9 +1,15 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
-import { assetDisplayName, VISITOR_PLAN_PROVENANCE, type HallkeeperFloorPlan } from "@omnitwin/types";
-import { assetDefinitions, configurations, placedObjects, spaces, venues } from "../db/schema.js";
+import {
+  assetDisplayName, planViewStandingLine, VISITOR_PLAN_PROVENANCE, type HallkeeperFloorPlan, type PlanViewStanding,
+} from "@omnitwin/types";
+import { assetDefinitions, configurations, placedObjects, spaces, users, venues } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { planDocuments } from "../db/plan-schema.js";
+import { canManageVenue } from "../utils/query.js";
 import { buildHallkeeperFloorPlan, type FloorPlanAsset } from "./hallkeeper-floor-plan.js";
 import { renderHallkeeperFloorPlan } from "./hallkeeper-floor-plan-pdf.js";
+import { planSavedAt, storedPlanFormat } from "./plan-access.js";
+import { faceFor, isSetWhole, registerSheetFonts, type SheetFace } from "./sheet-pdf/fonts.js";
 
 // ---------------------------------------------------------------------------
 // A visitor's plan as a PDF (fix-first item 11, 16 Oct 2026 brief).
@@ -17,8 +23,8 @@ import { renderHallkeeperFloorPlan } from "./hallkeeper-floor-plan-pdf.js";
 //     count of what is placed, by the name the planner shows (a maker's
 //     model reference such as "Burgess Turini 18/3" reads as the planner's
 //     plain name; assetDisplayName in @omnitwin/types);
-//   * the line "Drawn by a visitor; not reviewed by the venue." and when the
-//     plan last changed, so nobody mistakes it for the venue's own drawing;
+//   * who drew it and whether the venue approved it ("Drawn by a visitor; not
+//     reviewed by the venue.", planViewStandingLine) and when the plan last changed, so nobody mistakes it for the venue's own drawing;
 //   * NO prices, NO capacity verdicts and NO configuration id, short code or
 //     planner URL. The planner's address is the edit capability of an
 //     anonymous plan (public-configs.ts), so a page meant for someone else
@@ -42,9 +48,13 @@ export interface VisitorPlan {
   readonly roomName: string;
   /** The plan's own name, or null when it still carries the planner default. */
   readonly planName: string | null;
+  readonly standing: PlanViewStanding;
   readonly lastChangedAt: Date;
   readonly floorPlan: HallkeeperFloorPlan;
 }
+
+/** What reads a plan: the database, or a transaction that already holds it. */
+type Reads = Pick<Database, "select">;
 
 export interface VisitorPlanItem {
   readonly name: string;
@@ -61,17 +71,54 @@ export interface VisitorPlanItem {
  * reveals nothing about which of those it was. The room must belong to the
  * configuration's own venue.
  */
-export async function loadVisitorPlan(db: Database, configId: string): Promise<VisitorPlan | null> {
+export async function loadVisitorPlan(db: Reads, configId: string): Promise<VisitorPlan | null> {
+  return loadShownPlan(db, configId, "visitors only");
+}
+
+/**
+ * The same plan for whoever holds one of its working links, or is making one: whether it is nobody's, somebody's or the
+ * venue's own. That a caller may see it is settled before this is asked, by the link itself or by canShare
+ * (services/plan-access.ts). Null for a plan, a room or a venue that is gone.
+ */
+export async function loadSharedPlan(db: Reads, configId: string): Promise<VisitorPlan | null> {
+  return loadShownPlan(db, configId, "any");
+}
+
+/** Who drew the plan and whether the venue stands behind it, and nothing of what passes between the two. */
+function standingOf(plan: {
+  readonly reviewStatus: string; readonly approvedAt: Date | null; readonly isPublicPreview: boolean; readonly venueId: string;
+  readonly ownerId: string | null; readonly ownerRole: string | null; readonly ownerVenueId: string | null;
+}): PlanViewStanding {
+  if (plan.reviewStatus === "approved") return { kind: "approved", approvedAt: plan.approvedAt?.toISOString() ?? null };
+  const drawnBy = (kind: PlanViewStanding["kind"]): PlanViewStanding => ({ kind, approvedAt: null });
+  if (plan.reviewStatus === "archived") return drawnBy("put-away");
+  if (plan.isPublicPreview) return drawnBy(plan.reviewStatus === "draft" ? "visitor" : "organiser");
+  const byTheVenue = plan.ownerId === null || (plan.ownerRole !== null
+    && canManageVenue({ role: plan.ownerRole, venueId: plan.ownerVenueId, platformRole: "none" }, plan.venueId));
+  return drawnBy(byTheVenue ? "venue" : "organiser");
+}
+
+async function loadShownPlan(db: Reads, configId: string, whose: "visitors only" | "any"): Promise<VisitorPlan | null> {
   const [config] = await db.select({
     name: configurations.name,
     spaceId: configurations.spaceId,
     venueId: configurations.venueId,
     updatedAt: configurations.updatedAt,
+    planFormat: configurations.planFormat,
+    documentSavedAt: planDocuments.updatedAt,
+    reviewStatus: configurations.reviewStatus,
+    approvedAt: configurations.approvedAt,
+    isPublicPreview: configurations.isPublicPreview,
+    ownerId: configurations.userId,
+    ownerRole: users.role,
+    ownerVenueId: users.venueId,
   })
     .from(configurations)
+    .leftJoin(users, eq(users.id, configurations.userId))
+    .leftJoin(planDocuments, eq(planDocuments.configurationId, configurations.id))
     .where(and(
       eq(configurations.id, configId),
-      eq(configurations.isPublicPreview, true),
+      whose === "any" ? undefined : eq(configurations.isPublicPreview, true),
       isNull(configurations.deletedAt),
     ))
     .limit(1);
@@ -127,7 +174,9 @@ export async function loadVisitorPlan(db: Database, configId: string): Promise<V
     timezone: venue.timezone,
     roomName: space.name,
     planName: trimmedName === "" || trimmedName === DEFAULT_PLAN_NAME || trimmedName === space.name ? null : trimmedName,
-    lastChangedAt: config.updatedAt,
+    standing: standingOf(config),
+    // When it was last saved, and not when its review last moved: that is between its planner and the venue.
+    lastChangedAt: new Date(planSavedAt({ ...config, planFormat: storedPlanFormat(config.planFormat) })),
     floorPlan: buildHallkeeperFloorPlan(space.floorPlanOutline, objects, assets),
   };
 }
@@ -169,6 +218,11 @@ export function formatVisitorPlanTime(at: Date, timeZone: string): string {
   }
 }
 
+/** "17 October 2026": a moment as a day in the venue's own clock. */
+export function formatVisitorPlanDay(at: Date, timeZone: string): string {
+  return formatVisitorPlanTime(at, timeZone).split(",")[0] ?? "";
+}
+
 /** A plain filename a phone's share sheet shows as it is: "Grand Hall plan.pdf". */
 export function visitorPlanFilename(roomName: string): string {
   const safe = roomName.replace(/[^A-Za-z0-9 -]/gu, "").replace(/\s+/gu, " ").trim();
@@ -198,14 +252,51 @@ function planBoxHeight(plan: HallkeeperFloorPlan): number {
   return Math.min(400, Math.max(230, (CONTENT_W - 32) * aspect + 52));
 }
 
+// Names are printed as people write them. The letters built into every PDF
+// reader are those of western Europe; a name with others in it ("Łukasz",
+// "Ελένη") is set in the House faces, which travel inside the file.
+const HOUSE_FACES = {
+  "Times-Roman": "Newsreader-Regular", "Times-Italic": "Newsreader-Italic", Helvetica: "Inter-Regular", "Helvetica-Bold": "Inter-SemiBold",
+} as const satisfies Readonly<Record<string, SheetFace>>;
+type BuiltInFace = keyof typeof HOUSE_FACES;
+
+/** What the built-in faces hold (WinAnsi). */
+const BUILT_IN = /^[\u0020-\u007e\u00a0-\u00ff€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]*$/u;
+/** Pictures among the letters, and what joins and colours them. No face here has any. */
+const PICTURES = /(?![©®™])(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|\u{200D}|\u{20E3}|\u{FE0E}|\u{FE0F}|[\u{E0020}-\u{E007F}])/gu;
+/** Every break and odd space but the one that holds two words together. */
+const SPACES = /[^\S\u00a0]+/gu;
+
+/** The name in one line of letters, without its pictures. */
+const lettersOf = (name: string): string => name.normalize("NFC").replace(PICTURES, "").replace(SPACES, " ").trim();
+
+/** Whether the sheet can show this name whole. */
+const isShown = (name: string, face: BuiltInFace): boolean => BUILT_IN.test(name) || isSetWhole(name, HOUSE_FACES[face]);
+
+/** The name as the sheet shows it, or what it is where no face holds it. */
+function named(name: string, face: BuiltInFace, otherwise: string): string {
+  const letters = lettersOf(name);
+  return letters !== "" && isShown(letters, face) ? letters : otherwise;
+}
+
+/** The face for a text with somebody's words in it: the built-in one wherever that holds them. */
+const setIn = (doc: PDFKit.PDFDocument, text: string, face: BuiltInFace): PDFKit.PDFDocument =>
+  doc.font(BUILT_IN.test(text) ? face : faceFor(text, HOUSE_FACES[face]));
+
 function label(doc: PDFKit.PDFDocument, text: string, y: number): void {
-  doc.font("Helvetica-Bold").fontSize(8).fillColor(COPPER_INK)
-    .text(text.toUpperCase(), MARGIN, y, { width: CONTENT_W, height: 11, ellipsis: true, characterSpacing: 1.1 });
+  const letters = text.toUpperCase();
+  setIn(doc, letters, "Helvetica-Bold").fontSize(8).fillColor(COPPER_INK)
+    .text(letters, MARGIN, y, { width: CONTENT_W, height: 11, ellipsis: true, characterSpacing: 1.1 });
 }
 
 /** Render the visitor plan to a one-page A4 PDF (more pages only for long lists). */
 export async function generateVisitorPlanPdf(plan: VisitorPlan): Promise<Buffer> {
   const PDFDocument = (await import("pdfkit")).default;
+  const standing = planViewStandingLine(plan.standing, (at) => formatVisitorPlanDay(new Date(at), plan.timezone));
+  const roomName = named(plan.roomName, "Times-Roman", "The room");
+  const planName = plan.planName === null ? "" : lettersOf(plan.planName);
+  const venueName = named(plan.venueName, "Helvetica", "");
+  const whereItIs = [venueName, named(plan.venueAddress, "Helvetica", "")].filter((part) => part !== "").join(", ");
 
   return new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = [];
@@ -215,7 +306,7 @@ export async function generateVisitorPlanPdf(plan: VisitorPlan): Promise<Buffer>
       bufferPages: true,
       info: {
         Title: `${plan.roomName} plan`,
-        Subject: `${plan.roomName}, ${plan.venueName}. ${VISITOR_PLAN_PROVENANCE}`,
+        Subject: `${plan.roomName}, ${plan.venueName}. ${standing}`,
         Creator: "Venviewer",
       },
     });
@@ -224,17 +315,22 @@ export async function generateVisitorPlanPdf(plan: VisitorPlan): Promise<Buffer>
     doc.on("error", reject);
 
     try {
+      registerSheetFonts(doc);
       // A forest band marks the top edge, as on the venue's own papers.
       doc.rect(0, 0, A4_W, 6).fill(FOREST);
 
-      label(doc, plan.venueName, MARGIN);
-      doc.font("Times-Roman").fontSize(30).fillColor(FOREST)
-        .text(plan.roomName, MARGIN, MARGIN + 14, { width: CONTENT_W, height: 72, ellipsis: true });
+      label(doc, venueName === "" ? "The venue" : venueName, MARGIN);
+      setIn(doc, roomName, "Times-Roman").fontSize(30).fillColor(FOREST)
+        .text(roomName, MARGIN, MARGIN + 14, { width: CONTENT_W, height: 72, ellipsis: true });
       let y = doc.y + 2;
-      if (plan.planName !== null) {
-        doc.font("Times-Italic").fontSize(14).fillColor(FOREST_SOFT)
-          .text(plan.planName, MARGIN, y, { width: CONTENT_W, height: 36, ellipsis: true });
+      if (planName !== "" && isShown(planName, "Times-Italic")) {
+        setIn(doc, planName, "Times-Italic").fontSize(14).fillColor(FOREST_SOFT)
+          .text(planName, MARGIN, y, { width: CONTENT_W, height: 36, ellipsis: true });
         y = doc.y + 2;
+      } else if (planName !== "") {
+        doc.font("Helvetica").fontSize(9).fillColor(FOREST_SOFT)
+          .text("This plan has a name in letters that this PDF cannot show.", MARGIN, y + 2, { width: CONTENT_W, lineBreak: false });
+        y += 16;
       }
 
       // Provenance before anything else: who drew it, and when it last changed.
@@ -243,7 +339,7 @@ export async function generateVisitorPlanPdf(plan: VisitorPlan): Promise<Buffer>
       doc.rect(MARGIN, y, CONTENT_W, provenanceH).lineWidth(0.6).strokeColor(RULE).stroke();
       doc.rect(MARGIN, y, 3, provenanceH).fill(FOREST);
       doc.font("Helvetica-Bold").fontSize(11).fillColor(FOREST)
-        .text(VISITOR_PLAN_PROVENANCE, MARGIN + 14, y + 9, { width: CONTENT_W - 24, lineBreak: false });
+        .text(standing, MARGIN + 14, y + 9, { width: CONTENT_W - 24, lineBreak: false });
       doc.font("Helvetica").fontSize(9).fillColor(FOREST_SOFT)
         .text(`Last changed ${formatVisitorPlanTime(plan.lastChangedAt, plan.timezone)}.`, MARGIN + 14, y + 26, { width: CONTENT_W - 24, lineBreak: false });
       y += provenanceH + 16;
@@ -282,8 +378,9 @@ export async function generateVisitorPlanPdf(plan: VisitorPlan): Promise<Buffer>
         const x = MARGIN + column * (columnW + 24);
         doc.font("Helvetica-Bold").fontSize(10).fillColor(FOREST)
           .text(String(item.count), x, y, { width: 30, align: "right", lineBreak: false });
-        doc.font("Helvetica").fontSize(10).fillColor(FOREST)
-          .text(item.name, x + 40, y, { width: columnW - 40, height: 12, ellipsis: true });
+        const name = named(item.name, "Helvetica", "Furniture named in other letters");
+        setIn(doc, name, "Helvetica").fontSize(10).fillColor(FOREST)
+          .text(name, x + 40, y, { width: columnW - 40, height: 12, ellipsis: true });
         doc.moveTo(x, y + ROW_H - 4).lineTo(x + columnW, y + ROW_H - 4).lineWidth(0.4).strokeColor(RULE).stroke();
         y += ROW_H;
       }
@@ -293,13 +390,14 @@ export async function generateVisitorPlanPdf(plan: VisitorPlan): Promise<Buffer>
       for (let index = range.start; index < range.start + range.count; index += 1) {
         doc.switchToPage(index);
         doc.moveTo(MARGIN, FOOTER_TOP).lineTo(A4_W - MARGIN, FOOTER_TOP).lineWidth(0.5).strokeColor(RULE).stroke();
-        doc.font("Helvetica").fontSize(8.5).fillColor(FOREST_SOFT)
+        const prices = `Prices, availability and what the room can hold are confirmed by the ${venueName === "" ? "venue’s" : venueName} events team when an enquiry is made.`;
+        setIn(doc, prices, "Helvetica").fontSize(8.5).fillColor(FOREST_SOFT)
           .text(
-            `Prices, availability and what the room can hold are confirmed by the ${plan.venueName} events team when an enquiry is made.`,
-            MARGIN, FOOTER_TOP + 8, { width: CONTENT_W, height: 22, ellipsis: true },
+            prices, MARGIN, FOOTER_TOP + 8, { width: CONTENT_W, height: 22, ellipsis: true },
           );
         const pageNote = range.count > 1 ? `   ·   Page ${String(index - range.start + 1)} of ${String(range.count)}` : "";
-        doc.text(`${plan.venueName}, ${plan.venueAddress}${pageNote}`, MARGIN, FOOTER_TOP + 32, {
+        const where = `${whereItIs}${pageNote}`;
+        setIn(doc, where, "Helvetica").text(where, MARGIN, FOOTER_TOP + 32, {
           width: CONTENT_W, height: 11, ellipsis: true,
         });
       }

@@ -1,0 +1,958 @@
+{
+ "around-told-to-whoever-has-the-link": {
+  "file": "packages/api/src/services/plan-around.ts",
+  "from": "if (caller.user === null || reader === \"maker\" || reader === \"link\")",
+  "to": "if (caller.user === null)"
+ },
+ "around-by-a-link-that-no-longer-counts": {
+  "file": "packages/api/src/services/plan-around.ts",
+  "from": "    if (await readEventScheduleGrant(tx, userId, id, plan.id) === null) continue;\n",
+  "to": ""
+ },
+ "around-stock-told-to-a-client": {
+  "file": "packages/api/src/services/plan-around.ts",
+  "from": "const readsStock = !isClientSideRole(caller.user.role) && canReadInventory(caller.user, plan.venue.id);",
+  "to": "const readsStock = true;"
+ },
+ "around-a-time-that-was-given-up": {
+  "file": "packages/api/src/services/plan-around.ts",
+  "from": "eq(bookings.status, \"active\"), ",
+  "to": ""
+ },
+ "around-held-is-booked": {
+  "file": "packages/api/src/services/plan-around.ts",
+  "from": "isConfirmed: row.kind === \"ink\"",
+  "to": "isConfirmed: true"
+ },
+ "around-this-plan-is-another-layout": {
+  "file": "packages/api/src/services/plan-around.ts",
+  "from": "grant.links.filter((link) => link.id !== plan.id).map(",
+  "to": "grant.links.map("
+ },
+ "around-a-layout-that-was-put-away": {
+  "file": "packages/api/src/services/plan-around.ts",
+  "from": "and(inArray(configurations.id, [...ids]), ne(configurations.reviewStatus, \"archived\"))",
+  "to": "inArray(configurations.id, [...ids])"
+ },
+ "around-broken-chairs-count": {
+  "file": "packages/api/src/services/plan-around.ts",
+  "from": "stock.ownedQuantity - stock.damagedQuantity - stock.unavailableQuantity",
+  "to": "stock.ownedQuantity"
+ },
+ "around-counted-after-the-day": {
+  "file": "packages/api/src/services/plan-around.ts",
+  "from": "kept.filter(({ startsAt }) => Date.parse(startsAt) >= row.effectiveAt.getTime())",
+  "to": "kept.filter(({ startsAt }) => startsAt !== \"\")"
+ },
+ "paper-every-name-in-the-built-in-letters": {
+  "file": "packages/api/src/services/visitor-plan-pdf.ts",
+  "from": "doc.font(BUILT_IN.test(text) ? face : faceFor(text, HOUSE_FACES[face]))",
+  "to": "doc.font(face)"
+ },
+ "paper-a-name-that-no-face-holds-is-printed": {
+  "file": "packages/api/src/services/visitor-plan-pdf.ts",
+  "from": "return letters !== \"\" && isShown(letters, face) ? letters : otherwise;",
+  "to": "return letters !== \"\" ? letters : otherwise;"
+ },
+ "paper-pictures-stay-in-a-name": {
+  "file": "packages/api/src/services/visitor-plan-pdf.ts",
+  "from": ".replace(PICTURES, \"\")",
+  "to": ""
+ },
+ "page-told-to-a-link": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "[\"owner\", \"venue\", \"platform\"].includes(state.record.about.reader) && ",
+  "to": "",
+  "by": [
+   "protocol/diary-at-the-page"
+  ]
+ },
+ "page-told-once-they-are-gone": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": " && !isWithheld(state);",
+  "to": ";",
+  "by": [
+   "protocol/diary-at-the-page"
+  ]
+ },
+ "page-kept-for-whoever-comes": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "    if (!isTold) this.diaryKnown = diaryForgotten(this.diaryKnown);\n",
+  "to": "",
+  "by": [
+   "protocol/diary-at-the-page"
+  ]
+ },
+ "page-not-asked-on-coming-back": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "        if (page.visible()) this.looksInTheDiary({ type: \"looked\", at: clock.monotonicNow() });\n",
+  "to": "",
+  "by": [
+   "protocol/diary-at-the-page"
+  ]
+ },
+ "page-the-wait-is-not-heard": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (this.diaryKnown.waits || page.visible()) this.looksInTheDiary({ type: \"waited\" });",
+  "to": ";",
+  "by": [
+   "protocol/diary-at-the-page"
+  ]
+ },
+ "page-said-again-and-again": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (JSON.stringify(diary) !== JSON.stringify(this.diary)) {",
+  "to": "if (diary !== null) {",
+  "by": [
+   "protocol/diary-at-the-page"
+  ]
+ },
+ "page-asked-at-every-look": {
+  "file": "packages/studio-bridge/src/core/protocol/diary.ts",
+  "from": "const FRESH_MS = 60_000;",
+  "to": "const FRESH_MS = 0;",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-never-asked-again": {
+  "file": "packages/studio-bridge/src/core/protocol/diary.ts",
+  "from": "const FRESH_MS = 60_000;",
+  "to": "const FRESH_MS = 600_000_000;",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-asked-once-only": {
+  "file": "packages/studio-bridge/src/core/protocol/diary.ts",
+  "from": "const WAITS_MS = [5_000, 30_000] as const;",
+  "to": "const WAITS_MS = [] as readonly number[];",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-asked-without-end": {
+  "file": "packages/studio-bridge/src/core/protocol/diary.ts",
+  "from": "const wait = WAITS_MS[ask.tries - 1];",
+  "to": "const wait = WAITS_MS[Math.min(ask.tries, 2) - 1];",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-a-new-token-every-time": {
+  "file": "packages/studio-bridge/src/core/protocol/diary.ts",
+  "from": "(ask.fresh ? still(forgotten(state)) : asks(state, ask.tries, true))",
+  "to": "asks(state, ask.tries, true)",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-an-old-answer-counts": {
+  "file": "packages/studio-bridge/src/core/protocol/diary.ts",
+  "from": "state.ask?.request === event.request ? answered(",
+  "to": "state.ask !== null ? answered(",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-lost-is-nothing-there": {
+  "file": "packages/studio-bridge/src/core/protocol/diary.ts",
+  "from": "return wait === undefined ? rests(state) :",
+  "to": "return wait === undefined ? rests(forgotten(state)) :",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-a-refusal-is-lost": {
+  "file": "packages/studio-bridge/src/core/protocol/diary.ts",
+  "from": "    case 404: return still(forgotten(state));\n",
+  "to": "    case 404: return lost();\n",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-when-it-was-read-is-forgotten": {
+  "file": "packages/studio-bridge/src/core/protocol/diary.ts",
+  "from": "known: read.data, readAt: at",
+  "to": "known: read.data, readAt: null",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-numbers-start-again": {
+  "file": "packages/studio-bridge/src/core/protocol/diary.ts",
+  "from": "({ ...NO_DIARY, requests })",
+  "to": "({ ...NO_DIARY, requests: requests * 0 })",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-a-stack-counts-as-one": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "    for (const member of stacked ?? []) add(member.assetDefinitionId);\n",
+  "to": "",
+  "by": [
+   "protocol/diary-at-the-page"
+  ]
+ },
+ "page-only-what-is-saved": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "diaryOf(known, copy?.brief ?? null,",
+  "to": "diaryOf(known, null,",
+  "by": [
+   "protocol/diary-at-the-page"
+  ]
+ },
+ "page-nothing-is-counted": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "copy?.counts ?? {}",
+  "to": "{}",
+  "by": [
+   "protocol/diary-at-the-page"
+  ]
+ },
+ "page-as-many-as-there-are-is-too-many": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "return has > usable ?",
+  "to": "return has >= usable ?",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-the-day-is-not-looked-at": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": ".filter(({ kept }) => isOnTheDay(kept))",
+  "to": "",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-setting-up-is-forgotten": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "first = setup === \"\" ? time : setup;",
+  "to": "first = time;",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-midnight-is-a-wall": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "(minutes(last) - begins + DAY_MINUTES) % DAY_MINUTES",
+  "to": "Math.max(0, minutes(last) - begins)",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-any-room-will-do": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "onTheDay.filter((one) => one.slug === slug)",
+  "to": "onTheDay",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-by-the-clock-of-the-device": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "\"en-GB\", { timeZone, year",
+  "to": "\"en-GB\", { timeZone: \"UTC\", year",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-held-is-not-said": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "held: one.isConfirmed ? null : \"Held, not confirmed yet\"",
+  "to": "held: null",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-read-while-nobody-looks": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (this.diaryKnown.waits || page.visible()) this.looksInTheDiary({ type: \"waited\" });",
+  "to": "this.looksInTheDiary({ type: \"waited\" });",
+  "by": [
+   "protocol/diary-at-the-page"
+  ]
+ },
+ "page-every-day-in-winter-time": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "const { day, time } = localTime(iso, venues);",
+  "to": "const { day, time } = { day: iso.slice(0, 10), time: iso.slice(11, 16) };",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-the-first-booking-and-not-the-near-one": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "(best === null || one.by < best.by ? one : best)",
+  "to": "(best ?? one)",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-only-the-first-event": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "const events = all.map((event): DiaryEvent => {",
+  "to": "const events = all.map((event, i): DiaryEvent => {\n    if (i > 0) return { ...event, clashes: [] };",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-an-event-does-not-say-which": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "(all.length === 1 ? sentence : `${event.name}: ${sentence}`)",
+  "to": "(sentence)",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-nothing-while-they-may-only-look": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "copy?.brief ?? null, copy",
+  "to": "state.readOnly === null ? copy?.brief ?? null : null, copy",
+  "by": [
+   "protocol/diary-at-the-page"
+  ]
+ },
+ "page-what-cannot-be-read-counts": {
+  "file": "packages/studio-bridge/src/core/protocol/diary.ts",
+  "from": "rests(read.success ? { ...state, known: read.data, readAt: at } : state)",
+  "to": "rests({ ...state, known: read.success ? read.data : state.known, readAt: at })",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-the-new-token-is-forgotten": {
+  "file": "packages/studio-bridge/src/core/protocol/diary.ts",
+  "from": "asks(state, state.ask.tries + 1, state.ask.fresh)",
+  "to": "asks(state, state.ask.tries + 1)",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-who-has-left-still-hears": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "return () => { this.diaryListeners.delete(listener); };",
+  "to": "return () => undefined;",
+  "by": [
+   "protocol/diary-at-the-page"
+  ]
+ },
+ "page-a-hidden-page-asks": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "        if (page.visible()) this.looksInTheDiary({ type: \"looked\", at: clock.monotonicNow() });",
+  "to": "        this.looksInTheDiary({ type: \"looked\", at: clock.monotonicNow() });",
+  "by": [
+   "protocol/diary-at-the-page"
+  ]
+ },
+ "page-called-off-is-not-said": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "over: event.isCalledOff ? \"The venue’s diary has this event as no longer going ahead.\" : null",
+  "to": "over: null",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-the-small-hours-are-the-morning": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "begins < MORNING ? [begins, begins + DAY_MINUTES] : [begins]",
+  "to": "[begins]",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-last-night-is-today": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "(from.at >= 0 ? true : to.at > MORNING)",
+  "to": "(from.at >= 0 ? true : to.at > 0)",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-touching-times-are-two": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "next.from.at > last.to.at",
+  "to": "next.from.at >= last.to.at",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-held-counts-as-booked": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "joined(there.filter(({ from }) => from.isBooked))",
+  "to": "joined(there)",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-a-room-nobody-booked": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "if (slug === null || exclusive || !hasAll || missed.has(slug)) return [];",
+  "to": "return [];",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-missed-every-time": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "    missed.add(slug);\n",
+  "to": "",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-the-whole-house-is-missed-too": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "slug === null || exclusive ||",
+  "to": "slug === null ||",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-more-than-one-answer-holds": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "const hasAll = booked.length < PLAN_AROUND_BOOKED;",
+  "to": "const hasAll = true;",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-every-clash-is-told": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "event.clashes.slice(0, left)",
+  "to": "event.clashes",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-three-for-each-event": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "    left -= told.length;\n",
+  "to": "",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-another-planner-is-not-said": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "${opensHere ? \"\" : \" · Opens in the earlier planner\"}",
+  "to": "",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-not-again-after-a-while": {
+  "file": "packages/studio-bridge/src/core/protocol/diary.ts",
+  "from": "effects: [{ type: \"wait\", afterMs: AGAIN_MS }]",
+  "to": "effects: []",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-not-for-who-signs-in-again": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "    if (isNew && page.visible()) this.looksInTheDiary({ type: \"looked\", at: this.ports.clock.monotonicNow() });\n",
+  "to": "",
+  "by": [
+   "protocol/diary-at-the-page"
+  ]
+ },
+ "page-each-event-for-itself": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "(rooms.get(place)?.off ?? NO_ROOM) < off",
+  "to": "(rooms.get(place)?.off ?? NO_ROOM) < 0",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-no-entry-is-taken-for-the-room": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "(rooms.get(place)?.off ?? NO_ROOM) < off",
+  "to": "(rooms.get(place)?.off ?? 0) < off",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-another-day-is-told-all-the-same": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "return others.some(({ day }) => day === null) ? [] : [its.day];",
+  "to": "return [its.day];",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-one-called-off-counts-too": {
+  "file": "packages/studio-bridge/src/core/protocol/diary-words.ts",
+  "from": "stands: brief === null || event.isCalledOff ? null",
+  "to": "stands: brief === null ? null",
+  "by": [
+   "protocol/diary"
+  ]
+ },
+ "page-asked-of-another-address": {
+  "file": "packages/studio-bridge/src/browser/network.ts",
+  "from": "/around`",
+  "to": "/arounds`",
+  "by": [
+   "browser/network"
+  ]
+ },
+ "page-not-in-an-account-for-good": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "(state.notice?.kind === \"not-in-account\" && state.notice.isAtWork === true)",
+  "to": "false",
+  "by": [
+   "protocol/to-account"
+  ]
+ },
+ "page-another-layout-takes-this-room-along": {
+  "file": "packages/studio-bridge/src/browser/addresses.ts",
+  "from": "  opensHere ? `${new URL(page).pathname}?${new URLSearchParams({ plan: planId }).toString()}` : `${EARLIER_PLANNER}${encodeURIComponent(planId)}`;",
+  "to": "  opensHere ? `${new URL(page).pathname}?${new URLSearchParams({ room: \"grand-hall\", plan: planId }).toString()}` : `${EARLIER_PLANNER}${encodeURIComponent(planId)}`;",
+  "by": [
+   "browser/page"
+  ]
+ },
+ "paper-made-of-what-is-not-saved": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "      if (event.isSaved) return asks(state);\n",
+  "to": "      if (event.isSaved || event.canBeSaved) return asks(state);\n",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-waits-though-nothing-can-save": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "      if (!event.canBeSaved) return ends(state, { why: \"unsaved\" });\n",
+  "to": "",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-waits-for-ever": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "      if (state.waitsFor === \"the-save\") return ends(state, { why: \"unsaved\" });\n",
+  "to": "",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-two-at-once": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "      if (isMaking(state)) return still(state);\n",
+  "to": "",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-asks-without-a-connection": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "      if (!event.online) return ends(state, { why: \"offline\" });\n",
+  "to": "",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-an-old-answer-counts": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "state.ask?.request === event.request ? answered(state, state.ask, event)",
+  "to": "state.ask !== null ? answered(state, state.ask, event)",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-kept-when-the-sheet-is-shut": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "still({ ...NO_PAPER, requests: state.requests })",
+  "to": "still({ ...state, ask: null })",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-numbers-start-again": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "still({ ...NO_PAPER, requests: state.requests })",
+  "to": "still(NO_PAPER)",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-anything-is-a-pdf": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "return read.success ? still({ ...state, ask: null, file: { ...read.data, knows }, trouble: null }) : lost();",
+  "to": "return still({ ...state, ask: null, file: read.success ? { ...read.data, knows } : { name: \"Plan.pdf\", pdf: \"\", revision: 9, savedAt: \"2026-12-24T12:00:00.000Z\", timezone: \"Europe/London\", knows }, trouble: null });",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-asks-once-only": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "const WAITS_MS = [1_000, 3_000] as const;",
+  "to": "const WAITS_MS = [] as readonly number[];",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-asks-without-end": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "const wait = WAITS_MS[ask.tries - 1];",
+  "to": "const wait = WAITS_MS[Math.min(ask.tries, 2) - 1];",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-a-new-token-every-time": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "(ask.fresh ? checked(ends(state, { why: \"signed-out\" })) : asks(state, ask.tries, true))",
+  "to": "asks(state, ask.tries, true)",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-the-plan-is-not-asked-about": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "const checked = ({ state }: Papered): Papered => ({ state, effects: [{ type: \"check-plan\" }] });",
+  "to": "const checked = ({ state }: Papered): Papered => ({ state, effects: [] });",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-a-refusal-is-lost": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "    case 403: return checked(ends(state, { why: \"not-theirs\" }));\n",
+  "to": "",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-the-room-is-no-reason": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "refusal.code === \"PLAN_ROOM_NOT_IN_USE\" ? ends(state, { why: \"room-gone\" }) : lost()",
+  "to": "lost()",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-busy-is-lost": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "    case 429: return { ...ends(state, { why: \"busy\", seconds: refusal.seconds }), effects: [{ type: \"wait\", afterMs: (refusal.seconds ?? REST_S) * 1_000 }] };\n",
+  "to": "",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-the-old-file-stays-beside-a-new-one": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "waitsFor: null, file: null, trouble: null, requests: ask.request",
+  "to": "waitsFor: null, trouble: null, requests: ask.request",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-an-older-version-handed-out": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "file.revision < Math.max(revision, record.about.revision) || ",
+  "to": "",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-a-change-on-its-way-forgotten": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "file.knows !== knownOf(state) || isOwed(state))",
+  "to": "file.knows !== knownOf(state))",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-newer-and-not-said": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "(shown.revision > revision ? PAPER_WORDS.isNewer : PAPER_WORDS.shows)",
+  "to": "(PAPER_WORDS.shows)",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-send-where-there-is-no-way": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "page.canSend(shown) ? PAPER_WORDS.send : null",
+  "to": "PAPER_WORDS.send",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-no-way-to-sign-in": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": " || paper.trouble?.why === \"signed-out\" ? actionsFor",
+  "to": " ? actionsFor",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-says-nothing-while-it-waits": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "!isMaking ? null : waitsFor === \"the-save\"",
+  "to": "ask === null ? null : waitsFor === \"the-save\"",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-loads-itself-over-a-file": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": " && !isAtPaper(this.paper)",
+  "to": "",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-a-file-of-who-was-here-before": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "      this.paper = { ...NO_PAPER, requests: this.paper.requests };\n",
+  "to": "",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-the-save-is-not-noticed": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "    if (this.paper.waitsFor === \"the-save\" && !isOwed(state)) this.papers({ type: \"saved\" });\n",
+  "to": "",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-taken-though-it-is-old": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (file === null || (this.sharing?.sheet?.paper?.file ?? null) === null) return null;",
+  "to": "if (file === null) return null;",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-the-sending-that-failed-is-not-said": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (file !== null && !await this.ports.page.sendsFile(file) && this.paper.file === file) this.papers({ type: \"not-sent\" });",
+  "to": "if (file !== null) await this.ports.page.sendsFile(file);",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-saved-though-it-was-not": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "isSaved: !isOwed(state), canBeSaved",
+  "to": "isSaved: true, canBeSaved",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-the-timer-is-another-s": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "      else if (id === \"paper\") this.papers({ type: \"waited\" });\n",
+  "to": "",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-waits-while-they-choose": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": " && !isChoosing(state) && !asksOfWords(state) });",
+  "to": " && !asksOfWords(state) });",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-stays-offline": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "return state.online ? null : PAPER_WORDS.offline;",
+  "to": "return PAPER_WORDS.offline;",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-stays-unsaved": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "return !isOwed(state) ? null : isClosed",
+  "to": "return isClosed",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-closed-says-not-yet": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "isClosed(state) || state.stopped !== null ? PAPER_WORDS.held",
+  "to": "state.stopped !== null ? PAPER_WORDS.held",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-stopped-says-not-yet": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "isClosed(state) || state.stopped !== null ? PAPER_WORDS.held",
+  "to": "isClosed(state) ? PAPER_WORDS.held",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-what-it-says-besides-is-not-compared": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "file.knows !== knownOf(state) || ",
+  "to": "",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-only-its-own-saves-count": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "Math.max(revision, record.about.revision)",
+  "to": "revision",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-changed-offers-a-first-one": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "isOld || trouble?.why === \"changed\" ?",
+  "to": "isOld ?",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-by-the-readers-clock": {
+  "file": "packages/studio-bridge/src/core/protocol/share-sheet.ts",
+  "from": "whenThere(shown.savedAt, wallNow, shown.timezone)",
+  "to": "whenOf(shown.savedAt, wallNow)",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-busy-for-ever": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "without(state, \"busy\")",
+  "to": "still(state)",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-busy-by-a-time-of-its-own": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "(refusal.seconds ?? REST_S) * 1_000",
+  "to": "REST_S * 1_000",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-busy-a-minute-where-none-is-named": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "(refusal.seconds ?? REST_S)",
+  "to": "(refusal.seconds ?? 60)",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-overtaken-stays": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "still(state.file === null ? state : { ...state, file: null, trouble: { why: \"changed\" } })",
+  "to": "still(state)",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-overtaken-without-a-word": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "file: null, trouble: { why: \"changed\" } })",
+  "to": "file: null, trouble: null })",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-any-404-is-not-theirs": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "refusal.code === \"PLAN_NOT_FOUND\" ? checked",
+  "to": "refusal.status === 404 ? checked",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-no-404-is-not-theirs": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "refusal.code === \"PLAN_NOT_FOUND\" ? checked",
+  "to": "refusal.code === \"NEVER\" ? checked",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-the-next-try-has-an-old-token": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "asks(state, state.ask.tries + 1, state.ask.fresh)",
+  "to": "asks(state, state.ask.tries + 1)",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-a-removal-waits-for-the-sheet": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (state.reload === \"removed\" && this.paper.file !== null",
+  "to": "if (state.reload === \"fault\" && this.paper.file !== null",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-one-made-since-goes-too": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": " && this.paper.file.knows !== knownOf(state)) this.paper",
+  "to": ") this.paper",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-waits-though-closed": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "state.stopped === null && !isClosed(state) && !isChoosing",
+  "to": "state.stopped === null && !isChoosing",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-waits-though-stopped": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "canBeSaved: state.stopped === null && !isClosed",
+  "to": "canBeSaved: !isClosed",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-a-sign-in-is-not-heard": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "      if (state.kind === \"signed-in\") this.papers({ type: \"over\", why: \"signed-out\" });\n",
+  "to": "",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-the-venues-clock-is-not-asked": {
+  "file": "packages/studio-bridge/src/core/protocol/words.ts",
+  "from": "const there = whenOf(iso, wallNow, { timeZone });",
+  "to": "const there = whenOf(iso, wallNow);",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-the-day-is-the-readers": {
+  "file": "packages/studio-bridge/src/core/protocol/words.ts",
+  "from": "then.toLocaleDateString(\"en-GB\", clock) === now.toLocaleDateString(\"en-GB\", clock)",
+  "to": "then.toLocaleDateString(\"en-GB\") === now.toLocaleDateString(\"en-GB\")",
+  "by": [
+   "protocol/paper"
+  ]
+ },
+ "paper-what-is-over-keeps-its-word": {
+  "file": "packages/studio-bridge/src/core/protocol/paper.ts",
+  "from": "case \"over\": return without(state, event.why);",
+  "to": "case \"over\": return still(state);",
+  "by": [
+   "protocol/paper"
+  ]
+ }
+}
