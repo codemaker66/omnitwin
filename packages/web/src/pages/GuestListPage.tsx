@@ -84,8 +84,6 @@ export function GuestListPage({
   );
 }
 
-export default GuestListPage;
-
 // ---------------------------------------------------------------------------
 // Opening: the list from this device, and the room from the plan
 // ---------------------------------------------------------------------------

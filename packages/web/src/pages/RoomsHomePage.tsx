@@ -11,6 +11,7 @@ import { footprint, stateLine } from "../lib/room-card-copy.js";
 import { gaussianSplatsAvailable } from "../lib/splat-access.js";
 import { useHashTarget } from "../lib/use-hash-target.js";
 import { nextPageOnItsWay, nobodyIsLeaving } from "../lib/new-page.js";
+import { useOneAfterAnother } from "../lib/one-after-another.js";
 import type { OpeningPicture } from "../lib/picture-ahead.js";
 import {
   bringPhonePictureNow, bringPlannerPageNow, bringPlannerPictureNow, PUBLIC_PLAN, usePlannerIdlePrefetch, usePlannerIntent,
@@ -270,25 +271,26 @@ export function RoomsHomePage({ onHeroSettled, onGoingDown }: RoomsHomePageProps
   const [heroHere, setHeroHere] = useState(false);
   const [postersTurn, setPostersTurn] = useState(false);
   const [wentDown, setWentDown] = useState(false);
+  const oneAfterAnother = useOneAfterAnother();
   const settleHero = useCallback(() => {
     bringPlannerPageNow();
     setHeroHere(true);
     const before = onHeroSettled?.();
     if (before === undefined) setPostersTurn(true);
-    else void before.then(bringPhonePictureNow).then(nobodyIsLeaving).then(() => { setPostersTurn(true); });
-  }, [onHeroSettled]);
+    else oneAfterAnother(() => before, bringPhonePictureNow, nobodyIsLeaving, () => { setPostersTurn(true); });
+  }, [onHeroSettled, oneAfterAnother]);
   useEffect(() => {
     const onScroll = (): void => {
       // A page that opens is put to its top (lib/new-page.tsx), and that is a scroll as well.
       if (window.scrollY <= 0) return;
       window.removeEventListener("scroll", onScroll);
-      void (onGoingDown?.() ?? Promise.resolve()).then(nobodyIsLeaving).then(() => { setPostersTurn(true); setWentDown(true); });
+      oneAfterAnother(() => onGoingDown?.(), nobodyIsLeaving, () => { setPostersTurn(true); setWentDown(true); });
     };
     window.addEventListener("scroll", onScroll, { passive: true });
     // They may have gone down before this page's code was here.
     onScroll();
     return () => { window.removeEventListener("scroll", onScroll); };
-  }, [onGoingDown]);
+  }, [onGoingDown, oneAfterAnother]);
   // One at the least: the browser inside some apps gives its width as 0 at first.
   const [sideBySide] = useState(() => Math.min(rest.length, Math.max(1, Math.ceil(window.innerWidth / ROOM_CARD_MIN_PX))));
   const postersSettled = useRef(0);
@@ -297,8 +299,8 @@ export function RoomsHomePage({ onHeroSettled, onGoingDown }: RoomsHomePageProps
   const bringTheOthers = useCallback(() => { if (!nextPageOnItsWay()) setOthersToo(true); }, []);
   const onPosterSettled = useCallback(() => {
     postersSettled.current += 1;
-    if (postersSettled.current === sideBySide) void bringPlannerPictureNow().then(bringTheOthers);
-  }, [sideBySide, bringTheOthers]);
+    if (postersSettled.current === sideBySide) oneAfterAnother(bringPlannerPictureNow, bringTheOthers);
+  }, [sideBySide, bringTheOthers, oneAfterAnother]);
   useEffect(() => {
     if (!postersTurn || othersToo) return;
     // Again and again: they may go back before that page has come.

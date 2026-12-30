@@ -483,10 +483,6 @@
   transition: background-color 120ms ease, border-color 120ms ease;
 }
 
-div.rota-shift {
-  cursor: default;
-}
-
 .rota-shift[data-status="draft"] {
   border-style: dashed;
 }
@@ -598,10 +594,6 @@ div.rota-shift {
   .rota-add:hover {
     border-color: var(--reg-edge);
     background: var(--reg-surface-hover);
-    color: var(--reg-text-1);
-  }
-
-  .rota-add:focus-visible {
     color: var(--reg-text-1);
   }
 }

@@ -20,7 +20,7 @@ import { publicConfigRoutes } from "../routes/public-configs.js";
 import { EventArchitectPlacementOutOfBoundsError } from "../services/event-architect.js";
 import { extractEventSheet } from "../services/event-sheet-extractor.js";
 import { assembleSheetDataV2 } from "../services/hallkeeper-sheet-v2-data.js";
-import { loadExtractionInputs } from "../services/sheet-snapshot.js";
+import { createSnapshot } from "../services/sheet-snapshot.js";
 import { classifyZoneV2, roomFrameOf } from "../services/spatial-classifier-v2.js";
 import { GuestSaveBudget } from "../services/guest-save-budget.js";
 
@@ -412,8 +412,8 @@ describe.skipIf(target === undefined)("a placed piece is judged against its room
     expect((await stored(configId)).map((row) => [row.positionX, row.positionZ]).sort()).toEqual([["-2.000", "8.850"], ["-2.900", "6.000"]]);
   });
 
-  // The Robert Adam Room's stored floor runs from z = -3.7 to +9.0: both sheet paths classify a piece by its frame.
-  it("zones a lower-section Robert Adam piece by the floor's frame, in the live sheet and in the snapshot's extraction", async () => {
+  // The Robert Adam Room's stored floor runs from z = -3.7 to +9.0: the sheet classifies a piece by its frame.
+  it("zones a lower-section Robert Adam piece by the floor's frame, in the live sheet, and puts its place into a sent version's fingerprint", async () => {
     const where = await room(ADAM_FLOOR, "robert-adam-room");
     const configId = await layout(where, false);
     const [projector] = await db.select({ id: schema.assetDefinitions.id }).from(schema.assetDefinitions)
@@ -432,11 +432,14 @@ describe.skipIf(target === undefined)("a placed piece is judged against its room
       .filter((zone) => zone.rows.some((row) => row.name === "Laser Projector")).map((zone) => zone.zone);
     expect(zones).toEqual([expected]);
 
-    const inputs = await loadExtractionInputs(db, configId);
-    if (inputs === null) throw new Error("No extraction inputs");
-    const sources = extractEventSheet(inputs).implicitRequirements.flatMap((requirement) => requirement.sources);
-    expect(sources.length).toBeGreaterThan(0);
-    expect(new Set(sources.map((source) => source.zone))).toEqual(new Set([expected]));
+    // A sent version's fingerprint has a loader of its own: the piece's name, where it stands, the room's size. The floor plan is the sheet's.
+    const [stands] = await stored(configId);
+    const { snapshot } = await createSnapshot(db, { configId, createdBy: ownerId, baseUrl: "http://127.0.0.1" });
+    expect(snapshot.sourceHash).toBe(extractEventSheet({
+      placements: [{ id: stands?.id ?? "", assetName: "Laser Projector", assetCategory: "av", positionX: -2.9, positionY: 0, positionZ: 6,
+        rotationY: 0, chairCount: 0, groupId: null, notes: null }],
+      metadata: null, room: { widthM: frame.widthM, lengthM: frame.lengthM }, floorPlan: sheet?.payload.floorPlan ?? null,
+    }).sourceHash);
   });
 
   // --- single-piece create and edit ------------------------------------------

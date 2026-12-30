@@ -1644,8 +1644,8 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
   // Rooms panel, which states each room's published figures beside its name and
   // groups them by storey. Passing them BOTH would give a screen-reader user two
   // identically named controls going to the same place, and it is also what
-  // makes the left column overflow: the slot model in RoomSelector.test.tsx
-  // proves the four-chip rail rises through its own neighbours. So the rail
+  // makes the left column overflow: a four-chip rail rises
+  // through its own neighbours. So the rail
   // keeps only the capability the panel does not have — the plan view.
   const [measuring, setMeasuring] = useState(false);
   const [measurePicks, setMeasurePicks] = useState<readonly MeasureVec3[]>([]);
@@ -1757,7 +1757,6 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
               }}
             />
             <TravelControls
-              enabled
               hopping={hopping}
               currentNode={currentNode}
               neighbors={walk.neighbors}

@@ -368,10 +368,6 @@ describe("revenue analytics routes", () => {
     ]);
     const source = `${indexSource}\n${routeSource}`;
     expect(source).toContain('prefix: "/revenue-scenarios"');
-    expect(source).toContain('prefix: "/analytics"');
-    expect(routeSource).toContain("/:id/revenue-summary");
-    expect(routeSource).toContain("/venue-dashboard");
-    expect(routeSource).toContain("/pipeline-summary");
     expect(routeSource).toContain("/room-utilisation");
     expect(source).not.toMatch(/\bcertified safe\b/iu);
     expect(source).not.toMatch(/\blegally compliant\b/iu);

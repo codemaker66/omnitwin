@@ -30,5 +30,3 @@ export function ChimeToggle(): ReactElement {
     </button>
   );
 }
-
-export default ChimeToggle;

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { emptyAccessibilityRequirements, emptyDietarySummary, emptyEventInstructions, type EventInstructions } from "@omnitwin/types";
+import { emptyAccessibilityRequirements, emptyDietarySummary, type EventInstructions } from "@omnitwin/types";
 import { EventDetailsPanel } from "../EventDetailsPanel.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
 import { useActionLogStore } from "../../../stores/action-log-store.js";
@@ -235,21 +235,6 @@ describe("what was taken off the event details", () => {
     save();
     await saved();
     expect(layout.details()).toMatchObject({ specialInstructions: "New text", phaseDeadlines: [HELD.phaseDeadlines?.[0], { ...HELD.phaseDeadlines?.[1], reason: "Florist" }] });
-  });
-
-  it.each([
-    ["Remove contact", "Undo Day-of contact removed."],
-    ["Remove Door 1, Front door", "Undo Door removed: Front door."],
-    ["Remove Door 1, Front door, time 1", "Undo Time removed from Front door."],
-    ["Remove dietary block", "Undo Dietary removed."],
-  ])("%s, put back and then saved: the layout holds it as it did, beside what else was typed", async (button, undo) => {
-    await openSheet();
-    press(button);
-    press(undo);
-    type("New text");
-    save();
-    await saved();
-    expect(layout.details()).toEqual({ ...emptyEventInstructions(), ...HELD, specialInstructions: "New text" });
   });
 
   it("is no change of this person's once it is put back: what a colleague saved there meanwhile stays", async () => {

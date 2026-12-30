@@ -18,7 +18,6 @@ vi.mock("../observability/sentry.js", () => ({
 
 const {
   CHUNK_RELOAD_GUARD_KEY,
-  RouteErrorFallback,
   installStaleChunkReload,
   isChunkLoadError,
   loadAhead,
@@ -594,11 +593,5 @@ describe("the application's route table", () => {
     } finally {
       router.dispose();
     }
-  });
-
-  it("names RouteErrorFallback as that boundary", () => {
-    const [root] = underRouteErrorBoundary([{ path: "/", element: <p>Home</p> }]);
-    expect(root?.ErrorBoundary).toBe(RouteErrorFallback);
-    expect(root?.children?.map((route) => route.path)).toEqual(["/"]);
   });
 });

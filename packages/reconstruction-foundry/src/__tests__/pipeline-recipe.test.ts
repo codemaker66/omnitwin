@@ -1,48 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  FOUNDRY_INPUT_TYPES,
   FOUNDRY_INGEST_MANIFEST_V0,
-  FOUNDRY_TRUSTED_WORKER_PROFILE_V0,
   FoundryIngestManifestV0Schema,
   type FoundryInputType,
-  type FoundryWorkerOperationClass,
 } from "@omnitwin/types";
 import {
-  FOUNDRY_PIPELINE_WORKER_ROLES,
-  FOUNDRY_RECONSTRUCTION_RECIPE_V0,
-  FoundryReconstructionRecipeV0Schema,
-  compileFoundryReconstructionRecipe,
   compileFoundryStageAssetRoutingV0,
-  computeFoundryReconstructionRecipeSha256,
-  toFoundryPlanOnlyRecipe,
-  verifyFoundryReconstructionRecipeRoutingV0,
   type FoundryPipelineWorkerRole,
 } from "../pipeline-recipe.js";
-import {
-  FOUNDRY_PLAN_ONLY_REQUEST_V0,
-  compileFoundryPlanOnlyDossier,
-} from "../plan-only.js";
 
 const NOW = "2026-07-13T10:00:00.000Z";
-
-const OPERATION_BY_ROLE: Readonly<
-  Record<FoundryPipelineWorkerRole, FoundryWorkerOperationClass>
-> = {
-  inspect_sources: "read_only_inspection",
-  decode_xgrids: "deterministic_transformation",
-  normalize_point_cloud: "deterministic_transformation",
-  normalize_mesh: "deterministic_transformation",
-  extract_video_frames: "deterministic_transformation",
-  reconstruct_from_images: "deterministic_transformation",
-  register_sources: "deterministic_transformation",
-  fuse_measured_geometry: "deterministic_transformation",
-  build_operational_mesh: "deterministic_transformation",
-  enhance_captured_appearance: "deterministic_transformation",
-  infer_hd_appearance: "model_inference",
-  infer_semantics: "model_inference",
-  optimize_neural_scene: "model_training",
-  qa_candidate: "read_only_inspection",
-  package_candidate: "redistribution_packaging",
-};
 
 function asset(
   id: string,
@@ -198,120 +166,7 @@ function mixedProvenanceManifest() {
   });
 }
 
-function binding(role: FoundryPipelineWorkerRole, index: number) {
-  return {
-    role,
-    profile: {
-      schemaVersion: FOUNDRY_TRUSTED_WORKER_PROFILE_V0,
-      profileId: `${role}-worker`,
-      profileVersion: "v1",
-      operationClass: OPERATION_BY_ROLE[role],
-      containerImage:
-        `ghcr.io/omnitwin/${role}@sha256:${index.toString(16).padStart(64, "0")}`,
-      command: ["foundry-worker", role],
-      networkAccess: "object_storage_only",
-      localExecutionAllowed: role !== "optimize_neural_scene",
-      reviewedBy: "security@example.test",
-      reviewedAt: "2026-07-13T09:00:00.000Z",
-      expiresAt: "2026-07-14T09:00:00.000Z",
-    },
-    cpuCores: 8,
-    ramGiB: 32,
-    gpuCount: role.includes("infer") || role === "optimize_neural_scene" ? 1 : 0,
-    minimumGpuVramGiB:
-      role.includes("infer") || role === "optimize_neural_scene" ? 24 : 0,
-    scratchGiB: 100,
-    checkpoint: "stage_boundary",
-    resumable: true,
-  };
-}
-
-function compile(
-  options: {
-    hdAppearance: "captured_only" | "pretrained_inference" | "rights_gated_training";
-    includeSemanticInference: boolean;
-    buildOperationalMesh: boolean;
-    buildNeuralRepresentation: boolean;
-  },
-  sourceManifest = manifest(),
-) {
-  const required = new Set<FoundryPipelineWorkerRole>(
-    compileFoundryStageAssetRoutingV0(sourceManifest, options).map((route) => route.role),
-  );
-  return compileFoundryReconstructionRecipe({
-    id: "multimodal-hd-v1",
-    displayName: "Multimodal HD reconstruction",
-    createdAt: NOW,
-    manifest: sourceManifest,
-    options,
-    workerBindings: FOUNDRY_PIPELINE_WORKER_ROLES
-      .filter((role) => required.has(role))
-      .map((role, index) => binding(role, index + 1)),
-  });
-}
-
-describe("Foundry reconstruction recipe compiler", () => {
-  it("compiles a deterministic E57/OBJ/GLB/image/video/splat DAG without execution authority", () => {
-    const recipe = compile({
-      hdAppearance: "captured_only",
-      includeSemanticInference: false,
-      buildOperationalMesh: true,
-      buildNeuralRepresentation: false,
-    });
-    expect(recipe).toMatchObject({
-      schemaVersion: FOUNDRY_RECONSTRUCTION_RECIPE_V0,
-      authority: "none",
-      capabilities: {
-        planning: "recipe_compiled",
-        execution: "not_authorized",
-      },
-    });
-    expect(recipe.stages.map((stage) => stage.id)).toEqual([
-      "inspect_sources",
-      "normalize_point_cloud",
-      "normalize_mesh",
-      "extract_video_frames",
-      "reconstruct_from_images",
-      "register_sources",
-      "fuse_measured_geometry",
-      "build_operational_mesh",
-      "enhance_captured_appearance",
-      "qa_candidate",
-      "package_candidate",
-    ]);
-    expect(recipe.outputs.filter((output) => output.derivativeClass === "ai_derived"))
-      .toEqual([]);
-    expect(recipe.outputs.find((output) => output.stageId === "normalize_mesh"))
-      .toMatchObject({
-        derivativeClass: "captured_derived",
-        namespace: "captured",
-        mayEnterMeasuredGeometry: false,
-      });
-    expect(recipe.outputs.find((output) => output.stageId === "register_sources"))
-      .toMatchObject({ mayEnterMeasuredGeometry: false });
-    expect(recipe.outputs.find((output) => output.stageId === "fuse_measured_geometry"))
-      .toMatchObject({ mayEnterMeasuredGeometry: true });
-    expect(recipe.outputs.find((output) => output.stageId === "enhance_captured_appearance"))
-      .toMatchObject({
-        derivativeClass: "enhanced_captured_derived",
-        namespace: "enhanced",
-        mayEnterMeasuredGeometry: false,
-      });
-    expect(recipe.outputs.find((output) => output.stageId === "qa_candidate"))
-      .toMatchObject({
-        derivativeClass: "mixed_candidate",
-        namespace: "candidate",
-        mayEnterMeasuredGeometry: false,
-      });
-    expect(FoundryReconstructionRecipeV0Schema.parse(recipe)).toEqual(recipe);
-    expect(compile({
-      hdAppearance: "captured_only",
-      includeSemanticInference: false,
-      buildOperationalMesh: true,
-      buildNeuralRepresentation: false,
-    })).toEqual(recipe);
-  });
-
+describe("Foundry stage asset routing", () => {
   it("routes mixed modalities through exact source lanes and a stable non-linear DAG", () => {
     const sourceManifest = mixedProvenanceManifest();
     const options = {
@@ -487,6 +342,113 @@ describe("Foundry reconstruction recipe compiler", () => {
     expect(compileFoundryStageAssetRoutingV0(reordered, options)).toEqual(routes);
   });
 
+  it("gives semantics a lane of its own in a captured-only plan, with the floor plan among its files", () => {
+    const base = mixedProvenanceManifest();
+    const assets = [...base.assets, asset("plan-main", "plan.pdf", "floor_plan", 11)];
+    const sourceManifest = FoundryIngestManifestV0Schema.parse({
+      ...base,
+      coordinateFrames: base.coordinateFrames.map((frame) => ({
+        ...frame,
+        provenanceAssetIds: assets.map((candidate) => candidate.id),
+      })),
+      assets,
+    });
+    const options = {
+      hdAppearance: "captured_only" as const,
+      includeSemanticInference: true,
+      buildOperationalMesh: false,
+      buildNeuralRepresentation: false,
+    };
+    const lanes = (chosen: typeof options) => compileFoundryStageAssetRoutingV0(sourceManifest, chosen)
+      .filter((route) => route.role === "infer_semantics" || route.role === "infer_hd_appearance");
+
+    expect(lanes(options)).toEqual([{
+      role: "infer_semantics",
+      dependsOn: ["enhance_captured_appearance"],
+      inputAssetIds: [
+        "control-main", "e57-main", "image-main", "mesh-glb", "mesh-main",
+        "plan-main", "splat-captured", "splat-enhanced", "video-main",
+      ],
+    }]);
+    expect(lanes({ ...options, includeSemanticInference: false })).toEqual([]);
+  });
+
+  it("adds the two AI steps for a single captured picture, and only when they are asked for", () => {
+    const base = manifest();
+    const sourceManifest = FoundryIngestManifestV0Schema.parse({
+      ...base,
+      coordinateFrames: base.coordinateFrames.map((frame) => ({
+        ...frame,
+        provenanceAssetIds: ["image-main"],
+      })),
+      assets: base.assets.filter((candidate) => candidate.id === "image-main"),
+    });
+    const roles = (
+      hdAppearance: "captured_only" | "pretrained_inference",
+      includeSemanticInference: boolean,
+    ) => compileFoundryStageAssetRoutingV0(sourceManifest, {
+      hdAppearance,
+      includeSemanticInference,
+      buildOperationalMesh: false,
+      buildNeuralRepresentation: false,
+    }).map((route) => route.role);
+    const before = [
+      "inspect_sources",
+      "reconstruct_from_images",
+      "register_sources",
+      "fuse_measured_geometry",
+      "enhance_captured_appearance",
+    ];
+    const after = ["qa_candidate", "package_candidate"];
+
+    expect(roles("captured_only", false)).toEqual([...before, ...after]);
+    expect(roles("pretrained_inference", true)).toEqual([
+      ...before,
+      "infer_hd_appearance",
+      "infer_semantics",
+      ...after,
+    ]);
+  });
+
+  it("hands every step the files of the steps before it, for each kind of file alone and beside a picture", () => {
+    const base = manifest();
+    const picture = asset("image-main", "frame.jpg", "dslr_image", 4);
+    for (const inputType of FOUNDRY_INPUT_TYPES) {
+      if (inputType === "xgrids_xbin") continue; // refused before any step is chosen
+      const other = asset("other", "other.file", inputType, 5, {
+        evidenceKinds: inputType === "evidence_record" ? ["mask"] : [],
+      });
+      for (const [assets, buildOperationalMesh] of [
+        [[other], true], [[other], false], [[picture, other], true], [[picture, other], false],
+      ] as const) {
+        const routes = compileFoundryStageAssetRoutingV0({
+          ...base,
+          coordinateFrames: base.coordinateFrames.map((frame) => ({
+            ...frame,
+            provenanceAssetIds: assets.map((candidate) => candidate.id),
+          })),
+          assets,
+        }, {
+          hdAppearance: "rights_gated_training",
+          includeSemanticInference: true,
+          buildOperationalMesh,
+          buildNeuralRepresentation: true,
+        });
+        expect(new Set(routes.map((route) => route.role)).size, inputType).toBe(routes.length);
+        for (const [index, route] of routes.entries()) {
+          const step = `${inputType}, ${String(assets.length)} files: ${route.role}`;
+          expect(route.inputAssetIds, step).not.toEqual([]);
+          for (const role of route.dependsOn) {
+            const earlier = routes.slice(0, index).find((candidate) => candidate.role === role);
+            expect(earlier, step).toBeDefined();
+            if (role === "inspect_sources") continue; // looks at every file, also those a step has no use for
+            expect(route.inputAssetIds, step).toEqual(expect.arrayContaining([...earlier?.inputAssetIds ?? []]));
+          }
+        }
+      }
+    }
+  });
+
   it("orders punctuation-bearing asset IDs by explicit code-unit order", () => {
     const base = manifest();
     const assets = [
@@ -541,14 +503,6 @@ describe("Foundry reconstruction recipe compiler", () => {
     } as const;
     expect(() => compileFoundryStageAssetRoutingV0(xbinManifest, options))
       .toThrow("Raw XGRIDS .xbin assets have no verified processing route");
-    expect(() => compileFoundryReconstructionRecipe({
-      id: "blocked-xbin",
-      displayName: "Blocked XBIN",
-      createdAt: NOW,
-      manifest: xbinManifest,
-      options,
-      workerBindings: [{ invalid: "must not be parsed before routing" }],
-    })).toThrow("Raw XGRIDS .xbin assets have no verified processing route");
   });
 
   it("keeps opaque vendor containers in inspection, QA, and package lanes only", () => {
@@ -577,396 +531,5 @@ describe("Foundry reconstruction recipe compiler", () => {
           .map((route) => route.role),
       ).toEqual(["inspect_sources", "qa_candidate", "package_candidate"]);
     }
-  });
-
-  it("verifies exact stage routing and rejects rehashed route or output substitutions", () => {
-    const sourceManifest = mixedProvenanceManifest();
-    const options = {
-      hdAppearance: "captured_only" as const,
-      includeSemanticInference: false,
-      buildOperationalMesh: true,
-      buildNeuralRepresentation: false,
-    };
-    const recipe = compile(options, sourceManifest);
-    expect(verifyFoundryReconstructionRecipeRoutingV0(recipe, sourceManifest)).toEqual(recipe);
-
-    const { recipeSha256: _recipeSha256, ...payload } = recipe;
-    const routeSubstitutionPayload = {
-      ...payload,
-      stages: payload.stages.map((stage) =>
-        stage.id === "fuse_measured_geometry"
-          ? {
-            ...stage,
-            inputAssetIds: [...stage.inputAssetIds, "generated-splat"],
-          }
-          : stage
-      ),
-    };
-    const routeSubstitution = {
-      ...routeSubstitutionPayload,
-      recipeSha256: computeFoundryReconstructionRecipeSha256(routeSubstitutionPayload),
-    };
-    expect(() => verifyFoundryReconstructionRecipeRoutingV0(
-      routeSubstitution,
-      sourceManifest,
-    )).toThrow("stage routing does not match the deterministic manifest route");
-
-    const outputSubstitutionPayload = {
-      ...payload,
-      outputs: payload.outputs.map((output) =>
-        output.stageId === "normalize_point_cloud"
-          ? { ...output, sourceAssetIds: ["generated-splat"] }
-          : output
-      ),
-    };
-    const outputSubstitution = {
-      ...outputSubstitutionPayload,
-      recipeSha256: computeFoundryReconstructionRecipeSha256(outputSubstitutionPayload),
-    };
-    expect(() => verifyFoundryReconstructionRecipeRoutingV0(
-      outputSubstitution,
-      sourceManifest,
-    )).toThrow("output lineage does not match the deterministic manifest route");
-
-    const reorderedOutputPayload = {
-      ...payload,
-      outputs: [...payload.outputs].reverse(),
-    };
-    expect(() => verifyFoundryReconstructionRecipeRoutingV0({
-      ...reorderedOutputPayload,
-      recipeSha256: computeFoundryReconstructionRecipeSha256(reorderedOutputPayload),
-    }, sourceManifest)).toThrow(
-      "output set does not match the deterministic manifest route",
-    );
-  });
-
-  it("refuses a recipe that names another project", () => {
-    const sourceManifest = manifest();
-    const { recipeSha256: _recipeSha256, ...payload } = compile({
-      hdAppearance: "captured_only",
-      includeSemanticInference: false,
-      buildOperationalMesh: true,
-      buildNeuralRepresentation: false,
-    }, sourceManifest);
-    const rehashed = (changes: Partial<typeof payload>) => {
-      const changedPayload = { ...payload, ...changes };
-      return {
-        ...changedPayload,
-        recipeSha256: computeFoundryReconstructionRecipeSha256(changedPayload),
-      };
-    };
-
-    for (const projectId of ["another-project", `${sourceManifest.projectId}-2`]) {
-      const otherProject = rehashed({ projectId });
-      expect(FoundryReconstructionRecipeV0Schema.safeParse(otherProject).success).toBe(true);
-      expect(() => verifyFoundryReconstructionRecipeRoutingV0(otherProject, sourceManifest)).toThrow(
-        expect.objectContaining({
-          code: "PIPELINE_RECIPE_PROJECT_MISMATCH",
-          message:
-            "The reconstruction recipe names another project than the supplied ingest manifest.",
-        }),
-      );
-    }
-    // A recipe for other files altogether is told that first.
-    expect(() => verifyFoundryReconstructionRecipeRoutingV0(rehashed({
-      projectId: "another-project",
-      ingestManifestSha256: `sha256:${"0".repeat(64)}`,
-    }), sourceManifest)).toThrow("does not bind the supplied ingest manifest");
-  });
-
-  it("rejects rehashed mutations of deterministic stage policy fields", () => {
-    const sourceManifest = manifest();
-    const recipe = compile({
-      hdAppearance: "rights_gated_training",
-      includeSemanticInference: false,
-      buildOperationalMesh: true,
-      buildNeuralRepresentation: true,
-    }, sourceManifest);
-    const { recipeSha256: _recipeSha256, ...payload } = recipe;
-    const mutations = [
-      payload.stages.map((stage) =>
-        stage.id === "optimize_neural_scene"
-          ? { ...stage, rightsPurposes: ["commercial_internal_use" as const] }
-          : stage
-      ),
-      payload.stages.map((stage) =>
-        stage.id === "fuse_measured_geometry"
-          ? { ...stage, kind: "inspect" as const }
-          : stage
-      ),
-      payload.stages.map((stage) =>
-        stage.id === "fuse_measured_geometry"
-          ? { ...stage, outputNames: ["forged-output"] }
-          : stage
-      ),
-    ];
-
-    for (const stages of mutations) {
-      const mutatedPayload = { ...payload, stages };
-      const mutatedRecipe = {
-        ...mutatedPayload,
-        recipeSha256: computeFoundryReconstructionRecipeSha256(mutatedPayload),
-      };
-      expect(FoundryReconstructionRecipeV0Schema.safeParse(mutatedRecipe).success).toBe(true);
-      expect(() => verifyFoundryReconstructionRecipeRoutingV0(
-        mutatedRecipe,
-        sourceManifest,
-      )).toThrow("stage policy does not match its deterministic pipeline role");
-    }
-  });
-
-  it("isolates pretrained AI appearance and semantics from measured geometry", () => {
-    const recipe = compile({
-      hdAppearance: "pretrained_inference",
-      includeSemanticInference: true,
-      buildOperationalMesh: true,
-      buildNeuralRepresentation: false,
-    });
-    const aiOutputs = recipe.outputs.filter(
-      (output) => output.derivativeClass === "ai_derived",
-    );
-    expect(aiOutputs.map((output) => output.stageId)).toEqual([
-      "infer_hd_appearance",
-      "infer_semantics",
-    ]);
-    expect(aiOutputs.every(
-      (output) => output.namespace === "ai" && !output.mayEnterMeasuredGeometry,
-    )).toBe(true);
-    expect(recipe.stages.find((stage) => stage.id === "infer_hd_appearance")?.rightsPurposes)
-      .toEqual(["commercial_internal_use"]);
-  });
-
-  it("rejects premature measured eligibility even if a caller tries to rehash it", () => {
-    const recipe = compile({
-      hdAppearance: "captured_only",
-      includeSemanticInference: false,
-      buildOperationalMesh: true,
-      buildNeuralRepresentation: false,
-    });
-    const { recipeSha256: _recipeSha256, ...payload } = recipe;
-    const ineligibleCapturedStageIds = payload.outputs
-      .filter((output) =>
-        output.derivativeClass === "captured_derived" &&
-        !output.mayEnterMeasuredGeometry
-      )
-      .map((output) => output.stageId);
-    expect(ineligibleCapturedStageIds).toEqual([
-      "inspect_sources",
-      "normalize_point_cloud",
-      "normalize_mesh",
-      "extract_video_frames",
-      "reconstruct_from_images",
-      "register_sources",
-    ]);
-
-    for (const stageId of ineligibleCapturedStageIds) {
-      const unsafePayload = {
-        ...payload,
-        outputs: payload.outputs.map((output) =>
-          output.stageId === stageId
-            ? { ...output, mayEnterMeasuredGeometry: true }
-            : output
-        ),
-      };
-      expect(() => computeFoundryReconstructionRecipeSha256(unsafePayload))
-        .toThrow("only fused captured geometry and operational-mesh outputs");
-    }
-  });
-
-  it("marks neural optimization as rights-gated training and routes it away from local", () => {
-    const recipe = compile({
-      hdAppearance: "rights_gated_training",
-      includeSemanticInference: false,
-      buildOperationalMesh: true,
-      buildNeuralRepresentation: true,
-    });
-    expect(recipe.stages.find((stage) => stage.id === "optimize_neural_scene")?.rightsPurposes)
-      .toEqual(["model_training"]);
-    const planRecipe = toFoundryPlanOnlyRecipe(recipe);
-    const capacity = {
-      cpuCores: 64,
-      ramGiB: 256,
-      gpuCount: 4,
-      perGpuVramGiB: 80,
-      scratchGiB: 2_000,
-      maximumInputBytes: 1_000_000,
-    };
-    const dossier = compileFoundryPlanOnlyDossier({
-      schemaVersion: FOUNDRY_PLAN_ONLY_REQUEST_V0,
-      id: "neural-route-v1",
-      projectId: "project-001",
-      ingestManifestSha256: recipe.ingestManifestSha256,
-      createdAt: NOW,
-      recipe: planRecipe,
-      localRoutes: [{
-        providerKind: "local_cuda",
-        providerAdapterId: "local-cuda-v1",
-        capacity,
-      }],
-      remoteRoutes: [{
-        providerKind: "runpod",
-        providerAdapterId: "runpod-v1",
-        objectStorageProfile: "foundry-private",
-        capacity,
-        estimateSnapshot: {
-          currency: "USD",
-          observedAt: "2026-07-13T09:59:00.000Z",
-          expiresAt: "2026-07-13T11:00:00.000Z",
-          sourceReference: "trusted-pricing-snapshot-001",
-          breakdown: {
-            computeUsd: 1,
-            storageUsd: 0.1,
-            egressUsd: 0.1,
-            imageAndModelPullUsd: 0.1,
-            retryAllowanceUsd: 0,
-            safetyMarginUsd: 0.2,
-          },
-          budgetCapUsd: 2,
-        },
-      }],
-    }, manifest());
-    expect(dossier.candidates.find((candidate) => candidate.providerKind === "local_cuda"))
-      .toMatchObject({
-        status: "blocked_plan_only",
-        blockers: expect.arrayContaining(["d016_local_model_training_forbidden"]),
-      });
-    expect(dossier.candidates.find((candidate) => candidate.providerKind === "runpod"))
-      .toMatchObject({ status: "viable_plan_only" });
-  });
-
-  it("preserves upstream source rights through neural-stage dependencies", () => {
-    const sourceManifest = mixedProvenanceManifest();
-    const restrictedManifest = FoundryIngestManifestV0Schema.parse({
-      ...sourceManifest,
-      legalReviewState: "requires_review",
-      assets: sourceManifest.assets.map((candidate) =>
-        candidate.id === "control-main"
-          ? {
-            ...candidate,
-            rights: {
-              ...candidate.rights,
-              modelTrainingUse: "prohibited",
-            },
-          }
-          : candidate
-      ),
-    });
-    const recipe = compile({
-      hdAppearance: "rights_gated_training",
-      includeSemanticInference: false,
-      buildOperationalMesh: true,
-      buildNeuralRepresentation: true,
-    }, restrictedManifest);
-    expect(
-      recipe.stages.find((stage) => stage.id === "optimize_neural_scene")?.inputAssetIds,
-    ).toContain("control-main");
-
-    const planRecipe = toFoundryPlanOnlyRecipe(recipe);
-    const dossier = compileFoundryPlanOnlyDossier({
-      schemaVersion: FOUNDRY_PLAN_ONLY_REQUEST_V0,
-      id: "neural-rights-closure-v1",
-      projectId: restrictedManifest.projectId,
-      ingestManifestSha256: recipe.ingestManifestSha256,
-      createdAt: NOW,
-      recipe: planRecipe,
-      localRoutes: [],
-      remoteRoutes: [{
-        providerKind: "runpod",
-        providerAdapterId: "runpod-rights-closure-v1",
-        objectStorageProfile: "foundry-private",
-        capacity: {
-          cpuCores: 64,
-          ramGiB: 256,
-          gpuCount: 4,
-          perGpuVramGiB: 80,
-          scratchGiB: 2_000,
-          maximumInputBytes: 1_000_000,
-        },
-        estimateSnapshot: {
-          currency: "USD",
-          observedAt: "2026-07-13T09:59:00.000Z",
-          expiresAt: "2026-07-13T11:00:00.000Z",
-          sourceReference: "trusted-pricing-snapshot-rights-closure",
-          breakdown: {
-            computeUsd: 1,
-            storageUsd: 0.1,
-            egressUsd: 0.1,
-            imageAndModelPullUsd: 0.1,
-            retryAllowanceUsd: 0,
-            safetyMarginUsd: 0.2,
-          },
-          budgetCapUsd: 2,
-        },
-      }],
-    }, restrictedManifest);
-    expect(dossier.candidates[0]).toMatchObject({
-      status: "blocked_plan_only",
-      blockers: expect.arrayContaining([
-        "rights:optimize_neural_scene:control-main:model_training_not_allowed",
-      ]),
-    });
-  });
-
-  it("fails closed for missing, unused, or operation-mismatched worker identity", () => {
-    const baseOptions = {
-      hdAppearance: "captured_only" as const,
-      includeSemanticInference: false,
-      buildOperationalMesh: true,
-      buildNeuralRepresentation: false,
-    };
-    const complete = compile(baseOptions);
-    const roles = complete.stages.map((stage) => stage.id as FoundryPipelineWorkerRole);
-    const bindings = roles.map((role, index) => binding(role, index + 1));
-    expect(() => compileFoundryReconstructionRecipe({
-      id: "missing-worker",
-      displayName: "Missing worker",
-      createdAt: NOW,
-      manifest: manifest(),
-      options: baseOptions,
-      workerBindings: bindings.slice(1),
-    })).toThrow("Trusted worker binding is missing");
-    expect(() => compileFoundryReconstructionRecipe({
-      id: "unused-worker",
-      displayName: "Unused worker",
-      createdAt: NOW,
-      manifest: manifest(),
-      options: baseOptions,
-      workerBindings: [...bindings, binding("infer_semantics", 99)],
-    })).toThrow("unused trusted worker binding");
-    expect(() => compileFoundryReconstructionRecipe({
-      id: "wrong-operation",
-      displayName: "Wrong operation",
-      createdAt: NOW,
-      manifest: manifest(),
-      options: baseOptions,
-      workerBindings: bindings.map((candidate) =>
-        candidate.role === "inspect_sources"
-          ? {
-            ...candidate,
-            profile: {
-              ...candidate.profile,
-              operationClass: "model_inference",
-            },
-          }
-          : candidate
-      ),
-    })).toThrow();
-  });
-
-  it("rejects derivative namespace tampering", () => {
-    const recipe = compile({
-      hdAppearance: "pretrained_inference",
-      includeSemanticInference: false,
-      buildOperationalMesh: true,
-      buildNeuralRepresentation: false,
-    });
-    expect(FoundryReconstructionRecipeV0Schema.safeParse({
-      ...recipe,
-      outputs: recipe.outputs.map((output) =>
-        output.derivativeClass === "ai_derived"
-          ? { ...output, namespace: "captured", mayEnterMeasuredGeometry: true }
-          : output
-      ),
-    }).success).toBe(false);
   });
 });

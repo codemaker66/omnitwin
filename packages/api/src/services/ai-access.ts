@@ -66,11 +66,6 @@ export function isOutOfCredit(error: unknown): boolean {
   return error.status === 400 && OUT_OF_CREDIT.test(error.message);
 }
 
-/** The gateway's word for the same: payment required. */
-export function isGatewayOutOfCredit(status: number): boolean {
-  return status === 402;
-}
-
 const VENUE_OFF = "AI drafts are not switched on for this venue.";
 const FEATURE_OFF = "This AI draft is not switched on.";
 const NO_LISTS = "AI drafts are on, but no venue or draft has been switched on yet.";

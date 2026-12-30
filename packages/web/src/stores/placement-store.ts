@@ -168,7 +168,6 @@ export interface SeatChange {
 }
 
 export interface PlacementState {
-  /** All placed furniture items. */
   readonly placedItems: readonly PlacedItem[];
   /** Render-space position of the ghost cursor. Null when not placing. */
   readonly ghostPosition: readonly [number, number, number] | null;
@@ -198,7 +197,6 @@ export interface PlacementState {
   ) => readonly string[];
   /** Remove a placed item by ID. */
   readonly removeItem: (id: string) => void;
-  /** Remove multiple placed items by ID. */
   readonly removeItems: (ids: ReadonlySet<string>) => void;
   /** Update a placed item's position (for drag-move). */
   readonly moveItem: (id: string, x: number, z: number) => void;
@@ -224,9 +222,7 @@ export interface PlacementState {
   readonly clearTableSetting: (id: string) => void;
   /** Set the hallkeeper-visible label for a placed chair/table. Empty clears. */
   readonly setItemLabel: (id: string, label: string) => void;
-  /** Toggle grid snap. */
   readonly toggleSnap: () => void;
-  /** Clear all placed items. */
   readonly clearAll: () => void;
   /** Place a table with auto-arranged chairs as a group, the table where placeItem would set it. */
   readonly placeTableGroup:(catalogueItemId: string, x: number, z: number, rotationY: number, chairCount: number) => void;
@@ -1122,7 +1118,6 @@ export const usePlacementStore = create<PlacementState>()((set, get) => ({
     const edge = currentRoomEdge();
     for (const change of changes) {
       const newItems = rearrangeTableGroup(change.tableId, change.seats, placed);
-      // Recompute individual surface heights for rearranged chairs
       const adjusted = newItems.map((item) => {
         if (!isSceneFurniturePlacement(item)) return item;
         const surfaceY = candidateSurfaceHeight(

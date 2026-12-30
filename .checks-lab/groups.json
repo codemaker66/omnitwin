@@ -1,0 +1,144 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/web/src/__tests__/EventDayOpsPage.test.tsx",
+    "packages/web/src/__tests__/dashboard.test.ts",
+    "packages/web/src/__tests__/removal-receipts.test.tsx",
+    "packages/web/src/__tests__/save-send-panel.test.ts",
+    "packages/web/src/components/dashboard/__tests__/LoadoutPhotos.test.tsx",
+    "packages/web/src/components/dashboard/__tests__/ProposalsDesk.test.tsx",
+    "packages/web/src/components/dashboard/find/__tests__/find-model.test.ts",
+    "packages/web/src/components/editor/__tests__/CockpitEvidenceBeam.test.tsx",
+    "packages/web/src/components/editor/__tests__/GuestEnquiryModal.sending.test.tsx",
+    "packages/web/src/components/editor/__tests__/MobilePlannerChrome.test.tsx",
+    "packages/web/src/components/editor/__tests__/VerticalToolbox.touch-list.test.tsx",
+    "packages/web/src/components/editor/cockpit/__tests__/CockpitMinimap.test.tsx",
+    "packages/web/src/components/editor/cockpit/__tests__/WhenRibbon.room-and-seen.test.tsx",
+    "packages/web/src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx",
+    "packages/web/src/lib/__tests__/caption-model.test.ts",
+    "packages/web/src/lib/__tests__/slate-save-state.test.ts",
+    "packages/web/src/pages/__tests__/RoomsHomePage.test.tsx",
+    "packages/web/src/pages/diary/components/__tests__/BookingDrawer.test.tsx",
+    "packages/web/src/pages/fresh/__tests__/FreshEnquiry.test.tsx",
+    "packages/web/src/stores/__tests__/editor-store-guest-notes.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "countOnly": true,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/__tests__/EventDayOpsPage.work-kept.test.tsx",
+    "packages/web/src/__tests__/house-tokens.test.ts",
+    "packages/web/src/__tests__/route-error-boundary.test.tsx",
+    "packages/web/src/api/__tests__/requests-api.test.ts",
+    "packages/web/src/components/dashboard/__tests__/PipelineDesk.test.tsx",
+    "packages/web/src/components/dashboard/clients/__tests__/client-file-format.test.ts",
+    "packages/web/src/components/dashboard/rota/__tests__/RotaWeekTable.test.tsx",
+    "packages/web/src/components/editor/__tests__/EventDetailsPanel.conflict-notice.test.tsx",
+    "packages/web/src/components/editor/__tests__/GuestEnquiryModal.test.tsx",
+    "packages/web/src/components/editor/__tests__/VerticalToolbox.account.test.tsx",
+    "packages/web/src/components/editor/__tests__/VerticalToolbox.walls-without-alt.test.tsx",
+    "packages/web/src/components/editor/cockpit/__tests__/ReferenceSceneSettings.test.tsx",
+    "packages/web/src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx",
+    "packages/web/src/components/hallkeeper/__tests__/sheet-facts.test.ts",
+    "packages/web/src/lib/__tests__/furniture-drag.test.ts",
+    "packages/web/src/observability/__tests__/web-vitals.test.ts",
+    "packages/web/src/pages/diary/__tests__/DiaryBoardPage.test.tsx",
+    "packages/web/src/pages/diary/lib/__tests__/board-drag.test.ts",
+    "packages/web/src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "countOnly": true,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/__tests__/api-client.test.ts",
+    "packages/web/src/__tests__/hud-chunk-isolation.test.ts",
+    "packages/web/src/__tests__/runtime-visual-asset.test.ts",
+    "packages/web/src/components/__tests__/SectionSlider.labels.test.tsx",
+    "packages/web/src/components/dashboard/__tests__/PolygonEditor.test.tsx",
+    "packages/web/src/components/dashboard/clients/__tests__/clients-desk-format.test.ts",
+    "packages/web/src/components/dashboard/rota/__tests__/rota-format.test.ts",
+    "packages/web/src/components/editor/__tests__/EventDetailsPanel.leaving.test.tsx",
+    "packages/web/src/components/editor/__tests__/MobileLensSheetFlow.test.tsx",
+    "packages/web/src/components/editor/__tests__/VerticalToolbox.sheet-event.test.tsx",
+    "packages/web/src/components/editor/cockpit/__tests__/AutoFillFlow.test.tsx",
+    "packages/web/src/components/editor/cockpit/__tests__/ShareLensPanel.test.tsx",
+    "packages/web/src/components/editor/cockpit/__tests__/when-ribbon-model.test.ts",
+    "packages/web/src/components/requests/__tests__/SlotRequests.test.tsx",
+    "packages/web/src/lib/__tests__/home-route-preload-plugin.test.ts",
+    "packages/web/src/pages/__tests__/HallkeeperPage.release.test.tsx",
+    "packages/web/src/pages/diary/components/__tests__/BoardGrid.test.tsx",
+    "packages/web/src/pages/diary/lib/__tests__/drawer-form.test.ts",
+    "packages/web/src/pages/hallkeeper/lib/__tests__/day-board-state.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "countOnly": true,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/action-log-routes.test.ts",
+    "packages/api/src/__tests__/bookings-routes.test.ts",
+    "packages/api/src/__tests__/calendar-routes.test.ts",
+    "packages/api/src/__tests__/email.test.ts",
+    "packages/api/src/__tests__/enquiry-sentence.test.ts",
+    "packages/api/src/__tests__/guest-enquiry.test.ts",
+    "packages/api/src/__tests__/hallkeeper-floor-plan.test.ts",
+    "packages/api/src/__tests__/hallkeeper-pdf-v2.test.ts",
+    "packages/api/src/__tests__/journeys-stack-target.test.ts",
+    "packages/api/src/__tests__/ops-compiler.test.ts",
+    "packages/api/src/__tests__/placed-objects.test.ts",
+    "packages/api/src/__tests__/price-calculator.test.ts",
+    "packages/api/src/__tests__/proposals-routes.test.ts",
+    "packages/api/src/__tests__/public-config.test.ts",
+    "packages/api/src/__tests__/requests-state.test.ts",
+    "packages/api/src/__tests__/revenue-analytics.test.ts",
+    "packages/api/src/__tests__/services/event-sheet-extractor.test.ts",
+    "packages/api/src/__tests__/services/hallkeeper-sheet-v2-data.test.ts",
+    "packages/api/src/__tests__/spaces.test.ts",
+    "packages/api/src/__tests__/supplier-coordination-routes.test.ts",
+    "packages/api/src/__tests__/types-source-of-truth.test.ts",
+    "packages/api/src/__tests__/venues.test.ts",
+    "packages/api/src/__tests__/visitor-plan-pdf.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "countOnly": true,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/types/src/__tests__/asset-version.test.ts",
+    "packages/types/src/__tests__/dependency-pins.test.ts",
+    "packages/types/src/__tests__/event-architect-engine.test.ts",
+    "packages/types/src/__tests__/plan-rows.test.ts",
+    "packages/types/src/__tests__/plan-view.test.ts",
+    "packages/types/src/__tests__/pricing.test.ts",
+    "packages/types/src/__tests__/protected-premises.test.ts",
+    "packages/types/src/__tests__/sheet-brief.test.ts",
+    "packages/types/src/__tests__/space.test.ts",
+    "packages/types/src/__tests__/url-identifiers.test.ts",
+    "packages/types/src/__tests__/user.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/candidate.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/spz-zstd-runtime-fallback.test.ts",
+    "packages/reconstruction-foundry/src/__tests__/training-candidate.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "countOnly": true,
+    "most": 100000
+   }
+  }
+ ]
+}

@@ -2122,7 +2122,6 @@ function ApprovalStampBanner({
             whiteSpace: "nowrap",
             maxWidth: 280,
           }}
-          title={approval.approverName}
         >
           {approval.approverName}
         </span>

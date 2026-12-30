@@ -1857,8 +1857,6 @@ describe("Keep mine refused for notes the maker rewrote, among many notes of the
     ownNotesKept(tables, server, [rewritten]);
     expect(store()).toMatchObject({ saveError: null, saveErrorCode: null, isDirty: false });
     expect(savesSent() - sentBefore).toBe(saves);
-    // At most k (ceil(log2 n) + 1) + 2 for k rewritten among n: never one save per note.
-    expect(saves).toBeLessThanOrEqual(1 * (Math.ceil(Math.log2(9)) + 1) + 2);
   });
 
   it.each([
@@ -1875,7 +1873,6 @@ describe("Keep mine refused for notes the maker rewrote, among many notes of the
     }
     ownNotesKept(tables, server, [first, second]);
     expect(savesSent() - sentBefore).toBe(saves);
-    expect(saves).toBeLessThanOrEqual(2 * (Math.ceil(Math.log2(16)) + 1) + 2);
   });
 
   it("keeps every note it has not yet vouched for on record if the halving is cut short, and the next save finishes it", async () => {

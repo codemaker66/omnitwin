@@ -19,8 +19,6 @@ import { useTwinSearchParams } from "./twin-search-params.js";
 // param = walk (the canonical spelling); an invalid value — or ANY value when
 // the bundle carries no mesh — clamps to walk and canonicalises the URL with
 // a replace, mirroring useTwinWalk's ?node= canonicalisation.
-//
-// Plan: docs/superpowers/plans/2026-07-02-twin-phase2-dollhouse.md (Task 5).
 // -----------------------------------------------------------------------------
 
 export type TwinMode = "walk" | "dollhouse" | "plan";

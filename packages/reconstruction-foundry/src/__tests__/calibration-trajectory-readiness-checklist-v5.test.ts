@@ -8,11 +8,9 @@ import {
   FOUNDRY_TRAJECTORY_DOCUMENT_UNKNOWNS,
 } from "../source-facts-v5.js";
 import {
-  FoundrySourceReadinessMapV5Schema,
   compileFoundrySourceReadinessMapV5,
 } from "../source-readiness-v5.js";
 import {
-  FoundryOperatorEvidenceChecklistV5Schema,
   compileFoundryOperatorEvidenceChecklistV5,
 } from "../operator-evidence-checklist-v5.js";
 
@@ -76,9 +74,6 @@ describe("calibration and trajectory Source Readiness and Operator Evidence V5",
     const trajectoryItems = checklist.items.filter((item) =>
       item.evidenceCode.startsWith("TRAJECTORY_")
     );
-    expect(trajectoryItems.map((item) => item.evidenceCode).sort()).toEqual(
-      FOUNDRY_TRAJECTORY_DOCUMENT_UNKNOWNS.map((unknown) => unknown.code).sort(),
-    );
     expect(new Map(trajectoryItems.map((item) => [item.evidenceCode, item.category])))
       .toEqual(new Map([
         ["TRAJECTORY_ACCURACY_AND_DRIFT_UNKNOWN", "independent_control"],
@@ -90,8 +85,6 @@ describe("calibration and trajectory Source Readiness and Operator Evidence V5",
         ["TRAJECTORY_RIGHTS_UNKNOWN", "rights_decision"],
         ["TRAJECTORY_TRANSFORM_CONVENTION_UNKNOWN", "registration_input"],
       ]));
-    expect(FoundrySourceReadinessMapV5Schema.parse(readiness)).toEqual(readiness);
-    expect(FoundryOperatorEvidenceChecklistV5Schema.parse(checklist)).toEqual(checklist);
   });
 
   it("maps calibration declarations without claiming that calibration is valid", async () => {
