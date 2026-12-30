@@ -1369,6 +1369,20 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs on the public tour, signed out, in Chromium, at one phone size, 390 by 844, with stand-ins for every picture and an empty model, and the test itself breaks the line. It does not cover a computer, where the walk asks for the model by itself, a download that hangs, a model that cannot be read, or a real phone; the component tests hold the walk. The listing covers this one spec file, so a re-listing reproduces this identity, not this hash. Every current case still requires fresh observed results in the browser verification of the change."
+    },
+    {
+      "date": "2026-12-30",
+      "reason": "Once its photograph is here the front door asks for one thing after another, and it went on with that after it had been left: on a phone it asked for the planner's picture beside the next page's own photograph. Which request leaves while which photograph is still on its way is the browser's own to show.",
+      "sourceCommit": "b4a8a477e9f4d89f81709d759c9f789c2873bd50",
+      "sourceFile": "packages/web/e2e/navigation.spec.ts",
+      "sourceFileGitBlobSha256": "681ed9416c889a5b9818292406f0fe167591992bfb02699fa43f359d9d12c7aa",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/navigation.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "373c26e5d9a2873472c5bd865f1a56679d628d5b36982117d43e5a8aa34543db",
+      "caseIds": [
+        "5d2868f7d23420c27cca-e4794933c7a07f709861"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs in Chromium as one phone, signed out, on the front door and the about page; the test itself holds the photographs back and never brings one piece of code. It does not cover the about page left early, which the page tests hold, nor a real phone or how fast a real line is."
     }
   ],
   "cases": [
@@ -6643,6 +6657,17 @@
       "suitePath": [
         "twin-walk.spec.ts",
         "on a phone, where only the visitor asks for the building's model"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "5d2868f7d23420c27cca-e4794933c7a07f709861",
+      "file": "navigation.spec.ts",
+      "title": "a front door that is left early does not fetch the planner's picture beside the next page's photograph",
+      "suitePath": [
+        "navigation.spec.ts",
+        "Navigation on a phone"
       ],
       "project": "chromium",
       "expectedStatus": "passed"

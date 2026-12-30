@@ -1,7 +1,7 @@
 # Browser release verification
 
-The reviewed browser inventory has 494 cases. Eight hosted CPU shards execute
-488 cases, a hosted built-site job executes one, and the five Twin performance
+The reviewed browser inventory has 495 cases. Eight hosted CPU shards execute
+489 cases, a hosted built-site job executes one, and the five Twin performance
 cases execute on the existing RTX 4090 through WSL D3D12. The final hosted job
 reconciles every case against the reviewed inventory, including the original
 skips and expected failures. What it holds the others against, the list of every
@@ -481,6 +481,13 @@ says so; "Try again" brings the model and leaves the keyboard on the mode; and
 a failure from a line that has come back does not answer a new press
 (`twin-walk.spec.ts`). This changes the inventory from 493 to 494 and the CPU
 partition from 487 to 488.
+
+On 30 December 2026 one ordinary navigation case is admitted for a front door
+that is left early (T-1080). On a phone it is left while the code behind its
+links is still on its way: it does not fetch the picture that the planner opens
+on beside the next page's photograph, and once that is here the next page asks
+for it (`navigation.spec.ts`). This changes the inventory from 494 to 495
+and the CPU partition from 488 to 489.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result
