@@ -17,7 +17,7 @@ const LETTERS: ReadonlySet<string> = new Set([
 const SUFFIX = /^(?:(?:jr|jnr|sr|snr|esq)|II|III|IV)$/u;
 const BRACKETS: Readonly<Record<string, string>> = { ")": "(", "]": "[" };
 
-function wordsOf(name: string): readonly string[] {
+export function wordsOf(name: string): readonly string[] {
   return name.split(/\s+/u).filter((word) => word !== "");
 }
 

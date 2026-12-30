@@ -8,7 +8,6 @@ import {
   createPlacementOverlapIndex,
   expandIdsToGroupMembers,
   getGroupMemberIds,
-  nextTableLabel,
   nextTableLabels,
   placementBody,
   tableLabelNumber,
@@ -54,7 +53,7 @@ describe("table numbers", () => {
   it("numbers three rounds 1 to 3, and gives a removed number back first", () => {
     expect(nextTableLabels([], 3)).toEqual(["Table 1", "Table 2", "Table 3"]);
     const room = [...round(0, 0, "Table 1"), ...round(4, 0, "Table 3")];
-    expect(nextTableLabel(room)).toBe("Table 2");
+    expect(nextTableLabels(room, 1)).toEqual(["Table 2"]);
   });
 
   it("reads only whole 'Table N' labels", () => {
