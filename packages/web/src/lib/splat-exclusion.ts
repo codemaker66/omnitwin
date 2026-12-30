@@ -1,4 +1,4 @@
-import { Vector4, type Matrix4, type Vector3 } from "three";
+import type { Matrix4 } from "three";
 
 /** Hides captured splats a measured surface replaces (T-639: the floor slab
  * under the photographic floor). `matrix` maps a scene-frame splat centre to
@@ -25,15 +25,4 @@ export function resampleExclusionMask(mask: SplatExclusion["mask"], width: numbe
     }
   }
   return out;
-}
-
-/** CPU reference of the shader rule in native-splat-scene.ts. */
-export function excludedBySlab(point: Vector3, exclusion: SplatExclusion): boolean {
-  const q = new Vector4(point.x, point.y, point.z, 1).applyMatrix4(exclusion.matrix);
-  if (q.x < 0 || q.x > 1 || q.y < 0 || q.y > 1) return false;
-  if (q.z < -exclusion.below || q.z > exclusion.above) return false;
-  const { width, height, data } = exclusion.mask;
-  const x = Math.min(width - 1, Math.floor(q.x * width));
-  const y = Math.min(height - 1, Math.floor(q.y * height));
-  return (data[y * width + x] ?? 0) >= 128;
 }

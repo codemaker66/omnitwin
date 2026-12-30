@@ -19,9 +19,9 @@ import { PostgresAIUsageMeter, type AIUsageLog } from "../services/ai-usage.js";
 // boundary replaced here, so nothing leaves the machine. It proves the
 // provider keeps X1's guarantees: only the commercial team asks, nothing is
 // invented from an empty proposal, contact details never reach the provider,
-// the draft comes back unchecked, and every provider failure fails as the
-// gateway's do (502 AI_DRAFT_GENERATION_FAILED), with AI switched off still
-// 503 AI_ASSISTANT_DISABLED. A mock does not prove the live integration.
+// the draft comes back unchecked, and every provider failure answers 502
+// AI_DRAFT_GENERATION_FAILED, with AI switched off still 503
+// AI_ASSISTANT_DISABLED. A mock does not prove the live integration.
 //
 // T-656: through the PostgreSQL usage meter, every call made is one ledger
 // row for the proposal's venue (its tokens, cost and outcome, never its
@@ -293,7 +293,7 @@ describe.skipIf(testUrl === undefined)("proposal message drafts with the Anthrop
     ["a draft another model wrote", { text: "Dear Elaine, the date is yours.", model: "claude-opus-4-8" },
       { outcome: "refusal", tokens: [50, 60], cost: 50 * 5 + 60 * 25, requestId: "req_x1" }],
     ["a lost connection", { lost: true }, { outcome: "error", tokens: [0, 0], cost: 0, requestId: null }],
-  ] as const)("fails as the gateway fails on %s: 502 AI_DRAFT_GENERATION_FAILED, the call recorded as it ended", async (_, reply, recorded) => {
+  ] as const)("answers 502 AI_DRAFT_GENERATION_FAILED on %s, the call recorded as it ended", async (_, reply, recorded) => {
     await proposalWithEnquiry("Words.");
     replies.push(reply);
     const answer = await ask(STAFF);

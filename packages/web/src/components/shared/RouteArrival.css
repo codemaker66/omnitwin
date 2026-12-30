@@ -29,7 +29,6 @@
   z-index: 120;
   width: 100vw;
   height: 100dvh;
-  min-height: 100svh;
 }
 
 .vv-arrival[data-revealing="true"] {
@@ -442,8 +441,7 @@
   animation: vv-rule-glint 3.6s cubic-bezier(0.22, 1, 0.36, 1) 420ms infinite;
 }
 
-.vv-arrival__title,
-.vv-arrival h1 {
+.vv-arrival__title {
   margin: 0;
   overflow: hidden;
   color: #fbf5e9;
@@ -662,7 +660,6 @@
   }
   .vv-arrival__media {
     animation: none;
-    transform: none;
   }
   .vv-arrival__plate--end {
     animation: none;
@@ -690,7 +687,6 @@
   .vv-filigree__core-dot,
   .vv-arrival__eyebrow-mark,
   .vv-arrival__rule,
-  .vv-arrival__rule-glint,
   .vv-arrival__title-line,
   .vv-arrival__working-text {
     animation: none;
@@ -701,7 +697,6 @@
   }
   .vv-filigree__corner {
     opacity: 0.6;
-    transform: none;
   }
   .vv-filigree__compass,
   .vv-filigree__core-dot {

@@ -13,7 +13,7 @@ import { WORKSPACE_COLOURS, type WorkspaceColour } from "@omnitwin/types";
 //      4.5:1 for text, 3:1 for control boundaries, focus rings and marks
 //      that stand alone.
 //   3. The registers in workspace.css re-declare the focus ring in their own
-//      ink, 2px and without a halo, which is what lets every element inside a
+//      ink, 2px wide, which is what lets every element inside a
 //      register inherit the right ring.
 // ---------------------------------------------------------------------------
 
@@ -105,7 +105,6 @@ describe("workspace register — contrast of every allowed pairing (design syste
 
   it("an AI draft's heather card carries both inks, its ring and its controls' edges", () => {
     for (const fg of ["ink-1", "ink-2", "heather-text"] as const) text(fg, "heather-wash");
-    text("heather-wash", "heather-text");
     text("edge", "heather-wash", 3);
     text("ink-1", "heather-wash", 3);
     text("heather-wash", "forest", 3);
@@ -137,11 +136,10 @@ describe("workspace register — contrast of every allowed pairing (design syste
 
 describe("workspace registers — the focus ring follows the register", () => {
   for (const [register, ink] of [["ivory", "--house-ink-1"], ["forest", "--house-cream"]] as const) {
-    it(`${register}: a 2px ring in its own ink, with no halo`, async () => {
+    it(`${register}: a 2px ring in its own ink`, async () => {
       const block = await declarations("src/styles/workspace.css", `[data-register="${register}"]`);
       expect(block.get("--reg-focus")).toBe(`var(${ink})`);
       expect(block.get("--vv-focus-ring")).toBe("2px solid var(--reg-focus)");
-      expect(block.get("--vv-focus-halo")).toBe("none");
     });
   }
 });

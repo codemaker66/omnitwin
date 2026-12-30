@@ -1,4 +1,4 @@
-"""Window relief and glass mask: window-relief.py driven by a room config.
+"""Window relief and glass mask.
 
 For every wall with a window whose glazing the build reads, in wall order, writes on the wall's
 orthophoto grid (wallViews.ppm, rows from v = wallViews.heightRange[1]):
@@ -6,7 +6,7 @@ orthophoto grid (wallViews.ppm, rows from v = wallViews.heightRange[1]):
   proj/<wall>-layered.npy   layered depth inside each opening, for the relief step
 and build/glass.json (per opening: class, outline, planes, pixels).
 
-Clear glazing keeps the old loop body verbatim: the colour test (glazing is bluer than the
+Clear glazing: the colour test (glazing is bluer than the
 curtains), the depth separation, the morphology and the row intervals, and the glass depth from
 the median, else the twin's (reveal.glassDepthFrom), else the 3rd percentile. The helpers
 (median, morph, row_intervals, fill_from, blur, top_at) are window-relief.py's own objects.
@@ -37,9 +37,9 @@ import numpy as np
 
 from . import legacy
 
-RANGE = (-1.0, 0.15)            # depth range for the 8-bit median filter, metres (window-relief.py)
+RANGE = (-1.0, 0.15)            # depth range for the 8-bit median filter, metres
 GLASS_TOL = 0.05                # metres: a scanned surface this close to one of the glass planes is the glass
-SASH_INSET = 0.1                # window-relief.py: a square window's sash is inset 0.1 from each jamb
+SASH_INSET = 0.1                # metres: a square window's sash is inset 0.1 from each jamb
 SPLIT_TOL = 0.03                # metres: a measured plane change this far from the config's `below` disagrees
 PLANE_TOL = 0.03                # metres: a plane's measured median depth this far from the config's disagrees
 SPLIT_MIN_TEXELS = 10           # glass texels a row needs to vote on its plane
@@ -105,7 +105,7 @@ def inputs_digest(room):
 
 def on_glass(D, Dm, planes):
     """Texels that may be glass: unseen, or (8-bit median depth) within GLASS_TOL of any of the
-    opening's planes. For one plane this is window-relief's test against that plane."""
+    opening's planes. For one plane this is the clear glazing's test against that plane."""
     near = np.zeros(D.shape, bool)
     for p in planes:
         near |= np.abs(Dm + float(p['depth'])) < GLASS_TOL

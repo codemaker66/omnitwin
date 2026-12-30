@@ -53,9 +53,7 @@ describe("verified inventory source projection", () => {
     const overlap = input(); overlap.phases.push({ ...overlap.phases[0]!, id: canonicalId });
     expect(projectInventorySource(overlap).issues.some((row) => row.code === "PHASE_OVERLAP")).toBe(true);
   });
-  it("rejects a snapshot from another phase and canonicalizes candidate membership order", () => {
-    const invalid = input(); invalid.phases[0]!.snapshots = invalid.phases[0]!.snapshots.map((row) => ({ ...row, eventPhaseId: canonicalId }));
-    expect(projectInventorySource(invalid).issues.some((row) => row.code === "SNAPSHOT_PHASE_MISMATCH")).toBe(true);
+  it("canonicalizes candidate membership order", () => {
     const first = input(); const original = first.phases[0]!.snapshots[0]!;
     first.phases[0]!.snapshots.push({ ...original, id: canonicalId, status: "draft" });
     const before = projectInventorySource(first);

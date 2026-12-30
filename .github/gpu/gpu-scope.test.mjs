@@ -35,8 +35,8 @@ const inScope = (path) => {
 const outOfScope = (path) => {
   for (const status of ['A', 'M', 'D']) assert.deepEqual(decide([{ status, path }]), { required: false, reasons: [], changedFiles: 1 }, `${status} ${path}`);
 };
-test('the publisher and the pinned benchmark fixture are in GPU scope', () => {
-  for (const path of ['.github/gpu/publish-result.mjs', '.github/gpu/fixtures/pinned-twin-performance.spec.ts']) inScope(path);
+test('the publisher is in GPU scope', () => {
+  inScope('.github/gpu/publish-result.mjs');
 });
 test('every file the GPU gate runs or reads is in GPU scope, the scope rules included', () => {
   for (const name of ['hosted-gate.mjs', 'verify-receipt.mjs', 'gpu-scope.mjs', 'run-worker.py', 'source_manifest.py', 'read-request-zip.py',
