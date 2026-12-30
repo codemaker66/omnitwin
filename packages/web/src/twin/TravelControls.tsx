@@ -20,7 +20,7 @@ import { pickTravelTarget, travelKeyToDirection, WASD_CONE_COS } from "./travel.
 // visible before committing. Drags never travel: WalkControls owns drags; the
 // 4 px guard separates a click from a drag release, mirroring NavMarkers.
 //
-// Held-key tracking lives in its own effect keyed only on `enabled`, so it
+// Held-key tracking lives in its own mount-only effect, so it
 // survives the per-node re-subscription of the pointer effect — a keyup is
 // never dropped while walking. The continue-on-settle effect fires the next
 // step whenever the walk goes idle with a key still down; because hopTo turns
@@ -41,7 +41,6 @@ const RETICLE_FLOOR_OFFSET_M = 1.32;
 const WALK_READY_ATTRIBUTE = "data-walk-ready";
 
 export interface TravelControlsProps {
-  readonly enabled: boolean;
   /** True while a hop is in flight — suppresses click-travel and the reticle;
    *  a held key resumes gliding the instant this clears. */
   readonly hopping: boolean;
@@ -54,13 +53,12 @@ export interface TravelControlsProps {
 const scratchDir = new Vector3();
 
 export function TravelControls({
-  enabled,
   hopping,
   currentNode,
   neighbors,
   nodesById,
   onTravel,
-}: TravelControlsProps): React.JSX.Element | null {
+}: TravelControlsProps): React.JSX.Element {
   const camera = useThree((state) => state.camera);
   const gl = useThree((state) => state.gl);
   const invalidate = useThree((state) => state.invalidate);
@@ -125,9 +123,6 @@ export function TravelControls({
   // (its closure needs fresh here/neighbors) and per hop edge (the readiness
   // attribute follows `hopping`); the handlers read the ref mid-hop.
   useEffect(() => {
-    if (!enabled) {
-      return;
-    }
     const element = gl.domElement;
     const here = e57PointToThree(currentNode.pose.t);
 
@@ -234,14 +229,11 @@ export function TravelControls({
       element.removeEventListener("click", onClick);
       element.removeAttribute(WALK_READY_ATTRIBUTE);
     };
-  }, [enabled, hopping, gl, camera, invalidate, currentNode, neighbors, nodesById, onTravel]);
+  }, [hopping, gl, camera, invalidate, currentNode, neighbors, nodesById, onTravel]);
 
-  // Held-key tracking + first step. Stable (keyed on `enabled` only) so a
+  // Held-key tracking + first step. Mount-only, so a
   // keyup is never dropped across the pointer effect's per-node churn.
   useEffect(() => {
-    if (!enabled) {
-      return;
-    }
     const onKeyDown = (event: KeyboardEvent): void => {
       // A shortcut, a press a control has used, a field's or a dialog's key:
       // left alone and left uncancelled (tour-keys.ts).
@@ -274,14 +266,14 @@ export function TravelControls({
       window.removeEventListener("blur", clearHeld);
       heldKeysRef.current = [];
     };
-  }, [enabled]);
+  }, []);
 
   // Continue-on-settle: when the walk goes idle with a key still held, begin
   // the next glide in the freshest facing direction. Runs on arrival (current
   // node changes) and whenever `hopping` clears. Opted out under reduced
   // motion (instant hops would chain into a runaway).
   useEffect(() => {
-    if (!enabled || hopping || prefersReducedMotion()) {
+    if (hopping || prefersReducedMotion()) {
       return;
     }
     const held = heldKeysRef.current;
@@ -289,11 +281,8 @@ export function TravelControls({
     if (key !== undefined) {
       stepRef.current(key);
     }
-  }, [enabled, hopping, currentNode, neighbors]);
+  }, [hopping, currentNode, neighbors]);
 
-  if (!enabled) {
-    return null;
-  }
   return (
     <mesh ref={reticleRef} visible={false} rotation={[-Math.PI / 2, 0, 0]}>
       <ringGeometry args={[0.5, 0.62, 40]} />

@@ -1,14 +1,11 @@
-"""Removes the neighbouring walls' fittings from each wall's corners: fix-corners.py
---positions-only driven by a room config.
+"""Removes the neighbouring walls' fittings from each wall's corners, which its view catches because it
+reaches 1.2 m into the room.
 
 Per row, a proud run that starts within REACH of a corner and ends before CLEAR is a fin of the
 adjacent wall: its texels move back onto this wall (the row's depth just beyond it, the median over
 REF), and the corrected positions are saved (out-walls/<view>.fixed.f32) for the labels, the
 photographs and the relief, which colour and measure the wall from them. Every tile's .fixed.f32
-is written, as the old script does. This is a port, not a call: fix-corners.py is one flat script
-with the Grand Hall's planes in it, and four gates sit inside its loop here. The body is
-fix-corners.py's with --positions-only (its re-projection of the fins belongs to the blend the
-walls no longer use); the gates the Grand Hall never opens:
+is written. The gates the Grand Hall never opens:
   B5  a wall shorter than 2 x REF[1] gets no fin search (.fixed.f32 = its positions);
   B6  no fin search at a reflex corner (the outline steps out there: no adjacent wall in view);
   B7  methodRevision >= 2: REF and CLEAR statistics ignore texels inside window and arch
@@ -128,7 +125,7 @@ def run(room):
         valid = P[..., 3] > 0.5
         D = np.where(valid, room.depth(wall, P), np.nan)
         H, Wd = D.shape
-        # fix-corners.py counts the right end back from the wall's rounded length, one column inside
+        # The right end is counted back from the wall's rounded length, one column inside
         # the Grand Hall's tiles (4227 of 4228). Tiles narrower than that (B23) end the wall themselves.
         width = min(int(round(wall['length'] * PPM)), Wd)
         fin = np.zeros(D.shape, bool)

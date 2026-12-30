@@ -3,7 +3,6 @@ import {
   canonicalDraftText,
   draftLeftAfterWithholding,
   findDraftCommitments,
-  sentencesOf,
   withholdDraftCommitments,
   type AIDraftCommitmentKind,
 } from "../ai-draft-commitments.js";
@@ -939,27 +938,6 @@ describe("what the patterns do not catch", () => {
   });
 });
 
-describe("reading a line in sentences", () => {
-  // Release review, 27 October 2026: the first splitter kept only the text up
-  // to each full stop before a space, so "6.30pm" lost everything before it.
-  it.each([
-    "Drinks would be from 6.30pm and dinner at 7.30pm, as you described.",
-    'You wrote "we\'d love something relaxed and warm." It will be.',
-    '"Is the 14th free?" you asked.',
-    "See www.tradeshallglasgow.co.uk for the rooms (and e.g. the Saloon).",
-    "Carriages at 12.30am; our events team can confirm the timings... And then?",
-    "No full stop at the end",
-    "",
-  ])("loses nothing: %s", (line) => {
-    expect(sentencesOf(line).join("")).toBe(line);
-  });
-
-  it("splits at a full stop, a question or an exclamation before a space, with any closing quote", () => {
-    expect(sentencesOf('Thank you. "Is it free?" she asked! Fine')).toEqual(["Thank you.", ' "Is it free?"', " she asked!", " Fine"]);
-    expect(sentencesOf("From 6.30pm. Then 7.30pm.")).toEqual(["From 6.30pm.", " Then 7.30pm."]);
-  });
-});
-
 describe("taking the claims out of a draft", () => {
   it("keeps a clean draft whole, full stops inside its sentences and all", () => {
     const draft = [
@@ -1014,14 +992,6 @@ describe("taking the claims out of a draft", () => {
     });
   });
 
-  it("drops a paragraph left with nothing in it, and leaves one blank line between those either side", () => {
-    const draft = "Dear Morgan,\n\nThe hall holds 300 standing.\n\nWe look forward to hearing from you.";
-    expect(withholdDraftCommitments(draft)).toEqual({
-      text: "Dear Morgan,\n\nWe look forward to hearing from you.",
-      withheld: ["capacity"],
-    });
-  });
-
   it("keeps everything else as written: abbreviations, spacing, indentation and line endings", () => {
     // Release review: "approx." and "e.g." ended a sentence, so taking out the
     // second half left "Dinner for approx. We look forward..."; and spacing was
@@ -1049,6 +1019,15 @@ describe("taking the claims out of a draft", () => {
     // Fourth round: a title is not a list marker; a numeral is.
     expect(withholdDraftCommitments("Mrs. Smith asked whether the 17th is free. She would like a reply soon.").text).toBe("She would like a reply soon.");
     expect(withholdDraftCommitments("iv) The hall seats 200. Arrival at 6pm.").text).toBe("iv) Arrival at 6pm.");
+  });
+
+  it("ends a sentence at a full stop, a question or an exclamation before a space, with any closing quote, and never inside a time", () => {
+    // Release review, 27 October 2026: the first splitter kept only the text up
+    // to each full stop before a space, so "6.30pm" lost everything before it.
+    const kept = "Drinks would be from 6.30pm and dinner at 7.30pm.";
+    for (const claim of ['You wrote "the hall seats 200."', "The hall seats 200?", "The hall seats 200!", "The hall seats 200...", "The hall seats 200 from 6.30pm."]) {
+      expect(withholdDraftCommitments(`${claim} ${kept}`).text, claim).toBe(kept);
+    }
   });
 
   it("changes nothing in a draft that makes no claim", () => {

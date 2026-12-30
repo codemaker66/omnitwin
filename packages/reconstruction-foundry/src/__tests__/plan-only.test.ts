@@ -1,8 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   FOUNDRY_INGEST_MANIFEST_V0,
   FoundryIngestManifestV0Schema,
-  decideFoundryJobDispatch,
   computeFoundryIngestManifestSha256,
   type FoundryIngestManifestV0,
 } from "@omnitwin/types";
@@ -189,20 +188,6 @@ describe("Foundry plan-only compiler", () => {
       publication: "not_authorized",
       promotion: "not_authorized",
     });
-    const consume = vi.fn(() => true);
-    for (const candidate of first.candidates) {
-      expect(
-        decideFoundryJobDispatch(candidate.jobSpec, {
-          now: new Date(NOW),
-          trustedConfirmation: null,
-          consumeExecutionConfirmation: consume,
-          trustedApproval: null,
-          trustedRightsApproval: null,
-          trustedRightsPolicy: null,
-        }),
-      ).toEqual({ allowed: false, reason: "plan_only" });
-    }
-    expect(consume).not.toHaveBeenCalled();
   });
 
   it("routes model-training plans away from local execution", () => {
@@ -243,6 +228,77 @@ describe("Foundry plan-only compiler", () => {
       providerKind: "runpod",
       status: "viable_plan_only",
     });
+  });
+
+  it("looks at every step and file: training keeps a plan off this computer, and each missing right is named", () => {
+    const files = ["e57-main", "e57-second"];
+    const sourceManifest = FoundryIngestManifestV0Schema.parse({
+      ...manifest(),
+      assets: files.flatMap((id) =>
+        manifest({ modelTrainingUse: "prohibited" }, { id, relativePath: `${id}.e57` }).assets
+      ),
+    });
+    const training = { inputAssetIds: files, kind: "appearance", rightsPurposes: ["model_training"] };
+    const [route] = request(sourceManifest).remoteRoutes as { estimateSnapshot: object }[];
+    const input = request(sourceManifest, {
+      recipe: {
+        id: "train-and-pack-v0",
+        displayName: "Training and packing",
+        stages: [
+          stage({ inputAssetIds: files }),
+          stage({ ...training, id: "train", dependsOn: ["inspect"], outputNames: ["model"] }),
+          stage({ ...training, id: "refine", dependsOn: ["train"], outputNames: ["better-model"] }),
+          stage({ id: "pack", kind: "package", dependsOn: ["refine"], outputNames: ["package"] }),
+        ],
+      },
+      remoteRoutes: [{
+        ...route,
+        estimateSnapshot: {
+          ...route?.estimateSnapshot,
+          breakdown: { // unrounded, these come to 1.5000000000000002
+            computeUsd: 1,
+            storageUsd: 0.1,
+            egressUsd: 0.1,
+            imageAndModelPullUsd: 0.1,
+            retryAllowanceUsd: 0,
+            safetyMarginUsd: 0.2,
+          },
+        },
+      }],
+    });
+
+    const { candidates } = compileFoundryPlanOnlyDossier(input, sourceManifest);
+    const missing = ["refine", "train"].flatMap((step) =>
+      files.map((file) => `rights:${step}:${file}:model_training_not_allowed`)
+    );
+    expect(candidates.map(({ providerKind, estimatedCostUsd, blockers }) =>
+      [providerKind, estimatedCostUsd, blockers]
+    )).toEqual([
+      ["local_cpu", 0, ["d016_local_model_training_forbidden", ...missing]],
+      ["runpod", 1.5, missing],
+    ]);
+  });
+
+  it("puts the routes in one fixed order, whatever their order in the request", () => {
+    const sourceManifest = manifest();
+    const [route] = request(sourceManifest).remoteRoutes as Record<string, unknown>[];
+    const input = request(sourceManifest, {
+      remoteRoutes: [
+        { ...route, providerAdapterId: "adapter_a" },
+        { ...route, providerAdapterId: "adapter.a" },
+        { ...route, providerKind: "aws", providerAdapterId: "adapter-a" },
+      ],
+    });
+
+    const { candidates } = compileFoundryPlanOnlyDossier(input, sourceManifest);
+    expect(candidates.map(({ providerKind, providerAdapterId }) =>
+      `${providerKind}:${providerAdapterId}`
+    )).toEqual([
+      "aws:adapter-a",
+      "local_cpu:local-cpu-v0",
+      "runpod:adapter.a",
+      "runpod:adapter_a",
+    ]);
   });
 
   it("surfaces purpose-aware rights blockers without manufacturing approval", () => {

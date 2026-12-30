@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type ReactElement } from "react";
+import { useEffect, useMemo, type ReactElement } from "react";
 import { useThree } from "@react-three/fiber";
 import { BufferGeometry, Float32BufferAttribute, LineBasicMaterial, LineSegments } from "three";
 import { toRenderSpace } from "../../constants/scale.js";
@@ -88,23 +88,12 @@ export function InkArchitectureLayer({
     (lines.material).dispose();
   }, [lines]);
 
-  const opacityRef = useRef(0);
-
-  // A recreated LineSegments constructs its material at opacity 0 — reset the
-  // ease's start point so the new room's ink rises cleanly from 0 instead of
-  // resuming from the previous room's mid-fade value (reviewer MEDIUM
-  // finding). Runs before the ease effect below (effect order).
-  useEffect(() => {
-    opacityRef.current = 0;
-  }, [lines]);
-
   useEffect(() => {
     if (lines === null) return undefined;
     const material = lines.material;
     const target = Math.min(Math.max(targetOpacity, 0), 1);
 
     const apply = (value: number): void => {
-      opacityRef.current = value;
       material.opacity = value;
       lines.visible = value > 0.002;
       invalidate();
@@ -122,7 +111,7 @@ export function InkArchitectureLayer({
       // stretches the fade across repeated expensive scene draws on slow GPUs.
       const dt = Math.max((now - last) / 1000, 0);
       last = now;
-      const current = opacityRef.current;
+      const current = material.opacity;
       const next = current + (target - current) * (1 - Math.pow(1 - INK_EASE, dt * 60));
       if (Math.abs(target - next) <= INK_SNAP) {
         apply(target);

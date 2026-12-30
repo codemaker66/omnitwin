@@ -43,10 +43,10 @@ const { useHallViewStore } = await import("../../../stores/hall-view-store.js");
 const { usePlacementStore } = await import("../../../stores/placement-store.js");
 const { currentFurniturePresentation } = await import("../../presentation-channel.js");
 const { ACCIO_CAMERA_LANDSCAPE } = await import("../accio.js");
-const { AssemblyReplay, REPLAY_SETTLE_MS } = await import("../AssemblyReplay.js");
+const { AssemblyReplay } = await import("../AssemblyReplay.js");
 const { GrandAssembly } = await import("../GrandAssembly.js");
 const {
-  hasSeenLayout, holdRoomEmpty, pressIsTheShows, requestAssemblyReplay, resetAssemblyRecallForTests, useAssemblyRecallStore,
+  REPLAY_SETTLE_MS, hasSeenLayout, holdRoomEmpty, pressIsTheShows, requestAssemblyReplay, resetAssemblyRecallForTests, useAssemblyRecallStore,
 } = await import("../recall.js");
 const { grandHallDinner180 } = await import("../fixture.js");
 const { pressPlannerPresent } = await import("../../../components/editor/planner-present.js");

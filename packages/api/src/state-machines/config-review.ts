@@ -15,7 +15,7 @@ import {
 // gating on top — defining not just "is this transition legal" but
 // "is THIS ROLE allowed to perform this transition".
 //
-// Roles (matches TransitionRole in enquiry state machine):
+// Roles (UserRole, as in the enquiry state machine):
 //   - "client" / "planner"  — event booker, interchangeable names
 //                              (legacy "client" rows coexist with the
 //                              Clerk-default "planner")
@@ -27,20 +27,14 @@ import {
 //                              transition (audit-logged at the route layer)
 // ---------------------------------------------------------------------------
 
-export const CONFIGURATION_REVIEW_STATES = CONFIGURATION_REVIEW_STATUSES;
-
-export type ConfigurationReviewState = ConfigurationReviewStatus;
-
-type TransitionRole = UserRole;
-
 /**
  * Runtime type guard — narrows an unknown string into the review-state
  * union so subsequent record lookups are typed without a blind cast.
  * Avoids the `@typescript-eslint/no-unnecessary-condition` trap where
- * an `as ConfigurationReviewState` cast tricks the compiler into
+ * an `as ConfigurationReviewStatus` cast tricks the compiler into
  * declaring the record lookup always-defined.
  */
-function isReviewState(s: string): s is ConfigurationReviewState {
+function isReviewState(s: string): s is ConfigurationReviewStatus {
   return (CONFIGURATION_REVIEW_STATUSES as readonly string[]).includes(s);
 }
 
@@ -79,7 +73,7 @@ function isReviewState(s: string): s is ConfigurationReviewState {
 // is granted half a job, and the nav then offers it a tab the API refuses —
 // so routes/configuration-reviews.ts reads isVenueReviewRole below instead of
 // spelling the roles out a second time.
-export const VENUE_REVIEW_ROLES: readonly TransitionRole[] = ["staff", "manager", "admin"];
+export const VENUE_REVIEW_ROLES: readonly UserRole[] = ["staff", "manager", "admin"];
 
 /** True if the role performs the venue side of a review, and so may browse its queue. */
 export function isVenueReviewRole(role: string): boolean {
@@ -87,9 +81,9 @@ export function isVenueReviewRole(role: string): boolean {
 }
 
 /** The submitter's own moves, plus the venue side acting on their behalf. */
-const SUBMITTER_ROLES: readonly TransitionRole[] = ["client", "planner", ...VENUE_REVIEW_ROLES];
+const SUBMITTER_ROLES: readonly UserRole[] = ["client", "planner", ...VENUE_REVIEW_ROLES];
 
-const TRANSITIONS: Record<string, readonly TransitionRole[]> = {
+const TRANSITIONS: Record<string, readonly UserRole[]> = {
   // Planner submit path
   "draft→submitted": SUBMITTER_ROLES,
   "changes_requested→submitted": SUBMITTER_ROLES,
@@ -126,8 +120,8 @@ for (const key of Object.keys(TRANSITIONS)) {
   if (separatorIndex === -1) {
     throw new Error(`Invalid transition key shape: ${key}`);
   }
-  const from = key.slice(0, separatorIndex) as ConfigurationReviewState;
-  const to = key.slice(separatorIndex + 1) as ConfigurationReviewState;
+  const from = key.slice(0, separatorIndex) as ConfigurationReviewStatus;
+  const to = key.slice(separatorIndex + 1) as ConfigurationReviewStatus;
   const legal = VALID_CONFIGURATION_REVIEW_TRANSITIONS[from];
   if (!legal.includes(to)) {
     throw new Error(
@@ -166,32 +160,5 @@ export function canTransition(
   const key = `${currentState}→${nextState}`;
   const allowed = TRANSITIONS[key];
   if (allowed === undefined) return false;
-  return allowed.includes(role as TransitionRole);
-}
-
-/**
- * Returns the set of states the given role can transition TO from the
- * current state. Admin gets every structurally-legal outgoing edge; other
- * roles get only edges for which their role is listed in TRANSITIONS.
- */
-export function getAvailableTransitions(
-  currentState: string,
-  role: string,
-): readonly ConfigurationReviewState[] {
-  if (!isReviewState(currentState)) return [];
-  const legalEdges = VALID_CONFIGURATION_REVIEW_TRANSITIONS[currentState];
-
-  if (role === "admin") {
-    return legalEdges;
-  }
-
-  const result: ConfigurationReviewState[] = [];
-  for (const to of legalEdges) {
-    const key = `${currentState}→${to}`;
-    const allowed = TRANSITIONS[key];
-    if (allowed !== undefined && allowed.includes(role as TransitionRole)) {
-      result.push(to);
-    }
-  }
-  return result;
+  return allowed.includes(role as UserRole);
 }

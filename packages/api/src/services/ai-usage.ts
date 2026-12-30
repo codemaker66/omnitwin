@@ -29,10 +29,7 @@ import { scrubErrorMessage } from "../observability/redact.js";
 // allowance for the UTC month, under a per-venue advisory lock, or the call
 // is refused (a `budget_blocked` row) and never made. After it: one
 // append-only ledger row with the model that served it, its tokens and its
-// cost, priced from the versioned table below, replaces the reservation. A
-// provider that reports no usage (the bespoke HTTP gateway) is charged each
-// call's whole reservation at the table's highest rates, its row marked as an
-// estimate, so every provider is held to the same allowance.
+// cost, priced from the versioned table below, replaces the reservation.
 //
 // The bound: the lock makes the check-and-reserve atomic across processes,
 // so concurrent calls cannot all pass a check that only one fits. A call's
@@ -326,29 +323,6 @@ export function reserveForAnthropicRequest(prices: PriceTable, request: Anthropi
   return primary + worstAttempt(prices, models, inputTokens, fallbackTokens);
 }
 
-/**
- * Output tokens a provider that reports no usage is taken to have produced:
- * the Anthropic adapter's own max_tokens.
- */
-export const UNREPORTED_OUTPUT_TOKENS = 16_000;
-
-/**
- * What a call to a provider that reports no usage (the bespoke HTTP gateway)
- * is charged, in micro-dollars: the request body's bytes plus the framing
- * allowance at the table's highest input-side rate, and
- * UNREPORTED_OUTPUT_TOKENS at its highest output rate. It is reserved before
- * the call and recorded as the call's cost after it, however the call ended,
- * so a provider that cannot say what it spent is held to the allowance on the
- * safe side. An estimate, never a measurement.
- */
-export function reserveForUnreportedRequest(prices: PriceTable, requestBody: string): number {
-  const rates = ceilingRates(prices);
-  const inputTokens = Buffer.byteLength(requestBody, "utf8") + RESERVATION_FRAMING_TOKENS;
-  const inputRate = Math.max(rates.input, rates.cacheWrite5m, rates.cacheWrite1h);
-  const numerator = BigInt(inputTokens) * BigInt(inputRate) + BigInt(UNREPORTED_OUTPUT_TOKENS) * BigInt(rates.output);
-  return Number((numerator + MILLION - 1n) / MILLION);
-}
-
 // ---------------------------------------------------------------------------
 // The meter: reserve before, record after
 // ---------------------------------------------------------------------------
@@ -416,40 +390,6 @@ export function failedCall(requestedModel: string, error: unknown): AIUsageResul
     cacheReadInputTokens: 0,
     costMicroUsd: 0,
     attempts: [],
-  };
-}
-
-/**
- * A call to a provider that reports no usage, as the ledger records it: its
- * whole reservation as its cost, its token counts unknown (zero), and its one
- * attempt marked `estimate` so the row reads as one.
- */
-export function estimatedCall(
-  model: string,
-  reserveMicroUsd: number,
-  outcome: Exclude<AIUsageOutcome, "budget_blocked">,
-): AIUsageResult {
-  return {
-    outcome,
-    model,
-    requestId: null,
-    inputTokens: 0,
-    outputTokens: 0,
-    cacheCreationInputTokens: 0,
-    cacheReadInputTokens: 0,
-    costMicroUsd: reserveMicroUsd,
-    attempts: [{
-      kind: "message",
-      model,
-      inputTokens: 0,
-      outputTokens: 0,
-      cacheCreationInputTokens: 0,
-      cacheCreation1hInputTokens: 0,
-      cacheReadInputTokens: 0,
-      billed: true,
-      priced: "estimate",
-      costMicroUsd: reserveMicroUsd,
-    }],
   };
 }
 
@@ -635,10 +575,6 @@ export class PostgresAIUsageMeter implements AIUsageMeter {
             if (entry.attempts.some((attempt) => attempt.priced === "ceiling")) {
               this.log.warn({ ...logFields(entry), event: "ai_usage_unpriced_model" },
                 "An AI call was served by a model the price table does not list; it was priced at the table's highest rates");
-            }
-            if (entry.attempts.some((attempt) => attempt.priced === "estimate")) {
-              this.log.warn({ ...logFields(entry), event: "ai_usage_estimated" },
-                "An AI call went to a provider that reports no usage; it was charged its whole reservation at the table's highest rates");
             }
           } catch (error) {
             this.log.error({ ...logFields(entry), event: "ai_usage_record_failed", reason: failureReason(error) },

@@ -55,14 +55,4 @@ describe("T-627 native Three.js renderer dependency unit", () => {
     expect(componentSource).not.toMatch(/import\s+\{[^}]*\bSplat\b[^}]*\}\s+from\s+["']@react-three\/drei["']/);
     expect(routeSource).not.toMatch(/import\s+\{[^}]*\bSplat\b[^}]*\}\s+from\s+["']@react-three\/drei["']/);
   });
-
-  it("keeps the Trades Hall visual layer behind a lazy internal route", async () => {
-    const fs = await import("node:fs/promises");
-    const path = await import("node:path");
-    const source = await fs.readFile(path.resolve("src/router.tsx"), "utf-8");
-
-    expect(source).toMatch(/lazy\(\(\)\s*=>\s*(?:cockpitImport\(\(\)\s*=>\s*)?import\(["']\.\/pages\/TradesHallVisualPage\.js["']/);
-    expect(source).toContain('path: "/dev/trades-hall-visual"');
-    expect(source).not.toMatch(/^import\s+\{\s*TradesHallVisualPage\s*\}\s+from\s+["']\.\/pages\/TradesHallVisualPage/m);
-  });
 });

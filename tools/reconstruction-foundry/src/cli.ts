@@ -284,15 +284,7 @@ export interface FoundryCliDependencies {
     readonly expectedRunId: string;
   }) => Promise<unknown>;
   readonly prepare?: (input: { readonly bundleRoot: string; readonly outDir: string }) => Promise<unknown>;
-  readonly upload?: (input: { readonly preparedDirectory: string; readonly store: CandidateObjectStore }) => Promise<unknown>;
   readonly verify?: (input: { readonly candidatePrefix: string; readonly store: CandidateObjectStore }) => Promise<unknown>;
-  readonly prepareSigning?: (input: { readonly payloadPath: string; readonly outDirectory: string }) => Promise<unknown>;
-  readonly assemble?: (input: {
-    readonly payloadPath: string;
-    readonly keyId: string;
-    readonly signatureBase64: string;
-    readonly outPath: string;
-  }) => Promise<unknown>;
 }
 
 async function readJson(path: string): Promise<unknown> {
@@ -403,12 +395,12 @@ export async function runFoundryCli(
       outDir: command.out,
     });
   } else if (command.kind === "prepare-signing-request") {
-    result = await (dependencies.prepareSigning ?? prepareSigningRequest)({
+    result = await prepareSigningRequest({
       payloadPath: command.payload,
       outDirectory: command.out,
     });
   } else if (command.kind === "assemble-attestation") {
-    result = await (dependencies.assemble ?? assembleAttestation)({
+    result = await assembleAttestation({
       payloadPath: command.payload,
       keyId: command.keyId,
       signatureBase64: command.signatureBase64,
@@ -417,7 +409,7 @@ export async function runFoundryCli(
   } else {
     const store = (dependencies.createStore ?? candidateStoreFromEnvironment)(dependencies.env);
     if (command.kind === "upload-candidate") {
-      result = await (dependencies.upload ?? uploadCandidateRelease)({
+      result = await uploadCandidateRelease({
         preparedDirectory: command.prepared,
         store,
       });

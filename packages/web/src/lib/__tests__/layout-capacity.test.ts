@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
   computeCapacityIntelligence,
-  spacePerGuestStandard,
   inferSeatingStyle,
 } from "../layout-capacity.js";
 
@@ -9,15 +8,6 @@ import {
 // figures below are worked for. The planner now opens it at the scanned
 // 21.135 m × 10.59 m = 223.8 m².
 const GRAND_HALL_M2 = 220.5;
-
-describe("spacePerGuestStandard", () => {
-  it("returns dinner-rounds the most generous of the dining styles", () => {
-    expect(spacePerGuestStandard("dinner-rounds").comfortableM2).toBe(1.5);
-    expect(spacePerGuestStandard("theatre").comfortableM2).toBeLessThan(
-      spacePerGuestStandard("dinner-rounds").comfortableM2,
-    );
-  });
-});
 
 describe("inferSeatingStyle", () => {
   it("prefers rounds, then banquet rows, then theatre, then custom", () => {

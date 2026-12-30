@@ -1,0 +1,465 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/EventDetailsPanel.action-log.test.tsx",
+    "packages/web/src/stores/__tests__/action-log-sync.test.ts",
+    "packages/web/src/stores/__tests__/action-log-store.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "both": false
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/supplier-coordination-schema.test.ts",
+    "packages/api/src/__tests__/ai-assistant.test.ts",
+    "packages/api/src/__tests__/ai-usage.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "notNoted": [
+     "scrubs long runs of text with no space"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/planner-hud/__tests__/hud-stations.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     0,
+     4
+    ],
+    "lFrom": 0,
+    "most": 50,
+    "both": false
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/lib/guest-list/__tests__/paper.test.ts",
+    "packages/web/src/stores/__tests__/action-log-sync-sending.test.ts",
+    "packages/web/src/components/editor/cockpit/__tests__/CockpitTruthRail.test.tsx",
+    "packages/web/src/stores/__tests__/guideline-store.test.ts",
+    "packages/web/src/stores/__tests__/cockpit-store.test.ts",
+    "packages/web/src/stores/__tests__/planner-arrival-store.test.ts",
+    "packages/web/src/components/dashboard/inventory/__tests__/inventory-window.test.ts",
+    "packages/web/src/stores/__tests__/device-store.test.ts",
+    "packages/web/src/lib/__tests__/device-tier.test.ts",
+    "packages/web/src/lib/guest-list/__tests__/no-names-leave.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "both": false
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/lib/guest-list/__tests__/model.test.ts",
+    "packages/web/src/stores/__tests__/placement-store.test.ts",
+    "packages/web/src/stores/__tests__/planner-chrome-store.test.ts",
+    "packages/web/src/components/planner-chrome/__tests__/fold.test.tsx",
+    "packages/web/src/stores/__tests__/section-store.test.ts",
+    "packages/web/src/__tests__/workspace-tokens.test.ts",
+    "packages/web/src/components/planner-hud/__tests__/hud-styles.test.ts",
+    "packages/web/src/lib/__tests__/cloth-geometry.test.ts",
+    "packages/web/src/pages/diary/lib/__tests__/enquiry-link.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "both": false
+   }
+  }
+ ],
+ "2": [
+  {
+   "files": [
+    "packages/web/src/stores/__tests__/planner-hud-store.test.ts",
+    "packages/web/src/components/editor/cockpit/__tests__/OpsLensPanel.test.tsx",
+    "packages/web/src/stores/__tests__/action-log-sync-server.test.ts",
+    "packages/web/src/stores/__tests__/toast-store.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "both": false
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/planner-chrome/__tests__/seats-meter.test.tsx",
+    "packages/web/src/hooks/__tests__/use-review-viewers.test.tsx",
+    "packages/web/src/components/planner-chrome/__tests__/primitives.test.tsx",
+    "packages/web/src/stores/__tests__/bookmark-store.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "both": false
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/planner-hud/__tests__/hud-stations.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     1,
+     4
+    ],
+    "lFrom": 50,
+    "most": 101,
+    "both": false
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/EventDetailsPanel.undo.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     0,
+     3
+    ],
+    "lFrom": 0,
+    "most": 41,
+    "both": false
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/calendar-conflicts.test.ts",
+    "packages/api/src/__tests__/event-brief-drafts-route.test.ts",
+    "packages/api/src/__tests__/env.test.ts",
+    "packages/api/src/__tests__/spaces.test.ts",
+    "packages/api/src/__tests__/booking-event-bind.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8
+   }
+  }
+ ],
+ "3": [
+  {
+   "files": [
+    "packages/web/src/lib/guest-list/__tests__/export.test.ts",
+    "packages/web/src/lib/hud/__tests__/hud-logic.test.ts",
+    "packages/web/src/stores/__tests__/visibility-store.test.ts",
+    "packages/web/src/stores/__tests__/measurement-store.test.ts",
+    "packages/web/src/hooks/__tests__/use-change-history.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "both": false
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/lib/layout-live/__tests__/live-client.test.ts",
+    "packages/web/src/components/truth/__tests__/TruthModeIndicator.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "both": false
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/planner-hud/__tests__/hud-stations.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     3,
+     4
+    ],
+    "lFrom": 152,
+    "most": 100000,
+    "both": false
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/EventDetailsPanel.undo.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     2,
+     3
+    ],
+    "lFrom": 83,
+    "most": 100000,
+    "both": false
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/lib/layout-live/__tests__/piece-identity.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 0,
+    "most": 100000
+   }
+  }
+ ],
+ "4": [
+  {
+   "files": [
+    "packages/web/src/components/planner-chrome/__tests__/slate-leaving.test.tsx",
+    "packages/web/src/components/editor/cockpit/__tests__/LightingLensPanel.test.tsx",
+    "packages/web/src/lib/guest-list/__tests__/seating.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "both": false
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/CostsLensPanel.test.tsx",
+    "packages/web/src/components/editor/cockpit/__tests__/EvidenceLensPanel.change-history.test.tsx",
+    "packages/web/src/components/editor/cockpit/__tests__/when-ribbon-entry.test.ts",
+    "packages/web/src/lib/guest-list/__tests__/plan-tables.test.ts",
+    "packages/web/src/lib/__tests__/planner-features.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "both": false
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/planner-hud/__tests__/hud-stations.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     2,
+     4
+    ],
+    "lFrom": 101,
+    "most": 152,
+    "both": false
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/EventDetailsPanel.undo.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     1,
+     3
+    ],
+    "lFrom": 41,
+    "most": 83,
+    "both": false
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/lib/layout-live/__tests__/piece-identity.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "wMinutes": 8,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 0
+   }
+  }
+ ]
+}
