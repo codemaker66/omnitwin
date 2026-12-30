@@ -395,8 +395,6 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: two servers on one list", () =
     await stopChild(b);
   }, budget(CHILD_READY_MS, EXIT_MS, QUERY_MS, CHILD_READY_MS, polled(20_000), QUERY_MS, EXIT_MS));
 
-  // ---- The suite's own guard -----------------------------------------------
-
   it("a server asked for after its test has ended is killed at once and takes no job", async () => {
     await enqueueJob(db, effect, { key: "late", payload: { n: 1 } });
     // The owner afterEach leaves behind: what a body that outlived its test still holds.

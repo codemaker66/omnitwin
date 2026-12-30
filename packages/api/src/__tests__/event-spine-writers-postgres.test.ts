@@ -793,8 +793,6 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
     expect({ name: fromReply.name, client_name: fromReply.client_name }).toEqual({ name: fromHold.name, client_name: fromHold.client_name });
   });
 
-  // The hold route's own naming (POST /bookings/from-enquiry given no title):
-  // the hold's title and its new event's client name, pinned as they stand.
   // -- The live writers beside the join's run, each order (as the bind's two cases in event-spine-bind-postgres) --
 
   /** An open, worked enquiry with an open deal of its own whose sent proposal, naming no enquiry, has a plan linked to
