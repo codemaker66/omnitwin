@@ -113,7 +113,6 @@ def main() -> None:
     try:
         for face, (stem, subsets, location) in FACES.items():
             inputs = [src / f"{stem}-{subset}.woff2" for subset in subsets]
-            inputs = [path for path in inputs if path.exists()]
             parts = [static_instance(path, location, scratch / f"{face}-{path.stem}.ttf") for path in inputs]
             merged = Merger().merge([str(part) for part in parts])
             name_face(merged, face)

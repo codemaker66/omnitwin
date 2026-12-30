@@ -1,0 +1,348 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/web/src/lib/__tests__/guest-flow-layout-input.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 300,
+    "chunk": 80,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "ownFirst": true,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 700
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/lib/__tests__/auto-layout.test.ts",
+    "packages/web/src/lib/__tests__/cockpit-cost-model.test.ts",
+    "packages/web/src/lib/__tests__/event-linked-layouts.test.ts",
+    "packages/web/src/lib/__tests__/live-aisles.test.ts",
+    "packages/web/src/lib/__tests__/planner-features.test.ts",
+    "packages/web/src/lib/__tests__/room-layout-timeline-ui.test.ts",
+    "packages/web/src/lib/__tests__/time-machine.test.ts",
+    "packages/web/src/lib/set-down/__tests__/reflections.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 300,
+    "chunk": 80,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "ownFirst": true
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/__tests__/EditorPage.chrome-v2.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 80,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 26,
+    "lMinutes": 1,
+    "hPasses": 40,
+    "most": 0,
+    "mod": [
+     2,
+     3
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/__tests__/App.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 80,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 26,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "most": 100000,
+    "noG": true,
+    "lFrom": 390
+   }
+  }
+ ],
+ "2": [
+  {
+   "files": [
+    "packages/web/src/lib/__tests__/guest-flow-layout-input.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 300,
+    "chunk": 80,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "ownFirst": true,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 700,
+    "most": 100000
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/__tests__/placement-violation-sweep.equivalence.test.ts",
+    "packages/web/src/lib/__tests__/circulation-scene.test.ts",
+    "packages/web/src/lib/__tests__/dissolve-channel.test.ts",
+    "packages/web/src/lib/__tests__/guideline.test.ts",
+    "packages/web/src/lib/__tests__/placement-edit.test.ts",
+    "packages/web/src/lib/__tests__/replace.test.ts",
+    "packages/web/src/lib/__tests__/table-group-imported-defaults.test.ts",
+    "packages/web/src/lib/blueprint/__tests__/reducer.test.ts",
+    "packages/web/src/lib/set-down/__tests__/tail.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 300,
+    "chunk": 80,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "ownFirst": true
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/lib/set-down/__tests__/room-acoustics.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 300,
+    "chunk": 80,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "ownFirst": true,
+    "mod": [
+     0,
+     2
+    ],
+    "lFrom": 0,
+    "most": 450
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/lib/__tests__/cockpit-ops-model.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 80,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 26,
+    "lMinutes": 14,
+    "hPasses": 40,
+    "most": 100000,
+    "ownFirst": true
+   }
+  }
+ ],
+ "3": [
+  {
+   "files": [
+    "packages/web/src/__tests__/App.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 80,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 26,
+    "lMinutes": 1,
+    "hPasses": 40,
+    "most": 0,
+    "mod": [
+     0,
+     4
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/__tests__/splat-access.test.tsx",
+    "packages/web/src/lib/__tests__/camera-tour.test.ts",
+    "packages/web/src/lib/__tests__/cockpit-flow-panel-model.test.ts",
+    "packages/web/src/lib/__tests__/floor-names.test.ts",
+    "packages/web/src/lib/__tests__/photometrics.test.ts",
+    "packages/web/src/lib/__tests__/push-alerts.test.ts",
+    "packages/web/src/lib/__tests__/room-resolve-model.test.ts",
+    "packages/web/src/lib/__tests__/use-spring-value.test.ts",
+    "packages/web/src/lib/set-down/__tests__/render-figures.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 300,
+    "chunk": 80,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "ownFirst": true
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/__tests__/EditorPage.chrome-v2.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 80,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 26,
+    "lMinutes": 1,
+    "hPasses": 40,
+    "most": 0,
+    "mod": [
+     0,
+     3
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/lib/set-down/__tests__/room-acoustics.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 300,
+    "chunk": 80,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "ownFirst": true,
+    "mod": [
+     1,
+     2
+    ],
+    "lFrom": 450,
+    "most": 100000
+   }
+  }
+ ],
+ "4": [
+  {
+   "files": [
+    "packages/web/src/__tests__/App.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 80,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 26,
+    "lMinutes": 1,
+    "hPasses": 40,
+    "most": 0,
+    "mod": [
+     2,
+     4
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/constants/__tests__/scale.test.ts",
+    "packages/web/src/lib/__tests__/circulation.test.ts",
+    "packages/web/src/lib/__tests__/dmx.test.ts",
+    "packages/web/src/lib/__tests__/layout-timeline.test.ts",
+    "packages/web/src/lib/__tests__/placement.test.ts",
+    "packages/web/src/lib/__tests__/room-card-copy.test.ts",
+    "packages/web/src/lib/__tests__/theatre-rear-walkway.test.ts",
+    "packages/web/src/lib/set-down/__tests__/analysis.test.ts",
+    "packages/web/src/stores/__tests__/editor-store-event-kind.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 300,
+    "chunk": 80,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "ownFirst": true
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/__tests__/EditorPage.chrome-v2.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 80,
+    "lGone": true,
+    "gPasses": 600,
+    "gMinutes": 26,
+    "lMinutes": 1,
+    "hPasses": 40,
+    "most": 0,
+    "mod": [
+     1,
+     3
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/__tests__/editor-bridge.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 300,
+    "chunk": 80,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "gMinutes": 12,
+    "lMinutes": 8,
+    "hPasses": 40,
+    "mod": [
+     0,
+     2
+    ]
+   }
+  }
+ ]
+}

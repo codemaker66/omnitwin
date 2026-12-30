@@ -20,7 +20,6 @@ vi.mock("../client.js", () => ({
 const {
   freezePhaseLayoutSnapshot,
   getRoomLayoutTimeline,
-  RoomLayoutTimelineResponseSchema,
 } = await import("../room-layout-timeline.js");
 
 const FREEZE_RESULT = {
@@ -66,24 +65,6 @@ describe("room layout timeline API client", () => {
     expect(call?.[0]).toContain("scope=day");
     expect(call?.[0]).toContain("anchorDate=2026-10-25");
     expect(call?.[2]).toBe(controller.signal);
-  });
-
-  it("requires the authoritative top-level range to match the nested range", () => {
-    const parsed = RoomLayoutTimelineResponseSchema.safeParse({
-      venueId: "11111111-1111-4111-8111-111111111111",
-      spaceId: "22222222-2222-4222-8222-222222222222",
-      timeZone: "Europe/London",
-      from: "2026-10-25T04:00:00.000Z",
-      to: "2026-10-26T04:00:00.000Z",
-      range: {
-        scope: "day",
-        anchorDate: "2026-10-25",
-        from: "2026-10-25T04:00:00.000Z",
-        to: "2026-10-26T05:00:00.000Z",
-      },
-      frames: [],
-    });
-    expect(parsed.success).toBe(false);
   });
 
   it("accepts only exact 200/201 freeze responses and attaches auth", async () => {

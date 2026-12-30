@@ -6,7 +6,7 @@ import {
   RuntimePackageStatusSchema,
   ReviewedCaptureControlStatusSchema,
   TRADES_HALL_VENUE_SLUG,
-  isTradesHallRuntimeRoomSlug,
+  validateSupportedTradesHallRoom,
 } from "./asset-version.js";
 import { RuntimeManifestKeySchema } from "./runtime-venue-manifest.js";
 
@@ -237,20 +237,6 @@ export type CaptureControlSourceRecord = z.infer<
   typeof CaptureControlSourceRecordSchema
 >;
 
-function validateCaptureControlRoom(
-  venueSlug: string,
-  roomSlug: string,
-  ctx: z.RefinementCtx,
-): void {
-  if (venueSlug !== TRADES_HALL_VENUE_SLUG) return;
-  if (isTradesHallRuntimeRoomSlug(roomSlug)) return;
-  ctx.addIssue({
-    code: "custom",
-    path: ["roomSlug"],
-    message: "Unsupported Trades Hall room slug.",
-  });
-}
-
 function sourceReferencesTransformArtifact(
   source: CaptureControlSourceRecord,
   transformArtifactId: string,
@@ -279,7 +265,7 @@ export const CaptureControlSourceRegistrationSchema = z
   })
   .strict()
   .superRefine((row, ctx) => {
-    validateCaptureControlRoom(row.venueSlug, row.roomSlug, ctx);
+    validateSupportedTradesHallRoom(row.venueSlug, row.roomSlug, ctx, ["roomSlug"]);
 
     if (row.source.sourceId !== row.sourceId) {
       ctx.addIssue({
@@ -335,7 +321,7 @@ export const RegisterCaptureControlSourceRecordInputSchema = z
   })
   .strict()
   .superRefine((input, ctx) => {
-    validateCaptureControlRoom(input.venueSlug, input.roomSlug, ctx);
+    validateSupportedTradesHallRoom(input.venueSlug, input.roomSlug, ctx, ["roomSlug"]);
 
     const transformArtifactId = input.transformArtifactId ?? null;
     const runtimePackageId = input.runtimePackageId ?? null;
@@ -371,7 +357,7 @@ export const CaptureControlSourceRecordQuerySchema = z
   .strict()
   .superRefine((query, ctx) => {
     if (query.room !== undefined) {
-      validateCaptureControlRoom(query.venue, query.room, ctx);
+      validateSupportedTradesHallRoom(query.venue, query.room, ctx, ["roomSlug"]);
     }
     if (query.transformArtifactId !== undefined && query.runtimePackageId === undefined) {
       ctx.addIssue({

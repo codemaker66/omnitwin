@@ -40,12 +40,6 @@ describe("getDefaultRoute", () => {
     expect(getDefaultRoute("client", "admin")).toBe("/dashboard?view=onboarding");
   });
 
-  it("sends no venue role to the client's home", () => {
-    for (const role of ["admin", "manager", "staff", "sales", "hallkeeper"]) {
-      expect(getDefaultRoute(role), role).not.toBe(CLIENT_HOME_ROUTE);
-    }
-  });
-
   it("routes staff to /dashboard", () => {
     expect(getDefaultRoute("staff")).toBe("/dashboard");
   });

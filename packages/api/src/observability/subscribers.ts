@@ -37,34 +37,4 @@ export function registerDefaultSubscribers(logger: FastifyBaseLogger): void {
       );
     },
   });
-
-  subscribe("approval.revoked", {
-    name: "audit-log",
-    handle: (payload) => {
-      logger.info(
-        {
-          event: "approval.revoked",
-          configId: payload.configId,
-          fromStatus: payload.fromStatus,
-          toStatus: payload.toStatus,
-        },
-        "approval revoked / withdrawn",
-      );
-    },
-  });
-
-  subscribe("snapshot.created", {
-    name: "audit-log",
-    handle: (payload) => {
-      logger.info(
-        {
-          event: "snapshot.created",
-          configId: payload.configId,
-          snapshotId: payload.snapshotId,
-          version: payload.version,
-        },
-        "snapshot created",
-      );
-    },
-  });
 }

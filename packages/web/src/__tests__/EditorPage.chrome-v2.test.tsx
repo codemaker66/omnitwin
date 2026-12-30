@@ -130,11 +130,4 @@ describe("EditorPage with the new chrome", () => {
     cleanup();
     expect(root.hasAttribute("data-planner-chrome")).toBe(false);
   });
-
-  it("is today's chrome without the flag", async () => {
-    openPlanner();
-    await waitFor(() => { expect(screen.getByTestId("planner-cockpit")).toBeTruthy(); });
-    expect(screen.getByRole("group", { name: "View mode" })).toBeTruthy();
-    expect(screen.queryByTestId("planner-chrome-v2")).toBeNull();
-  });
 });

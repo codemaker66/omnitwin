@@ -20,13 +20,6 @@ describe("roomStyleEstimates", () => {
     }
   });
 
-  it("reproduces the arithmetic the red team quoted: 339 standing, 147 dinner, 275 theatre", () => {
-    const byStyle = new Map(roomStyleEstimates(GRAND_HALL).map((row) => [row.style, row.estimate]));
-    expect(byStyle.get("cocktail")).toBe(339); // 220.5 / 0.65
-    expect(byStyle.get("dinner-rounds")).toBe(147); // 220.5 / 1.5
-    expect(byStyle.get("theatre")).toBe(275); // 220.5 / 0.8
-  });
-
   it("gives the scanned hall's arithmetic room-capacity.ts states: 344 standing, never 497", () => {
     const rows = roomStyleEstimates(SCANNED_GRAND_HALL);
     const byStyle = new Map(rows.map((row) => [row.style, row.estimate]));

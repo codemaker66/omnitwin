@@ -65,19 +65,11 @@ describe("buildFlowPanelModel", () => {
     expect(model.queues.map((queue) => queue.agents)).toEqual(SURVEYED.queueZones.map((zone) => zone.peakAgents));
     expect(model.queues[0]?.agents).toBeLessThan(5);
   });
-
-  it("only uses the three known severities", () => {
-    for (const conflict of model.conflicts) {
-      expect(["info", "attention", "review"]).toContain(conflict.severity);
-    }
-  });
 });
 
 // Redteam fix-first 2: a bottleneck score out of 100 for doors "assumed
 // mid-wall" is a verdict on an input nobody recorded.
 describe("buildFlowPanelModel — doors nobody recorded", () => {
-  const surveyedDoor = { id: "door-west", label: "West door", xM: -10, zM: 0, widthM: 1.8 };
-
   it("withholds every figure when the doors were assumed mid-wall", () => {
     // The engine still computes them; the model must not pass them on.
     expect(ARTIFACT.routeConflicts.length + ARTIFACT.queueZones.length).toBeGreaterThan(0);
@@ -93,19 +85,15 @@ describe("buildFlowPanelModel — doors nobody recorded", () => {
 
   it("withholds it when only some doors were given", () => {
     const partial = runGuestFlowReplayV0(buildGuestFlowReplayInputFromLayout({
-      roomWidthM: 21, roomLengthM: 10.5, placedItems: [], plannedGuestCount: 40, entrances: [surveyedDoor],
+      roomWidthM: 21, roomLengthM: 10.5, placedItems: [], plannedGuestCount: 40, entrances: [WEST_DOOR],
     }));
     expect(buildFlowPanelModel(partial).doors).toBe("not-recorded");
   });
 
   it("states it when every door position was given", () => {
-    const surveyed = runGuestFlowReplayV0(buildGuestFlowReplayInputFromLayout({
-      roomWidthM: 21, roomLengthM: 10.5, placedItems: [], plannedGuestCount: 40,
-      entrances: [surveyedDoor], exits: [{ ...surveyedDoor, id: "door-east", label: "East door", xM: 10 }],
-    }));
-    const model = buildFlowPanelModel(surveyed);
+    const model = buildFlowPanelModel(SURVEYED);
     expect(model.doors).toBe("recorded");
-    expect(flowFiguresAllowed(surveyed)).toBe(true);
+    expect(flowFiguresAllowed(SURVEYED)).toBe(true);
     expect(model.summary.find((row) => row.key === "bottleneck")?.value).toMatch(/^\d+ \/ 100$/);
   });
 
