@@ -238,7 +238,7 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
   const tables: PgTable[] = [
     schema.venues, schema.spaces, schema.configurations, schema.enquiries,
     schema.enquiryStatusHistory, schema.guestLeads, schema.users,
-    schema.eventPlanNotifications, schema.emailSends, schema.pricingRules,
+    schema.eventPlanNotifications, schema.emailSends, schema.pricingRules, schema.venueBillingDetails,
     // A booking enquiry finds or makes its person in the People Book (T-665).
     schema.clientAccounts, schema.contacts, schema.contactPoints, schema.accountMemberships,
     // An approval works the enquiry, which gets its event (services/enquiry-event.ts): what of the
@@ -247,7 +247,7 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
     // event is made with its phases and linked; first, whether the join decides a deal of it before it (an open
     // deal of its own with no event that no open question holds back: event_link_reviews).
     schema.bookings, schema.opportunities, schema.proposals, schema.events, schema.eventPhases,
-    schema.eventConfigurationLinks, schema.proposalDepositRequests, schema.proposalContractVersions,
+    schema.eventConfigurationLinks, schema.proposalDepositRequests, schema.payments, schema.proposalContractVersions,
     schema.eventLinkReviews,
     // An edit of an enquiry's name looks for the events made for the enquiry (services/people-erasure.ts):
     // on the events themselves, and in the join's record of those it made. None of these cases writes to it.

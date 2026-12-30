@@ -1,21 +1,30 @@
 import {
   NO_LONGER_GOING_AHEAD,
   NO_TIME_TO_SET,
+  SET_WHAT_IS_DRAWN,
   addRotaDays,
+  approvedWithWords,
+  changesWords,
+  guestFigures,
+  guestsOnSheet,
+  paperDay,
   readyByWords,
   rotaInstant,
   setupFromWords,
+  setupHasNotes,
   sheetClock,
   sheetIntervals,
   sheetStoreList,
   sheetTimes,
   venueZoneLabel,
   type HallkeeperSheetV2,
+  type SheetEventNumbers,
+  type SheetGuests,
   type SheetTimes,
   type Timing,
 } from "@omnitwin/types";
 import { provisionalStatus } from "./email-templates.js";
-import { careFacts, clock, factsOf, layoutWords, shortDay, type Fact } from "./sheet-pdf/blocks.js";
+import { careFacts, clock, factsOf, layoutWords, type Fact } from "./sheet-pdf/blocks.js";
 
 // ---------------------------------------------------------------------------
 // The venue day's facts (T-696 F): what the day's cover says, computed from
@@ -31,6 +40,8 @@ import { careFacts, clock, factsOf, layoutWords, shortDay, type Fact } from "./s
 // - Setup from, Ready by and Guests in are the sheet's own (sheetTimes); a
 //   card's Ready by and Guests in are the very facts its sheet's header prints
 //   (factsOf), and every time on the board prints through clockBeside;
+// - how many is what each event's room is set for, in the sheets' own words
+//   (guestsOnSheet): a number that is the layout's alone is said to be so;
 // - nothing is invented: a missing layout, guest count, changeover time,
 //   person or door time is named as missing.
 // ---------------------------------------------------------------------------
@@ -79,6 +90,8 @@ export interface DayUse {
    * longer held.
    */
   readonly timing: Timing | null;
+  /** How many the booking's own event is for, which every sheet of the booking carries too. Null when it has none going ahead, and for work. */
+  readonly numbers: SheetEventNumbers | null;
 }
 
 export interface HallkeeperDay {
@@ -118,7 +131,7 @@ export interface BoardBlock {
    */
   readonly barFromMs: number;
   readonly tone: "event" | "hold" | "viewing" | "house" | "continuing";
-  /** "Title · 120", "Provisional · 1st option · Title", "Viewing · Title", "From Thu 12 Nov · Title", "Sheet unavailable · Title", "1 of 2 sheets unavailable · Title". */
+  /** "Title · 130", "Title · layout for 120", "Provisional · 1st option · Title", "Viewing · Title", "From Thu 12 Nov · Title", "Sheet unavailable · Title", "1 of 2 sheets unavailable · Title". */
   readonly label: string;
   /**
    * The label's parts, joined by " · " to make it: the lead (a hold's standing, the kind word, "From <day>", the
@@ -178,12 +191,17 @@ export interface DayCard {
   readonly setupFrom: { readonly text: string; readonly tone: "plain" | "alert" } | null;
   /** ISO: Setup from alone, for a busy day's rows; null when nothing says when it opens. */
   readonly setupFromAt: string | null;
-  readonly guests: { readonly value: string; readonly caption: string };
+  /** "Set for", "130", "126 expected"; "Guests", "—", "not set". */
+  readonly guests: SheetGuests["figure"];
+  /** The same number for a busy day's rows: whose it is, its figures and its words. */
+  readonly guestsSaid: Pick<SheetGuests, "source" | "words">;
+  /** "This layout was approved with 120.", where the room is set for another number; else null. */
+  readonly approvedWith: string | null;
   readonly layout: string;
   /** At most 4 items, the tables and the chairs before the rest, then "and N other kinds on its sheet". */
   readonly store: readonly string[];
   readonly lines: readonly DayCardLine[];
-  /** Its state in words, for a busy day's rows, the version left to its sheet: "Approved", "Draft", "2 layouts", "1 missing", "No layout", "Unavailable". */
+  /** Its state in words, for a busy day's rows, the version left to its sheet: "Approved", "Approved with 120" where the room is set for another number, "Draft", "2 layouts", "1 missing", "No layout", "Unavailable". */
   readonly state: { readonly text: string; readonly tone: "approved" | "draft" | "alert" };
 }
 
@@ -252,8 +270,10 @@ interface EventUse {
   readonly times: SheetTimes | null;
   /** ISO: when guests come in, known even when no sheet prints. */
   readonly guestsIn: string;
-  /** The largest guest count among its printed layouts; 0 is not set. */
-  readonly guests: number;
+  /** How many: the event's own number, else the largest any of its printed layouts was drawn with. */
+  readonly guests: SheetGuests;
+  /** Its approved layouts drawn for another number than the event's, in name order. */
+  readonly drawnForAnother: readonly { readonly name: string; readonly words: string; readonly count: string }[];
 }
 
 function readyMsOf(times: SheetTimes): number {
@@ -279,6 +299,7 @@ function eventUseOf(use: DayUse, sheets: DaySheets): EventUse {
   }
   const own = bookingTimes(use);
   if (printed.length === 0 && sheets.unavailable.length === 0) times = own;
+  const { numbers } = use;
   return {
     use,
     guestsIn: own.guestsIn ?? use.booking.startsAt,
@@ -286,7 +307,12 @@ function eventUseOf(use: DayUse, sheets: DaySheets): EventUse {
     unavailable: [...sheets.unavailable].sort((a, b) => a.localeCompare(b, "en-GB")),
     lead,
     times,
-    guests: Math.max(0, ...printed.map((sheet) => sheet.config.guestCount)),
+    guests: guestsOnSheet({ numbers, layout: Math.max(0, ...printed.map((sheet) => sheet.config.guestCount)), approved: false }),
+    drawnForAnother: printed.flatMap(({ config, approval }) => {
+      const guests = guestsOnSheet({ numbers, layout: config.guestCount, approved: approval !== null });
+      const words = approvedWithWords(guests);
+      return words === null ? [] : [{ name: config.name, words, count: guestFigures(config.guestCount) }];
+    }),
   };
 }
 
@@ -324,14 +350,14 @@ export function dayMembership(b: Hours, w: DaySpan): "today" | "continuing" | "o
   return start < w.startMs && msOf(b.endsAt) > w.startMs ? "continuing" : "outside";
 }
 
-/** The day a booking begun earlier belongs to, which has its sheets: the night before's for one begun in the small hours (dayMembership). */
+/** The day a booking begun earlier belongs to, which has its sheets: the night before's for one begun in the small hours (dayMembership). Its year is said when it is not the day's own. */
 function beganOn(booking: Hours, day: Pick<HallkeeperDay, "venue" | "window">): string {
   const { timeZone } = day.venue;
   const [hour = 0, minute = 0] = clock(new Date(day.window.startMs).toISOString(), timeZone).split(":").map(Number);
   const date = wallDate(booking.startsAt, timeZone);
   const ownHourMs = rotaInstant(date, hour * 60 + minute, timeZone);
   const nightBefore = msOf(booking.startsAt) < ownHourMs && !mostlyAfter(booking, ownHourMs);
-  return shortDay(new Date(rotaInstant(nightBefore ? addRotaDays(date, -1) : date, 12 * 60, timeZone)).toISOString(), timeZone);
+  return paperDay(new Date(rotaInstant(nightBefore ? addRotaDays(date, -1) : date, 12 * 60, timeZone)).toISOString(), timeZone, day.window.startMs);
 }
 
 /** The day's order: by start, then the venue's room order, the room's name, the booking's id. */
@@ -348,9 +374,9 @@ export function sortDayUses(uses: readonly DayUse[]): DayUse[] {
 /**
  * Events are the distinct events among today's confirmed (ink) bookings (one
  * wedding in two rooms is one); rooms are the board's own rows, the room an
- * event begun earlier still holds included; guests are counted once a confirmed event, at the largest count among
- * its printed layouts. An event with no count (0, or no sheet that prints) is
- * counted as not set. Holds are counted apart, never summed: at most one of
+ * event begun earlier still holds included; guests are counted once a confirmed
+ * event, at its own number, else the largest count among its printed layouts.
+ * An event for which nobody has given one is counted as not set. Holds are counted apart, never summed: at most one of
  * competing holds happens.
  */
 export function dayCounts(day: HallkeeperDay): DayCounts {
@@ -358,7 +384,7 @@ export function dayCounts(day: HallkeeperDay): DayCounts {
   for (const event of eventUses(day)) {
     if (event.use.booking.kind !== "ink") continue;
     const key = event.use.booking.eventId ?? event.use.booking.bookingId;
-    guestsByEvent.set(key, Math.max(guestsByEvent.get(key) ?? 0, event.guests));
+    guestsByEvent.set(key, Math.max(guestsByEvent.get(key) ?? 0, event.guests.count ?? 0));
   }
   const counts = [...guestsByEvent.values()];
   const today = day.uses.filter((use) => !use.continues);
@@ -413,7 +439,7 @@ function datesApart(a: string, b: string, timeZone: string): number {
 /** A time as sheetClock prints it beside `guestsIn`, but led by its date when it is out of a weekday's reach: an event may have moved since its sheet was approved ("17 Oct 13:30"). */
 function clockBeside(iso: string, guestsIn: string | null, timeZone: string): string {
   if (guestsIn === null || datesApart(iso, guestsIn, timeZone) <= WEEKDAY_REACH) return sheetClock(iso, guestsIn, timeZone);
-  return `${shortDay(iso, timeZone).replace(/^\S+ /u, "")} ${clock(iso, timeZone)}`;
+  return `${paperDay(iso, timeZone, guestsIn).replace(/^\S+ /u, "")} ${clock(iso, timeZone)}`;
 }
 
 // ----------------------------------------------------------------- doors --
@@ -611,7 +637,9 @@ function unavailableWords(event: EventUse): string | null {
 function eventPlan(event: EventUse, timeZone: string): Plan {
   const { use, times } = event;
   const booking = use.booking;
-  const guests = event.guests > 0 ? event.guests.toLocaleString("en-GB") : null;
+  // A bar has room for the figure alone; one that is only the layout's says so, since no other number on the board is.
+  const { source, count, words } = event.guests;
+  const guests = count === null ? null : source === "layout" ? words.toLocaleLowerCase("en-GB") : guestFigures(count);
   const labelParts = partsOf([standingOf(booking), kindWord(booking), unavailableWords(event)], booking.title, guests);
   const notes: BoardNote[] = [];
   let ready: Plan["ready"] = null;
@@ -631,7 +659,7 @@ function eventPlan(event: EventUse, timeZone: string): Plan {
       if (stateOf(event).tone === "draft") notes.push({ text: DRAFT_SHEET, tone: "alert" });
       if (times.noTimeToSet) notes.push({ text: NO_TIME_TO_SET, tone: "alert" });
       if (times.setupFrom === null) notes.push({ text: NO_CHANGEOVER, tone: "alert" });
-      if (event.guests === 0) notes.push({ text: GUESTS_NOT_SET, tone: "quiet" });
+      if (event.guests.count === null) notes.push({ text: GUESTS_NOT_SET, tone: "quiet" });
     }
   }
   return { use, guestsInMs: msOf(event.guestsIn), tone: KIND_TONE[booking.kind], labelParts, ready, settingUp, notes };
@@ -702,7 +730,7 @@ function placed(plan: Plan, range: Board["range"], timeZone: string): BoardBlock
     settingUp: band === null || band.toMs <= band.fromMs ? null : band,
     // A booking that runs past the board is drawn to its edge and says when it ends.
     notes: endMs > range.endMs
-      ? [...plan.notes, { text: `until ${shortDay(booking.endsAt, timeZone)} ${clock(booking.endsAt, timeZone)}`, tone: "quiet" }]
+      ? [...plan.notes, { text: `until ${paperDay(booking.endsAt, timeZone, range.startMs)} ${clock(booking.endsAt, timeZone)}`, tone: "quiet" }]
       : plan.notes,
   };
 }
@@ -785,6 +813,8 @@ function cardLines(event: EventUse): DayCardLine[] {
     lines.push(sheet.approval === null
       ? { text: DRAFT, tone: "draft" }
       : { text: `Approved by ${sheet.approval.approverName} · v${String(sheet.approval.version)}`, tone: "approved" });
+    const changes = sheet.lineChanges?.made.length ?? 0;
+    if (changes > 0) lines.push({ text: `With ${changesWords(changes)} since. What to fetch is as approved.`, tone: "alert" });
     // One sheet under the event's own name needs no pointing to.
     if (event.printed.length >= 2 || sheet.config.name !== event.use.booking.title) lines.push({ text: `Its sheet: ${sheet.config.name}`, tone: "quiet" });
   }
@@ -800,18 +830,36 @@ function cardLines(event: EventUse): DayCardLine[] {
 /**
  * A card's state, the first that holds: no sheet prints (no layout linked, or
  * its sheet unavailable); some of its sheets unavailable; two or more layouts
- * print; its sheet approved; else a draft. It stands under the head "Sheet",
- * so it says no more than what is so of the sheet: a wide state would take the
- * room that the events' names need.
+ * print; its sheet not approved; its sheet approved, with its number where the
+ * room is set for another. It stands under the head "Sheet", so it says no more
+ * than what is so of the sheet: a wide state would take the room that the
+ * events' names need.
  */
 function stateOf(event: EventUse): DayCard["state"] {
   if (event.printed.length === 0) return { text: event.unavailable.length > 0 ? "Unavailable" : "No layout", tone: "alert" };
   if (event.unavailable.length > 0) return { text: `${String(event.unavailable.length)} missing`, tone: "alert" };
   if (event.printed.length >= 2) return { text: `${String(event.printed.length)} layouts`, tone: "alert" };
-  return (event.lead?.approval ?? null) === null ? { text: DRAFT_SHEET, tone: "draft" } : { text: "Approved", tone: "approved" };
+  if ((event.lead?.approval ?? null) === null) return { text: DRAFT_SHEET, tone: "draft" };
+  const [another] = event.drawnForAnother;
+  return another === undefined ? { text: "Approved", tone: "approved" } : { text: `Approved with ${another.count}`, tone: "alert" };
 }
 
-function cardOf(event: EventUse, timeZone: string): DayCard {
+/** Whose number a card gives, over its layout's or layouts': "largest of 2 layouts" where theirs differ and nobody has given the event's own. */
+function guestsFigure({ guests, printed }: EventUse): DayCard["guests"] {
+  const drawn = new Set(printed.map((sheet) => sheet.config.guestCount));
+  return guests.source === "layout" && drawn.size > 1 ? { ...guests.figure, caption: `largest of ${String(printed.length)} layouts` } : guests.figure;
+}
+
+/** What a card says of a layout approved with another number (guestsOnSheet): named where the booking has more than one. */
+function approvedWithOf({ drawnForAnother, printed }: EventUse): string | null {
+  if (drawnForAnother.length === 0) return null;
+  const words = printed.length < 2
+    ? drawnForAnother.map((layout) => layout.words)
+    : drawnForAnother.map(({ name, count }) => `The layout ${name} was approved with ${count}.`);
+  return [...words, SET_WHAT_IS_DRAWN].join(" ");
+}
+
+function cardOf(event: EventUse, { venue: { timeZone }, printedAt }: Pick<HallkeeperDay, "venue" | "printedAt">): DayCard {
   const { lead, times } = event;
   const booking = event.use.booking;
   const readyMinutes = new Set(event.printed.map((sheet) => {
@@ -825,16 +873,16 @@ function cardOf(event: EventUse, timeZone: string): DayCard {
     standing: standingOf(booking),
     readyBy: lead === null ? readyWithoutSheet(event, timeZone) : factNamed(lead, "Ready by"),
     guestsIn: lead === null
-      ? { label: "Guests in", value: clock(event.guestsIn, timeZone), caption: `${shortDay(event.guestsIn, timeZone)} · ${venueZoneLabel(timeZone)}`, tone: "plain" }
+      ? { label: "Guests in", value: clock(event.guestsIn, timeZone), caption: `${paperDay(event.guestsIn, timeZone, printedAt)} · ${venueZoneLabel(timeZone)}`, tone: "plain" }
       : factNamed(lead, "Guests in"),
     endsAt: booking.endsAt,
     readyByOf: readyMinutes.size > 1 ? `earliest of ${String(event.printed.length)} layouts` : null,
     // A missing changeover time is the sheet's to say; with no layout linked, only a known Setup from is.
     setupFrom: times === null || (lead === null && times.setupFrom === null) ? null : setupLine(times, timeZone),
     setupFromAt: times?.setupFrom ?? null,
-    guests: event.guests > 0
-      ? { value: event.guests.toLocaleString("en-GB"), caption: event.guests === 1 ? "guest" : "guests" }
-      : { value: "—", caption: GUESTS_NOT_SET },
+    guests: guestsFigure(event),
+    guestsSaid: event.guests,
+    approvedWith: approvedWithOf(event),
     layout: lead !== null ? layoutWords(lead.config.layoutStyle) : event.unavailable.length > 0 ? SHEET_UNAVAILABLE : NO_LAYOUT,
     store: lead === null ? [] : storeLines(lead),
     lines: cardLines(event),
@@ -844,7 +892,7 @@ function cardOf(event: EventUse, timeZone: string): DayCard {
 
 /** One card per event booking, in the day's order, titled by the booking. */
 export function cardsOf(day: HallkeeperDay): DayCard[] {
-  return eventUses(day).map((event) => cardOf(event, day.venue.timeZone));
+  return eventUses(day).map((event) => cardOf(event, day));
 }
 
 // ------------------------------------------------------- care and people --
@@ -893,7 +941,15 @@ function careOf(sheet: HallkeeperSheetV2): Omit<DayCareLine, "prefix">[] {
   ];
 }
 
-export const careGapsOf = (day: HallkeeperDay): DayGap[] => gapsOf(day, "Nothing entered", (sheet) => careOf(sheet).length > 0);
+/** Also the events whose details name no need while their setup has notes: a note on a table or a chair can be one, and none of them is on this cover. */
+export function careGapsOf(day: HallkeeperDay): DayGap[] {
+  const events = eventUses(day);
+  const noted = events.filter(({ printed }) => printed.some(setupHasNotes) && !printed.some((sheet) => careOf(sheet).length > 0));
+  return [
+    ...gapsOf(day, "Nothing entered", (sheet) => careOf(sheet).length > 0),
+    ...(noted.length === 0 ? [] : [{ text: `Read the notes on the setup sheet for ${noted.map((event) => prefixAmong(events, event.use, day.venue.timeZone)).join(", ")}`, tone: "quiet" as const }]),
+  ];
+}
 export const callGapsOf = (day: HallkeeperDay): DayGap[] => gapsOf(day, "No contact entered", (sheet) => contactOf(sheet) !== null);
 export const onDutyGapsOf = (day: HallkeeperDay): DayGap[] => gapsOf(day, "Nobody entered", (sheet) => careFacts(sheet).onDuty !== null);
 

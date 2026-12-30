@@ -12,7 +12,8 @@ import { targetFor } from "./support/targets.js";
 // the person the office works with in the People Book. From the first screen
 // after sign-in, staff open Find, type the name and press Enter. Her page is
 // one file: how to reach her, what is still to come, and everything the venue
-// has done with her, whichever of the three records it was kept under.
+// has done with her, whichever of the three records it was kept under. What the
+// team wrote down of a call stands in a list of its own, with who wrote it.
 //
 // It ends by reading her file back through the API as the venue's admin, and
 // holding the page to it: every record that is stored is on the page once, and
@@ -24,7 +25,7 @@ import { targetFor } from "./support/targets.js";
 // written, and what is to come, years after.
 // ---------------------------------------------------------------------------
 
-type RecordName = keyof JourneyStack["findAClient"]["history"];
+type RecordName = Exclude<keyof JourneyStack["findAClient"]["history"], "call">;
 
 /** What each stored record is called on the page, in the office's words, and when it says it was or is. */
 const LINES: Readonly<Record<RecordName, { readonly says: string; readonly when: string; readonly ahead?: true }>> = {
@@ -33,7 +34,6 @@ const LINES: Readonly<Record<RecordName, { readonly says: string; readonly when:
   dinnerBooking: { says: "Booking, Drummond anniversary dinner, Confirmed, Library", when: "Sat 20 Sep 2025, 18:00–23:00" },
   weddingEnquiry: { says: "Enquiry, Wedding, for Sat 30 Aug 2031, Approved, 120 guests, Assembly Hall", when: "Wed 14 Oct 2026, 19:05" },
   deal: { says: "Deal, Drummond wedding, Won, worth £4,800.00, for Sat 30 Aug 2031, 120 guests", when: "Thu 15 Oct 2026, 09:10" },
-  call: { says: "Call, Rang about the ceilidh band: they finish at midnight", when: "Wed 21 Oct 2026, 14:00" },
   proposal: { says: "Proposal, Drummond wedding, Accepted, version 1 sent Wed 4 Nov 2026, 10:00", when: "Tue 3 Nov 2026, 15:00" },
   proposalVersion: { says: "Proposal version 1, Drummond wedding", when: "Tue 3 Nov 2026, 15:30" },
   agreement: { says: "Agreement, Drummond wedding, version 1", when: "Wed 18 Nov 2026, 09:00" },
@@ -43,12 +43,14 @@ const LINES: Readonly<Record<RecordName, { readonly says: string; readonly when:
   weddingBooking: { says: "Booking, Drummond wedding, Confirmed, Assembly Hall", when: "Sat 30 Aug 2031, 14:00–00:30", ahead: true },
 };
 const NAMES = Object.keys(LINES).filter((name): name is RecordName => name in LINES);
+/** The call that was written down on her deal, as "Calls and notes" shows it. */
+const CALL = { what: "Call", says: "Rang about the ceilidh band: they finish at midnight", when: "Wed 21 Oct 2026, 14:00" } as const;
 
 test("job 10: a client's whole history opens from their name, two presses from the first screen", async ({ context, page }, testInfo) => {
-  const { findAClient, people } = await journeyStack();
+  const { findAClient, people, whoDoes } = await journeyStack();
   const { name, email, phone, standsAs, history, namesake } = findAClient;
   await countHands(context, WEB_ORIGIN);
-  await signIn(context, people.staff);
+  await signIn(context, whoDoes.job10);
   await landAfterSignIn(page, "/dashboard");
 
   // Click 1: Find, in the staff header. The cursor is in its field.
@@ -82,6 +84,11 @@ test("job 10: a client's whole history opens from their name, two presses from t
     const inPart = part(ahead === true ? "Still to come" : "History");
     await expect(inPart.getByRole("button", words).or(inPart.getByRole("link", words)), one).toBeVisible();
   }
+  const written = part("Calls and notes").getByRole("listitem");
+  await expect(written).toHaveCount(1);
+  await expect(written.getByText(CALL.what, { exact: true })).toBeVisible();
+  await expect(written.getByText(CALL.says, { exact: true })).toBeVisible();
+  await expect(written.getByText(`${people.sales.name}, ${CALL.when}`, { exact: true })).toBeVisible();
   await expect(file.getByText(namesake.name)).toHaveCount(0);
 
   // Read back as a second member of staff: what is stored of this client is what the page shows, no more and no less.
@@ -90,15 +97,15 @@ test("job 10: a client's whole history opens from their name, two presses from t
   await admin.dispose();
   expect(stored.complete).toBe(true);
   expect(stored.person.records.map((record) => record.id).sort()).toEqual([standsAs.contactId, standsAs.leadId, standsAs.userId].sort());
-  const nameOf = new Map(NAMES.map((one) => [`${history[one].kind}:${history[one].id}`, one]));
+  const nameOf = new Map<string, RecordName | "call">([...NAMES, "call" as const].map((one) => [`${history[one].kind}:${history[one].id}`, one]));
   const storedNames = stored.entries.map((entry) => nameOf.get(`${entry.kind}:${entry.id}`) ?? `not seeded: ${entry.kind} ${entry.id}`);
-  expect(storedNames.sort()).toEqual([...NAMES].sort());
-  await expect(file.locator(".cl-line")).toHaveCount(stored.entries.length);
+  expect(storedNames.sort()).toEqual([...NAMES, "call"].sort());
+  await expect(file.locator(".cl-line")).toHaveCount(stored.entries.length - 1);
   // The words each line was held to above carry what is stored for that record.
   for (const entry of stored.entries) {
     const one = nameOf.get(`${entry.kind}:${entry.id}`);
-    const written = entry.facts?.title ?? entry.facts?.text;
-    if (one !== undefined && written !== undefined) expect(LINES[one].says).toContain(written);
+    const said = entry.facts?.title ?? entry.facts?.text;
+    if (one !== undefined && said !== undefined) expect(one === "call" ? CALL.says : LINES[one].says).toContain(said);
   }
 
   await expectInsideTarget(context, testInfo, targetFor(10));

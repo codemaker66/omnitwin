@@ -53,7 +53,7 @@ import {
   windowEdgeDay,
   withUnknowns,
 } from "./fixtures/hallkeeper-day-fixtures.js";
-import { boardMeetingSheet, longTextSheet, weddingSheet } from "./fixtures/hallkeeper-sheet-fixtures.js";
+import { boardMeetingSheet, longTextSheet, oneAllergySheet, weddingSheet } from "./fixtures/hallkeeper-sheet-fixtures.js";
 
 // ---------------------------------------------------------------------------
 // The venue day's facts (T-696 F): which bookings a day holds, what it counts,
@@ -63,6 +63,8 @@ import { boardMeetingSheet, longTextSheet, weddingSheet } from "./fixtures/hallk
 
 const LONDON = "Europe/London";
 const spanOf = (date: string): DaySpan => ({ ...venueDayWindow(date, LONDON), midnightMs: rotaInstant(date, 0, LONDON), nextMidnightMs: rotaInstant(addRotaDays(date, 1), 0, LONDON) });
+/** What the care list says of an event whose details name no need while its setup has notes. */
+const readNotes = (where: string): unknown => ({ text: `Read the notes on the setup sheet for ${where}`, tone: "quiet" });
 const study = (uses: readonly DayUse[]): HallkeeperDay => dayOf(STUDY_DATE, STUDY_PRINTED_AT, uses);
 
 function bookingOf(day: HallkeeperDay, title: string): DayUse {
@@ -131,12 +133,22 @@ function withGuestless(day: HallkeeperDay): HallkeeperDay {
   })]);
 }
 
-/** One wedding in two rooms: the ceremony in the Saloon for 80, the breakfast in the Grand Hall for 120. */
-function weddingInTwoRooms(): HallkeeperDay {
+/** One wedding in two rooms, set for `setFor`: the ceremony drawn in the Saloon for 80, the breakfast in the Grand Hall for 120. */
+function weddingInTwoRooms(setFor: number | null = 120): HallkeeperDay {
+  const numbers = { setFor, expected: null };
   return study([
-    useOf({ booking: 61, event: 61, room: room("saloon"), title: "Wedding ceremony", startsAt: bst(13), endsAt: bst(14), printed: [weddingWith(61, { name: "Saloon ceremony layout", guestCount: 80 })] }),
-    useOf({ booking: 62, event: 61, room: room("grand-hall"), title: "Wedding breakfast", startsAt: bst(14, 30), endsAt: bst(0, 30, 1), printed: [weddingWith(62, {})] }),
+    useOf({ booking: 61, event: 61, numbers, room: room("saloon"), title: "Wedding ceremony", startsAt: bst(13), endsAt: bst(14), printed: [weddingWith(61, { name: "Saloon ceremony layout", guestCount: 80 })] }),
+    useOf({ booking: 62, event: 61, numbers, room: room("grand-hall"), title: "Wedding breakfast", startsAt: bst(14, 30), endsAt: bst(0, 30, 1), printed: [weddingWith(62, {})] }),
   ]);
+}
+
+/** The study wedding with the numbers its event has, its one layout drawn for `drawn` and approved unless it says otherwise. */
+function weddingFor(numbers: DayUse["numbers"], drawn = 120, approved = true): HallkeeperDay {
+  const sheet = weddingWith(63, { guestCount: drawn });
+  return study([useOf({
+    booking: 63, event: 63, numbers, room: room("grand-hall"), title: STUDY_WEDDING_TITLE, startsAt: bst(14, 30), endsAt: bst(0, 30, 1),
+    printed: [approved ? sheet : { ...sheet, approval: null }],
+  })]);
 }
 
 function twoEventsSameServiceDoor(): HallkeeperDay {
@@ -558,6 +570,7 @@ describe("cards, care and people", () => {
     expect(cardOf(day, "Wedding with one sheet missing").state).toEqual({ text: "1 missing", tone: "alert" });
     expect(blockOf(day, "Wedding with one sheet missing").labelParts.lead).toBe("1 of 2 sheets unavailable");
   });
+  const NOT_SET = { label: "Guests", value: "—", caption: "not set" };
   it("takes Ready by and Guests in from the sheet's header, else from the booking", () => {
     const day = studyDay();
     const wedding = cardOf(day, STUDY_WEDDING_TITLE);
@@ -565,17 +578,17 @@ describe("cards, care and people", () => {
     expect(wedding.readyBy).toEqual(factOf(sheet, "Ready by"));
     expect(wedding.readyBy).toEqual({ label: "Ready by", value: "13:30", caption: "60 min before guests come in", tone: "accent" });
     expect(wedding.guestsIn).toEqual(factOf(sheet, "Guests in"));
-    expect([wedding.guests, wedding.layout, wedding.readyByOf]).toEqual([{ value: "120", caption: "guests" }, "Dinner rounds", null]);
+    expect([wedding.guests, wedding.layout, wedding.readyByOf]).toEqual([{ label: "Set for", value: "120", caption: "" }, "Dinner rounds", null]);
     const unknowns = withUnknowns();
     const noLayout = cardOf(unknowns, NO_LAYOUT_TITLE);
     expect(noLayout.readyBy).toEqual({ label: "Ready by", value: "13:00", caption: "when guests come in", tone: "accent" });
     expect(noLayout.guestsIn).toEqual({ label: "Guests in", value: "13:00", caption: "Sat 24 Oct · UK time", tone: "plain" });
-    expect([noLayout.guests, noLayout.layout, noLayout.store]).toEqual([{ value: "—", caption: "guests not set" }, "No layout linked", []]);
+    expect([noLayout.guests, noLayout.layout, noLayout.store]).toEqual([NOT_SET, "No layout linked", []]);
     const unavailable = cardOf(unknowns, UNAVAILABLE_TITLE);
     expect(unavailable.readyBy).toEqual({ label: "Ready by", value: "—", caption: "Sheet unavailable", tone: "alert" });
     expect(unavailable.guestsIn).toEqual({ label: "Guests in", value: "15:00", caption: "Sat 24 Oct · UK time", tone: "plain" });
-    expect([unavailable.guests, unavailable.layout]).toEqual([{ value: "—", caption: "guests not set" }, "Sheet unavailable"]);
-    expect(cardOf(unknowns, NO_CHANGEOVER_TITLE).guests).toEqual({ value: "—", caption: "guests not set" });
+    expect([unavailable.guests, unavailable.layout]).toEqual([NOT_SET, "Sheet unavailable"]);
+    expect(cardOf(unknowns, NO_CHANGEOVER_TITLE).guests).toEqual(NOT_SET);
   });
   it("reads the doors of a booking with no sheet to print, whose hire starts with its set-up", () => {
     // Hired from 13:00, guests in at 15:30: with no layout linked, and with its one layout's sheet unavailable.
@@ -666,7 +679,7 @@ describe("cards, care and people", () => {
     const morning = useOf({ booking: 100, event: 100, room: room("grand-hall"), title: "Morning in the Grand Hall", startsAt: bst(9, 30), endsAt: bst(11), printed: [copyOf(boardMeetingSheet(), 100)] });
     const twice = study([morning, studyWeddingUse(), studyBoardUse()]);
     expect(careLinesOf(twice)).toEqual(inHall("Grand Hall at 14:30"));
-    expect(careGapsOf(twice)).toEqual([{ text: "Nothing entered for Robert Adam Room, Grand Hall at 09:30", tone: "quiet" }]);
+    expect(careGapsOf(twice)).toEqual([{ text: "Nothing entered for Robert Adam Room, Grand Hall at 09:30", tone: "quiet" }, readNotes("Robert Adam Room, Grand Hall at 09:30")]);
     // With two events that need care, every allergy of the day stands before any access need.
     const kinds = careLinesOf(withUnknowns()).map((line) => line.kind);
     expect(kinds.filter((kind) => kind === "access")).toHaveLength(2);
@@ -704,7 +717,7 @@ describe("cards, care and people", () => {
     };
     const rivals = study([option(83, "Smith dinner", bst(18)), option(84, "Jones dinner", bst(18))]);
     expect(new Set(careLinesOf(rivals).map((line) => line.prefix))).toEqual(new Set(["Grand Hall at 18:00 (Smith dinner)"]));
-    expect(careGapsOf(rivals)).toEqual([{ text: "Nothing entered for Grand Hall at 18:00 (Jones dinner)", tone: "quiet" }]);
+    expect(careGapsOf(rivals)).toEqual([{ text: "Nothing entered for Grand Hall at 18:00 (Jones dinner)", tone: "quiet" }, readNotes("Grand Hall at 18:00 (Jones dinner)")]);
     expect(callLinesOf(rivals).map((line) => line.prefix)).toEqual(["Grand Hall at 18:00 (Smith dinner)"]);
     // Two of one name, by which option each is.
     const named = (serial: number, rank: number): DayUse => {
@@ -713,9 +726,9 @@ describe("cards, care and people", () => {
     };
     const wedding = study([named(83, 1), named(84, 2)]);
     expect(new Set(careLinesOf(wedding).map((line) => line.prefix))).toEqual(new Set(["Grand Hall at 18:00 (Provisional · 1st option · Wedding)"]));
-    expect(careGapsOf(wedding)).toEqual([{ text: "Nothing entered for Grand Hall at 18:00 (Provisional · 2nd option · Wedding)", tone: "quiet" }]);
+    expect(careGapsOf(wedding)).toEqual([{ text: "Nothing entered for Grand Hall at 18:00 (Provisional · 2nd option · Wedding)", tone: "quiet" }, readNotes("Grand Hall at 18:00 (Provisional · 2nd option · Wedding)")]);
     // Different hours tell them apart already.
-    expect(careGapsOf(study([option(83, "Smith dinner", bst(18)), option(84, "Jones dinner", bst(20))]))).toEqual([{ text: "Nothing entered for Grand Hall at 20:00", tone: "quiet" }]);
+    expect(careGapsOf(study([option(83, "Smith dinner", bst(18)), option(84, "Jones dinner", bst(20))]))).toEqual([{ text: "Nothing entered for Grand Hall at 20:00", tone: "quiet" }, readNotes("Grand Hall at 20:00")]);
   });
   it("says whose sheets are an earlier day's, for an event on its second day, whether or not others start today", () => {
     const exhibition = useOf({ booking: 85, event: 85, room: room("south-gallery"), title: "Exhibition", startsAt: bst(9, 0, -1), endsAt: bst(17), printed: [weddingWith(85, {})] });
@@ -725,7 +738,7 @@ describe("cards, care and people", () => {
     for (const gapsOf of [careGapsOf, callGapsOf, onDutyGapsOf]) {
       expect(gapsOf(study([second]))).toEqual([elsewhere]);
       expect(gapsOf(study([studyWeddingUse(), second]))).toEqual([elsewhere]);
-      expect(gapsOf({ ...clockChangeDay(), uses: [...clockChangeDay().uses, second] })).toEqual([{ text: "Not entered on today's sheets", tone: "quiet" }, elsewhere]);
+      expect(gapsOf({ ...clockChangeDay(), uses: [...clockChangeDay().uses, second] })).toEqual([{ text: "Not entered on today's sheets", tone: "quiet" }, elsewhere, ...(gapsOf === careGapsOf ? [readNotes("Robert Adam Room")] : [])]);
       // One not going ahead, or no event at all, has no sheets anywhere.
       expect(gapsOf(study([{ ...second, booking: { ...second.booking, eventId: null } }]))).toEqual([]);
       expect(gapsOf(study([{ ...second, booking: { ...second.booking, eventId: null, eventNotGoingAhead: true } }]))).toEqual([]);
@@ -785,14 +798,17 @@ describe("cards, care and people", () => {
   it("names the events a list has nothing from, and why, so silence never reads as none", () => {
     const quiet = (text: string): unknown => ({ text, tone: "quiet" });
     for (const [gapsOf, nothing] of [[careGapsOf, "Nothing entered"], [callGapsOf, "No contact entered"], [onDutyGapsOf, "Nobody entered"]] as const) {
+      // The board meeting's setup has notes, which may hold a need: the care list alone says where to read them.
+      const notes = gapsOf === careGapsOf ? [readNotes("Robert Adam Room")] : [];
       // Nothing on any sheet; nothing on one of two; nothing missing.
-      expect(gapsOf(clockChangeDay())).toEqual([quiet("Not entered on today's sheets")]);
-      expect(gapsOf(studyDay())).toEqual([quiet(`${nothing} for Robert Adam Room`)]);
+      expect(gapsOf(clockChangeDay())).toEqual([quiet("Not entered on today's sheets"), ...notes]);
+      expect(gapsOf(studyDay())).toEqual([quiet(`${nothing} for Robert Adam Room`), ...notes]);
       expect(gapsOf(study([studyWeddingUse()]))).toEqual([]);
       expect(gapsOf(withUnknowns())).toEqual([
         { text: "Sheet unavailable for Reception Room", tone: "alert" },
         quiet("No setup sheet for Saloon"),
         quiet(`${nothing} for Robert Adam Room, North Gallery`),
+        ...(gapsOf === careGapsOf ? [readNotes("Robert Adam Room, North Gallery")] : []),
       ]);
       // One of its two sheets cannot be read: what that one held is unknown, though the other gave something.
       const [wedding] = study([studyWeddingUse()]).uses;
@@ -807,6 +823,26 @@ describe("cards, care and people", () => {
     expect(careLinesOf(only)).toEqual([{ prefix: "Saloon", place: null, words: "2 nut-free and 6 gluten-free meals", kind: "allergy" }]);
     expect(careGapsOf(only)).toEqual([]);
   });
+  it("sends the reader to a sheet whose setup has notes where its details name no need", () => {
+    const supper = (instructions: HallkeeperSheetV2["instructions"]): HallkeeperDay => study([
+      useOf({ booking: 72, event: 72, room: room("saloon"), title: "Supper", startsAt: bst(18), endsAt: bst(22), printed: [{ ...copyOf(oneAllergySheet("guest at a supper"), 72), instructions }] }),
+      studyWeddingUse(),
+    ]);
+    expect(careGapsOf(supper(null))).toEqual([
+      { text: "Nothing entered for Saloon", tone: "quiet" },
+      readNotes("Saloon"),
+    ]);
+    // One that names its needs is on the cover with them, as the wedding is.
+    expect(careGapsOf(supper(weddingSheet().instructions))).toEqual([]);
+    // Nobody is sent to a sheet that has none.
+    const plain = copyOf(oneAllergySheet("supper"), 73);
+    const without = { ...plain, floorPlan: null, phases: plain.phases.map((phase) => ({ ...phase, zones: phase.zones.map((zone) => ({ ...zone, rows: zone.rows.map((row) => ({ ...row, notes: "" })) })) })) };
+    expect(careGapsOf(study([
+      useOf({ booking: 73, event: 73, room: room("saloon"), title: "Supper", startsAt: bst(18), endsAt: bst(22), printed: [without] }),
+      studyWeddingUse(),
+    ]))).toEqual([{ text: "Nothing entered for Saloon", tone: "quiet" }]);
+  });
+
   it("names each contact's room when one event's rooms have different people", () => {
     const ceremony = weddingWith(63, { name: "Saloon ceremony layout" });
     ceremony.instructions = { ...instructionsOf(ceremony), dayOfContact: { name: "Ceremony lead", role: "Celebrant", phone: "", email: "" } };
@@ -841,3 +877,82 @@ describe("cards, care and people", () => {
 // The first four items the wedding's and the board meeting's stores list (sheetStoreList, group by group), then the rest as a count.
 const WEDDING_STORE: readonly string[] = ["11 × 6ft Round Table", "120 Chiavari Wedding Chair", "30 Parquet Dance Floor Panel", "11 Black Round Table Linen", "and 12 other kinds on its sheet"];
 const BOARD_STORE: readonly string[] = ["6 × 6ft Trestle Table", "10 Banquet Chair", "1 Laser Projector", "1 Projector Screen", "and 1 other kind on its sheet"];
+
+describe("how many each room is set for", () => {
+  const card = (day: HallkeeperDay): DayCard => cardOf(day, STUDY_WEDDING_TITLE);
+
+  it("gives the event's number under its own name, with those expected beside it where they differ", () => {
+    expect(card(weddingFor({ setFor: 130, expected: 126 })).guests).toEqual({ label: "Set for", value: "130", caption: "126 expected" });
+    expect(card(weddingFor({ setFor: 130, expected: 130 })).guests).toEqual({ label: "Set for", value: "130", caption: "" });
+    expect(card(weddingFor({ setFor: null, expected: 1250 })).guests).toEqual({ label: "Guests", value: "1,250", caption: "expected" });
+  });
+
+  it("says a number that is only the layout's is the layout's, on the card and on the board", () => {
+    const day = weddingFor({ setFor: null, expected: null });
+    expect(card(day).guests).toEqual({ label: "Layout for", value: "120", caption: "" });
+    expect(blockOf(day, STUDY_WEDDING_TITLE).label).toBe(`${STUDY_WEDDING_TITLE} · layout for 120`);
+    expect(blockOf(weddingFor({ setFor: 130, expected: 126 }), STUDY_WEDDING_TITLE).label).toBe(`${STUDY_WEDDING_TITLE} · 130`);
+    expect(blockOf(weddingFor({ setFor: null, expected: null }, 0), STUDY_WEDDING_TITLE)).toMatchObject({ label: STUDY_WEDDING_TITLE, notes: [{ text: "guests not set" }] });
+  });
+
+  it("says what an approved layout was approved with where the room is set for another number, and to set what is drawn", () => {
+    const another = card(weddingFor({ setFor: 130, expected: 126 }));
+    expect(another.approvedWith).toBe("This layout was approved with 120. Set what is drawn, and ask the duty manager.");
+    expect(another.state).toEqual({ text: "Approved with 120", tone: "alert" });
+    // Nobody has set the number, but more are expected than were drawn.
+    expect(card(weddingFor({ setFor: null, expected: 126 })).approvedWith).toContain("approved with 120.");
+    // The same number, fewer expected than were drawn, no number of the event's, none of the layout's, and a layout nobody has approved yet: nothing to say.
+    for (const day of [weddingFor({ setFor: 120, expected: 126 }), weddingFor({ setFor: null, expected: 110 }), weddingFor({ setFor: null, expected: null }), weddingFor({ setFor: 130, expected: null }, 0)]) {
+      expect(card(day)).toMatchObject({ approvedWith: null, state: { text: "Approved", tone: "approved" } });
+    }
+    expect(card(weddingFor({ setFor: 130, expected: null }, 120, false))).toMatchObject({ approvedWith: null, state: { text: "Draft", tone: "draft" } });
+  });
+
+  it("names each of two layouts that was approved with another number, and gives the largest where only the layouts have one", () => {
+    const two = (numbers: DayUse["numbers"]): DayCard => card(study([useOf({
+      booking: 64, event: 64, numbers, room: room("grand-hall"), title: STUDY_WEDDING_TITLE, startsAt: bst(14, 30), endsAt: bst(0, 30, 1),
+      printed: [weddingWith(64, { name: "Rounds" }), weddingWith(65, { name: "Banquet", guestCount: 140 }), weddingWith(66, { name: "Cabaret", guestCount: 130 })],
+    })]));
+    expect(two({ setFor: 130, expected: null }).approvedWith).toBe("The layout Banquet was approved with 140. The layout Rounds was approved with 120. Set what is drawn, and ask the duty manager.");
+    expect(two({ setFor: null, expected: null })).toMatchObject({ approvedWith: null, guests: { label: "Layout for", value: "140", caption: "largest of 3 layouts" } });
+  });
+
+  it("gives a booking with no layout, and one whose sheet is unavailable, its event's number", () => {
+    const use = { event: 67, room: room("saloon"), startsAt: bst(13), endsAt: bst(14), numbers: { setFor: 90, expected: null } };
+    const day = study([useOf({ ...use, booking: 67, title: "No layout yet" }), useOf({ ...use, booking: 68, title: "Unavailable", unavailable: ["A layout"] })]);
+    for (const title of ["No layout yet", "Unavailable"]) expect(cardOf(day, title)).toMatchObject({ guests: { label: "Set for", value: "90" }, approvedWith: null });
+    expect(countLine(dayCounts(day))).toBe("1 event · 1 room · 90 guests");
+  });
+
+  it("counts an event once at its own number, however many rooms and layouts it has, and never at the layouts' sum", () => {
+    expect(countLine(dayCounts(weddingInTwoRooms(130)))).toBe("1 event · 2 rooms · 130 guests");
+    // Nobody gave the event's: the largest that is drawn, once.
+    expect(countLine(dayCounts(weddingInTwoRooms(null)))).toBe("1 event · 2 rooms · 120 guests");
+  });
+
+  it("takes the number of each printed sheet from the same event as the card", () => {
+    const day = weddingFor({ setFor: 130, expected: 126 });
+    expect(printedOf(bookingOf(day, STUDY_WEDDING_TITLE)).eventNumbers).toEqual({ setFor: 130, expected: 126 });
+    expect(factsOf(printedOf(bookingOf(day, STUDY_WEDDING_TITLE)))[3]).toMatchObject({ label: "Set for", value: "130", caption: "126 expected · Dinner rounds" });
+  });
+});
+
+describe("a day in another year", () => {
+  it("says the year on a card whose event is on another day than the one printed, and none in the day's own year", () => {
+    const wedding = weddingWith(69, {});
+    const use = useOf({ booking: 69, event: 69, room: room("saloon"), title: "Late sheet", startsAt: bst(13), endsAt: bst(14) });
+    expect(cardsOf(dayOf(STUDY_DATE, "2025-12-30T09:00:00.000Z", [use]))[0]?.guestsIn.caption).toBe("Sat 24 Oct 2026 · UK time");
+    expect(cardsOf(dayOf(STUDY_DATE, STUDY_PRINTED_AT, [use]))[0]?.guestsIn.caption).toBe("Sat 24 Oct · UK time");
+    const printed = dayOf(STUDY_DATE, "2025-12-30T09:00:00.000Z", [useOf({ booking: 70, event: 70, room: room("saloon"), title: "Late sheet", startsAt: bst(14, 30), endsAt: bst(18), printed: [wedding] })]);
+    expect(cardsOf(printed)[0]?.guestsIn.caption).toBe("Sat 24 Oct 2026 · UK time");
+  });
+
+  it("says the year of an exhibition begun before the turn of the year, and of one that ends after it", () => {
+    const newYear = "2027-01-02";
+    const begun = useOf({ booking: 71, event: 71, continues: true, room: room("north-gallery"), title: "Exhibition", startsAt: "2026-12-30T09:00:00.000Z", endsAt: "2027-01-03T18:00:00.000Z" });
+    const day = dayOf(newYear, "2027-01-02T08:00:00.000Z", [begun]);
+    expect(blockOf(day, "Exhibition").labelParts.lead).toBe("From Wed 30 Dec 2026");
+    const ends = useOf({ booking: 72, event: 72, room: room("saloon"), title: "Late party", startsAt: "2026-12-31T20:00:00.000Z", endsAt: "2027-01-01T06:00:00.000Z" });
+    expect(blockOf(dayOf("2026-12-31", "2026-12-31T08:00:00.000Z", [ends]), "Late party").notes.at(-1)?.text).toBe("until Fri 1 Jan 2027 06:00");
+  });
+});

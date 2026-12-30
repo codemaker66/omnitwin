@@ -1,0 +1,2 @@
+src/__tests__/schedule-standing-postgres.test.ts
+src/__tests__/hand-payments-postgres.test.ts
