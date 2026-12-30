@@ -33,6 +33,11 @@
   color: #812f22;
 }
 
+/* The page keeps its links in the text low (AuthPage.css). This one is a button. */
+.sign-in-wait .vv-button {
+  min-height: 44px;
+}
+
 /* The form is laid out by the panel itself. */
 .sign-in-place {
   display: contents;

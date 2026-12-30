@@ -1,0 +1,108 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "xargs -d '\\n' node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 --no-warn-ignored < ../../.checks-lab/lint-api.txt"
+    },
+    {
+     "name": "types",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-core",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.core.json"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/studio-bridge",
+     "run": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/"
+    },
+    {
+     "name": "build",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.build.json && node -e \"import('./dist/index.js').then((made) => { if (typeof made.createBridge !== 'function') process.exit(1); })\""
+    },
+    {
+     "name": "the-one-file",
+     "dir": "packages/studio-bridge",
+     "run": "VITE_API_URL=https://api.example.test VITE_CLERK_PUBLISHABLE_KEY=\"pk_test_$(printf 'made-up.example.test$' | base64)\" node scripts/build.mjs"
+    },
+    {
+     "name": "the-kit-is-packed",
+     "dir": "packages/studio-bridge",
+     "run": "node scripts/pack-kit.mjs \"$LAB_OUT/kit\" && ls -l \"$LAB_OUT/kit\" \"$LAB_OUT/kit/fixtures\""
+    },
+    {
+     "name": "every-case",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/vitest/vitest.mjs run --reporter=default --reporter=json --outputFile.json=\"$LAB_OUT/every-case.json\""
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "links-and-paper-under-load",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh links-and-paper-under-load 3 3 src/__tests__/plan-share-links-postgres.test.ts"
+    },
+    {
+     "name": "numbers-of-an-older-plan-by-its-order",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh numbers-of-an-older-plan-by-its-order same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "numbers-by-the-old-label-in-the-new-planner",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh numbers-by-the-old-label-in-the-new-planner same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "numbers-read-from-another-field",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh numbers-read-from-another-field same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "numbers-not-drawn",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh numbers-not-drawn same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "numbers-under-the-pieces",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh numbers-under-the-pieces same src/__tests__/visitor-plan-pdf.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "numbers-of-stacked-tables",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh numbers-of-stacked-tables same src/__tests__/visitor-plan-pdf.test.ts",
+     "expect": "fail"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "suites-on-databases-of-their-own",
+     "tests": "api-own-databases.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "api-every-test-without-a-database",
+     "tests": "api-unit-all.txt",
+     "pkg": "api",
+     "workers": 2
+    }
+   ]
+  }
+ }
+}

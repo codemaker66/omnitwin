@@ -34,6 +34,10 @@ vi.mock("../services/cleanup.js", () => ({
   cleanupPreviewConfigurations: () => slowly(0),
   cleanupOrphanedFiles: () => Promise.resolve({ deleted: 0, kept: 0 }),
 }));
+vi.mock("../services/enquiry-versions.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../services/enquiry-versions.js")>(),
+  removeVersionsOfGoneEnquiries: () => slowly({ versions: 0, failed: 0, failedStates: [] }),
+}));
 vi.mock("../services/dietary-retention.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../services/dietary-retention.js")>(),
   removeLapsedDietaryNotes: () => slowly(NOTES),

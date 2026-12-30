@@ -82,6 +82,11 @@ function covers(face: SheetFace, text: string): boolean {
   return true;
 }
 
+/** Whether the face that this string would be set in holds each of its letters. */
+export function isSetWhole(text: string, preferred: SheetFace): boolean {
+  return covers(faceFor(text, preferred), text);
+}
+
 /**
  * The face a string should be set in: the preferred one when it has every
  * glyph, else Inter of the matching weight, which also sets Greek and
