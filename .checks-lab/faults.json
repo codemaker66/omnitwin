@@ -1,0 +1,20 @@
+{
+ "theirs-by-now-is-not-read-again": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "(save.chosen && theirs?.about.reader === \"link\" && record.about.reader !== \"link\")",
+  "to": "(save.chosen && theirs === undefined)",
+  "by": [
+   "records/event-details",
+   "protocol/event-details"
+  ]
+ },
+ "only-a-plan-still-read-by-its-link": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "record.about.reader !== \"link\")) fly(turn, \"load\");",
+  "to": "record.about.reader === \"link\")) fly(turn, \"load\");",
+  "by": [
+   "records/event-details",
+   "protocol/event-details"
+  ]
+ }
+}

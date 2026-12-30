@@ -14,6 +14,8 @@ import { projectPlanDocument } from "../plan-projection.js";
 import { planOpaqueGroupId } from "../plan-rows.js";
 import { TABLE_SETTING_TOKENS } from "../plan-table-service.js";
 import {
+  PLAN_BRIEF_TEXT_FIELDS,
+  PLAN_BRIEF_TEXT_ID,
   PLAN_ERASED_WORD,
   PLAN_LISTED_TEXT_FIELDS,
   PLAN_TEXT_BOUNDS,
@@ -114,7 +116,17 @@ const standing = (n: number) => ({
 const beside = {
   rigidGroups: { current: [[id(1), id(3)]], prior: [[id(4), id(5)]] },
   counts: { plannedGuests: 10 },
-  brief: null,
+  brief: {
+    title: "Winter dinner", date: "2027-01-23", guests: "96", exclusive: false,
+    schedule: [
+      { key: id(20), room: "grand-hall" as const, use: "Dinner", time: "19:00", fold: 0 as const, setup: "", finish: "", layout: "dinner" as const, guests: "", covers: "", coversReview: false },
+      { key: id(21), room: "saloon" as const, use: "Drinks", time: "18:00", fold: 0 as const, setup: "", finish: "", layout: "" as const, guests: "", covers: "", coversReview: false },
+    ],
+    flow: {
+      start: "saloon" as const, total: 96,
+      links: [{ from: "saloon" as const, to: "grand-hall" as const, kind: "timed" as const, unit: "everyone" as const, amount: 0, time: "18:50", end: "", duration: 10, fold: 0 as const, endFold: 0 as const }],
+    },
+  },
 };
 
 /** As it travels: a piece with one stack member, each with every field, and a table set. */
@@ -148,8 +160,14 @@ function planted<T>(document: T, path: string, value: unknown): T {
   return copy;
 }
 
-/** The piece or stack member a path of the two documents above is in. */
-const pieceAt = (path: string): string => (path.includes(".stacked[]") ? id(2) : id(1));
+/** The piece, stack member or activity a path of the two documents above is in, or the event itself. */
+const pieceAt = (path: string): string => {
+  if (path === "brief.title") return PLAN_BRIEF_TEXT_ID;
+  if (path.startsWith("brief.schedule")) return id(20);
+  return path.includes(".stacked[]") ? id(2) : id(1);
+};
+/** The brief's own texts, by their places in the schema. */
+const IN_THE_BRIEF = ["brief.schedule[].use", "brief.title"];
 const lastKey = (path: string): string => path.split(".").at(-1) as string;
 
 describe("the texts of a plan document", () => {
@@ -157,17 +175,17 @@ describe("the texts of a plan document", () => {
     // The schema was read, and deeply: these places are in it, and nothing is at a path with no name.
     const read = leaves(PlanDocumentV1Schema).map((leaf) => leaf.path);
     expect(read.length).toBeGreaterThan(40);
-    for (const place of ["schema", "room.pieces[].id", "room.pieces[].stacked[].notes", "room.tableSets[].ids[]", "rigidGroups.prior[][]", "counts.plannedGuests", "brief"]) {
+    for (const place of ["schema", "room.pieces[].id", "room.pieces[].stacked[].notes", "room.tableSets[].ids[]", "rigidGroups.prior[][]", "counts.plannedGuests", "brief.date", "brief.schedule[].key", "brief.flow.links[].kind"]) {
       expect(read).toContain(place);
     }
     expect(leaves(StoredPlanDocumentV1Schema).map((leaf) => leaf.path)).toContain("room.pieces[].stacked[].carried");
 
     // The places that take a full name or an address are exactly the listed texts, on a piece and on a stack member.
-    const listed = ["room.pieces[]", "room.pieces[].stacked[]"].flatMap((place) => PLAN_LISTED_TEXT_FIELDS.map((field) => `${place}.${field}`)).sort();
+    const listed = [...["room.pieces[]", "room.pieces[].stacked[]"].flatMap((place) => PLAN_LISTED_TEXT_FIELDS.map((field) => `${place}.${field}`)), ...IN_THE_BRIEF].sort();
     expect(placesThatHold(PlanDocumentV1Schema, "names")).toEqual(listed);
     // A stored document holds no note, and holds what the server kept for a piece, which may be anything.
-    const kept = ["room.pieces[]", "room.pieces[].stacked[]"]
-      .flatMap((place) => [...PLAN_LISTED_TEXT_FIELDS.filter((field) => field !== "notes"), "carried"].map((field) => `${place}.${field}`)).sort();
+    const kept = [...["room.pieces[]", "room.pieces[].stacked[]"]
+      .flatMap((place) => [...PLAN_LISTED_TEXT_FIELDS.filter((field) => field !== "notes"), "carried"].map((field) => `${place}.${field}`)), ...IN_THE_BRIEF].sort();
     expect(placesThatHold(StoredPlanDocumentV1Schema, "names")).toEqual(kept);
 
     // One kind of place takes a word of a person's choosing and nothing an erasure looks for: a group's id, which
@@ -217,15 +235,17 @@ describe("the texts of a plan document", () => {
       { id: id(1), field: "chairStyle", text: "Victoria" }, { id: id(1), field: "centerpiece", text: "Grand Flora" },
       { id: id(2), field: "notes", text: "A member's note" }, { id: id(2), field: "label", text: "Piece 2" },
       { id: id(2), field: "chairStyle", text: "Victoria" }, { id: id(2), field: "centerpiece", text: "Grand Flora" },
+      { id: "brief", field: "title", text: "Winter dinner" }, { id: id(20), field: "use", text: "Dinner" }, { id: id(21), field: "use", text: "Drinks" },
     ]);
+    expect(planListedTexts(PlanDocumentV1Schema.parse(planted(TRAVELLING, "brief.title", ""))).map(({ field }) => field)).not.toContain("title");
     const sparse = planted(planted(planted(TRAVELLING, "room.pieces[].chairStyle", null), "room.pieces[].centerpiece", ""), "room.pieces[].notes", "");
     expect(planListedTexts(PlanDocumentV1Schema.parse(sparse)).filter((one) => one.id === id(1))).toEqual([{ id: id(1), field: "label", text: "Piece 1" }]);
-    const none = PlanDocumentV1Schema.parse({ ...TRAVELLING, room: { pieces: [], tableSets: null } });
+    const none = PlanDocumentV1Schema.parse({ ...TRAVELLING, room: { pieces: [], tableSets: null }, brief: null });
     expect(planListedTexts(none)).toEqual([]);
   });
 
   it("each listed text is clipped to its own bound", () => {
-    expect(Object.keys(PLAN_TEXT_BOUNDS).sort()).toEqual([...PLAN_LISTED_TEXT_FIELDS].sort());
+    expect(Object.keys(PLAN_TEXT_BOUNDS).sort()).toEqual([...PLAN_LISTED_TEXT_FIELDS, ...PLAN_BRIEF_TEXT_FIELDS].sort());
     for (const field of PLAN_LISTED_TEXT_FIELDS) {
       const bound = PLAN_TEXT_BOUNDS[field];
       // The bound is the schema's own: the place takes a text that long and refuses one longer.
@@ -251,7 +271,37 @@ describe("the texts of a plan document", () => {
       expect(place.safeParse(`${clipped}a`).success, field).toBe(false);
       expect(clipListedText(field, clipped), field).toBe(clipped);
     }
-    expect(PLAN_TEXT_BOUNDS).toEqual({ notes: 500, label: 80, chairStyle: 40, centerpiece: 80 });
+    expect(PLAN_TEXT_BOUNDS).toEqual({ notes: 500, label: 80, chairStyle: 40, centerpiece: 80, title: 80, use: 30 });
+  });
+
+  it("the event's texts are clipped as Studio counts them, with no room at their ends and no half of a pair", () => {
+    for (const field of PLAN_BRIEF_TEXT_FIELDS) {
+      const bound = PLAN_TEXT_BOUNDS[field];
+      const place = leaves(PlanDocumentV1Schema).find((leaf) => leaf.path === IN_THE_BRIEF.find((path) => path.endsWith(field)))?.schema as z.ZodType;
+      const takes = (text: string): boolean => place.safeParse(text).success;
+      expect([takes("x".repeat(bound)), takes("x".repeat(bound + 1)), takes(" x"), takes("x ")], field).toEqual([true, false, false, false]);
+      expect(clipListedText(field, "x".repeat(bound + 9)), field).toBe("x".repeat(bound));
+      expect(clipListedText(field, `  ${"x".repeat(bound)}`), field).toBe("x".repeat(bound));
+      // A pair counts twice here, so half of the bound of them fits, and one that would be cut in half is left out.
+      const faces = "😀".repeat(bound / 2);
+      expect([takes(faces), takes(`${faces}😀`)], field).toEqual([true, false]);
+      expect(clipListedText(field, `${faces}😀`), field).toBe(faces);
+      expect(clipListedText(field, `a${faces}`), field).toBe(`a${"😀".repeat(bound / 2 - 1)}`);
+      // What the cut leaves at the end is trimmed again.
+      expect(clipListedText(field, `${"x".repeat(bound - 1)} and more`), field).toBe("x".repeat(bound - 1));
+      for (const fits of ["x", "Dinner", faces]) expect(clipListedText(field, fits), field).toBe(fits);
+    }
+  });
+
+  it("an erasure that leaves nothing of the event leaves no brief, and an activity is always called something", () => {
+    const named = (more: Record<string, unknown>): StoredPlanDocumentV1 => StoredPlanDocumentV1Schema.parse({ ...STORED, brief: { ...beside.brief, ...more } });
+    expect(rewriteStoredTexts(named({ title: NAME, date: "", guests: "", schedule: [], flow: undefined }), () => "").stored.brief).toBeNull();
+    expect(rewriteStoredTexts(named({ title: NAME }), () => "").stored.brief).toMatchObject({ title: "", date: "2027-01-23", schedule: [{ use: PLAN_ERASED_WORD }, { use: PLAN_ERASED_WORD }] });
+    // Only an activity names them: that is a change, and the event's name and everything beside it stand.
+    const one = rewriteStoredTexts(StoredPlanDocumentV1Schema.parse(planted(STORED, "brief.schedule[].use", `Toast by ${NAME}`)), erase);
+    expect(one.changed).toBe(true);
+    expect(one.stored).toEqual(planted(STORED, "brief.schedule[].use", `Toast by ${PLAN_ERASED_WORD}`));
+    expect(one.stored.brief?.schedule[1]).toBe(rewriteStoredTexts(one.stored, erase).stored.brief?.schedule[1]);
   });
 
   it("a rewrite changes listed texts, group ids and carried texts only, and leaves a valid stored document", () => {
@@ -270,6 +320,7 @@ describe("the texts of a plan document", () => {
     // piece's id, setting or fixed word.
     expect([...given].sort()).toEqual([
       `${NAME}'s table`, "Victoria", "Grand Flora", "Piece 2", "Victoria", `Flowers from ${NAME}`, NAME, "kept", "MoragErasable", "grp-1",
+      "Winter dinner", "Dinner", "Drinks",
     ].sort());
     const expected = planted(planted(planted(withNames,
       "room.pieces[].label", `${PLAN_ERASED_WORD}'s table`),

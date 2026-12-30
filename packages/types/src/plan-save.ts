@@ -96,8 +96,8 @@ export interface PlanSaveAnswer { readonly data: {
 export interface PlanStateAnswer { readonly data: {
   readonly revision: number; readonly removals: number; readonly notesRemovedAt: number;
   readonly reviewStatus: ConfigurationReviewStatus;
-  /** Both as in the load's `review` (plan-envelope.ts). */
-  readonly sentAt: string | null; readonly savedSinceSent: boolean | null;
+  /** All three as in the load's `review` (plan-envelope.ts). */
+  readonly answeredAt: string | null; readonly sentAt: string | null; readonly savedSinceSent: boolean | null;
   readonly access: { readonly mode: "edit" | "view"; readonly viewReason: PlanViewReason | null; readonly withheld: readonly PlanWithheldSection[] };
   readonly savedAt: string; readonly guests: null;
   /** Proposed for the contract's section 3.10. */
@@ -112,7 +112,7 @@ export const PlanSaveAnswerSchema: z.ZodType<PlanSaveAnswer> = z.strictObject({ 
 }) });
 export const PlanStateAnswerSchema: z.ZodType<PlanStateAnswer> = z.strictObject({ data: z.strictObject({
   revision: RevisionSchema, removals: CountSchema, notesRemovedAt: CountSchema,
-  reviewStatus: ConfigurationReviewStatusSchema, sentAt: MomentSchema.nullable(), savedSinceSent: z.boolean().nullable(),
+  reviewStatus: ConfigurationReviewStatusSchema, answeredAt: MomentSchema.nullable(), sentAt: MomentSchema.nullable(), savedSinceSent: z.boolean().nullable(),
   access: z.strictObject({ mode: z.enum(["edit", "view"]), viewReason: PlanViewReasonSchema.nullable(), withheld: z.array(PlanWithheldSectionSchema) }),
   savedAt: MomentSchema, guests: z.null(), serverNow: MomentSchema,
 }) });
@@ -146,7 +146,8 @@ export type PreviousSaveLanded =
 export interface RevisionConflictDetails {
   readonly expectedRevision: number; readonly currentRevision: number;
   readonly changedAt: string | null;
-  readonly changedBy: { readonly userId: string | null; readonly name: string | null } | null;
+  /** `you`: whoever is told made it themselves, on another device or in another window. */
+  readonly changedBy: { readonly userId: string | null; readonly name: string | null; readonly you?: boolean | undefined } | null;
   readonly previousSaveLanded: PreviousSaveLanded }
 export interface WordsRemovedDetails { readonly removals: number; readonly notesRemovedAt: number }
 export interface IdentityTakenDetails { readonly identities: readonly string[] }
@@ -156,7 +157,7 @@ export interface RateLimitedDetails { readonly retryAfterSeconds: number }
 export const RevisionConflictDetailsSchema: z.ZodType<RevisionConflictDetails> = z.strictObject({
   expectedRevision: RevisionSchema, currentRevision: RevisionSchema,
   changedAt: MomentSchema.nullable(),
-  changedBy: z.strictObject({ userId: z.string().nullable(), name: z.string().nullable() }).nullable(),
+  changedBy: z.strictObject({ userId: z.string().nullable(), name: z.string().nullable(), you: z.boolean().optional() }).nullable(),
   previousSaveLanded: z.discriminatedUnion("state", [
     z.strictObject({ state: z.literal("none") }),
     z.strictObject({ state: z.literal("landed"), saveId: SaveIdSchema, revision: RevisionSchema }),

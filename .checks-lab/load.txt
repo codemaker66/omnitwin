@@ -1,0 +1,7 @@
+src/__tests__/protocol/event-details.test.ts
+src/__tests__/records/event-details.test.ts
+src/__tests__/protocol/from-nobody.test.ts
+src/__tests__/records/from-nobody.test.ts
+src/__tests__/protocol/late-answer.test.ts
+src/__tests__/protocol/beside-another-tab.test.ts
+src/__tests__/protocol/nobodys-versions.test.ts
