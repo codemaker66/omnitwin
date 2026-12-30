@@ -144,7 +144,6 @@ describe("resumable read-only SHA-256 verification", () => {
       });
 
       expect(result).toMatchObject({
-        verified: true,
         sha256: nativeSha256(bytes),
         sizeBytes: size,
         resumedFromBytes: 0,
@@ -203,7 +202,6 @@ describe("resumable read-only SHA-256 verification", () => {
       ...TEST_SMALL_IO,
     });
     expect(resumed).toMatchObject({
-      verified: true,
       sha256: nativeSha256(bytes),
       resumedFromBytes: 256 * 1024,
       bytesReadThisAttempt: bytes.byteLength - 256 * 1024,

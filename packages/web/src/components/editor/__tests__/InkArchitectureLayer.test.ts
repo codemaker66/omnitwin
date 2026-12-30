@@ -49,7 +49,6 @@ describe("buildInkSegments", () => {
       expect(y === lift || y === ceilingY).toBe(true);
     }
 
-    // The far corner (10 m, 10 m) lands at render-space (20, 20).
     const corner = Math.fround(toRenderSpace(10));
     expect(points.some(([x, , z]) => x === corner && z === corner)).toBe(true);
   });

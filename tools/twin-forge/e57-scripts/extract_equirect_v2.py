@@ -18,7 +18,7 @@ compositing:
   'az negated' was an artifact of the missing v-flip). Result: truth in
   the SCANNER frame on the scanner_pano_dirs grid. Because the output
   world raster is also +az-columns, a CORRECT output JPG reads
-  flat-MIRRORED - matching the viewer contract (EQUIRECT_U_FLIP=false:
+  flat-MIRRORED - matching the viewer contract (no flip in PanoStage.tsx:
   in-view rightward = decreasing az un-mirrors it; twin-visual-check.mjs:
   'the raw equirect JPGs are the horizontal MIRROR of Matterport's flat
   raster by convention; the viewer renders them true').

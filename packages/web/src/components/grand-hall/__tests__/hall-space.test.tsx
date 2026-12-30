@@ -20,7 +20,8 @@ vi.mock("../../../hooks/use-trades-hall-venue.js", () => ({
   },
 }));
 
-const { isModelledGrandHall, useModelledGrandHall } = await import("../hall-space.js");
+const { useModelledGrandHall } = await import("../hall-space.js");
+const { isModelledGrandHall } = await import("../hall-identity.js");
 const { isRecordedGrandHall } = await import("../../../data/room-geometries.js");
 const { useEditorStore } = await import("../../../stores/editor-store.js");
 
@@ -62,19 +63,6 @@ describe("isModelledGrandHall", () => {
     for (const space of [hallSpace(), hallSpace(EDITED), SECOND_SPACE, OTHER_VENUES_HALL, hallSpace(RECORDED, { name: "Saloon" })]) {
       for (const read of [true, null, false]) expect(isModelledGrandHall(space, read)).toBe(isRecordedGrandHall(space, read));
     }
-  });
-
-  it.each([true, null])("models the recorded row while the venue read is %s", (read) => {
-    expect(isModelledGrandHall(hallSpace(), read)).toBe(true);
-  });
-
-  it.each([
-    ["an edited row, one corner moved 1 cm", hallSpace(EDITED), true],
-    ["a second Trades Hall space named Grand Hall, with its own outline", SECOND_SPACE, true],
-    ["another venue's hall while its venue read is still out", OTHER_VENUES_HALL, null],
-    ["the recorded row once the venue read says another venue", hallSpace(), false],
-  ] as const)("models no hall for %s", (_what, space, read) => {
-    expect(isModelledGrandHall(space, read)).toBe(false);
   });
 });
 

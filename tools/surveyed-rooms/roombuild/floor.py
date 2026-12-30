@@ -1,14 +1,14 @@
-"""The floor photograph: flatten-floor.py and pack-floor.py driven by a room config.
+"""The floor photograph, flattened and packed.
 
-flatten: divides out the polished floor's mid-scale blotches (masked blurs over the floor proper),
-rolls off broad glare, then refills the boards beneath poorly seen stations (the config's
+flatten: divides out the polished floor's mid-scale blotches, about 1 m across (masked blurs over the
+floor proper; what is finer than about 0.35 m, the boards, or broader than about 2.5 m stays), rolls
+off broad glare, then refills the boards beneath poorly seen stations (the config's
 floor-refill discs, then proj/floor-patches.json) from the same boards refill.shift along their
-run, towards the middle. gauss1d, blur and masked_blur are flatten-floor.py's own statements (it
-runs at import, so they are copied, and the tests compare them with the original). Gates the
-Grand Hall never opens: B17 (no refill.shift: no refills), B18 (the outline is not a rectangle:
-texels outside it leave the floor mask before the blurs), B19 (boards run along z: the refill
-rolls along rows), B29 (a floor-patch edit: a rectangle of the flattened floor taken from the same
-floor a stated way off, after the refills and whether or not there is a refill.shift; patch_floor).
+run, towards the middle. Gates the Grand Hall never opens: B17 (no refill.shift: no refills), B18
+(the outline is not a rectangle: texels outside it leave the floor mask before the blurs), B19
+(boards run along z: the refill rolls along rows), B29 (a floor-patch edit: a rectangle of the
+flattened floor taken from the same floor a stated way off, after the refills and whether or not
+there is a refill.shift; patch_floor).
 pack: the flattened floor at each survey.outputs.floor size.
 """
 import json

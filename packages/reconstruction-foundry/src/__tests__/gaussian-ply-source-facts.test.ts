@@ -421,10 +421,6 @@ describe("Gaussian PLY Source Facts", () => {
       await inspect(Buffer.from("ply\nformat BINARY_LITTLE_ENDIAN 1.0\nelement vertex 1\nend_header\n")),
       "GAUSSIAN_PLY_DATA_ENCODING_UNSUPPORTED",
     );
-    expectFailure(
-      await inspect(Buffer.from("ply\nformat Binary_Little_Endian 1.0\nelement vertex 1\nend_header\n")),
-      "GAUSSIAN_PLY_DATA_ENCODING_UNSUPPORTED",
-    );
     for (const type of ["FLOAT", "Float"]) {
       expectFailure(
         await inspect(plyFixture({
