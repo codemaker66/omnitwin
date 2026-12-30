@@ -1,0 +1,7 @@
+/* Where the venue's clients pay (T-NNN): the billing details' own sheet, with
+   the question before a save in its forest panel. */
+.pay-to__said { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+.venue-rule p.pay-to__asks { font: 400 20px/1.45 var(--house-serif); overflow-wrap: anywhere; }
+.pay-to__asks strong { font-weight: 600; }
+.pay-to .venue-rule__panel:focus { outline: none; }
+.pay-to .venue-rule__panel:focus-visible { outline: var(--vv-focus-ring); outline-offset: 3px; }

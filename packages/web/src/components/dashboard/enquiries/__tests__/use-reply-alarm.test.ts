@@ -153,6 +153,17 @@ describe("useReplyAlarm", () => {
     expect(result.current.overdueSince.size).toBe(2);
   });
 
+  it("keeps whoever may not know what was decided apart from those who wait for a first reply", async () => {
+    const at = (hours: number): string => iso(NOW - hours * HOUR);
+    getReplyAlarm.mockResolvedValue(alarm({
+      overdue: 3, untold: 2, enquiries: [{ id: "waits", arrivedAt: at(30) }, { id: "told-nothing", arrivedAt: at(40), untold: true }], longest: { id: "oldest", arrivedAt: at(90), untold: true },
+    }));
+    const { result } = renderHook(() => useReplyAlarm("venue-1", 0));
+    await flush();
+    expect([...result.current.overdueSince.keys()]).toEqual(["waits"]);
+    expect([...result.current.untold]).toEqual(["told-nothing", "oldest"]);
+  });
+
   it("stops waiting when the desk closes: the read, the timer and the listener all end", async () => {
     getReplyAlarm.mockResolvedValue(alarm({ nextDueAt: iso(NOW + MINUTE) }));
     const added = vi.spyOn(document, "addEventListener");

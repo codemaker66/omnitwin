@@ -84,7 +84,7 @@ describe.skipIf(testUrl === undefined)("proposal announcements cannot fail a sav
     schema.venues, schema.configurations, schema.events, schema.eventConfigurationLinks,
     schema.handoffPacks, schema.eventPlanChanges, schema.eventPlanNotifications,
     schema.eventPlanNotificationReads, schema.eventPlanChangeAcknowledgements,
-    schema.opportunities, schema.enquiries,
+    schema.opportunities, schema.enquiries, schema.venueBillingDetails,
     // A proposal WITH a configuration makes the versions route resolve a
     // layout snapshot, which reads these three. Without them the route 500s
     // for a reason that has nothing to do with announcements, and the suite

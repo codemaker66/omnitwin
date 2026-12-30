@@ -1,0 +1,73 @@
+import { z } from "zod";
+import { tidyLine } from "./billing-details.js";
+import { refuseUnstorable } from "./event-day-ops.js";
+
+// ---------------------------------------------------------------------------
+// Where a venue's clients pay by bank transfer (T-NNN): the name on the
+// account, its sort code and its number, kept once in Venue settings and read
+// by a client beside what is due. All three or none.
+//
+// Only the way they are written is checked. Nothing here can tell whose
+// account it is, and nothing that shows them may say that somebody has.
+// ---------------------------------------------------------------------------
+
+export const ACCOUNT_NAME_MAX = 140;
+
+/** Who may change them: the venue's own administrators. A manager sets prices and terms, not where the money goes. */
+export const PAY_TO_ROLES = ["admin"] as const;
+
+/** What is said at a field that cannot be saved as it is. */
+export const PAY_TO_REFUSALS = {
+  accountName: "Give the name on the account.",
+  sortCode: "A sort code is six digits, like 12-34-56.",
+  accountNumber: "An account number is eight digits. Put a nought in front of seven.",
+} as const;
+export const PAY_TO_FIELDS = ["accountName", "sortCode", "accountNumber"] as const;
+
+/** A number as it is kept, from however it was typed or pasted: no space, no hyphen or dash, and no mark that cannot be seen. */
+const bare = (text: string): string => text.replace(/[\s\p{Pd}\p{Cf}\u2212]/gu, "");
+
+const sixDigits = z.string().regex(/^[0-9]{6}$/u, PAY_TO_REFUSALS.sortCode);
+const eightDigits = z.string().regex(/^[0-9]{8}$/u, PAY_TO_REFUSALS.accountNumber);
+
+/** The details as a page may show them: whole, the two numbers in digits alone. */
+export const ClientPayToSchema = z.object({ accountName: z.string().min(1), sortCode: sixDigits, accountNumber: eightDigits });
+export type ClientPayTo = z.infer<typeof ClientPayToSchema>;
+
+/** "12-34-56", as it is shown, said and copied. */
+export function sortCodeWords(sortCode: string): string {
+  return sortCode.replace(/^([0-9]{2})([0-9]{2})([0-9]{2})$/u, "$1-$2-$3");
+}
+
+/** The details as every colleague who writes quotes reads them. */
+export const VenuePayToSchema = z.object({
+  /** Null while nobody has given any, and once they were taken away. */
+  payTo: ClientPayToSchema.nullable(),
+  /** Goes up with each change; 0 before the first. */
+  revision: z.number().int().nonnegative(),
+  updatedAt: z.iso.datetime({ offset: true }).nullable(),
+  /** The colleague's name, or FORMER_COLLEAGUE; null before the first change. */
+  updatedBy: z.string().nullable(),
+  /** A test venue takes no money, so its clients are shown none of this. */
+  testVenue: z.boolean(),
+});
+export type VenuePayTo = z.infer<typeof VenuePayToSchema>;
+
+/** A save of all three, or of three nulls, which takes them away. An empty field is refused: it never takes anything away. */
+export const SaveVenuePayToSchema = z.object({
+  accountName: z.string().transform(tidyLine)
+    .pipe(z.string().min(1, PAY_TO_REFUSALS.accountName).max(ACCOUNT_NAME_MAX, `The name can have ${String(ACCOUNT_NAME_MAX)} characters at most.`).superRefine(refuseUnstorable))
+    .nullable(),
+  sortCode: z.string().transform(bare).pipe(sixDigits).nullable(),
+  accountNumber: z.string().transform(bare).pipe(eightDigits).nullable(),
+  /** The revision the page showed. */
+  revision: z.number().int().nonnegative(),
+}).strict().superRefine((sent, ctx) => {
+  const missing = PAY_TO_FIELDS.filter((field) => sent[field] === null);
+  if (missing.length === PAY_TO_FIELDS.length) return;
+  for (const field of missing) ctx.addIssue({ code: "custom", path: [field], message: PAY_TO_REFUSALS[field] });
+});
+export type SaveVenuePayTo = z.input<typeof SaveVenuePayToSchema>;
+
+/** The code of a save made over details that were changed since the page read them. Its details are the ones that stand (VenuePayToSchema). */
+export const PAY_TO_CHANGED = "PAY_TO_CHANGED";

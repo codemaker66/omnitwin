@@ -206,9 +206,24 @@ describe("the timeline", () => {
       ["Note", FROM_ENQUIRY.body],
       ["Catherine Tait moved it to New.", null],
       ["Catherine Tait moved it to Qualified.", null],
-      ["Note", "Rang about the piper."],
-      ["Note", "Sent the menus."],
+      ["Call", "Rang about the piper."],
+      ["Email", "Sent the menus."],
       ["Catherine Tait opened the deal.", "Brought over from the old diary"],
+    ]);
+  });
+
+  it("says of a note what it was, which way a call went, and who wrote it down", () => {
+    expect(told([], [
+      activity({ id: "in", type: "call", direction: "in", createdByName: "Struan Lomond", body: "Wants 120 chairs.", createdAt: "2026-09-24T10:00:00.000Z" }),
+      activity({ id: "out", type: "call", direction: "out", createdByName: "Struan Lomond", body: "Told her the price.", createdAt: "2026-09-23T10:00:00.000Z" }),
+      activity({ id: "note", direction: null, createdByName: "Catherine Tait", createdAt: "2026-09-22T10:00:00.000Z" }),
+      activity({ id: "nobody", type: "call", direction: "in", createdByName: null, body: "Rang twice.", createdAt: "2026-09-21T10:00:00.000Z" }),
+    ])).toEqual([
+      ["They rang us, written down by Struan Lomond", "Wants 120 chairs."],
+      ["We rang them, written down by Struan Lomond", "Told her the price."],
+      ["Note, written down by Catherine Tait", "Prefers a later start."],
+      ["They rang us", "Rang twice."],
+      ["The deal was opened.", null],
     ]);
   });
 
