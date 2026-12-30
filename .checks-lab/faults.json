@@ -1,0 +1,912 @@
+{
+ "invoice-the-pennies-over-go-to-the-first-rows": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "a.remainder === b.remainder ? a.index - b.index : a.remainder < b.remainder ? 1 : -1",
+  "to": "a.index - b.index"
+ },
+ "invoice-of-two-equal-remainders-the-later-gets-the-penny": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "a.remainder === b.remainder ? a.index - b.index",
+  "to": "a.remainder === b.remainder ? b.index - a.index"
+ },
+ "invoice-the-division-loses-pence-at-large-sums": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "    const product = BigInt(amountMinor) * BigInt(one);",
+  "to": "    const product = BigInt(amountMinor * one);"
+ },
+ "invoice-a-part-takes-more-vat-than-there-is": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "Math.max(Math.min(vatMinor, own), ",
+  "to": "Math.max(own, "
+ },
+ "invoice-more-vat-is-left-than-money": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "Math.max(Math.min(vatMinor, own), vatMinor - (grossMinor - part))",
+  "to": "Math.min(vatMinor, own)"
+ },
+ "invoice-the-rates-stand-in-the-order-of-the-lines": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "return [...byRate.values()].sort((a, b) => (b.rate?.basisPoints ?? 0) - (a.rate?.basisPoints ?? 0) || place(a) - place(b));",
+  "to": "return [...byRate.values()];"
+ },
+ "invoice-rates-of-nought-stand-in-the-order-of-the-lines": {
+  "file": "packages/types/src/invoice.ts",
+  "from": " || place(a) - place(b));",
+  "to": ");"
+ },
+ "invoice-what-a-line-pays-leaves-its-vat-out": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "+ linePaysMinor(quote, line), vatMinor: (at",
+  "to": "+ line.lineTotalMinor, vatMinor: (at"
+ },
+ "invoice-two-rates-of-nought-are-one": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "rate === null ? \"none\" : `${rate.treatment} ${String(rate.basisPoints)}`",
+  "to": "rate === null ? \"none\" : String(rate.basisPoints)"
+ },
+ "invoice-a-payment-that-is-due-today-is-not-yet-on-the-paper": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "countsFrom <= today ? index",
+  "to": "countsFrom < today ? index"
+ },
+ "invoice-a-paper-is-due-before-it-is-issued": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "dueOn: day < today ? today : day,",
+  "to": "dueOn: day,"
+ },
+ "invoice-the-newest-money-belongs-to-the-oldest-invoice": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "(a.on < b.on ? -1 : a.on > b.on ? 1 : 0)",
+  "to": "(a.on < b.on ? 1 : a.on > b.on ? -1 : 0)"
+ },
+ "invoice-what-was-given-back-is-still-there": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "total(money.received) - total(money.back) - sum(stands, toPayOf)",
+  "to": "total(money.received) - sum(stands, toPayOf)"
+ },
+ "invoice-two-payments-of-one-day-are-two-rows": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "return [...once.values()];",
+  "to": "return money;"
+ },
+ "invoice-cash-and-card-of-one-day-are-one-row": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "once.set(`${on} ${how}`, { on, how, amountMinor: (once.get(`${on} ${how}`)",
+  "to": "once.set(on, { on, how, amountMinor: (once.get(on)"
+ },
+ "invoice-money-of-the-day-of-issue-has-a-day-of-tax-of-its-own": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "if (on < today && (eventDay",
+  "to": "if (on <= today && (eventDay"
+ },
+ "invoice-money-after-the-event-has-a-day-of-tax-of-its-own": {
+  "file": "packages/types/src/invoice.ts",
+  "from": " && (eventDay === null || on < eventDay)) dated",
+  "to": ") dated"
+ },
+ "invoice-the-price-of-one-is-rounded-to-pence": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "const [figure, decimals] = inPence % whole === 0 ? [inPence / whole, 2] : [Math.floor((2 * inPence * 100 + whole) / (2 * whole)), 4];",
+  "to": "const [figure, decimals] = [Math.floor((2 * inPence + whole) / (2 * whole)), 2];"
+ },
+ "invoice-the-price-of-one-has-its-vat-in-it": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "quote.vat?.basis === \"included\" ? line.vat?.rateBasisPoints ?? 0 : 0)",
+  "to": "0)"
+ },
+ "invoice-the-price-of-one-before-vat-is-lessened-by-it": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "quote.vat?.basis === \"included\" ? line.vat?.rateBasisPoints ?? 0 : 0)",
+  "to": "line.vat?.rateBasisPoints ?? 0)"
+ },
+ "invoice-a-long-row-stops-in-the-middle-of-nothing": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "if (longer.length + (index === items.length - 1 ? 0 : others.length) > INVOICE_ROW_WORDS_MAX)",
+  "to": "if (longer.length > INVOICE_ROW_WORDS_MAX)"
+ },
+ "invoice-a-row-names-what-is-free": {
+  "file": "packages/types/src/invoice.ts",
+  "from": " && line.lineTotalMinor > 0).map",
+  "to": ").map"
+ },
+ "invoice-a-row-names-an-item-twice": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "[...new Set(items)]",
+  "to": "items"
+ },
+ "invoice-a-row-names-the-items-of-every-rate": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "keyOf(rateOf(line)) === keyOf(amount.rate) && line",
+  "to": "line"
+ },
+ "invoice-a-kept-deposit-is-called-a-balance": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "event.goingAhead ? asked.names ?? \"Balance\" : \"Payment received\"",
+  "to": "asked.names ?? \"Balance\""
+ },
+ "invoice-a-typed-day-is-taken-for-a-payment-that-has-its-own": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "const day = agreedDay ?? from.dueOn ?? today;",
+  "to": "const day = from.dueOn ?? agreedDay ?? today;"
+ },
+ "invoice-a-day-that-has-passed-is-taken": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "from.dueOn === null || from.dueOn < today)",
+  "to": "from.dueOn === null)"
+ },
+ "invoice-a-venue-that-has-left-vat-goes-on": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "const otherwise = registered !== statesVat(quote);",
+  "to": "const otherwise = registered && !statesVat(quote);"
+ },
+ "invoice-a-name-of-spaces-is-a-name": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "words === null || words.trim() === \"\" ? null",
+  "to": "words === null ? null"
+ },
+ "invoice-a-test-has-bank-details": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "payTo: from.test ? null : from.payTo,",
+  "to": "payTo: from.payTo,"
+ },
+ "invoice-rows-a-penny-off-are-read": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "if ([...left.values()].some(({ gross, vat }) => gross !== 0 || vat !== 0))",
+  "to": "if ([...left.values()].reduce((all, { gross }) => all + gross, 0) !== 0)"
+ },
+ "invoice-a-row-s-own-sums-are-not-looked-at": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "if (netMinor + vatMinor !== grossMinor) ctx",
+  "to": "if (netMinor + vatMinor > grossMinor + 1) ctx"
+ },
+ "invoice-only-the-total-is-looked-at": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "if (content.netMinor !== sum(amounts, (one) => one.netMinor) || content.vatMinor !== sum(amounts, (one) => one.vatMinor) || totalMinor",
+  "to": "if (totalMinor"
+ },
+ "invoice-vat-on-what-is-exempt-is-read": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "if (vatMinor > 0 && (rate?.basisPoints ?? 0) === 0) ctx",
+  "to": "if (vatMinor > 0 && rate === null) ctx"
+ },
+ "invoice-a-rate-without-the-venue-s-number-is-read": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "if ((content.from.vatNumber !== null) !== rated)",
+  "to": "if (content.from.vatNumber !== null && !rated)"
+ },
+ "invoice-a-number-without-a-rate-is-read": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "if ((content.from.vatNumber !== null) !== rated)",
+  "to": "if (content.from.vatNumber === null && rated)"
+ },
+ "invoice-one-rate-twice-is-read": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "if (new Set(amounts.map(({ rate }) => keyOf(rate))).size !== amounts.length)",
+  "to": "if (amounts.length > 8)"
+ },
+ "invoice-bank-details-on-a-test-are-read": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "if (content.test && content.payTo !== null)",
+  "to": "if (content.test && content.payTo === null && totalMinor < 0)"
+ },
+ "invoice-more-received-than-it-is-for-is-read": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "if (sum(received, ({ amountMinor }) => amountMinor) > totalMinor)",
+  "to": "if (received.length > 1_000)"
+ },
+ "invoice-words-with-a-space-too-many-are-read": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "words === words.trim()",
+  "to": "words.trim() !== \"\""
+ },
+ "invoice-the-hash-is-not-made-again": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "return read.success && invoicePaperDigest(read.data) === hash ? read.data : null;",
+  "to": "return read.success && hash !== \"\" ? read.data : null;"
+ },
+ "invoice-the-day-of-an-earlier-paper-is-not-asked-for": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "one.issuedOn === null || one.issuedOn > issuedOn",
+  "to": "one.issuedOn !== null && one.issuedOn > issuedOn"
+ },
+ "invoice-a-number-that-its-label-does-not-have-is-read": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "if (!label.endsWith(String(number).padStart(4, \"0\")))",
+  "to": "if (label === \"\")"
+ },
+ "invoice-what-is-seen-and-what-is-issued-have-one-hash": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "export const INVOICE_CONTENT_DIGEST_PREFIX = \"venviewer.invoice-content.v1:\";",
+  "to": "export const INVOICE_CONTENT_DIGEST_PREFIX = \"venviewer.invoice-paper.v1:\";"
+ },
+ "invoice-only-the-first-late-payment-is-on-the-paper": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "(countsFrom !== null && countsFrom <= today ? index : latest), 0)",
+  "to": "(countsFrom === \"\" ? index : latest), 0)"
+ },
+ "invoice-two-late-payments-are-due-on-the-day-of-the-first": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "day: its.length > 1 ? today : its[0]?.countsFrom ?? null,",
+  "to": "day: its[0]?.countsFrom ?? null,"
+ },
+ "invoice-what-is-invoiced-does-not-fill-the-payments": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "return { number: index + 1, name, countsFrom, filledMinor: has + more, amountMinor: amountMinor - has - more };",
+  "to": "return { number: index + 1, name, countsFrom, filledMinor: has, amountMinor: amountMinor - has };"
+ },
+ "invoice-a-payment-s-own-invoice-does-not-fill-it": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "const has = own.get(index + 1) ?? 0;",
+  "to": "const has = 0;"
+ },
+ "invoice-the-rest-of-a-payment-is-called-by-its-whole-name": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "(filledMinor > 0 ? `${index",
+  "to": "(filledMinor > 1e12 ? `${index"
+ },
+ "invoice-a-payment-that-has-its-invoice-is-asked-for-with-those-round-it": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "}).filter(({ amountMinor }) => amountMinor > 0);\n  const until",
+  "to": "}).filter(({ amountMinor }) => amountMinor >= 0);\n  const until"
+ },
+ "invoice-elsewhere-two-late-payments-are-one-paper": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "const until = one ? 0 : open.reduce",
+  "to": "const until = one && open.length < 0 ? 0 : open.reduce"
+ },
+ "invoice-elsewhere-the-invoices-here-count": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "standing(from.part === null ? from.earlier : asAgreed",
+  "to": "standing(from.part === null || from.earlier.length > 0 ? from.earlier : asAgreed"
+ },
+ "invoice-elsewhere-the-earlier-payments-take-their-vat-from-the-whole": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "open = leftOf(open, taken);\n    return { label",
+  "to": "open = leftOf(open, taken.map((its) => ({ ...its, vatMinor: 0 })));\n    return { label"
+ },
+ "invoice-a-payment-that-is-not-there-gets-the-last-one-s-paper": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "from.part > Math.max(1, agreed.length)",
+  "to": "from.part > Math.max(1, agreed.length) + 1"
+ },
+ "invoice-what-was-taken-off-the-booking-is-asked-for-again": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "credits.filter(({ because }) => because !== \"reduction\")",
+  "to": "credits"
+ },
+ "invoice-a-wrong-invoice-is-not-made-out-again": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "credits.filter(({ because }) => because !== \"reduction\")",
+  "to": "credits.filter(({ because }) => because !== \"reduction\" && because !== \"mistake\")"
+ },
+ "invoice-money-kept-of-a-called-off-event-has-no-invoice": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "credits.filter(({ because }) => because !== \"reduction\")",
+  "to": "credits.filter(({ because }) => because !== \"reduction\" && because !== \"cancelled\")"
+ },
+ "invoice-what-is-credited-is-still-asked-of-the-client": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "toPay: without(asked, credits), taken",
+  "to": "toPay: asked, taken"
+ },
+ "invoice-the-vat-of-a-credit-stays-on-its-invoice": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "return { grossMinor: one.grossMinor - off.grossMinor, vatMinor: one.vatMinor - off.vatMinor };",
+  "to": "return { grossMinor: one.grossMinor - off.grossMinor, vatMinor: one.vatMinor };"
+ },
+ "invoice-the-lines-are-listed-before-the-last-payment-is-in-it": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "const listed = asked.last && less",
+  "to": "const listed = less"
+ },
+ "invoice-the-last-paper-takes-off-nothing-for-what-was-taken-off-the-booking": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "    ...rates.map(({ rate, taken, toPay }) => ({ label: null",
+  "to": "    ...rates.slice(rates.length).map(({ rate, taken, toPay }) => ({ label: null"
+ },
+ "invoice-the-last-paper-takes-off-what-an-invoice-first-came-to": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "({ label, issuedOn, ...withNet({ rate, ...toPay }) }))",
+  "to": "({ label, issuedOn, ...withNet({ rate, ...taken }) }))"
+ },
+ "invoice-an-invoice-that-asks-for-nothing-any-more-stands-on-the-last-paper": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "].filter(({ grossMinor }) => grossMinor > 0);\n}",
+  "to": "];\n}"
+ },
+ "invoice-what-is-kept-of-an-event-that-was-off-fills-no-payment": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "const more = Math.min(kept, amountMinor - has);",
+  "to": "const more = 0;"
+ },
+ "invoice-an-invoice-for-two-payments-stands-for-all-of-the-last-one-first": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "for (const { number, amountMinor } of split(payments, sum(",
+  "to": "for (const { number, amountMinor } of split([...payments].reverse(), sum("
+ },
+ "invoice-what-an-invoice-stands-for-goes-to-each-of-its-payments-whole": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "    left -= amountMinor;\n    return { ...one, amountMinor };",
+  "to": "    return { ...one, amountMinor };"
+ },
+ "invoice-a-second-invoice-for-a-payment-replaces-the-first": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "own.set(number, (own.get(number) ?? 0) + amountMinor);",
+  "to": "own.set(number, amountMinor);"
+ },
+ "invoice-an-invoice-for-a-later-payment-stands-before-an-earlier-one-s": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "return [...theirs, ...its].sort((a, b) => a.number - b.number);",
+  "to": "return [...theirs, ...its];"
+ },
+ "invoice-a-payment-s-rest-names-the-money-of-its-first-part": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "return [...theirs, ...its].sort",
+  "to": "return [...its, ...theirs].sort"
+ },
+ "invoice-two-payments-on-one-paper-name-the-same-money": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "had[paper] = (had[paper] ?? 0) - already;\n",
+  "to": ""
+ },
+ "invoice-invoices-that-name-no-payment-have-no-money": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "[{ number: 0, amountMinor: toPayOf(one) }]",
+  "to": "[]"
+ },
+ "invoice-a-paper-without-payments-names-the-first-money": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "number: PAYMENTS_MAX + 1, amountMinor: totalMinor",
+  "to": "number: 0 - 1, amountMinor: totalMinor"
+ },
+ "invoice-money-goes-by-what-was-first-asked-also-what-was-credited": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "split(one.payments, toPayOf(one))[0]).map",
+  "to": "one.payments).map"
+ },
+ "invoice-a-kept-deposit-is-asked-for-with-the-rest": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "const asked: Asked = keptMinor !== null || agreed.length === 0 ?",
+  "to": "const asked: Asked = agreed.length === 0 ?"
+ },
+ "invoice-money-that-has-its-invoice-is-invoiced-again": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "total(money.back) - sum(stands, toPayOf);",
+  "to": "total(money.back);"
+ },
+ "invoice-an-event-that-is-off-can-be-invoiced-with-nothing-held": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "if (keptMinor !== null && keptMinor <= 0)",
+  "to": "if (keptMinor !== null && keptMinor < 0)"
+ },
+ "invoice-all-that-is-held-is-kept-though-the-booking-comes-to-less": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "Math.min(aheadMinor, (from.part",
+  "to": "Math.max(aheadMinor, (from.part"
+ },
+ "invoice-a-payment-elsewhere-of-an-event-that-is-off-is-for-all-that-is-held": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "(from.part === null ? undefined : agreed[from.part - 1]?.amountMinor) ?? openMinor);",
+  "to": "openMinor);"
+ },
+ "invoice-what-is-held-above-all-of-it-is-not-said": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "aboveMinor: openMinor === 0 ? Math.max(0, aheadMinor) : 0 });",
+  "to": "aboveMinor: 0 });"
+ },
+ "invoice-less-than-nothing-is-held-above-all-of-it": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "aboveMinor: openMinor === 0 ? Math.max(0, aheadMinor) : 0 });",
+  "to": "aboveMinor: openMinor === 0 ? Math.abs(aheadMinor) : 0 });"
+ },
+ "invoice-an-event-that-is-off-has-its-day-of-tax": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "taxPointsOf(received, amounts, today, event.goingAhead ? event.day : null)",
+  "to": "taxPointsOf(received, amounts, today, event.day)"
+ },
+ "invoice-an-office-with-an-event-that-is-off-is-told-to-make-an-invoice-of-it": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "const wayOut = (keptMinor: number | null): string => (keptMinor === null",
+  "to": "const wayOut = (keptMinor: number | null): string => (keptMinor !== undefined"
+ },
+ "invoice-a-payment-of-a-day-to-come-has-come": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "from.money.received.filter(({ on }) => on <= today)",
+  "to": "from.money.received.filter(({ on }) => on !== \"\")"
+ },
+ "invoice-a-payment-of-today-has-not-come-yet": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "from.money.received.filter(({ on }) => on <= today)",
+  "to": "from.money.received.filter(({ on }) => on < today)"
+ },
+ "invoice-money-that-came-on-the-event-s-day-has-a-day-of-its-own": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "(eventDay === null || on < eventDay)) dated",
+  "to": "(eventDay === null || on <= eventDay)) dated"
+ },
+ "invoice-the-event-s-day-counts-from-the-fourteenth-day": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "daysAfter(eventDay, today) > DAYS_TO_INVOICE) dated",
+  "to": "daysAfter(eventDay, today) >= DAYS_TO_INVOICE) dated"
+ },
+ "invoice-a-late-invoice-says-nothing-of-the-event-s-day": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "if (eventDay !== null && rest > 0 && daysAfter",
+  "to": "if (eventDay !== null && rest < 0 && daysAfter"
+ },
+ "invoice-the-event-s-day-has-the-whole-paper-and-the-money-its-own": {
+  "file": "packages/types/src/invoice.ts",
+  "from": " - sum([...dated.values()], (amountMinor) => amountMinor);",
+  "to": ";"
+ },
+ "invoice-two-sums-of-one-day-have-two-days-of-tax": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "dated.set(on, (dated.get(on) ?? 0) + amountMinor);",
+  "to": "dated.set(on, amountMinor);"
+ },
+ "invoice-each-day-of-tax-takes-its-vat-from-the-whole-paper": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "    open = leftOf(open, taken);\n    return { on",
+  "to": "    return { on"
+ },
+ "invoice-a-day-of-tax-has-the-vat-of-one-rate-only": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "vatMinor: sum(taken, ({ vatMinor }) => vatMinor) };\n  });",
+  "to": "vatMinor: taken[0]?.vatMinor ?? 0 };\n  });"
+ },
+ "invoice-a-venue-without-vat-has-a-day-of-tax": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "taxPoints: statesVat(quote) ? [",
+  "to": "taxPoints: quote !== null ? ["
+ },
+ "invoice-a-changed-rate-is-not-seen": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "days.every((day) => vatRateOn(treatment, day) === basisPoints))) return null;",
+  "to": "days.every((day) => vatRateOn(treatment, day) >= 0 && basisPoints >= 0))) return null;"
+ },
+ "invoice-a-booking-that-is-wholly-invoiced-no-longer-holds": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "  if (openMinor === 0) return refused({ code: \"NOTHING_LEFT\", version, agreedTotalMinor: quote.totalMinor });\n",
+  "to": "  const early = openMinor === 0 && venue.vat !== null ? stoppedByVat(from, { version, quote }, open, [], keptMinor) : null;\n  if (early !== null) return refused(early);\n  if (openMinor === 0) return refused({ code: \"NOTHING_LEFT\", version, agreedTotalMinor: quote.totalMinor });\n"
+ },
+ "invoice-a-treatment-with-another-s-rate-is-read": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "(treatment === \"standard\" || treatment === \"reduced\") === basisPoints > 0",
+  "to": "(treatment === \"standard\" || treatment === \"reduced\") || basisPoints >= 0"
+ },
+ "invoice-a-shorter-address-leaves-an-issued-paper-unread": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "name: Words(200), address: Words(500), companyNumber",
+  "to": "name: Words(200), address: Words(300), companyNumber"
+ },
+ "invoice-a-shorter-title-leaves-an-issued-paper-unread": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "title: Words(200), eventDay",
+  "to": "title: Words(120), eventDay"
+ },
+ "invoice-fewer-rows-leave-an-issued-paper-unread": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "const ROWS_MAX = 200;",
+  "to": "const ROWS_MAX = 100;"
+ },
+ "invoice-other-words-before-the-hash": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "export const INVOICE_PAPER_DIGEST_PREFIX = \"venviewer.invoice-paper.v1:\";",
+  "to": "export const INVOICE_PAPER_DIGEST_PREFIX = \"venviewer.invoice-papers.v1:\";"
+ },
+ "invoice-other-words-before-the-hash-of-what-was-seen": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "export const INVOICE_CONTENT_DIGEST_PREFIX = \"venviewer.invoice-content.v1:\";",
+  "to": "export const INVOICE_CONTENT_DIGEST_PREFIX = \"venviewer.invoice-contents.v1:\";"
+ },
+ "invoice-more-vat-at-its-days-of-tax-than-it-has-is-read": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "dated > totalMinor || datedVat > content.vatMinor || (",
+  "to": "dated > totalMinor || ("
+ },
+ "invoice-all-of-it-dated-without-all-of-its-vat-is-read": {
+  "file": "packages/types/src/invoice.ts",
+  "from": " || (dated === totalMinor && datedVat !== content.vatMinor)) refuse",
+  "to": ") refuse"
+ },
+ "invoice-more-money-dated-than-it-is-for-is-read": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "if (dated > totalMinor || datedVat",
+  "to": "if (datedVat"
+ },
+ "invoice-a-day-of-tax-twice-is-read": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "on <= (taxPoints[index - 1]?.on ?? \"\")",
+  "to": "on < (taxPoints[index - 1]?.on ?? \"\")"
+ },
+ "invoice-a-day-of-tax-with-more-vat-than-money-is-read": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "vatMinor > amountMinor || (index > 0 && on",
+  "to": "(index > 0 && on"
+ },
+ "invoice-its-own-day-of-tax-among-the-others-is-read": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "if (taxPoints.some(({ on }) => on >= issuedOn))",
+  "to": "if (taxPoints.some(({ on }) => on > issuedOn))"
+ },
+ "invoice-payments-without-a-name-are-read": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "if ((about.part === null) !== (about.payments.length === 0))",
+  "to": "if (about.part !== null && about.payments.length === 0)"
+ },
+ "invoice-a-name-without-payments-is-read": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "if ((about.part === null) !== (about.payments.length === 0))",
+  "to": "if (about.part === null && about.payments.length > 0)"
+ },
+ "invoice-payments-that-do-not-come-to-it-are-read": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "if (about.payments.length > 0 && sum(about.payments, ({ amountMinor }) => amountMinor) !== totalMinor)",
+  "to": "if (about.payments.length > 24)"
+ },
+ "invoice-one-payment-twice-is-read": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "number <= (about.payments[index - 1]?.number ?? 0)",
+  "to": "number < (about.payments[index - 1]?.number ?? 0)"
+ },
+ "invoice-a-day-for-what-was-taken-off-the-booking-is-read": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "label !== null || issuedOn === null, \"Only",
+  "to": "label !== \"\" || issuedOn === null, \"Only"
+ },
+ "invoice-an-event-before-the-change-loses-its-rate": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "const soldOn = event.goingAhead && event.day !== null && event.day < today ? event.day : today;",
+  "to": "const soldOn = today;"
+ },
+ "invoice-an-event-to-come-is-sold-on-its-own-day": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "event.day !== null && event.day < today ? event.day : today;",
+  "to": "event.day !== null ? event.day : today;"
+ },
+ "invoice-an-event-that-is-off-is-sold-on-its-day": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "const soldOn = event.goingAhead && event.day",
+  "to": "const soldOn = event.day"
+ },
+ "invoice-invoices-of-an-older-version-are-counted-in-the-newer-one": {
+  "file": "packages/types/src/invoice.ts",
+  "from": " if (older !== undefined) return refused",
+  "to": " if (older !== undefined && version < 0) return refused"
+ },
+ "invoice-the-oldest-invoice-from-before-the-version-is-named": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "invoice.version !== version).at(-1);",
+  "to": "invoice.version !== version).at(0);"
+ },
+ "invoice-only-an-invoice-that-still-asks-for-something-stops-a-newer-version": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "from.earlier.filter((invoice) => invoice.version !== version)",
+  "to": "from.earlier.filter((invoice) => invoice.version !== version && invoice.amounts.some(({ grossMinor, credits }) => grossMinor > sum(credits, (one) => one.grossMinor)))"
+ },
+ "invoice-numbers-taken-elsewhere-are-stopped-by-the-invoices-here": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "const older = one ? undefined : from",
+  "to": "const older = from"
+ },
+ "invoice-money-from-before-the-venue-registered-is-not-looked-at": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "days.some((day) => wasRegistered(from.vatAnswers, day, registered) !== registered)",
+  "to": "wasRegistered(from.vatAnswers, soldOn, registered) !== registered"
+ },
+ "invoice-an-invoice-on-the-other-footing-is-not-looked-at": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "if ((otherwise && issued.length > 0) || days",
+  "to": "if (days"
+ },
+ "invoice-money-of-the-very-day-of-the-change-stops-it": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "on <= day || on <= first",
+  "to": "on < day || on <= first"
+ },
+ "invoice-a-change-without-an-invoice-or-money-before-it-stops-all": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "days.some((day) => wasRegistered(from.vatAnswers, day, registered) !== registered)",
+  "to": "from.vatAnswers.some((answer) => answer.registered !== registered)"
+ },
+ "invoice-an-invoice-that-was-credited-no-longer-counts-for-the-change": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "const issued = from.part === null ? from.earlier.map",
+  "to": "const issued = from.part === null ? from.earlier.filter(({ amounts }) => amounts.some(({ grossMinor, credits }) => grossMinor > sum(credits, (one) => one.grossMinor))).map"
+ },
+ "invoice-money-on-no-paper-is-not-looked-at-for-a-change": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "[...papers.flat(), ...rest]",
+  "to": "[...papers.flat()]"
+ },
+ "invoice-money-on-the-paper-itself-is-not-looked-at-for-a-change": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "[...papers.flat(), ...rest]",
+  "to": "[...rest]"
+ },
+ "invoice-what-came-after-the-event-counts-for-a-change": {
+  "file": "packages/types/src/invoice.ts",
+  "from": ".filter((day) => day < soldOn)]",
+  "to": ".filter((day) => day !== \"\")]"
+ },
+ "invoice-a-version-from-after-a-change-is-right-for-money-from-before-it": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "rates.every(({ treatment, basisPoints }) => days.every(",
+  "to": "rates.every(({ treatment, basisPoints }) => [soldOn].every("
+ },
+ "invoice-only-the-figures-are-at-fault-beside-an-invoice-from-before-the-change": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "if (issued.length > 0 || !hold)",
+  "to": "if (!hold)"
+ },
+ "invoice-only-the-figures-are-at-fault-beside-money-from-before-the-change": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "if (issued.length > 0 || !hold)",
+  "to": "if (issued.length > 0)"
+ },
+ "invoice-the-accountant-is-asked-where-only-the-figures-are-at-fault": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "if (issued.length > 0 || !hold)",
+  "to": "if (issued.length >= 0 || !hold)"
+ },
+ "invoice-a-rate-that-is-wholly-invoiced-stops-the-rest": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "(rate === null || grossMinor === 0 ? [] : [rate])",
+  "to": "(rate === null || grossMinor < 0 ? [] : [rate])"
+ },
+ "invoice-the-version-is-found-at-fault-while-the-venue-has-not-said": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "name === null || address === null || venue.vat === null)",
+  "to": "name === null || address === null)"
+ },
+ "invoice-details-are-asked-for-before-it-is-said-that-all-is-invoiced": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "  if (openMinor === 0) return refused({ code: \"NOTHING_LEFT\"",
+  "to": "  if (openMinor === 0 && venue.vat !== null) return refused({ code: \"NOTHING_LEFT\""
+ },
+ "invoice-only-the-first-thing-missing-is-said": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "vat: venue.vat === null });",
+  "to": "vat: venue.vat === null && name !== null });"
+ },
+ "invoice-whom-it-is-made-out-to-is-asked-before-a-change-of-vat-is-said": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "  const stopped = stoppedByVat(",
+  "to": "  if (billTo === null) return refused({ code: \"BILL_TO_MISSING\" });\n  const stopped = stoppedByVat("
+ },
+ "invoice-a-paper-loses-the-money-it-named-to-an-earlier-payment-that-is-found": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "[...stands.map((invoice) => invoice.received), replaced",
+  "to": "[...stands.map(() => []), replaced"
+ },
+ "invoice-an-invoice-made-out-again-does-not-have-the-money-of-the-wrong-one": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "replaced.flatMap((one) => split(one.received, toPayOf(one))[1])]",
+  "to": "[]]"
+ },
+ "invoice-an-invoice-has-the-money-that-the-wrong-paper-of-another-payment-named": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "payments.some((its) => its.number === number)).slice(-1);",
+  "to": "payments.length > 0).slice(-1);"
+ },
+ "invoice-a-paper-keeps-the-money-it-named-though-it-asks-for-less": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "const [keeps] = split(there, total(places.filter((place) => place.paper === paper)));",
+  "to": "const keeps = there;"
+ },
+ "invoice-a-paper-keeps-money-that-was-put-right-since": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "Math.min(one.amountMinor, same(one, free))",
+  "to": "one.amountMinor"
+ },
+ "invoice-two-sums-of-one-day-stand-as-the-paper-named-them-not-as-they-were-written-down": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "=> line.map((one) => ({ ...one, amountMinor: same(one, its) })).filter(({ amountMinor }) => amountMinor > 0);",
+  "to": "=> inOrder(its);"
+ },
+ "invoice-money-that-a-paper-named-is-handed-out-again": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "    free = free.map((one) => ({ ...one, amountMinor: one.amountMinor - same(one, keeps) }));\n",
+  "to": ""
+ },
+ "invoice-a-paper-has-what-it-named-and-its-whole-sum-besides": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "split(free, amountMinor - already)",
+  "to": "split(free, amountMinor)"
+ },
+ "invoice-what-one-place-had-is-handed-to-the-next": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "    free = behind;\n",
+  "to": ""
+ },
+ "invoice-the-released-money-is-the-first-of-what-the-wrong-paper-named": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "split(one.received, toPayOf(one))[1]",
+  "to": "split(one.received, total(one.received) - toPayOf(one))[0]"
+ },
+ "invoice-a-version-that-says-nothing-of-vat-is-not-invoiced-at-a-venue-that-has-none": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "if (otherwise && !registered) return {",
+  "to": "if ((otherwise || quote.vat === undefined) && !registered) return {"
+ },
+ "invoice-a-version-that-says-nothing-of-vat-is-invoiced-at-a-venue-that-has-it": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "const otherwise = registered !== statesVat(quote);",
+  "to": "const otherwise = quote.vat !== undefined && registered !== statesVat(quote);"
+ },
+ "invoice-a-version-that-says-nothing-of-vat-is-said-to-be-from-before-a-change": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "quote.vat === undefined ? \"VAT_NOT_STATED\" : \"VAT_STATUS_CHANGED\"",
+  "to": "\"VAT_STATUS_CHANGED\""
+ },
+ "invoice-a-day-is-asked-for-though-all-of-it-has-come": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "const agreedDay = total(received) === totalMinor ? today : asked.day;",
+  "to": "const agreedDay = asked.day;"
+ },
+ "invoice-no-day-is-asked-for-once-some-of-it-has-come": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "total(received) === totalMinor ? today",
+  "to": "total(received) > 0 ? today"
+ },
+ "invoice-what-is-held-goes-by-all-the-money-not-by-what-is-on-this-paper": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "total(received) === totalMinor ? today",
+  "to": "total(money.received) >= totalMinor ? today"
+ },
+ "invoice-a-last-invoice-lists-more-earlier-ones-than-a-paper-may-have": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "const listed = asked.last && less.length <= LESS_MAX;",
+  "to": "const listed = asked.last;"
+ },
+ "invoice-what-went-back-comes-off-the-latest-money-whenever-that-came": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "    const there = latest.filter((one) => one.on <= on);\n    const goes = [...there.filter(({ paper }) => paper === none), ...there.filter(({ paper }) => paper !== none), ...latest.filter((one) => one.on > on).sort(byDay)];\n",
+  "to": "    const there = latest.filter((one) => one.on !== \"\");\n    const goes = [...there.filter(({ paper }) => paper === none), ...there.filter(({ paper }) => paper !== none), ...latest.filter((one) => one.on === \"\").sort(byDay)];\n"
+ },
+ "invoice-what-went-back-on-the-day-it-came-is-taken-from-the-money-before-it": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "    const there = latest.filter((one) => one.on <= on);\n    const goes = [...there.filter(({ paper }) => paper === none), ...there.filter(({ paper }) => paper !== none), ...latest.filter((one) => one.on > on).sort(byDay)];\n",
+  "to": "    const there = latest.filter((one) => one.on < on);\n    const goes = [...there.filter(({ paper }) => paper === none), ...there.filter(({ paper }) => paper !== none), ...latest.filter((one) => one.on >= on).sort(byDay)];\n"
+ },
+ "invoice-what-went-back-is-taken-off-the-papers-first": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "...there.filter(({ paper }) => paper === none), ...there.filter(({ paper }) => paper !== none)",
+  "to": "...there.filter(({ paper }) => paper !== none), ...there.filter(({ paper }) => paper === none)"
+ },
+ "invoice-more-than-had-come-by-then-comes-off-the-latest-money-after-it": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "one.on > on).sort(byDay)]",
+  "to": "one.on > on)]"
+ },
+ "invoice-the-earliest-money-went-back": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "({ ...one, paper }))).sort(byDay).reverse();",
+  "to": "({ ...one, paper }))).sort(byDay);"
+ },
+ "invoice-of-one-day-the-first-paper-loses-its-money-first": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "({ ...one, paper }))).sort(byDay).reverse();",
+  "to": "({ ...one, paper }))).sort((a, b) => byDay(b, a));"
+ },
+ "invoice-what-went-back-is-taken-in-the-order-in-which-it-is-listed": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "of [...back].sort(byDay)) {",
+  "to": "of back) {"
+ },
+ "invoice-nothing-went-back": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "of [...back].sort(byDay)) {",
+  "to": "of back.slice(back.length)) {"
+ },
+ "invoice-a-paper-that-lost-its-money-is-never-filled-again": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "const had = held.map(total);",
+  "to": "const had = kept.map(total);"
+ },
+ "invoice-after-a-return-the-latest-money-is-handed-out-first": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "held = held.map((_, which) => inLine(stays.filter(({ paper }) => paper === which)));",
+  "to": "held = held.map((_, which) => stays.filter(({ paper }) => paper === which));"
+ },
+ "invoice-a-return-of-a-day-to-come-has-happened": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "from.money.back.filter(({ on }) => on <= today)",
+  "to": "from.money.back.filter(({ on }) => on !== \"\")"
+ },
+ "invoice-a-return-of-today-has-not-happened-yet": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "from.money.back.filter(({ on }) => on <= today)",
+  "to": "from.money.back.filter(({ on }) => on < today)"
+ },
+ "invoice-a-sentence-asks-for-a-version-that-no-office-can-write": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "const elsewhere = \"Make this invoice in your accounts.\";",
+  "to": "const elsewhere = \"A new version that the client accepts puts that right.\";"
+ },
+ "invoice-an-invoice-for-a-newer-version-has-no-way-out": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "cannot be made here yet. ${elsewhere}`;",
+  "to": "cannot be made here yet.`;"
+ },
+ "invoice-nobody-is-told-what-to-do-while-the-accountant-decides": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "has to say ${open}. ${elsewhere}`;",
+  "to": "has to say ${open}.`;"
+ },
+ "invoice-of-two-answers-of-one-day-the-first-counts": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "on <= day || on <= first).at(-1)?.registered",
+  "to": "on <= day || on <= first).find(({ on }, _, its) => on === its.at(-1)?.on)?.registered"
+ },
+ "invoice-before-its-first-answer-the-venue-stood-as-it-does-now": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "on <= day || on <= first)",
+  "to": "on <= day)"
+ },
+ "invoice-an-answer-without-its-day-stops-everything": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "?.registered ?? now;",
+  "to": "?.registered ?? !now;"
+ },
+ "invoice-the-venue-is-taken-to-have-stood-always-as-it-first-said": {
+  "file": "packages/types/src/invoice.ts",
+  "from": ").at(-1)?.registered",
+  "to": ").at(0)?.registered"
+ },
+ "invoice-a-paper-that-is-made-out-again-is-divided-as-though-for-the-first-time": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "[...replaced.map(({ wrong }) => wrong), open]",
+  "to": "[open]"
+ },
+ "invoice-of-two-wrong-papers-for-a-payment-the-first-counts": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "its.number === number)).slice(-1);",
+  "to": "its.number === number)).slice(0, 1);"
+ },
+ "invoice-every-wrong-paper-for-a-payment-counts-again": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "its.number === number)).slice(-1);",
+  "to": "its.number === number)).reverse();"
+ },
+ "invoice-what-was-cancelled-is-divided-as-it-stood": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "credits.filter(({ because }) => because === \"mistake\")",
+  "to": "credits.filter(({ because }) => because !== \"reduction\")"
+ },
+ "invoice-what-was-taken-off-the-wrong-paper-comes-back-at-its-rate": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "credits.filter(({ because }) => because === \"mistake\")",
+  "to": "credits.filter(({ because }) => because !== \"cancelled\")"
+ },
+ "invoice-a-paper-made-out-again-has-the-vat-of-its-rate-not-that-of-the-wrong-one": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "its?.vatMinor ?? 0);",
+  "to": "vatIncludedIn(its?.grossMinor ?? 0, one.rate?.basisPoints ?? 0));"
+ },
+ "invoice-more-is-taken-at-a-rate-than-is-open-there": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "Math.min(one.grossMinor, its?.grossMinor ?? 0)",
+  "to": "its?.grossMinor ?? 0"
+ },
+ "invoice-what-is-kept-is-never-taken-for-a-paper-made-out-again": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "return asked.length === 0 ? stands.slice(-1) :",
+  "to": "return asked.length === 0 ? [] :"
+ },
+ "invoice-a-paper-for-two-payments-comes-in-the-place-of-the-first-one-only": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "asked.flatMap(lastFor)",
+  "to": "asked.slice(0, 1).flatMap(lastFor)"
+ },
+ "invoice-a-wrong-paper-for-two-payments-counts-twice": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "[...new Set(asked.flatMap(lastFor))]",
+  "to": "asked.flatMap(lastFor)"
+ },
+ "invoice-what-is-kept-comes-in-the-place-of-the-first-invoice": {
+  "file": "packages/types/src/invoice.ts",
+  "from": "asked.length === 0 ? stands.slice(-1) :",
+  "to": "asked.length === 0 ? stands.slice(0, 1) :"
+ }
+}
