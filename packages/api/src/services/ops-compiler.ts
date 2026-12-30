@@ -24,6 +24,7 @@ import {
   WITH_CHAIRS,
   LayoutVariantSchema,
   PhaseLayoutSnapshotSchema,
+  dressingWords,
   eventDisplayName,
   opsHandoffPayloadDigest,
   safePlanningLanguage,
@@ -43,7 +44,9 @@ import {
   type SnapshotDiff,
   type SnapshotDiffPayload,
   type SupplierInstruction,
+  type TableDressingPart,
   type TaskGroup,
+  type Zone,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import {
@@ -600,6 +603,74 @@ function hasChairsAtTables(payload: ConfigurationSheetSnapshot["payload"]): bool
  */
 const CHAIRS_AT_TABLES_NOT_COMPARED = "Chairs at tables can't be compared with a plan frozen before 6 September 2026.";
 
+/** One thing that a sheet's tables of one kind are dressed with. */
+interface KindDressing {
+  readonly part: TableDressingPart;
+  /** How many of the tables have it, and in which parts of the room. */
+  tables: number;
+  readonly zones: Map<Zone, number>;
+  /** Those of them that have a name of their own. */
+  readonly names: Set<string>;
+  /** Every table of the kind, and every name that one of them alone has. */
+  readonly ofTables: number;
+  readonly named: ReadonlySet<string>;
+}
+
+/** What a sheet's tables are dressed with, kind by kind. Empty where no line says it, as on every sheet frozen before 29 December 2026. */
+function tablesDressing(payload: ConfigurationSheetSnapshot["payload"]): ReadonlyMap<string, KindDressing> {
+  const kinds = new Map<string, { readonly zone: Zone; readonly row: SheetRow }[]>();
+  for (const { zone, rows } of payload.phases.flatMap((phase) => phase.zones)) for (const row of rows) {
+    if (row.category !== "table") continue;
+    const kind = WITH_CHAIRS.exec(row.name)?.[1] ?? row.name;
+    kinds.set(kind, [...(kinds.get(kind) ?? []), { zone, row }]);
+  }
+  const said = new Map<string, KindDressing>();
+  for (const [kind, lines] of kinds) {
+    const labels = lines.flatMap(({ row }) => row.labels ?? []);
+    const named = new Set(labels.filter((name) => labels.indexOf(name) === labels.lastIndexOf(name)));
+    const ofTables = lines.reduce((sum, { row }) => sum + row.qty, 0);
+    for (const { zone, row } of lines) for (const { part, words, tables, names = [] } of row.dressing ?? []) {
+      const entry = said.get(`${kind}: ${words}`) ?? { part, tables: 0, zones: new Map<Zone, number>(), names: new Set<string>(), ofTables, named };
+      entry.tables += tables;
+      entry.zones.set(zone, (entry.zones.get(zone) ?? 0) + tables);
+      for (const name of names) if (named.has(name)) entry.names.add(name);
+      said.set(`${kind}: ${words}`, entry);
+    }
+  }
+  return said;
+}
+
+/**
+ * Whether as many tables have it, and the same ones as far as the two sheets
+ * can tell. On every table of the kind it is the same, renumbered or moved. By
+ * their names where each has one of its own on both sheets, wherever they
+ * stand. Else no table that both sheets name may have it on one of them alone,
+ * and as many must stand in each part of the room.
+ */
+function sameDressing(now: KindDressing, before: KindDressing | undefined): boolean {
+  if (before === undefined || now.tables !== before.tables) return false;
+  if (now.tables === now.ofTables && before.tables === before.ofTables) return true;
+  if ([...now.named].some((name) => before.named.has(name) && now.names.has(name) !== before.names.has(name))) return false;
+  if (now.names.size === now.tables && before.names.size === before.tables) return [...now.names].every((name) => before.names.has(name));
+  return now.zones.size === before.zones.size && [...now.zones].every(([zone, tables]) => before.zones.get(zone) === tables);
+}
+
+/**
+ * What the changes say of the tables' dressing. A cloth is a line of its own
+ * and so among the counts, but its line does not say which tables it is for; a
+ * place setting, a chair style and a centrepiece are on no count. An earlier
+ * sheet that says nothing of it may be one from before a line said it, so that
+ * is no change of the plan. Never the words themselves: a supplier reads the
+ * changes too, and a typed centrepiece can hold a name.
+ */
+function dressingChange(current: ConfigurationSheetSnapshot["payload"], previous: ConfigurationSheetSnapshot["payload"]): string | null {
+  const [now, before] = [tablesDressing(current), tablesDressing(previous)];
+  if (now.size === before.size && [...now].every(([key, said]) => sameDressing(said, before.get(key)))) return null;
+  return before.size === 0
+    ? "The earlier plan says nothing of what its tables are dressed with, so this can't be compared."
+    : "What the tables are dressed with has changed.";
+}
+
 function compileSnapshotDiff(
   snapshot: ConfigurationSheetSnapshot,
   previousSnapshot: ConfigurationSheetSnapshot | null,
@@ -651,9 +722,10 @@ function compileSnapshotDiff(
   // at its tables is unknown, so no comparison can say whether they changed:
   // say so, never "No furniture count changes" (T-695 review C6).
   const chairsNotCompared = !piecesOnBoth && (hasChairsAtTables(snapshot.payload) || hasChairsAtTables(previousSnapshot.payload));
-  const summary = chairsNotCompared
+  const furniture = chairsNotCompared
     ? [counted, CHAIRS_AT_TABLES_NOT_COMPARED].filter((part): part is string => part !== null).join(" ")
     : counted ?? "No furniture count changes since the previous approved snapshot.";
+  const summary = [furniture, dressingChange(snapshot.payload, previousSnapshot.payload)].filter((part): part is string => part !== null).join(" ");
 
   return {
     previousSnapshotHash: previousSnapshot.sourceHash,
@@ -682,6 +754,20 @@ function compilePickList(snapshot: ConfigurationSheetSnapshot, wording: Wording)
 
 /** Said where a row's notes go on in the next task. */
 const MORE_BELOW = " Its notes go on in the next task.";
+/** Said where what a row's tables are dressed with goes on in the next task. */
+const DRESSING_BELOW = ". What they are dressed with goes on in the next task.";
+const SAME_PIECES = "The same pieces as in the task before, not more of them.";
+
+/**
+ * What a row's tables are dressed with, as a sentence of the task that sets
+ * them. It stands before the notes, which are taken out from " Notes: " on when
+ * their time is up (piece-note-retention.ts), so the same letters typed in a
+ * chair style or a centrepiece are held together with a no-break space.
+ */
+function dressingSentence(row: SheetRow, wording: Wording): string {
+  const said = opsWording(dressingWords([row]).join(" \u00b7 "), wording).replaceAll(" Notes: ", "\u00a0Notes: ");
+  return said.length === 0 || /[.!?]$/u.test(said) ? said : `${said}.`;
+}
 
 function compileSetupTasks(snapshot: ConfigurationSheetSnapshot, wording: Wording): readonly DraftOpsTask[] {
   const tasks: DraftOpsTask[] = [];
@@ -693,15 +779,20 @@ function compileSetupTasks(snapshot: ConfigurationSheetSnapshot, wording: Wordin
         const phaseLabel = titleCase(phase.phase);
         const title = `Set ${String(row.qty)} x ${row.name}`;
         const place = `Place in ${zoneLabel} during ${phaseLabel}.`;
-        const [notes, ...moreNotes] = inParts(opsWording(row.notes, wording), LONGEST_TEXT - place.length - MORE_BELOW.length - 10, LONGEST_TEXT - 200);
+        const dressing = inParts(dressingSentence(row, wording), LONGEST_TEXT / 2, LONGEST_TEXT / 2);
+        const laid = dressing.length === 0 ? [place]
+          : dressing.map((part, index) => `${index === 0 ? place : SAME_PIECES} ${part}${index + 1 < dressing.length ? DRESSING_BELOW : ""}`);
+        const lastLaid = laid.at(-1) ?? place;
+        const [notes, ...moreNotes] = inParts(opsWording(row.notes, wording), LONGEST_TEXT - lastLaid.length - MORE_BELOW.length - 10, LONGEST_TEXT - 200);
+        // The notes stand last, after "Notes: ": when their time is up they
+        // are taken from there on (piece-note-retention.ts).
+        const [detail, ...moreDressing] = [...laid.slice(0, -1), `${lastLaid}${moreNotes.length > 0 ? MORE_BELOW : ""}${notes === undefined ? "" : ` Notes: ${notes}`}`];
         tasks.push({
           groupKey: "setup",
           phaseId: null,
           kind: "setup",
           title: safeOpsText(title, wording, 220),
-          // The notes stand last, after "Notes: ": when their time is up they
-          // are taken from there on (piece-note-retention.ts).
-          detail: safeOpsText(`${place}${moreNotes.length > 0 ? MORE_BELOW : ""}${notes === undefined ? "" : ` Notes: ${notes}`}`, wording),
+          detail: safeOpsText(detail, wording),
           sortOrder: tasks.length,
           dueLabel: null,
           sourceRef: row.key,
@@ -717,19 +808,21 @@ function compileSetupTasks(snapshot: ConfigurationSheetSnapshot, wording: Wordin
             source: "frozen_snapshot",
           })),
         });
-        moreNotes.forEach((part, index) => {
+        const goOn = (what: string, words: string): void => {
           tasks.push({
             groupKey: "setup",
             phaseId: null,
             kind: "setup",
-            title: `${safeOpsText(title, wording, 190)}: more notes (${String(index + 2)} of ${String(moreNotes.length + 1)})`,
-            detail: safeOpsText(`The same pieces as in the task before, not more of them. Notes: ${part}`, wording),
+            title: `${safeOpsText(title, wording, 190)}: ${what}`,
+            detail: safeOpsText(words, wording),
             sortOrder: tasks.length,
             dueLabel: null,
             sourceRef: row.key,
             spatialAnchors: [],
           });
-        });
+        };
+        moreDressing.forEach((words, index) => { goOn(`more of their dressing (${String(index + 2)} of ${String(laid.length)})`, words); });
+        moreNotes.forEach((part, index) => { goOn(`more notes (${String(index + 2)} of ${String(moreNotes.length + 1)})`, `${SAME_PIECES} Notes: ${part}`); });
       }
     }
   }
@@ -792,6 +885,18 @@ function categoryOrNameIncludes(
 const TECHNICAL_ITEMS: readonly string[] = ["av", "audio", "lighting", "stage", "screen", "microphone"];
 const DECOR_ITEMS: readonly string[] = ["decor", "linen", "cloth", "runner", "centrepiece", "candle", "floral"];
 
+/**
+ * The linen and the centrepieces that the plan gives the tables, kind by kind,
+ * in a fixed order: on how many of them, in which parts of the room and, where
+ * not every one has it, on which by name. No count shows a centrepiece, and a
+ * plan can hold flowers and nothing else that is a decor supplier's.
+ */
+function decorOnTables(payload: ConfigurationSheetSnapshot["payload"]): readonly string[] {
+  return [...tablesDressing(payload)].filter(([, { part }]) => part === "linen" || part === "centrepiece")
+    .map(([what, { tables, ofTables, zones, names }]) => JSON.stringify([what, tables, [...zones].sort(), tables === ofTables ? "every table" : [...names].sort()]))
+    .sort();
+}
+
 function compileSupplierInstructions(snapshot: ConfigurationSheetSnapshot): readonly DraftSupplierInstruction[] {
   const entries = snapshot.payload.totals.entries;
   const instructions = snapshot.payload.instructions;
@@ -809,7 +914,7 @@ function compileSupplierInstructions(snapshot: ConfigurationSheetSnapshot): read
     });
   }
 
-  if (categoryOrNameIncludes(entries, DECOR_ITEMS)) {
+  if (categoryOrNameIncludes(entries, DECOR_ITEMS) || decorOnTables(snapshot.payload).length > 0) {
     drafts.push({
       supplierId: null,
       category: "decor",
@@ -1460,7 +1565,9 @@ function sheetEvidence(payload: SheetPayload): SheetEvidence {
  * and turn, the row's notes and names) and each of its pieces as the floor
  * plan froze it (model, size, turn, the planner's own note on it). A table set
  * with chairs also stands on the chairs at it, and a dressing row (cloths,
- * runners) on the pieces of its zone and the seated chairs it may dress.
+ * runners) on the pieces of its zone, the linen the plan gives the tables among
+ * them, and the seated chairs it may dress: a cloth's row says how many, not
+ * for which tables.
  * Which table a chair is set at is not frozen, so every chair set at a table
  * counts for every seated table's line: a chair that moves, turns or changes
  * model starts each seated table's line again. Null when the sheet was frozen
@@ -1491,8 +1598,12 @@ function setupBasis(sheet: SheetEvidence, key: string | null): string | null {
       .flatMap((other) => other.row.positions))
     : [];
   if (own === null || dressed === null) return null;
+  const linen = row.isAccessory
+    ? [...sheet.rows.values()].flat().filter((other) => other.zone === zone)
+      .flatMap((other) => (other.row.dressing ?? []).filter((said) => said.part === "linen").map((said) => JSON.stringify([other.row.name, said]))).sort()
+    : [];
   const seated = SEATED_TABLE_ROW.test(row.name) || row.isAccessory ? sheet.unplaced : [];
-  return JSON.stringify([phase, zone, { ...row, positions: byObjectId(row.positions) }, own, dressed, seated]);
+  return JSON.stringify([phase, zone, { ...row, positions: byObjectId(row.positions) }, own, dressed, linen, seated]);
 }
 
 /** The supplier lines whose words never change, by their title, and the items each is written for. */
@@ -1512,6 +1623,8 @@ function countsInOrder(counts: readonly PieceCount[]): string[] {
  * they are written for, in words that never change, so they stand on every
  * count, manifest row and floor-plan piece of those items: one microphone
  * becoming twenty starts the line again; a table moved elsewhere does not.
+ * The decor line also stands on the linen and the centrepieces on the tables,
+ * which no count shows whole: other flowers on them start it again.
  * The coordination check, written when no supplier note was captured, stands
  * on every count in the sheet. The access line quotes its note in its words.
  * Null for any other supplier line, and for a sheet frozen without a floor
@@ -1531,6 +1644,7 @@ function supplierBasis(sheet: SheetEvidence, task: { readonly title: string; rea
       .map((entry) => JSON.stringify([entry.phase, entry.zone, { ...entry.row, positions: byObjectId(entry.row.positions) }]))
       .sort(),
     byObjectId([...pieces.values()].filter(forTheLine)),
+    ...(items === DECOR_ITEMS ? [decorOnTables(payload)] : []),
   ]);
 }
 

@@ -1,0 +1,3 @@
+src/__tests__/sheet-brief.test.ts
+src/__tests__/table-dressing.test.ts
+src/__tests__/sheet-hire-doors.test.ts

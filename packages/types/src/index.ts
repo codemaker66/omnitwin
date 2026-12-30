@@ -1613,6 +1613,9 @@ export * from "./night-close.js";
 // setup steps, plan markers, keep-in-view facts), shared by paper and screen.
 export * from "./sheet-brief.js";
 
+// What a table is dressed with: which tables take linen and a place setting, and the words a crew reads.
+export * from "./table-dressing.js";
+
 // Share tokens and guest layout ids templated out of error reports, spans and
 // request logs, in the browser and the API alike.
 export * from "./capability-paths.js";
