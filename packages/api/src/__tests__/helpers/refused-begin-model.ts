@@ -294,13 +294,9 @@ class World {
     return backend;
   }
 
-  backend(pid: number): Backend | undefined {
-    return this.backends[pid - 1];
-  }
-
   acquired(pid: number): void {
     this.touch();
-    const backend = this.backend(pid);
+    const backend = this.backends[pid - 1];
     if (backend === undefined) {
       this.violate(`the pool lent a client the model never connected (process ${String(pid)})`);
       return;

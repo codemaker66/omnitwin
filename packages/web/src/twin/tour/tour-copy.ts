@@ -113,8 +113,8 @@ export function tourAnnouncement(caption: string, position: number, total: numbe
  */
 export type TourBeat = "open" | "onward" | "again" | "last";
 
-/** Every beat, for exhaustive sweeps and for the model's own derivation. */
-export const TOUR_BEATS: readonly TourBeat[] = ["open", "onward", "again", "last"];
+/** Every beat, for the exhaustive sweep below. */
+const TOUR_BEATS: readonly TourBeat[] = ["open", "onward", "again", "last"];
 
 /**
  * The caption for one stop.

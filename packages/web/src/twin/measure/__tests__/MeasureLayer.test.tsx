@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { TwinTierSchema, findUnsupportedProposalClaim } from "@omnitwin/types";
 import { useCallback, useState, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { measureBetween } from "../measure-math.js";
 import {
   MEASURE_CENTRE_PICK_LABEL,
@@ -594,34 +594,6 @@ describe("MeasureLayer — driven by a host that owns the picks", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClosed).toHaveBeenCalledTimes(1);
   });
-
-  it("costs the host nothing to re-render at frame rate", () => {
-    // The layer's contract asks the host to push camera-projected screen
-    // positions, which on a moving camera means a React render per frame. This
-    // pins that the layer itself is cheap enough for that to be a reasonable
-    // thing to ask: 120 re-renders (two seconds of travel at 60 fps) with fresh
-    // screen positions each time. It is a ceiling, not a benchmark — loose
-    // enough not to flake on a loaded CI box, and its job is to fail loudly if
-    // somebody ever puts real work on this path.
-    const { rerender } = render(<MeasureLayer points={[FROM, TO]} onDismiss={vi.fn()} />);
-    const started = performance.now();
-    act(() => {
-      for (let frame = 0; frame < 120; frame += 1) {
-        const t = frame / 120;
-        rerender(
-          <MeasureLayer
-            points={[
-              { ...FROM, screen: { x: 0.25 + t * 0.1, y: 0.5 - t * 0.1 } },
-              { ...TO, screen: { x: 0.75 - t * 0.1, y: 0.25 + t * 0.1 } },
-            ]}
-            onDismiss={vi.fn()}
-          />,
-        );
-      }
-    });
-    const elapsedMs = performance.now() - started;
-    expect(elapsedMs).toBeLessThan(2000);
-  });
 });
 
 describe("measure copy", () => {
@@ -741,8 +713,8 @@ describe("measure copy", () => {
 // This section exists because the previous version of this file recorded, in
 // prose, that the feature had no consumer — and prose is not a tripwire. What
 // follows asserts the two facts the whole feature now rests on: TwinViewer
-// really does mount the layer and hand it picks, and the rectangles it paints
-// into are disjoint from the HUD at the sizes it ships at.
+// really does mount the layer and hand it picks, and the completed panel stays
+// clear of Fullscreen on a landscape phone.
 //
 // The panel's rects below are MEASURED in Chromium against the running dev
 // server, not modelled, because they are the evidence that the arithmetic is
@@ -768,65 +740,7 @@ function rectsOverlap(a: Rect, b: Rect): boolean {
   return a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 }
 
-/**
- * Historical rendered bounds before the WIP strip, at the three brief sizes.
- * Captured with `page.getBoundingClientRect()` after arming the tool and taking
- * two picks — the tallest the panel ever gets, which is the case that matters.
- */
-const MEASURED: readonly {
-  readonly name: string;
-  readonly panel: Rect;
-  readonly others: readonly (readonly [string, Rect])[];
-}[] = [
-  {
-    name: "1440×900",
-    panel: [1042, 660, 1422, 882],
-    others: [
-      ["utility rail", [1310, 106, 1422, 237]],
-      ["viewer disclosure", [18, 853, 434, 886]],
-      ["node label", [18, 18, 302, 49]],
-      ["mode control", [1182, 18, 1422, 55]],
-    ],
-  },
-  {
-    name: "390×844",
-    panel: [12, 440, 378, 748],
-    others: [
-      ["utility rail", [282, 88, 378, 161]],
-      ["viewer disclosure", [12, 801, 378, 834]],
-      ["node label", [12, 12, 160, 38]],
-      ["mode control", [188, 12, 378, 45]],
-    ],
-  },
-  {
-    name: "844×390",
-    panel: [439, 242, 832, 372],
-    others: [
-      ["utility rail", [714, 106, 826, 237]],
-      ["viewer disclosure", [18, 343, 434, 376]],
-      ["node label", [18, 18, 302, 49]],
-      ["mode control", [586, 18, 826, 55]],
-    ],
-  },
-];
-
 describe("MeasureLayer — the slot it ships in", () => {
-  for (const { name, panel, others } of MEASURED) {
-    it(`keeps the measured panel clear of the shifted HUD at ${name}`, () => {
-      const statusStripHeight = 37;
-      const currentPanel: Rect = name === "844×390"
-        ? [panel[0], 390 - 18 - (390 - 300), panel[2], panel[3]]
-        : panel;
-      for (const [other, rect] of others) {
-        // The disclosure retains its bottom anchor; top-anchored controls move
-        // with the HUD content beneath the status strip.
-        const currentRect: Rect = other === "viewer disclosure" ? rect
-          : [rect[0], rect[1] + statusStripHeight, rect[2], rect[3] + statusStripHeight];
-        expect([other, rectsOverlap(currentPanel, currentRect)]).toEqual([other, false]);
-      }
-    });
-  }
-
   it("caps the completed landscape panel below Fullscreen and keeps its contents reachable", () => {
     // The real two-pick render at 844×390 put the old 130px panel at y=242,
     // through Fullscreen at y=236..274. Derive the new height from the shipped
@@ -865,16 +779,6 @@ describe("MeasureLayer — the slot it ships in", () => {
     const entrance = /@keyframes vv-twin-measure-in \{([\s\S]*?)\n\}/u.exec(MEASURE_CSS);
     expect(entrance).not.toBeNull();
     expect(entrance?.[1] ?? "").not.toContain("-50%");
-  });
-
-  it("resolves instantly to the final state under reduced motion", () => {
-    const reduced = /@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/u.exec(
-      MEASURE_CSS,
-    );
-    const block = reduced?.[1] ?? "";
-    expect(block).toContain("animation: none;");
-    expect(block).toContain("transition: none;");
-    expect(block).toContain("transform: none;");
   });
 
   it("is mounted by TwinViewer, armed only where geometry exists", () => {

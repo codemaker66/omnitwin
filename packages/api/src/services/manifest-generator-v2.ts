@@ -1,9 +1,15 @@
 import {
+  CANONICAL_ASSETS,
+  chosenCloth,
+  clothColour,
   defaultPhaseForCategory,
+  lineDressing,
   SETUP_PHASES,
+  type LineTable,
   type ManifestRowV2,
   type Phase,
   type PhaseZone,
+  type PieceDressing,
   type RowPosition,
   type SetupPhase,
   type Zone,
@@ -45,6 +51,8 @@ export interface ManifestObjectV2 {
   readonly notes?: string | null;
   /** The planner's name for this piece ("Table 4"), from metadata.displayLabel. */
   readonly displayLabel?: string | null;
+  /** What the plan dresses this table with (pieceDressing); null or left out where that is nothing. */
+  readonly dressing?: PieceDressing | null;
   /** The catalogue footprint and the placement's scale, to size a laid floor. */
   readonly widthM?: number;
   readonly depthM?: number;
@@ -79,6 +87,8 @@ interface WorkingRow {
   notes: string[];
   /** The planner's names for the pieces ("Table 4"), and a laid floor's size. */
   labels: string[];
+  /** Each piece the row counts, by name and with its dressing: the row says which of its tables have what. */
+  tables: LineTable[];
 }
 
 export function manifestKey(row: Pick<WorkingRow, "phase" | "zone" | "name" | "afterDepth">): string {
@@ -304,6 +314,22 @@ function laidFloorSize(panels: readonly ManifestObjectV2[]): string | null {
   return `${grid}, ${(alongX * xs.size).toFixed(2)} × ${(alongZ * zs.size).toFixed(2)} m`;
 }
 
+/**
+ * What a piece brings: its rules' items and, on a table for which the plan
+ * chose a linen, one cloth of that colour. A rule's own cloth of the colour is
+ * that one. Where the rules have none, the chosen cloth is a line of its own
+ * (chosenCloth), white or black, and a cloth of another colour stays in the
+ * store: no table has two. Where nothing is chosen the rules stand as they are,
+ * since the plan keeps "None" and "nobody has said" alike.
+ */
+function withChosenCloth(obj: ManifestObjectV2, rules: readonly AccessoryRule[]): readonly AccessoryRule[] {
+  const chosen = obj.dressing?.linen ?? null;
+  if (chosen === null) return rules;
+  const own = rules.find((rule) => clothColour(rule.name) === chosen) ?? chosenCloth(obj, chosen);
+  const others = rules.filter((rule) => clothColour(rule.name) === null);
+  return [own, ...others];
+}
+
 function addAccessoriesForItem(
   bucket: Map<string, WorkingRow>,
   obj: ManifestObjectV2,
@@ -312,10 +338,10 @@ function addAccessoriesForItem(
 ): void {
   // By its id alone when it has one: a piece whose own entry has no rules
   // brings nothing, whatever another piece of its name brings.
-  const rules = accessories.get(obj.assetDefinitionId ?? obj.assetName);
-  if (rules === undefined) return;
+  const brought = withChosenCloth(obj, accessories.get(obj.assetDefinitionId ?? obj.assetName) ?? []);
+  if (brought.length === 0) return;
   const zone = classifyZoneV2(obj.positionX, obj.positionZ, room);
-  for (const acc of rules) {
+  for (const acc of brought) {
     // Accessories inherit their parent's note so a "VIP table" tablecloth
     // shows the context too — but they do NOT inherit positions, which
     // would just duplicate markers on the diagram.
@@ -356,6 +382,19 @@ function labelOf(args: AddRowArgs): string | null {
   return label.length > 0 ? label : null;
 }
 
+const TABLE_KINDS: ReadonlySet<string> = new Set(CANONICAL_ASSETS.filter((asset) => asset.category === "table").map((asset) => asset.name.toLowerCase()));
+
+/**
+ * The name that tells this table from the others of its line, or null. The
+ * planner's "Name table" opens with the piece's own name filled in, and a
+ * table that is swapped for another kind keeps the name it had: one that only
+ * says what kind of piece it is would read as if it meant them all.
+ */
+function tellingName(args: AddRowArgs, label: string | null): string | null {
+  const said = label?.toLowerCase();
+  return said === undefined || said === args.source.assetName.trim().toLowerCase() || TABLE_KINDS.has(said) ? null : label;
+}
+
 function addRow(bucket: Map<string, WorkingRow>, args: AddRowArgs): void {
   const key = manifestKey(args);
   const existing = bucket.get(key);
@@ -371,6 +410,7 @@ function addRow(bucket: Map<string, WorkingRow>, args: AddRowArgs): void {
       positions: [],
       notes: [],
       labels: [],
+      tables: [],
     };
     if (args.skipPosition !== true) {
       row.positions.push({
@@ -383,6 +423,7 @@ function addRow(bucket: Map<string, WorkingRow>, args: AddRowArgs): void {
     mergeNote(row, args.source.notes);
     const label = labelOf(args);
     if (label !== null && !row.labels.includes(label)) row.labels.push(label);
+    if (!args.isAccessory) row.tables.push({ name: tellingName(args, label), dressing: args.source.dressing ?? null });
     bucket.set(key, row);
   } else {
     existing.qty += args.qty;
@@ -397,6 +438,7 @@ function addRow(bucket: Map<string, WorkingRow>, args: AddRowArgs): void {
     mergeNote(existing, args.source.notes);
     const label = labelOf(args);
     if (label !== null && !existing.labels.includes(label)) existing.labels.push(label);
+    if (!args.isAccessory) existing.tables.push({ name: tellingName(args, label), dressing: args.source.dressing ?? null });
   }
 }
 
@@ -436,17 +478,21 @@ function assemblePhases(bucket: Map<string, WorkingRow>): {
       });
       zones.push({
         zone,
-        rows: rows.map((r): ManifestRowV2 => ({
-          key: manifestKey(r),
-          name: r.name,
-          category: r.category,
-          qty: r.qty,
-          afterDepth: r.afterDepth,
-          isAccessory: r.isAccessory,
-          notes: r.notes.join(" · "),
-          positions: [...r.positions],
-          ...(r.labels.length > 0 ? { labels: [...r.labels] } : {}),
-        })),
+        rows: rows.map((r): ManifestRowV2 => {
+          const dressing = lineDressing(r.tables);
+          return {
+            key: manifestKey(r),
+            name: r.name,
+            category: r.category,
+            qty: r.qty,
+            afterDepth: r.afterDepth,
+            isAccessory: r.isAccessory,
+            notes: r.notes.join(" · "),
+            positions: [...r.positions],
+            ...(r.labels.length > 0 ? { labels: [...r.labels] } : {}),
+            ...(dressing.length > 0 ? { dressing } : {}),
+          };
+        }),
       });
     }
     phases.push({ phase, zones });

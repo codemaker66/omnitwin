@@ -27,11 +27,11 @@ function addRig(): void {
 
 beforeEach(() => {
   venue.status = "trades-hall";
-  useLightingRigStore.getState().reset();
+  useLightingRigStore.getState().startNewLayout();
   fixtures.resetPlannerTruth();
   fixtures.openRoom(fixtures.plannerRoom());
 });
-afterEach(() => { cleanup(); useLightingRigStore.getState().reset(); fixtures.resetPlannerTruth(); });
+afterEach(() => { cleanup(); useLightingRigStore.getState().startNewLayout(); fixtures.resetPlannerTruth(); });
 
 describe("PowerLensPanel — no load nobody added, no supply nobody recorded", () => {
   it("opens on an empty rig: no load and nothing to distribute", () => {

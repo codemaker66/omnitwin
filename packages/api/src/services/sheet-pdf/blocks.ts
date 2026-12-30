@@ -1005,6 +1005,11 @@ function chairsText(item: SetupItem): string | null {
 
 const CHAIRS_STYLE: TextStyle = { face: "Inter-Regular", size: 8.4, color: INK.quiet };
 
+/** What a line's tables are dressed with, under its name: quieter than the planner's notes, and with no number of theirs. */
+const DRESSING_STYLE: TextStyle = { face: "Inter-Regular", size: 8.4, color: INK.quiet, lineGap: 0.5 };
+const DRESSING_GAP = 1.5;
+const dressingText = (item: SetupItem): string => item.dressing.join(" · ");
+
 /** The name's lines, and whether the chair count fits after the last one. */
 function nameLayout(doc: Doc, item: SetupItem, nameW: number): { lines: readonly string[]; chairsInline: boolean } {
   const style = item.accessory ? TYPE.itemPlain : TYPE.item;
@@ -1014,11 +1019,12 @@ function nameLayout(doc: Doc, item: SetupItem, nameW: number): { lines: readonly
   return { lines, chairsInline: chairs === null || textWidth(doc, style, last) + 8 + textWidth(doc, CHAIRS_STYLE, chairs) <= nameW };
 }
 
-/** A line's height: its item column (name, chairs, notes) or its place column, whichever runs longer. */
+/** A line's height: its item column (name, chairs, dressing, notes) or its place column, whichever runs longer. */
 function setupRowHeight(doc: Doc, item: SetupItem, geometry: RowGeometry, markers: ReadonlyMap<string, number>): number {
   const style = item.accessory ? TYPE.itemPlain : TYPE.item;
   const { lines, chairsInline } = nameLayout(doc, item, geometry.nameW);
   let itemH = lines.length * lineHeight(doc, style) + (chairsInline ? 0 : lineHeight(doc, CHAIRS_STYLE));
+  if (item.dressing.length > 0) itemH += DRESSING_GAP + blockHeight(doc, DRESSING_STYLE, dressingText(item), geometry.nameW);
   for (const note of item.notes) itemH += 1.5 + blockHeight(doc, TYPE.note, note, geometry.nameW - (markers.has(note) ? 12 : 0));
   const whereH = 1.2 + blockHeight(doc, TYPE.where, whereText(item), geometry.whereW);
   return Math.max(itemH, whereH, CHECK) + 8;
@@ -1041,6 +1047,7 @@ function drawSetupRow(doc: Doc, item: SetupItem, y: number, geometry: RowGeometr
     else cursor = drawLine(doc, CHAIRS_STYLE, chairs, geometry.nameX, cursor);
   }
   drawBlock(doc, TYPE.where, whereText(item), geometry.whereX, y + 1.2, geometry.whereW);
+  if (item.dressing.length > 0) cursor = drawBlock(doc, DRESSING_STYLE, dressingText(item), geometry.nameX, cursor + DRESSING_GAP, geometry.nameW);
   for (const note of sortedNotes(item, markers)) {
     const number = markers.get(note);
     if (number !== undefined) drawMarker(doc, number, geometry.nameX + 4.2, cursor + 7.5, 4.2);
@@ -1063,17 +1070,27 @@ function noteLineUnits(doc: Doc, note: string, number: number | undefined, geome
   }));
 }
 
-/** A setup line as units: whole when it fits, else the line, then its notes line by line. */
+/** What a line's tables are dressed with, a unit a printed line, for a line that no page can hold whole. */
+function dressingLineUnits(doc: Doc, item: SetupItem, geometry: RowGeometry): Unit[] {
+  if (item.dressing.length === 0) return [];
+  return wrapLines(doc, DRESSING_STYLE, dressingText(item), geometry.nameW).map((line, index): Unit => {
+    const gap = index === 0 ? DRESSING_GAP : 0;
+    return { height: lineHeight(doc, DRESSING_STYLE) + gap, draw: (y) => { drawLine(doc, DRESSING_STYLE, line, geometry.nameX, y + gap); } };
+  });
+}
+
+/** A setup line as units: whole when it fits, else the line, then its dressing and its notes line by line. */
 function rowUnits(doc: Doc, item: SetupItem, geometry: RowGeometry, markers: ReadonlyMap<string, number>): Unit[] {
   const rule = (bottom: number): void => { hairline(doc, geometry.nameX, bottom - 3.5, geometry.right, INK.rule, 0.4); };
   const height = setupRowHeight(doc, item, geometry, markers);
   if (height <= ROW_WHOLE_MAX) {
     return [{ height, draw: (y) => { drawSetupRow(doc, item, y, geometry, markers); rule(y + height); } }];
   }
-  const bare: SetupItem = { ...item, notes: [] };
+  const bare: SetupItem = { ...item, notes: [], dressing: [] };
   const head = setupRowHeight(doc, bare, geometry, markers) - 8;
   return [
     { height: head, need: head + lineHeight(doc, TYPE.note) * 2, draw: (y) => { drawSetupRow(doc, bare, y, geometry, markers); } },
+    ...dressingLineUnits(doc, item, geometry),
     ...sortedNotes(item, markers).flatMap((note) => noteLineUnits(doc, note, markers.get(note), geometry)),
     { height: 8, draw: (y) => { rule(y + 8); } },
   ];

@@ -1,5 +1,5 @@
-"""Packs the ceiling orthophoto and the unrolled domes for the web: pack-overhead.py driven by a
-room config (file names and sizes from survey.outputs). fill() and save() are its statements.
+"""Packs the ceiling orthophoto and the unrolled domes for the web (file names and
+sizes from survey.outputs).
 
 Texels no panorama saw (behind the fittings' stems) are filled from their neighbours.
 """

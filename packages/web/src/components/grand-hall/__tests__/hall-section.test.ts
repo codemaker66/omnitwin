@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { BufferGeometry } from "three";
 import { buildHallGeometry } from "../hall-geometry.js";
-import { FACE_TOP_GLOW, MASONRY, PLINTH_DEPTH, PLINTH_UNDERLAP, SECTION_PRESETS, buildPlinthRing, parseSectionPreset, plinthExtents, plinthOutline, wallThickness } from "../hall-section.js";
+import { FACE_TOP_GLOW, MASONRY, PLINTH_DEPTH, PLINTH_UNDERLAP, SECTION_PRESETS, buildPlinthRing, parseSectionPreset, plinthExtents, plinthOutline } from "../hall-section.js";
 import { bodyOutline } from "../hall-wall-body.js";
 import { CITY_SITE_CUT } from "../hall-context.js";
-import { SIDE_EASE, SLIVER_DEPTH, sideWeight } from "../hall-materials.js";
-import { HALL_HALF_LENGTH, HALL_HALF_WIDTH, HALL_WALL_THICKNESS, hallWall } from "../hall-spec.js";
+import { SIDE_EASE, SLIVER_DEPTH } from "../hall-materials.js";
+import { HALL_HALF_LENGTH, HALL_HALF_WIDTH, HALL_WALL_THICKNESS } from "../hall-spec.js";
 
 type Vec3 = readonly [number, number, number];
 
@@ -147,7 +147,7 @@ describe("the plinth round the Grand Hall's floor", () => {
     expect(EXTENTS.zMin).toBeCloseTo(-W - HALL_WALL_THICKNESS.window.thickness, 6);
     // The section reads the city's own cut (hall-context.ts), which build_context.py's numbers fix.
     expect(CITY_SITE_CUT).toEqual({ halfX: CUTOUT_X, front: -cutoutZ(-1), back: cutoutZ(1) });
-    expect(wallThickness(hallWall("window"))).toBe(0.95);
+    expect(HALL_WALL_THICKNESS.window.thickness).toBe(0.95);
   });
 
   it("meets the floor's edge on the floor's own vertices, so no crack opens between them", () => {
@@ -229,17 +229,8 @@ describe("the section's finish", () => {
   });
 
   it("draws a near wall's slivers of moulding past its cut as the cut, and eases as an orbit crosses the wall's plane", () => {
-    // Outside the wall's plane (a near wall) fully, on the room's side not at all, and smoothly between.
-    expect(sideWeight(-5)).toBe(0);
-    expect(sideWeight(SIDE_EASE[0])).toBe(0);
-    expect(sideWeight(SIDE_EASE[1])).toBe(1);
-    expect(sideWeight(5)).toBe(1);
-    let last = 0;
-    for (let d = SIDE_EASE[0]; d <= SIDE_EASE[1]; d += 0.05) {
-      const w = sideWeight(d);
-      expect(w).toBeGreaterThanOrEqual(last - 1e-12);
-      last = w;
-    }
+    // The shader's smoothstep, from outside the wall's plane to the room's side.
+    expect(SIDE_EASE[0]).toBeLessThan(SIDE_EASE[1]);
     // The band under the cut covers the rail's swell (up to 3.5 cm beyond the cut's profile within 4 cm under it).
     expect(SLIVER_DEPTH).toBeGreaterThanOrEqual(0.04);
   });

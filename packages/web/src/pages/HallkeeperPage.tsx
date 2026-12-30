@@ -37,6 +37,7 @@ import {
   buildAccessibilityCallouts,
   buildDoorScheduleSummary,
   dietaryTotal,
+  dressingWords,
   hasDietaryContent,
   plannerHasNotes,
   seatedChairNotesOnPlan,
@@ -1769,6 +1770,7 @@ function PhaseBlock({ phase, checks, onToggle, highlightedRowKey, onHighlightRow
               role="checkbox" aria-checked={done} aria-disabled={disabled} tabIndex={disabled ? -1 : 0}>
               <span className="hk-checkbox" aria-hidden="true">{done ? "✓" : ""}</span>
               <span className="hk-row-copy"><span className="hk-row-name">{row.name}{row.afterDepth > 0 && <span className="hk-after">after</span>}</span>
+                {row.dressing !== undefined && <span className="hk-row-dressing">{dressingWords([row]).join(" · ")}</span>}
                 {notes.length > 0 && <span className="hk-row-note">{notes}</span>}
               </span>
               <strong className="hk-row-qty">×{row.qty}</strong>

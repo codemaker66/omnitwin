@@ -725,6 +725,10 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* What a line's tables are dressed with: under where they go, quieter than a note. */
+.hkf-check-task .hkf-dressing {
+  font-size: 12px;
+}
 .hkf-check-task b {
   font: 300 22px/1 var(--house-serif);
   font-variant-numeric: lining-nums tabular-nums;

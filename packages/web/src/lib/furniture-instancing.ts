@@ -85,8 +85,8 @@ function textureAppearanceSignature(slot: string, texture: Texture | null): read
 /**
  * Stable visual signature used by the instancing harvester.
  *
- * Texture UUIDs are intentionally excluded: generated furniture creates fresh
- * resources per root, so UUIDs would split otherwise identical material
+ * Texture UUIDs are intentionally excluded: a model may create fresh
+ * resources per root, and UUIDs would split otherwise identical material
  * batches. Procedural maps instead carry stable semantic names. An unnamed map
  * throws, which makes `InstancedFurnitureLayer` use its existing per-item
  * fallback rather than merging visually different textures by accident.

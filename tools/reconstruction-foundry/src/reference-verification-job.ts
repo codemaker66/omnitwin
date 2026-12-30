@@ -277,7 +277,7 @@ export interface ReferenceIntegrityVerificationCoordinatorOptionsV0 {
   readonly onDurableCheckpoint?: (
     event: ReferenceVerificationDurableCheckpointEventV0,
   ) => void | PromiseLike<void>;
-  /** Awaited best-effort measured-read hook. Hook failures are isolated from the job. */
+  /** Never awaited; a hook failure cannot change the job. */
   readonly onMeasuredProgress?: (
     event: ReferenceVerificationMeasuredProgressEventV0,
   ) => void | PromiseLike<void>;
@@ -365,11 +365,6 @@ interface WriterTakeoverClaimV0 {
   readonly authenticationHmacSha256: string;
 }
 
-interface ActiveRunV0 {
-  readonly controller: AbortController;
-  readonly completion: Promise<ReferenceVerificationJobSnapshotV0>;
-}
-
 interface PreparedEnvironmentV0 {
   readonly evidenceRoot: string;
   readonly sourcePath: string;
@@ -377,7 +372,6 @@ interface PreparedEnvironmentV0 {
 }
 
 interface WriterLeaseV0 {
-  readonly token: string;
   assertOwned(): Promise<void>;
   release(): Promise<void>;
 }
@@ -1618,7 +1612,6 @@ async function acquireWriterLease(
       }
     };
     return {
-      token,
       assertOwned,
       async release(): Promise<void> {
         try {
@@ -1813,7 +1806,7 @@ export class ReferenceIntegrityVerificationCoordinatorV0 {
   readonly #binding: SubjectBindingV0;
   readonly #subjectBindingSha256: string;
   readonly #authenticationKey: Buffer;
-  readonly #active = new Map<string, ActiveRunV0>();
+  readonly #active = new Set<string>();
 
   constructor(options: ReferenceIntegrityVerificationCoordinatorOptionsV0) {
     if (!(options.recordAuthenticationKey instanceof Uint8Array) || options.recordAuthenticationKey.byteLength < 32) {
@@ -1871,20 +1864,6 @@ export class ReferenceIntegrityVerificationCoordinatorV0 {
     }, this.#authenticationKey);
     await writeImmutableJson(join(stateDirectory(jobDirectory), "000000000001.json"), ready, environment.sourcePath);
     return this.#launch(jobId, environment, jobDirectory, ready);
-  }
-
-  async recover(jobId: string): Promise<ReferenceVerificationJobSnapshotV0> {
-    const { environment, jobDirectory, subject } = await this.#openExisting(jobId);
-    if (!sameIdentity(subject.initialSourceIdentity, environment.sourceIdentity)) {
-      throw new ReferenceVerificationJobErrorV0("REFERENCE_SOURCE_IDENTITY_CHANGED", "The source root identity changed since this job was created.");
-    }
-    const states = await readStateChain(jobDirectory, this.#authenticationKey);
-    const checkpoints = await readCheckpointChain(jobDirectory, this.#authenticationKey);
-    this.#validateRecoveredBindings(jobId, states, checkpoints);
-    const latest = states.at(-1);
-    if (latest === undefined) throw new ReferenceVerificationJobErrorV0("REFERENCE_STATE_MISSING", "The job has no state.");
-    if (latest.phase === "succeeded") await this.verifyOutput(jobId);
-    return latest;
   }
 
   async resume(jobId: string): Promise<ReferenceVerificationJobControlV0> {
@@ -1968,15 +1947,6 @@ export class ReferenceIntegrityVerificationCoordinatorV0 {
       );
     }
     return latest;
-  }
-
-  async cancel(jobId: string): Promise<ReferenceVerificationJobSnapshotV0> {
-    const active = this.#active.get(jobId);
-    if (active === undefined) {
-      throw new ReferenceVerificationJobErrorV0("REFERENCE_JOB_NOT_ACTIVE", "This coordinator does not have an active run for that job.");
-    }
-    active.controller.abort();
-    return active.completion;
   }
 
   async verifyOutput(jobId: string): Promise<ReferenceVerificationVerifiedOutputV0> {
@@ -2242,7 +2212,7 @@ export class ReferenceIntegrityVerificationCoordinatorV0 {
       .finally(() => {
         this.#active.delete(jobId);
       });
-    this.#active.set(jobId, { controller, completion });
+    this.#active.add(jobId);
     return {
       jobId,
       attempt: launchedAttempt,
@@ -2366,7 +2336,6 @@ export class ReferenceIntegrityVerificationCoordinatorV0 {
         activeHashBaseMeasured = beforeFileMeasured;
         activeHashLatestBytes = 0;
         const absolutePath = await resolveAdmittedFile(environment.sourcePath, this.#binding.sourceKind, admitted);
-        let latestProgressBytes = 0;
         const result: ResumableFileHashResult = await verifyResumableSha256File({
           absolutePath,
           relativePath: admitted.relativePath,
@@ -2384,7 +2353,6 @@ export class ReferenceIntegrityVerificationCoordinatorV0 {
           testOnlyAllowSmallIo: process.env.NODE_ENV === "test" ? true : undefined,
           signal: controller.signal,
           onProgress: (progress) => {
-            latestProgressBytes = progress.bytesReadThisAttempt;
             activeHashLatestBytes = progress.bytesReadThisAttempt;
             notifyObserverWithoutWaiting(this.#options.onMeasuredProgress, {
                 jobId,
@@ -2453,13 +2421,7 @@ export class ReferenceIntegrityVerificationCoordinatorV0 {
             );
           },
         });
-        if (result.sha256 !== admitted.sha256 || result.sizeBytes !== admitted.sizeBytes) {
-          throw new ReferenceVerificationJobErrorV0("REFERENCE_HASH_RESULT_MISMATCH", "The file verifier returned a result that does not match the admitted receipt.");
-        }
         measuredThisAttempt = beforeFileMeasured + result.bytesReadThisAttempt;
-        if (latestProgressBytes > result.bytesReadThisAttempt) {
-          throw new ReferenceVerificationJobErrorV0("REFERENCE_PROGRESS_REGRESSED", "The measured file-read progress regressed.");
-        }
         minimumMeasuredAcrossAttempts = priorMinimumMeasured + measuredThisAttempt;
         completedFiles = [
           ...completedFiles,

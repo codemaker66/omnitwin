@@ -1613,6 +1613,9 @@ export * from "./night-close.js";
 // setup steps, plan markers, keep-in-view facts), shared by paper and screen.
 export * from "./sheet-brief.js";
 
+// What a table is dressed with: which tables take linen and a place setting, and the words a crew reads.
+export * from "./table-dressing.js";
+
 // Share tokens and guest layout ids templated out of error reports, spans and
 // request logs, in the browser and the API alike.
 export * from "./capability-paths.js";
@@ -2707,11 +2710,6 @@ export * from "./event-brief-draft.js";
 export * from "./reconstruction-release.js";
 export * from "./reconstruction-review-evidence.js";
 export * from "./omnitwin-foundry.js";
-export * from "./omnitwin-foundry-derivative-rights.js";
-export * from "./omnitwin-foundry-derivative-rights-custody.js";
-export * from "./omnitwin-foundry-derivative-execution-v1.js";
-export * from "./omnitwin-foundry-execution.js";
-export * from "./omnitwin-foundry-stop-intent.js";
 export * from "./omnitwin-foundry-intake-admission.js";
 export * from "./omnitwin-foundry-phase1.js";
 export * from "./omnitwin-foundry-offline-review.js";
