@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  RUNTIME_QA_CHECK_KEYS,
   RegisterRuntimeQaRecordInputSchema,
   RuntimeQaRecordRegistrationReportSchema,
   RuntimeQaRecordRegistrationReportInspectionSchema,
@@ -184,16 +183,6 @@ const receptionRoomQaRecord = {
   },
 } satisfies RuntimeQaRecordV0;
 
-function withChecks(
-  record: RuntimeQaRecordV0,
-  checks: RuntimeQaRecordV0["checks"],
-): RuntimeQaRecordV0 {
-  return {
-    ...record,
-    checks,
-  };
-}
-
 function publicApprovalChecks(): RuntimeQaRecordV0["checks"] {
   return receptionRoomQaRecord.checks.map((check) => ({
     ...check,
@@ -287,15 +276,6 @@ describe("Runtime QA record", () => {
     expect(runtimeQaRecordAllowsPublicExposure(parsed)).toBe(false);
   });
 
-  it("pins every required QA check key", () => {
-    const parsed = RuntimeQaRecordV0Schema.parse(receptionRoomQaRecord);
-    const present = new Set(parsed.checks.map((check) => check.checkKey));
-
-    for (const checkKey of RUNTIME_QA_CHECK_KEYS) {
-      expect(present.has(checkKey)).toBe(true);
-    }
-  });
-
   it("rejects public exposure while evidence is unverified and transform is approximate", () => {
     const result = RuntimeQaRecordV0Schema.safeParse({
       ...receptionRoomQaRecord,
@@ -355,7 +335,7 @@ describe("Runtime QA record", () => {
     const checks = receptionRoomQaRecord.checks.map((check) =>
       check.checkKey === "camera_framing" ? { ...check, evidenceRefs: [] } : check,
     );
-    const result = RuntimeQaRecordV0Schema.safeParse(withChecks(receptionRoomQaRecord, checks));
+    const result = RuntimeQaRecordV0Schema.safeParse({ ...receptionRoomQaRecord, checks });
 
     expect(result.success).toBe(false);
   });
@@ -364,7 +344,7 @@ describe("Runtime QA record", () => {
     const checks = receptionRoomQaRecord.checks.filter((check) =>
       check.checkKey !== "lcc2_lod_graph",
     );
-    const result = RuntimeQaRecordV0Schema.safeParse(withChecks(receptionRoomQaRecord, checks));
+    const result = RuntimeQaRecordV0Schema.safeParse({ ...receptionRoomQaRecord, checks });
 
     expect(result.success).toBe(false);
   });

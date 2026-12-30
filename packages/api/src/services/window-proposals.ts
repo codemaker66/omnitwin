@@ -4,7 +4,7 @@ import type { Database } from "../db/client.js";
 import { bookings, diaryCommands, events, spaces, users, venues } from "../db/schema.js";
 import { canProposeWindow, isClientSideRole } from "../utils/query.js";
 import { canWriteBookings, HOLD_NOTICE_ROLES, ownerWorksAtVenue, pgErrorCode, PG_UNIQUE_VIOLATION } from "./booking-mutations.js";
-import { clientHoldsEventLink } from "./conversations.js";
+import { maySeeEvent } from "./event-participation.js";
 import { movePhasesWithBooking, syncEventStatus } from "./event-binding.js";
 import { closeLadder, jointAfterMove, ladderAfterMove, lockLadders, nextOption } from "./hold-ladder.js";
 import type { PromotionNotice } from "./hold-promotion.js";
@@ -23,16 +23,16 @@ import { lockLiveRoom } from "./room-liveness.js";
 // creates the hold or moves it; a window the office has inked is no longer
 // the proposer's to move.
 //
-// Who: the client's side (client, planner) by the live event link, re-read
-// from the rows on every call so a revoked plan closes the door the same
-// instant (goal 15); the office (staff, admin) at its venue; nobody else.
+// Who: the client's side (client, planner) while they are let in to the event
+// (event-participation.ts), read from the rows on every call so that taking
+// them off closes the door the same instant (goal 15); the office (staff, admin) at its venue; nobody else.
 //
 // Idempotency: the diary_commands ledger, keyed by the gesture's
 // idempotencyKey, with the venue taken from the event because the client has
 // none. A replayed key answers the recorded outcome and never writes twice.
 // ---------------------------------------------------------------------------
 
-export interface ProposalActor {
+interface ProposalActor {
   readonly id: string;
   readonly name: string;
   readonly role: string;
@@ -143,12 +143,13 @@ export async function proposeWindowCore(
   const [eventRow] = await db
     .select({ id: events.id, venueId: events.venueId, name: events.name, eventType: events.eventType, createdBy: events.createdBy, startsAt: events.startsAt, timeZone: venues.timezone })
     .from(events).innerJoin(venues, eq(venues.id, events.venueId)).where(and(eq(events.id, eventId), isNull(events.deletedAt))).limit(1);
-  if (eventRow === undefined) return deny(404, "EVENT_NOT_FOUND", "That event does not exist.");
+  // As for a room's day: the client's side is told the same of an event that
+  // is not theirs as of one that is not there.
+  const notTheirs = deny(403, "FORBIDDEN", "This event is not linked to your account.");
+  if (eventRow === undefined) return isClientSideRole(actor.role) ? notTheirs : deny(404, "EVENT_NOT_FOUND", "That event does not exist.");
 
-  const holdsEventLink = isClientSideRole(actor.role) ? await clientHoldsEventLink(db, actor.id, eventId) : false;
-  if (!canProposeWindow(actor, eventRow.venueId, holdsEventLink)) {
-    return deny(403, "FORBIDDEN", "This event is not linked to your account.");
-  }
+  const holdsEventLink = isClientSideRole(actor.role) ? await maySeeEvent(db, actor.id, eventId) : false;
+  if (!canProposeWindow(actor, eventRow.venueId, holdsEventLink)) return notTheirs;
 
   // The ledger first: a replayed gesture answers what it answered before, on
   // the event it was made on. Access was checked for this event only, so a key

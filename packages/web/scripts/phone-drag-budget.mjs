@@ -36,11 +36,14 @@
 // lift if nothing moves. With the touch arbiter on (`pf=touchArbiter`), place
 // and lift also fail if the camera moves. The 1.5 s after each lift are
 // reported apart: what the drop compiles and its longest frame (the first
-// piece of a kind compiles its instanced variant there).
+// piece of a kind compiles its instanced variant there). A dining table asks
+// for its seats before it lands: place answers with what is proposed once that
+// second and a half is over, so its landing is counted and not timed.
 // The build needs no Clerk key in a mode other than production:
 //   pnpm exec vite build --mode budget && pnpm exec vite preview --mode budget
 // ---------------------------------------------------------------------------
 import { chromium } from "@playwright/test";
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import { execSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -92,10 +95,11 @@ const TRACE_ARM = process.argv.includes("--trace-arm");
 const API = "http://localhost:3001";
 const CONFIG_ID = "tour-config-0001";
 const VENUE = { id: "tour-venue-trades", name: "Trades Hall", slug: "trades-hall-glasgow", address: "85 Glassford Street", logoUrl: null, brandColour: null };
+// The hall as it is recorded, to the point: any other floor of that name is drawn as a plain room (isRecordedGrandHall).
 const SPACE = {
   id: "tour-space-grand", venueId: VENUE.id, name: "Grand Hall", slug: "grand-hall",
-  widthM: "21", lengthM: "10.5", heightM: "7",
-  floorPlanOutline: [{ x: 0, y: 0 }, { x: 21, y: 0 }, { x: 21, y: 10.5 }, { x: 0, y: 10.5 }],
+  widthM: "21.14", lengthM: "10.59", heightM: "7",
+  floorPlanOutline: TRADES_HALL_ROOMS.find((room) => room.slug === "grand-hall").floorPlanOutline,
 };
 // Canonical catalogue identities (packages/types/src/asset-catalogue.ts).
 const ROUND_WHITE = "aec69e97-d577-5931-ba13-8258dbdd9050";
@@ -333,7 +337,8 @@ try {
   await page.addInitScript(() => { window.localStorage.setItem("omnitwin_onboarding_seen", "1"); });
   if (KEEP_CODE_ALL) await page.addInitScript(() => { window.__budgetKeepAll = true; });
   await page.addInitScript(instrument);
-  await page.goto(`${BASE}/plan/${CONFIG_ID}${QUERY === "" ? "" : `?${QUERY}`}`, { waitUntil: "domcontentloaded" });
+  // "What are you planning?" is asked over an empty floor and would take the finger: this device is told not to ask.
+  await page.goto(`${BASE}/plan/${CONFIG_ID}?event-question=off${QUERY === "" ? "" : `&${QUERY}`}`, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => document.querySelector('[data-testid="cockpit-shell"]') !== null && window.__budget.draws.length > 0, undefined, { timeout: 120_000, polling: 500 });
   // Let the room arrive and the loop go idle, noting how many canvases the page holds and frames it drew.
   result.settling = [];
@@ -600,6 +605,11 @@ try {
     if (start === null) throw new Error("No clear floor in the open part of the view to place on");
     const before = await pieces();
     const record = await drag("place", 200, start);
+    const seats = page.getByTestId("chair-count-confirm");
+    if (await seats.isVisible()) {
+      await activate(seats);
+      await page.waitForTimeout(AFTER_DROP_MS);
+    }
     record.landing = start.landing;
     record.piecesAdded = before === null ? null : (await pieces()) - before;
     record.checks.placed = record.piecesAdded !== null && record.piecesAdded > 0;

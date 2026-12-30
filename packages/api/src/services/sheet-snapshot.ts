@@ -1,10 +1,10 @@
 import { eq, and, desc, isNull, isNotNull, inArray } from "drizzle-orm";
 import {
   ConfigurationMetadataSchema,
+  pieceDressing,
   planContentDigest,
   type ConfigurationMetadata,
   type ConfigurationSheetSnapshot,
-  type SetupPhase,
 } from "@omnitwin/types";
 import { FROZEN_PLAN_KEY, readFrozenPlan, type PlanSnapshotV1 } from "@omnitwin/types/plan-snapshot";
 import type { Database } from "../db/client.js";
@@ -18,7 +18,6 @@ import {
   snapshotDiffs,
   placedObjects,
   assetDefinitions,
-  assetAccessories,
   spaces,
 } from "../db/schema.js";
 import { withDetailsToRead } from "../lib/stored-event-details.js";
@@ -26,11 +25,7 @@ import { isUniqueViolation } from "../utils/sql-state.js";
 import { extractEventSheet, type ExtractionInput } from "./event-sheet-extractor.js";
 import { roomFrameOf } from "./spatial-classifier-v2.js";
 import { assembleSheetDataV2 } from "./hallkeeper-sheet-v2-data.js";
-import type {
-  AccessoryRule,
-  AccessoryMap,
-  ManifestObjectV2,
-} from "./manifest-generator-v2.js";
+import type { ManifestObjectV2 } from "./manifest-generator-v2.js";
 import { parseHallkeeperSnapshotPayload } from "./layout-coordinate-space.js";
 
 // ---------------------------------------------------------------------------
@@ -187,38 +182,9 @@ export async function loadExtractionInputs(
       chairCount: 0,
       groupId,
       notes,
+      dressing: pieceDressing({ assetDefinitionId: obj.assetDefinitionId, assetName: asset?.name ?? "Unknown", assetCategory: asset?.category ?? "other" }, meta),
     };
   });
-
-  const accessoryRows = await db.select({
-    parentName: assetDefinitions.name,
-    name: assetAccessories.name,
-    category: assetAccessories.category,
-    quantityPerParent: assetAccessories.quantityPerParent,
-    phase: assetAccessories.phase,
-    afterDepth: assetAccessories.afterDepth,
-  })
-    .from(assetAccessories)
-    .innerJoin(assetDefinitions, eq(assetAccessories.parentAssetId, assetDefinitions.id));
-
-  const accessoryMap: AccessoryMap = (() => {
-    const m = new Map<string, AccessoryRule[]>();
-    for (const row of accessoryRows) {
-      let list = m.get(row.parentName);
-      if (list === undefined) {
-        list = [];
-        m.set(row.parentName, list);
-      }
-      list.push({
-        name: row.name,
-        category: row.category,
-        quantityPerParent: row.quantityPerParent,
-        phase: row.phase as SetupPhase,
-        afterDepth: row.afterDepth,
-      });
-    }
-    return m;
-  })();
 
   const metadata: ConfigurationMetadata | null = (() => {
     if (config.metadata === null) return null;
@@ -230,7 +196,8 @@ export async function loadExtractionInputs(
 
   return {
     placements,
-    accessoryMap,
+    // Only the source hash of this extraction is used, and it does not count accessories.
+    accessoryMap: new Map(),
     metadata,
     // The room's frame, the middle of its floor included; the source hash keeps only its width and length.
     room: roomFrameOf(space),
@@ -249,8 +216,13 @@ export async function loadExtractionInputs(
 //
 // A plan kept as one document is given with its document, which stands in the
 // version beside the sheet (plan-snapshot.v1). It holds what the sheet's hash
-// does not know, a table's cloth or a set's shape, so such a plan is the same
+// does not know, a set's shape or a piece's lock, so such a plan is the same
 // only when its document is the same too.
+//
+// What a table is dressed with is in the hash since 29 December 2026, where it
+// has any. A version frozen before has none on its lines and none in its hash:
+// it stays as it is, and a layout with dressed tables that is sent to the venue
+// again gets a new version, whose lines say it.
 //
 // Two callers can both read version N as the latest and both write N+1. The
 // submit route, the only one in the product, holds the layout's row before it

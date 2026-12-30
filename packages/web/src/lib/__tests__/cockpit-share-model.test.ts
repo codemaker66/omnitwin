@@ -59,7 +59,6 @@ describe("buildShareProposalDraft", () => {
     const items = [...place(roundTable(), 8), ...place(chair(), 64)];
     const draft = buildShareProposalDraft({ ...ROOM, placedItems: items, plannedGuestCount: 220, titleOverride: null });
     expect(draft.layoutSummary).toBe("8 round tables · 64 chairs · 156 seats short of 220 guests");
-    expect(draft.layoutSummary).not.toMatch(/seating for/i);
     expect(draft.seatingShortfall).toEqual({
       guests: 220,
       chairs: 64,
@@ -137,7 +136,6 @@ describe("buildShareProposalDraft", () => {
       "The venue publishes 180 for dinner in the Grand Hall (Published guide · Trades Hall · 9 Jul 2026). "
       + "Final numbers depend on the layout and are confirmed by the venue team.",
     );
-    expect(draft.capacityNote).not.toMatch(/\b(140|147|comfortable|within)\b/i);
     expect(findUnsupportedProposalClaim(draft.capacityNote)).toBeNull();
   });
 

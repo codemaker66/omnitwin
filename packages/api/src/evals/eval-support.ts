@@ -110,19 +110,6 @@ export function spreadOf(values: readonly number[]): Spread {
   return { n: values.length, min: Math.min(...values), max: Math.max(...values), mean, sd: Math.sqrt(variance) };
 }
 
-/** How many of `runs` agree with the most common answer, and that answer.
- *  Answers are compared as written. */
-export function agreementOf(runs: readonly string[]): { readonly agreeing: number; readonly of: number; readonly mode: string | null } {
-  const counts = new Map<string, number>();
-  for (const run of runs) counts.set(run, (counts.get(run) ?? 0) + 1);
-  let mode: string | null = null;
-  let agreeing = 0;
-  for (const [answer, count] of counts) {
-    if (count > agreeing) { mode = answer; agreeing = count; }
-  }
-  return { agreeing, of: runs.length, mode };
-}
-
 /** A whole number of runs from a flag's text, 1 to `max`. */
 export function parseRunCount(value: string | undefined, fallback: number, max: number): number {
   if (value === undefined) return fallback;

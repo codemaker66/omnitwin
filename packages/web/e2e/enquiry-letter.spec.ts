@@ -125,8 +125,12 @@ test("a press on Send counts while a mistake is being named, and every mistake i
   // and a glide told to stop still runs on for a few frames. Without one, a Send
   // that moves was moved by the form.
   await page.goto("/");
-  await page.addStyleTag({ content: "html { scroll-behavior: auto !important; }" });
   const form = page.getByTestId("enquiry-composer");
+  // Nothing has changed yet, so nothing is being written in at the foot of the page. An ink that dried there out of sight kept
+  // Chrome drawing for as long as the page was open.
+  await expect(form.locator(".fr-enq-room-name"), "the page stands, down to its foot").toBeAttached({ timeout: 20_000 });
+  await expect.poll(() => page.evaluate(() => document.getAnimations().length), { message: "the page comes to rest" }).toBe(0);
+  await page.addStyleTag({ content: "html { scroll-behavior: auto !important; }" });
   const send = form.getByRole("button", { name: "Send enquiry" });
   for (const [width, height] of [[390, 844], [820, 900], [820, 960], [1440, 960]] as const) {
     const at = `at ${String(width)} by ${String(height)}`;
@@ -177,5 +181,24 @@ test("a jump to the form stops with its heading and the letter's first line clea
         return title.y >= foot && letter.y >= foot;
       }, { message: `nothing is behind the header ${at}` }).toBe(true);
     }
+    // And there it stays. For whoever has not asked for less motion a word in the page's headline breathes, and at some widths
+    // its heavier half gave the headline a second line: on a tablet the form went up and down under the finger.
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const breath = await page.evaluate(async () => {
+      await document.fonts.ready;
+      const word = document.querySelector("h1 .fr-kinetic");
+      const form = document.querySelector("#enquire");
+      const [breathing] = word?.getAnimations() ?? [];
+      if (word === null || form === null || breathing === undefined) throw new Error("no word breathes in the headline");
+      breathing.pause();
+      return [0, breathing.effect?.getComputedTiming().duration].map((moment) => {
+        breathing.currentTime = Number(moment);
+        return { weight: getComputedStyle(word).fontWeight, word: word.getBoundingClientRect().width, form: form.getBoundingClientRect().y + window.scrollY };
+      });
+    });
+    const [light, heavy] = breath;
+    expect(heavy?.weight, "the two ends of a breath").not.toBe(light?.weight);
+    expect({ word: heavy?.word, form: heavy?.form }, `at ${String(width)} by ${String(height)}`).toEqual({ word: light?.word, form: light?.form });
+    await page.emulateMedia({ reducedMotion: "reduce" });
   }
 });

@@ -8,6 +8,7 @@ import { usePlannerHudStore } from "../../stores/planner-hud-store.js";
 import { tellTheEvent, useTheLayoutsQuestion } from "./event-answer.js";
 import { useHudFacts } from "./hud-facts.js";
 import { useKeyboardHandOff } from "./keyboard-hand-off.js";
+import { SiteImage } from "../shared/SiteImage.js";
 import "./hud-first-open.css";
 
 // ---------------------------------------------------------------------------
@@ -123,7 +124,7 @@ export function FirstOpen(): ReactElement {
               onClick={() => { answer(option.kind); }}
             >
               <span className="hud-first-open__art">
-                <img src={option.art} alt="" draggable={false} decoding="async" />
+                <SiteImage src={option.art} alt="" draggable={false} decoding="async" />
               </span>
               <span className="hud-first-open__words">
                 <span className="hud-first-open__name">{option.name}</span>

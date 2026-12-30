@@ -2,6 +2,7 @@ import type { ErrorInfo } from "react";
 import type { Breadcrumb, BreadcrumbHint, ErrorEvent, Event } from "@sentry/react";
 import { templateCapabilityPathsDeep } from "@omnitwin/types/capability-paths";
 import { redactHealthFreeText } from "@omnitwin/types/event-requirements";
+import { pageRelease } from "./page-release.js";
 
 type SentryReactModule = typeof import("./sentry-sdk.js");
 
@@ -258,7 +259,23 @@ async function startBrowserSentry(config: BrowserSentryConfig): Promise<void> {
   initialized = true;
 }
 
-export async function initBrowserSentry(env: BrowserSentryEnv = import.meta.env): Promise<void> {
+/**
+ * This build's settings, each named by itself: passing `import.meta.env` whole
+ * writes all of it into the script, the deployment's own ids and commit with
+ * it, and the script is then a new file at every release. The release comes
+ * from the page (page-release.ts).
+ */
+function buildSentryEnv(): BrowserSentryEnv {
+  return {
+    MODE: import.meta.env.MODE,
+    VITE_SENTRY_DSN: import.meta.env.VITE_SENTRY_DSN,
+    VITE_SENTRY_ENVIRONMENT: import.meta.env.VITE_SENTRY_ENVIRONMENT,
+    VITE_SENTRY_RELEASE: pageRelease(),
+    VITE_SENTRY_TRACES_SAMPLE_RATE: import.meta.env.VITE_SENTRY_TRACES_SAMPLE_RATE,
+  };
+}
+
+export async function initBrowserSentry(env: BrowserSentryEnv = buildSentryEnv()): Promise<void> {
   const config = readBrowserSentryConfig(env);
   if (config === null || disabledAfterError) return;
 
@@ -270,7 +287,7 @@ export async function initBrowserSentry(env: BrowserSentryEnv = import.meta.env)
 }
 
 export async function captureBoundaryError(error: Error, info: ErrorInfo): Promise<void> {
-  if (readBrowserSentryConfig(import.meta.env) === null || disabledAfterError) return;
+  if (readBrowserSentryConfig(buildSentryEnv()) === null || disabledAfterError) return;
 
   await initBrowserSentry();
   if (!initialized) return;
@@ -293,7 +310,7 @@ export async function captureBoundaryError(error: Error, info: ErrorInfo): Promi
  * (failure-reports.ts). Does nothing without a DSN.
  */
 export async function captureWarning(message: string, tags: Readonly<Record<string, string>>): Promise<void> {
-  if (readBrowserSentryConfig(import.meta.env) === null || disabledAfterError) return;
+  if (readBrowserSentryConfig(buildSentryEnv()) === null || disabledAfterError) return;
 
   await initBrowserSentry();
   if (!initialized) return;

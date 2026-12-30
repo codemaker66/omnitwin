@@ -10,7 +10,7 @@ export function publicAsset(path: string): Buffer {
   return readFileSync(resolve(publicRoot, path.slice(1)));
 }
 
-/** Pixel dimensions from a WebP (VP8, VP8L or VP8X), PNG or JPEG header. */
+/** Pixel dimensions from an AVIF, WebP (VP8, VP8L or VP8X), PNG or JPEG header. */
 export function imageSize(bytes: Buffer): { readonly width: number; readonly height: number } {
   if (bytes.toString("ascii", 0, 4) === "RIFF") {
     const chunk = bytes.toString("ascii", 12, 16);
@@ -20,6 +20,11 @@ export function imageSize(bytes: Buffer): { readonly width: number; readonly hei
       return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
     }
     if (chunk === "VP8X") return { width: bytes.readUIntLE(24, 3) + 1, height: bytes.readUIntLE(27, 3) + 1 };
+  }
+  if (bytes.toString("ascii", 4, 12) === "ftypavif") {
+    // The size stands in the box "ispe", after its version and flags.
+    const box = bytes.indexOf("ispe");
+    if (box > 0) return { width: bytes.readUInt32BE(box + 8), height: bytes.readUInt32BE(box + 12) };
   }
   if (bytes.readUInt32BE(0) === 0x89504e47) return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
   for (let offset = 2; offset + 9 < bytes.length;) {

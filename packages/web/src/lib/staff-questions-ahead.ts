@@ -1,4 +1,4 @@
-import { OPERATING_SETTINGS_DEFAULTS } from "@omnitwin/types";
+import { readyToConfirmPath } from "../api/confirm-rule.js";
 import { calendarPath } from "../api/diary.js";
 import { countPaths, enquiryListPath } from "../api/enquiries.js";
 import { askPageAhead } from "../api/client.js";
@@ -8,15 +8,19 @@ import { firstPageWindow } from "../components/dashboard/enquiry-list-paging.js"
 import { boardRange } from "../pages/diary/lib/board-time.js";
 import { TRAY_FIRST_PAGE } from "../pages/diary/lib/open-enquiries.js";
 import { boardDayAnchorMs, boardDayRange } from "../pages/hallkeeper/lib/board-day.js";
-import { forgetBoundaryHours, noteBoundaryHour, notedBoundaryHour } from "../pages/hallkeeper/lib/boundary-hours.js";
+import { firstBoundaryHour, forgetBoundaryHours, noteBoundaryHour } from "../pages/hallkeeper/lib/boundary-hours.js";
 import { useAuthStore, type AuthUser } from "../stores/auth-store.js";
 import { correctedNowMs } from "./clock-offset.js";
+import { listPendingProgress } from "./progress-sync-queue.js";
+import { DIARY_WRITE_ROLES, hasRole } from "./role-capabilities.js";
+import { progressPath, setupSheetPath } from "./sheet-progress.js";
 
 // ---------------------------------------------------------------------------
 // What each staff page asks first when it opens plainly, asked as its link
 // goes down (api/answers-ahead.ts keeps the answers for it). Only the pages of
-// the header and its More menu, as those links open them: an address that
-// names a day, a filter or a record is left to its page.
+// the header and its More menu, as those links open them, and a layout's setup
+// sheet: any other address that names a day, a filter or a record is left to
+// its page.
 //
 // The page still asks everything itself. A line here that no longer matches
 // what the page asks costs a request and gains nothing, so
@@ -50,12 +54,14 @@ function boundaryHourIn(answer: unknown): number | null {
 }
 
 /** The hour the venue's day runs to places the Day Board's range. Not known
- *  yet, the hour a venue starts with is tried; if the settings then say another,
- *  that range is asked for as well and the page never asks for the first. The
- *  page of a venue outside this time zone asks for its own day itself. */
+ *  yet, it is the one that a board begins with too, which therefore asks for
+ *  the same range and finds it answered (with an hour of its own it asked twice
+ *  more: 0.1 s on a phone); if the settings then say another, that range is
+ *  asked for as well. The page of a venue outside this time zone asks for its
+ *  own day itself. */
 function askDayBoard(venueId: string): void {
   const settings = operatingSettingsPath(venueId);
-  const hour = notedBoundaryHour(venueId) ?? OPERATING_SETTINGS_DEFAULTS.dayBoundaryHour;
+  const hour = firstBoundaryHour(venueId);
   const askMore = askPageAhead([`/venues/${venueId}`, settings, dayBoardCalendar(venueId, hour)]);
   void peekAhead(settings).then((answer) => {
     const read = boundaryHourIn(answer);
@@ -63,6 +69,20 @@ function askDayBoard(venueId: string): void {
     noteBoundaryHour(venueId, read);
     if (hour !== read) askMore([dayBoardCalendar(venueId, read)]);
   });
+}
+
+/** A layout's setup sheet (pages/HallkeeperPage.tsx). */
+const SETUP_SHEET = /^\/hallkeeper\/([0-9a-f-]{36})$/iu;
+
+/** The sheet, and its shared checks once this device has said that none of its
+ *  own wait here to be sent. Where some do, the page asks for the shared ones
+ *  itself, after it has read the device's: one that is sent in between would
+ *  be in neither. */
+function askSetupSheet(configId: string, eventId: string | null): void {
+  const askMore = askPageAhead([setupSheetPath(configId, eventId)]);
+  void listPendingProgress().then((waiting) => {
+    if (waiting.every((tick) => tick.configId !== configId)) askMore([progressPath(configId, eventId)]);
+  }, () => undefined);
 }
 
 function diaryQuestions(venueId: string): readonly string[] {
@@ -77,8 +97,13 @@ function diaryQuestions(venueId: string): readonly string[] {
 const deskAt = (query: URLSearchParams): string => query.get("view") ?? "enquiries";
 
 /** By that name. */
-const DESK_QUESTIONS: Readonly<Record<string, (venueId: string) => readonly string[]>> = {
-  enquiries: () => [enquiryListPath({ order: "created_desc", ...firstPageWindow() }), ...countPaths()],
+const DESK_QUESTIONS: Readonly<Record<string, (venueId: string, role: string | undefined) => readonly string[]>> = {
+  // Whoever confirms bookings is shown the one that is ready with the list, so
+  // that it does not come after it and have to wait for a press (T-1116).
+  enquiries: (venueId, role) => [
+    enquiryListPath({ order: "created_desc", ...firstPageWindow() }), ...countPaths(),
+    ...(hasRole(DIARY_WRITE_ROLES, role) ? [readyToConfirmPath(venueId)] : []),
+  ],
   search: () => ["/clients/upcoming", "/clients/recent"],
   proposals: () => ["/proposals/desk?limit=50&offset=0"],
   pipeline: () => ["/crm/pipeline?limit=50&order=due"],
@@ -87,8 +112,11 @@ const DESK_QUESTIONS: Readonly<Record<string, (venueId: string) => readonly stri
 
 /** Asks what the page at this address will ask first, if it is one of these. */
 export function askStaffPageAhead(address: URL): void {
-  const venueId = useAuthStore.getState().user?.venueId ?? null;
+  const user = useAuthStore.getState().user;
+  const venueId = user?.venueId ?? null;
   if (venueId === null) return;
+  const layout = SETUP_SHEET.exec(address.pathname)?.[1];
+  if (layout !== undefined) askSetupSheet(layout, address.searchParams.get("eventId"));
   const query = [...address.searchParams.keys()];
   if (query.length === 0) {
     if (address.pathname === "/hallkeeper" || address.pathname === "/hallkeeper/today") askDayBoard(venueId);
@@ -99,5 +127,5 @@ export function askStaffPageAhead(address: URL): void {
   // The one on the screen stays as it is, and asks nothing: the header's own name leads to it, and so does putting a record away.
   if (window.location.pathname === "/dashboard" && deskAt(new URLSearchParams(window.location.search)) === desk) return;
   const questions = DESK_QUESTIONS[desk];
-  if (questions !== undefined) askPageAhead(questions(venueId));
+  if (questions !== undefined) askPageAhead(questions(venueId, user?.role));
 }

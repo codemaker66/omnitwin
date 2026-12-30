@@ -27,6 +27,7 @@ Use inline feedback close to the affected content. Use the panel capsule for a r
 ## Motion and maintenance
 
 - The shared CSS owns the particle choreography and `prefers-reduced-motion` still state. Do not add spinners, animated ellipses, skeletons, pulsing placeholders or independent loading keyframes.
+- The mark stands at once, as one still drawing, and its dots begin to move when the work has lasted 0.3 s. Most answers are here before that, and moving dots are 56 animations a mark, 28 in a small one: on a slow phone the marks of the Day Board took up to a tenth of a second of the press that opened it. `Activity.tsx` does it for every mark that the app draws; hold no mark back yourself.
 - No artificial delays or made-up completion percentages. No video, canvas, WebGL or frame-by-frame React state for these indicators. Do not attach them to the Three.js frame loop.
 - Preserve button names, disabled state, status semantics, retry controls and text contrast. Check light/dark surfaces and a narrow viewport. Use theme inheritance; `--vv-activity-accent` may customize the accent.
 - Add deferred-request regression coverage for loading → ready and loading → error, and working → finished as relevant. Run the activity convention check with the normal web test suite.

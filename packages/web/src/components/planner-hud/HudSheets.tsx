@@ -28,6 +28,7 @@ import { useHudFacts } from "./hud-facts.js";
 import { CloseGlyph, MinusGlyph, PlusGlyph } from "./glyphs.js";
 import { handKeyboardOn } from "./keyboard-hand-off.js";
 import { onRadioGroupKeyDown, radioTabIndex } from "./radio-keys.js";
+import { SiteImage } from "../shared/SiteImage.js";
 
 // ---------------------------------------------------------------------------
 // The sheets: what each step of the journey opens (the HUD's design note, "Sheets are
@@ -402,7 +403,7 @@ function CataloguePiece({ item }: { readonly item: CatalogueItem }): ReactElemen
     <li className="hud-cards__slot">
       <button type="button" className="hud-card" onClick={take} title={item.subtitle} aria-label={item.name}>
         <span className="hud-card__art">
-          {item.thumbnailUrl !== null && item.thumbnailUrl !== undefined ? <img src={item.thumbnailUrl} alt="" draggable={false} loading="lazy" decoding="async" /> : null}
+          {item.thumbnailUrl !== null && item.thumbnailUrl !== undefined ? <SiteImage src={item.thumbnailUrl} alt="" draggable={false} loading="lazy" decoding="async" /> : null}
         </span>
         <span className="hud-card__name">{item.name}</span>
       </button>

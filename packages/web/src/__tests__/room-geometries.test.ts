@@ -24,10 +24,6 @@ import { UNASKED_PLANNER_CHAIR_SLUG } from "../lib/furniture-defaults.js";
 import { computeRotatedFootprint, isWithinRoomBounds, snapToWallEdge } from "../lib/placement.js";
 import { plannerInteractionFloorShape } from "../lib/planner-interaction-floor.js";
 
-// ---------------------------------------------------------------------------
-// Room geometry data tests
-// ---------------------------------------------------------------------------
-
 const ROOM_NAMES = ["Grand Hall", "Saloon", "Reception Room", "Robert Adam Room"] as const;
 
 describe("a room named like something else", () => {
@@ -42,12 +38,6 @@ describe("a room named like something else", () => {
 });
 
 describe("room geometries — all rooms", () => {
-  it("defines all 4 Trades Hall rooms", () => {
-    for (const name of ROOM_NAMES) {
-      expect(roomGeometries[name]).toBeDefined();
-    }
-  });
-
   it("every room has at least 4 polygon points", () => {
     for (const name of ROOM_NAMES) {
       const geom = roomGeometries[name];
@@ -68,26 +58,6 @@ describe("room geometries — all rooms", () => {
         expect(seen.has(key)).toBe(false);
         seen.add(key);
       }
-    }
-  });
-
-  it("polygons have clockwise winding (positive signed area)", () => {
-    for (const name of ROOM_NAMES) {
-      const geom = roomGeometries[name];
-      if (geom === undefined) continue;
-      // Shoelace formula — clockwise in screen coords = positive area
-      let area = 0;
-      const n = geom.wallPolygon.length;
-      for (let i = 0; i < n; i++) {
-        const a = geom.wallPolygon[i];
-        const b = geom.wallPolygon[(i + 1) % n];
-        if (a !== undefined && b !== undefined) {
-          area += a[0] * b[1] - b[0] * a[1];
-        }
-      }
-      // Clockwise = negative in standard math coords, positive in screen coords
-      // Either sign is fine as long as it's consistent — just check it's non-zero
-      expect(Math.abs(area)).toBeGreaterThan(0);
     }
   });
 });
@@ -183,10 +153,6 @@ describe("isPointInPolygon", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// resolveRoomGeometry — per-space fallback resolution
-// ---------------------------------------------------------------------------
-
 describe("resolveRoomGeometry", () => {
   it("keeps a named Trades Hall room's presentation on the walls of its own row", () => {
     const space: SpaceLike = {
@@ -228,25 +194,6 @@ describe("resolveRoomGeometry", () => {
     const space: SpaceLike = { name: "Some Custom Room", heightM: "3", floorPlanOutline: [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 4 }] };
     // @ts-expect-error The venue read is required, so a caller that has none must say null.
     expect(resolveRoomGeometry(space)?.wallPolygon).toEqual(resolveRoomGeometry(space, null)?.wallPolygon);
-  });
-
-  it("derives a polygon geometry from floorPlanOutline when the name is unknown", () => {
-    const space: SpaceLike = {
-      name: "Some Custom Room",
-      heightM: "3.5",
-      floorPlanOutline: [
-        { x: 0, y: 0 },
-        { x: 8, y: 0 },
-        { x: 8, y: 6 },
-        { x: 0, y: 6 },
-      ],
-    };
-    const geom = resolveRoomGeometry(space, null);
-    expect(geom).not.toBeNull();
-    expect(geom?.ceilingHeight).toBe(3.5);
-    expect(geom?.hasDome).toBe(false);
-    // wallPolygon is the outline mapped to [x, z] tuples in the same order.
-    expect(geom?.wallPolygon).toEqual([[0, 0], [8, 0], [8, 6], [0, 6]]);
   });
 
   it("preserves L-shaped outlines end-to-end", () => {

@@ -14,6 +14,7 @@ import projector from "../../../assets/inventory-style/projector.webp";
 import projector288 from "../../../assets/inventory-style/ladder/projector-288.webp";
 import projector576 from "../../../assets/inventory-style/ladder/projector-576.webp";
 import projector1080 from "../../../assets/inventory-style/ladder/projector-1080.webp";
+import { SiteImage } from "../../shared/SiteImage.js";
 
 interface Illustration {
   readonly src: string;
@@ -74,7 +75,7 @@ export function InventoryPicture({ name, assetId, hero = false }: {
   const caption = modelPreview === undefined ? "Illustrative view" : "3D model preview";
   const [failedSource, setFailedSource] = useState<string | null>(null);
   return <figure className={`inventory-picture${hero ? " inventory-picture--hero" : ""}`}>
-    {src !== null && failedSource !== src ? <><img srcSet={art?.srcSet} sizes={art === null ? undefined : inventoryPictureSizes(art.aspect, hero)}
+    {src !== null && failedSource !== src ? <><SiteImage srcSet={art?.srcSet} sizes={art === null ? undefined : inventoryPictureSizes(art.aspect, hero)}
       src={src} alt={`${name}, ${caption.toLowerCase()}`} decoding="async"
       loading={hero ? "eager" : "lazy"} onError={() => { setFailedSource(src); }} />
       {hero ? <figcaption>{caption}</figcaption> : null}</> : <figcaption>{modelPreview === undefined ? "Equipment photo not added" : "Model preview unavailable"}</figcaption>}

@@ -2,12 +2,6 @@ import { describe, expect, it } from "vitest";
 import { ActionSchema } from "@omnitwin/types";
 import { surfaceAction } from "../surface-actions.js";
 
-// G4 Slice 2: surfaces that bypass the undo engine (markup, event details,
-// lighting rig) build their Actions with this one envelope builder. Unlike
-// history-derived actions there is no gesture sealing — each call IS one
-// completed mutation, so the builder's whole job is envelope discipline:
-// schema-valid, JSON-normalized, tool-tagged provenance, real inverse.
-
 const CTX = {
   actor: { kind: "operator" as const, ref: "user-1" },
   surface: "planner",

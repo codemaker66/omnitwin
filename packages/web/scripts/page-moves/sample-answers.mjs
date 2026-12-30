@@ -6,6 +6,8 @@
 // than it did, the run says so (measure.mjs lists what was not answered).
 // ---------------------------------------------------------------------------
 
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
+
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
 const midnight = new Date().setUTCHours(0, 0, 0, 0);
@@ -30,13 +32,20 @@ const ROOMS = [
   ["South Gallery", "south-gallery", "10", "5"],
 ].map(([name, slug, widthM, lengthM], n) => ({ id: id(3, n + 1), name, slug, widthM, lengthM }));
 
+/** The planner draws the modelled hall, with its photographs, for the recorded floor alone (isRecordedGrandHall). */
+const RECORDED_HALL = { heightM: "7", floorPlanOutline: TRADES_HALL_ROOMS.find((room) => room.slug === "grand-hall").floorPlanOutline };
+const PLAIN_ROOM = { heightM: "6", floorPlanOutline: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 8 }, { x: 0, y: 8 }] };
+
 const VENUE = {
   id: VENUE_ID, name: "Trades Hall Glasgow", slug: "trades-hall-glasgow", address: "85 Glassford Street, Glasgow",
   logoUrl: null, brandColour: null, timezone: "Europe/London",
-  spaces: ROOMS.map((room) => ({
-    ...room, venueId: VENUE_ID, heightM: "6",
-    floorPlanOutline: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 8 }, { x: 0, y: 8 }],
-  })),
+  spaces: ROOMS.map((room) => ({ ...room, venueId: VENUE_ID, ...(room.slug === "grand-hall" ? RECORDED_HALL : PLAIN_ROOM) })),
+};
+
+/** A visitor's new plan, as making it is answered and as it is read again: the hall, empty. */
+const NEW_PLAN = {
+  id: id(9, 1), spaceId: ROOMS[0].id, venueId: VENUE_ID, userId: null, name: "New layout", isPublicPreview: true, revision: 1,
+  objects: [], notesIncluded: true,
 };
 
 const PEOPLE = [
@@ -152,6 +161,15 @@ const SHEET = {
   diagramUrl: null, webViewUrl: `https://site.localhost/hallkeeper/${LAYOUT}`, generatedAt: iso(midnight), approval: null,
 };
 
+/** Nobody on the week's rota, and no draft to tell of. */
+function rotaWeek({ searchParams }) {
+  const from = Date.parse(searchParams.get("start") ?? date(midnight));
+  return {
+    venueId: VENUE_ID, timeZone: VENUE.timezone, weekStart: date(from), from: iso(from), to: iso(from + 7 * DAY), access: "read",
+    people: [], records: [], shifts: [], unavailability: [], rooms: [], accounts: [],
+  };
+}
+
 const venuePath = `/venues/${VENUE_ID}`;
 const empty = () => ({ data: [] });
 /** Each address the pages read, and the body it is answered with. */
@@ -159,6 +177,8 @@ const ANSWERS = {
   "/venues": () => ({ data: [VENUE] }),
   [venuePath]: () => ({ data: VENUE }),
   [`${venuePath}/spaces`]: () => ({ data: VENUE.spaces }),
+  ...Object.fromEntries(VENUE.spaces.map((space) => [`${venuePath}/spaces/${space.id}`, () => ({ data: space })])),
+  [`/public/configurations/${NEW_PLAN.id}`]: () => ({ data: NEW_PLAN }),
   [`${venuePath}/turnaround-rules`]: () => ({ data: { rules: [], rooms: [], eventTypes: [] } }),
   [`${venuePath}/forward-book`]: () => ({ data: { rooms: [] } }),
   [`${venuePath}/requests`]: empty,
@@ -169,6 +189,18 @@ const ANSWERS = {
     escalationNowSeconds: 120, escalationSoonSeconds: 300, escalationRoutineSeconds: 900, quietHoursStart: "22:00", quietHoursEnd: "07:00",
     dutyAdminUserId: null, dayBoundaryHour: 4, handoverReliefSeconds: 300, wallShowsGuestDetails: false,
   } }),
+  // A quiet day behind the bookings: nothing seen in a room yet, no list for the building, no word and no change waiting for anybody.
+  [`${venuePath}/observations`]: empty,
+  [`${venuePath}/threads`]: empty,
+  [`${venuePath}/rota/week`]: (url) => ({ data: rotaWeek(url) }),
+  [`${venuePath}/building-checks`]: ({ searchParams }) => ({ data: { day: searchParams.get("day"), opening: [], lockup: [] } }),
+  "/events/awaiting-acknowledgement": ({ searchParams }) => ({ data: (searchParams.get("eventIds") ?? "").split(",").filter((event) => event !== "").map((eventId) => (
+    { eventId, changes: [], truncated: false, lastAcknowledgement: null })) }),
+  "/enquiries/reply-alarm": () => ({ data: { thresholdHours: 24, asOf: iso(Date.now()), overdue: 0, longest: null, enquiries: [], nextDueAt: null } }),
+  [`${venuePath}/ai-usage`]: () => ({ data: {
+    venueId: VENUE_ID, currency: "USD", priceTableVersion: "made-up", months: [],
+    allowance: { month: date(midnight).slice(0, 7), limitMicroUsd: 20_000_000, spentMicroUsd: 0, heldMicroUsd: 0, remainingMicroUsd: 20_000_000 },
+  } }),
   [`${venuePath}/proposal-templates`]: empty,
   [`${venuePath}/pricing`]: empty,
   "/notifications/unread-count": () => ({ data: { unread: 2 } }),
@@ -176,6 +208,7 @@ const ANSWERS = {
   "/bookings": empty,
   "/ai/status": () => ({ data: { enabled: false } }),
   "/enquiries": enquiries,
+  "/requests/waiting": () => ({ data: { count: 2 } }),
   "/proposals/desk": () => ({
     data: PROPOSALS, meta: { total: PROPOSALS.length, limit: 50, offset: 0 }, statusCounts: { changes_requested: 6, draft: 6, sent: 6, accepted: 6 },
   }),
@@ -193,10 +226,17 @@ const ANSWERS = {
   } }),
   [`/hallkeeper/${LAYOUT}/v2`]: () => ({ data: SHEET }),
   [`/hallkeeper/${LAYOUT}/progress`]: () => ({ data: { configId: LAYOUT, checked: {} } }),
+  [`/configurations/${LAYOUT}`]: () => ({ data: { ...NEW_PLAN, id: LAYOUT, userId: STAFF, name: "Banquet 120", isPublicPreview: false } }),
+  // Nobody has sent it for a review. Its latest approved copy is therefore "not found" from the API as well.
+  [`/configurations/${LAYOUT}/review/available-transitions`]: () => ({ data: {
+    configurationId: LAYOUT, currentStatus: "draft", availableTransitions: ["submitted"], internalDemoReviewEligible: false,
+  } }),
 };
 
 /** { status, json } for a request; 404 for one no page in moves.mjs needs. */
 export function answer(method, url) {
+  // Opening the planner makes a plan: the one thing a page writes without being asked to.
+  if (method === "POST" && url.pathname === "/public/configurations") return { status: 201, json: { data: NEW_PLAN } };
   if (method === "GET") {
     const known = ANSWERS[url.pathname];
     if (known !== undefined) return { status: 200, json: known(url) };

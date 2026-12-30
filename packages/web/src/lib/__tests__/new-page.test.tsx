@@ -1,8 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useEffect, useLayoutEffect, useRef, type ReactElement } from "react";
-import { createMemoryRouter, Outlet, RouterProvider } from "react-router-dom";
+import { createBrowserRouter, createMemoryRouter, Outlet, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
-import { NewPageTitle, NewPageTop } from "../new-page.js";
+import { NewPageTitle, NewPageTop, nobodyIsLeaving, STILL_LEAVING_MS } from "../new-page.js";
 import { useHashTarget } from "../use-hash-target.js";
 
 function Titled({ title, takesFocus = false }: { readonly title: string; readonly takesFocus?: boolean }): ReactElement {
@@ -61,6 +61,36 @@ beforeEach(() => {
   scroll = vi.spyOn(window, "scrollTo").mockImplementation(goTo);
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); document.title = ""; });
+
+describe("what a page still wants for itself", () => {
+  afterEach(() => { vi.useRealTimers(); window.history.replaceState(null, "", "/"); });
+
+  it.each([
+    ["it has come", "/fresh"],
+    ["they have come back before it was here", "/"],
+  ])("waits while somebody's next page is on its way, until %s, and looks no longer", async (_until, stands) => {
+    vi.useFakeTimers();
+    window.history.replaceState(null, "", "/");
+    const router = createBrowserRouter([{ path: "*", element: <Frame /> }]);
+    function Frame(): ReactElement { return <NewPageTop router={router} />; }
+    render(<RouterProvider router={router} />);
+    const its = vi.fn();
+    void nobodyIsLeaving().then(its);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(its).toHaveBeenCalledTimes(1);
+
+    // The address names the next page from the press on.
+    window.history.replaceState(null, "", "/fresh");
+    void nobodyIsLeaving().then(its);
+    await vi.advanceTimersByTimeAsync(20 * STILL_LEAVING_MS);
+    expect(its).toHaveBeenCalledTimes(1);
+    await act(async () => { await router.navigate(stands); });
+    await vi.advanceTimersByTimeAsync(STILL_LEAVING_MS);
+    expect(its).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+    router.dispose();
+  });
+});
 
 describe("a page opened inside the app", () => {
   it("opens at its top, and its title is said", async () => {

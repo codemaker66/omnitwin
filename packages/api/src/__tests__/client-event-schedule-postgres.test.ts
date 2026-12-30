@@ -9,6 +9,7 @@ import * as schema from "../db/schema.js";
 import { getUserByClerkId, type JwtUser } from "../middleware/auth.js";
 import { clientEventScheduleRoutes } from "../routes/client-event-schedule.js";
 import { eventRoutes } from "../routes/events.js";
+import { letInTo, takenOff } from "./helpers/let-in.js";
 
 // Full migrations must already exist. Never read DATABASE_URL or an env file,
 // truncate shared tables, create substitute tables, or write outside this
@@ -133,6 +134,9 @@ describe.skipIf(target === undefined)("client schedule on fully migrated disposa
         durationMinutes: 30, startsAt: new Date("2026-10-25T18:00:00Z") },
       { id: phaseIds[3], eventId: eventIds[2], spaceId: roomIds[1], name: "OTHER_VENUE_SECRET", sortOrder: 0, durationMinutes: 30 },
     ]);
+    await letInTo(db, eventIds[0], actor.client.id);
+    await letInTo(db, eventIds[0], actor.otherClient.id);
+    await letInTo(db, eventIds[2], actor.client.id);
     return f;
   }
 
@@ -141,7 +145,7 @@ describe.skipIf(target === undefined)("client schedule on fully migrated disposa
       headers: { authorization: `Bearer ${JSON.stringify(actor)}` } });
   }
 
-  it("returns only the linked owner's working schedule and layouts, with exact timezone and untimed phase", async () => {
+  it("returns the event's working schedule with the reader's own layouts alone, with exact timezone and untimed phase", async () => {
     const f = await fixture();
     const response = await read(f);
     expect(response.statusCode, response.body).toBe(200);
@@ -168,12 +172,39 @@ describe.skipIf(target === undefined)("client schedule on fully migrated disposa
     expect((await read(f, f.actor[role], f.configIds[0])).statusCode).toBe(200);
   });
 
-  it("treats planner as an owned-layout client, not venue-wide membership", async () => {
+  it("treats a planner as the client's side, not as venue-wide membership", async () => {
     const f = await fixture();
     await db.update(schema.users).set({ role: "planner", venueId: f.venueIds[0] }).where(eq(schema.users.id, f.actor.client.id));
     expect((await read(f)).statusCode).toBe(200);
     expect((await read(f, f.actor.client, undefined, f.eventIds[1])).statusCode).toBe(404);
     expect((await read(f, f.actor.client, f.configIds[2])).statusCode).toBe(404);
+  });
+
+  it("opens the event to whoever is let in and to nobody else, whatever is linked to it", async () => {
+    const f = await fixture();
+    // Let in, with no layout of their own on the event: the page opens and lists none.
+    await db.delete(schema.eventConfigurationLinks).where(eq(schema.eventConfigurationLinks.eventId, f.eventIds[0]));
+    const opened = await read(f);
+    expect(opened.statusCode, opened.body).toBe(200);
+    expect(ClientEventScheduleSchema.parse(opened.json<{ data: unknown }>().data).layouts).toEqual([]);
+
+    // Every kind of link to a layout of their own, and nobody let them in: no page.
+    await db.insert(schema.layoutVariants).values({ eventId: f.eventIds[1], configurationId: f.configIds[0], name: "INTERNAL_VARIANT_NAME", status: "candidate" });
+    await db.insert(schema.eventConfigurationLinks).values((["source_configuration", "approved_snapshot_source"] as const)
+      .map(linkType => ({ eventId: f.eventIds[1], configurationId: f.configIds[1], linkType })));
+    for (const layout of [undefined, f.configIds[1]]) {
+      const closed = await read(f, f.actor.client, layout, f.eventIds[1]);
+      expect(closed.statusCode, closed.body).toBe(404);
+      expect(closed.body).toBe((await read(f, f.actor.client, layout, randomUUID())).body);
+    }
+
+    // Taken off: the next question is refused, and no layout opens it again.
+    await takenOff(db, f.eventIds[0], f.actor.client.id);
+    await db.insert(schema.eventConfigurationLinks).values({ eventId: f.eventIds[0], configurationId: f.configIds[1], linkType: "source_configuration" });
+    expect((await read(f)).statusCode).toBe(404);
+    expect((await read(f, f.actor.client, f.configIds[1])).statusCode).toBe(404);
+    // Whoever else is let in keeps the page.
+    expect((await read(f, f.actor.otherClient)).statusCode).toBe(200);
   });
 
   it.each(["staff", "public"] as const)("keeps the owner's schedule when a layout is shared with %s without granting other viewers", async visibility => {
@@ -204,7 +235,7 @@ describe.skipIf(target === undefined)("client schedule on fully migrated disposa
     expect(ClientEventScheduleSchema.parse(empty.json<{ data: unknown }>().data)).toMatchObject({ phases: [], layouts: [], scheduleState: "working" });
   });
 
-  it("denies other-venue staff/admin, unlinked clients, guessed event IDs and forged token grants", async () => {
+  it("denies other-venue staff/admin, clients nobody let in, guessed event IDs and forged token grants", async () => {
     const f = await fixture();
     for (const actor of [f.actor.otherStaff, f.actor.otherAdmin, { ...f.actor.client, role: "admin", platformRole: "admin" as const }]) {
       const response = await read(f, actor, undefined, f.eventIds[1]);
@@ -236,6 +267,14 @@ describe.skipIf(target === undefined)("client schedule on fully migrated disposa
       if (change === "public_preview") await db.update(schema.configurations).set({ isPublicPreview: true }).where(eq(schema.configurations.id, f.configIds[0]));
       const response = await read(f, f.actor.client, f.configIds[0]);
       expect(response.statusCode, response.body).toBe(404);
+      // What happens to a layout is the layout's: the event stays open to whoever is let in, without it.
+      const event = await read(f);
+      if (change === "event_deleted" || change === "venue_deleted") {
+        expect(event.statusCode, event.body).toBe(404);
+      } else {
+        expect(event.statusCode, event.body).toBe(200);
+        expect(ClientEventScheduleSchema.parse(event.json<{ data: unknown }>().data).layouts.map(layout => layout.id)).not.toContain(f.configIds[0]);
+      }
     },
   );
 
@@ -267,7 +306,7 @@ describe.skipIf(target === undefined)("client schedule on fully migrated disposa
     expect((await read(f, after)).statusCode).toBe(404);
   });
 
-  it("uses one repeatable snapshot for an in-flight read and denies the next read after ownership changes", async () => {
+  it("uses one repeatable snapshot for an in-flight read and denies the next read once the person is taken off", async () => {
     const f = await fixture();
     const blocker = await observer.connect();
     let pending: ReturnType<typeof read> | undefined;
@@ -283,9 +322,11 @@ describe.skipIf(target === undefined)("client schedule on fully migrated disposa
         return result.rows[0]?.waiting;
       }, { timeout: 5000 }).toBe(1);
       await blocker.query("UPDATE configurations SET user_id=$1 WHERE id=$2", [f.actor.otherClient.id, f.configIds[0]]);
+      await blocker.query("UPDATE event_participants SET removed_at=now() WHERE event_id=$1 AND user_id=$2", [f.eventIds[0], f.actor.client.id]);
       await blocker.query("COMMIT");
       expect((await running).statusCode).toBe(200);
       expect((await read(f, f.actor.client, f.configIds[0])).statusCode).toBe(404);
+      expect((await read(f)).statusCode).toBe(404);
     } finally {
       await blocker.query("ROLLBACK");
       blocker.release();
@@ -294,13 +335,10 @@ describe.skipIf(target === undefined)("client schedule on fully migrated disposa
   });
 
   // THE OPS LENS CORRIDOR. Compiling an Ops handoff pack against an event link
-  // writes an event_configuration_links row, and a source_configuration link
-  // with no layout variant is the ONLY participation grant that admits a client
-  // to an event's schedule. So the corridor must never write that row for a
-  // layout a customer owns: a staff member compiling a pack would otherwise
-  // hand that customer the event. Both halves are proved here — the grant is
-  // real (direct insert), and the route refuses to create it.
-  it("refuses the corridor link on a client-owned layout, so compiling grants no schedule access", async () => {
+  // writes an event_configuration_links row. The corridor refuses that row for
+  // a layout a customer owns (routes/events.ts), and the row would open nothing
+  // to that customer either: only a colleague lets a client in.
+  it("refuses the corridor link on a client-owned layout, and such a link would open the event to nobody", async () => {
     const f = await fixture();
     const link = (configurationId: string, eventId = f.eventIds[1]) => corridorServer.inject({
       method: "POST", url: `/events/${eventId}/configuration-links`,
@@ -321,11 +359,14 @@ describe.skipIf(target === undefined)("client schedule on fully migrated disposa
     expect(await linksFor(f.eventIds[1])).toHaveLength(0);
     expect((await read(f, f.actor.client, f.configIds[1], f.eventIds[1])).statusCode).toBe(404);
 
-    // The instrument is not vacuous: the row the route refused to write is
-    // exactly the one that would have opened the event to that client.
+    // The very row the route refused to write opens nothing by itself, and
+    // lists the layout once the client is let in.
     await db.insert(schema.eventConfigurationLinks)
       .values({ eventId: f.eventIds[1], configurationId: f.configIds[1], linkType: "source_configuration" });
+    expect((await read(f, f.actor.client, f.configIds[1], f.eventIds[1])).statusCode).toBe(404);
+    await letInTo(db, f.eventIds[1], f.actor.client.id);
     expect((await read(f, f.actor.client, f.configIds[1], f.eventIds[1])).statusCode).toBe(200);
+    await takenOff(db, f.eventIds[1], f.actor.client.id);
     await db.delete(schema.eventConfigurationLinks).where(eq(schema.eventConfigurationLinks.eventId, f.eventIds[1]));
 
     // A venue-owned layout still binds, once, and admits no customer.

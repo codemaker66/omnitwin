@@ -28,7 +28,7 @@ import { PlannerRoute } from "../router.js";
 import { useAuthStore } from "../stores/auth-store.js";
 
 describe("PlannerRoute's start chunk is optional code", () => {
-  const page = { preload: vi.fn() };
+  const page = { preload: vi.fn(), preloadAhead: () => Promise.resolve() };
 
   beforeEach(() => {
     window.sessionStorage.clear();

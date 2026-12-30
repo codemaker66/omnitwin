@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import {
   apiError,
   forbidden,
-  invalidTransition,
   notFound,
   unauthorized,
   validationError,
@@ -64,14 +63,6 @@ describe("specialised helpers", () => {
     });
   });
 
-  it("invalidTransition carries the current status in details", () => {
-    const e = invalidTransition("approved", "Cannot approve from state 'approved'");
-    expect(e).toEqual({
-      error: "Cannot approve from state 'approved'",
-      code: "INVALID_TRANSITION",
-      details: { currentStatus: "approved" },
-    });
-  });
 });
 
 describe("envelope consistency", () => {
