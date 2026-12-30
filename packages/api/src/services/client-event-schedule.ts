@@ -110,8 +110,6 @@ export async function readEventScheduleGrant(
   return { actor: { ...actor, platformRole: platformRole.data }, context, managesVenue, links };
 }
 
-export type EventScheduleGrant = NonNullable<Awaited<ReturnType<typeof readEventScheduleGrant>>>;
-
 export async function loadClientEventSchedule(
   db: Database,
   userId: string,

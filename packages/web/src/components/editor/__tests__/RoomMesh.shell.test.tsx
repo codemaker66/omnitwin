@@ -163,6 +163,7 @@ describe("RoomMesh shells across camera gestures", () => {
     expect(drawnSignature(root.scene)).toEqual(LEAN);
     expect(collect(root.scene, (object): object is InstancedMesh => object instanceof InstancedMesh)).toHaveLength(0);
     expect(textures.created).toHaveLength(0);
+    expect(root.scene.getObjectByName("grand-hall-dome")).toBeUndefined();
     setCameraInteraction(root, true);
     expect(drawnSignature(root.scene)).toEqual(LEAN);
     // No brick wall exists here to animate a tapped wall, so the lean walls

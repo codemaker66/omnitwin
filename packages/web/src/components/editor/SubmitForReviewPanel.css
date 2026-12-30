@@ -112,7 +112,6 @@
 .submit-review__retry:focus-visible { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }
 
 @media (max-width: 640px) {
-  .submit-review { width: min(360px, calc(100vw - 32px)); }
   .submit-review__body { padding: 12px; }
 }
 

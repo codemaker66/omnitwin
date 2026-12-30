@@ -414,8 +414,6 @@ export async function calendarRoutes(
         .orderBy(asc(bookings.startsAt), asc(bookings.id))
         .limit(CONTESTED_SCAN_LIMIT),
     ]);
-    // Names read the venue's clock too, read once above: an event stored without
-    // a name is named by the venue's own day of its start (eventNameFor).
 
     // The dates found among the lean rows; full entries only for those shown.
     const contestedFound = contestedDates(liveRows.map((row) => ({

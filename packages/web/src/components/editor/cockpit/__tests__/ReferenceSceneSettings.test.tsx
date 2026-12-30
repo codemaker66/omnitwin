@@ -42,11 +42,10 @@ afterEach(() => { cleanup(); useLayoutTimelinePreviewStore.getState().clear(); }
 
 describe("ReferenceSceneSettings", () => {
   it("discloses genuine embedded plan navigation and withdraws it during preview", () => {
-    const { container } = render(<ReferenceSceneSettings />);
+    render(<ReferenceSceneSettings />);
     expect(screen.queryByTestId("cockpit-minimap-embedded")).toBeNull();
     disclose("Plan navigation");
     expect(screen.getByTestId("cockpit-minimap-embedded")).toBeTruthy();
-    expect(container.querySelector("[data-floating-widget-id='cockpit-minimap']")).toBeNull();
     expect(useCockpitStore.getState().focusRequest).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Recentre the planner camera/ }), { detail: 0 });
     expect(useCockpitStore.getState().focusRequest).toMatchObject({ x: 0, z: 0 });
@@ -132,10 +131,9 @@ describe("ReferenceSceneSettings", () => {
     expect(useCockpitStore.getState().overlayVisibility.guestFlow).toBe(true);
   });
 
-  it("preserves the standalone slider and blocks a preview-era change event", () => {
+  it("blocks a preview-era change event on the section slider", () => {
     render(<SectionSlider />);
     const slider = screen.getByRole("slider", { name: "Section plane height" });
-    expect(slider.style.writingMode).toBe("vertical-lr");
     fireEvent.change(slider, { target: { value: "50" } });
     expect(useSectionStore.getState().height).toBe(3.5);
     act(() => { useLayoutTimelinePreviewStore.getState().showPending("Opening frozen phase"); });

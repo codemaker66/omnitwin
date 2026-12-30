@@ -2500,10 +2500,6 @@ export function fillConsequence(
   };
 }
 
-// ---------------------------------------------------------------------------
-// Words
-// ---------------------------------------------------------------------------
-
 function metres(value: number): string {
   return `${value.toLocaleString("en-GB", { maximumFractionDigits: 2 })} m`;
 }

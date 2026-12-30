@@ -124,8 +124,5 @@
 .visitor-pdf__chip:focus-visible { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }
 
 @media (prefers-reduced-motion: reduce) {
-  .visitor-pdf__button,
-  .visitor-pdf__chip { transition: none; }
-  .visitor-pdf__button:active:not(:disabled),
   .visitor-pdf__chip:active { transform: none; }
 }

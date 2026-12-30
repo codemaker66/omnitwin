@@ -108,6 +108,10 @@ describe("createSpringDriver", () => {
 
     expect(out.last()).toBe(50);
     expect(clock.pending).toBe(0);
+    // The next target sets it moving again.
+    driver.setTarget(80);
+    clock.runUntilIdle();
+    expect(out.last()).toBe(80);
   });
 
   it("under reduced motion writes a new target directly and asks for no frame", () => {

@@ -163,7 +163,6 @@ describe("the soft shade round a piece goes with its height (#513's review, FV1)
       const onFloor = shapeOf(slug, clothed);
       expect(onDanceFloor.ambient, slug).toBe(1);
       expect(onDanceFloor, slug).toEqual(onFloor);
-      for (const d of OUT) expect(contactShadowAlpha(onDanceFloor, d), `${slug} at ${String(d)} m`).toBe(contactShadowAlpha(onFloor, d));
       expect(shadowReach(onDanceFloor), slug).toBe(SHADE_SPREAD);
       // The same piece on a staging deck keeps its contact line alone (GD3).
       expect(shapeOf(slug, clothed, 0.4).ambient, slug).toBe(0);

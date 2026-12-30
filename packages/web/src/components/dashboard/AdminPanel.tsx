@@ -108,10 +108,6 @@ function tierBandsWords(rule: Pick<PricingRule, "tiers" | "currency">): string {
   return `${bands.join("; ")}. More guests pay the last band.`;
 }
 
-function labelize(value: string): string {
-  return value.replace(/_/g, " ");
-}
-
 function counted(count: number, noun: string): string {
   return `${String(count)} ${noun}${count === 1 ? "" : "s"}`;
 }
@@ -821,15 +817,6 @@ export function AdminPanel(): ReactElement {
     setRuleForm(null);
     ruleFormTurn.current += 1;
     setRuleCheck(null);
-    setRuleName("");
-    setRuleType("flat_rate");
-    setRuleAmount("");
-    setRuleSpaceId("");
-    setRuleFrom("");
-    setRuleUntil("");
-    setRuleFromPartial(false);
-    setRuleUntilPartial(false);
-    setRuleFormOpened(EMPTY_RULE_FIELDS);
   };
 
   /** Reads the venue's rules again after a new rule's answer was lost, and
@@ -1183,7 +1170,7 @@ export function AdminPanel(): ReactElement {
                     <tr key={rule.id}>
                       <td>{rule.name}</td>
                       <td>{rule.type === "tiered" ? tierBandsWords(rule) : formatCurrency(rule.amount, rule.currency)}</td>
-                      <td>{labelize(rule.type)}</td>
+                      <td>{rule.type.replace(/_/g, " ")}</td>
                       <td className="admin-panel-hours">{describeWindow(rule)}</td>
                       <td>
                         <span className={`admin-panel-chip ${rule.isActive ? "admin-panel-chip--ready" : "admin-panel-chip--blocked"}`}>

@@ -134,7 +134,6 @@ try {
   const errors = [];
   page.on("pageerror", (error) => { errors.push(error.message.slice(0, 200)); });
   await stub(page);
-  await page.addInitScript(() => { window.localStorage.setItem("omnitwin_onboarding_seen", "1"); });
   await page.goto(`${BASE}/plan/${CONFIG_ID}${OFF ? "?governor=off" : ""}`, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => document.querySelector('[data-testid="cockpit-shell"]') !== null && document.querySelectorAll("canvas").length >= 1, undefined, { timeout: 120000, polling: 500 });
   await page.waitForTimeout(14000);

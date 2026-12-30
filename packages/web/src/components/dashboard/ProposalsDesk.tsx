@@ -452,10 +452,6 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
       .finally(() => { if (owns()) setLoadingMore(false); });
   };
 
-  // ---------------------------------------------------------------------------
-  // The open proposal and its parts
-  // ---------------------------------------------------------------------------
-
   // The read of the open proposal last answered, or given up on. A proposal
   // read again while it stays on screen is then known to be on its way in the
   // very render that asks for it, so nothing waiting on that read slips in
@@ -1104,10 +1100,6 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
       : `Their ${choice.room} layout goes with the versions you save from now.`;
   });
 
-  // ---------------------------------------------------------------------------
-  // The desk
-  // ---------------------------------------------------------------------------
-
   const onDeskKey = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== "Escape" || event.defaultPrevented || openId === null || isEditable(event.target)) return;
     event.preventDefault();
@@ -1330,10 +1322,6 @@ async function quoteFor(proposal: DeskProposal, lines: readonly QuoteLineRead[])
     return make(lines.map(({ description, quantity, unitAmountMinor }) => ({ description, quantity, unitAmountMinor })));
   });
 }
-
-// ---------------------------------------------------------------------------
-// A new proposal, started in the sheet
-// ---------------------------------------------------------------------------
 
 const START_ABSENT = "We could not confirm whether the proposal was started. Your drafts, read again just now, do not show it, so you can press it again.";
 const START_UNREAD = "We could not confirm whether the proposal was started, and your drafts could not be read. Look under Drafts before starting it again.";

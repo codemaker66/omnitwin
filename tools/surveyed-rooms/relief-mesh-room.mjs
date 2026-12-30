@@ -5,13 +5,12 @@
 //   char[12] id, u32 vertexCount, u32 triangleCount, u32 indexBytes (2|4),
 //   f32[6] ranges (u0 u1 v0 v1 d0 d1), u16[vertexCount*3] quantised (u, v, depth),
 //   indices (u16|u32)[triangleCount*3]
-// tools/grand-hall-survey/relief-mesh.mjs with its Grand Hall constants moved into a job file:
+// The job file:
 //   { "out": "proj/walls-relief.bin", "error": 0.005,
 //     "entries": [{ "id": "window", "file": "relief/window", "u0": 0, "vRange": [0, 6.7], "dRange": [-1, 0.9] }] }
 // Each entry reads <file>.json ({width, height, ppm, top, length}) and <file>.f32. u runs from u0
-// to u0 + length; for u0 = 0 every position is the old script's (0 + x === x). A .json may give
-// ppmU and ppmV, the exact texel spacing along u and v (the ceiling's); without them both are ppm,
-// so the walls' arithmetic is the old script's. With "record" the job also writes which
+// to u0 + length. A .json may give ppmU and ppmV, the exact texel spacing along u and v (the
+// ceiling's); without them both are ppm. With "record" the job also writes which
 // meshoptimizer simplified the file (nodemods.nodeRecord) to that path.
 // Usage: node $ROOMS/relief-mesh-room.mjs <job.json>      (run in the work directory)
 import { readFileSync, writeFileSync } from "node:fs";

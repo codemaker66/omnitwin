@@ -64,7 +64,6 @@
     font-size: 12px !important;
   }
   .bp-status-bar {
-    flex-wrap: wrap;
     gap: 6px !important;
     padding: 10px 12px !important;
   }
@@ -124,11 +123,8 @@
   }
 }
 
-/* Override the app-shell's global golden cursor + hover/press animations. */
-.bp-root { cursor: auto; }
 .bp-root button,
 .bp-root [role="button"] {
   transition: background .18s, border-color .18s, color .18s, transform 120ms cubic-bezier(0.23, 1, 0.32, 1) !important;
 }
-.bp-root button:hover:not(:disabled) { transform: none; filter: none; }
 .bp-root button:active:not(:disabled) { transform: scale(0.97); filter: none; }

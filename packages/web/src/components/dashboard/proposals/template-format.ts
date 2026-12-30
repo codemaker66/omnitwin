@@ -368,10 +368,6 @@ function summaryWords(template: ProposalTemplate, mode: ApplyMode, usesMessage: 
   return `Started from ${template.name}: ${parts.join(" and ")}.`;
 }
 
-// ---------------------------------------------------------------------------
-// Save as template
-// ---------------------------------------------------------------------------
-
 export interface KeptTemplate {
   readonly lines: readonly ProposalTemplateLine[];
   /** What the template keeps and what it does not, as the form says it. */
@@ -508,10 +504,6 @@ function roomPriceWords(rule: PricingRule, roomName: (spaceId: string) => string
   const name = rule.spaceId === null ? null : roomName(rule.spaceId);
   return name === null ? "one room" : theRoom(name);
 }
-
-// ---------------------------------------------------------------------------
-// The list of templates
-// ---------------------------------------------------------------------------
 
 /** Whether the composer holds words a template would replace: a message or
  *  any line written in (words, a price or a quantity), carried from the last

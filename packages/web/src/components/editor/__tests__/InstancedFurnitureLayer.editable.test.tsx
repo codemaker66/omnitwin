@@ -1,23 +1,25 @@
 import { act } from "@testing-library/react";
 import { advance } from "@react-three/fiber";
 import {
+  type BufferGeometry,
+  Color,
   Frustum,
   type InstancedMesh,
   type Material,
   Matrix4,
-  MeshBasicMaterial,
-  MeshStandardMaterial,
   Object3D,
   PerspectiveCamera,
   Raycaster,
   Vector3,
 } from "three";
 import { afterEach, describe, expect, it } from "vitest";
-import { getCatalogueItemBySlug } from "../../../lib/catalogue.js";
+import { CATALOGUE_ITEMS, getCatalogueItemBySlug } from "../../../lib/catalogue.js";
+import { isCraftedFurnitureSlug } from "../../../lib/crafted-furniture.js";
 import { createPlacedItem, type PlacedItem } from "../../../lib/placement.js";
 import { usePlacementStore } from "../../../stores/placement-store.js";
 import { normalizedFurniturePresentationScale } from "../../FurnitureProxy.js";
 import { mountInStubRoot, type StubRoot } from "../../__tests__/stub-r3f-root.js";
+import { createCraftedFurniture } from "../../meshes/crafted/crafted-registry.js";
 import { craftedTurn, drawnRotationY } from "../../meshes/crafted/crafted-turn.js";
 import { disposeVariant, harvestVariant, InstancedFurnitureLayer } from "../InstancedFurnitureLayer.js";
 
@@ -35,9 +37,9 @@ function chair(x: number, z: number, rotationY = 0, scale?: number): PlacedItem 
   return scale === undefined ? placed : { ...placed, scale };
 }
 
-function StoreLayer({ opacity }: { readonly opacity?: number }): React.ReactElement {
+function StoreLayer({ opacitySource }: { readonly opacitySource?: () => number }): React.ReactElement {
   const items = usePlacementStore((state) => state.placedItems);
-  return <InstancedFurnitureLayer items={items} opacity={opacity} />;
+  return <InstancedFurnitureLayer items={items} opacitySource={opacitySource} />;
 }
 
 let mounted: StubRoot | null = null;
@@ -47,9 +49,9 @@ function frame(): void {
   act(() => { advance(performance.now(), true); });
 }
 
-function mountLayer(items: readonly PlacedItem[], opacity?: number): StubRoot {
+function mountLayer(items: readonly PlacedItem[], opacitySource?: () => number): StubRoot {
   usePlacementStore.setState({ placedItems: [...items] });
-  mounted = mountInStubRoot(<StoreLayer opacity={opacity} />);
+  mounted = mountInStubRoot(<StoreLayer opacitySource={opacitySource} />);
   frame();
   return mounted;
 }
@@ -101,11 +103,18 @@ function expectDraws(mesh: InstancedMesh, items: readonly PlacedItem[]): void {
   expect(drawn).toEqual(items.map(expectedMatrix));
 }
 
-function colourOf(material: Material | Material[]): number | null {
-  if (material instanceof MeshStandardMaterial || material instanceof MeshBasicMaterial) {
-    return material.color.getHex();
-  }
-  return null;
+/** How many points and corners a shape has, and the box it fills. */
+function shapeOf(geometry: BufferGeometry): number[] {
+  geometry.computeBoundingBox();
+  const box = geometry.boundingBox;
+  if (box === null) throw new Error("A shape without a box");
+  return [geometry.getAttribute("position").count, geometry.index?.count ?? 0, ...box.min.toArray(), ...box.max.toArray()];
+}
+
+/** The colour a material is drawn in. Each material of a piece has one; without it the check would compare nothing with nothing. */
+function colourOf(material: Material): number {
+  if (!("color" in material) || !(material.color instanceof Color)) throw new Error(`${material.name} has no colour`);
+  return material.color.getHex();
 }
 
 afterEach(() => {
@@ -137,6 +146,7 @@ describe("InstancedFurnitureLayer editable batches", () => {
     // Only the hidden templates and the batch meshes: no object per item.
     const layer = scene.getObjectByName("instanced-furniture");
     const templates = layer?.children[0];
+    expect(templates?.visible).toBe(false);
     let batchObjects = 0;
     for (const child of layer?.children ?? []) {
       if (child !== templates) child.traverse(() => { batchObjects += 1; });
@@ -152,7 +162,7 @@ describe("InstancedFurnitureLayer editable batches", () => {
   });
 
   it("keeps each harvested group's geometry, material, shadows and presentation opacity", () => {
-    const { scene } = mountLayer([chair(0, 0), createPlacedItem(TABLE, 3, 0)], 0.5);
+    const { scene } = mountLayer([chair(0, 0), createPlacedItem(TABLE, 3, 0)], () => 0.5);
     const meshes = batches(scene);
     let offset = 0;
     for (const id of [CHAIR, TABLE]) {
@@ -221,6 +231,50 @@ describe("InstancedFurnitureLayer editable batches", () => {
     setItems(chairs.slice(0, 5));
     expectSameMeshes(batches(scene), grown);
     for (const mesh of grown) expectDraws(mesh, chairs.slice(0, 5));
+  });
+
+  it("draws each piece of the catalogue in its own shape and material, beside an id that nobody knows and pieces that draw nothing", () => {
+    const placed = CATALOGUE_ITEMS.map((item, index) => createPlacedItem(item.id, index - 20, 0));
+    const stranger = createPlacedItem("00000000-0000-4000-8000-000000000000", 0, 3);
+    const meshes = batches(mountLayer([...placed.slice(0, 5), stranger, ...placed.slice(5)]).scene);
+    let drawn = 0;
+    CATALOGUE_ITEMS.forEach((item, index) => {
+      const piece = placed[index];
+      if (piece === undefined || !isCraftedFurnitureSlug(item.slug)) return;
+      const own = createCraftedFurniture(item);
+      const reference = harvestVariant(own.object);
+      try {
+        for (const group of reference.groups) {
+          const mesh = meshes[drawn];
+          const material = reference.materialByKey.get(group.materialKey);
+          if (mesh === undefined || material === undefined) throw new Error(`${item.slug} is not drawn`);
+          if (Array.isArray(mesh.material)) throw new Error("Expected one material per group");
+          expect(shapeOf(mesh.geometry), item.slug).toEqual(shapeOf(group.geometry));
+          // A black cloth and a white one have the very same shape.
+          expect(mesh.material.name, item.slug).toBe(material.name);
+          expect(colourOf(mesh.material), item.slug).toBe(colourOf(material));
+          expectDraws(mesh, [piece]);
+          drawn += 1;
+        }
+      } finally {
+        disposeVariant(reference);
+        own.dispose();
+      }
+    });
+    expect(drawn).toBe(meshes.length);
+  });
+
+  it("gathers a kind that comes later, and draws it beside what stands", () => {
+    const seat = chair(0, 0);
+    const { scene } = mountLayer([seat]);
+    const alone = batches(scene).length;
+    expect(alone).toBeGreaterThan(0);
+
+    const table = createPlacedItem(TABLE, 3, 0);
+    setItems([seat, table]);
+    const meshes = batches(scene);
+    expect(meshes.length).toBeGreaterThan(alone);
+    meshes.forEach((mesh, index) => { expectDraws(mesh, [index < alone ? seat : table]); });
   });
 
   it("draws each round in a group at its own turn and its chairs as placed, and redraws a round whose group changes", () => {
