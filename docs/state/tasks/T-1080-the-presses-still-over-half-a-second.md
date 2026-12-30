@@ -192,6 +192,15 @@ So the stand-in is still too kind to the page as it was: what every page stands 
 - **The 78 browser cases of the pages it changes,** without a second try (run 52566823980). The same cases were run against four old
   versions put back on purpose: the sign-in form's rules, the staff header, the about page's word with the enquiry's ink, and the sheet's
   one refusal (run 52437766095). Each is red there.
+- **The front page's browser case** (`public-acquisition-visual-performance.spec.ts`) waits for the photographs now. It read their
+  addresses once, as soon as the heading stood, and this change has the page ask for them one after another: on the request's first run
+  it was red, red and green (30 December, run 52738941054). Its own recording has the reading at 108.170 seconds and the other rooms'
+  photographs asked for at 108.271. The joined runs named here never showed it, because T-1078 was in them and has the same mend. It
+  asks until the same four stand there, for ten seconds at the most: a phone's last ones come after the page's own five at the latest.
+  On hosted machines (runs 52745931724 and 52745958133) it is green ten times out of ten on a computer and on a phone. The four stand
+  there 0.34 seconds after the heading at the latest, with the processor slowed eight times too: 72 openings, and one reading alone
+  would have been red in 62 of them. It is red when the page never asks for the rail's photographs, and on a phone when it never asks
+  for the last ones, and green when these come by the page's own five seconds. As it was, it was red twice in twenty.
 - **In the whole product,** with the real API and a throwaway PostgreSQL, on a computer and on a phone (run 52572811217): a sheet that is
   approved while it is open says so once on the screen and once on paper, and "Open v1" opens the right one; a sheet whose question is lost
   says that it could not be opened just now, and "Try Again" opens it; the staff header leads straight to the Day Board, on to the Diary and
