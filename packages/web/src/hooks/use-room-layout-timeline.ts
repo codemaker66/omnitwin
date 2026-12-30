@@ -18,9 +18,7 @@ export interface RoomLayoutTimelineResult {
   readonly refresh: () => void;
 }
 
-export type RoomLayoutTimelineRangeInput =
-  | { readonly scope: RoomLayoutTimelineScope; readonly anchorDate: string }
-  | { readonly from: string; readonly to: string };
+export type RoomLayoutTimelineRangeInput = { readonly scope: RoomLayoutTimelineScope; readonly anchorDate: string };
 
 interface StoredRoomLayoutTimelineResult {
   readonly requestKey: string | null;
@@ -38,21 +36,14 @@ function responseMatchesRange(
   data: RoomLayoutTimelineResponse,
   range: RoomLayoutTimelineRangeInput,
 ): boolean {
-  if ("scope" in range) {
-    const expected = timelineScopedRequestRange(range.scope, range.anchorDate, data.timeZone);
-    return data.range.scope === range.scope
-      && data.range.anchorDate === range.anchorDate
-      && expected !== null
-      && data.range.from === expected.from
-      && data.range.to === expected.to
-      && data.from === expected.from
-      && data.to === expected.to;
-  }
-  return data.range.scope === "custom"
-    && data.range.from === range.from
-    && data.range.to === range.to
-    && data.from === range.from
-    && data.to === range.to;
+  const expected = timelineScopedRequestRange(range.scope, range.anchorDate, data.timeZone);
+  return data.range.scope === range.scope
+    && data.range.anchorDate === range.anchorDate
+    && expected !== null
+    && data.range.from === expected.from
+    && data.range.to === expected.to
+    && data.from === expected.from
+    && data.to === expected.to;
 }
 
 export function useRoomLayoutTimeline(
@@ -62,9 +53,7 @@ export function useRoomLayoutTimeline(
 ): RoomLayoutTimelineResult {
   const user = useAuthStore((state) => state.user);
   const authorizationKey = authorizationContextKey(user);
-  const rangeKey = "scope" in range
-    ? JSON.stringify(["scope", range.scope, range.anchorDate])
-    : JSON.stringify(["custom", range.from, range.to]);
+  const rangeKey = JSON.stringify(["scope", range.scope, range.anchorDate]);
   const requestKey = venueId === null || spaceId === null
     ? null
     : JSON.stringify([authorizationKey, venueId, spaceId, rangeKey]);
@@ -92,9 +81,7 @@ export function useRoomLayoutTimeline(
     let cancelled = false;
     setResult({ requestKey, status: "loading", data: null, error: null });
 
-    const query: RoomLayoutTimelineQuery = "scope" in range
-      ? { venueId, spaceId, scope: range.scope, anchorDate: range.anchorDate }
-      : { venueId, spaceId, from: range.from, to: range.to };
+    const query: RoomLayoutTimelineQuery = { venueId, spaceId, scope: range.scope, anchorDate: range.anchorDate };
 
     void getRoomLayoutTimeline(query, controller.signal)
       .then((data) => {
@@ -131,8 +118,8 @@ export function useRoomLayoutTimeline(
     };
   }, [
     authorizationKey,
-    "scope" in range ? range.anchorDate : range.from,
-    "scope" in range ? range.scope : range.to,
+    range.anchorDate,
+    range.scope,
     refreshVersion,
     requestKey,
     spaceId,

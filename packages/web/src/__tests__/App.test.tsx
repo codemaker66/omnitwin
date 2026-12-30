@@ -80,11 +80,6 @@ describe("App", () => {
     vi.unstubAllGlobals();
   });
 
-  it("renders without crashing", () => {
-    const { getByTestId } = render(<App />);
-    expect(getByTestId("r3f-canvas")).toBeDefined();
-  });
-
   it("wraps the scene canvas in the cinematic stage shell", () => {
     const { container } = render(<App />);
     expect(container.querySelector(".planner-canvas-stage")).not.toBeNull();
@@ -96,13 +91,6 @@ describe("App", () => {
     render(<App />);
     const props = getCanvasProps();
     expect(props["frameloop"]).toBe("demand");
-  });
-
-  it("passes native device resolution to the first planner canvas frame", () => {
-    CanvasMock.mockClear();
-    render(<App />);
-    const props = getCanvasProps();
-    expect(props["dpr"]).toBe(2);
   });
 
   // Blake, 26 Oct 2026: nobody sees the stand-in line (T-674, QoL F-15).

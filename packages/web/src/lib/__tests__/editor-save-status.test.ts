@@ -80,7 +80,6 @@ describe("editor save status", () => {
   it("does not imply autosave before a real save has happened", () => {
     const copy = copyForEditorSaveStatus("idle");
     expect(copy.label).toBe("Save Layout");
-    expect(copy.label).not.toMatch(/auto/i);
     expect(copy.description).not.toMatch(/instantly/i);
   });
 

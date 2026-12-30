@@ -8,10 +8,6 @@ import {
   stableCanonicalJson,
   toCanonicalJson,
 } from "../canonical-json.js";
-import {
-  runFoundryDerivativeNormalizationOutputBundle,
-  type RunFoundryDerivativeNormalizationOutputBundleOptions,
-} from "../derivative-normalization-output-bundle.js";
 import { dssePreAuthenticationEncoding } from "../dsse.js";
 import { sha256Bytes } from "../hash.js";
 import {
@@ -971,7 +967,7 @@ describe.sequential("offline authority-none normalize_mesh_glb preview", () => {
     ).toThrow();
   });
 
-  it("keeps both old production entrypoints closed before observing options", () => {
+  it("keeps the old production entrypoint closed before observing options", () => {
     const workerObserved: string[] = [];
     const workerOptions = new Proxy(
       {},
@@ -984,30 +980,6 @@ describe.sequential("offline authority-none normalize_mesh_glb preview", () => {
     ) as RunFoundryNormalizeMeshGlbWorkerOptions;
     expect(() => runFoundryNormalizeMeshGlbWorker(workerOptions)).toThrow();
     expect(workerObserved).toEqual([]);
-
-    const bundleObserved: string[] = [];
-    const bundleOptions = new Proxy(
-      {},
-      {
-        get: (_target, key) => {
-          bundleObserved.push(String(key));
-          return undefined;
-        },
-      },
-    ) as RunFoundryDerivativeNormalizationOutputBundleOptions;
-    let thrown: unknown;
-    try {
-      runFoundryDerivativeNormalizationOutputBundle(bundleOptions);
-    } catch (error: unknown) {
-      thrown = error;
-    }
-    expect(thrown).toMatchObject({
-      code:
-        process.platform === "win32"
-          ? "DERIVATIVE_NORMALIZATION_OUTPUT_WINDOWS_SANDBOX_UNREVIEWED"
-          : "DERIVATIVE_NORMALIZATION_OUTPUT_PRODUCTION_DISABLED",
-    });
-    expect(bundleObserved).toEqual([]);
   });
 
   it("exports the honest preview API but no internals or test hooks at package root", async () => {

@@ -30,13 +30,6 @@ function staffToken(): string {
   });
 }
 
-function responseCode(body: string): unknown {
-  const parsed: unknown = JSON.parse(body);
-  return typeof parsed === "object" && parsed !== null && "code" in parsed
-    ? (parsed as Readonly<Record<string, unknown>>)["code"]
-    : undefined;
-}
-
 beforeAll(async () => { server = await buildServer(); });
 afterAll(async () => { await server.close(); });
 
@@ -60,7 +53,7 @@ describe("ops handoff routes", () => {
     });
     // The body is well formed, so it is never the validation error; without a
     // database the request cannot get further than the first lookup.
-    expect(responseCode(res.body)).not.toBe("VALIDATION_ERROR");
+    expect(res.json<{ code?: string }>().code).not.toBe("VALIDATION_ERROR");
     expect(res.statusCode).not.toBe(400);
   });
 
@@ -76,7 +69,7 @@ describe("ops handoff routes", () => {
         payload,
       });
       expect(res.statusCode, JSON.stringify(payload)).toBe(400);
-      expect(responseCode(res.body)).toBe("VALIDATION_ERROR");
+      expect(res.json<{ code?: string }>().code).toBe("VALIDATION_ERROR");
     }
   });
 });

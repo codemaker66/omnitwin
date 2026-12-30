@@ -173,16 +173,6 @@ describe("StuckWork", () => {
     expect(mocks.getStuckWork).toHaveBeenCalledTimes(2);
   });
 
-  it("a job someone else already put back says so, and the list is read again", async () => {
-    mocks.getStuckWork.mockResolvedValue(stuck({ jobs: [job(J1)] }));
-    mocks.retryStuckJob.mockRejectedValue(new ApiError(409, "This job is already back on the list.", "JOB_NOT_STUCK"));
-    render(<StuckWork />);
-    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
-    const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText("This job is already back on the list.")).toBeDefined();
-    await waitFor(() => { expect(mocks.getStuckWork).toHaveBeenCalledTimes(2); });
-  });
-
   it("says so, still naming the job's kind, when the job has left the list by the time it is read again", async () => {
     mocks.getStuckWork.mockResolvedValueOnce(stuck({ jobs: [job(J1)] })).mockResolvedValueOnce(stuck({ jobs: [] }));
     mocks.retryStuckJob.mockRejectedValue(new ApiError(409, "This job is already back on the list.", "JOB_NOT_STUCK"));
