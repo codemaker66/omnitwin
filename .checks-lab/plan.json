@@ -1,0 +1,53 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "xargs -d '\\n' node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 --no-warn-ignored < ../../.checks-lab/lint-api.txt"
+    },
+    {
+     "name": "links-and-paper-under-load",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh links-and-paper-under-load 3 3 src/__tests__/plan-share-links-postgres.test.ts"
+    },
+    {
+     "name": "numbers-of-an-older-plan-by-its-order",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh numbers-of-an-older-plan-by-its-order same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "numbers-by-the-old-label-in-the-new-planner",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh numbers-by-the-old-label-in-the-new-planner same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "numbers-read-from-another-field",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh numbers-read-from-another-field same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "numbers-not-drawn",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh numbers-not-drawn same src/__tests__/plan-share-links-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "numbers-under-the-pieces",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh numbers-under-the-pieces same src/__tests__/visitor-plan-pdf.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "numbers-of-stacked-tables",
+     "run": "FAULT_PKG=api bash .checks-lab/fault.sh numbers-of-stacked-tables same src/__tests__/visitor-plan-pdf.test.ts",
+     "expect": "fail"
+    }
+   ]
+  }
+ }
+}

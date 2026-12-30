@@ -1,0 +1,32 @@
+{
+ "numbers-of-an-older-plan-by-its-order": {
+  "file": "packages/api/src/services/visitor-plan-pdf.ts",
+  "from": "  if (format === 2) {",
+  "to": "  if (format === 2 || rows.length > 0) {"
+ },
+ "numbers-by-the-old-label-in-the-new-planner": {
+  "file": "packages/api/src/services/visitor-plan-pdf.ts",
+  "from": "  if (format === 2) {",
+  "to": "  if (format === 2 && rows.length < 0) {"
+ },
+ "numbers-read-from-another-field": {
+  "file": "packages/api/src/services/visitor-plan-pdf.ts",
+  "from": "->> 'displayLabel'`",
+  "to": "->> 'label'`"
+ },
+ "numbers-not-drawn": {
+  "file": "packages/api/src/services/visitor-plan-pdf.ts",
+  "from": "        tableNumbers: plan.tableNumbers,\n",
+  "to": ""
+ },
+ "numbers-under-the-pieces": {
+  "file": "packages/api/src/services/hallkeeper-floor-plan-pdf.ts",
+  "from": "center.y - size * 0.355",
+  "to": "center.y + size * 3"
+ },
+ "numbers-of-stacked-tables": {
+  "file": "packages/api/src/services/visitor-plan-pdf.ts",
+  "from": "row.stackBaseId === null && ",
+  "to": ""
+ }
+}
