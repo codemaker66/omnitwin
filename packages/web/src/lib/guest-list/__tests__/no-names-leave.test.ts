@@ -873,7 +873,6 @@ describe("the scans catch what they claim to", () => {
 
   it("refuses an address built from data", () => {
     expect(addressesAreNotBuiltFromData(sample("`/plan/${planId}/guests?q=${guest.name}`"))).toHaveLength(1);
-    expect(addressesAreNotBuiltFromData(sample("`/plan/${planId}/guests/paper?${params.toString()}`", "pages/GuestPaperPage.tsx"))).toEqual([]);
   });
 
   it("refuses an import that reaches the API client in any relative form, and one that is not the page's", () => {

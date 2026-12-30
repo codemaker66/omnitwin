@@ -27,9 +27,10 @@ master on 26 October by T-674.)
 The tour's fix is `useTwinSearchParams()` in
 `packages/web/src/twin/twin-search-params.ts`. Each edit reads the address the
 router holds at that moment (a data router's state, or the place a pending
-navigation is going; a declarative router's history), decides from it whether
-to write and whether to push or replace, changes only its own keys, and writes
-nothing once the visitor has left the page. `twin-url-writes.test.tsx` holds
+navigation is going; under a router of another kind, which only tests use, the
+rendered address), decides from it whether to write and whether to push or
+replace, changes only its own keys, and writes nothing once the visitor has
+left the page. `twin-url-writes.test.tsx` holds
 each case above, with the handler keeping the functions of an older render as
 a real one does. A page with more than one writer, or with writes from timers,
 loops or effects, needs the same read; a page with one writer, writing once per

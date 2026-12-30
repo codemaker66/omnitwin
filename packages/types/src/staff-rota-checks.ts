@@ -31,7 +31,6 @@ export const ROTA_DEFAULT_TIME_ZONE = "Europe/London";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
-const DAY_MS = 24 * HOUR_MS;
 
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
 const MONTHS = [
@@ -741,6 +740,3 @@ export function withKeptWarnings(
       : { ...finding, kept: null, keptBefore: entry };
   });
 }
-
-/** Days apart, for tests and callers that reason in days. */
-export const ROTA_DAY_MS = DAY_MS;

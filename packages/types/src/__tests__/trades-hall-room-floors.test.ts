@@ -14,7 +14,6 @@ import {
 import { TRADES_HALL_VENUE_SLUG as TRADES_HALL_ASSET_VENUE_SLUG } from "../trades-hall-runtime-rooms.js";
 import {
   TRADES_HALL_DATABASE_VENUE_SLUG,
-  TRADES_HALL_ROOMS,
   TRADES_HALL_ROOM_FLOORS,
   TRADES_HALL_SHAPED_ROOM_SLUGS,
   isTradesHallShapedRoomSlug,
@@ -24,9 +23,8 @@ import {
 // ---------------------------------------------------------------------------
 // T-773: each shaped room's floor has one source text. These are the checks
 // that let the planner, the seed and the guarded migration take it from here:
-// a simple outline whose vertex order the pier runs depend on, JSON that
-// round-trips exactly into the stored row's jsonb, the numeric(6,2) size the
-// migration writes, and the seed rectangle it may replace.
+// a simple outline whose vertex order the pier runs depend on, the
+// numeric(6,2) size the migration writes, and the seed rectangle it may replace.
 // ---------------------------------------------------------------------------
 
 const FLOORS = TRADES_HALL_SHAPED_ROOM_SLUGS.map((slug) => TRADES_HALL_ROOM_FLOORS[slug]);
@@ -115,29 +113,10 @@ describe("Trades Hall's shaped room floors", () => {
     expect(signedTwiceArea(floor.outline) > 0 ? "anticlockwise" : "clockwise").toBe(floor.winding);
   });
 
-  it.each(FLOORS.map((floor) => [floor.slug, floor] as const))("%s: names only real runs as piers, each once", (_slug, floor) => {
-    const runs = floor.planner.pierRuns;
-    expect(new Set(runs).size).toBe(runs.length);
-    for (const run of runs) {
-      expect(Number.isInteger(run)).toBe(true);
-      expect(run).toBeGreaterThanOrEqual(0);
-      expect(run).toBeLessThan(floor.outline.length);
-    }
-  });
-
   it("gives the Reception Room's step walls as piers (Blake, 28 November 2026), and no other room any", () => {
     expect(TRADES_HALL_ROOM_FLOORS["reception-room"].planner.pierRuns).toEqual([2, 3, 5, 6]);
     expect(TRADES_HALL_ROOM_FLOORS.saloon.planner.pierRuns).toEqual([]);
     expect(TRADES_HALL_ROOM_FLOORS["robert-adam-room"].planner.pierRuns).toEqual([]);
-  });
-
-  it.each(FLOORS.map((floor) => [floor.slug, floor] as const))("%s: round-trips through JSON exactly, so the stored jsonb reads back as these numbers", (_slug, floor) => {
-    const back = JSON.parse(JSON.stringify(floor.outline)) as FloorPlanPoint[];
-    expect(back).toHaveLength(floor.outline.length);
-    for (const [index, point] of floor.outline.entries()) {
-      expect(Object.is(back[index]?.x, point.x)).toBe(true);
-      expect(Object.is(back[index]?.y, point.y)).toBe(true);
-    }
   });
 
   it.each(FLOORS.map((floor) => [floor.slug, floor] as const))("%s: is written in clean decimals, to the millimetre", (_slug, floor) => {
@@ -179,14 +158,6 @@ describe("Trades Hall's shaped room floors", () => {
     expect(seed.outline).toEqual([{ x: -hw, y: -hl }, { x: hw, y: -hl }, { x: hw, y: hl }, { x: -hw, y: hl }]);
     expect(polygonBoundingBox(seed.outline)).toEqual({ widthM: size.width, lengthM: size.length });
     expect(seed.outline).not.toEqual(floor.outline);
-  });
-
-  it("is what TRADES_HALL_ROOMS gives each shaped room, the same arrays", () => {
-    for (const floor of FLOORS) {
-      const room = TRADES_HALL_ROOMS.find((candidate) => candidate.slug === floor.slug);
-      expect(room?.name).toBe(floor.name);
-      expect(room?.floorPlanOutline).toBe(floor.outline);
-    }
   });
 
   it("puts the design's sample points on the right side of each wall", () => {

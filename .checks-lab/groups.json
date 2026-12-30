@@ -1,0 +1,1051 @@
+{
+ "1": [
+  {
+   "files": [
+    "packages/api/src/__tests__/ai-assistant-anthropic.test.ts",
+    "packages/web/src/stores/__tests__/chrome-presence-store.test.ts",
+    "packages/web/src/components/planner-chrome/__tests__/fold-panels.test.tsx",
+    "packages/web/src/stores/__tests__/chair-dialog-store.test.ts",
+    "packages/web/src/lib/__tests__/layout-capacity.test.ts",
+    "packages/web/src/components/editor/__tests__/InstancedFurnitureLayer.harvest.test.ts",
+    "packages/web/src/components/meshes/generated/__tests__/generatedFurnitureBatchFactories.test.ts",
+    "packages/web/src/components/grand-hall/__tests__/HallStage.test.tsx",
+    "packages/web/src/components/surveyed-room/__tests__/survey-record.test.ts",
+    "packages/web/src/twin/__tests__/dollhouse-cutaway.test.ts",
+    "packages/web/src/components/editor/__tests__/PlannerCommandDeck.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/services/calendar-conflicts.test.ts",
+    "packages/web/src/components/planner-chrome/__tests__/primitives.test.tsx",
+    "packages/web/src/stores/__tests__/measurement-store.test.ts",
+    "packages/web/src/lib/guest-list/__tests__/export.test.ts",
+    "packages/web/src/stores/__tests__/guest-list-store.test.ts",
+    "packages/web/src/lib/hud/__tests__/hud-logic.test.ts",
+    "packages/web/src/components/meshes/crafted/__tests__/crafted-furniture.test.ts",
+    "packages/web/src/lib/__tests__/furniture-lighting-experiment.test.ts",
+    "packages/web/src/components/grand-hall/__tests__/hall-floor.test.ts",
+    "packages/web/src/floor/assembly/__tests__/GrandAssembly.test.tsx",
+    "packages/web/src/twin/__tests__/twin-basis.test.ts",
+    "packages/web/src/components/meshes/__tests__/GltfFurniture.lifecycle.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/__tests__/Toolbar.test.ts",
+    "packages/web/src/components/planner-chrome/__tests__/slate-save-clash.test.tsx",
+    "packages/web/src/components/editor/__tests__/EventDetailsPanel.dietary.test.tsx",
+    "packages/web/src/lib/guest-list/__tests__/parse-paste.columns.test.ts",
+    "packages/web/src/stores/__tests__/room-dimensions-store.test.ts",
+    "packages/api/src/__tests__/anthropic-draft-adapter.test.ts",
+    "packages/web/src/components/meshes/generated/__tests__/createLaptopProxy.test.ts",
+    "packages/web/src/__tests__/PlacementGhost.helpers.test.ts",
+    "packages/web/src/components/grand-hall/__tests__/hall-street-light.test.ts",
+    "packages/web/src/lib/__tests__/cockpit-scene-overlay-model.test.ts",
+    "packages/web/src/twin/measure/__tests__/measure-math.test.ts",
+    "packages/web/src/stores/__tests__/selection-store.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/CostsLensPanel.test.tsx",
+    "packages/web/src/hooks/__tests__/use-review-viewers.test.tsx",
+    "packages/web/src/components/editor/cockpit/__tests__/CockpitTruthRail.test.tsx",
+    "packages/web/src/lib/layout-live/__tests__/live-client.test.ts",
+    "packages/web/src/__tests__/workspace-tokens.test.ts",
+    "packages/web/src/__tests__/hand-run-scripts.test.ts",
+    "packages/web/src/components/meshes/generated/__tests__/createPlatformNarrowProxy.test.ts",
+    "packages/web/src/components/__tests__/GrandHallRoom.test.tsx",
+    "packages/web/src/components/meshes/crafted/__tests__/crafted-turn.test.ts",
+    "packages/web/src/lib/__tests__/native-cpu-sort.test.ts",
+    "packages/web/src/twin/shell/__tests__/room-selector.test.ts",
+    "packages/web/src/twin/shell/__tests__/compose-link.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/ai-usage.test.ts",
+    "packages/web/src/stores/__tests__/bookmark-store.test.ts",
+    "packages/web/src/lib/__tests__/cloth-geometry.test.ts",
+    "packages/web/src/components/__tests__/placed-furniture-lean-rules.test.ts",
+    "packages/web/src/components/meshes/generated/__tests__/generatedFurnitureAppearance.test.ts",
+    "packages/web/src/components/editor/__tests__/send-layout-request-ownership.test.ts",
+    "packages/web/src/components/surveyed-room/__tests__/room-visibility.test.ts",
+    "packages/web/src/twin/__tests__/WalkControls.test.ts",
+    "packages/web/src/components/editor/__tests__/InstancedFurnitureLayer.editable.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     },
+     {
+      "files": [
+       2,
+       6
+      ],
+      "from": 0,
+      "to": 6,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       6
+      ],
+      "from": 0,
+      "to": 8,
+      "over": 120,
+      "ms": 1500
+     }
+    ],
+    "mod": [
+     3,
+     4
+    ],
+    "most": 0
+   }
+  }
+ ],
+ "2": [
+  {
+   "files": [
+    "packages/api/src/__tests__/booking-event-bind.test.ts",
+    "packages/web/src/components/planner-chrome/__tests__/caption.test.tsx",
+    "packages/web/src/stores/__tests__/device-store.test.ts",
+    "packages/web/src/components/planner-chrome/__tests__/fold.test.tsx",
+    "packages/web/src/stores/__tests__/cockpit-store.test.ts",
+    "packages/web/src/lib/__tests__/planner-features.test.ts",
+    "packages/web/src/components/editor/__tests__/PlannerSceneLighting.test.tsx",
+    "packages/web/src/components/meshes/generated/__tests__/generatedFurniturePartManifest.test.ts",
+    "packages/web/src/components/grand-hall/__tests__/hall-beyond.test.ts",
+    "packages/web/src/components/surveyed-room/__tests__/use-surveyed-room.test.ts",
+    "packages/web/src/twin/__tests__/dollhouse-shell.test.ts",
+    "packages/web/src/components/editor/__tests__/PlannerScene.surveyed-room.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/spaces.test.ts",
+    "packages/web/src/components/planner-chrome/__tests__/seats-meter.test.tsx",
+    "packages/web/src/stores/__tests__/planner-chrome-store.test.ts",
+    "packages/web/src/lib/guest-list/__tests__/model.test.ts",
+    "packages/web/src/stores/__tests__/guideline-store.test.ts",
+    "packages/web/src/pages/diary/lib/__tests__/enquiry-link.test.ts",
+    "packages/web/src/components/meshes/generated/__tests__/GeneratedFurnitureProxy.test.ts",
+    "packages/web/src/lib/__tests__/furniture-presentation-runtime.test.ts",
+    "packages/web/src/components/grand-hall/__tests__/hall-glazing.test.ts",
+    "packages/web/src/floor/assembly/__tests__/accio-every-piece.test.ts",
+    "packages/web/src/twin/__tests__/useEquirectTexture.test.ts",
+    "packages/web/src/components/meshes/crafted/__tests__/crafted-textures.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/dashboard/__tests__/ReviewsView.test.tsx",
+    "packages/web/src/components/truth/__tests__/TruthModeIndicator.test.tsx",
+    "packages/web/src/components/editor/__tests__/EventDetailsPanel.undo.test.tsx",
+    "packages/web/src/lib/guest-list/__tests__/plan-tables.test.ts",
+    "packages/web/src/stores/__tests__/section-store.test.ts",
+    "packages/api/src/__tests__/env.test.ts",
+    "packages/web/src/components/meshes/generated/__tests__/createLecternProxy.test.ts",
+    "packages/web/src/__tests__/editor-store.test.ts",
+    "packages/web/src/components/grand-hall/__tests__/hall-wall-body.test.ts",
+    "packages/web/src/lib/__tests__/furniture-motion.test.ts",
+    "packages/web/src/twin/shell/__tests__/FloorConstellation.test.ts",
+    "packages/web/src/twin/__tests__/ParallaxStage.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/LightingLensPanel.test.tsx",
+    "packages/web/src/hooks/__tests__/use-splat-runtime-profile.test.tsx",
+    "packages/web/src/components/editor/cockpit/__tests__/EvidenceLensPanel.change-history.test.tsx",
+    "packages/web/src/lib/layout-live/__tests__/piece-identity.test.ts",
+    "packages/web/src/components/dashboard/inventory/__tests__/inventory-window.test.ts",
+    "packages/web/src/components/__tests__/FurnitureProxy.test.ts",
+    "packages/web/src/components/meshes/generated/__tests__/createPoseurTableClothProxy.test.ts",
+    "packages/web/src/components/__tests__/placement-violation-sweep.equivalence.test.ts",
+    "packages/web/src/components/rooms/__tests__/RoomSplatScene.test.tsx",
+    "packages/web/src/lib/__tests__/placement.test.ts",
+    "packages/web/src/twin/shell/__tests__/twin-rooms.test.ts",
+    "packages/web/src/__tests__/vercel-cache-headers.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/PowerLensPanel.test.tsx",
+    "packages/web/src/stores/__tests__/action-log-sync-sending.test.ts",
+    "packages/web/src/components/editor/cockpit/__tests__/WhenRibbon.question-sweep.test.tsx",
+    "packages/web/src/stores/__tests__/action-log-store.test.ts",
+    "packages/web/src/components/planner-hud/__tests__/hud-stations.test.tsx",
+    "packages/web/src/components/__tests__/PlacedFurniture.generated-proxy.test.ts",
+    "packages/web/src/components/meshes/generated/__tests__/createProjectorScreenProxy.test.ts",
+    "packages/web/src/components/editor/__tests__/InkArchitectureLayer.test.ts",
+    "packages/web/src/components/surveyed-room/__tests__/room-geometry.test.ts",
+    "packages/web/src/lib/__tests__/table-group.test.ts",
+    "packages/web/src/twin/tour/__tests__/tour-model.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     },
+     {
+      "files": [
+       2,
+       6
+      ],
+      "from": 0,
+      "to": 6,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       6
+      ],
+      "from": 0,
+      "to": 8,
+      "over": 120,
+      "ms": 1500
+     }
+    ],
+    "mod": [
+     0,
+     4
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/__tests__/room-mesh.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     },
+     {
+      "files": [
+       2,
+       6
+      ],
+      "from": 0,
+      "to": 6,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       6
+      ],
+      "from": 0,
+      "to": 8,
+      "over": 120,
+      "ms": 1500
+     }
+    ]
+   }
+  }
+ ],
+ "3": [
+  {
+   "files": [
+    "packages/api/src/__tests__/manifest-generator-v2.test.ts",
+    "packages/web/src/components/planner-chrome/__tests__/catalogue.test.tsx",
+    "packages/web/src/stores/__tests__/lighting-rig-store-action-log.test.ts",
+    "packages/web/src/components/planner-chrome/__tests__/sound-control.test.tsx",
+    "packages/web/src/stores/__tests__/editor-store-action-log.test.ts",
+    "packages/web/src/lib/__tests__/touch-arbiter.test.ts",
+    "packages/web/src/components/editor/cockpit/__tests__/CockpitRightDock.test.tsx",
+    "packages/web/src/components/meshes/generated/__tests__/generatedFurnitureRegistry.test.ts",
+    "packages/web/src/components/grand-hall/__tests__/hall-detail.test.ts",
+    "packages/web/src/data/__tests__/room-splat-bundles.test.ts",
+    "packages/web/src/twin/__tests__/neighbour-warm.test.ts",
+    "packages/web/src/components/grand-hall/__tests__/hall-neighbours.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/api/src/__tests__/supplier-coordination-schema.test.ts",
+    "packages/web/src/components/planner-chrome/__tests__/slate-leaving.test.tsx",
+    "packages/web/src/stores/__tests__/visibility-store.test.ts",
+    "packages/web/src/lib/guest-list/__tests__/no-names-leave.test.ts",
+    "packages/web/src/stores/__tests__/placement-store.test.ts",
+    "packages/web/src/stores/__tests__/planner-hud-store.test.ts",
+    "packages/web/src/components/meshes/generated/__tests__/createBanquetChairProxy.test.ts",
+    "packages/web/src/lib/__tests__/furniture-reflection-experiment.test.ts",
+    "packages/web/src/components/grand-hall/__tests__/hall-relief-section.test.ts",
+    "packages/web/src/floor/assembly/__tests__/accio.test.ts",
+    "packages/web/src/twin/__tests__/useTwinMode.test.ts",
+    "packages/web/src/components/surveyed-room/__tests__/SurveyedRoomModel.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/__tests__/VerticalToolbox.account.test.tsx",
+    "packages/web/src/hooks/__tests__/use-change-history.test.tsx",
+    "packages/web/src/components/editor/__tests__/EventDetailsPanel.whole-characters.test.tsx",
+    "packages/web/src/lib/guest-list/__tests__/seating.test.ts",
+    "packages/web/src/stores/__tests__/toast-store.test.ts",
+    "packages/api/src/__tests__/event-brief-drafts-route.test.ts",
+    "packages/web/src/components/meshes/generated/__tests__/createMicStandProxy.test.ts",
+    "packages/web/src/__tests__/save-send-panel.test.ts",
+    "packages/web/src/components/meshes/__tests__/AnimatedTableCloth.drape.test.tsx",
+    "packages/web/src/lib/__tests__/guideline.test.ts",
+    "packages/web/src/twin/shell/__tests__/RoomSelector.test.tsx",
+    "packages/web/src/twin/__tests__/TravelControls.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/OpsLensPanel.test.tsx",
+    "packages/web/src/lib/__tests__/device-tier.test.ts",
+    "packages/web/src/components/editor/cockpit/__tests__/GuestsLensPanel.test.tsx",
+    "packages/web/src/lib/set-down/__tests__/render.test.ts",
+    "packages/web/src/components/editor/cockpit/__tests__/ChromeFold.test.tsx",
+    "packages/web/src/components/__tests__/MeasurementTool.surface.test.tsx",
+    "packages/web/src/components/meshes/generated/__tests__/createPoseurTableProxy.test.ts",
+    "packages/web/src/components/cloth/__tests__/useClothPhysics.test.ts",
+    "packages/web/src/components/rooms/__tests__/interior-camera.test.ts",
+    "packages/web/src/lib/__tests__/planner-interaction-floor.test.ts",
+    "packages/web/src/twin/tags/__tests__/tag-model.test.ts",
+    "packages/web/src/components/meshes/crafted/__tests__/CraftedFurniture.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/RiggingLensPanel.test.tsx",
+    "packages/web/src/stores/__tests__/action-log-sync-server.test.ts",
+    "packages/web/src/components/editor/cockpit/__tests__/when-ribbon-entry.test.ts",
+    "packages/web/src/stores/__tests__/action-log-sync.test.ts",
+    "packages/web/src/components/planner-hud/__tests__/hud-styles.test.ts",
+    "packages/web/src/components/__tests__/PlacedFurniture.table-settings.test.tsx",
+    "packages/web/src/components/meshes/generated/__tests__/createRoundTableProxy.test.ts",
+    "packages/web/src/components/editor/__tests__/RoomMesh.floor-outline.test.tsx",
+    "packages/web/src/components/surveyed-room/__tests__/room-materials.test.ts",
+    "packages/web/src/lib/__tests__/theatre-layout.test.ts",
+    "packages/web/src/components/__tests__/PlacedFurniture.nameplates.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     },
+     {
+      "files": [
+       2,
+       6
+      ],
+      "from": 0,
+      "to": 6,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       6
+      ],
+      "from": 0,
+      "to": 8,
+      "over": 120,
+      "ms": 1500
+     }
+    ],
+    "mod": [
+     1,
+     4
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/__tests__/App.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     },
+     {
+      "files": [
+       2,
+       6
+      ],
+      "from": 0,
+      "to": 6,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       6
+      ],
+      "from": 0,
+      "to": 8,
+      "over": 120,
+      "ms": 1500
+     }
+    ],
+    "mod": [
+     0,
+     2
+    ]
+   }
+  }
+ ],
+ "4": [
+  {
+   "files": [
+    "packages/api/src/__tests__/plan-save-admit.test.ts",
+    "packages/web/src/components/planner-chrome/__tests__/popover.test.tsx",
+    "packages/web/src/stores/__tests__/lighting-rig-store.test.ts",
+    "packages/web/src/components/planner-chrome/__tests__/store-figures.test.ts",
+    "packages/web/src/stores/__tests__/editor-store-history.test.ts",
+    "packages/web/src/lib/blueprint/__tests__/reducer.test.ts",
+    "packages/web/src/components/editor/cockpit/__tests__/FurnitureInspectionDock.test.tsx",
+    "packages/web/src/components/meshes/generated/__tests__/generatedFurnitureVisualFidelity.test.ts",
+    "packages/web/src/components/grand-hall/__tests__/hall-floor-light.test.ts",
+    "packages/web/src/floor/assembly/__tests__/AssemblyReplay.test.tsx",
+    "packages/web/src/twin/__tests__/travel.test.ts",
+    "packages/web/src/components/grand-hall/__tests__/hall-sky.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/__tests__/action-log-contract.test.tsx",
+    "packages/web/src/components/planner-chrome/__tests__/slate-refused-clear.test.tsx",
+    "packages/web/src/components/editor/__tests__/EventDetailsPanel.action-log.test.tsx",
+    "packages/web/src/lib/guest-list/__tests__/paper.test.ts",
+    "packages/web/src/stores/__tests__/planner-arrival-store.test.ts",
+    "packages/api/src/__tests__/ai-assistant.test.ts",
+    "packages/web/src/components/meshes/generated/__tests__/createDanceFloorPanelProxy.test.ts",
+    "packages/web/src/stores/__tests__/furniture-inspection-store.test.ts",
+    "packages/web/src/components/grand-hall/__tests__/hall-section.test.ts",
+    "packages/web/src/floor/assembly/__tests__/recall.test.tsx",
+    "packages/web/src/twin/measure/__tests__/MeasureLayer.test.tsx",
+    "packages/web/src/components/surveyed-room/__tests__/room-registry.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/CostsLensPanel.margin.test.tsx",
+    "packages/web/src/hooks/__tests__/use-freeze-phase-layout-snapshot.test.tsx",
+    "packages/web/src/components/editor/__tests__/VerticalToolbox.test.tsx",
+    "packages/web/src/lib/guest-list/__tests__/store.test.ts",
+    "packages/web/src/__tests__/house-tokens.test.ts",
+    "packages/web/src/__tests__/GltfFurniture.test.ts",
+    "packages/web/src/components/meshes/generated/__tests__/createMicrophoneProxy.test.ts",
+    "packages/web/src/components/__tests__/CameraRig.showcase.test.tsx",
+    "packages/web/src/components/meshes/__tests__/TableSettingMesh.equivalence.test.tsx",
+    "packages/web/src/lib/__tests__/native-addon-sort-culling.test.ts",
+    "packages/web/src/twin/shell/__tests__/constellation-depth.test.ts",
+    "packages/web/src/twin/__tests__/texture-residency.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/PhaseLayoutSnapshotAction.test.tsx",
+    "packages/web/src/lib/__tests__/truth-mode-summary.test.ts",
+    "packages/web/src/components/editor/cockpit/__tests__/PlannerCockpit.test.tsx",
+    "packages/web/src/lib/set-down/__tests__/surfaces.test.ts",
+    "packages/web/src/components/grand-hall/__tests__/hall-space.test.tsx",
+    "packages/web/src/components/__tests__/PlacedFurniture.fidelity.test.tsx",
+    "packages/web/src/components/meshes/generated/__tests__/createProjectorProxy.test.ts",
+    "packages/web/src/components/editor/__tests__/CockpitSceneOverlays.test.tsx",
+    "packages/web/src/components/surveyed-room/__tests__/relief-container.test.ts",
+    "packages/web/src/lib/__tests__/splat-exclusion.test.ts",
+    "packages/web/src/twin/tour/__tests__/TourControls.test.tsx",
+    "packages/web/src/lib/__tests__/gltf-furniture-instance.test.ts"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/banned-verdicts.test.tsx",
+    "packages/web/src/stores/__tests__/catalogue-store.test.ts",
+    "packages/web/src/components/editor/event-kind/__tests__/event-kind-picker.test.tsx",
+    "packages/web/src/stores/__tests__/bookmark-store-navigation.test.ts",
+    "packages/web/src/data/__tests__/room-walk-exposure.test.ts",
+    "packages/web/src/components/__tests__/RoundTableMesh.test.ts",
+    "packages/web/src/components/meshes/generated/__tests__/createTrestle4ftProxy.test.ts",
+    "packages/web/src/components/editor/__tests__/contact-shade.test.ts",
+    "packages/web/src/components/surveyed-room/__tests__/room-registry-files.test.ts",
+    "packages/web/src/twin/__tests__/TwinViewer.test.ts",
+    "packages/web/src/components/__tests__/SelectionSystem.assembly.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ]
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     },
+     {
+      "files": [
+       2,
+       6
+      ],
+      "from": 0,
+      "to": 6,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       6
+      ],
+      "from": 0,
+      "to": 8,
+      "over": 120,
+      "ms": 1500
+     }
+    ],
+    "mod": [
+     2,
+     4
+    ],
+    "most": 0
+   }
+  },
+  {
+   "files": [
+    "packages/web/src/__tests__/App.test.tsx"
+   ],
+   "focus": {
+    "workers": 1,
+    "fileCap": 400,
+    "chunk": 100,
+    "lGone": true,
+    "ownFirst": true,
+    "gPasses": 600,
+    "hPasses": 40,
+    "notCases": [
+     "freezes SPZ unknown definitions and exposes versioned V2 evidence-code aliases",
+     "does not export the test-only transformer from the package root",
+     "accepts exactly 500 reviewed files and fails closed at 501"
+    ],
+    "headFirst": [
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 0,
+      "to": 3,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       2
+      ],
+      "from": 3,
+      "to": 30,
+      "ms": 120
+     },
+     {
+      "files": [
+       2,
+       6
+      ],
+      "from": 0,
+      "to": 6,
+      "ms": 120,
+      "load": true
+     },
+     {
+      "files": [
+       0,
+       6
+      ],
+      "from": 0,
+      "to": 8,
+      "over": 120,
+      "ms": 1500
+     }
+    ],
+    "mod": [
+     1,
+     2
+    ],
+    "most": 0
+   }
+  }
+ ]
+}

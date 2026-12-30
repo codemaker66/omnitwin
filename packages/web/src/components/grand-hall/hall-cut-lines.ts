@@ -15,8 +15,7 @@
 // camera moves, and phones have no temporal smoothing. So every line is drawn
 // at least LINE_MIN_PIXELS wide, box-filtered over a pixel, and dimmed in
 // proportion when it has been widened, so the light it carries stays the same
-// and a distant line does not brighten. The pure functions here are the
-// shaders' rules, for the tests.
+// and a distant line does not brighten.
 // ---------------------------------------------------------------------------
 
 import { float, fwidth, max, min } from "three/tsl";
@@ -28,33 +27,10 @@ export const LINE_MIN_PIXELS = 0.75;
 /** The gilt band under the cut: 8 mm deep, in the coffers' measured gilt (sRGB). */
 export const GILT_BAND = 0.008;
 export const GILT_COLOUR = "#a58350";
-const GILT_HALF = GILT_BAND / 2;
+export const GILT_HALF = GILT_BAND / 2;
 
 /** The soft shadow under the gilt band: how far it reaches down the room's face, and how much darker it starts. */
 export const CUT_SHADOW = { reach: 0.04, strength: 0.35 } as const;
-
-/**
- * The gilt band's half-width, metres, where one pixel spans `pixel` metres of
- * height (the shader's fwidth): 4 mm, or 0.75 px when that is wider.
- */
-export function giltHalfWidth(pixel: number): number {
-  return Math.max(GILT_HALF, LINE_MIN_PIXELS * Math.abs(pixel));
-}
-
-/** The gilt band's strength: 1 at its true width, less in proportion once widened, so it carries the same light. */
-export function giltIntensity(pixel: number): number {
-  return GILT_HALF / giltHalfWidth(pixel);
-}
-
-/**
- * How much darker the room's face is `below` metres under the gilt band's
- * lower edge: CUT_SHADOW.strength there, fading softly (quadratically) to 0
- * at CUT_SHADOW.reach.
- */
-export function cutShadow(below: number): number {
-  const t = Math.max(0, Math.min(1, below / CUT_SHADOW.reach));
-  return CUT_SHADOW.strength * (1 - t) * (1 - t);
-}
 
 /**
  * How much of a pixel lies within `edge` of the line's start: the area of a
@@ -67,7 +43,7 @@ function boxCoverage(distance: Node<"float">, edge: Node<"float">, pixel: Node<"
   return min(max(edge.add(pixel.mul(0.5)).sub(distance).div(pixel), float(0)), float(1));
 }
 
-/** The gilt is never drawn under twice that: its half-width is at least LINE_MIN_PIXELS (giltHalfWidth). */
+/** The gilt is never drawn under twice that: its half-width is at least LINE_MIN_PIXELS. */
 export const GILT_MIN_PIXELS = 2 * LINE_MIN_PIXELS;
 
 /**

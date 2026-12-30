@@ -9,7 +9,6 @@ import {
   Vector3,
 } from "three";
 import {
-  cloneSceneWithCutawayPlane,
   cloneSceneWithCutawayPlanes,
   disposeCutawayScene,
   setInertCutawayPlane,
@@ -401,7 +400,7 @@ describe("cutaway scene material isolation", () => {
     source.add(new Mesh(geometry, [shared, secondary]));
     const cutawayPlane = new Plane(new Vector3(-1, 0, 0), 2);
 
-    const cloned = cloneSceneWithCutawayPlane(source, cutawayPlane);
+    const cloned = cloneSceneWithCutawayPlanes(source, [cutawayPlane]);
     const clonedMeshes: Mesh[] = [];
     cloned.scene.traverse((object) => {
       if (object instanceof Mesh) {
@@ -469,7 +468,7 @@ describe("cutaway scene material isolation", () => {
   it("disposes only the owned material clones", () => {
     const sourceMaterial = new MeshStandardMaterial();
     const source = new Mesh(new BoxGeometry(), sourceMaterial);
-    const cloned = cloneSceneWithCutawayPlane(source, new Plane());
+    const cloned = cloneSceneWithCutawayPlanes(source, [new Plane()]);
     const cloneDispose = vi.spyOn(cloned.materials[0]!, "dispose");
     const sourceDispose = vi.spyOn(sourceMaterial, "dispose");
 

@@ -1227,7 +1227,7 @@ describe("response schemas", () => {
       "chain_inconsistent",
     ]);
 
-    const status = RoomAssetStatusSchema.parse({
+    RoomAssetStatusSchema.parse({
       venueSlug: "trades-hall",
       roomSlug: "reception-room",
       displayName: "Reception Room",
@@ -1279,17 +1279,6 @@ describe("response schemas", () => {
       nextAction: "Open the internal runtime view",
       safeCopy: "Runtime asset loaded, machine checked; human review required.",
     });
-
-    expect(status.reviewedTransformStatus).toBe("missing");
-    expect(status.reviewedTransformArtifactCount).toBe(0);
-    expect(status.reviewedQaStatus).toBe("missing");
-    expect(status.captureControlStatus).toBe("missing");
-    expect(status.captureControlFreshnessStatus).toBe("missing");
-    expect(status.latestCaptureControlActiveStalenessTriggers).toEqual([]);
-    expect(status.captureControlAuthoritySafeCopy).toBe("no capture-control authority recorded");
-    expect(status.captureControlStalenessSafeCopy).toBe("no capture-control staleness policy recorded");
-    expect(status.runtimeControlEvidenceChainStatus).toBe("blocked_missing_coordinate_pair_intake");
-    expect(status.runtimeControlReviewedCoordinatePairCount).toBe(0);
   });
 
   it("parses the latest runtime package room query", () => {

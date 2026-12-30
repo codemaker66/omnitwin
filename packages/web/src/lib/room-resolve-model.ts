@@ -118,9 +118,3 @@ export function inkTargetOpacity(input: InkTargetInput): number {
   const coverage = Math.min(Math.max(input.loadedChunks / input.totalChunks, 0), 1);
   return 1 - coverage;
 }
-
-// Motion constants (02 §6): caption sits in the Deliberate tier; exits are
-// snappier than entries; reduced motion collapses to the mandated 120 ms fade.
-export const ROOM_RESOLVE_CAPTION_ENTER_MS = 240;
-export const ROOM_RESOLVE_CAPTION_EXIT_MS = 160;
-export const ROOM_RESOLVE_REDUCED_MOTION_MS = 120;

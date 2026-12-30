@@ -4,8 +4,8 @@ import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-l
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { usePlacementStore } from "../../../stores/placement-store.js";
 import { usePlannerArrivalStore } from "../../../stores/planner-arrival-store.js";
-import { AssemblyReplay, REPLAY_SETTLE_MS } from "../AssemblyReplay.js";
-import { requestAssemblyReplay, resetAssemblyRecallForTests, useAssemblyRecallStore } from "../recall.js";
+import { AssemblyReplay } from "../AssemblyReplay.js";
+import { REPLAY_SETTLE_MS, requestAssemblyReplay, resetAssemblyRecallForTests, useAssemblyRecallStore } from "../recall.js";
 import { grandHallDinner180 } from "../fixture.js";
 
 beforeEach(() => {
