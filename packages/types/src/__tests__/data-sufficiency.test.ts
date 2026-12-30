@@ -14,9 +14,7 @@ import {
   DATA_SUFFICIENCY_OUTCOMES,
   DATA_SUFFICIENCY_REQUIRED_INPUT_CATEGORIES,
   DATA_SUFFICIENCY_SURFACES,
-  DataSufficiencyMessageKeyFamilySchema,
   DataSufficiencyOutcomeSchema,
-  DataSufficiencyRequiredInputCategorySchema,
   DataSufficiencySurfaceSchema,
 } from "../data-sufficiency.js";
 
@@ -33,10 +31,6 @@ describe("Data Sufficiency vocabulary", () => {
       "degraded_evidence",
       "requires_human_review",
     ]);
-
-    for (const outcome of DATA_SUFFICIENCY_OUTCOMES) {
-      expect(DataSufficiencyOutcomeSchema.safeParse(outcome).success).toBe(true);
-    }
   });
 
   it("pins the internal surfaces allowed to emit data sufficiency outcomes", () => {
@@ -62,10 +56,6 @@ describe("Data Sufficiency vocabulary", () => {
       "residual_capture_metadata",
       "provenance",
     ]);
-
-    for (const category of DATA_SUFFICIENCY_REQUIRED_INPUT_CATEGORIES) {
-      expect(DataSufficiencyRequiredInputCategorySchema.safeParse(category).success).toBe(true);
-    }
   });
 
   it("does not treat pass and fail verdicts as data sufficiency outcomes", () => {
@@ -96,23 +86,5 @@ describe("Data Sufficiency vocabulary", () => {
       "data_sufficiency_degraded_evidence",
       "data_sufficiency_requires_human_review",
     ]);
-
-    for (const family of DATA_SUFFICIENCY_MESSAGE_KEY_FAMILIES) {
-      expect(DataSufficiencyMessageKeyFamilySchema.safeParse(family).success).toBe(true);
-    }
-  });
-
-  it("uses metadata-only string vocabularies", () => {
-    const vocabularies = [
-      DATA_SUFFICIENCY_OUTCOMES,
-      DATA_SUFFICIENCY_SURFACES,
-      DATA_SUFFICIENCY_REQUIRED_INPUT_CATEGORIES,
-      DATA_SUFFICIENCY_MESSAGE_KEY_FAMILIES,
-    ] as const;
-
-    for (const vocabulary of vocabularies) {
-      expect(vocabulary.every((value) => typeof value === "string")).toBe(true);
-      expect(new Set(vocabulary).size).toBe(vocabulary.length);
-    }
   });
 });

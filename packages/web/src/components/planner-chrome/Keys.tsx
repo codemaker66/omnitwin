@@ -172,21 +172,17 @@ export const Key = forwardRef<HTMLButtonElement, KeyProps>(function Key(
 export interface CreamKeyProps extends NativeButtonProps {
   readonly label: string;
   readonly icon?: ReactNode;
-  /** Offline: the key waits, outlined, with its reason beside it. */
-  readonly waiting?: boolean;
-  /** 44 px for touch. */
-  readonly touch?: boolean;
   readonly disabledReason?: string;
   readonly className?: string;
   readonly onPress?: () => void;
 }
 
 export const CreamKey = forwardRef<HTMLButtonElement, CreamKeyProps>(function CreamKey(
-  { label, icon, waiting = false, touch = false, disabledReason, className, onPress, ...rest },
+  { label, icon, disabledReason, className, onPress, ...rest },
   ref,
 ): ReactElement {
   const disabled = disabledReason !== undefined;
-  const classes = ["pc-cream", waiting ? "pc-cream--wait" : "", touch ? "pc-cream--touch" : "", className ?? ""].filter(Boolean).join(" ");
+  const classes = ["pc-cream", className ?? ""].filter(Boolean).join(" ");
   return (
     <button
       {...rest}

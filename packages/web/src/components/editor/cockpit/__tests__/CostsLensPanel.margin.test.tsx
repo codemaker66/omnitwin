@@ -27,7 +27,7 @@ const NO_TOTAL_WORDS = "A margin of 100% leaves none of the price to cover the c
 
 beforeEach(() => {
   venue.status = "trades-hall";
-  useLightingRigStore.getState().reset();
+  useLightingRigStore.getState().startNewLayout();
   fixtures.resetPlannerTruth();
   fixtures.openRoom(fixtures.plannerRoom());
   fixtures.viewAsStaff();
@@ -38,7 +38,7 @@ afterEach(() => {
   useCostStore.getState().reset();
   useCockpitStore.getState().reset();
   usePlacementStore.setState({ placedItems: [] });
-  useLightingRigStore.getState().reset();
+  useLightingRigStore.getState().startNewLayout();
   fixtures.resetPlannerTruth();
 });
 

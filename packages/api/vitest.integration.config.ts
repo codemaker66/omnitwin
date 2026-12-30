@@ -1,4 +1,4 @@
-import { configDefaults, defineConfig } from "vitest/config";
+import { defineConfig } from "vitest/config";
 import { INTEGRATION_SUITE, sharedTestOptions } from "./vitest.config.js";
 
 /**
@@ -11,8 +11,6 @@ import { INTEGRATION_SUITE, sharedTestOptions } from "./vitest.config.js";
 export default defineConfig({
   test: {
     ...sharedTestOptions,
-    execArgv: [...sharedTestOptions.execArgv],
     include: [INTEGRATION_SUITE],
-    exclude: [...configDefaults.exclude],
   },
 });

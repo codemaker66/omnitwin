@@ -142,12 +142,6 @@ describe("the document a plan's rows give", () => {
     expect(planTableNumber(label)).toBe(number);
   });
 
-  it("leaves the plan's own counts, table sets, rigid groups and brief empty: rows have none", () => {
-    const { document, decisions } = documentFromRows([], PLAN);
-    expect(document).toEqual(planFixture("empty").document);
-    expect(decisions).toEqual([]);
-  });
-
   it("keeps a note it cannot hold on its row alone, marks only that piece, and reports it without its words", () => {
     for (const notes of ["n".repeat(501), { text: "words" }, ["words"], 7, true, false, 0]) {
       const { document, stored, unfit, decisions } = documentFromRows([

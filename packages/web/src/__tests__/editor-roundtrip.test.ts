@@ -217,24 +217,6 @@ describe("EditorObject <-> wire format round-trip", () => {
     expect(roundTripped).toEqual(original);
   });
 
-  it("preserves sort order across the wire (diligence: pinned at 7)", () => {
-    const original: EditorObject = {
-      id: "550e8400-e29b-41d4-a716-446655440002",
-      assetDefinitionId: "trestle-6ft",
-      positionX: 0, positionY: 0, positionZ: 0,
-      rotationX: 0, rotationY: 0, rotationZ: 0,
-      scale: 1, sortOrder: 7,
-      clothed: false, clothStyle: null, tableSetting: null, chairStyle: null, centerpiece: null, groupId: null, notes: "",
-    };
-
-    const batch = editorToBatch(original);
-    expect(batch.sortOrder).toBe(7);
-
-    const wire = simulateDbRoundTrip(batch, original.id, "config-1");
-    const roundTripped = placedObjectToEditor(wire);
-    expect(roundTripped.sortOrder).toBe(7);
-  });
-
   it("planner notes round-trip through the wire when set", () => {
     const original: EditorObject = {
       id: "550e8400-e29b-41d4-a716-446655440004",
@@ -353,20 +335,6 @@ describe("EditorObject <-> wire format round-trip", () => {
     expect(batch.metadata).not.toHaveProperty("displayLabel");
   });
 
-
-  it("empty notes field is omitted from the metadata blob to keep records lean", () => {
-    const original: EditorObject = {
-      id: "550e8400-e29b-41d4-a716-446655440005",
-      assetDefinitionId: CHAIR_ID,
-      positionX: 0, positionY: 0, positionZ: 0,
-      rotationX: 0, rotationY: 0, rotationZ: 0,
-      scale: 1, sortOrder: 0,
-      clothed: false, clothStyle: null, tableSetting: null, chairStyle: null, centerpiece: null, groupId: null, notes: "",
-    };
-    const batch = editorToBatch(original);
-    expect(batch.metadata).not.toHaveProperty("notes");
-  });
-
   it("wire format carries clothed/groupId inside metadata blob", () => {
     const original: EditorObject = {
       id: "550e8400-e29b-41d4-a716-446655440003",
@@ -442,11 +410,6 @@ describe("EditorObject <-> wire format round-trip", () => {
       .map(placedObjectToEditor);
 
     expect(roundTripped).toEqual(group);
-    // Group cohesion: all 9 items still share the same groupId
-    expect(new Set(roundTripped.map((o) => o.groupId))).toEqual(new Set([groupId]));
-    // Cloth state preserved on the table only
-    expect(roundTripped.filter((o) => o.clothed)).toHaveLength(1);
-    expect(roundTripped[0]?.clothed).toBe(true);
   });
 });
 

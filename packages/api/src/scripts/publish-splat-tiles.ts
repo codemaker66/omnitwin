@@ -74,14 +74,11 @@ function readR2Config(envPath: string): R2Config | string {
 /** Splat tiles are immutable: a tile is fixed by the capture it came from. */
 const CACHE_CONTROL = "public, max-age=31536000, immutable";
 const CONTENT_TYPE = "application/octet-stream";
-/** Tiles, plus Spark's prebuilt level-of-detail trees (`.rad` header, `.radc` chunks). */
-const SERVABLE = [".sog", ".spz", ".ply", ".splat", ".ksplat", ".rad", ".radc"];
-/** Where `lcc2 lod` puts a room's prebuilt trees, beside its tiles. */
-const LOD_DIR = "lod";
+const SERVABLE = [".sog", ".spz", ".ply", ".splat", ".ksplat"];
 
 export interface Tile {
   readonly room: string;
-  /** Path relative to the room: `0_0.sog`, or `lod/0_0-lod.rad`. */
+  /** Path relative to the room: `0_0.sog`. */
   readonly file: string;
   readonly path: string;
   readonly bytes: number;
@@ -92,12 +89,7 @@ function servable(file: string): boolean {
   return SERVABLE.some((ext) => lower.endsWith(ext));
 }
 
-/**
- * Everything under a venue's staging root that the viewer can load: the tiles
- * in each room, and the prebuilt trees one level down in `lod/`. A tree's
- * header names its chunks relative to itself, so both go up under the same
- * `lod/` prefix and resolve on the bucket exactly as they do on disk.
- */
+/** Everything under a venue's staging root that the viewer can load: the tiles in each room. */
 export function collectTiles(stagedRoot: string, venue: string): Tile[] {
   const venueRoot = join(stagedRoot, venue);
   if (!existsSync(venueRoot)) return [];
@@ -106,16 +98,8 @@ export function collectTiles(stagedRoot: string, venue: string): Tile[] {
     const roomDir = join(venueRoot, room);
     if (!statSync(roomDir).isDirectory()) continue;
     for (const file of readdirSync(roomDir)) {
-      const path = join(roomDir, file);
-      if (file === LOD_DIR && statSync(path).isDirectory()) {
-        for (const tree of readdirSync(path)) {
-          if (!servable(tree)) continue;
-          const treePath = join(path, tree);
-          tiles.push({ room, file: `${LOD_DIR}/${tree}`, path: treePath, bytes: statSync(treePath).size });
-        }
-        continue;
-      }
       if (!servable(file)) continue;
+      const path = join(roomDir, file);
       tiles.push({ room, file, path, bytes: statSync(path).size });
     }
   }
