@@ -15,8 +15,11 @@ it rests on and where they were checked.
   briefing time, door supervision, notes) or "Not checked" (the four
   procedures). Nothing is defaulted, inferred or pre-filled.
 - Tier applicability depends on the premises, not on one event. The sheet may
-  show the entered guest count (`configurations.guest_count`; 0, the column
-  default, reads as not set) beside the Act's thresholds as information. It
+  show the largest guest count on it (what the room is set for, how many are
+  expected, or what the layout was drawn for; 0, the layout column's default,
+  reads as none) beside the Act's thresholds as information, and says which of
+  the three it is. It speaks of the sheet, not of the event: the number a client
+  guarantees and the layouts of the event's other rooms are not on it. It
   never says an event "triggers" or "falls within" a tier, and it leaves the
   determination to the venue's responsible person.
 - Venviewer holds no venue-entered premises occupancy, so the section shows
@@ -36,7 +39,7 @@ it rests on and where they were checked.
 | Field on `EventInstructions` | `packages/types/src/hallkeeper-instructions.ts` (`protectedPremises`) |
 | Editor block ("+ Add Martyn's Law readiness") | `packages/web/src/components/editor/EventDetailsPanel.tsx` |
 | Hallkeeper sheet section (Prepare stage, Brief & contacts, print) | `packages/web/src/components/hallkeeper/ProtectedPremisesBlock.tsx`, `pages/HallkeeperPage.tsx` |
-| PDF section | `packages/api/src/services/hallkeeper-pdf-v2.ts` (`renderProtectedPremisesPdf`) |
+| PDF section | `packages/api/src/services/sheet-pdf/blocks.ts` (`martynsLaw`) |
 
 Storage is `configurations.metadata.instructions.protectedPremises` (JSONB); no
 migration. Every field is optional with no default. A defaulted key would

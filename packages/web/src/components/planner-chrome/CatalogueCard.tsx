@@ -21,6 +21,7 @@ import { FurnitureCataloguePreview } from "../shared/FurnitureCataloguePreview.j
 import { keyAccessibleName } from "./Keys.js";
 import type { StoreFace } from "./store-figures.js";
 import { useTooltip } from "./Tooltip.js";
+import { SiteImage } from "../shared/SiteImage.js";
 import "./chrome.css";
 import "./catalogue.css";
 
@@ -266,7 +267,7 @@ export const FullCard = forwardRef<HTMLButtonElement, FullCardProps>(function Fu
         <span className="pc-ccard__mat" aria-hidden="true">
           {setArt !== null
             // A setup card shows its look (Q-21), following the params in hand; a piece card shows its piece.
-            ? <img className="pc-ccard__set" src={setArt} alt="" width={ART_PX} height={ART_PX} loading="lazy" decoding="async" draggable={false} />
+            ? <SiteImage className="pc-ccard__set" src={setArt} alt="" width={ART_PX} height={ART_PX} loading="lazy" decoding="async" draggable={false} />
             : face.item !== undefined ? <FurnitureCataloguePreview item={face.item} size={ART_PX} /> : null}
         </span>
         {face.seats > 0 ? (

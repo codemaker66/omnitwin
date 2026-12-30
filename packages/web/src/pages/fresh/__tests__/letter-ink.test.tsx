@@ -1,6 +1,7 @@
 import { cleanup, render } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { LetterInk, changedSpan, tied } from "../letter-ink.js";
+import { Inked, LetterInk, changedSpan, tied, useRewritten } from "../letter-ink.js";
 
 afterEach(cleanup);
 
@@ -37,6 +38,24 @@ describe("what is kept on one line", () => {
     const { container } = render(<p>{tied(text)}</p>);
     expect(container.textContent, "the words are as they were").toBe(text);
     expect([...container.querySelectorAll(".fr-enq-tied")].map((part) => part.textContent)).toEqual(together);
+  });
+});
+
+describe("a line of its own", () => {
+  function Answer({ lines }: { readonly lines: readonly string[] }): ReactElement {
+    const rewritten = useRewritten(lines.join("\n"));
+    return <>{lines.map((line) => <p key={line}><Inked rewritten={rewritten}>{line}</Inked></p>)}</>;
+  }
+
+  it("stands there if the page opens with it, and is written in whenever it comes later", () => {
+    const { container, rerender } = render(<Answer lines={["The Saloon", "What it costs"]} />);
+    const inked = (): (string | null)[] => [...container.querySelectorAll(".fr-enq-ink")].map((line) => line.textContent);
+    expect(inked(), "nobody sees the first ones come").toEqual([]);
+    rerender(<Answer lines={["The Grand Hall", "What it costs"]} />);
+    expect(inked(), "the one that changed, and not the one beside it").toEqual(["The Grand Hall"]);
+    rerender(<Answer lines={["The Saloon", "What it costs"]} />);
+    expect(inked(), "and the first again when it comes back").toEqual(["The Saloon"]);
+    expect(container.textContent).toBe("The SaloonWhat it costs");
   });
 });
 

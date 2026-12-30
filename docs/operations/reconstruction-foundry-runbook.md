@@ -1,11 +1,11 @@
 # Reconstruction Foundry operator runbook
 
-This runbook begins with the current local multimodal super-app workflow. That
+This runbook begins with the local multimodal super-app workflow. That
 workflow is independent of the later optional release procedure: local intake,
 facts, readiness and evidence review do not require an account, remote service,
 cloud resource, production database, publication step or release approval.
 
-## Local multimodal super-app workflow (current priority)
+## Local multimodal super-app workflow (paused since July 2026, T-508)
 
 ### 1. Start the local guided app
 
@@ -48,6 +48,9 @@ export workflow to obtain SOG, SPZ, PLY, E57, GLB or another documented output;
 do not treat the opaque package as decoded evidence.
 
 ### 4. Current versioned source facts and limits
+
+The five `...-evidence-2026-07-1x.json` records named below were never added to this
+repository.
 
 Stored-ZIP SOG v2 is covered in Source Facts V1. The inspector checks the exact
 member set, stored-member layout, metadata declarations, CRC values, supported
@@ -137,7 +140,7 @@ codes cannot cross formats. The exact V5 evidence is in:
 
 `docs/reports/calibration-trajectory-source-facts-v5-evidence-2026-07-17.json`
 
-This local workflow is sufficient for the next super-app source profile. It
+This local workflow
 does not require cybersecurity, credentials, cloud setup, deployment or the
 optional reviewed-release workflow later in this document.
 

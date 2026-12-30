@@ -65,6 +65,7 @@ import {
   type CraftId,
   type CraftRankingEntry,
 } from "../features/trades-house/craft-quiz-model.js";
+import { SiteImage, type PictureSource } from "../components/shared/SiteImage.js";
 import "./TradesHouseCraftQuizPage.css";
 
 type QuizScreen = "intro" | "threshold" | "question" | "deliberation" | "weighing" | "result";
@@ -87,7 +88,7 @@ function CraftRail({ craftIds, side }: CraftRailProps): ReactElement {
         const crest = railCrestSources(craft.crest);
         return (
           <div className={`craft-quiz-rail-item${label.length > 12 ? " is-long" : ""}`} key={craftId}>
-            <img data-testid="craft-rail-crest" srcSet={crest.srcSet} sizes={RAIL_CREST_SIZES} src={crest.src} alt={craft.name} />
+            <SiteImage data-testid="craft-rail-crest" srcSet={crest.srcSet} sizes={RAIL_CREST_SIZES} src={crest.src} alt={craft.name} />
             <span>{label}</span>
             <i aria-hidden="true">◆</i>
           </div>
@@ -96,6 +97,10 @@ function CraftRail({ craftIds, side }: CraftRailProps): ReactElement {
     </aside>
   );
 }
+
+/** Desktop shows the arms ALONE: achievement.png has the gold building engraving fused above the shield, and
+ *  arms-over-architecture reads as collage at invitation scale. */
+const DESKTOP_ARMS: readonly PictureSource[] = [{ media: "(min-width: 1180px)", srcSet: INTRO_ARMS.srcSet, sizes: INTRO_ARMORIAL_SIZES }];
 
 interface IntroScreenProps {
   readonly onBegin: () => void;
@@ -108,19 +113,14 @@ function IntroScreen({ onBegin }: IntroScreenProps): ReactElement {
       <CraftRail craftIds={CRAFT_ORDER.slice(7)} side="right" />
       <div className="craft-quiz-intro-core">
         <div className="craft-quiz-achievement-wrap">
-          {/* Desktop shows the arms ALONE — achievement.png has the gold
-              building engraving fused above the shield, and arms-over-
-              architecture reads as collage at invitation scale. */}
-          <picture>
-            <source media="(min-width: 1180px)" srcSet={INTRO_ARMS.srcSet} sizes={INTRO_ARMORIAL_SIZES} />
-            <img
-              className="craft-quiz-achievement"
-              srcSet={INTRO_ACHIEVEMENT.srcSet}
-              sizes={INTRO_ARMORIAL_SIZES}
-              src={INTRO_ACHIEVEMENT.src}
-              alt="Trades House of Glasgow — Union is Strength"
-            />
-          </picture>
+          <SiteImage
+            className="craft-quiz-achievement"
+            sources={DESKTOP_ARMS}
+            srcSet={INTRO_ACHIEVEMENT.srcSet}
+            sizes={INTRO_ARMORIAL_SIZES}
+            src={INTRO_ACHIEVEMENT.src}
+            alt="Trades House of Glasgow — Union is Strength"
+          />
         </div>
         <h1 id="craft-quiz-title" aria-label="Which Craft is yours?">
           <span>Which&nbsp;</span>
@@ -584,7 +584,7 @@ function ResultScreen({ ranking, hung, ledger, onRetake }: ResultScreenProps): R
         <span className="craft-result-ember is-four" />
         <span className="craft-result-ember is-five" />
         <ResultLaurel />
-        <img src={medallionCrestSrc(craft.crest)} alt={`${craft.name} crest`} />
+        <SiteImage src={medallionCrestSrc(craft.crest)} alt={`${craft.name} crest`} />
       </div>
       <h1 id="craft-result-name">{craft.name}</h1>
       <p className="craft-result-archetype">{craft.archetype}</p>

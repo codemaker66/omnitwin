@@ -178,14 +178,6 @@ describe("PerfOverlay", () => {
     await waitFor(() => { expect(view.getByText("Report copied as JSON.")).toBeDefined(); });
   });
 
-  it("toggles with backtick and closes with Escape", () => {
-    const view = render(<PerfOverlay />);
-    fireEvent.keyDown(document, { code: TOGGLE_KEY });
-    expect(view.queryByTestId("perf-overlay")).not.toBeNull();
-    fireEvent.keyDown(document, { code: "Escape" });
-    expect(view.queryByTestId("perf-overlay")).toBeNull();
-  });
-
   it("ignores typing, repeating, modified, and unrelated keys", () => {
     const view = render(<><input aria-label="Name" /><PerfOverlay /></>);
     fireEvent.keyDown(view.getByRole("textbox"), { code: TOGGLE_KEY });

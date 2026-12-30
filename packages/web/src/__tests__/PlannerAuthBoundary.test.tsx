@@ -66,7 +66,7 @@ describe("PlannerAuthBoundary", () => {
 // T-685: as a planner route matches, its bootstrap's public reads start from
 // the address beside the page's code, not after that code has arrived.
 describe("PlannerRoute", () => {
-  const page = { preload: vi.fn() };
+  const page = { preload: vi.fn(), preloadAhead: vi.fn(() => Promise.resolve()) };
 
   function renderRoute(entry: string): void {
     render(
@@ -82,9 +82,13 @@ describe("PlannerRoute", () => {
     );
   }
 
+  /** The address that the planner's start was given last. */
+  const startedAt = (): unknown => vi.mocked(startPlannerRoute).mock.lastCall?.[0];
+
   beforeEach(() => {
     vi.mocked(startPlannerRoute).mockClear();
     page.preload.mockClear();
+    page.preloadAhead.mockClear();
     sessionHint.mockReturnValue(false);
     useAuthStore.setState({ user: null, isAuthenticated: false, isLoading: true, error: null, accessStatus: "signed_out", accessEmail: null });
   });
@@ -92,11 +96,26 @@ describe("PlannerRoute", () => {
 
   it("starts the reads from the address as the route matches, beside the page's code", async () => {
     renderRoute("/plan?space=grand-hall");
-    await waitFor(() => {
-      expect(startPlannerRoute).toHaveBeenCalledWith({ code: undefined, venueSlug: undefined, search: "?space=grand-hall" });
-    });
+    await waitFor(() => { expect(startPlannerRoute).toHaveBeenCalled(); });
+    expect(startedAt()).toEqual({ code: undefined, venueSlug: undefined, search: "?space=grand-hall" });
     expect(page.preload).toHaveBeenCalled();
     expect(screen.getByText("Planner")).toBeTruthy();
+  });
+
+  // The hall's photographs wait for that (planner-route-start.test.ts).
+  it("tells the start when this page's own code is here", async () => {
+    let here: () => void = () => undefined;
+    page.preloadAhead.mockReturnValueOnce(new Promise((resolve) => { here = resolve; }));
+    renderRoute("/plan");
+    await waitFor(() => { expect(startPlannerRoute).toHaveBeenCalled(); });
+    expect(page.preloadAhead).not.toHaveBeenCalled();
+    const told = vi.fn();
+    void vi.mocked(startPlannerRoute).mock.lastCall?.[1]().then(told);
+    await Promise.resolve();
+    expect(page.preloadAhead).toHaveBeenCalledTimes(1);
+    expect(told).not.toHaveBeenCalled();
+    here();
+    await waitFor(() => { expect(told).toHaveBeenCalledTimes(1); });
   });
 
   it.each([
@@ -104,6 +123,7 @@ describe("PlannerRoute", () => {
     ["/v/city-rooms/plan?space=ballroom", { code: undefined, venueSlug: "city-rooms", search: "?space=ballroom" }],
   ] as const)("gives the start %s's address as it is", async (entry, address) => {
     renderRoute(entry);
-    await waitFor(() => { expect(startPlannerRoute).toHaveBeenCalledWith(address); });
+    await waitFor(() => { expect(startPlannerRoute).toHaveBeenCalled(); });
+    expect(startedAt()).toEqual(address);
   });
 });

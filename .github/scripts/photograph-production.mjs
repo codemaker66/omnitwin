@@ -51,7 +51,8 @@ try {
       await page.screenshot({ path: join(out, file), fullPage: target.fullPage });
       const facts = await page.evaluate(() => ({
         title: document.title,
-        h1: document.querySelector("h1")?.textContent?.trim() ?? null,
+        // The app's own: the front door's first screen stands in the document before the app has started.
+        h1: document.querySelector("#root h1")?.textContent?.trim() ?? null,
         overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       }));
       summary.push({ page: target.name, size: size.label, finalUrl: page.url(), ...facts, problems, file });

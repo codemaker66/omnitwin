@@ -1,6 +1,6 @@
-import { atVerdict, createGhostWorld, judgeGhost, obstacleAt, refusalChip, type GhostObstacle, type GhostWorld } from "./ghost-truth.js";
+import { atVerdict, createGhostWorld, judgeGhost, obstacleAt, type GhostObstacle, type GhostWorld } from "./ghost-truth.js";
 import type { PlacedItem } from "./placement.js";
-import { footprintBounds, isDiningTable, standing, wholeSelection } from "./placement-edit.js";
+import { footprintBounds, isDiningTable, refused, standing, wholeSelection } from "./placement-edit.js";
 
 // ---------------------------------------------------------------------------
 // Line up and Move (spec §18, Q-18; law 11, Q-47): the selection's pieces
@@ -48,10 +48,6 @@ export type MovePlan =
   | { readonly ok: true; readonly items: readonly PlacedItem[] }
   | { readonly ok: false; readonly obstacle: GhostObstacle | null; readonly reason: string };
 
-function moveRefused(obstacle: GhostObstacle | null): MovePlan {
-  return { ok: false, obstacle, reason: refusalChip(obstacle) };
-}
-
 function shifted(items: readonly PlacedItem[], dx: number, dz: number): readonly PlacedItem[] {
   return items.map((piece) => ({ ...piece, x: piece.x + dx, z: piece.z + dz }));
 }
@@ -84,7 +80,7 @@ export function planLineUp(selectedIds: ReadonlySet<string>, world: GhostWorld):
   const moving = units(selectedIds, world.placedItems);
   const anchors = moving.map(anchorOf);
   if (moving.length < 2) return { ok: false, obstacle: null, reason: LINE_UP_NEEDS_TWO };
-  if (anchors.some((anchor) => anchor === null)) return moveRefused(null);
+  if (anchors.some((anchor) => anchor === null)) return refused(null);
   const points = anchors.filter((anchor): anchor is { readonly x: number; readonly z: number } => anchor !== null);
   const spread = (values: readonly number[]): number => Math.max(...values) - Math.min(...values);
   const alongX = spread(points.map((p) => p.x)) >= spread(points.map((p) => p.z));
@@ -105,7 +101,7 @@ export function planLineUp(selectedIds: ReadonlySet<string>, world: GhostWorld):
   const after = createGhostWorld([...others, ...moved.flat()], world.room);
   for (const unit of moved) {
     const own = new Set(unit.map((piece) => piece.id));
-    if (judgeGhost(unit, after, { excludeIds: own }).state !== "fits") return moveRefused(obstacleAt(unit, after, own));
+    if (judgeGhost(unit, after, { excludeIds: own }).state !== "fits") return refused(obstacleAt(unit, after, own));
   }
   return { ok: true, items: moved.flat() };
 }
@@ -118,10 +114,10 @@ export function planLineUp(selectedIds: ReadonlySet<string>, world: GhostWorld):
 export function planMove(selectedIds: ReadonlySet<string>, to: { readonly x: number; readonly z: number }, world: GhostWorld): MovePlan {
   const source = wholeSelection(selectedIds, world.placedItems);
   const bounds = footprintBounds(source);
-  if (source.length === 0 || bounds === null) return moveRefused(null);
+  if (source.length === 0 || bounds === null) return refused(null);
   const moved = standing(shifted(source, to.x - (bounds.minX + bounds.maxX) / 2, to.z - (bounds.minZ + bounds.maxZ) / 2), world);
   const verdict = judgeGhost(moved, world, { excludeIds: new Set(source.map((piece) => piece.id)) });
-  if (verdict.state === "refused") return moveRefused(verdict.obstacle);
+  if (verdict.state === "refused") return refused(verdict.obstacle);
   // The push can carry a piece onto or off a surface: settled again where it leaves them.
   return { ok: true, items: standing(atVerdict(moved, verdict), world) };
 }

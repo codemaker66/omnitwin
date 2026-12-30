@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { ANSWER_AHEAD_MS, ANSWER_KEEPS_MS, forgetAnswersAhead, peekAhead } from "../answers-ahead.js";
+import { ANSWER_AHEAD_MS, ANSWER_KEEPS_MS, aheadOr, answerCameAt, askAhead, forgetAnswersAhead, peekAhead } from "../answers-ahead.js";
 import { _resetTokenGetterForTests, setTokenGetter } from "../auth-bridge.js";
 import { api, askPageAhead } from "../client.js";
 
@@ -49,6 +49,20 @@ describe("an answer asked for at the press", () => {
     arrive(answers("late"));
     expect(await page).toBe("late");
     expect(asks()).toBe(1);
+  });
+
+  it("says when it came, and not when the page took it: the server's time in it was right then", async () => {
+    vi.useFakeTimers({ now: Date.parse("2031-10-18T21:00:00.000Z") });
+    const pressedAt = Date.now();
+    askAhead([PATH], () => Promise.resolve({ askedWith: "token-a", response: answers("early") }));
+    await vi.advanceTimersByTimeAsync(ANSWER_KEEPS_MS - 1);
+    const ask = vi.fn(() => Promise.resolve(answers("its own")));
+    const taken = await aheadOr(PATH, "token-a", undefined, ask);
+    expect(ask).not.toHaveBeenCalled();
+    expect(answerCameAt(taken)).toBe(pressedAt);
+    // One that nobody asked for ahead has only just come.
+    expect(answerCameAt(await aheadOr(PATH, "token-a", undefined, ask))).toBe(Date.now());
+    expect(ask).toHaveBeenCalledTimes(1);
   });
 
   it("is never handed to someone else who has signed in since", async () => {

@@ -1,0 +1,40 @@
+<!-- The first screen of the front door as the page draws it, for index.html (src/lib/front-door-block-plugin.ts).
+     Written by src/pages/__tests__/front-door-first-screen.test.tsx, which fails when the page says anything else.
+     To write it anew: pnpm --filter @omnitwin/web exec vitest run src/pages/__tests__/front-door-first-screen.test.tsx -u -->
+<div id="vv-front-door" class="rooms fr-root rooms--resolved" data-theme="light">
+<a class="vv-skip-link" href="#main-content">Skip to main content</a>
+<header class="rooms__masthead">
+<div class="rooms__identity">
+<span class="rooms__wordmark">Venviewer</span>
+<span class="rooms__venue">Trades Hall of Glasgow</span>
+</div>
+<nav class="rooms__primaryNav" aria-label="Primary">
+<a class="rooms__navPlan" href="/plan?space=grand-hall">Plan an event</a>
+<a href="#enquire">Ask about a date</a>
+<a class="rooms__navLogin" href="/login" data-discover="true">Log in</a>
+</nav>
+</header>
+<main id="main-content" class="rooms__main" tabindex="-1">
+<div class="rooms__stage">
+<section class="rooms__hero" aria-labelledby="rooms-hero-name">
+<picture>
+<source type="image/avif" media="(max-width: 640px) and (max-aspect-ratio: 3/4)" srcset="/images/venue/front-door/grand-hall-upright-929.avif 2x, /images/venue/front-door/grand-hall-upright-1239.avif 3x">
+<source type="image/avif" sizes="100vw" srcset="/images/venue/front-door/grand-hall-768.avif 768w, /images/venue/front-door/grand-hall-1120.avif 1120w, /images/venue/front-door/grand-hall-1535.avif 1535w">
+<img alt="The Grand Hall set for a wedding beneath its chandeliers" sizes="100vw" class="rooms__heroPoster" width="1280" height="720" decoding="sync" fetchpriority="high" srcset="/images/venue/ladder/grand-hall-room-480.webp 480w, /images/venue/ladder/grand-hall-room-768.webp 768w, /images/venue/ladder/grand-hall-room-1120.webp 1120w, /images/venue/ladder/grand-hall-room-1535.webp 1535w" src="/images/venue/ladder/grand-hall-room-1535.webp">
+</picture>
+<div class="rooms__heroInk" aria-hidden="true">
+</div>
+<div class="rooms__heroText">
+<h1 class="rooms__heroName" id="rooms-hero-name">Grand Hall</h1>
+<p class="rooms__measure rooms__measure--hero">10.1 × 19.9 × 6.9 m</p><!-- walk -->
+<p class="rooms__heroLede">Weddings, dinners and conferences in Robert Adam's Glasgow hall.</p>
+<div class="rooms__heroActions">
+<a class="rooms__enter rooms__enter--plan" href="/plan?space=grand-hall">Plan Grand Hall</a>
+<a class="rooms__enter" href="/room/grand-hall" data-discover="true">Walk the room</a><!-- walk -->
+<a class="rooms__enter" href="/tour" data-discover="true">Take the panorama tour</a><!-- tour -->
+</div>
+</div>
+</section>
+</div>
+</main>
+</div>

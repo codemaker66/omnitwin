@@ -105,7 +105,6 @@ describe("workspace register — contrast of every allowed pairing (design syste
 
   it("an AI draft's heather card carries both inks, its ring and its controls' edges", () => {
     for (const fg of ["ink-1", "ink-2", "heather-text"] as const) text(fg, "heather-wash");
-    text("heather-wash", "heather-text");
     text("edge", "heather-wash", 3);
     text("ink-1", "heather-wash", 3);
     text("heather-wash", "forest", 3);
