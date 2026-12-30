@@ -64,7 +64,7 @@ wrote a note on one.
 - A sheet without a saved plan holds no single chairs, and has no such list.
 - The tables' own numbers are not on the page's plan. With them there no words would be needed beside it.
 - The handoff pack's supplier lines are as they were: no note on a guest's chair is told to a supplier.
-- **What is typed for a table under "Centrepiece" and "Chair style" reaches neither the page nor the PDF**, as before this change. It is one of its own, and next.
+- What is typed for a table under "Centrepiece" and "Chair style" reaches neither the page nor the PDF, as before this change. T-1154 brings it.
 - **The name of a chair that stands in a row**, not at a table, is among the places of its line, in small letters, on the screen and on the PDF, and not on the page's own print; no
   number shows which chair it is. A table's name is not on that print either. It was so before, and is next.
 - Where every seat of a full hall is named, each name has a number and a line in the list, and a note stands among them in the order of the numbers.
@@ -103,4 +103,4 @@ wrote a note on one.
 
 ## Going back
 
-A plain revert of this change alone, at any time. Nobody opens or ticks a real event's sheet on the live site to see it.
+A plain revert of this change alone, until another one that changes the same files is live (T-1154 is one). After that, that one goes back first. Nobody opens or ticks a real event's sheet on the live site to see it.

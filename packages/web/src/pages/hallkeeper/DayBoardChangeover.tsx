@@ -18,10 +18,17 @@ import { useSlotSheet, type SlotSheetResult } from "./lib/use-slot-sheet.js";
 // single layout for the room, or a refusal will not mend itself, it says so
 // rather than guess or offer a retry that cannot help.
 //
-// Dressing (the tables' linen) belongs to its booking: what the room had is
-// cleared and what the next booking needs is laid, so a cloth is never
-// listed as staying for a different function. Who is on setup for the
-// turn-round comes first, from the published rota (lib/turn-round-crew.ts).
+// Dressing (the tables' linen, place settings and centrepieces) belongs to its
+// booking: what the room had is cleared and what the next booking needs is
+// laid, so a cloth is never listed as staying for a different function. What
+// has no line of its own on the sheet is counted by the tables that have it,
+// and the item's name says so ("Tables with a dinner place setting"). A chair
+// style is words on a table, so nobody can say from it which chairs change
+// tables: its two numbers stand by themselves, and the card then never says that
+// the room is as it was.
+//
+// Who is on setup for the turn-round comes first, from the published rota
+// (lib/turn-round-crew.ts).
 // ---------------------------------------------------------------------------
 
 type ChangeoverResult =
@@ -199,6 +206,12 @@ function Group({ heading, lines }: {
   );
 }
 
+/** A chair style as the two sheets have it: "Tables with the chair style Chiavari gold: 8 before, 10 next". */
+function chairStyleWords(item: ChangeoverItem): string {
+  const was = item.before === 0 ? "not on the sheet before" : `${String(item.before)} before`;
+  return `${item.name}: ${was}, ${item.after === 0 ? "not on the next sheet" : `${String(item.after)} next`}`;
+}
+
 /** The move list, in the order the crew works it. */
 export function ChangeoverList({ changeover, fromTitle, toTitle, sameLayoutAs = null }: {
   readonly changeover: Changeover;
@@ -212,7 +225,9 @@ export function ChangeoverList({ changeover, fromTitle, toTitle, sameLayoutAs = 
   const furniture = changeover.items
     .filter((item) => !item.isAccessory)
     .map((item): Line => ({ item, split: changeoverSplit(item) }));
-  const dressing = changeover.items.filter((item) => item.isAccessory && (item.before > 0 || item.after > 0));
+  const dressed = changeover.items.filter((item) => item.isAccessory && (item.before > 0 || item.after > 0));
+  const chairStyles = dressed.filter((item) => item.category === "chair");
+  const dressing = dressed.filter((item) => item.category !== "chair");
   const toStore = furniture.filter((line) => line.split.toStore > 0);
   const fromStore = furniture.filter((line) => line.split.fromStore > 0);
   const stays = furniture.filter((line) => line.split.stays > 0);
@@ -225,17 +240,19 @@ export function ChangeoverList({ changeover, fromTitle, toTitle, sameLayoutAs = 
     : [];
   const settled = toStore.length === 0 && fromStore.length === 0 && movedPieces === 0 && parts.length === 0;
 
+  // Every piece can stand where it stood and the tables still take other chairs.
+  const asItIs = chairStyles.length > 0 ? "where it is" : "as it is";
   let settledWords: string | null = null;
   if (settled && sameLayoutAs !== null) {
-    settledWords = dressing.length > 0
-      ? `The same layout as ${sameLayoutAs}: the furniture stays as it is.`
+    settledWords = dressed.length > 0
+      ? `The same layout as ${sameLayoutAs}: the furniture stays ${asItIs}.`
       : `The same layout as ${sameLayoutAs}: nothing moves.`;
   } else if (settled) {
     if (plan === null) {
       settledWords = changeover.zonesCompared
         ? "Nothing goes to or from store, and nothing changes part of the room."
         : "Nothing goes to or from store.";
-    } else if (dressing.length > 0) settledWords = "The furniture stays as it is.";
+    } else if (dressed.length > 0) settledWords = `The furniture stays ${asItIs}.`;
     else settledWords = "Nothing moves: the room is already set as the next booking needs it.";
   }
 
@@ -264,6 +281,9 @@ export function ChangeoverList({ changeover, fromTitle, toTitle, sameLayoutAs = 
       {plan === null && sameLayoutAs === null && <p className="dayboard-changeover-plan">{noPlanWords(changeover, fromTitle, toTitle)}</p>}
       {dressing.length > 0 && (
         <Group heading="Linen and dressing" lines={dressing.map((item) => ({ key: itemKey(item), text: dressingWords(item) }))} />
+      )}
+      {chairStyles.length > 0 && (
+        <Group heading="Chair styles" lines={chairStyles.map((item) => ({ key: itemKey(item), text: chairStyleWords(item) }))} />
       )}
     </div>
   );

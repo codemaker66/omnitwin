@@ -41,6 +41,7 @@ const SHEET: HallkeeperSheetV2 = HallkeeperSheetV2Schema.parse({
   timing: null, instructions: DETAILS,
   phases: [{ phase: SETUP_PHASES[0], zones: [{ zone: "Centre", rows: [{
     key: "table|centre|round|0", name: filled(200), category: "table", qty: 1, afterDepth: 0, isAccessory: false, notes: `${filled(500)} · ${filled(500)}`, positions: [], labels: [filled(80), "Table 9"],
+    dressing: [{ part: "centrepiece", words: `Centrepiece: ${filled(80)}`, tables: 1, names: [filled(80)] }, { part: "chairs", words: `Chairs: ${filled(192)}`, tables: 1 }],
   }] }] }],
   totals: { entries: [], totalRows: 1, totalItems: 1 }, diagramUrl: null, webViewUrl: "https://example.test/hallkeeper", generatedAt: "2026-12-01T10:00:00.000Z",
   floorPlan: { coordinateSpace: "real_m_v1", outline: [{ x: 0, z: 0 }, { x: 10, z: 0 }, { x: 10, z: 21 }], objects: [{
@@ -113,6 +114,10 @@ describe("a sheet an erasure has reworded", () => {
     expect(after.instructions).toEqual(DETAILS_AFTER);
     const row = after.phases[0]?.zones[0]?.rows[0];
     expect(row).toMatchObject({ name: cut(200), labels: [cut(80), "Table 9"], notes: withoutNames(`${filled(500)} · ${filled(500)}`, names) });
+    // A typed centrepiece can hold a name, and a table can be called by one: the same words in both places.
+    expect(row?.dressing).toEqual([
+      { part: "centrepiece", words: `Centrepiece: Erased ${"x".repeat(74)}`, tables: 1, names: [cut(80)] }, { part: "chairs", words: `Chairs: Erased ${"x".repeat(185)}`, tables: 1 },
+    ]);
     expect(after.floorPlan?.objects[0]).toMatchObject({ label: cut(80), note: cut(500) });
     expect(after.approval).toEqual(SHEET.approval);
   });

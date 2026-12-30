@@ -300,6 +300,41 @@ describe("HallkeeperWorkspace table numbers", () => {
   });
 });
 
+describe("HallkeeperWorkspace: what the tables are dressed with", () => {
+  const row = (name: string, more: object) => ({ key: `furniture|Centre|${name}|0`, name, category: "table", qty: 4, afterDepth: 0, isAccessory: false, notes: "", positions: [], ...more });
+  const dressed = HallkeeperSheetV2Schema.parse({
+    ...sheet,
+    phases: [{ phase: "furniture", zones: [{ zone: "Centre", rows: [
+      row("6ft Round Table", { labels: ["Table 1", "Table 2", "Table 3", "Table 4"], notes: "Keep the aisle clear", dressing: [
+        { part: "linen", words: "White linen", tables: 4 }, { part: "centrepiece", words: "Centrepiece: candelabra", tables: 2, names: ["Table 1", "Table 4"] },
+      ] }),
+      // A sheet approved before its lines said it has nothing here.
+      row("Long table", {}),
+    ] }] }],
+  });
+
+  it("is said under the line's name, before its notes, and nothing where nothing is recorded", () => {
+    mount({ data: dressed });
+    const [round, long] = setupPanel().getAllByRole("checkbox", { name: /table/iu });
+    if (round === undefined || long === undefined) throw new Error("two lines of tables");
+    expect([...round.querySelectorAll("small")].map((line) => line.textContent)).toEqual([
+      "Centre \u00b7 Tables 1\u20134", "White linen \u00b7 Centrepiece: candelabra (Tables 1, 4)", "Keep the aisle clear",
+    ]);
+    expect(round.querySelector(".hkf-dressing")?.textContent).toBe("White linen \u00b7 Centrepiece: candelabra (Tables 1, 4)");
+    expect(long.querySelectorAll("small")).toHaveLength(1);
+  });
+
+  it("is found by the search, by any of its words", () => {
+    mount({ data: dressed });
+    const found = (words: string): readonly (string | null)[] => {
+      fireEvent.change(screen.getByRole("searchbox", { name: "Find a setup item" }), { target: { value: words } });
+      return setupPanel().queryAllByRole("checkbox", { name: /table/iu }).map((line) => line.querySelector("strong")?.textContent ?? null);
+    };
+    for (const words of ["white linen", "CANDELABRA"]) expect(found(words)).toEqual(["6ft Round Table"]);
+    expect(found("black linen")).toEqual([]);
+  });
+});
+
 describe("HallkeeperWorkspace event time", () => {
   const diaryTiming = {
     eventStart: "2026-09-19T08:00:00.000Z",  // 09:00 Europe/London

@@ -135,6 +135,9 @@ const ASSETS_BY_NAME: ReadonlyMap<string, CanonicalAsset> = new Map(
 //     tweak)
 //   - placement notes are trimmed (surrounding whitespace edits must
 //     NOT create a new snapshot)
+//   - what a table is dressed with, as its line says it, only on a table
+//     that has any: a layout with none keeps the hash it had before a sheet
+//     said so
 //   - placements sorted by id so save order doesn't matter
 //   - room dimensions are part of the input — a space rename / resize
 //     invalidates the snapshot
@@ -152,6 +155,7 @@ interface CanonicalPlacement {
   readonly rotY: number;
   readonly groupId: string | null;
   readonly notes: string;
+  readonly dressing?: readonly string[];
 }
 
 function canonicalisePlacements(
@@ -168,6 +172,7 @@ function canonicalisePlacements(
       rotY: Number(p.rotationY.toFixed(5)),
       groupId: p.groupId,
       notes: (p.notes ?? "").trim(),
+      ...(p.dressing === null || p.dressing === undefined ? {} : { dressing: p.dressing.says.map(({ words }) => words) }),
     }));
 }
 
