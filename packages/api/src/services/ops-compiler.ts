@@ -27,6 +27,7 @@ import {
   eventDisplayName,
   opsHandoffPayloadDigest,
   safePlanningLanguage,
+  seatedChairNotesOnPlan,
   type BeoDocument,
   type ConfigurationSheetSnapshot,
   type EventPhase,
@@ -992,6 +993,33 @@ function compileReadingTasks(what: string, parts: readonly string[], sourceRef: 
   }));
 }
 
+/** The source of the task that sends the crew to the notes on guests' chairs. */
+const CHAIR_NOTES_SOURCE = "snapshot.floorPlan.chairNotes";
+
+/**
+ * A chair at a table is counted in its table's line and has none of its own,
+ * so no other task says that somebody wrote a note on it, and the note can be
+ * an allergy. This one says how many chairs have one and sends the crew to the
+ * setup sheet, which has the words and the place. It quotes none, so nothing
+ * has to be taken out of it when a note's time is up (piece-note-retention.ts).
+ */
+function compileChairNotesTask(snapshot: ConfigurationSheetSnapshot, wording: Wording): readonly DraftOpsTask[] {
+  const chairs = seatedChairNotesOnPlan(snapshot.payload).reduce((sum, note) => sum + note.chairs.length, 0);
+  if (chairs === 0) return [];
+  const one = chairs === 1;
+  return [{
+    groupKey: "setup",
+    phaseId: null,
+    kind: "setup",
+    title: one ? "Read the note on a guest's chair" : `Read the notes on ${String(chairs)} guests' chairs`,
+    detail: safeOpsText(`When this pack was made, ${one ? "1 chair" : `${String(chairs)} chairs`} at the tables had a note on the approved setup sheet. Read ${one ? "it" : "them"} there before the room is set: the sheet shows which ${one ? "chair it is" : "chairs they are"}.`, wording),
+    sortOrder: 0,
+    dueLabel: null,
+    sourceRef: CHAIR_NOTES_SOURCE,
+    spatialAnchors: [],
+  }];
+}
+
 export function compileOpsHandoffDraft(input: {
   readonly snapshot: ConfigurationSheetSnapshot;
   readonly previousSnapshot: ConfigurationSheetSnapshot | null;
@@ -1001,7 +1029,7 @@ export function compileOpsHandoffDraft(input: {
   const wording: Wording = input.eventGraph === null ? safePlanningLanguage : heldTogether;
   const pickListItems = compilePickList(input.snapshot, wording);
   const supplierInstructions = compileSupplierInstructions(input.snapshot);
-  const rowTasks = compileSetupTasks(input.snapshot, wording);
+  const rowTasks = [...compileChairNotesTask(input.snapshot, wording), ...compileSetupTasks(input.snapshot, wording)];
   const beo = {
     snapshot: input.snapshot,
     eventGraph: input.eventGraph,
@@ -1409,12 +1437,13 @@ function taskLine(task: {
 
 /**
  * Sources of lines whose words point at notes without quoting them. The
- * catering line asks catering to read the dietary notes; a change to those
- * notes leaves its words as they were, so a mark on it cannot say which notes
- * were read. Such a line is never carried: catering confirms again on every
- * new pack, and the earlier mark stays on the pack it was made on.
+ * catering line asks catering to read the dietary notes, and a set-up line the
+ * crew to read those on guests' chairs; a change to those notes leaves its
+ * words as they were, so a mark on it cannot say which notes were read. Such a
+ * line is never carried: it is confirmed again on every new pack, and the
+ * earlier mark stays on the pack it was made on.
  */
-const LINES_THAT_DO_NOT_QUOTE_THEIR_NOTES: ReadonlySet<string> = new Set(["snapshot.instructions.dietary"]);
+const LINES_THAT_DO_NOT_QUOTE_THEIR_NOTES: ReadonlySet<string> = new Set(["snapshot.instructions.dietary", CHAIR_NOTES_SOURCE]);
 
 type SheetPayload = ConfigurationSheetSnapshot["payload"];
 type SheetRow = SheetPayload["phases"][number]["zones"][number]["rows"][number];

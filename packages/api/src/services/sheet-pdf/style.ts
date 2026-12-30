@@ -1,4 +1,4 @@
-import { WORKSPACE_COLOURS } from "@omnitwin/types";
+import { WORKSPACE_COLOURS, wordsAsPrinted } from "@omnitwin/types";
 import { faceFor, type SheetFace } from "./fonts.js";
 
 // ---------------------------------------------------------------------------
@@ -339,12 +339,10 @@ const wrapped = new WeakMap<Doc, Map<string, readonly string[]>>();
 /** Whitespace a line may break at, other than the plain space: \s less the tie (U+00A0). */
 const BREAKING_SPACE = /[^\S \u00A0]/gu;
 
-/** A run of spaces of any kind (a tab, a no-break, figure or narrow no-break space, a doubled space), short of a line break. */
-const SPACE_RUN = /[^\S\r\n]+/gu;
-
 /**
  * The sheet's data as it prints: every run of spaces in its words read as the
- * one plain space it prints as, the writer's line breaks kept. A planner's
+ * one plain space it prints as, the writer's line breaks kept (wordsAsPrinted,
+ * which the setup sheet's page numbers its notes by as well). A planner's
  * text comes from calendars, word processors and web pages: a narrow no-break
  * space before "AM", which no House face sets (a missing-glyph box, and the
  * line drops out of its face); a no-break space for every space, one word the
@@ -358,7 +356,7 @@ export function spacesAsPrinted<T>(data: T): T {
 }
 
 function plainSpacedValue(value: unknown): unknown {
-  if (typeof value === "string") return value.replace(SPACE_RUN, " ");
+  if (typeof value === "string") return wordsAsPrinted(value);
   if (Array.isArray(value)) return value.map(plainSpacedValue);
   if (typeof value === "object" && value !== null) {
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, plainSpacedValue(item)]));
