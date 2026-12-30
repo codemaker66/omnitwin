@@ -31,10 +31,6 @@ export interface SpringDriver {
   readonly setTarget: (target: number) => void;
   /** Be at a value at once, with no motion: a keyboard change, a first layout. */
   readonly jump: (value: number) => void;
-  /** The value last written. */
-  readonly value: () => number;
-  /** Whether the frame loop is running. */
-  readonly isMoving: () => boolean;
   /** Stop for good; a pending frame is cancelled. */
   readonly dispose: () => void;
 }
@@ -125,8 +121,6 @@ export function createSpringDriver(options: SpringDriverOptions): SpringDriver {
       if (disposed) return;
       settleAt(value);
     },
-    value: () => state.value,
-    isMoving: () => handle !== null,
     dispose: (): void => {
       stop();
       disposed = true;

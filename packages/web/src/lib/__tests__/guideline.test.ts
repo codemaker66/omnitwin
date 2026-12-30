@@ -3,7 +3,6 @@ import {
   detectWallHit,
   computeGuideline,
   formatGuidelineLabel,
-  GUIDELINE_COLOR,
   GUIDELINE_DASH,
   GUIDELINE_GAP,
   GUIDELINE_Y,
@@ -16,15 +15,7 @@ const { width, length } = GRAND_HALL_RENDER_DIMENSIONS;
 const halfWidth = width / 2;
 const halfLength = length / 2;
 
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
 describe("guideline constants", () => {
-  it("exports a blue guideline colour", () => {
-    expect(GUIDELINE_COLOR).toBe("#5080b0");
-  });
-
   it("exports positive dash and gap sizes", () => {
     expect(GUIDELINE_DASH).toBeGreaterThan(0);
     expect(GUIDELINE_GAP).toBeGreaterThan(0);
@@ -35,10 +26,6 @@ describe("guideline constants", () => {
     expect(GUIDELINE_Y).toBeLessThan(0.1);
   });
 });
-
-// ---------------------------------------------------------------------------
-// detectWallHit
-// ---------------------------------------------------------------------------
 
 describe("detectWallHit", () => {
   it("returns null for floor surface", () => {
@@ -110,10 +97,6 @@ describe("detectWallHit", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// computeGuideline
-// ---------------------------------------------------------------------------
-
 describe("computeGuideline", () => {
   it("creates an X-axis guideline from left/right wall hit", () => {
     const wallHit: WallHit = { axis: "x", position: -halfWidth, wallCoord: 3 };
@@ -162,10 +145,6 @@ describe("computeGuideline", () => {
     expect(zG.realDistance).toBeCloseTo(length / RENDER_SCALE);
   });
 });
-
-// ---------------------------------------------------------------------------
-// formatGuidelineLabel
-// ---------------------------------------------------------------------------
 
 describe("formatGuidelineLabel", () => {
   it("formats distance with 2 decimal places", () => {

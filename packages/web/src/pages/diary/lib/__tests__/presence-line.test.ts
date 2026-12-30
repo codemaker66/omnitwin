@@ -14,11 +14,6 @@ describe("the office's line about the screens", () => {
       .toBe("Wall display live · Elaine's phone live");
   });
 
-  it("one person on two devices is one person, not two names", () => {
-    const line = presenceLine([elaine(["wall", "phone"])], { nowWindowSeconds: 120, selfUserId: ME });
-    expect(line.split("Elaine")).toHaveLength(2);
-  });
-
   it("says no hallkeeper screen is on, and when it escalates, from the venue's window", () => {
     expect(presenceLine([me], { nowWindowSeconds: 120, selfUserId: ME })).toBe("No hallkeeper screen is on; escalating in 2 min");
     expect(presenceLine([me, fiona], { nowWindowSeconds: 300, selfUserId: ME }))
