@@ -51,11 +51,11 @@ Every phase of the build (below) exists to make one more beat of this demo real.
 
 ## 6. Business frame (sketch — numbers to be validated)
 
-- **Pricing**: transparent, per-venue. Showcase £490/mo → Planner £990/mo → OS £1,990/mo (multi-room, ops, evidence, integrations) + one-time capture/onboarding £2–6K per venue (becomes margin as the pipeline industrializes) + later: payments take on deposits, premium capture refresh, portfolio/enterprise tier. Anchor against Cvent's ~$107K/yr opacity.
-- **Unit story**: capture cost (operator day + GPU hours ~£100–200/room at current RunPod/Lambda rates) against multi-year SaaS — CAC-adjacent capture is the moat *and* the scaling constraint; industrializing it is a first-class product track (Track 1), not an errand.
+- **Pricing**: transparent, per-venue. Showcase → Planner → OS (multi-room, ops, evidence, integrations), by the month, + one-time capture/onboarding per venue (becomes margin as the pipeline industrializes) + later: payments take on deposits, premium capture refresh, portfolio/enterprise tier. Anchor against Cvent's ~$107K/yr opacity.
+- **Unit story**: capture cost (operator day + GPU hours per room) against multi-year SaaS — CAC-adjacent capture is the moat *and* the scaling constraint; industrializing it is a first-class product track (Track 1), not an errand.
 - **Moat stack**: capture ops playbook → per-venue data flywheel (post-event actuals make estimates smarter, per venue, compounding) → evidence layer trust (hard to copy culturally) → luxury brand.
 - **North star**: confirmed events planned through Venviewer per month. Counter-metrics: enquiry→approved-proposal time; flip-estimate accuracy; venue weekly-active staff (≥3 roles = OS behavior, not tool behavior).
-- **TAM honesty**: event-management software estimates diverge ($7–15B, 2025 reports); the venue segment is poorly measured. The credible story is bottoms-up (venues × £12–24K/yr × attach) plus category expansion — argued in 04.
+- **TAM honesty**: event-management software estimates diverge ($7–15B, 2025 reports); the venue segment is poorly measured. The credible story is bottoms-up (venues × yearly price × attach) plus category expansion — argued in 04.
 
 ## 7. Build order (SS++ preserved, UI lighthouses overlaid)
 
