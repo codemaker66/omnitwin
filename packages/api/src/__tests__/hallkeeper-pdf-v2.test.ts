@@ -981,6 +981,70 @@ describe("A, then D (T-696): the brief with the room, then the setup to tick", (
     expect(lines).toContain("two guests coeliac.");
   });
 
+  it("reads each line the planner typed by itself, so two allergies on two lines stand under their own tables", async () => {
+    const instructions: EventInstructions = { ...EMPTY_INSTRUCTIONS,
+      dietary: { vegetarian: 0, vegan: 0, glutenFree: 0, nutFree: 0, halal: 0, kosher: 0, otherAllergies: "Table 5: sesame\nTable 3: nut allergy" },
+      accessibility: { hearingLoopRequired: false, hearingLoopZone: null, wheelchairSpaces: 0, stepFreeRouteRequired: false, signLanguageInterpreter: false, largePrintProgrammes: 0,
+        notes: "Table 8: space for a walking frame\nTable 2: near the door" } };
+    for (const page of pdfPages(await generateSheetPdfV2({ ...BASE_SHEET, instructions }))) {
+      const lines = page.map((line) => line.text);
+      const from = lines.indexOf("KEEP IN VIEW");
+      expect(lines.slice(from, from + 9)).toEqual(["KEEP IN VIEW",
+        "Table 5", "sesame", "Table 3", "nut allergy", "Table 8", "space for a walking frame", "Table 2", "near the door"]);
+    }
+  });
+
+  /** What the paper says for an allergy note wherever it has Keep in view, beside the room and beside the setup: down to the access need that comes next. */
+  const keptInView = async (otherAllergies: string): Promise<string[][]> => {
+    const instructions: EventInstructions = { ...EMPTY_INSTRUCTIONS,
+      dietary: { vegetarian: 0, vegan: 0, glutenFree: 0, nutFree: 0, halal: 0, kosher: 0, otherAllergies },
+      accessibility: { hearingLoopRequired: false, hearingLoopZone: null, wheelchairSpaces: 1, stepFreeRouteRequired: false, signLanguageInterpreter: false, largePrintProgrammes: 0, notes: "" } };
+    return pdfPages(await generateSheetPdfV2({ ...weddingSheet(), instructions })).map((page) => page.map((line) => line.text))
+      .filter((lines) => lines.includes("KEEP IN VIEW"))
+      .map((lines) => lines.slice(lines.indexOf("KEEP IN VIEW") + 1, lines.indexOf("1 wheelchair space")));
+  };
+
+  it.each([
+    ["one line, as it always was", "Table 5, seat 4: severe nut allergy", ["Table 5, seat 4", "severe nut allergy"]],
+    ["one line with full stops, as it always was", "Table 5: sesame. Table 3: nut allergy.", ["Table 5", "sesame.", "Table 3", "nut allergy."]],
+    ["a line without a table between two with one", "Table 5: sesame\ntwo guests coeliac\nTable 3: nut allergy", ["Table 5", "sesame", "two guests coeliac", "Table 3", "nut allergy"]],
+    ["the same allergy at two tables", "Table 5: sesame\nTable 3: sesame", ["Table 5", "sesame", "Table 3", "sesame"]],
+    ["words before the number, and a line for two tables", "Round table 5: sesame\nTables 3 and 4: no egg\nTop table: nuts", ["Round table 5", "sesame", "Tables 3 and 4", "no egg", "Top table", "nuts"]],
+    ["blank lines, and line ends as Windows writes them", "Table 5: sesame\r\n\r\n  \r\nTable 3: nut allergy\r\n", ["Table 5", "sesame", "Table 3", "nut allergy"]],
+    ["tables without a colon", "T5 sesame\nT3 nut allergy", ["T5 sesame", "T3 nut allergy"]],
+    ["each table on a line of its own, the words below it", "Table 5:\nsesame\negg\n\nTable 3:\n\nnut allergy", ["Table 5", "sesame", "egg", "Table 3", "nut allergy"]],
+    ["a heading over lines that name their own tables", "Allergies:\nTable 5: sesame\nTable 3: nut allergy", ["Allergies:", "Table 5", "sesame", "Table 3", "nut allergy"]],
+    ["a table on a line of its own, its seats below it", "Table 3: nut allergy\nTable 5 :\nSeat 4: sesame\nSeat 6: egg", ["Table 3", "nut allergy", "Table 5:", "Seat 4", "sesame", "Seat 6", "egg"]],
+    ["tables left empty in a list, which never share the next one's allergy", "Table 1:\nTable 2: nuts\nTable 3:\nTable 4:\nTable 5: egg\nTable 6:", ["Table 1:", "Table 2", "nuts", "Table 3:", "Table 4:", "Table 5", "egg", "Table 6:"]],
+    ["a last line that ends in a colon, as it always was", "Table 5: sesame.\nTable 3:", ["Table 5", "sesame.", "Table 3:"]],
+  ])("prints under Keep in view every word of an allergy note, each under its own table: %s", async (_form, note, printed) => {
+    expect(await keptInView(note)).toEqual([printed, printed]);
+  });
+
+  it.each([
+    ["each table with its allergy", (table: number) => `Table ${String(table)}: nut allergy`, "nut allergy"],
+    ["each table above its seat", (table: number) => `Table ${String(table)}:\nSeat 4: nuts`, "Seat 4"],
+  ])("never ends a page with a table whose allergy is overleaf: %s", async (_form, typed, next) => {
+    for (const tables of [13, 14, 15, 16, 17, 18]) {
+      const instructions: EventInstructions = { ...EMPTY_INSTRUCTIONS, dietary: { vegetarian: 0, vegan: 0, glutenFree: 0, nutFree: 0, halal: 0, kosher: 0,
+        otherAllergies: Array.from({ length: tables }, (_, index) => typed(index + 1)).join("\n") } };
+      const pages = pdfPages(await generateSheetPdfV2({ ...weddingSheet(), instructions })).map((page) => page.map((line) => line.text));
+      const below = pages.flatMap((lines) => lines.flatMap((text, index) => /^(?:Table \d+:?|Seat 4)$/u.test(text) ? [`${text.replace(":", "")}: ${lines[index + 1] ?? "the page ends"}`] : []));
+      const once = Array.from({ length: tables }, (_, index) => `Table ${String(index + 1)}: ${next}`);
+      expect(below.filter((text) => text.startsWith("Table"))).toEqual([...once, ...once]);
+      expect(below.filter((text) => text.startsWith("Seat")).every((text) => text === "Seat 4: nuts")).toBe(true);
+    }
+  }, 60_000);
+
+  it("takes no more paper for a note of nothing but headings than for the same lines without their colons", async () => {
+    const [headings, words] = await Promise.all(["Seat 4:", "Seat 4"].map(async (line) => {
+      const otherAllergies = Array.from({ length: 100 }, () => line).join("\n");
+      return pdfPages(await generateSheetPdfV2({ ...weddingSheet(), instructions: { ...EMPTY_INSTRUCTIONS,
+        dietary: { vegetarian: 0, vegan: 0, glutenFree: 0, nutFree: 0, halal: 0, kosher: 0, otherAllergies } } })).length;
+    }));
+    expect(headings).toBeLessThanOrEqual(words ?? 0);
+  });
+
   it("puts who to call beside who is on duty, under the room", async () => {
     const first = pdfPages(await render())[0] ?? [];
     const at = (text: string): PdfLine => {
