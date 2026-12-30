@@ -6,13 +6,13 @@ import {
   describeRequestKind,
   describeRequestOutcome,
   describeRequestUrgency,
+  isClientSideRole,
   type ClientEventScheduleSlot,
   type Message,
   type RequestKind,
   type RequestUrgency,
   type VenueRequest,
 } from "@omnitwin/types";
-import { ApiError } from "../../api/client.js";
 import { createEventRequest, reopenEventRequest } from "../../api/conversations.js";
 import { useEventConversation } from "../../hooks/use-event-conversation.js";
 import { useEventRequests } from "../../hooks/use-event-requests.js";
@@ -21,7 +21,10 @@ import { unsentWords, useUnsentWords } from "../../lib/unsent-words.js";
 import { wholeNumber } from "../../lib/whole-number.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { mintRequestKey } from "../requests/requests-context.js";
+import { writtenDownBy } from "../requests/written-down-by.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
+import { ClientReply } from "./ClientReply.js";
+import { refusalOf, thisTryOnly } from "./client-request-refusals.js";
 import "./client-requests.css";
 
 // ---------------------------------------------------------------------------
@@ -36,11 +39,12 @@ import "./client-requests.css";
 // Nothing here changes a time, a layout or stock; a quantity beyond the
 // release is a request the office decides.
 //
-// What a person at the house writes back in a thread the client can read is
-// on this page too: under the request it answers, or, for a thread that is
+// What a person at the house writes in a thread the client can read is on
+// this page too: under the request it answers, or, for a thread that is
 // none of this person's requests, under the thread's own name. The poll
 // fetching a message is what tells its sender "Delivered", so nothing the
-// poll fetches goes unshown.
+// poll fetches goes unshown. Under each of their own requests the client
+// writes back (ClientReply.tsx), and the team reads it on the request's card.
 //
 // Honest states: "Sending…" while the request travels, then the true one.
 // The draft and its key are kept for the person and the event while the page
@@ -74,6 +78,8 @@ export interface ClientRequestsProps {
   /** The event's live bookings, from the schedule the page already read. */
   readonly slots: readonly ClientEventScheduleSlot[];
   readonly timeZone: string;
+  /** The event is not going ahead: nothing is asked for on its day any more. What was asked and said stays. */
+  readonly ended?: boolean;
   /** The link to the event has been refused: what the page shows of it is no
    *  longer this person's to read. */
   readonly onWithdrawn?: () => void;
@@ -168,9 +174,11 @@ function wordsByThread(messages: readonly Message[]): ReadonlyMap<string, readon
 
 /** The words of one thread: who wrote each, when by the venue's clock, and
  *  what they wrote, line breaks kept. */
-function Words({ label, messages, timeZone }: {
+function Words({ label, messages, person, timeZone }: {
   readonly label: string;
   readonly messages: readonly Message[];
+  /** Whose page it is: their own messages are marked as theirs. */
+  readonly person: string;
   readonly timeZone: string;
 }): ReactElement {
   const clock = useMemo(() => venueClock(timeZone), [timeZone]);
@@ -179,9 +187,9 @@ function Words({ label, messages, timeZone }: {
       {messages.map((message) => {
         const at = new Date(message.createdAt);
         return (
-          <li key={message.id} className="client-request-message">
+          <li key={message.id} className="client-request-message" data-own={message.authorUserId === person}>
             <p className="client-request-message-who">
-              <span className="client-request-message-author">{message.authorName}</span>
+              <span className="client-request-message-author">{message.authorUserId === person ? "You" : message.authorName}</span>
               <time className="client-request-message-when" dateTime={message.createdAt}>
                 {`${clock.day.format(at)} · ${clock.time.format(at)}`}
               </time>
@@ -192,18 +200,6 @@ function Words({ label, messages, timeZone }: {
       })}
     </ol>
   );
-}
-
-/** Why the house refused, in its own words. Null when nobody can tell whether
- *  it did: a dropped connection, an answer that cannot be read and a fault of
- *  the house's own leave that open. */
-function refusalOf(cause: unknown): string | null {
-  return cause instanceof ApiError && cause.status >= 400 && cause.status < 500 ? cause.message : null;
-}
-
-/** A refusal that follows a try left open speaks of itself alone. */
-function thisTryOnly(refusal: string, open: string): string {
-  return `${refusal.replace(/[\s.]+$/u, "")}. ${open}`;
 }
 
 /** A request being written, and what became of its last send. */
@@ -395,6 +391,16 @@ const reopenings = unsentWords<ReopenDraft>(
   (count) => count === 1 ? "a request being reopened" : `${String(count)} requests being reopened`,
 );
 
+/** Whether the thread carries what this person wrote as they reopened it: a
+ *  message of theirs since the reopening, or, from before they were kept as
+ *  one, the end of the line that says so. */
+function carriesReason(messages: readonly Message[], threadId: string | null, person: string, words: string): boolean {
+  const here = messages.filter((message) => message.threadId === threadId);
+  const reopened = here.filter((message) => message.kind === "system" && message.body.startsWith("Reopened by ")).pop();
+  return reopened !== undefined && (reopened.body.endsWith(`: ${words}`)
+    || here.some((message) => message.kind === "text" && message.authorUserId === person && message.cursor > reopened.cursor && message.body === words));
+}
+
 /** Puts a finished request of this person's own back on the floor. Shown
  *  once the request is open again only while words are left that the thread
  *  does not carry. */
@@ -411,8 +417,7 @@ function Reopen({ request, person, eventId, messages, onReopened, onFailed }: {
   const finished = request.state === "resolved";
   const words = draft?.words.trim() ?? "";
   const sending = draft?.sending === true;
-  const arrived = !finished && (words === "" || messages.some((message) =>
-    message.threadId === request.threadId && message.kind === "system" && message.body.endsWith(`: ${words}`)));
+  const arrived = !finished && (words === "" || carriesReason(messages, request.threadId, person, words));
   const done = draft !== null && !sending && arrived;
   // Open again, it was reopened: nothing about that is left to confirm.
   const confirmed = draft?.unsure === true && !sending && !finished;
@@ -485,7 +490,7 @@ function Reopen({ request, person, eventId, messages, onReopened, onFailed }: {
   );
 }
 
-export function ClientRequests({ eventId, slots, timeZone, onWithdrawn, pollMs }: ClientRequestsProps): ReactElement {
+export function ClientRequests({ eventId, slots, timeZone, ended = false, onWithdrawn, pollMs }: ClientRequestsProps): ReactElement | null {
   const pollOptions = pollMs === undefined ? {} : { pollMs };
   const conversation = useEventConversation(eventId, pollOptions);
   const requests = useEventRequests(eventId, pollOptions);
@@ -496,6 +501,11 @@ export function ClientRequests({ eventId, slots, timeZone, onWithdrawn, pollMs }
   const spoken = useRef<ReadonlyMap<string, string> | null>(null);
   const heard = useRef<ReadonlySet<string> | null>(null);
   const othersTitleId = useId();
+  // "Ask for something else" is pressed below the form it opens: the keyboard
+  // and the page go up to it.
+  const composerRef = useRef<HTMLDivElement | null>(null);
+  const [askedAgain, setAskedAgain] = useState(0);
+  useEffect(() => { if (askedAgain > 0) composerRef.current?.querySelector("button")?.focus(); }, [askedAgain]);
   // Before the screen is painted: the event never stands beside the sentence that says it is not theirs.
   useLayoutEffect(() => { if (closed) onWithdrawn?.(); }, [closed, onWithdrawn]);
 
@@ -537,7 +547,7 @@ export function ClientRequests({ eventId, slots, timeZone, onWithdrawn, pollMs }
 
   // A message that arrives after the page's first reading is said once, by
   // who wrote it; what was already written when the page opened is simply
-  // there to read.
+  // there to read, and what this person wrote themselves is no news to them.
   useEffect(() => {
     if (conversation.status !== "ready") {
       if (conversation.status === "loading") heard.current = null;
@@ -547,51 +557,88 @@ export function ClientRequests({ eventId, slots, timeZone, onWithdrawn, pollMs }
     const previous = heard.current;
     heard.current = new Set(written.map((message) => message.id));
     if (previous === null) return;
-    const fresh = written.filter((message) => !previous.has(message.id));
+    const fresh = written.filter((message) => !previous.has(message.id) && message.authorUserId !== person);
     const newest = fresh[fresh.length - 1];
     if (newest === undefined) return;
     const request = requests.requests.find((candidate) => candidate.threadId === newest.threadId);
     setAnnouncement(request === undefined
       ? `New message from ${newest.authorName}`
       : `${whatWasAsked(request)}: new message from ${newest.authorName}`);
-  }, [conversation.messages, conversation.status, requests.requests]);
+  }, [conversation.messages, conversation.status, requests.requests, person]);
+
+  const openComposer = (): void => {
+    asks.change(person, eventId, (current) => (current === null ? newAsk() : { ...current, open: true, openedAtMs: Date.now() }));
+  };
+  const reply = (request: VenueRequest): ReactElement | null => request.threadId === null || request.requestedByUserId !== person
+    ? null
+    : (
+      <ClientReply
+        key={request.id}
+        eventId={eventId}
+        requestId={request.id}
+        threadId={request.threadId}
+        about={whatWasAsked(request)}
+        person={person}
+        messages={conversation.messages}
+        cursor={conversation.cursor}
+        finished={request.state === "resolved"}
+        closed={closed}
+        onSent={(message) => {
+          conversation.merge(message);
+          setAnnouncement(`${whatWasAsked(request)}: your message was sent`);
+        }}
+        onFailed={conversation.refresh}
+        onAskAgain={closed || ended || slots.length === 0 ? null : () => {
+          openComposer();
+          setAskedAgain((times) => times + 1);
+        }}
+      />
+    );
+
+  // Of an event that is not going ahead only what there is to read is shown.
+  if (ended && !closed && draft?.open !== true && requests.requests.length === 0 && others.length === 0
+    && requests.error === null && conversation.error === null) return null;
 
   return (
     <section className="client-requests" aria-label="Requests">
       <h2>Requests</h2>
-      <p className="client-event-disclosure">
+      {!ended && <p className="client-event-disclosure">
         Ask the house for something on the day: more chairs, the sound, the room temperature. It reaches the team on
         the floor within a second, and you will see who has it.
-      </p>
+      </p>}
 
       {closed ? (
         <p className="client-request-closed" role="alert">{LINK_REVOKED}</p>
       ) : null}
 
-      {!closed && slots.length === 0 && (
+      {!closed && !ended && slots.length === 0 && (
         <p className="client-event-empty">The house has not held a slot for this event yet, so there is nothing to ask about.</p>
       )}
 
       {/* A revoked link does not take the composer away mid-sentence: it
-          stays, with Send it refused, under the one sentence that says why. */}
+          stays, with Send it refused, under the one sentence that says why;
+          and so does a message begun under one of their requests. */}
+      {closed && requests.requests.map(reply)}
       {draft?.open === true
         ? (
-          <Composer
-            draft={draft}
-            onChange={(next) => { asks.change(person, eventId, (current) => (current === null ? null : next(current))); }}
-            eventId={eventId}
-            slots={slots}
-            timeZone={timeZone}
-            closed={closed}
-            onMade={requests.merge}
-          />
+          <div ref={composerRef}>
+            <Composer
+              draft={draft}
+              onChange={(next) => { asks.change(person, eventId, (current) => (current === null ? null : next(current))); }}
+              eventId={eventId}
+              slots={slots}
+              timeZone={timeZone}
+              closed={closed}
+              onMade={requests.merge}
+            />
+          </div>
         )
-        : slots.length > 0 && (
+        : !ended && slots.length > 0 && (
           <button
             type="button"
             className="client-event-button"
             disabled={closed}
-            onClick={() => { asks.change(person, eventId, (current) => (current === null ? newAsk() : { ...current, open: true, openedAtMs: Date.now() })); }}
+            onClick={openComposer}
           >
             Ask for something
           </button>
@@ -607,7 +654,9 @@ export function ClientRequests({ eventId, slots, timeZone, onWithdrawn, pollMs }
       {!closed && requests.requests.length > 0 && (
         <ul className="client-request-list" aria-label="Your requests">
           {requests.requests.map((request) => {
-            const replies = request.threadId === null ? undefined : words.get(request.threadId);
+            const written = request.threadId === null ? undefined : words.get(request.threadId);
+            // Asked by phone: whoever wrote it down is named, so these words are never taken for the client's own.
+            const writer = isClientSideRole(request.requestedByRole) ? writtenDownBy(conversation.messages, request.threadId) : null;
             return (
               <li key={request.id} className="client-request" data-state={request.state}>
                 <p className="client-request-what">
@@ -615,10 +664,12 @@ export function ClientRequests({ eventId, slots, timeZone, onWithdrawn, pollMs }
                   {request.roomName !== null && <span className="client-request-where"> · {request.roomName}</span>}
                 </p>
                 <p className="client-request-status">{lines.get(request.id) ?? SENT_WAITING}</p>
+                {writer !== null && <p className="client-request-detail">Asked by phone, written down by {writer.authorName}.</p>}
                 {request.detail !== null && <p className="client-request-detail">{request.detail}</p>}
-                {replies !== undefined && (
-                  <Words label={`Messages about ${whatWasAsked(request)}`} messages={replies} timeZone={timeZone} />
+                {written !== undefined && (
+                  <Words label={`Messages about ${whatWasAsked(request)}`} messages={written} person={person} timeZone={timeZone} />
                 )}
+                {reply(request)}
                 {request.requestedByUserId === person && (
                   <Reopen
                     request={request}
@@ -644,7 +695,7 @@ export function ClientRequests({ eventId, slots, timeZone, onWithdrawn, pollMs }
             {others.map((thread) => (
               <li key={thread.threadId} className="client-request">
                 <p className="client-request-what">{thread.title}</p>
-                <Words label={`Messages about ${thread.title}`} messages={thread.messages} timeZone={timeZone} />
+                <Words label={`Messages about ${thread.title}`} messages={thread.messages} person={person} timeZone={timeZone} />
               </li>
             ))}
           </ul>

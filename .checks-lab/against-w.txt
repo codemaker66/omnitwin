@@ -1,0 +1,2 @@
+src/components/dashboard/__tests__/ProposalsDesk.payments.test.tsx
+src/components/dashboard/payment-plan/__tests__/payments-css.test.tsx
