@@ -5,6 +5,7 @@ import {
   readyByWords,
   rotaInstant,
   setupFromWords,
+  sheetHasNotes,
   sheetClock,
   sheetIntervals,
   sheetStoreList,
@@ -194,7 +195,7 @@ export interface DayCareLine {
   /** An allergy, or a meal made for one; or an event's access needs, all on one line. */
   readonly kind: "allergy" | "access";
 }
-/** Events a list has nothing from, named so that silence never reads as "none": "Nothing entered for Robert Adam Room". */
+/** Events a list has nothing from, named so that silence never reads as "none": "No contact entered for Robert Adam Room". */
 export interface DayGap { readonly text: string; readonly tone: "quiet" | "alert" }
 
 /** "Name · Role", and the phone apart; `prefix` says where the line comes from when the day has two or more event bookings. */
@@ -212,6 +213,10 @@ export const PROVISIONAL_BOOKING = "provisional booking";
 /** What the doors row says when doorBarsOf finds no door times. */
 export const NO_DOOR_TIMES = "No door times on today's sheets";
 export const NOT_ENTERED = "Not entered on today's sheets";
+/** Of needs the cover names the two boxes that it read, and nothing wider: one can stand in any other, or in a table's name. */
+export const NO_NEED_ENTERED = "Access and allergy boxes left empty";
+/** Where every one of two or more events has notes, instead of all their names. */
+export const NOTES_ON_ALL = "Read the notes on all of today's setup sheets";
 /** The sheet header's words for a booking with no Setup from (factsOf). */
 export const NO_CHANGEOVER = "No changeover time for this room";
 export const NO_LAYOUT = "No layout linked";
@@ -858,9 +863,10 @@ export function beganEarlier(day: HallkeeperDay): DayUse[] {
  * The events a list has nothing from, by why: nothing was entered on the
  * sheet, there is no sheet, or a sheet cannot be read (said even when another
  * of its sheets gave something, since what the missing one held is unknown);
- * then those whose sheets are an earlier day's, by that day.
+ * then those whose sheets are an earlier day's, by that day. `none` is said
+ * where no event of the day gave anything.
  */
-function gapsOf(day: HallkeeperDay, nothing: string, given: (sheet: HallkeeperSheetV2) => boolean): DayGap[] {
+function gapsOf(day: HallkeeperDay, nothing: string, given: (sheet: HallkeeperSheetV2) => boolean, none = NOT_ENTERED): DayGap[] {
   const events = eventUses(day);
   const unread = events.filter((event) => event.unavailable.length > 0);
   const without = events.filter((event) => event.unavailable.length === 0 && event.printed.length === 0);
@@ -874,7 +880,7 @@ function gapsOf(day: HallkeeperDay, nothing: string, given: (sheet: HallkeeperSh
   }
   const elsewhere = [...earlier].map(([began, rooms]): DayGap => ({ text: `See the sheets of ${began} for ${[...rooms].join(", ")}`, tone: "quiet" }));
   if (events.length === 0) return elsewhere;
-  if (silent.length === events.length) return [{ text: NOT_ENTERED, tone: "quiet" }, ...elsewhere];
+  if (silent.length === events.length) return [{ text: none, tone: "quiet" }, ...elsewhere];
   return [...gap(`${SHEET_UNAVAILABLE} for`, "alert", unread), ...gap("No setup sheet for", "quiet", without), ...gap(`${nothing} for`, "quiet", silent), ...elsewhere];
 }
 
@@ -893,7 +899,18 @@ function careOf(sheet: HallkeeperSheetV2): Omit<DayCareLine, "prefix">[] {
   ];
 }
 
-export const careGapsOf = (day: HallkeeperDay): DayGap[] => gapsOf(day, "Nothing entered", (sheet) => careOf(sheet).length > 0);
+/**
+ * Also every event with notes on its sheet, whether or not it names a need: a
+ * note can be one, none of them is on this cover, and a list of some would
+ * pass over the others.
+ */
+export function careGapsOf(day: HallkeeperDay): DayGap[] {
+  const events = eventUses(day);
+  const noted = events.filter(({ printed }) => printed.some(sheetHasNotes));
+  const where = noted.length > 1 && noted.length === events.length ? NOTES_ON_ALL
+    : `Read the notes on the setup sheet for ${noted.map((event) => prefixAmong(events, event.use, day.venue.timeZone)).join(", ")}`;
+  return [...gapsOf(day, NO_NEED_ENTERED, (sheet) => careOf(sheet).length > 0, NO_NEED_ENTERED), ...(noted.length === 0 ? [] : [{ text: where, tone: "quiet" as const }])];
+}
 export const callGapsOf = (day: HallkeeperDay): DayGap[] => gapsOf(day, "No contact entered", (sheet) => contactOf(sheet) !== null);
 export const onDutyGapsOf = (day: HallkeeperDay): DayGap[] => gapsOf(day, "Nobody entered", (sheet) => careFacts(sheet).onDuty !== null);
 

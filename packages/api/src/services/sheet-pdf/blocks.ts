@@ -5,6 +5,7 @@ import {
   careTables,
   EVENT_NOT_GOING_AHEAD,
   formatTableLabels,
+  noCareNamed,
   NO_BOOKING,
   NO_LONGER_GOING_AHEAD,
   NO_TIME_TO_SET,
@@ -12,6 +13,7 @@ import {
   PLANNER_TIME_NO_BOOKING,
   readyByWords,
   seatedChairNotes,
+  sheetHasNotes,
   setupFromWords,
   sheetClock,
   sheetNoteMarkers,
@@ -465,8 +467,6 @@ export function panelEnd(doc: Doc, look: PanelLook, x: number, width: number): U
   return panelUnit(doc, look, x, width, PANEL_PAD, () => undefined);
 }
 
-const NONE_RECORDED = "None recorded on this sheet";
-
 /** Space below each care fact. */
 const CARE_GAP = 3;
 
@@ -490,14 +490,34 @@ function careLineUnits(doc: Doc, lines: readonly CareLine[], look: PanelLook, x:
   return units;
 }
 
-/** Keep in view's care as slices for a lane: the allergies and access needs, one fact a line, then the meals. */
+const KEEP_IN_VIEW = "Keep in view";
+/** Beside care that is named, where the sheet has notes as well: one that is named says nothing of another in a note. */
+const READ_THE_NOTES = "Read the notes too.";
+/** The least free width between the panel's heading and those words, in points. */
+const HEADING_GAP = 14;
+
+/**
+ * Keep in view's care as slices for a lane: the allergies and access needs, one
+ * fact a line, then the meals. That the sheet has notes as well stands beside
+ * the heading, where it takes no room from page 1; in a lane too narrow for
+ * that it stands under the last line.
+ */
 function careUnits(doc: Doc, sheet: HallkeeperSheetV2, look: PanelLook, x: number, width: number): Unit[] {
   const care = careFacts(sheet);
-  const units: Unit[] = [panelHeading(doc, look, TYPE.overlineAlert, "Keep in view", x, width, PANEL_PAD)];
-  if (care.lines.length === 0 && care.counts === null) units.push(...panelText(doc, look, TYPE.bodyQuiet, NONE_RECORDED, x, width, 4));
+  const heading = panelHeading(doc, look, TYPE.overlineAlert, KEEP_IN_VIEW, x, width, PANEL_PAD);
+  const named = care.lines.length > 0 || care.counts !== null, pointsToNotes = named && sheetHasNotes(sheet);
+  const wordsX = x + width - PANEL_PAD - textWidth(doc, TYPE.detail, READ_THE_NOTES);
+  const beside = pointsToNotes && wordsX - x - PANEL_PAD - textWidth(doc, TYPE.overlineAlert, KEEP_IN_VIEW) >= HEADING_GAP;
+  const units: Unit[] = [!beside ? heading : { ...heading, draw: (y) => {
+    heading.draw(y);
+    // On the heading's own baseline: its letters are the smaller.
+    drawLine(doc, TYPE.detail, READ_THE_NOTES, wordsX, y + PANEL_PAD - (TYPE.detail.size - TYPE.overlineAlert.size));
+  } }];
+  if (!named) units.push(...panelText(doc, look, TYPE.bodyQuiet, noCareNamed(sheet), x, width, 4));
   units.push(...careLineUnits(doc, care.lines, look, x, width));
   if (care.counts !== null) units.push(...panelText(doc, look, TYPE.strong, care.counts, x, width, 2));
   if (care.meals !== null) units.push(...panelText(doc, look, TYPE.bodyDim, care.meals, x, width, 2));
+  if (pointsToNotes && !beside) units.push(...panelText(doc, look, TYPE.bodyQuiet, READ_THE_NOTES, x, width, 2));
   return units;
 }
 
@@ -1363,7 +1383,7 @@ function martynsLayout(doc: Doc, sheet: HallkeeperSheetV2, y: number, draw: bool
     draw ? drawBlock(doc, style, text, x, at, width) : at + blockHeight(doc, style, text, width);
   if (draw) drawLine(doc, TYPE.overline, `${summary.heading} · prompts only`, X, y);
   let cursor = y + 13;
-  if (!all.some((item) => item.entered)) {
+  if (!all.some((item) => item.entered || item.note !== null)) {
     cursor = line(TYPE.bodyDim, NOTHING_RECORDED, X, cursor, W);
   } else {
     cursor = line(TYPE.bodyDim, summary.intro, X, cursor, W) + 4;

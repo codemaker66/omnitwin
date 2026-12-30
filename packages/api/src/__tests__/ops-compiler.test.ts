@@ -997,6 +997,46 @@ describe("ops compiler services", () => {
     }
   });
 
+  // A chair at a table is counted in its table's line, so its note was nowhere in the pack.
+  it("sends the crew to the notes on guests' chairs, first of the set-up tasks, and quotes none of them", () => {
+    const uuid = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    /** A table and three chairs at it, with these notes; and a chair by itself, which has a line. */
+    const packOf = (notes: readonly (string | undefined)[], eventBound = true) => {
+      const piece = (n: number, category: "table" | "chair", note?: string) => ({
+        objectId: uuid(n), assetDefinitionId: uuid(category === "table" ? 900 : 901), name: category === "table" ? "Round Table" : "Chair", category, x: n, z: 2, rotationY: 0, scale: 1,
+        widthM: 0.5, depthM: 0.5, collisionType: "box" as const, ...(note === undefined ? {} : { note }),
+      });
+      const base = snapshot().payload, line = { afterDepth: 0, isAccessory: false, notes: "" };
+      const payload = {
+        ...base,
+        phases: [{ phase: "furniture" as const, zones: [{ zone: "Centre" as const, rows: [
+          { ...line, key: "tables", name: "Round Table with 3 chairs", category: "table", qty: 1, positions: [{ objectId: uuid(1), x: 1, z: 2, rotationY: 0 }] },
+          { ...line, key: "piper", name: "Chair", category: "chair", qty: 1, notes: "By the door", positions: [{ objectId: uuid(9), x: 9, z: 2, rotationY: 0 }] },
+        ] }] }],
+        floorPlan: {
+          coordinateSpace: "real_m_v1" as const, outline: [{ x: 0, z: 0 }, { x: 12, z: 0 }, { x: 12, z: 8 }, { x: 0, z: 8 }],
+          objects: [piece(1, "table"), ...notes.map((note, n) => piece(2 + n, "chair", note)), piece(9, "chair", "By the door")],
+        },
+      };
+      return compileOpsHandoffDraft({ snapshot: snapshot({ payload }), previousSnapshot: null, eventGraph: eventBound ? eventGraph() : null, clientNotes: null });
+    };
+    const setup = (draft: ReturnType<typeof packOf>): string[] => draft.opsTasks.filter((task) => task.kind === "setup").map((task) => task.title);
+    const rows = ["Set 1 x Round Table with 3 chairs", "Set 1 x Chair"];
+
+    for (const eventBound of [true, false]) {
+      const several = packOf(["Sesame allergy", "Uses a wheelchair", "Sesame allergy"], eventBound);
+      expect(setup(several)).toEqual(["Read the notes on 3 guests' chairs", ...rows]);
+      expect(several.opsTasks[0]?.detail).toBe("When this pack was made, 3 chairs at the tables had a note on the approved setup sheet. Read them there before the room is set: the sheet shows which chairs they are.");
+      expect(several.beoBody).toContain("Setup tasks: 3;");
+      expect(JSON.stringify(several)).not.toMatch(/sesame|wheelchair/iu);
+    }
+    const one = packOf([undefined, "Sesame allergy", undefined]);
+    expect(setup(one)).toEqual(["Read the note on a guest's chair", ...rows]);
+    expect(one.opsTasks[0]?.detail).toBe("When this pack was made, 1 chair at the tables had a note on the approved setup sheet. Read it there before the room is set: the sheet shows which chair it is.");
+    // A chair with a line of its own has its note at that line.
+    expect(setup(packOf([undefined, undefined, undefined]))).toEqual(rows);
+  });
+
   it("does not mutate the hallkeeper sheet snapshot", () => {
     const original = snapshot();
     const before = JSON.stringify(original);
