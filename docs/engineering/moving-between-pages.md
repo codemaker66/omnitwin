@@ -52,7 +52,8 @@ Every page is a chunk of its own, so without help its download starts with the p
   front of those pictures, 0.4 MB on a phone, the light code came with the last of them in 13 visits
   of 18, and behind them "Log in" took 1.1 to 1.9 seconds on a weak line. It takes 0.2 now.
   Somebody who has pressed for another page meanwhile has the line to it, and this one goes on
-  once they are back before that page has come (`nobodyIsLeaving` in `lib/new-page.tsx`). And no
+  once they are back before that page has come (`nobodyIsLeaving` in `lib/new-page.tsx`). Once that
+  page stands in its place, none of these steps goes on (`lib/one-after-another.ts`). And no
   step waits for good: a second at the most for the code, five for the pictures on the screen and
   the planner's.
   The about page keeps the same order (`FreshPage.tsx`, `FROM_THE_ABOUT_PAGE`), and its

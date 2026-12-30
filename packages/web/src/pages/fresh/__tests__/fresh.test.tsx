@@ -290,6 +290,14 @@ describe("one thing after another", () => {
     expect(askedFor()).toEqual(rooms());
   });
 
+  it("asks for nothing more once the page that somebody has pressed for stands in its place, the light code still on its way", async () => {
+    renderInTheApp();
+    await after(() => { fireEvent.load(hero()); });
+    leaveTheApp?.();
+    await after(() => { codeComes(); });
+    expect(ahead).toEqual([]);
+  });
+
   // Safari and Firefox leave a photograph that is far down for whoever comes near it, and tell nobody that it is here.
   it("has the others wait five seconds for the first at the most, and then not in front of a page that somebody has pressed for", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });

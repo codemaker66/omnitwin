@@ -109,7 +109,11 @@ pieces has to ask for a browser's turns: `onEachDrawing` and `keyboardAsDrawn`
 that comes in its own time, from a server or from the device's store, is still waited
 for by the test itself. `findBy…` and `waitFor` give it five seconds
 (`src/test/page-waits.ts`); a shorter limit of a test's own is for proving that something
-comes quickly, not for saving time.
+comes quickly, not for saving time. A timer that a page has still set when its test file is
+over goes with the page, as in a browser (`src/test/page-ends.ts`). The runner itself leaves
+it, and one that came after the document had been taken away turned a run red with every
+case green. Code that is still on its way then cannot be dropped: a test whose page fetches
+some takes the page down (`unmount`).
 
 ### Database concurrency regressions
 
