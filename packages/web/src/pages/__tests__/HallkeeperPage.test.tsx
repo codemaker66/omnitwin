@@ -950,8 +950,14 @@ describe("HallkeeperPage Martyn's Law readiness", () => {
     expect(lineValue(region, "Team briefing")).toBe("Mon 15 Jun, 17:30");
     expect(lineValue(region, "Door supervision")).toBe("Not arranged");
     expect(lineValue(region, "Notes")).toBe("Not set");
-    // Martyn's Law entries alone are not a planner brief: the sheet still
-    // says that no planner instructions or contact were supplied.
+    // The planner wrote a note here, so nothing says that they left no instructions.
+    expect(within(screen.getByRole("dialog", { name: "Brief & contacts" })).queryByText(/No planner instructions/u)).toBeNull();
+  });
+
+  it("still says that no planner instructions were supplied where only its choices were made", async () => {
+    serve(HallkeeperSheetV2Schema.parse({ ...sheet(CONFIG_A, "Martyn's dinner"), instructions: { protectedPremises: { procedures: { evacuation: { briefed: true } }, doorSupervision: { arranged: false } } } }));
+    mount();
+    expect(lineValue(await openBrief(), "Evacuation")).toBe("Briefed");
     expect(within(screen.getByRole("dialog", { name: "Brief & contacts" })).getByText("No planner instructions or day-of contact supplied on this sheet.")).toBeTruthy();
   });
 });
@@ -1077,6 +1083,24 @@ describe("HallkeeperPage paper that knows its version", () => {
     act(() => { window.dispatchEvent(new Event("beforeprint")); });
     expect(stamp.textContent).toContain("printed 17 Oct 07:15");
     expect(document.querySelector(".hk-print-version")?.textContent).toBe("v7, issued 16 Oct 14:02, printed 17 Oct 07:15");
+  });
+
+  it("prints what the tables are dressed with under their line, before its notes", async () => {
+    const base = sheet(CONFIG_A, "Smith wedding");
+    const withRow = (more: object): HallkeeperSheetV2 => HallkeeperSheetV2Schema.parse({
+      ...base, phases: base.phases.map((phase) => ({ ...phase, zones: phase.zones.map((zone) => ({ ...zone, rows: zone.rows.map((row) => ({ ...row, ...more })) })) })),
+    });
+    const printed = (): readonly (string | null)[] => [...document.querySelectorAll(".hk-print-only .hk-row-copy > span")].map((line) => line.textContent);
+    serve(withRow({ qty: 2, notes: "By the window", dressing: [{ part: "linen", words: "White linen", tables: 2 }, { part: "chairs", words: "Chairs: Chiavari gold", tables: 1 }] }));
+    mount();
+    await screen.findByTestId("paper-copy-stamp");
+    expect(printed()).toEqual(["Round table", "White linen \u00b7 Chairs: Chiavari gold (1 of 2 tables)", "By the window"]);
+    cleanup();
+    // A sheet approved before its lines said it prints as it did.
+    serve(withRow({ notes: "By the window" }));
+    mount();
+    await screen.findByTestId("paper-copy-stamp");
+    expect(printed()).toEqual(["Round table", "By the window"]);
   });
 
   // #454 round 2 (ZB2): the printed page's times line, for a room no booking holds yet.

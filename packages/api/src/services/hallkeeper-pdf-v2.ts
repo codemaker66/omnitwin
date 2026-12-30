@@ -3,6 +3,7 @@ import {
   type HallkeeperSheetV2,
   venueWallClock,
   withPrintedAt,
+  withSeatNames,
 } from "@omnitwin/types";
 import { incrementCounter, observeHistogram } from "../observability/metrics.js";
 import { brief, facts, footers, header, martynsLaw, setupPage, signOff, type CopyMarks } from "./sheet-pdf/blocks.js";
@@ -106,8 +107,8 @@ export async function sheetMarks(data: HallkeeperSheetV2, eventNotGoingAhead: bo
  * the fonts (registerSheetFonts) once per document.
  */
 export function drawSheet(doc: Doc, sheet: HallkeeperSheetV2, marks: CopyMarks): void {
-  // The planner's words as they print (sheet-pdf/style.ts), as generateSheetPdfV2 reads them.
-  const data = spacesAsPrinted(sheet);
+  // The planner's words as they print (sheet-pdf/style.ts), as generateSheetPdfV2 reads them, and a seat's name with its note.
+  const data = withSeatNames(spacesAsPrinted(sheet));
   const flow = new Flow(doc);
   header(flow, data, marks);
   facts(flow, data, marks.eventNotGoingAhead);

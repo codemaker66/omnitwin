@@ -9,7 +9,7 @@ import { PAGE_OPTIONS } from "../services/sheet-pdf/flow.js";
 import { SHEET_FACES, registerSheetFonts } from "../services/sheet-pdf/fonts.js";
 import { spacesAsPrinted } from "../services/sheet-pdf/style.js";
 import { STUDY_BOARD_TITLE, STUDY_DATE, STUDY_PRINTED_AT, STUDY_WEDDING_TITLE, bst, copyOf, crowdedDay, dayOf, emptyDay, instructionsOf, room, studyDay, useOf } from "./fixtures/hallkeeper-day-fixtures.js";
-import { weddingSheet } from "./fixtures/hallkeeper-sheet-fixtures.js";
+import { dressedDinnerSheet, weddingSheet } from "./fixtures/hallkeeper-sheet-fixtures.js";
 import { pdfPages, plainSpaces, type PdfLine } from "./helpers/pdf-text.js";
 import { footers } from "./helpers/sheet-paper-reading.js";
 
@@ -255,6 +255,14 @@ describe("the day's PDF: the cover, then each event's sheet", () => {
     expect(plain(pdfPages(pdf).slice(cover))).toEqual(plain(pdfPages(await generateSheetPdfV2(printed.sheet))));
     expect(bookmarks(pdf).map((bookmark) => bookmark.title)).toEqual(["Cover", `14:30 Grand Hall · ${STUDY_WEDDING_TITLE}`]);
   }, 30_000);
+
+  it("says what the tables are dressed with, in the sheet as its own PDF does", async () => {
+    const sheet = copyOf(dressedDinnerSheet(), 3);
+    const pages = pdfPages(await generateDayPdf(dayOf(STUDY_DATE, STUDY_PRINTED_AT, [useOf({
+      booking: 3, event: 3, room: room("grand-hall"), title: "Dressed dinner", startsAt: bst(14, 30), endsAt: bst(0, 30, 1), printed: [sheet],
+    })])));
+    expect(textOf(pages.flat())).toContain("White linen (Tables 1–5) · Black linen (Table 6) · Dinner place setting · Chairs: Chiavari gold");
+  });
 
   it("prints the cover alone for a day with nothing booked, and says that no sheets follow", async () => {
     const pdf = await generateDayPdf(emptyDay());

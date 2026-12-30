@@ -5,6 +5,7 @@ import {
   readyByWords,
   rotaInstant,
   setupFromWords,
+  sheetHasNotes,
   sheetClock,
   sheetIntervals,
   sheetStoreList,
@@ -212,6 +213,8 @@ export const PROVISIONAL_BOOKING = "provisional booking";
 /** What the doors row says when doorBarsOf finds no door times. */
 export const NO_DOOR_TIMES = "No door times on today's sheets";
 export const NOT_ENTERED = "Not entered on today's sheets";
+/** Where every one of two or more events has notes, instead of all their names. */
+export const NOTES_ON_ALL = "Read the notes on all of today's setup sheets";
 /** The sheet header's words for a booking with no Setup from (factsOf). */
 export const NO_CHANGEOVER = "No changeover time for this room";
 export const NO_LAYOUT = "No layout linked";
@@ -893,7 +896,18 @@ function careOf(sheet: HallkeeperSheetV2): Omit<DayCareLine, "prefix">[] {
   ];
 }
 
-export const careGapsOf = (day: HallkeeperDay): DayGap[] => gapsOf(day, "Nothing entered", (sheet) => careOf(sheet).length > 0);
+/**
+ * Also every event with notes on its sheet, whether or not it names a need: a
+ * note can be one, none of them is on this cover, and a list of some would
+ * pass over the others.
+ */
+export function careGapsOf(day: HallkeeperDay): DayGap[] {
+  const events = eventUses(day);
+  const noted = events.filter(({ printed }) => printed.some(sheetHasNotes));
+  const where = noted.length > 1 && noted.length === events.length ? NOTES_ON_ALL
+    : `Read the notes on the setup sheet for ${noted.map((event) => prefixAmong(events, event.use, day.venue.timeZone)).join(", ")}`;
+  return [...gapsOf(day, "Nothing entered", (sheet) => careOf(sheet).length > 0), ...(noted.length === 0 ? [] : [{ text: where, tone: "quiet" as const }])];
+}
 export const callGapsOf = (day: HallkeeperDay): DayGap[] => gapsOf(day, "No contact entered", (sheet) => contactOf(sheet) !== null);
 export const onDutyGapsOf = (day: HallkeeperDay): DayGap[] => gapsOf(day, "Nobody entered", (sheet) => careFacts(sheet).onDuty !== null);
 

@@ -5,6 +5,7 @@ import {
   careTables,
   EVENT_NOT_GOING_AHEAD,
   formatTableLabels,
+  noCareNamed,
   NO_BOOKING,
   NO_LONGER_GOING_AHEAD,
   NO_TIME_TO_SET,
@@ -12,6 +13,7 @@ import {
   PLANNER_TIME_NO_BOOKING,
   readyByWords,
   seatedChairNotes,
+  sheetHasNotes,
   setupFromWords,
   sheetClock,
   sheetNoteMarkers,
@@ -465,8 +467,6 @@ export function panelEnd(doc: Doc, look: PanelLook, x: number, width: number): U
   return panelUnit(doc, look, x, width, PANEL_PAD, () => undefined);
 }
 
-const NONE_RECORDED = "None recorded on this sheet";
-
 /** Space below each care fact. */
 const CARE_GAP = 3;
 
@@ -490,14 +490,34 @@ function careLineUnits(doc: Doc, lines: readonly CareLine[], look: PanelLook, x:
   return units;
 }
 
-/** Keep in view's care as slices for a lane: the allergies and access needs, one fact a line, then the meals. */
+const KEEP_IN_VIEW = "Keep in view";
+/** Beside care that is named, where the sheet has notes as well: one that is named says nothing of another in a note. */
+const READ_THE_NOTES = "Read the notes too.";
+/** The least free width between the panel's heading and those words, in points. */
+const HEADING_GAP = 14;
+
+/**
+ * Keep in view's care as slices for a lane: the allergies and access needs, one
+ * fact a line, then the meals. That the sheet has notes as well stands beside
+ * the heading, where it takes no room from page 1; in a lane too narrow for
+ * that it stands under the last line.
+ */
 function careUnits(doc: Doc, sheet: HallkeeperSheetV2, look: PanelLook, x: number, width: number): Unit[] {
   const care = careFacts(sheet);
-  const units: Unit[] = [panelHeading(doc, look, TYPE.overlineAlert, "Keep in view", x, width, PANEL_PAD)];
-  if (care.lines.length === 0 && care.counts === null) units.push(...panelText(doc, look, TYPE.bodyQuiet, NONE_RECORDED, x, width, 4));
+  const heading = panelHeading(doc, look, TYPE.overlineAlert, KEEP_IN_VIEW, x, width, PANEL_PAD);
+  const named = care.lines.length > 0 || care.counts !== null, pointsToNotes = named && sheetHasNotes(sheet);
+  const wordsX = x + width - PANEL_PAD - textWidth(doc, TYPE.detail, READ_THE_NOTES);
+  const beside = pointsToNotes && wordsX - x - PANEL_PAD - textWidth(doc, TYPE.overlineAlert, KEEP_IN_VIEW) >= HEADING_GAP;
+  const units: Unit[] = [!beside ? heading : { ...heading, draw: (y) => {
+    heading.draw(y);
+    // On the heading's own baseline: its letters are the smaller.
+    drawLine(doc, TYPE.detail, READ_THE_NOTES, wordsX, y + PANEL_PAD - (TYPE.detail.size - TYPE.overlineAlert.size));
+  } }];
+  if (!named) units.push(...panelText(doc, look, TYPE.bodyQuiet, noCareNamed(sheet), x, width, 4));
   units.push(...careLineUnits(doc, care.lines, look, x, width));
   if (care.counts !== null) units.push(...panelText(doc, look, TYPE.strong, care.counts, x, width, 2));
   if (care.meals !== null) units.push(...panelText(doc, look, TYPE.bodyDim, care.meals, x, width, 2));
+  if (pointsToNotes && !beside) units.push(...panelText(doc, look, TYPE.bodyQuiet, READ_THE_NOTES, x, width, 2));
   return units;
 }
 
@@ -985,6 +1005,11 @@ function chairsText(item: SetupItem): string | null {
 
 const CHAIRS_STYLE: TextStyle = { face: "Inter-Regular", size: 8.4, color: INK.quiet };
 
+/** What a line's tables are dressed with, under its name: quieter than the planner's notes, and with no number of theirs. */
+const DRESSING_STYLE: TextStyle = { face: "Inter-Regular", size: 8.4, color: INK.quiet, lineGap: 0.5 };
+const DRESSING_GAP = 1.5;
+const dressingText = (item: SetupItem): string => item.dressing.join(" · ");
+
 /** The name's lines, and whether the chair count fits after the last one. */
 function nameLayout(doc: Doc, item: SetupItem, nameW: number): { lines: readonly string[]; chairsInline: boolean } {
   const style = item.accessory ? TYPE.itemPlain : TYPE.item;
@@ -994,11 +1019,12 @@ function nameLayout(doc: Doc, item: SetupItem, nameW: number): { lines: readonly
   return { lines, chairsInline: chairs === null || textWidth(doc, style, last) + 8 + textWidth(doc, CHAIRS_STYLE, chairs) <= nameW };
 }
 
-/** A line's height: its item column (name, chairs, notes) or its place column, whichever runs longer. */
+/** A line's height: its item column (name, chairs, dressing, notes) or its place column, whichever runs longer. */
 function setupRowHeight(doc: Doc, item: SetupItem, geometry: RowGeometry, markers: ReadonlyMap<string, number>): number {
   const style = item.accessory ? TYPE.itemPlain : TYPE.item;
   const { lines, chairsInline } = nameLayout(doc, item, geometry.nameW);
   let itemH = lines.length * lineHeight(doc, style) + (chairsInline ? 0 : lineHeight(doc, CHAIRS_STYLE));
+  if (item.dressing.length > 0) itemH += DRESSING_GAP + blockHeight(doc, DRESSING_STYLE, dressingText(item), geometry.nameW);
   for (const note of item.notes) itemH += 1.5 + blockHeight(doc, TYPE.note, note, geometry.nameW - (markers.has(note) ? 12 : 0));
   const whereH = 1.2 + blockHeight(doc, TYPE.where, whereText(item), geometry.whereW);
   return Math.max(itemH, whereH, CHECK) + 8;
@@ -1021,6 +1047,7 @@ function drawSetupRow(doc: Doc, item: SetupItem, y: number, geometry: RowGeometr
     else cursor = drawLine(doc, CHAIRS_STYLE, chairs, geometry.nameX, cursor);
   }
   drawBlock(doc, TYPE.where, whereText(item), geometry.whereX, y + 1.2, geometry.whereW);
+  if (item.dressing.length > 0) cursor = drawBlock(doc, DRESSING_STYLE, dressingText(item), geometry.nameX, cursor + DRESSING_GAP, geometry.nameW);
   for (const note of sortedNotes(item, markers)) {
     const number = markers.get(note);
     if (number !== undefined) drawMarker(doc, number, geometry.nameX + 4.2, cursor + 7.5, 4.2);
@@ -1043,17 +1070,27 @@ function noteLineUnits(doc: Doc, note: string, number: number | undefined, geome
   }));
 }
 
-/** A setup line as units: whole when it fits, else the line, then its notes line by line. */
+/** What a line's tables are dressed with, a unit a printed line, for a line that no page can hold whole. */
+function dressingLineUnits(doc: Doc, item: SetupItem, geometry: RowGeometry): Unit[] {
+  if (item.dressing.length === 0) return [];
+  return wrapLines(doc, DRESSING_STYLE, dressingText(item), geometry.nameW).map((line, index): Unit => {
+    const gap = index === 0 ? DRESSING_GAP : 0;
+    return { height: lineHeight(doc, DRESSING_STYLE) + gap, draw: (y) => { drawLine(doc, DRESSING_STYLE, line, geometry.nameX, y + gap); } };
+  });
+}
+
+/** A setup line as units: whole when it fits, else the line, then its dressing and its notes line by line. */
 function rowUnits(doc: Doc, item: SetupItem, geometry: RowGeometry, markers: ReadonlyMap<string, number>): Unit[] {
   const rule = (bottom: number): void => { hairline(doc, geometry.nameX, bottom - 3.5, geometry.right, INK.rule, 0.4); };
   const height = setupRowHeight(doc, item, geometry, markers);
   if (height <= ROW_WHOLE_MAX) {
     return [{ height, draw: (y) => { drawSetupRow(doc, item, y, geometry, markers); rule(y + height); } }];
   }
-  const bare: SetupItem = { ...item, notes: [] };
+  const bare: SetupItem = { ...item, notes: [], dressing: [] };
   const head = setupRowHeight(doc, bare, geometry, markers) - 8;
   return [
     { height: head, need: head + lineHeight(doc, TYPE.note) * 2, draw: (y) => { drawSetupRow(doc, bare, y, geometry, markers); } },
+    ...dressingLineUnits(doc, item, geometry),
     ...sortedNotes(item, markers).flatMap((note) => noteLineUnits(doc, note, markers.get(note), geometry)),
     { height: 8, draw: (y) => { rule(y + 8); } },
   ];
@@ -1363,7 +1400,7 @@ function martynsLayout(doc: Doc, sheet: HallkeeperSheetV2, y: number, draw: bool
     draw ? drawBlock(doc, style, text, x, at, width) : at + blockHeight(doc, style, text, width);
   if (draw) drawLine(doc, TYPE.overline, `${summary.heading} · prompts only`, X, y);
   let cursor = y + 13;
-  if (!all.some((item) => item.entered)) {
+  if (!all.some((item) => item.entered || item.note !== null)) {
     cursor = line(TYPE.bodyDim, NOTHING_RECORDED, X, cursor, W);
   } else {
     cursor = line(TYPE.bodyDim, summary.intro, X, cursor, W) + 4;
