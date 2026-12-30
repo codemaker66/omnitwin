@@ -104,6 +104,7 @@ import {
   type SlotRequestsComponent,
   type SlotRequestsProps,
 } from "./lib/slot-requests-contract.js";
+import { SiteImage } from "../../components/shared/SiteImage.js";
 import "../../styles/hallkeeper-register.css";
 import "./day-board.css";
 
@@ -461,7 +462,7 @@ function RoomPicture({ name, words = null, photo, className }: {
   return (
     <figure className={className}>
       {/* Lazy, so a panel with no space for the photograph never loads it. */}
-      <img src={photo.src} srcSet={photo.srcSet} sizes={VIEW_SIZES} alt="" loading="lazy" decoding="async" style={{ objectPosition: photo.objectPosition }} />
+      <SiteImage src={photo.src} srcSet={photo.srcSet} sizes={VIEW_SIZES} alt="" loading="lazy" decoding="async" style={{ objectPosition: photo.objectPosition }} />
       <figcaption>
         <span className="dayboard-picture-room">{name}</span>
         {words !== null && <span className="dayboard-picture-words">{words}</span>}

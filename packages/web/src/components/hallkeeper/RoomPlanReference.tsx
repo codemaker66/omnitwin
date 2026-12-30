@@ -2,6 +2,7 @@ import { useState, type CSSProperties, type ReactElement } from "react";
 import { Download, ExternalLink } from "lucide-react";
 import type { HallkeeperRoomPlan } from "../../data/hallkeeper-room-plans.js";
 import { ActivityStatus } from "../shared/Activity.js";
+import { SiteImage } from "../shared/SiteImage.js";
 import "./RoomPlanReference.css";
 
 interface RoomPlanReferenceProps {
@@ -58,7 +59,7 @@ function ReferenceImage({ room, src, copySrc, original }: {
     left: `${String(-crop.x / crop.width * 100)}%`,
     top: `${String(-crop.y / crop.height * 100)}%`,
   };
-  const plan = <img className={crop === undefined ? "hk-room-reference-image" : "hk-room-reference-cropped-image"}
+  const plan = <SiteImage className={crop === undefined ? "hk-room-reference-image" : "hk-room-reference-cropped-image"}
     src={shownSrc} alt={`${room.name} ${original ? "original" : "cleaned"} reference plan${crop === undefined ? "" : ", left-hand room detail"}`}
     style={cropStyle} onLoad={() => { setStatus("ready"); }} onError={() => { if (shownSrc === src) setStatus("error"); else setShownSrc(src); }} />;
   return (

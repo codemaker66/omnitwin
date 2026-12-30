@@ -26,6 +26,7 @@ import { useSelectionStore } from "../../../stores/selection-store.js";
 import { useToolStore } from "../../../stores/tool-store.js";
 import { focusCrestQuietly } from "./CrestLabel.js";
 import { headerSaveLabel } from "./ReferenceRoomHeader.js";
+import { SiteImage } from "../../shared/SiteImage.js";
 import "./ChromeFold.css";
 
 // ---------------------------------------------------------------------------
@@ -552,7 +553,7 @@ export function PhoneChromeSeal(): ReactElement | null {
       onClick={() => { useChromePresenceStore.getState().restoreAll(); }}
     >
       {venue.logoUrl !== null
-        ? <img src={venue.logoUrl} width="28" height="35" alt="" />
+        ? <SiteImage src={venue.logoUrl} width="28" height="35" alt="" />
         : <Building2 size={22} aria-hidden="true" />}
     </button>
   );

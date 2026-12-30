@@ -24,6 +24,7 @@ import {
   enquiryAddress, eventDateLong, eventDateParts, eventLead, eventWeekday, isLoggedCall, relativeAge, requestKind, requestNext, requestWords,
   sourceWords, stageLabel, stageTone, venueMoment, type AccessReader, type RequestKind,
 } from "./enquiry-desk-format.js";
+import { SiteImage } from "../../shared/SiteImage.js";
 
 // ---------------------------------------------------------------------------
 // The decision panel: one enquiry, the facts a booker decides on in large
@@ -308,7 +309,7 @@ function useOpeningPhoto(photo: RoomPhoto | null, venueUnread: boolean): RoomPho
 export function RoomPhotoBand({ photo }: { readonly photo: RoomPhoto }): ReactElement {
   return (
     <div className="enq-room-photo" aria-hidden="true">
-      <img src={photo.src} srcSet={photo.srcSet} sizes="(min-width: 1180px) 540px, 100vw" alt="" decoding="async"
+      <SiteImage src={photo.src} srcSet={photo.srcSet} sizes="(min-width: 1180px) 540px, 100vw" alt="" decoding="async"
         style={{ objectPosition: photo.objectPosition }} />
     </div>
   );

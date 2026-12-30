@@ -14,6 +14,7 @@ import { useOnlineStatus } from "../../../hooks/use-online-status.js";
 import { useChromePresenceStore } from "../../../stores/chrome-presence-store.js";
 import { CrestLabel, useCrestLabel } from "./CrestLabel.js";
 import { EventKindName } from "../event-kind/EventKindPicker.js";
+import { SiteImage } from "../../shared/SiteImage.js";
 
 interface HeaderSaveState {
   readonly configId: string | null;
@@ -84,7 +85,7 @@ export function ReferenceRoomHeader(): ReactElement {
           aria-keyshortcuts={"\\"} {...crestName.handlers}
           onClick={() => { useChromePresenceStore.getState().toggleCleared(); }}>
           {venue.logoUrl !== null && venue.logoUrl !== failedLogo
-            ? <img src={venue.logoUrl} width="32" height="40" alt="" onError={() => { setFailedLogo(venue.logoUrl); }} />
+            ? <SiteImage src={venue.logoUrl} width="32" height="40" alt="" onError={() => { setFailedLogo(venue.logoUrl); }} />
             : <Building2 className="reference-venue-icon" size={28} aria-hidden="true" />}
           <CrestLabel text={`${crestLabel} · \\`} shown={crestName.shown} />
         </button>

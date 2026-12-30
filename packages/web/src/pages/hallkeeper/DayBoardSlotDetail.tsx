@@ -28,6 +28,7 @@ import { SuppliersSection, type SupplierForms, type SupplierTaps } from "./DayBo
 import type { SupplierArrivalsApi } from "./lib/use-supplier-arrivals.js";
 import type { DayBoundary } from "./lib/board-day.js";
 import { ChangeList, MORE_WAITING, MORE_WAITING_ELSEWHERE, changeWhen, gotItLabel } from "./DayBoardChanges.js";
+import { SiteImage } from "../../components/shared/SiteImage.js";
 
 // ---------------------------------------------------------------------------
 // The open slot, on the forest decision panel the desks use: the room's
@@ -445,7 +446,7 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
       </div>
       {photo !== null && (
         <div className="dayboard-detail-photo">
-          <img src={photo.src} srcSet={photo.srcSet} sizes="(max-width: 760px) 100vw, 540px" alt="" decoding="async" style={{ objectPosition: photo.objectPosition }} />
+          <SiteImage src={photo.src} srcSet={photo.srcSet} sizes="(max-width: 760px) 100vw, 540px" alt="" decoding="async" style={{ objectPosition: photo.objectPosition }} />
         </div>
       )}
       <h2 className="dayboard-detail-title">{slot.title}</h2>

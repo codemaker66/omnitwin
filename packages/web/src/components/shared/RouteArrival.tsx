@@ -9,6 +9,7 @@ import {
   type ArrivalMediaPlate,
 } from "./arrival-media.js";
 import { prefersReducedMotion } from "../../lib/reduced-motion.js";
+import { SiteImage } from "./SiteImage.js";
 import "./RouteArrival.css";
 
 /** The public panorama tour's addresses (router: /tour and /venues/:slug/twin). */
@@ -191,7 +192,7 @@ export function ArrivalArtwork({
             animationDelay: `${String(-Math.round(animationElapsedMs))}ms`,
           }}
         >
-          <img
+          <SiteImage
             ref={startImgRef}
             className="vv-arrival__plate vv-arrival__plate--start"
             alt=""
@@ -199,13 +200,13 @@ export function ArrivalArtwork({
             srcSet={primarySrcSet}
             sizes="100vw"
             decoding="sync"
-            {...({ fetchpriority: "high" } as { readonly fetchpriority: string })}
+            fetchPriority="high"
             style={{ objectPosition: resolvedMedia.objectPosition }}
             onLoad={handlePrimaryLoad}
             onError={() => { setStartFailed(true); }}
           />
           {endPlateSrc !== null && !reducedMotion && (
-            <img
+            <SiteImage
               className="vv-arrival__plate vv-arrival__plate--end"
               alt=""
               src={endPlateSrc}
