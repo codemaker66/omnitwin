@@ -2,7 +2,7 @@ import { toRealWorld } from "../constants/scale.js";
 import { getCatalogueItem } from "./catalogue.js";
 import { countLabel } from "./count-label.js";
 import type { PlacedItem } from "./placement.js";
-import { referenceCategoryLabel, type ReferenceSceneEntry, type ReferenceSceneSummary } from "./reference-scene-model.js";
+import type { ReferenceSceneEntry, ReferenceSceneSummary } from "./reference-scene-model.js";
 import { sceneFurniturePlacements } from "./table-dressing.js";
 
 // ---------------------------------------------------------------------------
@@ -134,10 +134,4 @@ export function inFloorNameOrder(entries: readonly ReferenceSceneEntry[]): reado
 export function floorSummaryLine(summary: ReferenceSceneSummary, staff: boolean): string {
   const line = `${countLabel(summary.tables, "table")} · ${countLabel(summary.chairs, "chair")}`;
   return staff && summary.groups > 0 ? `${line} · ${countLabel(summary.groups, "group")}` : line;
-}
-
-/** A kind's heading in the list, in the venue's words. */
-export function floorCategoryLabel(category: string): string {
-  const label = referenceCategoryLabel(category);
-  return label === "Other objects" ? "Other pieces" : label;
 }
