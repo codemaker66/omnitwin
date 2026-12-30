@@ -1,0 +1,56 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/manifest-generator-v2.test.ts src/services/manifest-generator-v2.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-linen.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-linen.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-linen.spec.ts; exit $c"
+        }
+      ]
+    }
+  }
+}

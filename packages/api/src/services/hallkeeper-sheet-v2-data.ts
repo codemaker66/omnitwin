@@ -7,7 +7,7 @@ import type {
   Timing,
   SetupPhase,
 } from "@omnitwin/types";
-import { EVENT_ENDED_STATUSES, GangwayReviewSchema, hasInstructionContent, hireDoors, type GangwayReview } from "@omnitwin/types";
+import { EVENT_ENDED_STATUSES, GangwayReviewSchema, hasInstructionContent, hireDoors, pieceDressing, type GangwayReview } from "@omnitwin/types";
 import {
   configurations, placedObjects, assetDefinitions, assetAccessories,
   spaces, venues, configurationSheetSnapshots, users,
@@ -216,6 +216,7 @@ export async function assembleSheetDataV2(
       notes,
       // The planner's table numbers and the footprints a laid floor is sized from.
       displayLabel: typeof rawLabel === "string" ? rawLabel.slice(0, 80) : null,
+      dressing: pieceDressing({ assetDefinitionId: obj.assetDefinitionId, assetName: asset?.name ?? "Unknown", assetCategory: asset?.category ?? "other" }, meta),
       ...(asset === undefined ? {} : { widthM: Number(asset.widthM), depthM: Number(asset.depthM) }),
       scale: Number(obj.scale),
     };

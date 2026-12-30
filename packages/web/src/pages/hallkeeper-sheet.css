@@ -55,6 +55,7 @@
 .hk-row.checked .hk-row-name { color: var(--hk-ink-faint); }
 .hk-row-note { font-size: 11px; line-height: 1.5; color: var(--hk-copper); overflow-wrap: anywhere; }
 .hk-after { font-size: 9px; font-weight: 500; padding: 2px 5px; margin-left: 7px; border-radius: 4px; background: #eee8dc; color: #756146; }
+.hk-row-dressing { font-size: 12px; line-height: 1.45; color: var(--hk-ink-faint); overflow-wrap: anywhere; }
 .hk-chair-notes { margin: 14px 0; break-inside: avoid; }
 .hk-chair-notes h3 { font-size: 12px; font-weight: 600; }
 .hk-chair-notes ul { margin: 4px 0 0; padding: 0; list-style: none; }
