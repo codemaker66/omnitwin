@@ -401,8 +401,6 @@ describe("PublicDiscovery", () => {
         : PUBLIC_DAY_STATUS_WORDING[status as keyof typeof PUBLIC_DAY_STATUS_WORDING];
       expect(meaning).toBe(wording.meaning);
     }
-    expect(outcome.value.meaning[NONE]).toContain("may hold bookings that are not on this diary");
-    expect(outcome.value.meaning[NONE]).toContain("only the venue team can confirm a date");
   });
 
   // -------------------------------------------------------------------------

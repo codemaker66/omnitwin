@@ -1,0 +1,10 @@
+// node bp-watch.mjs <beat file> <stop file> <deadline, ms since 1970> -- <command …> : runs the command and looks every second at the beat that the runner writes before every play ("<clock> <ms allowed> <place in hand> <test file>").
+// A play that is silent for 30 s longer than it may take stands still: an endless loop holds the thread, so nothing inside the process can stop it. The command is ended then, and the stop file says which place was in hand.
+import { spawn, spawnSync } from 'node:child_process'; import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+const [beat, stop, deadline, , ...cmd] = process.argv.slice(2); const now = () => Number(process.hrtime.bigint() / 1000000n); const win = process.platform === 'win32'; const GRACE = Number(process.env.BROKEN_GRACE ?? 30000);
+const kid = spawn(cmd[0], cmd.slice(1), { stdio: 'inherit', detached: !win }); let ended = false;
+const end = (code) => { if (ended) return; ended = true; if (win) spawnSync('taskkill', ['/PID', String(kid.pid), '/T', '/F'], { stdio: 'ignore' }); else { try { process.kill(-kid.pid, 'SIGKILL'); } catch { /* already gone */ } } setTimeout(() => process.exit(code), 300); };
+kid.on('exit', (code, signal) => { if (!ended) process.exit(code ?? (signal ? 143 : 1)); });
+for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => end(143));
+let last = ''; setInterval(() => { if (Number(deadline) && Date.now() > Number(deadline)) { console.log('the time is up'); end(143); return; } if (!existsSync(beat)) return; const line = readFileSync(beat, 'utf8').trim(); if (line !== last || !line) { last = line; return; } /* a line counts only when it is read twice the same, a second apart */ const [t, ms, place, ...rel] = line.split(' '); const silent = now() - Number(t); if (!(silent > Number(ms) + GRACE)) return;
+  writeFileSync(stop, JSON.stringify({ place: Number(place), rel: rel.join(' '), silent: Math.round(silent / 1000) })); console.log(`stands still for ${Math.round(silent / 1000)} s at place ${place} in ${rel.join(' ')}: ended`); end(97); }, 1000);

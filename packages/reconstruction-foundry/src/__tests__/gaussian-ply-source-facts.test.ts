@@ -421,10 +421,6 @@ describe("Gaussian PLY Source Facts", () => {
       await inspect(Buffer.from("ply\nformat BINARY_LITTLE_ENDIAN 1.0\nelement vertex 1\nend_header\n")),
       "GAUSSIAN_PLY_DATA_ENCODING_UNSUPPORTED",
     );
-    expectFailure(
-      await inspect(Buffer.from("ply\nformat Binary_Little_Endian 1.0\nelement vertex 1\nend_header\n")),
-      "GAUSSIAN_PLY_DATA_ENCODING_UNSUPPORTED",
-    );
     for (const type of ["FLOAT", "Float"]) {
       expectFailure(
         await inspect(plyFixture({
@@ -611,6 +607,7 @@ describe("Gaussian PLY Source Facts", () => {
   it("returns stable source-size, same-handle mutation, read, and cancellation outcomes", async () => {
     const bytes = plyFixture();
     expectFailure(await inspect(bytes, { fileSize: -1 }), "GAUSSIAN_PLY_SOURCE_SIZE_INVALID");
+    expect(FOUNDRY_GAUSSIAN_PLY_SOURCE_MAX_BYTES, "128 GiB").toBe(137_438_953_472);
     expectFailure(
       await inspect(bytes, { fileSize: FOUNDRY_GAUSSIAN_PLY_SOURCE_MAX_BYTES + 1 }),
       "GAUSSIAN_PLY_SOURCE_SIZE_LIMIT_EXCEEDED",

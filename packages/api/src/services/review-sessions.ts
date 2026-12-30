@@ -13,9 +13,6 @@ import { reviewSessions, users } from "../db/schema.js";
 //   3. Periodic `cleanupStaleReviewSessions` prunes rows older than
 //      a configurable window (default 5 min) to keep the table
 //      small. Called from /admin/cleanup or a scheduled job.
-//
-// The decision logic (is this row active?) is a pure function so it
-// can be unit-tested without a DB.
 // ---------------------------------------------------------------------------
 
 /**
@@ -32,20 +29,6 @@ export interface ActiveReviewer {
   readonly userId: string;
   readonly displayName: string;
   readonly lastSeenAt: string;
-}
-
-/**
- * Pure helper — given a list of session rows and a clock, return the
- * subset whose `lastSeenAt` is within `windowMs` of `now`. Exported
- * for direct unit testing.
- */
-export function filterActiveViewers<T extends { lastSeenAt: Date }>(
-  rows: readonly T[],
-  now: Date,
-  windowMs: number,
-): T[] {
-  const cutoffMs = now.getTime() - windowMs;
-  return rows.filter((r) => r.lastSeenAt.getTime() >= cutoffMs);
 }
 
 /**

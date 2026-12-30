@@ -36,7 +36,6 @@ import {
   densityLevelColor,
   selectDensityCells,
   selectFlowTrajectories,
-  selectMoteTrajectories,
   selectRouteConflicts,
   shouldLoadReplay,
 } from "../../lib/cockpit-scene-overlay-model.js";
@@ -72,7 +71,6 @@ const MAX_FLOW_PATHS = 6;
 const MAX_MOTES = 10;
 const MAX_DENSITY = 8;
 const MAX_CONFLICTS = 4;
-const DEFAULT_DENSITY_CELL_SIZE_M = 1.5;
 
 const MOTE_SPEED = 0.12; // cycles per second
 const MOTE_PHASE = 0.13; // per-mote offset so they don't move in lockstep
@@ -622,7 +620,7 @@ export function CockpitSceneOverlays({ renderGeometry = true }: { readonly rende
     [artifact],
   );
   const moteTrajectories = useMemo(
-    () => (artifact === null ? [] : selectMoteTrajectories(artifact.trajectories, MAX_MOTES)),
+    () => (artifact === null ? [] : selectFlowTrajectories(artifact.trajectories, MAX_MOTES)),
     [artifact],
   );
   // Density patches and conflict markers are figures the doors decide: with
@@ -633,7 +631,6 @@ export function CockpitSceneOverlays({ renderGeometry = true }: { readonly rende
     () => (artifact === null || !figuresAllowed ? [] : selectDensityCells(artifact.densityHeatmap.cells, MAX_DENSITY)),
     [artifact, figuresAllowed],
   );
-  const densityCellSizeM = artifact?.densityHeatmap.cellSizeM ?? DEFAULT_DENSITY_CELL_SIZE_M;
   const conflicts = useMemo(
     () => (artifact === null || !figuresAllowed ? [] : selectRouteConflicts(artifact.routeConflicts, artifact.routeConflicts.length)),
     [artifact, figuresAllowed],
@@ -670,7 +667,7 @@ export function CockpitSceneOverlays({ renderGeometry = true }: { readonly rende
           {layers.densityHeatmap && figuresAllowed && (
             <DensityPatches
               cells={densityCells}
-              cellSizeM={densityCellSizeM}
+              cellSizeM={artifact.densityHeatmap.cellSizeM}
               bounds={bounds}
               dimensions={dimensions}
             />
